@@ -162,6 +162,8 @@ pub(crate) struct UserClass {
     pub copy_eq: Option<FuncId>,
     /// The generic class of the prelude that the class copies.
     pub generic: Option<GenericId>,
+    /// The methods of a copy that an [`Expr::CopyCall`] calls, by name.
+    pub copy_methods: Vec<(String, FuncId)>,
 }
 
 /// A type of array of the program, which the rep of its items tells apart.
@@ -531,6 +533,18 @@ pub(crate) enum Expr {
     IsCopy {
         value: Box<Expr>,
         generic: GenericId,
+    },
+    /// The call of the method `method` of the copy of `generic` that
+    /// `object`, a uniform value, is an object of, with `args`. The method
+    /// of each copy takes parameters of the reps of `args` after `self`
+    /// and gives a value of `rep`, and it may raise at `site`.
+    CopyCall {
+        generic: GenericId,
+        method: String,
+        object: Box<Expr>,
+        args: Vec<Expr>,
+        rep: Rep,
+        site: Option<Site>,
     },
     /// An object that [`Expr::IsExact`] finds of `class`, as a value of the
     /// class.
@@ -1522,6 +1536,7 @@ impl Expr {
             Expr::None => Rep::None,
             Expr::Load { rep, .. }
             | Expr::Call { rep, .. }
+            | Expr::CopyCall { rep, .. }
             | Expr::CallValue { rep, .. }
             | Expr::Capture { rep, .. }
             | Expr::Widen { rep, .. }

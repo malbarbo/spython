@@ -11,8 +11,9 @@ use wasm_encoder::{BlockType, ConstExpr, ValType};
 
 use crate::cpython::{Class, Message, RANGE_STEP_ZERO, RECURSION_ERROR};
 use crate::ir::{
-    Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncTypeId, ImportId,
-    LogicOp, MinMaxOp, NameError, Place, Program, Rep, Site, Stmt, Tolerance, Undefined, VarId,
+    Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncTypeId, GenericId,
+    ImportId, LogicOp, MinMaxOp, NameError, Place, Program, Rep, Site, Stmt, Tolerance, Undefined,
+    VarId,
 };
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TypeIdx};
 use repr::{Reprs, Types};
@@ -1018,6 +1019,57 @@ impl Emitter<'_> {
         self.invoke(f, func, site);
     }
 
+    /// The call of `method` of the copy of `generic` that `object` is an
+    /// object of, with `args`, as [`Expr::CopyCall`] says. Each test names
+    /// the exact type of a copy.
+    fn copy_call(
+        &mut self,
+        f: &mut FuncState,
+        (generic, method): (GenericId, &str),
+        object: &Expr,
+        args: &[Expr],
+        (rep, site): (Rep, Option<Site>),
+    ) {
+        let mut locals = Vec::new();
+        for value in std::iter::once(object).chain(args) {
+            self.expr(f, value);
+            let local = f.temp(self.reprs.local_type(value.rep()).expect("a value"));
+            f.ins().local_set(local);
+            locals.push((value.rep(), local));
+        }
+        let block = match self.reprs.value_type(rep) {
+            Some(ty) => BlockType::Result(ty),
+            None => BlockType::Empty,
+        };
+        let done = f.block(block);
+        let arms: Vec<(ClassId, FuncId)> = (self.program.classes.iter().enumerate())
+            .filter(|(_, class)| class.generic == Some(generic))
+            .filter_map(|(i, class)| {
+                let (_, func) = class.copy_methods.iter().find(|(name, _)| name == method)?;
+                Some((ClassId::new(i), *func))
+            })
+            .collect();
+        let (_, object) = *locals.first().expect("the object of the call");
+        for (class, func) in arms {
+            f.ins().local_get(object);
+            self.reprs.is_exact(f, class);
+            f.if_(BlockType::Empty);
+            f.ins().local_get(object);
+            self.reprs.as_exact(f, class);
+            for &(rep, local) in locals.get(1..).unwrap_or_default() {
+                self.reprs.load(f, rep, local);
+            }
+            self.invoke(f, func, site);
+            f.br(done);
+            f.end();
+        }
+        f.ins().unreachable();
+        f.end();
+        for (_, local) in locals {
+            f.free(local);
+        }
+    }
+
     /// The call of `func` on the arguments that the stack holds.
     fn invoke(&mut self, f: &mut FuncState, func: FuncId, site: Option<Site>) {
         let index = self.func_slots(func).index;
@@ -1711,6 +1763,14 @@ impl Emitter<'_> {
                 self.expr(f, value);
                 self.reprs.is_exact(f, *class);
             }
+            Expr::CopyCall {
+                generic,
+                method,
+                object,
+                args,
+                rep,
+                site,
+            } => self.copy_call(f, (*generic, method), object, args, (*rep, *site)),
             Expr::IsCopy { value, generic } => {
                 self.expr(f, value);
                 self.reprs.is_copy(f, *generic);

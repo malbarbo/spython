@@ -564,6 +564,20 @@ impl<'a> Lowering<'a, '_> {
                 _ => return Err(unsupported(class, "isinstance with this class")),
             };
             (rep, None)
+        } else if let Some(generic) = self.prelude_generic(&id) {
+            // The prelude tests whether a value is an object of any copy
+            // of one of its generic classes.
+            if from == Rep::Uniform {
+                return Ok(Expr::IsCopy {
+                    value: Box::new(lowered),
+                    generic,
+                });
+            }
+            let rep = from
+                .class()
+                .filter(|class| self.copy_generic(*class) == Some(generic))
+                .map(Rep::Object);
+            (rep, None)
         } else {
             let ast::Expr::Name(name) = class else {
                 return Err(unsupported(class, "isinstance with this class"));

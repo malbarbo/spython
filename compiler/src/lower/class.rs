@@ -56,6 +56,10 @@ pub(super) struct Classes<'a> {
     /// The id of each generic class of the prelude, by its file and its
     /// name.
     pub generics: HashMap<(File, String), GenericId>,
+    /// The methods that an [`Expr::CopyCall`] calls, by the generic class
+    /// and the name, with the reps of the parameters after `self` and of
+    /// the result.
+    pub copy_calls: Vec<(GenericId, String, Vec<Rep>, Rep)>,
     /// The function of each generic method of a copy, by the copy, the
     /// name of the method and what each of its type variables stands for.
     pub generic_methods: HashMap<(ClassId, String, Vec<TypeArg>), FuncId>,
@@ -167,6 +171,23 @@ impl<'a> Classes<'a> {
                     })
                     .and_then(|method| method.func),
                 generic: class.copy.as_ref().map(|copy| copy.generic),
+                copy_methods: class
+                    .copy
+                    .as_ref()
+                    .map(|copy| {
+                        self.copy_calls
+                            .iter()
+                            .filter(|(generic, ..)| *generic == copy.generic)
+                            .filter_map(|(_, name, ..)| {
+                                let method = class
+                                    .methods
+                                    .iter()
+                                    .find(|method| method.def.name.as_str() == name)?;
+                                Some((name.clone(), method.func?))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
             })
             .collect()
     }
@@ -2182,6 +2203,121 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         }
         declared
+    }
+
+    /// Declares the methods that an [`Expr::CopyCall`] calls in each copy
+    /// whose objects the program makes. Returns `true` if it declares a
+    /// function, `false` otherwise.
+    pub(super) fn declare_copy_methods(&self) -> Result<bool, Error> {
+        let calls = self.classes.borrow().copy_calls.clone();
+        let mut declared = false;
+        for class in self.all_classes() {
+            let Some(generic) = self.copy_generic(class) else {
+                continue;
+            };
+            for (_, name, params, ret) in calls.iter().filter(|call| call.0 == generic) {
+                let waits = {
+                    let classes = self.classes.borrow();
+                    classes.instantiated.contains(&class)
+                        && classes
+                            .own_method(class, name)
+                            .is_some_and(|method| method.func.is_none())
+                };
+                if !waits {
+                    continue;
+                }
+                declared = true;
+                let func = self.method_func(class, name).expect("a declared method");
+                let sig = self.funcs.borrow().get(func).clone();
+                if sig.params.get(1..) != Some(params.as_slice()) || sig.ret != *ret {
+                    return Err(unsupported(
+                        &TextRange::default(),
+                        "a call of a method whose types change from copy to copy",
+                    ));
+                }
+            }
+        }
+        Ok(declared)
+    }
+
+    /// The id of `class` when it is a generic class of the prelude, and
+    /// `None` otherwise.
+    pub(super) fn prelude_generic(&self, class: &CheckerClass) -> Option<GenericId> {
+        let unit = self.prelude.iter().find(|unit| unit.file == class.file)?;
+        let def = unit.classes.get(class.name.as_str())?;
+        def.type_params
+            .is_some()
+            .then(|| self.generic_id(unit.file, &class.name))
+    }
+
+    /// The generic class of the prelude of `shape`, the type of a copy
+    /// whose type variables the checker does not know, as the
+    /// `List[Unknown]` of `x` after `isinstance(x, List)`. A uniform value
+    /// holds an object of any copy of the class.
+    pub(super) fn family_of(&self, shape: &Shape) -> Option<GenericId> {
+        let Shape::Instance(class, args) = shape else {
+            return None;
+        };
+        let generic = self.prelude_generic(class)?;
+        args.iter()
+            .any(|arg| matches!(arg, Shape::Any))
+            .then_some(generic)
+    }
+
+    /// The call of the method `attr` of the copy that `receiver`, a
+    /// uniform value of a copy of `generic`, is an object of. The method
+    /// of the first copy of `generic` gives the types of the call.
+    pub(super) fn copy_call(
+        &self,
+        call: &ast::ExprCall,
+        attr: &ast::ExprAttribute,
+        receiver: Expr,
+        generic: GenericId,
+    ) -> Result<Expr, Error> {
+        let name = attr.attr.as_str();
+        let first = self
+            .all_classes()
+            .find(|class| self.copy_generic(*class) == Some(generic));
+        let func = first
+            .and_then(|class| self.method_func(class, name))
+            .filter(|_| call.arguments.keywords.is_empty())
+            .ok_or_else(|| unsupported(call, "a call of this method"))?;
+        let sig = self.funcs.borrow().get(func).clone();
+        let params = sig.params.get(1..).unwrap_or_default().to_vec();
+        if params.len() != call.arguments.args.len() {
+            return Err(unsupported(call, "a call of this method"));
+        }
+        let args = call
+            .arguments
+            .args
+            .iter()
+            .zip(&params)
+            .map(|(arg, rep)| {
+                let lowered = self.expr(arg)?;
+                self.coerce(lowered, *rep)
+                    .ok_or_else(|| unsupported(arg, "an argument of this type"))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        {
+            let mut classes = self.classes.borrow_mut();
+            let known = classes
+                .copy_calls
+                .iter()
+                .any(|(other, other_name, ..)| *other == generic && other_name == name);
+            if !known {
+                classes
+                    .copy_calls
+                    .push((generic, name.to_owned(), params, sig.ret));
+            }
+        }
+        Ok(Expr::CopyCall {
+            generic,
+            method: name.to_owned(),
+            object: Box::new(receiver),
+            args,
+            rep: sig.ret,
+            site: self.call_site(func, call),
+        })
     }
 
     /// The classes that a uniform value of `shape` may be and that `keep`

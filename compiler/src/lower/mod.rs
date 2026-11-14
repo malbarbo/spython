@@ -139,8 +139,10 @@ pub(crate) fn lower(
         }
         let resolved = lowering.resolve_slots()?;
         let eqs = lowering.declare_copy_eqs();
+        let methods = lowering.declare_copy_methods()?;
         lowering.lower_queue(&mut funcs)?;
-        if !resolved && !eqs && !pending(&str_repr, with_repr) && !pending_str(with_str) {
+        if !resolved && !eqs && !methods && !pending(&str_repr, with_repr) && !pending_str(with_str)
+        {
             break;
         }
     }
@@ -1190,6 +1192,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let [item] = <[Shape; 1]>::try_from(args).ok()?;
                 Some(Rep::Array(self.array_of(self.type_arg(item)?)))
             }
+            shape @ Shape::Instance(..) if self.family_of(&shape).is_some() => Some(Rep::Uniform),
             Shape::Instance(class, args)
                 if let Some(unit) = self.prelude.iter().find(|unit| unit.file == class.file) =>
             {
