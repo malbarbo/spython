@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{same_as_cpython, unsupported};
+use super::{path, run, same_as_cpython, unsupported};
 
 #[test]
 fn a_str_or_none_goes_through_variables_parameters_and_results() {
@@ -740,4 +740,83 @@ fn an_object_writes_a_list_dict_or_set_of_a_later_type() {
             g()
         "},
     );
+}
+
+/// A function in an object or a union is equal to itself alone, as in
+/// CPython, and keeps its type through a test of the other types.
+#[test]
+fn a_function_in_an_object_or_a_union_compares_by_identity() {
+    same_as_cpython(
+        "a_function_in_an_object_or_a_union_compares_by_identity",
+        indoc! {"
+            from typing import Callable
+
+
+            def inc(x: int) -> int:
+                return x + 1
+
+
+            def dec(x: int) -> int:
+                return x - 1
+
+
+            def pick(b: bool) -> object:
+                if b:
+                    return inc
+                return 1
+
+
+            def either(b: bool) -> int | Callable[[int], int]:
+                if b:
+                    return dec
+                return 5
+
+
+            print(pick(True) == inc, pick(True) == dec, pick(False) == inc, pick(True) != inc)
+            for b in [True, False]:
+                f = either(b)
+                if isinstance(f, int):
+                    print('int', f)
+                else:
+                    print(f(10), f == dec)
+            if pick(True):
+                print('true')
+        "},
+    );
+}
+
+/// CPython writes a function with its address, and spython stops there.
+#[test]
+fn the_print_of_a_function_in_an_object_stops_the_program() {
+    let name = "the_print_of_a_function_in_an_object_stops_the_program";
+    let output = run(
+        name,
+        indoc! {"
+            def inc(x: int) -> int:
+                return x + 1
+
+
+            def show(x: object) -> None:
+                print(x)
+
+
+            show(1)
+            show(inc)
+        "},
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "1\n");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        formatdoc! {"
+            Traceback (most recent call last):
+              File \"{file}\", line 10, in <module>
+                show(inc)
+                ~~~~^^^^^
+              File \"{file}\", line 6, in show
+                print(x)
+                ~~~~~^^^
+            spython: a function has no str, because spython gives it no address
+        ", file = path(name, "py").display()}
+    );
+    assert_eq!(output.status.code(), Some(1));
 }

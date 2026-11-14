@@ -80,6 +80,11 @@ impl Layout {
         self.classes.len()
     }
 
+    /// The number of types of function of the program.
+    pub fn funcs(&self) -> usize {
+        self.funcs
+    }
+
     /// The number of types of the classes, with the exact ones.
     pub fn class_types(&self) -> usize {
         self.classes() + self.exacts

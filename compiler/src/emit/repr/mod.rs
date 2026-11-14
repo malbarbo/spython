@@ -436,6 +436,21 @@ impl Reprs {
             f.ins().return_();
             f.end();
         }
+        // CPython writes a function with its address, which spython does
+        // not give it.
+        for i in 0..self.layout.funcs() {
+            f.ins()
+                .local_get(value)
+                .ref_test(self.func_value(FuncTypeId::new(i)).heap_type());
+            f.if_(BlockType::Empty);
+            self.str.literal(
+                m,
+                &mut f,
+                "a function has no str, because spython gives it no address",
+            );
+            self.raise_text(m, &mut f, Class::Limit);
+            f.end();
+        }
         f.ins().unreachable();
         m.add_func(ty, f.finish())
     }
@@ -722,8 +737,9 @@ impl Reprs {
             (Rep::None, Rep::StrOrNone) => {
                 f.ins().ref_null(self.str.type_index().heap_type());
             }
-            // An object is an `eq`, and null is `None`.
-            (Rep::Object(_) | Rep::ObjectOrNone(_), Rep::Uniform) => {}
+            // An object and the value of a function are an `eq`, and null
+            // is `None`.
+            (Rep::Object(_) | Rep::ObjectOrNone(_) | Rep::Func(_), Rep::Uniform) => {}
             // The struct of a class is a subtype of the struct of its base.
             (Rep::Object(a), Rep::Object(b) | Rep::ObjectOrNone(b))
             | (Rep::ObjectOrNone(a), Rep::ObjectOrNone(b))
@@ -766,6 +782,9 @@ impl Reprs {
             }
             (Rep::Uniform, Rep::Float) => self.uniform.unbox_float(m, f),
             (Rep::Uniform, Rep::Bool) => self.uniform.unbox_bool(m, f),
+            (Rep::Uniform, Rep::Func(ty)) => {
+                f.ins().ref_cast(self.func_value(ty).heap_type(), false);
+            }
             _ => unreachable!("a narrowing of {from:?} to {to:?}"),
         }
     }
