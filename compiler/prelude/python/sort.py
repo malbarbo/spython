@@ -5,6 +5,7 @@ a total order, and a list with a NaN, give what CPython gives."""
 # The checker of spython takes `Callable` from `typing` alone.
 from typing import Callable  # noqa: UP035
 
+from __spython_prelude__.arrays import reverse_items
 from __spython_prelude__.intrinsics import (
     Array,
     Ordered,
@@ -86,17 +87,6 @@ def give_back[T](xs: List[T], items: Array[T], n: int) -> None:
     xs.length = n
     if changed:
         raise ValueError("list modified during sort")
-
-
-def reverse_items[T](xs: Array[T], lo: int, n: int) -> None:
-    i = lo
-    j = lo + n - 1
-    while i < j:
-        x = array_get(xs, i)
-        array_set(xs, i, array_get(xs, j))
-        array_set(xs, j, x)
-        i += 1
-        j -= 1
 
 
 def minrun_of(n: int) -> int:

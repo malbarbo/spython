@@ -1,7 +1,7 @@
 """The class of `list`, whose copy for the type of the items is the class of a `list` of the
 program, and the functions that the compiler calls for the operators of a `list`."""
 
-from __spython_prelude__.arrays import resized
+from __spython_prelude__.arrays import resized, reverse_items
 from __spython_prelude__.intrinsics import (
     Array,
     array_clear,
@@ -172,14 +172,7 @@ class List[T]:
         return ys
 
     def reverse(self) -> None:
-        i = 0
-        j = self.length - 1
-        while i < j:
-            x = array_get(self.items, i)
-            array_set(self.items, i, array_get(self.items, j))
-            array_set(self.items, j, x)
-            i += 1
-            j -= 1
+        reverse_items(self.items, 0, self.length)
 
 
 def find_item[T](xs: List[T], x: T, start: int, last: int) -> int:
