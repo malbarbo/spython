@@ -1,7 +1,7 @@
 """The class of `list`, whose copy for the type of the items is the class of a `list` of the
 program, and the functions that the compiler calls for the operators of a `list`."""
 
-from __spython_prelude__.arrays import copied, resized
+from __spython_prelude__.arrays import resized
 from __spython_prelude__.intrinsics import (
     Array,
     array_clear,
