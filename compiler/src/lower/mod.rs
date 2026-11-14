@@ -1357,16 +1357,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Some(args.first().expect("the type of the items").rep)
     }
 
-    /// The rep of each item of an array of the type `array`.
-    fn array_item_rep(&self, array: ArrayId) -> Rep {
-        self.arrays
-            .borrow()
-            .args
-            .get(array.index())
-            .expect("a type of array of the program")
-            .rep
-    }
-
     /// Lowers the functions of the queue after the ones in `funcs`. The
     /// lowering of a function may declare another one, which goes to the
     /// end of the queue.

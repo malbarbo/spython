@@ -861,7 +861,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 site: self.site(call.range()),
             }),
             "array_get" => arg().zip(arg()).and_then(|(array, index)| {
-                let rep = self.array_item_rep(array.rep().array()?);
+                let rep = self.array_arg(array.rep().array()?).rep;
                 Some(Expr::Item { array, index, rep })
             }),
             "array_new" => {
@@ -913,7 +913,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .zip(index)
                     .zip(value)
                     .and_then(|((array, index), value)| {
-                        let item = self.array_item_rep(array.rep().array()?);
+                        let item = self.array_arg(array.rep().array()?).rep;
                         Some(Expr::SetItem {
                             array,
                             index,
