@@ -2117,14 +2117,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Declares the `__eq__` of each copy of a generic class of the prelude
     /// whose objects the program makes, which two uniform values of the
-    /// copy call. A list is never uniform, so a copy of `List` has none.
-    /// Returns `true` if it declares a function, `false` otherwise.
+    /// copy call. Returns `true` if it declares a function, `false` otherwise.
     pub(super) fn declare_copy_eqs(&self) -> bool {
         let mut declared = false;
         for class in self.all_classes() {
-            if self.list_class(Rep::Object(class)).is_some() {
-                continue;
-            }
             let waits = {
                 let classes = self.classes.borrow();
                 classes.get(class).copy.is_some()
@@ -2242,7 +2238,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .iter()
             .zip(nodes)
             .enumerate()
-            .map(|(i, ((_, rep), (node, shape)))| {
+            .map(|(i, ((_, rep), (_, shape)))| {
                 let field = u32::try_from(i).expect("fewer than 2^32 fields");
                 let theirs = Expr::Field {
                     object: Box::new(other()),
@@ -2250,7 +2246,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     field,
                     rep: *rep,
                 };
-                self.field_eq(self.own_field(class, field), theirs, site, node, shape)
+                self.field_eq(self.own_field(class, field), theirs, site, shape)
             })
             .collect::<Result<Vec<_>, Error>>()?
             .into_iter()
@@ -2264,23 +2260,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(func)
     }
 
-    /// Whether `ours` and `theirs`, the values of a field `node` of two
-    /// objects of a dataclass, are equal, as a `bool`. The field has the
-    /// type `shape`, and the code at `site` compares the values.
-    fn field_eq(
-        &self,
-        ours: Expr,
-        theirs: Expr,
-        site: Site,
-        node: &ast::StmtAnnAssign,
-        shape: Shape,
-    ) -> Result<Expr, Error> {
+    /// Whether `ours` and `theirs`, the values of a field of two objects
+    /// of a dataclass, are equal, as a `bool`. The field has the type
+    /// `shape`, and the code at `site` compares the values.
+    fn field_eq(&self, ours: Expr, theirs: Expr, site: Site, shape: Shape) -> Result<Expr, Error> {
         let rep = ours.rep();
-        if let Some(list) = self.list_class(rep) {
-            let rep = Rep::ObjectOrNone(list);
-            let coerced = |value| self.coerce(value, rep).expect("a list or None");
-            return self.list_call_at(node, "eq", vec![coerced(ours), coerced(theirs)], site);
-        }
         if self.calls_eq(
             (rep, || Some(shape.clone())),
             (rep, || Some(shape.clone())),

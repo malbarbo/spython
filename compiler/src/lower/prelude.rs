@@ -1257,7 +1257,8 @@ mod tests {
         );
         // The first type of list brings the functions that every type
         // shares. Each later one brings its own constructor, `__init__`,
-        // `done`, `append`, `grow` and `resized`, and nothing else.
+        // `done`, `append`, `grow` and `resized`, and the `__eq__`, `eq`
+        // and `exact` that a `==` of two uniform values calls.
         let types = |n| {
             let items = ["1", "'a'", "1.5"];
             let source: String = items
@@ -1268,8 +1269,8 @@ mod tests {
                 .collect();
             funcs(&source)
         };
-        assert_eq!(types(2) - types(1), 6);
-        assert_eq!(types(3) - types(2), 6);
+        assert_eq!(types(2) - types(1), 9);
+        assert_eq!(types(3) - types(2), 9);
     }
 
     #[test]

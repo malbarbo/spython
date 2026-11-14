@@ -136,14 +136,18 @@ impl Lowering<'_, '_> {
         site: Site,
     ) -> Result<Expr, Error> {
         let object = left.0.rep().class().is_some() || right.0.rep().class().is_some();
-        // CPython compares the items of two `dict`s or `set`s of two types,
-        // and the `__eq__` of a copy reads only a value of its own types.
+        // CPython compares the items of two lists, `dict`s or `set`s of two
+        // types, and the `__eq__` of a copy reads only a value of its own
+        // types.
         if let (Some(a), Some(b)) = (left.0.rep().class(), right.0.rep().class())
             && a != b
             && self.copy_file(a).is_some()
             && self.copy_file(b).is_some()
         {
-            return Err(unsupported(c, "a comparison of dicts or sets of two types"));
+            return Err(unsupported(
+                c,
+                "a comparison of lists, dicts or sets of two types",
+            ));
         }
         if order_methods(op).is_some() && object {
             return self.special_order(c, op, left, right, site);
@@ -190,6 +194,19 @@ impl Lowering<'_, '_> {
             .any(|rep| matches!(rep, Rep::Uniform | Rep::ObjectOrNone(_)))
         {
             return Err(unsupported(c, "an order of objects of a union"));
+        }
+        // The checker finds the order of a list in the typeshed, and the
+        // class `List` of the prelude has none.
+        let has = |rep, name| {
+            self.classes_of(rep, || None)
+                .into_iter()
+                .any(|class| self.method_func(class, name).is_some())
+        };
+        if reps.iter().any(|rep| self.list_class(*rep).is_some())
+            && !has(reps[0], name)
+            && !has(reps[1], reflected)
+        {
+            return Err(unsupported(c, "an order of lists"));
         }
         let method = |class, name| self.method_func(class, name).map(|func| (func, false));
         self.dispatch_binary(

@@ -74,12 +74,6 @@ fn what_a_list_lacks_yet_is_unsupported() {
     for (source, what) in [
         (
             indoc! {"
-            x: list[int] | str = [1]
-        "},
-            "a variable of this type",
-        ),
-        (
-            indoc! {"
             xs: list[None] = [None]
         "},
             "a list of this type",
@@ -401,27 +395,20 @@ fn a_comparison_of_lists_that_spython_lacks_is_unsupported() {
             indoc! {"
             b = [1] == [True]
         "},
-            "a comparison of two types of list",
+            "a comparison of lists, dicts or sets of two types",
         ),
         (
             indoc! {"
                 xs: list[int | None] = [1]
                 b = xs == [1]
             "},
-            "a comparison of two types of list",
+            "a comparison of lists, dicts or sets of two types",
         ),
         (
             indoc! {"
             b = [1] < [2]
         "},
             "an order of lists",
-        ),
-        (
-            indoc! {"
-                xs = [1]
-                b = xs == xs == xs
-            "},
-            "a chain of comparisons of lists",
         ),
     ] {
         assert_eq!(unsupported(source), what, "{source}");

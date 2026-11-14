@@ -790,12 +790,6 @@ impl<'a> Lowering<'a, '_> {
             .map(|operand| Ok((self.expr(operand)?, operand)))
             .collect::<Result<Vec<_>, Error>>()?;
         if operands
-            .iter()
-            .any(|(lowered, _)| self.list_class(lowered.rep()).is_some())
-        {
-            return self.list_compare(c, ops, operands);
-        }
-        if operands
             .windows(2)
             .zip(&ops)
             .any(|(pair, op)| matches!(pair, [left, right] if self.calls_special(left, right, *op)))
@@ -884,31 +878,6 @@ impl<'a> Lowering<'a, '_> {
             Box::new(first),
             ops.into_iter().zip(operands).collect(),
         ))
-    }
-
-    /// The comparison `c`, with `ops` and the lowered `operands`, where an
-    /// operand is a list. `==` of the module `list` of the prelude compares
-    /// two lists of the same type.
-    fn list_compare(
-        &self,
-        c: &ast::ExprCompare,
-        ops: Vec<CmpOp>,
-        operands: Vec<(Expr, &ast::Expr)>,
-    ) -> Result<Expr, Error> {
-        let what = ("a chain of comparisons of lists", "an order of lists");
-        self.equality(c, (ops, operands), what, |(left, _), (right, _)| {
-            let (a, b) = (self.list_class(left.rep()), self.list_class(right.rep()));
-            let list = match (left.rep(), right.rep()) {
-                _ if a.is_some() && a == b => a,
-                (_, Rep::None) => a,
-                (Rep::None, _) => b,
-                _ => None,
-            }
-            .ok_or_else(|| unsupported(c, "a comparison of two types of list"))?;
-            let rep = Rep::ObjectOrNone(list);
-            let coerced = |value| self.coerce(value, rep).expect("a list or None");
-            self.list_call(c, "eq", vec![coerced(left), coerced(right)])
-        })
     }
 
     /// The comparison `c`, with `ops` and the lowered `operands`, which has

@@ -815,9 +815,10 @@ fn eq_outside_the_accepted_form_is_unsupported() {
 }
 
 #[test]
-fn operator_methods_with_a_list_and_another_result_are_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
+fn operator_methods_with_a_list_and_another_result_run() {
+    same_as_cpython(
+        "operator_methods_with_a_list_and_another_result_run",
+        indoc! {"
             class A:
                 def __add__(self, other: 'A') -> list[int]:
                     return [1]
@@ -829,9 +830,8 @@ fn operator_methods_with_a_list_and_another_result_are_unsupported() {
                 pass
 
             a: A = B()
-            print(a + a)
-        "}),
-        "methods of an operator with results of two types"
+            print(a + a, A() + A())
+        "},
     );
 }
 

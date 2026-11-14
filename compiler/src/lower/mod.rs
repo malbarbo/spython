@@ -1319,10 +1319,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// Returns `true` if a uniform value may hold a value of `rep`, `false`
-    /// otherwise. The dispatch of a uniform value knows no list, no
-    /// function and no array yet.
+    /// otherwise. The dispatch of a uniform value knows no function and no
+    /// array yet.
     fn in_uniform(&self, rep: Rep) -> bool {
-        self.list_class(rep).is_none() && rep.func().is_none() && !matches!(rep, Rep::Array(_))
+        rep.func().is_none() && !matches!(rep, Rep::Array(_))
     }
 
     /// The copy of the class `List` of the prelude whose objects `rep`
@@ -1490,8 +1490,8 @@ impl Lowering<'_, '_> {
     }
 
     /// The narrowest rep that holds the values of `a` and the values of
-    /// `b`, and `None` when a list meets a value of another type, which
-    /// no rep holds yet.
+    /// `b`, and `None` when a function or an array meets a value of another
+    /// type, which no rep holds yet.
     fn join(&self, a: Rep, b: Rep) -> Option<Rep> {
         let pair = [a, b];
         Some(if self.holds(a, b) {

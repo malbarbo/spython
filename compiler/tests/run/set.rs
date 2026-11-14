@@ -541,6 +541,6 @@ fn a_comparison_of_sets_of_two_types_is_unsupported() {
             def f(a: set[int], b: set[str]) -> bool:
                 return a == b
         "}),
-        "a comparison of dicts or sets of two types"
+        "a comparison of lists, dicts or sets of two types"
     );
 }

@@ -430,16 +430,30 @@ fn a_value_of_object_holds_any_value_and_writes_it() {
 }
 
 #[test]
-fn a_list_as_an_object_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
+fn a_list_in_an_object_or_a_union_prints_and_compares_as_python() {
+    same_as_cpython(
+        "a_list_in_an_object_or_a_union_prints_and_compares_as_python",
+        indoc! {"
             def f(x: object) -> None:
-                print(x)
+                print(x, str(x), repr(x), f'{x}', x == [1, 2], x == 1)
+
+
+            def g(s: str) -> int | list[str]:
+                if s == '':
+                    return 0
+                return s.split()
 
 
             f([1, 2])
-        "}),
-        "an argument of this type"
+            f(['a', None])
+            f([[1], [2, 3]])
+            f(1)
+            x: list[int] | str = [1]
+            print(x, g('a b'), g(''), g('a') == ['a'], g('a') == g('a'), g('') == g('a'))
+            m = [[0, 0] for _ in range(2)]
+            m[0][1] = 5
+            print(m, m == [[0, 5], [0, 0]])
+        "},
     );
 }
 
