@@ -26,8 +26,8 @@ use crate::Error;
 use crate::cpython::dataclasses::{CLASS_NAMESPACE, mutable_default, mutable_default_frames};
 use crate::cpython::{Class, names};
 use crate::ir::{
-    Binding, ClassId, CmpOp, Expr, FuncId, Literal, LogicOp, Place, Rep, Site, Stmt, UserClass,
-    VarId,
+    Binding, ClassId, CmpOp, Expr, FuncId, GenericId, Literal, LogicOp, Place, Rep, Site, Stmt,
+    UserClass, VarId,
 };
 
 /// The classes of the module.
@@ -53,6 +53,9 @@ pub(super) struct Classes<'a> {
     /// The copy of each generic class of the prelude, by the file and the
     /// name of the class and what each of its type variables stands for.
     pub copies: HashMap<(File, String, Vec<TypeArg>), ClassId>,
+    /// The id of each generic class of the prelude, by its file and its
+    /// name.
+    pub generics: HashMap<(File, String), GenericId>,
     /// The function of each generic method of a copy, by the copy, the
     /// name of the method and what each of its type variables stands for.
     pub generic_methods: HashMap<(ClassId, String, Vec<TypeArg>), FuncId>,
@@ -163,6 +166,7 @@ impl<'a> Classes<'a> {
                             .find(|method| method.def.name.as_str() == "__eq__")
                     })
                     .and_then(|method| method.func),
+                generic: class.copy.as_ref().map(|copy| copy.generic),
             })
             .collect()
     }
@@ -239,6 +243,7 @@ pub(super) struct Declared<'a> {
 #[derive(Clone)]
 pub(super) struct ClassCopy {
     pub file: File,
+    pub generic: GenericId,
     pub types: Vec<(String, TypeArg)>,
 }
 
@@ -388,6 +393,23 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.prelude_class_of(unit, name, args)
     }
 
+    /// The id of the generic class `name` of the module of the prelude in
+    /// `file`, which the first call for it creates.
+    pub(super) fn generic_id(&self, file: File, name: &str) -> GenericId {
+        let mut classes = self.classes.borrow_mut();
+        let next = GenericId::new(classes.generics.len());
+        *classes
+            .generics
+            .entry((file, name.to_owned()))
+            .or_insert(next)
+    }
+
+    /// The generic class of the prelude that `class` copies, and `None`
+    /// for a class of the program.
+    pub(super) fn copy_generic(&self, class: ClassId) -> Option<GenericId> {
+        Some(self.classes.borrow().get(class).copy.as_ref()?.generic)
+    }
+
     /// The copy of the generic class `name` of the module of `unit` for
     /// what each of its type variables stands for in `args`, which the
     /// first call for it creates.
@@ -415,6 +437,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.types.replace(outer_types);
         self.unit.set(outer);
         let (checked, methods, nodes, fields) = form;
+        let generic = self.generic_id(unit.file, name);
         let mut classes = self.classes.borrow_mut();
         let id = ClassId::new(classes.list.len());
         classes.list.push(Declared {
@@ -441,6 +464,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             defaults: Vec::new(),
             copy: Some(ClassCopy {
                 file: unit.file,
+                generic,
                 types,
             }),
         });

@@ -169,14 +169,46 @@ fn isinstance_outside_the_accepted_form_is_unsupported() {
             "},
             "isinstance with this class",
         ),
-        (
-            indoc! {"
-                def f(v: object) -> bool:
-                    return isinstance(v, dict)
-            "},
-            "isinstance with this class",
-        ),
     ] {
         assert_eq!(unsupported(source), what, "{source}");
     }
+}
+
+#[test]
+fn isinstance_finds_a_list_a_dict_and_a_set_of_any_type() {
+    same_as_cpython(
+        "isinstance_finds_a_list_a_dict_and_a_set_of_any_type",
+        indoc! {"
+            def kind(x: object) -> str:
+                if isinstance(x, list):
+                    return 'list'
+                if isinstance(x, dict):
+                    return 'dict'
+                if isinstance(x, set):
+                    return 'set'
+                return 'other'
+
+
+            def size(x: int | list[str] | dict[str, int]) -> int:
+                if isinstance(x, list):
+                    return len(x)
+                if isinstance(x, dict):
+                    return len(x) * 10
+                return x
+
+
+            def first(xs: list[int] | None) -> int:
+                if isinstance(xs, list):
+                    return xs[0]
+                return -1
+
+
+            print(kind([1]), kind(['a']), kind([[1.5]]), kind({'a': 1}), kind({1: [2]}))
+            print(kind({1, 2}), kind({'a'}), kind(1), kind('a'), kind(None))
+            print(size(['a', 'b']), size({'a': 1}), size(7))
+            print(first([3]), first(None))
+            xs = [1]
+            print(isinstance(xs, list), isinstance(xs, dict), isinstance({1}, set))
+        "},
+    );
 }

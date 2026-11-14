@@ -74,6 +74,12 @@ id! {
     FuncTypeId, "types of functions";
 }
 
+impl GenericId {
+    pub fn new(index: usize) -> Self {
+        GenericId(u32::try_from(index).expect("fewer than 2^32 generic classes"))
+    }
+}
+
 /// A variable of the module, or of a function, by its place in the list
 /// of the variables of its scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,6 +124,10 @@ pub(crate) struct Import {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ClassId(u32);
 
+/// A generic class of the prelude, whose copies are classes of the module.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct GenericId(u32);
+
 pub(crate) struct UserClass {
     /// `true` when the program asks which globals got a value first.
     pub ordered: bool,
@@ -150,6 +160,8 @@ pub(crate) struct UserClass {
     /// lowering of a `==` of uniform values knows only the classes of the
     /// program, since a later type may make a new copy.
     pub copy_eq: Option<FuncId>,
+    /// The generic class of the prelude that the class copies.
+    pub generic: Option<GenericId>,
 }
 
 /// A type of array of the program, which the rep of its items tells apart.
@@ -512,6 +524,13 @@ pub(crate) enum Expr {
         value: Box<Expr>,
         rep: Option<Rep>,
         check: Option<(Binding, Check)>,
+    },
+    /// Whether `value`, a uniform value, is an object of a copy of
+    /// `generic`, as a `bool`. The module knows each copy, and the
+    /// lowering may make a copy after the test.
+    IsCopy {
+        value: Box<Expr>,
+        generic: GenericId,
     },
     /// An object that [`Expr::IsExact`] finds of `class`, as a value of the
     /// class.
@@ -1490,6 +1509,7 @@ impl Expr {
             | Expr::Is(..)
             | Expr::IsExact { .. }
             | Expr::IsInstance { .. }
+            | Expr::IsCopy { .. }
             | Expr::CodePointIs { .. }
             | Expr::IsClose { .. }
             | Expr::HashEq(..)

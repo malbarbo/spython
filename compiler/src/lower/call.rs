@@ -519,7 +519,7 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// `isinstance(x, t)` of a class of the program, or of `int`, `float`,
-    /// `bool`, `str`, `list` or `object`.
+    /// `bool`, `str`, `list`, `dict`, `set` or `object`.
     pub(super) fn isinstance(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let ([value, class], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return Err(unsupported(call, "this call of isinstance"));
@@ -541,7 +541,26 @@ impl<'a> Lowering<'a, '_> {
                 "float" => instance_of(from, Rep::Float, &[]),
                 "bool" => instance_of(from, Rep::Bool, &[]),
                 "str" => instance_of(from, Rep::Str, &[]),
-                "list" => self.list_class(from).map(Rep::Object),
+                name @ ("list" | "dict" | "set") => {
+                    let (module, generic) = match name {
+                        "list" => ("list", "List"),
+                        "dict" => ("dict", "Dict"),
+                        _ => ("set", "Set"),
+                    };
+                    let unit = self
+                        .prelude_unit(module)
+                        .ok_or_else(|| unsupported(class, "isinstance with this class"))?;
+                    let generic = self.generic_id(unit.file, generic);
+                    if from == Rep::Uniform {
+                        return Ok(Expr::IsCopy {
+                            value: Box::new(lowered),
+                            generic,
+                        });
+                    }
+                    from.class()
+                        .filter(|class| self.copy_generic(*class) == Some(generic))
+                        .map(Rep::Object)
+                }
                 _ => return Err(unsupported(class, "isinstance with this class")),
             };
             (rep, None)

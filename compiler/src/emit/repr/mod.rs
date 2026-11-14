@@ -19,8 +19,8 @@ use super::runtime::host::{Capture, Host};
 use crate::cpython::{Class, MATH_DOMAIN_ERROR, MEMORY_ERROR, Message, STR_INDEX_OUT_OF_RANGE};
 use crate::ir::{
     ArithOp, ArrayId, ArrayType, BitOp, Capture as CaptureOf, Case, Choice, ClassId, CmpOp,
-    CodePointSet, DivOp, FloatFunc2, FloatOp, FuncType, FuncTypeId, Literal, MathFunc, MathFunc2,
-    Rep, SiteFrame, UserClass,
+    CodePointSet, DivOp, FloatFunc2, FloatOp, FuncType, FuncTypeId, GenericId, Literal, MathFunc,
+    MathFunc2, Rep, SiteFrame, UserClass,
 };
 use array::ArrayRepr;
 use float::FloatRepr;
@@ -84,6 +84,8 @@ pub(crate) struct Reprs {
     copy_eqs: Vec<(ClassId, FuncIdx)>,
     /// The rep of the items of each type of array.
     array_items: Vec<Rep>,
+    /// The generic class of the prelude that each class copies.
+    generics: Vec<Option<GenericId>>,
     /// The struct of a node of the stack of the objects whose `repr` runs,
     /// with the object and the node under it, and the global of the top of
     /// the stack, when a class guards its `repr`.
@@ -152,6 +154,7 @@ impl Reprs {
             str_repr: None,
             copy_eqs: Vec::new(),
             array_items: arrays.iter().map(|array| array.item).collect(),
+            generics: classes.iter().map(|class| class.generic).collect(),
             repr_stack: None,
             cells: cells.to_vec(),
         };
@@ -826,11 +829,26 @@ impl Reprs {
             .collect()
     }
 
+    /// Pops a uniform value and pushes the `bool` of whether it is an
+    /// object of a copy of `generic`.
+    pub fn is_copy(&self, f: &mut FuncState, generic: GenericId) {
+        let classes = (0..self.layout.classes())
+            .filter(|&i| self.generics.get(i).copied().flatten() == Some(generic))
+            .map(ClassId::new)
+            .collect();
+        self.test_classes(f, classes, false);
+    }
+
     /// Pops a reference and pushes the `bool` of whether it is an object
     /// of `class` or of a class that descends from it, or null when
     /// `nullable` is `true`. Each test names an exact type.
     fn test_class(&self, f: &mut FuncState, class: ClassId, nullable: bool) {
-        let classes = self.descendants(class);
+        self.test_classes(f, self.descendants(class), nullable);
+    }
+
+    /// Pops a reference and pushes the `bool` of whether it is an object
+    /// of a class of `classes`, or null when `nullable` is `true`.
+    fn test_classes(&self, f: &mut FuncState, classes: Vec<ClassId>, nullable: bool) {
         if let [only] = *classes {
             let exact = self.layout.exact(only).heap_type();
             if nullable {

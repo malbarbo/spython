@@ -1711,6 +1711,10 @@ impl Emitter<'_> {
                 self.expr(f, value);
                 self.reprs.is_exact(f, *class);
             }
+            Expr::IsCopy { value, generic } => {
+                self.expr(f, value);
+                self.reprs.is_copy(f, *generic);
+            }
             Expr::IsInstance { value, rep, check } => {
                 self.expr(f, value);
                 if let Some((binding, check)) = check {
