@@ -135,14 +135,11 @@ class List[T]:
     def index(self, x: T, start: int | None = None, stop: int | None = None) -> int:
         """The index of the first item equal to `x`, between `start` and `stop`, which go from the
         end when they are negative."""
-        i = slice_start(start, self.length)
-        last = slice_end(stop, self.length)
-        while i < last and i < self.length:
-            y = array_get(self.items, i)
-            if same(y, x) or y == x:
-                return i
-            i += 1
-        raise ValueError(repr(x) + " is not in list")
+        n = self.length
+        i = find_item(self, x, slice_start(start, n), slice_end(stop, n))
+        if i < 0:
+            raise ValueError(repr(x) + " is not in list")
+        return i
 
     def count(self, x: T) -> int:
         n = 0
@@ -156,14 +153,10 @@ class List[T]:
 
     def remove(self, x: T) -> None:
         """Removes the first item equal to `x`."""
-        i = 0
-        while i < self.length:
-            y = array_get(self.items, i)
-            if same(y, x) or y == x:
-                self.pop(i)
-                return
-            i += 1
-        raise ValueError("list.remove(x): x not in list")
+        i = find_item(self, x, 0, self.length)
+        if i < 0:
+            raise ValueError("list.remove(x): x not in list")
+        self.pop(i)
 
     def clear(self) -> None:
         """Removes every item, and drops the array, so the items may go."""
@@ -187,6 +180,19 @@ class List[T]:
             array_set(self.items, j, x)
             i += 1
             j -= 1
+
+
+def find_item[T](xs: List[T], x: T, start: int, last: int) -> int:
+    """The index of the first item of `xs` equal to `x`, from `start` up to `last`, or -1. The
+    comparison has the item on the left, and a comparison that shortens `xs` ends the search
+    sooner."""
+    i = start
+    while i < last and i < xs.length:
+        y = array_get(xs.items, i)
+        if same(y, x) or y == x:
+            return i
+        i += 1
+    return -1
 
 
 def slice_of[T](xs: List[T], start: int | None, stop: int | None) -> List[T]:
