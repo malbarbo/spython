@@ -233,7 +233,7 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::Set(set) => self.set(expr, set),
             ast::Expr::Subscript(sub) => {
                 let value = self.expr(&sub.value)?;
-                if matches!(value.rep(), Rep::Object(_)) && self.list_class(value.rep()).is_some() {
+                if self.list_object(value.rep()).is_some() {
                     if let ast::Expr::Slice(slice) = &*sub.slice {
                         return self.list_slice(sub, value, slice);
                     }

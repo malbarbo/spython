@@ -1334,6 +1334,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
         is_list.then_some(class)
     }
 
+    /// The copy of the class `List` of the prelude whose objects `rep`
+    /// holds, and `None` for a rep that may hold `None` or of another type.
+    pub(super) fn list_object(&self, rep: Rep) -> Option<ClassId> {
+        match rep {
+            Rep::Object(_) => self.list_class(rep),
+            _ => None,
+        }
+    }
+
+    /// The copy of the class `List` of the prelude for items of the type
+    /// `item`.
+    pub(super) fn list_class_for(&self, item: TypeArg) -> Option<ClassId> {
+        let unit = self.prelude_unit("list")?;
+        self.prelude_class_of(unit, "List", vec![item])
+    }
+
     /// The rep of each item of a list of `rep`, which may hold `None` too,
     /// and `None` for a rep of another type.
     pub(super) fn list_item_of(&self, rep: Rep) -> Option<Rep> {

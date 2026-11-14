@@ -109,10 +109,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let receiver = self.expr(&attr.value)?;
         // `sort` takes a key, and its items need an order, which a method
         // of `List` cannot ask of them.
-        if name == "sort"
-            && matches!(receiver.rep(), Rep::Object(_))
-            && self.list_class(receiver.rep()).is_some()
-        {
+        if name == "sort" && self.list_object(receiver.rep()).is_some() {
             return self.list_sort(call, receiver);
         }
         if let Some(class) = receiver.rep().class()

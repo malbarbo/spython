@@ -365,10 +365,7 @@ impl<'a> Lowering<'a, '_> {
         }
         let seq = self.expr(iter)?;
         let rep = seq.rep();
-        let list = match rep {
-            Rep::Object(_) => self.list_class(rep),
-            _ => None,
-        };
+        let list = self.list_object(rep);
         if rep != Rep::Str && list.is_none() {
             return Err(unsupported(iter, "a for over this type"));
         }

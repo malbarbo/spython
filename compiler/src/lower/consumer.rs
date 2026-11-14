@@ -77,11 +77,8 @@ impl Lowering<'_, '_> {
                     return Err(unsupported(call, "min or max of values of two types"));
                 }
                 let classes = Vec::new();
-                let unit = self
-                    .prelude_unit("list")
-                    .expect("the module list of the prelude");
                 let list = self
-                    .prelude_class_of(unit, "List", vec![TypeArg { rep, classes }])
+                    .list_class_for(TypeArg { rep, classes })
                     .expect("the class List");
                 self.list_from(list, items, self.site(ruff_text_size::Ranged::range(call)))
             }

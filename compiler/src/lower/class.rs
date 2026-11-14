@@ -1049,7 +1049,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Stmt, Error> {
         let lowered = self.expr(value)?;
         let object = match lowered.rep() {
-            rep @ Rep::Object(_) if self.list_class(rep).is_some() => Some("list".to_owned()),
+            rep if self.list_object(rep).is_some() => Some("list".to_owned()),
             Rep::Object(class) if self.is_mutable(class) => Some(format!(
                 "__main__.{}",
                 self.classes.borrow().get(class).def.name
