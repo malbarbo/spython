@@ -2074,13 +2074,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(Shape::Instance(class, _)) if self.is_object(&class) => {
                 found.extend(self.all_classes());
             }
-            // A value of a class may be an object of a subclass.
-            Some(Shape::Instance(class, _) | Shape::EnumMember(class, _)) => {
-                let class = self.classes.borrow().ids.get(&class).copied();
-                if let Some(class) = class {
-                    found.extend(self.descendants(class));
-                }
-            }
             Some(Shape::Union(shapes)) => {
                 for shape in shapes {
                     self.add_classes_in(Some(shape), found);
@@ -2092,7 +2085,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     found.extend(arg.classes.iter().copied());
                 }
             }
-            _ => {}
+            // A value of a class may be an object of a subclass. A `list`,
+            // a `dict` and a `set` are objects of a copy of the prelude.
+            shape => {
+                if let Some(class) = self.rep_of(shape).and_then(|rep| rep.class()) {
+                    found.extend(self.descendants(class));
+                }
+            }
         }
     }
 

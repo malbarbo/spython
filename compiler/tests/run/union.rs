@@ -679,3 +679,27 @@ fn int_and_round_of_an_infinite_float_in_a_union_raise_as_python() {
         );
     }
 }
+
+#[test]
+fn a_dict_or_a_set_in_a_union_prints_and_compares_as_python() {
+    same_as_cpython(
+        "a_dict_or_a_set_in_a_union_prints_and_compares_as_python",
+        indoc! {"
+            def f(n: int) -> int | dict[str, int]:
+                if n == 0:
+                    return 0
+                return {'a': n}
+
+
+            def g(n: int) -> str | set[int]:
+                if n == 0:
+                    return 'z'
+                return {n, n + 1}
+
+
+            print(f(0), f(2), str(f(3)), repr(f(4)))
+            print(f(2) == {'a': 2}, f(2) == f(2), f(2) == f(3), f(0) == f(2))
+            print(g(0), g(3), g(3) == {3, 4}, g(0) == g(3))
+        "},
+    );
+}
