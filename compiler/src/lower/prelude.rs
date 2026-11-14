@@ -1242,7 +1242,21 @@ mod tests {
             funcs("xs = [1]\nys = [2]\nxs.append(2)\nys.append(3)\n"),
             one
         );
-        assert!(funcs("xs = [1]\nys = ['a']\nxs.append(2)\nys.append('b')\n") > one);
+        // The first type of list brings the functions that every type
+        // shares. Each later one brings its own constructor, `__init__`,
+        // `done`, `append`, `grow` and `resized`, and nothing else.
+        let types = |n| {
+            let items = ["1", "'a'", "1.5"];
+            let source: String = items
+                .iter()
+                .take(n)
+                .enumerate()
+                .map(|(i, item)| format!("xs{i} = [{item}]\nxs{i}.append({item})\n"))
+                .collect();
+            funcs(&source)
+        };
+        assert_eq!(types(2) - types(1), 6);
+        assert_eq!(types(3) - types(2), 6);
     }
 
     #[test]
@@ -1274,7 +1288,17 @@ mod tests {
             len("a: dict[str, int], b: dict[str, int]", "len(a) + len(b)"),
             one
         );
-        assert!(len("a: dict[str, int], b: dict[int, int]", "len(a) + len(b)") > one);
+        let two = len("a: dict[str, int], b: dict[int, int]", "len(a) + len(b)");
+        let three = len(
+            "a: dict[str, int], b: dict[int, int], c: dict[float, int]",
+            "len(a) + len(b) + len(c)",
+        );
+        // The first `len` brings `length` of `int.py`, which every type
+        // shares. Each type of dict brings the `__len__` of its copy and the
+        // slot that calls it, and nothing else.
+        assert_eq!(one, 4);
+        assert_eq!(two, 6);
+        assert_eq!(three, 8);
     }
 
     #[test]
