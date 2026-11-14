@@ -2,8 +2,9 @@
 `dict` of the program.
 
 The class follows the compact `dict` of CPython 3.13. Each entry has a `hash`, a key and a value,
-in the order of insertion. A table of indices gives the entry of each slot, -1 for an empty slot
-and -2 for the slot of a removed entry. A removed entry keeps its place until the table grows, so
+in the order of insertion. A table of indices gives the index of the entry of each slot plus 1, 0
+for an empty slot and -1 for the slot of a removed entry, so that a new table starts empty. A
+removed entry keeps its place until the table grows, so
 the growth of the table happens where it happens in CPython. The arrays of the entries have room
 for the entries that the table takes, two thirds of its slots, as in CPython."""
 
@@ -219,7 +220,7 @@ class Dict[K, V]:
         i = hash_slot(h, mask)
         perturb = h
         while True:
-            ix = array_get(indices, i)
+            ix = array_get(indices, i) - 1
             if ix >= 0:
                 k = array_get(self.keys, ix)
                 if same(k, key):
@@ -244,7 +245,7 @@ class Dict[K, V]:
         h = hash_of(key)
         ix = self.find(key, h)
         if ix >= 0:
-            array_set(self.indices, self.slot_of(h, ix), -2)
+            array_set(self.indices, self.slot_of(h, ix), -1)
             array_set(self.live, ix, False)
             self.used -= 1
         return ix
@@ -255,7 +256,7 @@ class Dict[K, V]:
         mask = array_len(indices) - 1
         i = hash_slot(h, mask)
         perturb = h
-        while array_get(indices, i) != ix:
+        while array_get(indices, i) != ix + 1:
             perturb = hash_shift(perturb)
             i = (i * 5 + 1 + hash_slot(perturb, mask)) & mask
         return i
@@ -266,7 +267,7 @@ class Dict[K, V]:
         mask = array_len(indices) - 1
         i = hash_slot(h, mask)
         perturb = h
-        while array_get(indices, i) >= 0:
+        while array_get(indices, i) > 0:
             perturb = hash_shift(perturb)
             i = (i * 5 + 1 + hash_slot(perturb, mask)) & mask
         return i
@@ -286,7 +287,7 @@ class Dict[K, V]:
             if self.usable <= 0:
                 self.resize(self.used * 3, True)
         n = self.entries
-        array_set(self.indices, self.empty_slot(h), n)
+        array_set(self.indices, self.empty_slot(h), n + 1)
         array_set(self.hashes, n, h)
         array_set(self.keys, n, key)
         array_set(self.values, n, value)
@@ -299,8 +300,6 @@ class Dict[K, V]:
         """Gives the `dict` an empty table of `size` slots, without entries, and arrays with room
         for the entries that the table takes."""
         indices: Array[int] = array_new(size)
-        for i in range(size):
-            array_set(indices, i, -1)
         room = size * 2 // 3
         hashes: Array[Hash] = array_new(room)
         keys: Array[K] = array_new(room)
@@ -322,25 +321,31 @@ class Dict[K, V]:
         size = 8
         while size < minsize:
             size *= 2
+        old_hashes = self.hashes
+        old_keys = self.keys
+        old_values = self.values
+        old_live = self.live
+        n = self.entries
+        used = self.used
+        self.new_table(size, unicode and self.unicode)
+        indices = self.indices
         hashes = self.hashes
         keys = self.keys
         values = self.values
         live = self.live
-        n = self.entries
-        used = self.used
-        self.new_table(size, unicode and self.unicode)
+        j = 0
         for i in range(n):
-            if array_get(live, i):
-                h = array_get(hashes, i)
-                j = self.entries
-                array_set(self.indices, self.empty_slot(h), j)
-                array_set(self.hashes, j, h)
-                array_set(self.keys, j, array_get(keys, i))
-                array_set(self.values, j, array_get(values, i))
-                array_set(self.live, j, True)
-                self.entries = j + 1
+            if array_get(old_live, i):
+                h = array_get(old_hashes, i)
+                array_set(indices, self.empty_slot(h), j + 1)
+                array_set(hashes, j, h)
+                array_set(keys, j, array_get(old_keys, i))
+                array_set(values, j, array_get(old_values, i))
+                array_set(live, j, True)
+                j += 1
+        self.entries = j
         self.used = used
-        self.usable -= self.entries
+        self.usable -= j
 
 
 class DictIter[K, V]:
