@@ -77,22 +77,48 @@ class Dict[K, V]:
         """Returns `True` if `other` is a `dict` with the same keys, each with an equal value,
         `False` otherwise. Each value of this `dict` is on the left of `==`, as in `dict_equal`."""
         o = exact(self, other)
-        if o is None:
+        if o is not None:
+            if self.used != o.used:
+                return False
+            i = 0
+            while i < self.entries:
+                if array_get(self.live, i):
+                    value = array_get(self.values, i)
+                    ix = o.find(array_get(self.keys, i), array_get(self.hashes, i))
+                    if ix < 0:
+                        return False
+                    found = array_get(o.values, ix)
+                    if not (same(value, found) or value == found):
+                        return False
+                i += 1
+            return True
+        # A `dict` of other types gives its keys and values as values of any type.
+        if not isinstance(other, Dict):
             return False
-        if self.used != o.used:
+        if self.used != other.__len__():
             return False
         i = 0
         while i < self.entries:
             if array_get(self.live, i):
                 value = array_get(self.values, i)
-                ix = o.find(array_get(self.keys, i), array_get(self.hashes, i))
+                ix = other.find_object(
+                    array_get(self.keys, i), array_get(self.hashes, i)
+                )
                 if ix < 0:
                     return False
-                found = array_get(o.values, ix)
-                if not (same(value, found) or value == found):
+                theirs = other.value_object(ix)
+                if not (same(value, theirs) or value == theirs):
                     return False
             i += 1
         return True
+
+    def find_object(self, key: object, h: Hash) -> int:
+        """`find` of a key of any type, for the `==` of a `dict` of other types."""
+        return self.find(key, h)
+
+    def value_object(self, ix: int) -> object:
+        """The value of the entry at `ix`, for the `==` of a `dict` of other types."""
+        return array_get(self.values, ix)
 
     def __contains__(self, key: K) -> bool:
         return self.find(key, hash_of(key)) >= 0
@@ -208,7 +234,7 @@ class Dict[K, V]:
             self.insert(key, hash_of(key), array_get(values, i))
         return self
 
-    def find(self, key: K, h: Hash) -> int:
+    def find[U](self, key: U, h: Hash) -> int:
         """The index of the entry of `key`, whose `hash` is `h`, or -1 when the `dict` has no such
         key. The key of the entry is on the left of `==`. A comparison that changes the table or
         removes the entry starts the search again, as in CPython."""

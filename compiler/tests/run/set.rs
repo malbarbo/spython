@@ -535,12 +535,20 @@ fn the_comparison_of_sets_compares_items_as_cpython_does() {
 }
 
 #[test]
-fn a_comparison_of_sets_of_two_types_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
+fn sets_of_two_types_compare_their_items() {
+    same_as_cpython(
+        "sets_of_two_types_compare_their_items",
+        indoc! {"
             def f(a: set[int], b: set[str]) -> bool:
                 return a == b
-        "}),
-        "a comparison of lists, dicts or sets of two types"
+
+
+            def same(x: object, y: object) -> bool:
+                return x == y
+
+
+            print(f({1}, {'1'}), {1, 2} == {1.0, 2.0}, {1} == {True}, {1, 2} != {1.0})
+            print(same({1, 2}, {2.0, 1.0}), same({1}, {'a'}), same({1}, [1]))
+        "},
     );
 }

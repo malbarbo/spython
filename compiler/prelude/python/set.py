@@ -103,7 +103,7 @@ class Set[T]:
             return True
         return same(key, key) and not same(array_get(keys, i), key)
 
-    def find(self, key: T, h: Hash) -> int:
+    def find[U](self, key: U, h: Hash) -> int:
         """The slot of `key`, whose `hash` is `h`, or -1 when the `set` has no such item. The item
         of the slot is on the left of `==`. A comparison that changes the table or the slot starts
         the search again, as `set_lookkey` does."""
@@ -286,13 +286,31 @@ class Set[T]:
         return SetIter(self)
 
     def __eq__(self, other: object) -> bool:
-        """Returns `True` if `other` is a `set` with the same items, `False` otherwise."""
+        """Returns `True` if `other` is a `set` with the same items, `False` otherwise. A `set` of
+        another type gives its items as values of any type."""
         o = exact(self, other)
-        if o is None:
+        if o is not None:
+            return self.used == o.used and self.issubset(o)
+        if not isinstance(other, Set):
             return False
-        if self.used != o.used:
+        if self.used != other.__len__():
             return False
-        return self.issubset(o)
+        i = 0
+        while i <= self.mask:
+            if array_get(self.states, i) == 1:
+                if (
+                    other.find_object(
+                        array_get(self.keys, i), array_get(self.hashes, i)
+                    )
+                    < 0
+                ):
+                    return False
+            i += 1
+        return True
+
+    def find_object(self, key: object, h: Hash) -> int:
+        """`find` of an item of any type, for the `==` of a `set` of another type."""
+        return self.find(key, h)
 
     def __le__(self, other: Set[T]) -> bool:
         return self.issubset(other)

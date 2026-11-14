@@ -672,13 +672,18 @@ fn a_nan_in_a_dict_is_never_equal() {
 }
 
 #[test]
-fn a_comparison_of_dicts_of_two_types_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
+fn dicts_of_two_types_compare_their_keys_and_values() {
+    same_as_cpython(
+        "dicts_of_two_types_compare_their_keys_and_values",
+        indoc! {"
+            def same(x: object, y: object) -> bool:
+                return x == y
+
+
             a = {'x': 1}
             b = {'x': 1.0}
-            print(a == b)
-        "}),
-        "a comparison of lists, dicts or sets of two types"
+            print(a == b, {1: 2} == {1.0: 2}, {1: 2} == {True: 2.0}, {1: 'a'} == {1: 2})
+            print(same({1: [1]}, {1.0: [1.0]}), same({'a': 1}, {1: 1}), same({1: 2}, {1: 2, 3: 4}))
+        "},
     );
 }

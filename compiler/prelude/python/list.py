@@ -79,9 +79,27 @@ class List[T]:
         return xs.done(items)
 
     def __eq__(self, other: object) -> bool:
-        """Returns `True` if `other` is a list of the same type with equal items, `False`
-        otherwise."""
-        return eq(self, exact(self, other))
+        """Returns `True` if `other` is a list with equal items, `False` otherwise. A list of
+        another type gives its items as values of any type, as in `list_richcompare`."""
+        o = exact(self, other)
+        if o is not None:
+            return eq(self, o)
+        if not isinstance(other, List):
+            return False
+        if self.length != other.__len__():
+            return False
+        i = 0
+        while i < self.length and i < other.__len__():
+            x = array_get(self.items, i)
+            y = other.object_at(i)
+            if not (same(x, y) or x == y):
+                return False
+            i += 1
+        return self.length == other.__len__()
+
+    def object_at(self, i: int) -> object:
+        """The item at `i`, for the `==` of a list of another type."""
+        return array_get(self.items, i)
 
     def __repr__(self) -> str:
         return repr_of(self)

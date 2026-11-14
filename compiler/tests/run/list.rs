@@ -389,30 +389,35 @@ fn equal_lists_have_equal_items_in_the_same_order() {
 }
 
 #[test]
-fn a_comparison_of_lists_that_spython_lacks_is_unsupported() {
-    for (source, what) in [
-        (
-            indoc! {"
-            b = [1] == [True]
-        "},
-            "a comparison of lists, dicts or sets of two types",
-        ),
-        (
-            indoc! {"
-                xs: list[int | None] = [1]
-                b = xs == [1]
-            "},
-            "a comparison of lists, dicts or sets of two types",
-        ),
-        (
-            indoc! {"
+fn an_order_of_lists_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
             b = [1] < [2]
+        "}),
+        "an order of lists"
+    );
+}
+
+/// Two lists of two types are equal when their items are, as `[1]` and
+/// `[1.0]`, and an object or a union may hold a list of any type.
+#[test]
+fn lists_of_two_types_compare_their_items() {
+    same_as_cpython(
+        "lists_of_two_types_compare_their_items",
+        indoc! {"
+            def same(x: object, y: object) -> bool:
+                return x == y
+
+
+            xs: list[int | None] = [1]
+            empty: list[str] = []
+            nothing: list[int] = []
+            print([1] == [True], xs == [1], [1] == xs, [1, 2] != [1.0, 2.0])
+            print(empty == nothing, [[1], [2]] == [[1.0], [True + 1]], ['1'] == [1])
+            print(same([1], [1.0]), same([1, 2], [1.0, 2.5]), same([1], [1, 2]))
+            print(same([[1.5]], [[1.5]]), same(['a'], ['a']), same([1], 'a'))
         "},
-            "an order of lists",
-        ),
-    ] {
-        assert_eq!(unsupported(source), what, "{source}");
-    }
+    );
 }
 
 #[test]
