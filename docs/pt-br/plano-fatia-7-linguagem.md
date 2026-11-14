@@ -52,7 +52,7 @@ compilador recusa, com o primeiro nível em que o checker aceita.
 | `print(..., end="")` e `sep=` | 0 |
 | o formato de f-string, como `{x:.2f}`, `{n:03d}`, `{x!r}` e `{x=}` | 0 |
 | `str()` e f-string de `None` e de uma união, como `f"{x}"` com `x: int \| None` | 0 |
-| uma variável com valores de dois tipos, como `m = None` e depois `m = x` | 0 |
+| uma variável com valores de mais de um tipo, como `m = None` e depois `m = x` | 0 |
 | `s.split(",")`, `split` com `maxsplit`, `rsplit`, `splitlines`, um argumento nomeado num método de `str` | 0 |
 | `~n`, `<<`, `>>`, `:=`, `exit()`, `pow` com três argumentos, `bin`, `hex`, `oct` | 0 |
 | `List`, `Dict`, `Optional`, `Union`, `Final`, `Literal`, `Self`, `Never`, `cast`, `overload`, `assert_never` de `typing` | 0 |
@@ -142,8 +142,8 @@ análise achou.
    um `object`, com o `print`, o `==` e o `isinstance`. Antes, a lista
    vira uma classe do prelude, como diz a seção "A lista como classe do
    prelude".
-7. A variável com valores de dois tipos, que ganha a `Rep` da união que o
-   `ty` declara para ela.
+7. A variável com valores de mais de um tipo, que ganha a `Rep` da união
+   que o `ty` declara para ela.
 8. `:=`, inclusive dentro de uma compreensão, onde o nome é da função em
    volta.
 9. De `typing`, os nomes antigos (`List`, `Dict`, `Set`, `Tuple`,
