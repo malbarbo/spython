@@ -293,7 +293,9 @@ A parte tem quatro etapas, cada uma com o seu portão.
 48. `finally`, com `return`, `break` e `continue` dentro do `try` e do
     `finally`, `with` com várias expressões e entre parênteses, `del` de
     um nome, de um item e de uma fatia, e `exit()` e `quit()` com
-    `SystemExit`.
+    `SystemExit`. O `sort` e o `sort_key` de `sort.py` devolvem os itens
+    à lista num `finally`, porque uma `key` ou uma comparação que lança
+    deixa hoje a lista vazia, e o CPython a devolve com os itens.
 49. `raise ... from ...`, `from None`, o `__context__` de toda exceção
     lançada e as duas mensagens de encadeamento do traceback.
 
