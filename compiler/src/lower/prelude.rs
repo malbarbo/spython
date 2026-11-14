@@ -987,8 +987,9 @@ fn type_map(
     };
     for (shape, rep) in params.iter().zip(args) {
         let (mut shape, mut rep) = (shape, *rep);
-        // An object or `None` is an object for `List[T] | None`.
-        if let (Shape::Union(shapes), Rep::ObjectOrNone(class)) = (shape, rep)
+        // An object, or an object or `None`, is an object for `List[T] |
+        // None`.
+        if let (Shape::Union(shapes), Rep::Object(class) | Rep::ObjectOrNone(class)) = (shape, rep)
             && let [member] = &shapes
                 .iter()
                 .filter(|shape| !matches!(shape, Shape::None))
