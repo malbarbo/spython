@@ -603,6 +603,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// A read or a call may come before the assignment, as in a loop, so
     /// every variable has a rep before the lowering of the code starts.
     fn declare_vars(&self, bindings: &Bindings<'a>) -> Result<(), Error> {
+        let mut nones = Vec::new();
         // The module declares its imports, classes and functions. Inside a
         // function, a `def` is a variable.
         if self.scope.borrow().is_none() {
@@ -616,7 +617,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             self.declare_methods()?;
             for def in &bindings.defs {
                 self.declare_func(def)?;
-                self.declare_globals(def)?;
+                nones.extend(self.declare_globals(def)?);
             }
         } else {
             for def in &bindings.defs {
@@ -629,20 +630,33 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .as_ref()
                 .is_none_or(|scope| scope.is_local(name))
         };
-        self.declare_assigned(&bindings.assignments, keep)?;
-        self.declare_loops(&bindings.loops, keep)
+        nones.extend(self.declare_assigned(&bindings.assignments, keep)?);
+        self.declare_loops(&bindings.loops, keep)?;
+        // A `None` joins the other values of a variable once they are all
+        // declared. A variable of `None` alone has no rep.
+        for (name, value) in nones {
+            let declared = match self.scope.borrow().as_ref() {
+                Some(scope) if scope.is_local(name) => scope.vars.find(name).is_some(),
+                _ => self.vars.borrow().find(name).is_some(),
+            };
+            if declared {
+                self.declare_var(name, Rep::None, value)?;
+            }
+        }
+        Ok(())
     }
 
     /// Declares in the module each global that `def` assigns, since the
     /// code of the module may read it.
-    fn declare_globals(&self, def: &'a ast::StmtFunctionDef) -> Result<(), Error> {
+    fn declare_globals(&self, def: &'a ast::StmtFunctionDef) -> Result<Nones<'a>, Error> {
         let bindings = Bindings::of(&def.body);
         self.assigned_globals
             .borrow_mut()
             .extend(bindings.globals.iter().map(|name| (*name).to_owned()));
         let keep = |name: &str| bindings.globals.contains(name);
-        self.declare_assigned(&bindings.assignments, keep)?;
-        self.declare_loops(&bindings.loops, keep)
+        let nones = self.declare_assigned(&bindings.assignments, keep)?;
+        self.declare_loops(&bindings.loops, keep)?;
+        Ok(nones)
     }
 
     /// Declares the target of each `for` of `loops` whose name `keep`
@@ -688,12 +702,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// Declares each variable of `assigned` whose name `keep` accepts, in
-    /// the scope that the lowering is in.
+    /// the scope that the lowering is in, and gives the assignments of
+    /// `None`, which wait for the other values of their variable.
     fn declare_assigned(
         &self,
         assigned: &[Assigned<'a>],
         keep: impl Fn(&str) -> bool,
-    ) -> Result<(), Error> {
+    ) -> Result<Nones<'a>, Error> {
+        let mut nones = Vec::new();
         for (targets, value, annotated) in assigned {
             for target in *targets {
                 // An annotation declares the rep of the variable, and the
@@ -712,6 +728,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .module_copy(targets, value)
                     .and_then(|(_, from)| self.vars.borrow().find(from))
                     .map(|(_, rep)| rep);
+                let none = shape == Some(Shape::None);
                 let rep = match (self.rep_of(shape), copied) {
                     (Some(rep), Some(copied)) => Some(
                         self.join(rep, copied)
@@ -719,15 +736,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     ),
                     (rep, copied) => rep.or(copied),
                 };
-                if let ast::Expr::Name(name) = target
-                    && keep(name.id.as_str())
-                    && let Some(rep) = rep
-                {
-                    self.declare_var(name.id.as_str(), rep, value)?;
+                let ast::Expr::Name(name) = target else {
+                    continue;
+                };
+                if !keep(name.id.as_str()) {
+                    continue;
+                }
+                match rep {
+                    Some(rep) => self.declare_var(name.id.as_str(), rep, value)?,
+                    None if none => nones.push((name.id.as_str(), *value)),
+                    None => {}
                 }
             }
         }
-        Ok(())
+        Ok(nones)
     }
 
     fn declare_var(&self, name: &str, rep: Rep, value: &impl Ranged) -> Result<(), Error> {
@@ -750,10 +772,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         };
         match vars.find(name) {
-            Some((_, declared)) if !self.holds(declared, rep) => {
-                Err(unsupported(value, "a variable with values of two types"))
+            // A variable with values of more than one type holds them all,
+            // and each read narrows to the type the checker gives it there.
+            Some((id, declared)) => {
+                let joined = self
+                    .join(declared, rep)
+                    .ok_or_else(|| unsupported(value, "a variable with values of two types"))?;
+                check_self(name, joined, value)?;
+                vars.get_mut(id).rep = joined;
+                Ok(())
             }
-            Some(_) => Ok(()),
             None => {
                 vars.add(name, rep);
                 Ok(())
@@ -1544,6 +1572,9 @@ impl Lowering<'_, '_> {
         reps.try_fold(first, |a, b| self.join(a, b))
     }
 }
+
+/// The assignments of `None`, by the name of the variable and the value.
+type Nones<'a> = Vec<(&'a str, &'a ast::Expr)>;
 
 /// Refuses a variable `self` of a union or of a class. The suggestion of a
 /// `NameError` looks for an attribute in the value of `self`, and the

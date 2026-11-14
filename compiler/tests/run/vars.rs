@@ -137,13 +137,97 @@ fn a_read_before_the_assignment_of_a_builtin_name_is_unsupported() {
 }
 
 #[test]
-fn a_variable_with_values_of_two_types_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
+fn a_variable_holds_values_of_two_types() {
+    same_as_cpython(
+        "a_variable_holds_values_of_two_types",
+        indoc! {"
             x = 1
+            print(x + 1)
             x = 'a'
-        "}),
-        "a variable with values of two types"
+            print(x + 'b')
+        "},
+    );
+}
+
+#[test]
+fn a_variable_holds_values_of_three_types_in_a_loop() {
+    same_as_cpython(
+        "a_variable_holds_values_of_three_types_in_a_loop",
+        indoc! {"
+            def f() -> None:
+                x = None
+                for i in range(4):
+                    print(x)
+                    if i % 2 == 0:
+                        x = i
+                    else:
+                        x = str(i) + '!'
+                print(x)
+                y = 1.5
+                y = 2
+                print(y, y == 2, isinstance(y, int))
+
+            f()
+        "},
+    );
+}
+
+#[test]
+fn a_variable_of_none_and_a_value_keeps_the_largest() {
+    same_as_cpython(
+        "a_variable_of_none_and_a_value_keeps_the_largest",
+        indoc! {"
+            def largest(xs: list[int]) -> int | None:
+                m = None
+                for x in xs:
+                    if m is None or x > m:
+                        m = x
+                return m
+
+            def longest(xs: list[str]) -> str:
+                m = None
+                for x in xs:
+                    if m is None or len(x) > len(m):
+                        m = x
+                if m is None:
+                    return ''
+                return m
+
+            class P:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+            def first(ps: list[P]) -> int:
+                m = None
+                for p in ps:
+                    if m is None:
+                        m = p
+                if m is None:
+                    return -1
+                return m.n
+
+            print(largest([3, 1, 4]), largest([]))
+            print(longest(['a', 'abc', 'ab']), longest([]))
+            print(first([P(7), P(8)]), first([]))
+        "},
+    );
+}
+
+#[test]
+fn a_variable_of_floats_and_lists_reads_each_value() {
+    same_as_cpython(
+        "a_variable_of_floats_and_lists_reads_each_value",
+        indoc! {"
+            v = 2.5
+            print(v * 2)
+            v = [1, 2]
+            v.append(3)
+            print(v, len(v))
+            v = {'a': 1}
+            print(v['a'], v)
+        "},
     );
 }
 
@@ -154,5 +238,70 @@ fn a_variable_of_none_is_unsupported() {
         x = print(1)
     "}),
         "a variable of this type"
+    );
+}
+
+#[test]
+fn a_read_takes_the_type_of_the_values_that_reach_it() {
+    same_as_cpython(
+        "a_read_takes_the_type_of_the_values_that_reach_it",
+        indoc! {"
+            def f(c: bool) -> None:
+                x = None
+                if c:
+                    x = 'a'
+                y = 3
+                if c:
+                    y = None
+                    print(y)
+                    y = 'z'
+                if x is not None:
+                    print(x.upper())
+                print(y, x)
+                z = 1
+                while z is not None:
+                    z = None if z == 3 else z + 1
+                    print(z)
+
+            f(True)
+            f(False)
+        "},
+    );
+}
+
+#[test]
+fn a_variable_of_two_types_holds_a_function_and_is_captured() {
+    same_as_cpython(
+        "a_variable_of_two_types_holds_a_function_and_is_captured",
+        indoc! {"
+            def double(n: int) -> int:
+                return 2 * n
+
+
+            def g(c: int) -> None:
+                x = 1
+                if c == 1:
+                    x = 'a'
+                elif c == 2:
+                    x = None
+                if not isinstance(x, int):
+                    print(x)
+                if isinstance(x, int):
+                    x += 1
+                f = None
+                if c > 0:
+                    f = double
+                if f is not None:
+                    print(f(c))
+
+                def show() -> None:
+                    print('show', x)
+
+                show()
+
+
+            for c in range(3):
+                g(c)
+        "},
     );
 }

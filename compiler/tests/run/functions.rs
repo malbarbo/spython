@@ -123,17 +123,36 @@ fn a_global_read_before_its_assignment_raises_name_error() {
 }
 
 #[test]
-fn a_global_with_values_of_two_types_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
-                x = 1
+fn a_global_holds_the_values_that_a_function_assigns() {
+    same_as_cpython(
+        "a_global_holds_the_values_that_a_function_assigns",
+        indoc! {"
+            x = 1
+            m = None
 
 
-                def f() -> None:
-                    global x
-                    x = 'a'  # ty: ignore[invalid-assignment]
-            "}),
-        "a variable with values of two types"
+            def f() -> None:
+                global x
+                x = 'a'
+
+
+            def g() -> None:
+                print(x)
+
+
+            def setm(v: int) -> None:
+                global m
+                m = v
+
+
+            g()
+            f()
+            g()
+            print(x)
+            print(m)
+            setm(4)
+            print(m)
+        "},
     );
 }
 
