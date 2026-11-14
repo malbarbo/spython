@@ -715,13 +715,6 @@ impl<'a> Lowering<'a, '_> {
         {
             let sub = self.expr(left)?;
             let s = self.expr(right)?;
-            if self.list_class(s.rep()).is_some() {
-                let is_in = self.list_in(c, sub, (s, right))?;
-                return Ok(match op {
-                    ast::CmpOp::In => is_in,
-                    _ => Expr::Not(Box::new(is_in)),
-                });
-            }
             if s.rep().class().is_some() {
                 let is_in = self.special_contains(c, sub, s)?;
                 return Ok(match op {
@@ -903,20 +896,6 @@ impl<'a> Lowering<'a, '_> {
         })
     }
 
-    /// `x in xs` of `c`, with `xs` a list, which `contains` of the module
-    /// `list` of the prelude gives. `x` runs first, as in CPython.
-    fn list_in(
-        &self,
-        c: &ast::ExprCompare,
-        x: Expr,
-        (xs, node): (Expr, &ast::Expr),
-    ) -> Result<Expr, Error> {
-        let Rep::Object(_) = xs.rep() else {
-            return Err(unsupported(node, "in of a list that may be None"));
-        };
-        self.list_call(c, "contains", vec![x, xs])
-    }
-
     /// The operator `op` of `node` on two lowered operands, each with the
     /// node it comes from.
     pub(super) fn binary(
@@ -926,19 +905,6 @@ impl<'a> Lowering<'a, '_> {
         (left, left_node): (Expr, &ast::Expr),
         (right, right_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
-        let lists = (self.list_class(left.rep()), self.list_class(right.rep()));
-        match (op, left.rep(), right.rep(), lists) {
-            (ast::Operator::Add, Rep::Object(a), Rep::Object(b), (Some(_), Some(_))) if a == b => {
-                return self.list_call(node, "concat", vec![left, right]);
-            }
-            (ast::Operator::Add, _, _, (Some(_), Some(_))) => {
-                return Err(unsupported(node, "a + of two types of list"));
-            }
-            (_, _, _, (Some(_), _) | (_, Some(_))) => {
-                return Err(unsupported(node, "this operator"));
-            }
-            _ => {}
-        }
         if left.rep().class().is_some() || right.rep().class().is_some() {
             return self.special_arith(node, (op, augmented), left, right);
         }

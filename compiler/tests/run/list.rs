@@ -701,14 +701,14 @@ fn what_plus_of_lists_lacks_is_unsupported() {
                 ys = [True]
                 zs = xs + ys
             "},
-            "a + of two types of list",
+            "an operator with an operand of this type",
         ),
         (
             indoc! {"
                 xs = [1]
                 ys = xs * 2
             "},
-            "this operator",
+            "this operator on an object",
         ),
     ] {
         assert_eq!(unsupported(source), what, "{source}");

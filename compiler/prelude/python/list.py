@@ -58,7 +58,25 @@ class List[T]:
         array_set(self.items, i, x)
 
     def __contains__(self, x: T) -> bool:
-        return contains(x, self)
+        """Returns `True` if an item is equal to `x`, `False` otherwise. The comparison has the
+        item on the left. An item that is `x` itself is equal to it without the comparison."""
+        i = 0
+        while i < self.length:
+            y = array_get(self.items, i)
+            if same(y, x) or y == x:
+                return True
+            i += 1
+        return False
+
+    def __add__(self, other: List[T]) -> List[T]:
+        """A new list with the items of `self` and then the items of `other`."""
+        n = self.length
+        m = other.length
+        items: Array[T] = array_new(n + m)
+        array_copy(items, 0, self.items, 0, n)
+        array_copy(items, n, other.items, 0, m)
+        xs: List[T] = List()
+        return xs.done(items)
 
     def __eq__(self, other: object) -> bool:
         """Returns `True` if `other` is a list of the same type with equal items, `False`
@@ -168,29 +186,6 @@ class List[T]:
             array_set(self.items, j, x)
             i += 1
             j -= 1
-
-
-def contains[T](x: T, xs: List[T]) -> bool:
-    """`x in xs`, which compares each item with `x`, with the item on the left. An item that is
-    `x` itself is equal to it without the comparison."""
-    i = 0
-    while i < xs.length:
-        y = array_get(xs.items, i)
-        if same(y, x) or y == x:
-            return True
-        i += 1
-    return False
-
-
-def concat[T](xs: List[T], ys: List[T]) -> List[T]:
-    """`xs + ys`, a new list with the items of `xs` and then the items of `ys`."""
-    n = xs.length
-    m = ys.length
-    items: Array[T] = array_new(n + m)
-    array_copy(items, 0, xs.items, 0, n)
-    array_copy(items, n, ys.items, 0, m)
-    zs: List[T] = List()
-    return zs.done(items)
 
 
 def slice_of[T](xs: List[T], start: int | None, stop: int | None) -> List[T]:
