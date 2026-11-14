@@ -23,7 +23,9 @@ from __spython_prelude__.slices import (
 
 
 class List[T]:
-    # The items, from the first one. The array may have room for more.
+    # The items, from the first one. The array may have room for more. A `for` over a list reads
+    # `items` and `length` by name, and a literal calls `done`, so the compiler has to change
+    # with these names.
     items: Array[T]
     length: int
 
