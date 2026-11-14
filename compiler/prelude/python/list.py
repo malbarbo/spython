@@ -105,7 +105,8 @@ class List[T]:
         if j < 0 or j >= n:
             raise IndexError("pop index out of range")
         x = array_get(self.items, j)
-        array_copy(self.items, j, self.items, j + 1, n - j - 1)
+        if j < n - 1:
+            array_copy(self.items, j, self.items, j + 1, n - j - 1)
         array_clear(self.items, n - 1, 1)
         self.length = n - 1
         return x
