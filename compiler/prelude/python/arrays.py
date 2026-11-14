@@ -6,9 +6,7 @@ from __spython_prelude__.intrinsics import Array, array_copy, array_len, array_n
 
 def copied[T](a: Array[T]) -> Array[T]:
     """A new array with the items of `a`."""
-    b: Array[T] = array_new(array_len(a))
-    array_copy(b, 0, a, 0, array_len(a))
-    return b
+    return resized(a, array_len(a))
 
 
 def resized[T](a: Array[T], length: int) -> Array[T]:
