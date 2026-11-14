@@ -2086,6 +2086,29 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (0..self.classes.borrow().list.len()).map(ClassId::new)
     }
 
+    /// The class of each object that a value of `shape` may be, for the
+    /// `str` of the value. A value of `object` may be an object of a copy
+    /// that the lowering makes later, and the end of the lowering makes
+    /// the `str` of each one.
+    pub(super) fn str_classes_in(&self, shape: Option<Shape>) -> Vec<ClassId> {
+        if self.takes_any_class(shape.as_ref()) {
+            self.object_str.set(true);
+        }
+        self.classes_in(shape)
+    }
+
+    /// Returns `true` if a value of `shape` may be an object of any class,
+    /// `false` otherwise.
+    fn takes_any_class(&self, shape: Option<&Shape>) -> bool {
+        match shape {
+            Some(Shape::Instance(class, _)) => self.is_object(class),
+            Some(Shape::Union(shapes)) => {
+                shapes.iter().any(|shape| self.takes_any_class(Some(shape)))
+            }
+            _ => false,
+        }
+    }
+
     /// The class of each object that a value of `shape` may be.
     pub(super) fn classes_in(&self, shape: Option<Shape>) -> Vec<ClassId> {
         let mut found = Vec::new();

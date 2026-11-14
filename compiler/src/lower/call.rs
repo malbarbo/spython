@@ -310,7 +310,7 @@ impl<'a> Lowering<'a, '_> {
                         self.class_conversion(class, false);
                     }
                     Rep::Uniform => {
-                        for class in self.classes_in(expr_shape(self.model(), arg)) {
+                        for class in self.str_classes_in(expr_shape(self.model(), arg)) {
                             self.class_conversion(class, false);
                         }
                     }

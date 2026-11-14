@@ -717,3 +717,27 @@ fn a_dict_or_a_set_in_a_union_prints_and_compares_as_python() {
         "},
     );
 }
+
+/// A function of the program may write an object of a copy of the prelude
+/// that the lowering makes after the function.
+#[test]
+fn an_object_writes_a_list_dict_or_set_of_a_later_type() {
+    same_as_cpython(
+        "an_object_writes_a_list_dict_or_set_of_a_later_type",
+        indoc! {"
+            def f(x: object) -> None:
+                print(x, str(x), repr(x), f'{x}', x == x)
+
+
+            def g() -> None:
+                f([1.5])
+                f({'a': [2.5]})
+                f({3})
+                f([[True]])
+
+
+            f(1)
+            g()
+        "},
+    );
+}

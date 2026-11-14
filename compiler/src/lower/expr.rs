@@ -631,7 +631,7 @@ impl<'a> Lowering<'a, '_> {
             Rep::Hash | Rep::Array(_) => Err(unsupported(node, "str of this type")),
             Rep::Func(_) => Err(unsupported(node, "str of a function")),
             Rep::Uniform => {
-                for class in self.classes_in(expr_shape(self.model(), node)) {
+                for class in self.str_classes_in(expr_shape(self.model(), node)) {
                     self.class_conversion(class, false);
                 }
                 Ok(Expr::UniformStr {

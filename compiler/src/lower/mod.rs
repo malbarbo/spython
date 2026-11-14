@@ -96,6 +96,7 @@ pub(crate) fn lower(
         types: RefCell::new(Vec::new()),
         raises: Cell::new(false),
         uniform_repr: Cell::new(false),
+        object_str: Cell::new(false),
         annotation: Cell::new(None),
         uniform_hash: Cell::new(None),
     };
@@ -114,22 +115,32 @@ pub(crate) fn lower(
     // and its code may convert another object. The code of the `__eq__` of
     // a copy may make another copy.
     let mut str_repr = None;
-    // The classes up to here have the function of their `repr`.
+    // The classes up to here have the function of their `repr`, and of
+    // their `str`.
     let mut with_repr = 0;
+    let mut with_str = 0;
+    let classes = || lowering.classes.borrow().list.len();
     let pending = |str_repr: &Option<_>, with_repr| {
-        lowering.uniform_repr.get()
-            && (str_repr.is_none() || with_repr < lowering.classes.borrow().list.len())
+        lowering.uniform_repr.get() && (str_repr.is_none() || with_repr < classes())
     };
+    let pending_str = |with_str| lowering.object_str.get() && with_str < classes();
     loop {
         if pending(&str_repr, with_repr) {
-            let classes = lowering.classes.borrow().list.len();
+            let classes = classes();
             str_repr = Some(lowering.uniform_reprs(with_repr..classes)?);
             with_repr = classes;
+        }
+        if pending_str(with_str) {
+            let classes = classes();
+            for i in with_str..classes {
+                lowering.class_conversion(ClassId::new(i), false);
+            }
+            with_str = classes;
         }
         let resolved = lowering.resolve_slots()?;
         let eqs = lowering.declare_copy_eqs();
         lowering.lower_queue(&mut funcs)?;
-        if !resolved && !eqs && !pending(&str_repr, with_repr) {
+        if !resolved && !eqs && !pending(&str_repr, with_repr) && !pending_str(with_str) {
             break;
         }
     }
@@ -304,6 +315,10 @@ struct Lowering<'a, 'db> {
     raises: Cell<bool>,
     /// Whether the program gives the `repr` of a uniform value.
     uniform_repr: Cell<bool>,
+    /// Whether the program writes or gives the `str` of a value of
+    /// `object`, which may be an object of a copy that the lowering makes
+    /// later.
+    object_str: Cell<bool>,
     /// The file and the range of the value of the annotated assignment of
     /// the prelude that the lowering is in, when the value is a call, with
     /// the rep of its annotation. The checker gives no type to a call of
