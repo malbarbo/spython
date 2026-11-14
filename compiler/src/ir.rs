@@ -1413,7 +1413,7 @@ impl Rep {
     /// another type.
     pub(crate) fn array(self) -> Option<ArrayId> {
         match self {
-            Rep::Array(list) => Some(list),
+            Rep::Array(array) => Some(array),
             _ => None,
         }
     }

@@ -675,7 +675,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             names,
             shapes,
             args,
-            |list| self.array_arg(list),
+            |array| self.array_arg(array),
             |ty| self.func_type_of(ty),
             |class| self.copy_args(class),
         )
@@ -1128,8 +1128,8 @@ fn type_args(
                 _ => Vec::new(),
             }
         }
-        (Shape::Instance(_, args), Rep::Array(list)) if args.len() == 1 => {
-            args.iter().map(|inner| (inner, item(list))).collect()
+        (Shape::Instance(_, args), Rep::Array(array)) if args.len() == 1 => {
+            args.iter().map(|inner| (inner, item(array))).collect()
         }
         (Shape::Instance(_, shapes), Rep::Object(class) | Rep::ObjectOrNone(class)) => {
             match copy(class) {

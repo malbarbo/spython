@@ -610,7 +610,7 @@ impl Reprs {
             Rep::Str | Rep::StrOrNone => Some(self.str.val_type(true)),
             Rep::Uniform => Some(self.uniform.val_type()),
             Rep::Object(class) | Rep::ObjectOrNone(class) => Some(self.class(class).ref_to(true)),
-            Rep::Array(list) => Some(self.array_type(list).ref_to(true)),
+            Rep::Array(array) => Some(self.array_type(array).ref_to(true)),
             Rep::Hash => Some(ValType::I64),
             Rep::Func(ty) => Some(self.func_value(ty).ref_to(true)),
             Rep::None => None,
@@ -688,7 +688,7 @@ impl Reprs {
             Rep::Object(class) | Rep::ObjectOrNone(class) => {
                 ConstExpr::ref_null(self.class(class).heap_type())
             }
-            Rep::Array(list) => ConstExpr::ref_null(self.array_type(list).heap_type()),
+            Rep::Array(array) => ConstExpr::ref_null(self.array_type(array).heap_type()),
             Rep::Hash => ConstExpr::i64_const(0),
             Rep::Func(ty) => ConstExpr::ref_null(self.func_value(ty).heap_type()),
             Rep::None => unreachable!("a variable of rep None"),
