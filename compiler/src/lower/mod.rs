@@ -116,18 +116,20 @@ pub(crate) fn lower(
     let mut str_repr = None;
     // The classes up to here have the function of their `repr`.
     let mut with_repr = 0;
+    let pending = |str_repr: &Option<_>, with_repr| {
+        lowering.uniform_repr.get()
+            && (str_repr.is_none() || with_repr < lowering.classes.borrow().list.len())
+    };
     loop {
-        let classes = lowering.classes.borrow().list.len();
-        if lowering.uniform_repr.get() && (str_repr.is_none() || with_repr < classes) {
+        if pending(&str_repr, with_repr) {
+            let classes = lowering.classes.borrow().list.len();
             str_repr = Some(lowering.uniform_reprs(with_repr..classes)?);
             with_repr = classes;
         }
         let resolved = lowering.resolve_slots()?;
         let eqs = lowering.declare_copy_eqs();
         lowering.lower_queue(&mut funcs)?;
-        let classes = lowering.classes.borrow().list.len();
-        let reprs = lowering.uniform_repr.get() && (str_repr.is_none() || with_repr < classes);
-        if !resolved && !eqs && !reprs {
+        if !resolved && !eqs && !pending(&str_repr, with_repr) {
             break;
         }
     }
