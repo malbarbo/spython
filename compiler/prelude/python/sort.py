@@ -14,7 +14,7 @@ from __spython_prelude__.intrinsics import (
     array_new,
     array_set,
 )
-from __spython_prelude__.list import List, clear, copy
+from __spython_prelude__.list import List
 
 
 def sort[T: Ordered](xs: List[T], reverse: bool) -> None:
@@ -22,7 +22,7 @@ def sort[T: Ordered](xs: List[T], reverse: bool) -> None:
     reads it sees no item, and one that changes it makes the sort raise at the end."""
     n = xs.length
     items = xs.items
-    clear(xs)
+    xs.clear()
     sort_items(items, n, reverse)
     give_back(xs, items, n)
 
@@ -31,13 +31,13 @@ def sort_key[T, K: Ordered](xs: List[T], key: Callable[[T], K], reverse: bool) -
     """`xs.sort(key=key, reverse=reverse)`."""
     n = xs.length
     items = xs.items
-    clear(xs)
+    xs.clear()
     sort_items_key(items, n, key, reverse)
     give_back(xs, items, n)
 
 
 def sorted_of[T: Ordered](xs: List[T], reverse: bool) -> List[T]:
-    ys = copy(xs)
+    ys = xs.copy()
     sort_items(ys.items, ys.length, reverse)
     return ys
 
@@ -45,7 +45,7 @@ def sorted_of[T: Ordered](xs: List[T], reverse: bool) -> List[T]:
 def sorted_key[T, K: Ordered](
     xs: List[T], key: Callable[[T], K], reverse: bool
 ) -> List[T]:
-    ys = copy(xs)
+    ys = xs.copy()
     sort_items_key(ys.items, ys.length, key, reverse)
     return ys
 

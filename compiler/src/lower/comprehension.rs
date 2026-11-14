@@ -25,6 +25,8 @@ impl<'a> Lowering<'a, '_> {
         };
         let rep = Rep::Object(list);
         let item = self.list_item_of(rep).expect("a list");
+        let append = self.method_func(list, "append").expect("List has append");
+        let site = self.site(expr.range());
         let result = self.hidden_var(rep);
         let read = || Expr::Load {
             place: result,
@@ -33,11 +35,11 @@ impl<'a> Lowering<'a, '_> {
         };
         let mut stmts = vec![Stmt::Assign {
             targets: vec![result],
-            value: self.list_of_items(list, &[], self.site(expr.range()))?,
+            value: self.list_of_items(list, &[], site)?,
         }];
         stmts.extend(self.comprehension(&comp.generators, &mut || {
             let value = self.literal_item(&comp.elt, item)?;
-            let append = self.list_call(expr, "append", vec![read(), value])?;
+            let append = generated_call(append, vec![read(), value], Rep::None, site);
             Ok(vec![Stmt::Expr(append)])
         })?);
         Ok(Expr::Block {

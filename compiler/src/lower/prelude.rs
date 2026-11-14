@@ -91,19 +91,39 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let ast::Expr::Name(_) = &*attr.value
             && let Some(class) = self.builtin_name(&attr.value)
         {
+            // The method of a class of the prelude, as `list.append(xs, x)`,
+            // takes the first argument as its receiver.
+            if let [first, rest @ ..] = &*call.arguments.args
+                && let Some(rep) = self.rep_of(expr_shape(self.model(), first))
+                && let Some(copy) = rep.class()
+                && let Some(file) = self.copy_file(copy)
+            {
+                let receiver = self.expr(first)?;
+                return self.copy_method_call(call, (attr, rest), receiver, (copy, file));
+            }
             let unit = builtin_module(&class, name)
                 .and_then(|module| self.prelude_unit(module))
                 .ok_or_else(|| unsupported(call, "a call of this method"))?;
             return self.bound_call(call, (unit, name), None);
         }
         let receiver = self.expr(&attr.value)?;
-        let list =
-            matches!(receiver.rep(), Rep::Object(_)) && self.list_class(receiver.rep()).is_some();
-        if !list
-            && let Some(class) = receiver.rep().class()
+        // `sort` takes a key, and its items need an order, which a method
+        // of `List` cannot ask of them.
+        if name == "sort"
+            && matches!(receiver.rep(), Rep::Object(_))
+            && self.list_class(receiver.rep()).is_some()
+        {
+            return self.list_sort(call, receiver);
+        }
+        if let Some(class) = receiver.rep().class()
             && let Some(file) = self.copy_file(class)
         {
-            return self.copy_method_call(call, attr, receiver, (class, file));
+            return self.copy_method_call(
+                call,
+                (attr, &call.arguments.args),
+                receiver,
+                (class, file),
+            );
         }
         if let Rep::Object(class) = receiver.rep()
             && let Some(method) = self.method(class, name)
@@ -111,7 +131,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return self.call_method(call, attr, receiver, method);
         }
         let class = match receiver.rep() {
-            _ if list => "list",
             Rep::Str => "str",
             Rep::Int | Rep::Bool => "int",
             Rep::Float => "float",
@@ -119,9 +138,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let module = builtin_module(class, name)
             .ok_or_else(|| unsupported(call, "a call of this method"))?;
-        if module == "list" && name == "sort" {
-            return self.list_sort(call, receiver);
-        }
         let unit = self
             .prelude_unit(module)
             .ok_or_else(|| unsupported(call, "a call of this method"))?;
@@ -269,13 +285,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The call of the method of `attr` through `receiver`, an object of
-    /// `class`, a copy of a generic class of the prelude in `file`. The call
-    /// takes the method of the class directly, with the arguments as a
-    /// call of a method of a builtin type takes them.
+    /// `class`, a copy of a generic class of the prelude in `file`, with
+    /// `args` after the receiver. The call takes the method of the class
+    /// directly, with the arguments as a call of a method of a builtin type
+    /// takes them.
     fn copy_method_call(
         &self,
         call: &ast::ExprCall,
-        attr: &ast::ExprAttribute,
+        (attr, args): (&ast::ExprAttribute, &[ast::Expr]),
         receiver: Expr,
         (class, file): (ClassId, File),
     ) -> Result<Expr, Error> {
@@ -293,7 +310,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // default, as `get_or` for `get`, and a default of `None` to the
         // method without it, as `get_or_none`, since a type variable never
         // stands for `None`.
-        let mut args = &call.arguments.args[..];
+        let mut args = args;
         if args.len() >= method.def.parameters.args.len() {
             let none = match args {
                 [rest @ .., ast::Expr::NoneLiteral(_)] => self
@@ -315,7 +332,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let func = match method.func {
             Some(func) => func,
             None => {
-                let args = self.method_type_args(call, method.def)?;
+                let args = self.method_type_args(args, method.def)?;
                 self.generic_copy_method(class, method.def, args)
             }
         };
@@ -333,12 +350,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// What each type variable of `def`, a generic method of a copy of a
-    /// generic class of the prelude, stands for in `call`. A type variable
-    /// stands for the type of the argument of the parameter that it
-    /// annotates.
+    /// generic class of the prelude, stands for in a call with `args` after
+    /// the receiver. A type variable stands for the type of the argument of
+    /// the parameter that it annotates.
     fn method_type_args(
         &self,
-        call: &ast::ExprCall,
+        args: &[ast::Expr],
         def: &ast::StmtFunctionDef,
     ) -> Result<Vec<TypeArg>, Error> {
         let params = def
@@ -353,7 +370,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .args
                     .iter()
                     .skip(1)
-                    .zip(&call.arguments.args)
+                    .zip(args)
                     .find_map(|(param, arg)| match param.parameter.annotation.as_deref() {
                         Some(ast::Expr::Name(annotation)) if annotation.id.as_str() == name => {
                             Some(arg)
@@ -1085,13 +1102,12 @@ fn literal(default: &ast::Expr) -> Option<Expr> {
 /// The module of the prelude with the method `name` of the builtin type
 /// `class`. The module `str` of the prelude defines each method of `str`
 /// that it has under the name of the method, among other functions, and
-/// the modules `list`, `int` and `float` each method of their type. A
+/// the modules `int` and `float` each method of their type. A
 /// `bool` takes the methods of `int`.
 fn builtin_module(class: &str, name: &str) -> Option<&'static str> {
     let public = |attributes: &[&str]| !name.starts_with('_') && attributes.contains(&name);
     match class {
         "str" if public(names::STR_ATTRIBUTES) => Some("str"),
-        "list" if names::LIST_METHODS.contains(&name) => Some("list"),
         "int" | "bool" if public(names::INT_ATTRIBUTES) => Some("int"),
         "float" if public(names::FLOAT_ATTRIBUTES) => Some("float"),
         _ => None,
@@ -1471,12 +1487,6 @@ mod stubs {
     #[test]
     fn a_method_of_str_has_the_parameters_of_the_stub() {
         let wrong = mismatches(Some("str"), "str.py", names::STR_ATTRIBUTES);
-        assert!(wrong.is_empty(), "{wrong:#?}");
-    }
-
-    #[test]
-    fn a_method_of_list_has_the_parameters_of_the_stub() {
-        let wrong = mismatches(Some("list"), "list.py", names::LIST_METHODS);
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 

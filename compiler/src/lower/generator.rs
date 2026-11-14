@@ -8,6 +8,7 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::capture::free_names_of_generator;
+use super::class::generated_call;
 use super::flow::names_in;
 use super::{Lowering, Scope, ScopeCapture, Vars, read, unsupported};
 use crate::Error;
@@ -203,7 +204,9 @@ impl Lowering<'_, '_> {
                 (Consume::List, Some(list)) => {
                     let item = self.list_item_of(Rep::Object(list)).expect("a list");
                     let value = self.literal_item(&generator.elt, item)?;
-                    Stmt::Expr(self.list_call(&*generator.elt, "append", vec![read(), value])?)
+                    let append = self.method_func(list, "append").expect("List has append");
+                    let site = self.site(generator.elt.range());
+                    Stmt::Expr(generated_call(append, vec![read(), value], Rep::None, site))
                 }
                 (Consume::Any, _) => Stmt::If {
                     cond: self.truth_of(&generator.elt)?,

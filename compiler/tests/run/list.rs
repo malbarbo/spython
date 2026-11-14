@@ -90,7 +90,7 @@ fn what_a_list_lacks_yet_is_unsupported() {
                 ys = [True]
                 xs.extend(ys)
             "},
-            "a call of a generic function with these types",
+            "an argument of this type",
         ),
     ] {
         assert_eq!(unsupported(source), what, "{source}");

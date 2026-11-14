@@ -1,5 +1,5 @@
 """The class of `list`, whose copy for the type of the items is the class of a `list` of the
-program, and the methods of `list`, which take the list first."""
+program, and the functions that the compiler calls for the operators of a `list`."""
 
 from __spython_prelude__.arrays import copied, resized
 from __spython_prelude__.intrinsics import (
@@ -68,54 +68,106 @@ class List[T]:
     def __repr__(self) -> str:
         return repr_of(self)
 
+    def append(self, x: T) -> None:
+        n = self.length
+        if n == array_len(self.items):
+            grow(self, n + 1)
+        array_set(self.items, n, x)
+        self.length = n + 1
 
-def append[T](xs: List[T], x: T) -> None:
-    n = xs.length
-    if n == array_len(xs.items):
-        grow(xs, n + 1)
-    array_set(xs.items, n, x)
-    xs.length = n + 1
+    def pop(self, i: int | None = None) -> T:
+        """Removes the item at `i`, from the end when `i` is negative, and gives it. The last item
+        goes without `i`. An empty list raises before the test of `i`, as in CPython."""
+        n = self.length
+        if n == 0:
+            raise IndexError("pop from empty list")
+        j = n - 1 if i is None else i
+        if j < 0:
+            j += n
+        if j < 0 or j >= n:
+            raise IndexError("pop index out of range")
+        x = array_get(self.items, j)
+        array_copy(self.items, j, self.items, j + 1, n - j - 1)
+        array_clear(self.items, n - 1, 1)
+        self.length = n - 1
+        return x
 
+    def insert(self, i: int, x: T) -> None:
+        """Puts `x` before the item at `i`, which goes from the end when it is negative. An index
+        out of range puts `x` at the start or at the end, as a slice does."""
+        n = self.length
+        i = slice_end(i, n)
+        if n == array_len(self.items):
+            grow(self, n + 1)
+        array_copy(self.items, i + 1, self.items, i, n - i)
+        array_set(self.items, i, x)
+        self.length = n + 1
 
-def pop[T](xs: List[T], i: int | None = None) -> T:
-    """Removes the item of `xs` at `i`, from the end when `i` is negative, and gives it. The last
-    item goes without `i`. An empty list raises before the test of `i`, as in CPython."""
-    n = xs.length
-    if n == 0:
-        raise IndexError("pop from empty list")
-    j = n - 1 if i is None else i
-    if j < 0:
-        j += n
-    if j < 0 or j >= n:
-        raise IndexError("pop index out of range")
-    x = array_get(xs.items, j)
-    array_copy(xs.items, j, xs.items, j + 1, n - j - 1)
-    array_clear(xs.items, n - 1, 1)
-    xs.length = n - 1
-    return x
+    def extend(self, ys: List[T]) -> None:
+        """Puts the items of `ys` at the end. The length of `ys` comes first, so `xs.extend(xs)`
+        doubles `xs`."""
+        n = self.length
+        m = ys.length
+        if n + m > array_len(self.items):
+            grow(self, n + m)
+        array_copy(self.items, n, ys.items, 0, m)
+        self.length = n + m
 
+    def index(self, x: T, start: int | None = None, stop: int | None = None) -> int:
+        """The index of the first item equal to `x`, between `start` and `stop`, which go from the
+        end when they are negative."""
+        i = slice_start(start, self.length)
+        last = slice_end(stop, self.length)
+        while i < last and i < self.length:
+            y = array_get(self.items, i)
+            if same(y, x) or y == x:
+                return i
+            i += 1
+        raise ValueError(repr(x) + " is not in list")
 
-def insert[T](xs: List[T], i: int, x: T) -> None:
-    """Puts `x` before the item of `xs` at `i`, which goes from the end when it is negative. An
-    index out of range puts `x` at the start or at the end, as a slice does."""
-    n = xs.length
-    i = slice_end(i, n)
-    if n == array_len(xs.items):
-        grow(xs, n + 1)
-    array_copy(xs.items, i + 1, xs.items, i, n - i)
-    array_set(xs.items, i, x)
-    xs.length = n + 1
+    def count(self, x: T) -> int:
+        n = 0
+        i = 0
+        while i < self.length:
+            y = array_get(self.items, i)
+            if same(y, x) or y == x:
+                n += 1
+            i += 1
+        return n
 
+    def remove(self, x: T) -> None:
+        """Removes the first item equal to `x`."""
+        i = 0
+        while i < self.length:
+            y = array_get(self.items, i)
+            if same(y, x) or y == x:
+                self.pop(i)
+                return
+            i += 1
+        raise ValueError("list.remove(x): x not in list")
 
-def extend[T](xs: List[T], ys: List[T]) -> None:
-    """Puts the items of `ys` at the end of `xs`. The length of `ys` comes first, so
-    `xs.extend(xs)` doubles `xs`."""
-    n = xs.length
-    m = ys.length
-    if n + m > array_len(xs.items):
-        grow(xs, n + m)
-    array_copy(xs.items, n, ys.items, 0, m)
-    xs.length = n + m
+    def clear(self) -> None:
+        """Removes every item, and drops the array, so the items may go."""
+        items: Array[T] = array_new(0)
+        self.items = items
+        self.length = 0
+
+    def copy(self) -> List[T]:
+        """A new list with the same items."""
+        ys: List[T] = List()
+        ys.items = resized(self.items, self.length)
+        ys.length = self.length
+        return ys
+
+    def reverse(self) -> None:
+        i = 0
+        j = self.length - 1
+        while i < j:
+            x = array_get(self.items, i)
+            array_set(self.items, i, array_get(self.items, j))
+            array_set(self.items, j, x)
+            i += 1
+            j -= 1
 
 
 def contains[T](x: T, xs: List[T]) -> bool:
@@ -128,70 +180,6 @@ def contains[T](x: T, xs: List[T]) -> bool:
             return True
         i += 1
     return False
-
-
-def index[T](
-    xs: List[T], x: T, start: int | None = None, stop: int | None = None
-) -> int:
-    """The index of the first item of `xs` equal to `x`, between `start` and `stop`, which go
-    from the end when they are negative."""
-    i = slice_start(start, xs.length)
-    last = slice_end(stop, xs.length)
-    while i < last and i < xs.length:
-        y = array_get(xs.items, i)
-        if same(y, x) or y == x:
-            return i
-        i += 1
-    raise ValueError(repr(x) + " is not in list")
-
-
-def count[T](xs: List[T], x: T) -> int:
-    n = 0
-    i = 0
-    while i < xs.length:
-        y = array_get(xs.items, i)
-        if same(y, x) or y == x:
-            n += 1
-        i += 1
-    return n
-
-
-def remove[T](xs: List[T], x: T) -> None:
-    """Removes the first item of `xs` equal to `x`."""
-    i = 0
-    while i < xs.length:
-        y = array_get(xs.items, i)
-        if same(y, x) or y == x:
-            pop(xs, i)
-            return
-        i += 1
-    raise ValueError("list.remove(x): x not in list")
-
-
-def clear[T](xs: List[T]) -> None:
-    """Removes every item of `xs`, and drops its array, so the items may go."""
-    items: Array[T] = array_new(0)
-    xs.items = items
-    xs.length = 0
-
-
-def copy[T](xs: List[T]) -> List[T]:
-    """A new list with the items of `xs`."""
-    ys: List[T] = List()
-    ys.items = resized(xs.items, xs.length)
-    ys.length = xs.length
-    return ys
-
-
-def reverse[T](xs: List[T]) -> None:
-    i = 0
-    j = xs.length - 1
-    while i < j:
-        x = array_get(xs.items, i)
-        array_set(xs.items, i, array_get(xs.items, j))
-        array_set(xs.items, j, x)
-        i += 1
-        j -= 1
 
 
 def concat[T](xs: List[T], ys: List[T]) -> List[T]:
