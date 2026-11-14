@@ -7,7 +7,7 @@ and -2 for the slot of a removed entry. A removed entry keeps its place until th
 the growth of the table happens where it happens in CPython. The arrays of the entries have room
 for the entries that the table takes, two thirds of its slots, as in CPython."""
 
-from __spython_prelude__.arrays import copied, resized
+from __spython_prelude__.arrays import copied
 from __spython_prelude__.intrinsics import (
     Array,
     Hash,
@@ -190,25 +190,11 @@ class Dict[K, V]:
     def iter(self) -> DictIter[K, V]:
         return DictIter(self)
 
-    def pend(self, key: K, value: V) -> Dict[K, V]:
-        """Keeps an item of a literal of `dict`, which [`done`] puts in the `dict` once each key
-        and each value of the literal has its value, as `BUILD_MAP` of CPython does."""
-        n = self.entries
-        if n == array_len(self.keys):
-            self.keys = resized(self.keys, max(8, 2 * n))
-            self.values = resized(self.values, max(8, 2 * n))
-        array_set(self.keys, n, key)
-        array_set(self.values, n, value)
-        self.entries = n + 1
-        return self
-
-    def done(self) -> Dict[K, V]:
-        """Puts in the `dict` the items that `pend` kept, in a table that CPython sizes for them,
-        and gives the `dict`."""
-        keys = self.keys
-        values = self.values
-        n = self.entries
-        self.clear()
+    def done(self, keys: Array[K], values: Array[V]) -> Dict[K, V]:
+        """Puts in the `dict` the items of a literal, each key of `keys` with the value at the same
+        index of `values`, in a table that CPython sizes for them, and gives the `dict`, as
+        `BUILD_MAP` does."""
+        n = array_len(keys)
         if n > 5:
             unicode = True
             for i in range(n):

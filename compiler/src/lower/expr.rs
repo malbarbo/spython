@@ -6,10 +6,11 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::generated_call;
 use super::generator::Consume;
-use super::{Lowering, unsupported};
+use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::ir::{
     ArithOp, BitOp, ClassId, CmpOp, DivOp, Expr, FloatOp, FuncId, LogicOp, MinMaxOp, Rep, Site,
+    Stmt,
 };
 
 /// The range of an `int`, which has to fit in 31 bits.
@@ -401,35 +402,68 @@ impl<'a> Lowering<'a, '_> {
 
     /// A literal of `dict`, an object of the copy of the class `Dict` of
     /// the prelude. Each key and each value runs in order, and then the
-    /// method `done` puts the items in the `dict`, as CPython does.
+    /// method `done` takes the array of the keys and the array of the
+    /// values, and puts the items in the `dict`, as CPython does.
     fn dict(&self, expr: &ast::Expr, dict: &ast::ExprDict) -> Result<Expr, Error> {
         let class = self
             .copy_of(expr)
             .ok_or_else(|| unsupported(dict, "a dict of this type"))?;
         let object = Rep::Object(class);
         let site = self.site(expr.range());
-        let mut value = self.new_copy(class, Vec::new(), site);
+        let value = self.new_copy(class, Vec::new(), site);
         if dict.items.is_empty() {
             return Ok(value);
         }
-        let pend = self.method_func(class, "pend").expect("Dict has pend");
-        let params = self.funcs.borrow().get(pend).params.clone();
-        let [_, key_rep, value_rep] = params[..] else {
-            unreachable!("pend takes a key and a value");
+        let done = self.method_func(class, "done").expect("Dict has done");
+        let params = self.funcs.borrow().get(done).params.clone();
+        let [_, Rep::Array(key_array), Rep::Array(value_array)] = params[..] else {
+            unreachable!("done takes an array of keys and an array of values");
         };
+        let (key_rep, value_rep) = (
+            self.array_arg(key_array).rep,
+            self.array_arg(value_array).rep,
+        );
+        // The keys and the values run in turns, and each array takes its
+        // items from the locals that keep them.
+        let mut stmts = Vec::new();
+        let (mut keys, mut values) = (Vec::new(), Vec::new());
         for item in &dict.items {
             let Some(key) = &item.key else {
                 return Err(unsupported(&item.value, "a starred item"));
             };
-            let args = vec![
-                value,
-                self.literal_item(key, key_rep)?,
-                self.literal_item(&item.value, value_rep)?,
-            ];
-            value = generated_call(pend, args, object, site);
+            let key = self.literal_item(key, key_rep)?;
+            keys.push(self.kept(&mut stmts, key));
+            let value = self.literal_item(&item.value, value_rep)?;
+            values.push(self.kept(&mut stmts, value));
         }
-        let done = self.method_func(class, "done").expect("Dict has done");
-        Ok(generated_call(done, vec![value], object, site))
+        let args = vec![
+            value,
+            Expr::Array {
+                array: key_array,
+                items: keys,
+            },
+            Expr::Array {
+                array: value_array,
+                items: values,
+            },
+        ];
+        let call = generated_call(done, args, object, site);
+        Ok(match stmts.is_empty() {
+            true => call,
+            false => Expr::Block {
+                stmts,
+                value: Box::new(call),
+            },
+        })
+    }
+
+    /// `value`, or the read of a local that `stmts` gives it, so that it
+    /// runs where `stmts` runs. A constant has nothing to run.
+    fn kept(&self, stmts: &mut Vec<Stmt>, value: Expr) -> Expr {
+        match value {
+            Expr::Str(_) | Expr::Int(_) | Expr::Float(_) | Expr::Bool(_) | Expr::None => value,
+            value => read(self.hold(stmts, value)),
+        }
     }
 
     /// A literal of `set`, an object of the copy of the class `Set` of the
@@ -442,13 +476,18 @@ impl<'a> Lowering<'a, '_> {
         let site = self.site(expr.range());
         let done = self.method_func(class, "done").expect("Set has done");
         let params = self.funcs.borrow().get(done).params.clone();
-        let [_, items] = params[..] else {
-            unreachable!("done takes a list");
+        let [_, Rep::Array(array)] = params[..] else {
+            unreachable!("done takes an array");
         };
-        let list = self.list_class(items).expect("done takes a list");
+        let item = self.array_arg(array).rep;
+        let items = set
+            .elts
+            .iter()
+            .map(|elt| self.literal_item(elt, item))
+            .collect::<Result<_, _>>()?;
         let args = vec![
             self.new_copy(class, Vec::new(), site),
-            self.list_of_items(list, &set.elts, site)?,
+            Expr::Array { array, items },
         ];
         Ok(generated_call(done, args, Rep::Object(class), site))
     }
@@ -473,19 +512,21 @@ impl<'a> Lowering<'a, '_> {
             let copy = self.method_func(class, "copy").expect("Set has copy");
             return Ok(generated_call(copy, vec![value], object, site));
         }
-        let done = self.method_func(class, "done").expect("Set has done");
+        let from_list = self
+            .method_func(class, "from_list")
+            .expect("Set has from_list");
         let list = *self
             .funcs
             .borrow()
-            .get(done)
+            .get(from_list)
             .params
             .get(1)
-            .expect("done takes a list");
+            .expect("from_list takes a list");
         let value = self
             .coerce(value, list)
             .ok_or_else(|| unsupported(arg, "a set of this value"))?;
         let args = vec![self.new_copy(class, Vec::new(), site), value];
-        Ok(generated_call(done, args, object, site))
+        Ok(generated_call(from_list, args, object, site))
     }
 
     /// The copy of a generic class of the prelude whose object `expr` gives,

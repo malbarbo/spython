@@ -9,6 +9,7 @@ from __spython_prelude__.intrinsics import (
     Array,
     Hash,
     array_get,
+    array_len,
     array_new,
     array_set,
     during_repr,
@@ -66,8 +67,15 @@ class Set[T]:
         self.fill = 0
         self.used = 0
 
-    def done(self, items: list[T]) -> Set[T]:
-        """Puts `items` in the `set`, in order, and gives the `set`, as `BUILD_SET` does."""
+    def done(self, items: Array[T]) -> Set[T]:
+        """Puts `items`, the items of a literal, in the `set`, in order, and gives the `set`, as
+        `BUILD_SET` does."""
+        for i in range(array_len(items)):
+            self.add(array_get(items, i))
+        return self
+
+    def from_list(self, items: list[T]) -> Set[T]:
+        """Puts `items` in the `set`, in order, and gives the `set`, as `set(items)` does."""
         for x in items:
             self.add(x)
         return self

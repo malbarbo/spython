@@ -28,6 +28,27 @@ fn a_function_with_a_dict_and_a_set_runs() {
 }
 
 #[test]
+fn the_keys_and_the_values_of_a_dict_literal_run_in_turns() {
+    same_as_cpython(
+        "the_keys_and_the_values_of_a_dict_literal_run_in_turns",
+        indoc! {"
+            def show(s: str) -> str:
+                print(s)
+                return s
+
+            count: list[int] = []
+
+            def bump() -> int:
+                count.append(1)
+                return len(count)
+
+            print({show('k1'): show('v1'), 'k2': show('v2'), show('k3'): 'v3'})
+            print({bump(): bump(), 10: 20, bump(): bump()})
+        "},
+    );
+}
+
+#[test]
 fn a_read_of_an_attribute_of_a_dict_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"
