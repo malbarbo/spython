@@ -6,63 +6,9 @@ use ruff_text_size::Ranged;
 use super::expr::float_value;
 use super::{Lowering, unsupported};
 use crate::Error;
-use crate::ir::{
-    Binding, Choice, Expr, FloatFunc2, HYPOT_MAX, MathFunc, MathFunc2, Rep, Tolerance,
-};
+use crate::ir::{Choice, Expr, FloatFunc2, HYPOT_MAX, MathFunc, MathFunc2, Rep, Tolerance};
 
 impl<'a> Lowering<'a, '_> {
-    /// The name of the import in `expr` and the name in `math` that `expr`
-    /// reads, as `math.pi` reads `pi` through the module and `pi` reads it
-    /// after `from math import pi`. `None` when `expr` reads no name of
-    /// `math`.
-    pub(super) fn math_member<'e>(
-        &self,
-        expr: &'e ast::Expr,
-    ) -> Option<(&'e ast::ExprName, String)> {
-        let (imported, attr) = match expr {
-            ast::Expr::Name(imported) => (imported, None),
-            ast::Expr::Attribute(ast::ExprAttribute { value, attr, .. }) => match &**value {
-                ast::Expr::Name(imported) => (imported, Some(attr.as_str())),
-                _ => return None,
-            },
-            _ => return None,
-        };
-        let name = imported.id.as_str();
-        if self
-            .scope
-            .borrow()
-            .as_ref()
-            .is_some_and(|scope| scope.is_local(name))
-        {
-            return None;
-        }
-        let member = {
-            let imports = self.imports.borrow();
-            let imported = imports.imported.get(name)?;
-            if imported.module != "math" {
-                return None;
-            }
-            imported.member.clone()
-        };
-        match (member, attr) {
-            (Some(member), None) => Some((imported, member)),
-            (None, Some(attr)) => Some((imported, attr.to_owned())),
-            _ => None,
-        }
-    }
-
-    /// `value`, which reads a name of `math` through `imported`. A read
-    /// before the import raises `NameError`.
-    fn after_import(&self, imported: &ast::ExprName, value: Expr) -> Result<Expr, Error> {
-        let import = *self
-            .imports
-            .borrow()
-            .ids
-            .get(imported.id.as_str())
-            .expect("a declared import");
-        self.after(Binding::Import(import), imported, value)
-    }
-
     /// The value of `member`, a constant of `math`, through `imported`.
     pub(super) fn math_constant(
         &self,

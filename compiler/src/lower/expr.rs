@@ -176,7 +176,7 @@ impl<'a> Lowering<'a, '_> {
             },
             ast::Expr::BooleanLiteral(b) => Ok(Expr::Bool(b.value)),
             ast::Expr::NoneLiteral(_) => Ok(Expr::None),
-            ast::Expr::Name(_) | ast::Expr::Attribute(_) => match self.math_member(expr) {
+            ast::Expr::Name(_) | ast::Expr::Attribute(_) => match self.member_of("math", expr) {
                 Some((imported, member)) => self.math_constant(expr, imported, &member),
                 None => match expr {
                     ast::Expr::Name(name) => self.load(name),
@@ -307,7 +307,7 @@ impl<'a> Lowering<'a, '_> {
                 Some(name) if let Some(unit) = self.prelude_builtin(name) => {
                     self.bound_call(call, (unit, name), None)
                 }
-                _ => match self.math_member(&call.func) {
+                _ => match self.member_of("math", &call.func) {
                     Some((imported, member)) => self.math_call(call, imported, &member),
                     None => self.call(call),
                 },
