@@ -104,18 +104,6 @@ impl Lowering<'_, '_> {
     /// far, with `<` for `min` and `>` for `max`. A `key` of `None` is no
     /// key, and then the values themselves need the order.
     pub(super) fn min_max_key(&self, call: &ast::ExprCall, op: MinMaxOp) -> Result<Expr, Error> {
-        let values = match &*call.arguments.args {
-            [] => return Err(unsupported(call, "min or max of an iterable")),
-            // CPython calls `key` for each value as the generator gives it.
-            [arg] if arg.is_generator_expr() => {
-                return Err(unsupported(arg, "min or max of a generator with a key"));
-            }
-            [arg] => Ok((arg, self.expr(arg)?)),
-            args => Err(args
-                .iter()
-                .map(|arg| self.expr(arg))
-                .collect::<Result<Vec<_>, _>>()?),
-        };
         let key = match &*call.arguments.keywords {
             [keyword]
                 if keyword
@@ -127,20 +115,30 @@ impl Lowering<'_, '_> {
             }
             _ => return Err(unsupported(call, "min or max with these keyword arguments")),
         };
-        let list = match (values, &key) {
-            (Ok((arg, list)), None) => self.ordered_list(arg, list)?,
-            (Ok((_, list)), Some(_)) if self.list_item_of(list.rep()).is_some() => list,
-            (Ok((arg, _)), Some(_)) => {
-                return Err(unsupported(arg, "min or max of this iterable"));
+        let list = match &*call.arguments.args {
+            [] => return Err(unsupported(call, "min or max of an iterable")),
+            // CPython calls `key` for each value as the generator gives it.
+            [arg] if arg.is_generator_expr() => {
+                return Err(unsupported(arg, "min or max of a generator with a key"));
             }
-            (Err(items), _) => self.values_list(call, items, key.is_none())?,
+            [arg] => {
+                let list = self.expr(arg)?;
+                match key {
+                    None => self.ordered_list(arg, list)?,
+                    Some(_) if self.list_item_of(list.rep()).is_some() => list,
+                    Some(_) => return Err(unsupported(arg, "min or max of this iterable")),
+                }
+            }
+            args => {
+                let items = args
+                    .iter()
+                    .map(|arg| self.expr(arg))
+                    .collect::<Result<Vec<_>, _>>()?;
+                self.values_list(call, items, key.is_none())?
+            }
         };
-        let (name, args) = match (op, key) {
-            (MinMaxOp::Min, Some(key)) => ("min_key", vec![list, key]),
-            (MinMaxOp::Max, Some(key)) => ("max_key", vec![list, key]),
-            (MinMaxOp::Min, None) => ("min_of", vec![list]),
-            (MinMaxOp::Max, None) => ("max_of", vec![list]),
-        };
+        let name = min_max_name(op, key.is_some());
+        let args = std::iter::once(list).chain(key).collect();
         self.module_call(call, "consumers", name, args)
     }
 
