@@ -475,3 +475,63 @@ fn assert_never_ends_the_body() {
         "},
     );
 }
+
+#[test]
+fn an_overload_of_none_gives_none() {
+    same_as_cpython(
+        "an_overload_of_none_gives_none",
+        indoc! {"
+            from typing import overload
+
+
+            @overload
+            def f(x: int) -> None: ...
+            @overload
+            def f(x: str) -> str: ...
+            def f(x: int | str) -> str | None:
+                if isinstance(x, int):
+                    return None
+                return x
+
+
+            f(1)
+            print(f('a').upper())
+        "},
+    );
+}
+
+#[test]
+fn a_result_of_another_type_than_its_overload_stops_the_program() {
+    let name = "a_result_of_another_type_than_its_overload_stops_the_program";
+    let output = run(
+        name,
+        indoc! {"
+            from typing import overload
+
+
+            @overload
+            def f(x: int) -> int: ...
+            @overload
+            def f(x: str) -> str: ...
+            def f(x: int | str) -> int | str:
+                return 'lie'
+
+
+            n = f(1)
+            print(n + 1)
+        "},
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "", "stdout");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!(
+            "Traceback (most recent call last):\n  \
+             File \"{}\", line 12, in <module>\n    \
+             n = f(1)\n\
+             spython: the result of the call is not of the type of its overload\n",
+            path(name, "py").display()
+        ),
+        "stderr"
+    );
+    assert_eq!(output.status.code(), Some(1), "exit code");
+}

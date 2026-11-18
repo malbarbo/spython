@@ -13,6 +13,7 @@ use super::class::{generated_call, param};
 use super::expr::float_value;
 use super::{Lowering, Sig, params_of, unsupported};
 use crate::Error;
+use crate::cpython::Class;
 use crate::ir::{Binding, CmpOp, Expr, FuncId, MinMaxOp, Place, Rep, Site, Stmt, VarId};
 
 impl<'a> Lowering<'a, '_> {
@@ -165,12 +166,25 @@ impl<'a> Lowering<'a, '_> {
     /// `value`, the result of `call`, as a value of the type that the
     /// checker gives to the call. A call of an overloaded function has the
     /// result of the overload that the arguments pick, which may be
-    /// narrower than the result of the implementation.
+    /// narrower than the result of the implementation. The checker does not
+    /// hold the implementation to that type, and a result of another type
+    /// stops the program.
     pub(super) fn call_result(&self, call: &ast::ExprCall, value: Expr) -> Result<Expr, Error> {
         if !self.may_narrow(value.rep()) {
             return Ok(value);
         }
-        self.narrowed(&ast::Expr::Call(call.clone()), value)
+        Ok(
+            match self.narrowed(&ast::Expr::Call(call.clone()), value)? {
+                Expr::Narrow { value, rep } => Expr::Expect {
+                    value,
+                    rep,
+                    class: Class::Limit,
+                    text: "the result of the call is not of the type of its overload".to_owned(),
+                    site: self.site(call.range()),
+                },
+                value => value,
+            },
+        )
     }
 
     /// `call` of a value of a type of function, with an argument for each

@@ -797,6 +797,9 @@ impl Reprs {
             (Rep::StrOrNone, Rep::Str) => {
                 f.ins().ref_is_null().i32_eqz();
             }
+            (Rep::StrOrNone | Rep::Uniform | Rep::ObjectOrNone(_), Rep::None) => {
+                f.ins().ref_is_null();
+            }
             (Rep::Uniform, Rep::Int | Rep::Float | Rep::Bool) => {
                 let ty = self.uniform.box_type(m, to);
                 f.ins().ref_test(ty);
