@@ -20,6 +20,23 @@ const MODULES: [&str; 4] = ["math", "enum", "dataclasses", "typing"];
 /// for a name that only an annotation reads.
 const FROM_ONLY: [&str; 1] = ["typing"];
 
+/// The names of `typing` that the program reads in an annotation alone.
+const ANNOTATION_NAMES: [&str; 13] = [
+    "Callable",
+    "Dict",
+    "Final",
+    "List",
+    "Literal",
+    "Never",
+    "NoReturn",
+    "Optional",
+    "Self",
+    "Set",
+    "Tuple",
+    "TypeAlias",
+    "Union",
+];
+
 impl<'a> Lowering<'a, '_> {
     pub(super) fn body(&self, body: &'a [ast::Stmt]) -> Result<Vec<Stmt>, Error> {
         let mut lowered = Vec::new();
@@ -304,12 +321,12 @@ impl<'a> Lowering<'a, '_> {
                     return Err(unsupported(alias, "an import of every name"));
                 }
                 // The compiler reads `Enum`, `auto` and `dataclass` in the
-                // form of a class alone, `Callable` in an annotation alone,
-                // and every name of `math` at its use.
+                // form of a class alone, the names of `typing` in an
+                // annotation alone, and every name of `math` at its use.
                 let known = |name: &str| match module {
                     "enum" => ["Enum", "auto"].contains(&name),
                     "dataclasses" => name == "dataclass",
-                    "typing" => name == "Callable",
+                    "typing" => ANNOTATION_NAMES.contains(&name),
                     _ => true,
                 };
                 if let Some(alias) = i.names.iter().find(|alias| !known(alias.name.as_str())) {

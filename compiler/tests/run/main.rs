@@ -39,6 +39,7 @@ mod repr;
 mod set;
 mod special;
 mod str;
+mod typing;
 mod union;
 mod vars;
 
