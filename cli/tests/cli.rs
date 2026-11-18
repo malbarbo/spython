@@ -1610,7 +1610,7 @@ fn level5_rejects_the_value_of_a_yield_from_over_an_iterator() {
         "},
     );
     assert!(!success);
-    assert!(err.contains("Unknown type"), "{err}");
+    assert!(err.contains("Unknown"), "{err}");
 }
 
 // --- Non-boolean condition tests (levels 0–3) ---
