@@ -765,7 +765,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     fn declare_var(&self, name: &str, rep: Rep, value: &impl Ranged) -> Result<(), Error> {
-        check_self(name, rep, value)?;
         let mut scope = self.scope.borrow_mut();
         let mut module = self.vars.borrow_mut();
         let vars = match scope.as_mut() {
@@ -795,6 +794,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Ok(())
             }
             None => {
+                check_self(name, rep, value)?;
                 vars.add(name, rep);
                 Ok(())
             }
