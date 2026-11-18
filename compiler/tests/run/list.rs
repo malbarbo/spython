@@ -1093,3 +1093,26 @@ fn an_operator_with_assignment_on_a_slice_assigns_the_new_slice() {
         "},
     );
 }
+
+#[test]
+fn an_empty_list_takes_its_type_from_the_list_it_goes_in() {
+    same_as_cpython(
+        "an_empty_list_takes_its_type_from_the_list_it_goes_in",
+        indoc! {"
+            def cut(ys: list[str]) -> None:
+                ys[1:] = []
+
+
+            xs = [1, 2, 3, 4]
+            xs[1:3] = []
+            m = [[1], [2]]
+            m[0] = []
+            m.append([])
+            d = {'a': [1]}
+            d['b'] = []
+            ws = ['a', 'b']
+            cut(ws)
+            print(xs, m, d, ws)
+        "},
+    );
+}
