@@ -2,6 +2,7 @@
 
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
+use ty_python_semantic::HasType;
 use ty_python_semantic::types::lowering::{
     Shape, expr_shape, is_definitely_bound, is_implicit_global,
 };
@@ -258,7 +259,11 @@ impl<'a> Lowering<'a, '_> {
     /// the type that the checker gives to the read. The type is narrower
     /// than the type of a variable of a union, or of a class with
     /// subclasses, after a test of the value.
-    pub(super) fn narrowed(&self, node: &ast::Expr, load: Expr) -> Result<Expr, Error> {
+    pub(super) fn narrowed<N: HasType + Ranged>(
+        &self,
+        node: &N,
+        load: Expr,
+    ) -> Result<Expr, Error> {
         let rep = load.rep();
         if !self.may_narrow(rep) {
             return Ok(load);

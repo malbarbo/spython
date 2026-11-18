@@ -697,7 +697,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     let rep = match slot_shape(self.model(), target) {
                         Some(shape) => self.rep_of(Some(shape)),
                         None if self.range_call(iter).is_some() => Some(Rep::Int),
-                        None => match self.rep_of(expr_shape(self.model(), iter)) {
+                        None => match self.rep_of(expr_shape(self.model(), *iter)) {
                             Some(Rep::Str) => Some(Rep::Str),
                             Some(rep) => self.list_item_of(rep),
                             None => None,
@@ -751,7 +751,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 // A bare `Final` declares no type, and the checker gives it
                 // as `Any`.
                 let declared = declared.filter(|shape| *shape != Shape::Any);
-                let shape = declared.or_else(|| expr_shape(self.model(), value));
+                let shape = declared.or_else(|| expr_shape(self.model(), *value));
                 // The checker gives a copy of a name of the module the type
                 // of the name at the copy. That type may be narrower than
                 // the variable, or empty for a name that the module assigns
@@ -1131,7 +1131,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             {
                 return true;
             }
-            match expr_shape(self.model(), &call.func) {
+            match expr_shape(self.model(), &*call.func) {
                 Some(Shape::Function(def) | Shape::BoundMethod(_, def)) => {
                     self.never_returns.borrow().contains(&def)
                 }

@@ -55,10 +55,9 @@ impl Lowering<'_, '_> {
         if order_methods(op).is_some() {
             return left.rep().class().is_some() || right.rep().class().is_some();
         }
-        let shape = |node| move || expr_shape(self.model(), node);
         self.calls_eq(
-            (left.rep(), shape(left_node)),
-            (right.rep(), shape(right_node)),
+            (left.rep(), || expr_shape(self.model(), *left_node)),
+            (right.rep(), || expr_shape(self.model(), *right_node)),
             op,
         )
     }

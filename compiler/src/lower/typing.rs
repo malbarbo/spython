@@ -38,7 +38,7 @@ impl Lowering<'_, '_> {
         let lowered = self.expr(value)?;
         let from = lowered.rep();
         let rep = self
-            .rep_of(expr_shape(self.model(), &ast::Expr::Call(call.clone())))
+            .rep_of(expr_shape(self.model(), call))
             .filter(|rep| !matches!(rep, Rep::None | Rep::Func(_)))
             .ok_or_else(|| unsupported(call, "a cast to this type"))?;
         if self.holds(rep, from) {

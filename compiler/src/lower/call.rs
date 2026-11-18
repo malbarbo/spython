@@ -30,7 +30,7 @@ impl<'a> Lowering<'a, '_> {
             // The alias of a class makes an object of the class, as
             // `list[int](xs)` copies `xs`, where a `NewType` gives back its
             // argument.
-            if expr_shape(self.model(), &call.func) != Some(Shape::TypeForm) {
+            if expr_shape(self.model(), &*call.func) != Some(Shape::TypeForm) {
                 return Err(unsupported(call, "a call of a type alias"));
             }
             return self.new_type_call(call, name, var);
@@ -49,8 +49,7 @@ impl<'a> Lowering<'a, '_> {
             // The prelude makes an object of a copy of its own generic
             // class, whose type gives the copy.
             if self.in_prelude()
-                && let Some(Rep::Object(class)) =
-                    self.rep_of(expr_shape(self.model(), &ast::Expr::Call(call.clone())))
+                && let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), call))
                 && self.copy_file(class).is_some()
             {
                 let args = call
@@ -151,7 +150,7 @@ impl<'a> Lowering<'a, '_> {
         let check = self.global_check(name)?;
         let value = self.expr(arg)?;
         let rep = self
-            .rep_of(expr_shape(self.model(), &ast::Expr::Call(call.clone())))
+            .rep_of(expr_shape(self.model(), call))
             .ok_or_else(|| unsupported(call, "a value of this type"))?;
         let value = self
             .coerce(value, rep)
@@ -179,18 +178,16 @@ impl<'a> Lowering<'a, '_> {
         if !self.may_narrow(value.rep()) {
             return Ok(value);
         }
-        Ok(
-            match self.narrowed(&ast::Expr::Call(call.clone()), value)? {
-                Expr::Narrow { value, rep } => Expr::Expect {
-                    value,
-                    rep,
-                    class: Class::Limit,
-                    text: "the result of the call is not of the type of its overload".to_owned(),
-                    site: self.site(call.range()),
-                },
-                value => value,
+        Ok(match self.narrowed(call, value)? {
+            Expr::Narrow { value, rep } => Expr::Expect {
+                value,
+                rep,
+                class: Class::Limit,
+                text: "the result of the call is not of the type of its overload".to_owned(),
+                site: self.site(call.range()),
             },
-        )
+            value => value,
+        })
     }
 
     /// `call` of a value of a type of function, with an argument for each

@@ -1250,7 +1250,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<(Expr, ClassId, u32, Rep), Error> {
         // The checker rejects an assignment to a field of a frozen
         // dataclass, whose fields the struct keeps immutable.
-        let class = match self.rep_of(expr_shape(self.model(), &attr.value)) {
+        let class = match self.rep_of(expr_shape(self.model(), &*attr.value)) {
             Some(Rep::Object(class)) if self.classes.borrow().get(class).kind.is_assignable() => {
                 class
             }
@@ -2099,7 +2099,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The dataclasses whose objects the lowered `operand`, with its node,
     /// may be.
     fn dataclasses_of(&self, (lowered, node): &(Expr, &ast::Expr)) -> Vec<ClassId> {
-        self.dataclasses_in(lowered.rep(), || expr_shape(self.model(), node))
+        self.dataclasses_in(lowered.rep(), || expr_shape(self.model(), *node))
     }
 
     /// The dataclasses whose objects a value of `rep` may be, where `shape`

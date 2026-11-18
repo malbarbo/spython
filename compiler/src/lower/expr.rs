@@ -2,6 +2,7 @@
 
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
+use ty_python_semantic::HasType;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::generated_call;
@@ -545,9 +546,8 @@ impl<'a> Lowering<'a, '_> {
     /// gives. The items of a list go in in order, as `set_update_iterable`
     /// puts them, and a `set` gives its copy, as `set_merge` does.
     fn set_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
-        let expr = ast::Expr::Call(call.clone());
         let class = self
-            .copy_of(&expr)
+            .copy_of(call)
             .ok_or_else(|| unsupported(call, "a set of this type"))?;
         let site = self.site(call.range());
         let arg = match (&call.arguments.args[..], &call.arguments.keywords[..]) {
@@ -580,7 +580,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// The copy of a generic class of the prelude whose object `expr` gives,
     /// and `None` for an `expr` of another type.
-    pub(super) fn copy_of(&self, expr: &ast::Expr) -> Option<ClassId> {
+    pub(super) fn copy_of<N: HasType>(&self, expr: &N) -> Option<ClassId> {
         let class = self.rep_of(expr_shape(self.model(), expr))?.class()?;
         self.copy_file(class).map(|_| class)
     }

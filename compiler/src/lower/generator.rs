@@ -73,7 +73,7 @@ impl Lowering<'_, '_> {
         }
         let ret = match consume {
             Consume::List => {
-                let shape = expr_shape(self.model(), &generator.elt)
+                let shape = expr_shape(self.model(), &*generator.elt)
                     .ok_or_else(|| unsupported(&*generator.elt, "a value of this type"))?;
                 self.rep_of(Some(Shape::List(Box::new(shape))))
                     .ok_or_else(|| unsupported(&*generator.elt, "a list of this type"))?

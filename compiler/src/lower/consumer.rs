@@ -158,7 +158,7 @@ impl Lowering<'_, '_> {
             // CPython takes the truth in the frame of the code around the
             // generator, and the truth of an object may call a method.
             if matches!(
-                self.rep_of(expr_shape(self.model(), &generator.elt)),
+                self.rep_of(expr_shape(self.model(), &*generator.elt)),
                 Some(Rep::Object(_) | Rep::ObjectOrNone(_) | Rep::Uniform)
             ) {
                 return Err(unsupported(arg, "any or all of a generator of objects"));

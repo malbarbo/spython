@@ -109,7 +109,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let receiver = self.expr(&attr.value)?;
         if receiver.rep() == Rep::Uniform
             && let Some(generic) =
-                expr_shape(self.model(), &attr.value).and_then(|shape| self.family_of(&shape))
+                expr_shape(self.model(), &*attr.value).and_then(|shape| self.family_of(&shape))
         {
             return self.copy_call(call, attr, receiver, generic);
         }
