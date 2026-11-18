@@ -720,6 +720,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     Declared::Annotation(ann) => declared_shape(self.model(), ann),
                     Declared::Named(named) => named_shape(self.model(), named),
                 };
+                // A bare `Final` declares no type, and the checker gives it
+                // as `Any`.
+                let declared = declared.filter(|shape| *shape != Shape::Any);
                 let shape = declared.or_else(|| expr_shape(self.model(), value));
                 // The checker gives a copy of a name of the module the type
                 // of the name at the copy. That type may be narrower than

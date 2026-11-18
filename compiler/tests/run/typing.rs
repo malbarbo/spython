@@ -40,3 +40,25 @@ fn the_old_names_of_typing_annotate_as_the_builtins_do() {
         "},
     );
 }
+
+#[test]
+fn a_final_variable_takes_the_type_of_its_value() {
+    same_as_cpython(
+        "a_final_variable_takes_the_type_of_its_value",
+        indoc! {"
+            from typing import Final
+
+            N: Final = 3
+            NAME: Final = 'ana'
+            RATE: Final[float] = 2.0
+
+
+            def f() -> float:
+                limit: Final = 0.5
+                return N * RATE + limit
+
+
+            print(N, NAME, RATE, f())
+        "},
+    );
+}
