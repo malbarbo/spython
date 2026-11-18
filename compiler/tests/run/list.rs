@@ -1061,3 +1061,35 @@ fn an_assignment_to_a_slice_of_another_type_is_unsupported() {
         );
     }
 }
+
+#[test]
+fn an_operator_with_assignment_on_a_slice_assigns_the_new_slice() {
+    same_as_cpython(
+        "an_operator_with_assignment_on_a_slice_assigns_the_new_slice",
+        indoc! {"
+            def at(i: int) -> int:
+                print('at', i)
+                return i
+
+
+            def more() -> list[int]:
+                print('more')
+                return [9]
+
+
+            xs = [1, 2, 3]
+            xs[1:] += [4]
+            print(xs)
+            xs[:2] *= 2
+            print(xs)
+            xs[at(1):at(3)] += more()
+            print(xs)
+            xs[::2] *= 1
+            print(xs)
+            ys = xs
+            xs[:] += xs
+            print(ys)
+            xs[::2] += [0]
+        "},
+    );
+}

@@ -641,11 +641,8 @@ impl<'a> Lowering<'a, '_> {
         if container.rep().class().is_none() {
             return Err(unsupported(target, "an assignment to an item of this type"));
         }
-        if target.slice.is_slice_expr() {
-            return Err(unsupported(
-                target,
-                "an operator with assignment on a slice",
-            ));
+        if let ast::Expr::Slice(slice) = &*target.slice {
+            return self.augmented_slice(a, target, slice, container);
         }
         let list = self.list_object(container.rep()).is_some();
         let index = match list {
@@ -663,6 +660,57 @@ impl<'a> Lowering<'a, '_> {
         let right = self.expr(&a.value)?;
         let value = self.augmented(a, a.op, (left, &a.target), (right, &a.value))?;
         let set = self.special_setitem(target, value, read(container), read(index))?;
+        Ok(Stmt::Expr(Expr::Block {
+            stmts,
+            value: Box::new(set),
+        }))
+    }
+
+    /// `a`, an operator with assignment on the slice `slice` of
+    /// `container`, as `xs[1:] += ys`. The list and the bounds run once,
+    /// and then come the slice, the value on the right, the operator on the
+    /// slice and the assignment to the slice, as in CPython.
+    fn augmented_slice(
+        &self,
+        a: &ast::StmtAugAssign,
+        target: &ast::ExprSubscript,
+        slice: &ast::ExprSlice,
+        container: Expr,
+    ) -> Result<Stmt, Error> {
+        if self.list_object(container.rep()).is_none() {
+            return Err(unsupported(
+                target,
+                "an operator with assignment on a slice of this type",
+            ));
+        }
+        let mut stmts = Vec::new();
+        let container = self.hold(&mut stmts, container);
+        // A bound of `None` stays a constant, which no variable holds.
+        let bounds: Vec<Option<(Place, Rep)>> = self
+            .list_slice_bounds(slice)?
+            .into_iter()
+            .map(|bound| match bound {
+                Expr::None => None,
+                bound => Some(self.hold(&mut stmts, bound)),
+            })
+            .collect();
+        let bounds = || bounds.iter().map(|bound| bound.map_or(Expr::None, read));
+        let (get, set) = match slice.step {
+            Some(_) => ("slice_step", "set_slice_step"),
+            None => ("slice_of", "set_slice"),
+        };
+        let args = std::iter::once(read(container)).chain(bounds());
+        let left = self.list_call(target, get, args.collect())?;
+        let right = self.expr(&a.value)?;
+        let value = self.augmented(a, a.op, (left, &a.target), (right, &a.value))?;
+        if value.rep() != container.1 {
+            return Err(unsupported(
+                a,
+                "an operator with assignment on a slice of this type",
+            ));
+        }
+        let args = [value, read(container)].into_iter().chain(bounds());
+        let set = self.list_call(target, set, args.collect())?;
         Ok(Stmt::Expr(Expr::Block {
             stmts,
             value: Box::new(set),
