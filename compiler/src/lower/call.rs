@@ -135,17 +135,10 @@ impl<'a> Lowering<'a, '_> {
         name: &ast::ExprName,
         var: VarId,
     ) -> Result<Expr, Error> {
-        let ([arg], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
-            return Err(unsupported(
-                call,
-                "a call of a NewType with these arguments",
-            ));
-        };
+        let what = "a call of a NewType with these arguments";
+        let arg = one_arg(call, what)?;
         if arg.is_starred_expr() {
-            return Err(unsupported(
-                call,
-                "a call of a NewType with these arguments",
-            ));
+            return Err(unsupported(call, what));
         }
         let check = self.global_check(name)?;
         let value = self.expr(arg)?;
