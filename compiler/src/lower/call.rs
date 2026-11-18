@@ -27,6 +27,12 @@ impl<'a> Lowering<'a, '_> {
         };
         let callee = name.id.as_str();
         if let Some(var) = self.type_form(name) {
+            // The alias of a class makes an object of the class, as
+            // `list[int](xs)` copies `xs`, where a `NewType` gives back its
+            // argument.
+            if expr_shape(self.model(), &call.func) != Some(Shape::TypeForm) {
+                return Err(unsupported(call, "a call of a type alias"));
+            }
             return self.new_type_call(call, name, var);
         }
         if self.is_variable(callee) {
