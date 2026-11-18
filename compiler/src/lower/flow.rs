@@ -224,7 +224,8 @@ impl<'a> Bindings<'a> {
 /// whether an expression never gives a value, as a call of a function of
 /// `NoReturn` does.
 pub(super) fn always_returns(body: &[ast::Stmt], never: &dyn Fn(&ast::Expr) -> bool) -> bool {
-    body.iter().any(|stmt| match stmt {
+    // The statement that ends a body is most often the last one.
+    body.iter().rev().any(|stmt| match stmt {
         ast::Stmt::Return(_) | ast::Stmt::Raise(_) => true,
         ast::Stmt::Expr(e) => never(&e.value),
         ast::Stmt::If(i) => {
