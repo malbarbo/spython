@@ -1570,6 +1570,49 @@ fn level5_allows_with() {
     assert_eq!(out, "enter\nok\nexit\n");
 }
 
+#[test]
+fn level5_accepts_a_yield_from_statement_over_an_iterator_or_a_list() {
+    let (out, err, success) = run_level(
+        5,
+        indoc! {"
+        from typing import Iterator
+
+        def i() -> Iterator[int]:
+            yield 1
+            yield 2
+
+        def b() -> Iterator[int]:
+            yield from i()
+            yield from [3, 4]
+
+        print(list(b()))
+        "},
+    );
+    assert!(success, "{err}");
+    assert_eq!(out, "[1, 2, 3, 4]\n");
+}
+
+#[test]
+fn level5_rejects_the_value_of_a_yield_from_over_an_iterator() {
+    let (_, err, success) = run_level(
+        5,
+        indoc! {"
+        from typing import Iterator
+
+        def i() -> Iterator[int]:
+            yield 1
+
+        def b() -> Iterator[int]:
+            r = yield from i()
+            print(r)
+
+        print(list(b()))
+        "},
+    );
+    assert!(!success);
+    assert!(err.contains("Unknown type"), "{err}");
+}
+
 // --- Non-boolean condition tests (levels 0–3) ---
 
 #[test]

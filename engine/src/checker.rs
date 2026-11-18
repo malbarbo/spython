@@ -1392,7 +1392,18 @@ impl<'a> Visitor<'a> for Checker<'_> {
                             .to_owned(),
                     );
                 }
-                self.visit_expr(&expr_stmt.value);
+                match &*expr_stmt.value {
+                    // The `ty` gives `Unknown` to the value of `yield from` over
+                    // an `Iterator` or a list. A statement drops the value, so
+                    // only the iterable needs a type.
+                    Expr::YieldFrom(y) => {
+                        if self.level < Level::Full {
+                            self.forbidden(y.range(), "`yield from`", Level::Full);
+                        }
+                        self.visit_expr(&y.value);
+                    }
+                    value => self.visit_expr(value),
+                }
             }
             Stmt::Assert(assert_stmt) => {
                 self.check_bool_ctx(&assert_stmt.test);
