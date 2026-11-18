@@ -836,16 +836,6 @@ fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
             indoc! {"
                 from dataclasses import dataclass
 
-                @dataclass
-                class Q(object):
-                    y: int
-            "},
-            "a dataclass with a base",
-        ),
-        (
-            indoc! {"
-                from dataclasses import dataclass
-
                 class P:
                     pass
 

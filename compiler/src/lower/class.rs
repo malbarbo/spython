@@ -348,7 +348,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let (checked, methods) = self.dataclass_form(def, &info, base)?;
             let kind = Kind::Dataclass { frozen };
             (kind, checked, Vec::new(), Vec::new(), methods)
-        } else if base.is_some() || (def.arguments.is_none() && info.mro.len() == 2) {
+        } else if base.is_some() || self.has_no_base(def, &info) {
             let (checked, methods, escapes) = self.plain_form(def, &info, base)?;
             init_escapes = escapes;
             (Kind::Plain, checked, Vec::new(), Vec::new(), methods)
@@ -2750,6 +2750,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Returns `true` if `expr` reads the class `known` of the standard
     /// library through a name that an import binds before `def`, as `Enum`
     /// or `enum.Enum` does, `false` otherwise.
+    /// Returns `true` if `def` names no base, or names `object` alone,
+    /// `false` otherwise. `info` is what the checker gives for the class.
+    fn has_no_base(&self, def: &ast::StmtClassDef, info: &ClassInfo) -> bool {
+        info.mro.len() == 2
+            && def.arguments.as_deref().is_none_or(|arguments| {
+                match (&*arguments.args, &*arguments.keywords) {
+                    ([], []) => true,
+                    ([base @ ast::Expr::Name(_)], []) => matches!(
+                        expr_shape(self.model(), base),
+                        Some(Shape::Class(class)) if class.known == Some(KnownClass::Object)
+                    ),
+                    _ => false,
+                }
+            })
+    }
+
     fn names_known(&self, def: &ast::StmtClassDef, expr: &ast::Expr, known: KnownClass) -> bool {
         matches!(
             self.imported_shape(def, expr),
@@ -2825,14 +2841,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         info: &ClassInfo,
         base: Option<ClassId>,
     ) -> Result<(Checked, Vec<Method<'a>>), Error> {
-        if def.type_params.is_some()
-            || (base.is_none()
-                && (def
-                    .arguments
-                    .as_deref()
-                    .is_some_and(|arguments| !arguments.is_empty())
-                    || info.mro.len() != 2))
-        {
+        if def.type_params.is_some() || (base.is_none() && !self.has_no_base(def, info)) {
             return Err(unsupported(def, "a dataclass with a base"));
         }
         let Some(checked) = &info.dataclass_fields else {

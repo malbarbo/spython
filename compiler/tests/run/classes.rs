@@ -7,6 +7,42 @@ use indoc::{formatdoc, indoc};
 use super::{compile, run, same_as_cpython, unsupported};
 
 #[test]
+fn a_class_with_empty_parentheses_or_object_has_no_base() {
+    same_as_cpython(
+        "a_class_with_empty_parentheses_or_object_has_no_base",
+        indoc! {"
+            from dataclasses import dataclass
+
+            class A():
+                x: int
+
+                def __init__(self, x: int) -> None:
+                    self.x = x
+
+            class B(object):
+                y: int
+
+                def __init__(self, y: int) -> None:
+                    self.y = y
+
+            class C(B):
+                pass
+
+            @dataclass
+            class D(object):
+                z: int
+
+            @dataclass
+            class E():
+                w: str
+
+            print(A(1).x, B(2).y, C(3).y, D(4), E('e'))
+            print(isinstance(C(5), B), A(6) == A(6))
+        "},
+    );
+}
+
+#[test]
 fn a_class_with_fields_and_init_makes_objects() {
     same_as_cpython(
         "a_class_with_fields_and_init_makes_objects",
