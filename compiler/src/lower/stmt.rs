@@ -327,7 +327,10 @@ impl<'a> Lowering<'a, '_> {
                 let known = |name: &str| match module {
                     "enum" => ["Enum", "auto"].contains(&name),
                     "dataclasses" => name == "dataclass",
-                    "typing" => ANNOTATION_NAMES.contains(&name) || name == "TYPE_CHECKING",
+                    "typing" => {
+                        ANNOTATION_NAMES.contains(&name)
+                            || ["TYPE_CHECKING", "final", "override"].contains(&name)
+                    }
                     _ => true,
                 };
                 if let Some(alias) = i.names.iter().find(|alias| !known(alias.name.as_str())) {

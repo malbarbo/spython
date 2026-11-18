@@ -337,8 +337,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         // A decorator other than `dataclass` may make the class something
         // else, which the checker does not describe.
-        let frozen = (!def.decorator_list.is_empty())
-            .then(|| self.dataclass_decorator(def))
+        let frozen = self
+            .dataclass(def)
+            .map(|_| self.dataclass_decorator(def))
             .transpose()?;
         let info = class_info(self.model(), def).ok_or_else(|| unsupported(def, "this class"))?;
         let base = self.program_base(def, &info, frozen)?;
@@ -1111,9 +1112,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             _ => None,
         };
         if let Some(object) = object.filter(|_| mutable.is_none()) {
-            let decorator = &def
-                .decorator_list
-                .first()
+            let decorator = &self
+                .dataclass(def)
                 .expect("the decorator of a dataclass")
                 .expression;
             let frames = mutable_default_frames(decorator.is_call_expr());
@@ -2734,12 +2734,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .flatten()
     }
 
-    /// Checks that the one decorator of `def` is `dataclass`, which the
-    /// compiler takes without arguments or with `frozen=True`, and returns
-    /// `true` for `frozen=True`.
+    /// The decorator of `def` that is not a marker of `typing`, which has
+    /// to be `dataclass`, and `None` when `def` has no other decorator.
+    fn dataclass<'d>(&self, def: &'d ast::StmtClassDef) -> Option<&'d ast::Decorator> {
+        def.decorator_list
+            .iter()
+            .find(|decorator| !self.is_marker(decorator))
+    }
+
+    /// Checks that the one decorator of `def` other than the markers of
+    /// `typing` is `dataclass`, which the compiler takes without arguments
+    /// or with `frozen=True`, and returns `true` for `frozen=True`.
     fn dataclass_decorator(&self, def: &ast::StmtClassDef) -> Result<bool, Error> {
-        let decorator = match &*def.decorator_list {
-            [decorator] => &decorator.expression,
+        let mut decorators = def
+            .decorator_list
+            .iter()
+            .filter(|decorator| !self.is_marker(decorator));
+        let decorator = match (decorators.next(), decorators.next()) {
+            (Some(decorator), None) => &decorator.expression,
             _ => return Err(unsupported(def, "a class with these decorators")),
         };
         let (func, frozen) = match decorator {
@@ -3025,10 +3037,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
 impl Lowering<'_, '_> {
     /// Returns `true` if an import in the code of the module, out of any
     /// `if` or `while`, binds `name` before `start`, `false` otherwise. A
-    /// `class` statement reads the name when it runs, and the read raises
-    /// `NameError` before the import. No other statement binds a name of
-    /// an import.
-    fn imported_before(&self, name: &ast::ExprName, start: TextSize) -> bool {
+    /// `class` statement or a decorator reads the name when it runs, and
+    /// the read raises `NameError` before the import. No other statement
+    /// binds a name of an import.
+    pub(super) fn imported_before(&self, name: &ast::ExprName, start: TextSize) -> bool {
         self.module_before(start)
             .any(|stmt| imports(stmt, name.id.as_str()))
     }

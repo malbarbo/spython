@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::same_as_cpython;
+use super::{same_as_cpython, unsupported};
 
 #[test]
 fn the_old_names_of_typing_annotate_as_the_builtins_do() {
@@ -132,5 +132,60 @@ fn type_checking_is_false_when_the_program_runs() {
 
             print(TYPE_CHECKING, f())
         "},
+    );
+}
+
+#[test]
+fn final_and_override_give_back_what_they_decorate() {
+    same_as_cpython(
+        "final_and_override_give_back_what_they_decorate",
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import final, override
+
+
+            class A:
+                def f(self) -> int:
+                    return 1
+
+
+            @final
+            class B(A):
+                @override
+                @final
+                def f(self) -> int:
+                    return 2
+
+
+            @final
+            @dataclass
+            class P:
+                x: int
+
+
+            @dataclass
+            @final
+            class Q:
+                y: str
+
+
+            print(B().f(), P(3), Q('a'))
+        "},
+    );
+}
+
+#[test]
+fn a_decorator_of_typing_before_its_import_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class A:
+                @override  # ty: ignore[unresolved-reference]
+                def __str__(self) -> str:
+                    return 'a'
+
+
+            from typing import override
+        "}),
+        "this def"
     );
 }

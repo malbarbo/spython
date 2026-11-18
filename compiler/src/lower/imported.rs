@@ -1,6 +1,7 @@
 //! The names that an import binds, read as values.
 
 use ruff_python_ast as ast;
+use ruff_text_size::Ranged;
 
 use super::Lowering;
 use crate::Error;
@@ -62,5 +63,16 @@ impl Lowering<'_, '_> {
             .get(imported.id.as_str())
             .expect("a declared import");
         self.after(Binding::Import(import), imported, value)
+    }
+
+    /// Returns `true` if `decorator` reads `final` or `override` of
+    /// `typing`, which an import binds before the decorator, `false`
+    /// otherwise. Each of the two gives back what it decorates.
+    pub(super) fn is_marker(&self, decorator: &ast::Decorator) -> bool {
+        self.member_of("typing", &decorator.expression)
+            .is_some_and(|(imported, member)| {
+                matches!(member.as_str(), "final" | "override")
+                    && self.imported_before(imported, decorator.start())
+            })
     }
 }

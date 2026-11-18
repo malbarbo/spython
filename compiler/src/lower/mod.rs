@@ -885,7 +885,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // Only the prelude has generic functions, whose copy has a rep for
         // each type variable.
         let generic = def.type_params.is_some() && !self.in_prelude();
-        if def.is_async || !def.decorator_list.is_empty() || generic {
+        let decorated = def
+            .decorator_list
+            .iter()
+            .any(|decorator| !self.is_marker(decorator));
+        if def.is_async || decorated || generic {
             return Err(unsupported(def, "this def"));
         }
         let parameters = &def.parameters;
