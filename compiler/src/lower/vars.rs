@@ -77,11 +77,10 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn named(&self, named: &ast::ExprNamed) -> Result<Expr, Error> {
         let name = named_target(named);
         if let Some(scope) = self.scope.borrow().as_ref() {
-            let id = name.id.as_str();
             if scope.class.is_some() {
                 return Err(unsupported(named, "a := in the body of a class"));
             }
-            if !scope.is_local(id) && !scope.globals.contains(id) {
+            if scope.expression {
                 return Err(unsupported(
                     named,
                     "a := in a lambda or a generator expression",

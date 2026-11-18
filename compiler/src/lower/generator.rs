@@ -140,7 +140,10 @@ impl Lowering<'_, '_> {
                 },
             ));
         }
-        let scope = Scope::function("<genexpr>".to_owned(), 1, ret, vars, order, captures);
+        let scope = Scope {
+            expression: true,
+            ..Scope::function("<genexpr>".to_owned(), 1, ret, vars, order, captures)
+        };
         let ty = self.func_type(vec![first_rep], ret);
         let (scope, body) = self.in_scope(scope, || {
             *self.substitutes.borrow_mut() = substitutes;

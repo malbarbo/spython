@@ -63,14 +63,17 @@ impl<'a> Lowering<'a, '_> {
             vars.add(name.as_str(), *rep);
         }
         let order = names.iter().map(|name| name.to_string()).collect();
-        let scope = Scope::function(
-            "<lambda>".to_owned(),
-            names.len(),
-            ty_of.ret,
-            vars,
-            order,
-            captures,
-        );
+        let scope = Scope {
+            expression: true,
+            ..Scope::function(
+                "<lambda>".to_owned(),
+                names.len(),
+                ty_of.ret,
+                vars,
+                order,
+                captures,
+            )
+        };
         let (scope, body) = self.in_scope(scope, || {
             let value = self.expr(&lambda.body)?;
             Ok(match ty_of.ret {

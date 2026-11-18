@@ -517,8 +517,9 @@ struct Scope {
     locals: HashSet<String>,
     /// The locals in the order of the frame of CPython.
     order: Vec<String>,
-    /// The names that the function declares `global`.
-    globals: HashSet<String>,
+    /// Whether the function is the one of a `lambda` or of a generator
+    /// expression, whose code is an expression.
+    expression: bool,
     vars: Vars,
     /// The names that the namespace of the class has, in the body of a
     /// class, where the scope has no variables.
@@ -575,7 +576,7 @@ impl Scope {
             ret,
             locals: order.iter().cloned().collect(),
             order,
-            globals: HashSet::new(),
+            expression: false,
             vars,
             namespace: Vec::new(),
             class: None,
@@ -1032,11 +1033,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .collect();
         let scope = Scope {
             locals,
-            globals: bindings
-                .globals
-                .iter()
-                .map(|name| (*name).to_owned())
-                .collect(),
             ..Scope::function(
                 def.name.to_string(),
                 params.len(),
