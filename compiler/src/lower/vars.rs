@@ -9,7 +9,7 @@ use ty_python_semantic::types::lowering::{
 use super::name_error::may_suggest;
 use super::{Lowering, unbound_local, unsupported};
 use crate::Error;
-use crate::ir::{Binding, Check, Expr, Place, Rep, Undefined};
+use crate::ir::{Binding, Check, Expr, Place, Rep, Stmt, Undefined};
 
 impl<'a> Lowering<'a, '_> {
     /// The variable that `target` names, with `value` as a value of its
@@ -29,10 +29,21 @@ impl<'a> Lowering<'a, '_> {
         let ast::Expr::Name(name) = target else {
             return Err(unsupported(target, "this target"));
         };
-        let name = name.id.as_str();
-        if let Some(place) = self.comprehension_target(name, value) {
+        if let Some(place) = self.comprehension_target(name.id.as_str(), value) {
             return Ok((place, value));
         }
+        self.variable(name, value)
+    }
+
+    /// The variable of the function, or of the module, that `target` names,
+    /// which holds the values of `value`, together with its rep. A
+    /// comprehension around the code binds no name of its own here.
+    pub(super) fn variable(
+        &self,
+        target: &ast::ExprName,
+        value: Rep,
+    ) -> Result<(Place, Rep), Error> {
+        let name = target.id.as_str();
         let found = match self.scope.borrow().as_ref() {
             Some(scope) if scope.is_local(name) => scope
                 .vars
@@ -50,6 +61,39 @@ impl<'a> Lowering<'a, '_> {
             // The checker gives the value a type that no rep holds.
             None => Err(unsupported(target, "a variable of this type")),
         }
+    }
+
+    /// `target := value`, which assigns the value to the variable and gives
+    /// it. In a comprehension, the variable is one of the code around it.
+    pub(super) fn named(&self, named: &ast::ExprNamed) -> Result<Expr, Error> {
+        let ast::Expr::Name(name) = &*named.target else {
+            return Err(unsupported(&*named.target, "this target"));
+        };
+        let value = self.expr(&named.value)?;
+        let rep = value.rep();
+        let (place, held) = self.variable(name, rep)?;
+        let value = self
+            .coerce(value, held)
+            .expect("a variable that holds the value");
+        let load = Expr::Load {
+            place,
+            rep: held,
+            check: None,
+        };
+        Ok(Expr::Block {
+            stmts: vec![Stmt::Assign {
+                targets: vec![place],
+                value,
+            }],
+            value: Box::new(if held == rep {
+                load
+            } else {
+                Expr::Narrow {
+                    value: Box::new(load),
+                    rep,
+                }
+            }),
+        })
     }
 
     /// Returns `true` if `name` reads a variable, `false` if it reads a

@@ -7,6 +7,7 @@ use ty_python_semantic::types::lowering::expr_shape;
 
 use super::capture::{free_names_of_def, free_names_of_lambda};
 use super::class::param;
+use super::flow::named_in;
 use super::name_error::free_variable;
 use super::{
     Lowering, Scope, ScopeCapture, Vars, check_params, check_self, params_of, unsupported,
@@ -46,6 +47,9 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(expr, "a lambda of this type"));
         };
         let names = lambda_params(lambda)?;
+        if let Some(named) = named_in(&lambda.body).first() {
+            return Err(unsupported(*named, "a := in a lambda"));
+        }
         let ty_of = self.func_type_of(ty);
         let free = free_names_of_lambda(lambda);
         // Each value of a `lambda` in a comprehension shares the cell of a

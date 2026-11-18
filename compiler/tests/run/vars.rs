@@ -305,3 +305,125 @@ fn a_variable_of_two_types_holds_a_function_and_is_captured() {
         "},
     );
 }
+
+#[test]
+fn a_named_expression_assigns_and_gives_the_value() {
+    same_as_cpython(
+        "a_named_expression_assigns_and_gives_the_value",
+        indoc! {"
+            def f(n: int) -> int:
+                return (m := n + 1) * m
+
+
+            print(f(5))
+            xs = [1, 2, 3]
+            if (n := len(xs)) > 2:
+                print(n)
+            i = 0
+            while (j := i * i) < 20:
+                i += 1
+            print(i, j)
+            print((a := (b := 2) + 1), a, b)
+            s = 'x'
+            print((s := s + 'y'), s)
+
+
+            def g(k: int = (d := 7)) -> int:
+                return k
+
+
+            print(g(), d)
+            count = 0
+
+
+            def bump() -> int:
+                global count
+                return (count := count + 1)
+
+
+            print(bump(), bump(), count)
+        "},
+    );
+}
+
+#[test]
+fn a_named_expression_in_a_comprehension_assigns_the_name_around_it() {
+    same_as_cpython(
+        "a_named_expression_in_a_comprehension_assigns_the_name_around_it",
+        indoc! {"
+            print([y for x in [1, 2, 3] if (y := x * 2) > 2], y)
+
+
+            def last(xs: list[int]) -> int:
+                total = 0
+                sums = [(total := total + x) for x in xs]
+                print(sums)
+                return total
+
+
+            print(last([4, 5, 6]))
+
+
+            def count(words: list[str]) -> None:
+                n = 0
+                ys = {w: (n := n + 1) for w in words for c in w if c == 'a'}
+                print(ys, n)
+
+                def show() -> None:
+                    print('n', n)
+
+                show()
+
+
+            count(['ab', 'aa', 'c'])
+        "},
+    );
+}
+
+#[test]
+fn a_named_expression_joins_the_types_of_the_variable() {
+    same_as_cpython(
+        "a_named_expression_joins_the_types_of_the_variable",
+        indoc! {"
+            def first_long(words: list[str]) -> None:
+                found = None
+                for w in words:
+                    if len(found := w) > 2:
+                        break
+                print(found)
+
+
+            first_long([])
+            first_long(['a', 'abc', 'd'])
+            v = 1.5
+            print((v := 2), v)
+            w: int | str
+            print((w := 3), w)
+            w = 'b'
+            print(w)
+
+
+            def show_w() -> None:
+                u: int | str
+                print((u := 5) + 1, u)
+                u = 'c'
+                print(u)
+
+
+            show_w()
+        "},
+    );
+}
+
+#[test]
+fn a_named_expression_in_a_lambda_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            from typing import Callable
+
+            f: Callable[[int], int] = lambda x: (y := x + 1) * y
+            print(f(1))
+        "}),
+        "a := in a lambda"
+    );
+}

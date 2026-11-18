@@ -2,7 +2,7 @@
 //! the body binds, their order in the code, and whether the body always
 //! returns, raises or breaks.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use ruff_python_ast as ast;
 use ruff_python_ast::visitor::{Visitor, walk_expr};
@@ -17,19 +17,32 @@ pub(super) fn imported_name(alias: &ast::Alias, from: bool) -> &str {
     }
 }
 
-/// The targets of an assignment, with the value, and the statement of an
-/// assignment with an annotation.
-pub(super) type Assigned<'a> = (
-    &'a [ast::Expr],
-    &'a ast::Expr,
-    Option<&'a ast::StmtAnnAssign>,
-);
+/// The targets of an assignment, with the value and what declares the
+/// type of the targets.
+pub(super) type Assigned<'a> = (&'a [ast::Expr], &'a ast::Expr, Declared<'a>);
+
+/// The first annotation of each name of a body.
+pub(super) type Annotations<'a> = HashMap<&'a str, &'a ast::StmtAnnAssign>;
+
+/// What declares the type of the targets of an assignment.
+#[derive(Clone, Copy)]
+pub(super) enum Declared<'a> {
+    /// The checker, which knows the declaration of each target.
+    Targets,
+    /// The annotation of the assignment.
+    Annotation(&'a ast::StmtAnnAssign),
+    /// An annotation of the name of the target of a `:=` in the scope of
+    /// the name, which the checker does not give for the `:=`.
+    Named,
+}
 
 /// What a body binds, out of its `if`s and its loops too.
 #[derive(Default)]
 pub(super) struct Bindings<'a> {
     /// Each assignment of a value.
     pub assignments: Vec<Assigned<'a>>,
+    /// The first annotation of each name, with a value or not.
+    pub annotations: Annotations<'a>,
     /// The target and the iterable of each `for`.
     pub loops: Vec<(&'a ast::Expr, &'a ast::Expr)>,
     /// The `def` statements of the body, out of its `if`s and its loops
@@ -43,9 +56,9 @@ pub(super) struct Bindings<'a> {
     pub imports: Vec<(&'a str, &'a ast::Alias, Option<&'a str>)>,
     /// The names of the `global` statements.
     pub globals: HashSet<&'a str>,
-    /// Each name that the body assigns, imports, takes as the target of a
-    /// `for` or binds with a `def`. Any other way to bind a name, as a
-    /// `:=`, makes the lowering of the function fail.
+    /// Each name that the body assigns, with `=` or `:=`, imports, takes as
+    /// the target of a `for` or binds with a `def`. Any other way to bind a
+    /// name makes the lowering of the function fail.
     pub assigned: HashSet<&'a str>,
     /// Each name of the body in the order of the code that CPython makes
     /// for it, which gives the order of the locals of a frame. The value of
@@ -74,15 +87,22 @@ impl<'a> Bindings<'a> {
                         self.visit(target);
                         self.assign(target);
                     }
-                    self.assignments.push((&a.targets, &a.value, None));
+                    self.assignments
+                        .push((&a.targets, &a.value, Declared::Targets));
                 }
                 ast::Stmt::AnnAssign(a) => {
+                    if let ast::Expr::Name(name) = &*a.target {
+                        self.annotations.entry(name.id.as_str()).or_insert(a);
+                    }
                     // CPython makes no code for a declaration without a value.
                     if let Some(value) = &a.value {
                         self.visit(value);
                         self.visit(&a.target);
-                        self.assignments
-                            .push((std::slice::from_ref(&a.target), value, Some(a)));
+                        self.assignments.push((
+                            std::slice::from_ref(&a.target),
+                            value,
+                            Declared::Annotation(a),
+                        ));
                     }
                     self.assign(&a.target);
                 }
@@ -140,6 +160,12 @@ impl<'a> Bindings<'a> {
                     .globals
                     .extend(g.names.iter().map(|name| name.id.as_str())),
                 ast::Stmt::FunctionDef(def) => {
+                    // The defaults run in the code around the `def`.
+                    for param in def.parameters.iter_non_variadic_params() {
+                        if let Some(default) = &param.default {
+                            self.visit(default);
+                        }
+                    }
                     self.defs.push(def);
                     self.assigned.insert(def.name.as_str());
                     self.order.push(def.name.as_str());
@@ -160,10 +186,19 @@ impl<'a> Bindings<'a> {
         }
     }
 
-    /// Adds each name of `expr` to the order.
+    /// Adds each name of `expr` to the order, and each `:=` of `expr` to the
+    /// assignments.
     fn visit(&mut self, expr: &'a ast::Expr) {
         self.order
             .extend(names_in(expr).into_iter().map(|name| name.id.as_str()));
+        for named in named_in(expr) {
+            self.assignments.push((
+                std::slice::from_ref(&*named.target),
+                &named.value,
+                Declared::Named,
+            ));
+            self.assign(&named.target);
+        }
     }
 
     fn import(&mut self, alias: &'a ast::Alias, from: Option<&'a str>) {
@@ -234,4 +269,26 @@ pub(super) fn names_in(expr: &ast::Expr) -> Vec<&ast::ExprName> {
     let mut names = Names(Vec::new());
     names.visit_expr(expr);
     names.0
+}
+
+/// Each `:=` of `expr`, in the order of the code. A `:=` in a comprehension
+/// binds a name of the code around it, and one in a `lambda` binds a name of
+/// the `lambda`, which this leaves out.
+pub(super) fn named_in(expr: &ast::Expr) -> Vec<&ast::ExprNamed> {
+    struct Named<'a>(Vec<&'a ast::ExprNamed>);
+    impl<'a> Visitor<'a> for Named<'a> {
+        fn visit_expr(&mut self, expr: &'a ast::Expr) {
+            match expr {
+                ast::Expr::Lambda(_) => {}
+                ast::Expr::Named(named) => {
+                    walk_expr(self, expr);
+                    self.0.push(named);
+                }
+                expr => walk_expr(self, expr),
+            }
+        }
+    }
+    let mut named = Named(Vec::new());
+    named.visit_expr(expr);
+    named.0
 }

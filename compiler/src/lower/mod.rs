@@ -42,7 +42,7 @@ use crate::{Docstring, Error, Unsupported};
 use capture::Captures;
 use class::Classes;
 use doctest::{DoctestScope, Tests};
-use flow::{Assigned, Bindings, always_returns};
+use flow::{Annotations, Assigned, Bindings, Declared, always_returns};
 use name_error::unbound_local;
 
 /// The program of `file`. With `tests`, the docstrings of the file and
@@ -617,7 +617,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             self.declare_methods()?;
             for def in &bindings.defs {
                 self.declare_func(def)?;
-                nones.extend(self.declare_globals(def)?);
+                nones.extend(self.declare_globals(def, &bindings.annotations)?);
             }
         } else {
             for def in &bindings.defs {
@@ -630,7 +630,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .as_ref()
                 .is_none_or(|scope| scope.is_local(name))
         };
-        nones.extend(self.declare_assigned(&bindings.assignments, keep)?);
+        nones.extend(self.declare_assigned(&bindings.assignments, &bindings.annotations, keep)?);
         self.declare_loops(&bindings.loops, keep)?;
         // A `None` joins the other values of a variable once they are all
         // declared. A variable of `None` alone has no rep.
@@ -647,14 +647,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// Declares in the module each global that `def` assigns, since the
-    /// code of the module may read it.
-    fn declare_globals(&self, def: &'a ast::StmtFunctionDef) -> Result<Nones<'a>, Error> {
+    /// code of the module may read it. The module has the annotations of
+    /// the globals, which `annotations` gives.
+    fn declare_globals(
+        &self,
+        def: &'a ast::StmtFunctionDef,
+        annotations: &Annotations<'a>,
+    ) -> Result<Nones<'a>, Error> {
         let bindings = Bindings::of(&def.body);
         self.assigned_globals
             .borrow_mut()
             .extend(bindings.globals.iter().map(|name| (*name).to_owned()));
         let keep = |name: &str| bindings.globals.contains(name);
-        let nones = self.declare_assigned(&bindings.assignments, keep)?;
+        let nones = self.declare_assigned(&bindings.assignments, annotations, keep)?;
         self.declare_loops(&bindings.loops, keep)?;
         Ok(nones)
     }
@@ -703,21 +708,29 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Declares each variable of `assigned` whose name `keep` accepts, in
     /// the scope that the lowering is in, and gives the assignments of
-    /// `None`, which wait for the other values of their variable.
+    /// `None`, which wait for the other values of their variable. A `:=`
+    /// takes the declared type of its name from `annotations`.
     fn declare_assigned(
         &self,
         assigned: &[Assigned<'a>],
+        annotations: &Annotations<'a>,
         keep: impl Fn(&str) -> bool,
     ) -> Result<Nones<'a>, Error> {
         let mut nones = Vec::new();
-        for (targets, value, annotated) in assigned {
+        for (targets, value, declared) in assigned {
             for target in *targets {
                 // An annotation declares the rep of the variable, and the
                 // value gives it otherwise. The lowering of the assignment
                 // rejects a value without a rep.
-                let declared = match annotated {
-                    Some(annotated) => declared_shape(self.model(), annotated),
-                    None => slot_shape(self.model(), target),
+                let declared = match declared {
+                    Declared::Targets => slot_shape(self.model(), target),
+                    Declared::Annotation(ann) => declared_shape(self.model(), ann),
+                    Declared::Named => match target {
+                        ast::Expr::Name(name) => annotations
+                            .get(name.id.as_str())
+                            .and_then(|ann| declared_shape(self.model(), ann)),
+                        _ => None,
+                    },
                 };
                 let shape = declared.or_else(|| expr_shape(self.model(), value));
                 // The checker gives a copy of a name of the module the type

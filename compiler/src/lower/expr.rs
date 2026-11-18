@@ -225,6 +225,7 @@ impl<'a> Lowering<'a, '_> {
             }
             ast::Expr::Compare(c) => self.compare(c),
             ast::Expr::Lambda(lambda) => self.lambda(expr, lambda),
+            ast::Expr::Named(named) => self.named(named),
             ast::Expr::List(list) => self.list(expr, list),
             ast::Expr::ListComp(comp) => self.list_comp(expr, comp),
             ast::Expr::SetComp(comp) => self.set_comp(expr, comp),
