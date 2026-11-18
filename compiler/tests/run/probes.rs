@@ -353,7 +353,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("set_comp_str", Unsupported, "part 7d"),
     ("set_methods", Unsupported, "part 7d"),
     ("set_of_tuples", Unsupported, "part 7b"),
-    ("slice_assign", Unsupported, "part 7a"),
     ("slice_obj", Rejected, "the checker rejects it"),
     ("sorted_items_for_param", Unsupported, "part 7d"),
     ("sorted_items_lambda", Unsupported, "part 7d"),

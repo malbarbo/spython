@@ -152,6 +152,13 @@ impl<'a> Lowering<'a, '_> {
                     return Err(unsupported(a, "this target"));
                 };
                 let container = self.expr(&target.value)?;
+                if let ast::Expr::Slice(slice) = &*target.slice
+                    && self.list_object(container.rep()).is_some()
+                {
+                    return self
+                        .assign_slice(target, slice, container, &a.value)
+                        .map(Some);
+                }
                 if container.rep().class().is_some() {
                     let index = self.expr(&target.slice)?;
                     let value = self.expr(&a.value)?;
@@ -590,6 +597,35 @@ impl<'a> Lowering<'a, '_> {
                 else_: self.body(else_)?,
             },
         ]))
+    }
+
+    /// `container[slice] = value` of `target`, where `container` is a
+    /// list, which puts the items of `value`, a list of the same type, in
+    /// place of the items of the slice. The value runs first, then the
+    /// list and then the bounds, as in CPython.
+    fn assign_slice(
+        &self,
+        target: &ast::ExprSubscript,
+        slice: &ast::ExprSlice,
+        container: Expr,
+        value: &ast::Expr,
+    ) -> Result<Stmt, Error> {
+        let items = self.expr(value)?;
+        if items.rep() != container.rep() {
+            return Err(unsupported(
+                value,
+                "an assignment to a slice of a value of this type",
+            ));
+        }
+        let name = match slice.step {
+            Some(_) => "set_slice_step",
+            None => "set_slice",
+        };
+        let args = [items, container]
+            .into_iter()
+            .chain(self.list_slice_bounds(slice)?)
+            .collect();
+        self.list_call(target, name, args).map(Stmt::Expr)
     }
 
     /// `a`, an operator with assignment on the item `target`, as

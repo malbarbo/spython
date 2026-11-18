@@ -971,3 +971,93 @@ fn plus_of_lists_of_two_types_gives_a_list_of_both() {
         "},
     );
 }
+
+#[test]
+fn an_assignment_to_a_slice_puts_the_items_in_place_of_the_slice() {
+    same_as_cpython(
+        "an_assignment_to_a_slice_puts_the_items_in_place_of_the_slice",
+        indoc! {"
+            def at(i: int) -> int:
+                print('at', i)
+                return i
+
+
+            def items(ys: list[int]) -> list[int]:
+                print('items', ys)
+                return ys
+
+
+            empty: list[int] = []
+            xs = [1, 2, 3]
+            xs[1:] = [9]
+            print(xs)
+            xs[:0] = [7, 8]
+            xs[10:] = [5]
+            xs[-2:-1] = empty
+            print(xs)
+            xs[3:1] = [0]
+            print(xs)
+            xs[:] = xs
+            xs[1:3] = xs
+            print(xs)
+            xs[::2] = [-1, -2, -3, -4]
+            print(xs)
+            xs[::-1] = xs
+            print(xs)
+            xs[True:None:1] = [4]
+            print(xs)
+            xs[at(0):at(1)] = items([6, 6])
+            print(xs)
+            big = [0, 1, 2]
+            big[1:2] = [10] * 100
+            print(len(big), big[:4], big[-3:])
+            big[5:] = empty
+            print(big)
+        "},
+    );
+}
+
+#[test]
+fn an_assignment_to_an_extended_slice_of_another_size_raises_value_error() {
+    same_as_cpython(
+        "an_assignment_to_an_extended_slice_of_another_size_raises_value_error",
+        indoc! {"
+            xs = [1, 2, 3]
+            xs[::-1] = [4, 5, 6]
+            print(xs)
+            xs[::2] = [5]
+        "},
+    );
+}
+
+#[test]
+fn an_assignment_to_a_slice_with_a_step_of_zero_raises_value_error() {
+    same_as_cpython(
+        "an_assignment_to_a_slice_with_a_step_of_zero_raises_value_error",
+        indoc! {"
+            xs = [1, 2, 3]
+            k = 0
+            xs[::k] = [5]
+        "},
+    );
+}
+
+#[test]
+fn an_assignment_to_a_slice_of_another_type_is_unsupported() {
+    for source in [
+        indoc! {"
+            xs = [1, 2]
+            xs[0:] = [True]
+        "},
+        indoc! {"
+            xs = ['a']
+            xs[0:] = 'bc'
+        "},
+    ] {
+        assert_eq!(
+            unsupported(source),
+            "an assignment to a slice of a value of this type",
+            "{source}"
+        );
+    }
+}

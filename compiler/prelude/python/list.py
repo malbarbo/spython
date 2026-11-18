@@ -301,6 +301,49 @@ def repeat_items[T](items: Array[T], m: int, count: int) -> None:
         done += k
 
 
+def set_slice[T](ys: List[T], xs: List[T], start: int | None, stop: int | None) -> None:
+    """`xs[start:stop] = ys`, which puts the items of `ys` in place of the items of the slice.
+    `xs[start:stop] = xs` takes a copy of the items first, as in CPython."""
+    n = xs.length
+    lo = min(slice_start(start, n), n)
+    hi = max(slice_end(stop, n), lo)
+    m = ys.length
+    src = resized(ys.items, m) if same(xs, ys) else ys.items
+    count = n - (hi - lo) + m
+    if count > array_len(xs.items):
+        grow(xs, count)
+    array_copy(xs.items, lo + m, xs.items, hi, n - hi)
+    array_copy(xs.items, lo, src, 0, m)
+    if count < n:
+        array_clear(xs.items, count, n - count)
+    xs.length = count
+
+
+def set_slice_step[T](
+    ys: List[T], xs: List[T], start: int | None, stop: int | None, step: int | None
+) -> None:
+    """`xs[start:stop:step] = ys`, which needs as many items in `ys` as in the slice, unless the
+    step is 1."""
+    k = step_of(step)
+    if k == 1:
+        set_slice(ys, xs, start, stop)
+        return
+    n = xs.length
+    first = step_start(start, n, k)
+    count = step_count(first, stop, n, k)
+    m = ys.length
+    if m != count:
+        raise ValueError(
+            "attempt to assign sequence of size "
+            + str(m)
+            + " to extended slice of size "
+            + str(count)
+        )
+    src = resized(ys.items, m) if same(xs, ys) else ys.items
+    for i in range(count):
+        array_set(xs.items, first + i * k, array_get(src, i))
+
+
 def grow[T](xs: List[T], need: int) -> None:
     """Gives `xs` room for `need` items, and for at least twice the items it has room for, from
     4."""
