@@ -280,8 +280,8 @@ pub(super) fn named_target(named: &ast::ExprNamed) -> &ast::ExprName {
 }
 
 /// Each `:=` of `expr`, in the order of the code. A `:=` in a comprehension
-/// binds a name of the code around it, and one in a `lambda` binds a name of
-/// the `lambda`, which this leaves out.
+/// binds a name of the code around it. `named_in` leaves out a `:=` in a
+/// `lambda`, which binds a name of the `lambda`.
 pub(super) fn named_in(expr: &ast::Expr) -> Vec<&ast::ExprNamed> {
     struct Named<'a>(Vec<&'a ast::ExprNamed>);
     impl<'a> Visitor<'a> for Named<'a> {

@@ -646,8 +646,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// Declares in the module each global that `def` assigns, since the
-    /// code of the module may read it. The module has the annotations of
-    /// the globals, which `annotations` gives.
+    /// code of the module may read it. The annotations of the globals are in
+    /// the module, and `annotations` holds them.
     fn declare_globals(
         &self,
         def: &'a ast::StmtFunctionDef,
