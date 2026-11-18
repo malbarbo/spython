@@ -334,7 +334,9 @@ impl Lowering<'_, '_> {
     /// not a list.
     fn is_ordered(&self, rep: Rep) -> bool {
         match self.list_item_of(rep) {
-            Some(item) => self.orders(item, CmpOp::Lt) && self.orders(item, CmpOp::Gt),
+            // `<` and `>` each take `__lt__` or the reflected `__gt__`, so
+            // one answer serves both.
+            Some(item) => self.orders(item, CmpOp::Lt),
             None => matches!(
                 rep,
                 Rep::Int | Rep::Float | Rep::Bool | Rep::Str | Rep::Object(_)
