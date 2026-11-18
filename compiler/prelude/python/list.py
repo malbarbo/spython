@@ -221,6 +221,19 @@ class List[T]:
         reverse_items(self.items, 0, self.length)
 
 
+def concat_into[T, U](zs: List[T | U], xs: List[T], ys: List[U]) -> None:
+    """Puts in `zs`, an empty list, the items of `xs` and then the items of `ys`, for `xs + ys` of
+    two lists of two types."""
+    n = xs.length
+    m = ys.length
+    grow(zs, n + m)
+    for i in range(n):
+        array_set(zs.items, i, array_get(xs.items, i))
+    for i in range(m):
+        array_set(zs.items, n + i, array_get(ys.items, i))
+    zs.length = n + m
+
+
 def find_item[T](xs: List[T], x: T, start: int, last: int) -> int:
     """The index of the first item of `xs` equal to `x`, from `start` up to `last`, or -1. The
     comparison has the item on the left, and a comparison that shortens `xs` ends the search

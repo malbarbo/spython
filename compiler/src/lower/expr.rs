@@ -214,6 +214,14 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::BinOp(b) => {
                 let left = self.expr(&b.left)?;
                 let right = self.expr(&b.right)?;
+                if let (ast::Operator::Add, Some(xs), Some(ys)) = (
+                    b.op,
+                    self.list_class(left.rep()),
+                    self.list_class(right.rep()),
+                ) && xs != ys
+                {
+                    return self.mixed_concat(expr, left, right);
+                }
                 self.binary(b, (b.op, false), (left, &*b.left), (right, &*b.right))
             }
             ast::Expr::BoolOp(b) => self.bool_value(expr, b),
@@ -353,6 +361,25 @@ impl<'a> Lowering<'a, '_> {
             None => "slice_of",
         };
         self.list_call(sub, name, args)
+    }
+
+    /// `left + right` of `expr`, two lists of two types, as a new list of
+    /// the type that the checker gives `expr`, as `list[int | bool]` for a
+    /// `list[int]` and a `list[bool]`.
+    fn mixed_concat(&self, expr: &ast::Expr, left: Expr, right: Expr) -> Result<Expr, Error> {
+        let rep = self.rep_of(expr_shape(self.model(), expr));
+        let Some(class) = rep.and_then(|rep| self.list_class(rep)) else {
+            return Err(unsupported(expr, "a list of this type"));
+        };
+        let mut stmts = Vec::new();
+        let empty = self.list_of_items(class, &[], self.site(expr.range()))?;
+        let zs = self.hold(&mut stmts, empty);
+        let fill = self.list_call(expr, "concat_into", vec![read(zs), left, right])?;
+        stmts.push(Stmt::Expr(fill));
+        Ok(Expr::Block {
+            stmts,
+            value: Box::new(read(zs)),
+        })
     }
 
     /// The list of the literal `list`, whose type the checker gives, as the

@@ -717,26 +717,14 @@ fn plus_of_two_lists_gives_a_new_list() {
 }
 
 #[test]
-fn what_plus_of_lists_lacks_is_unsupported() {
-    for (source, what) in [
-        (
-            indoc! {"
-                xs = ['a']
-                xs += 'bc'
-            "},
-            "an operator with an operand of this type",
-        ),
-        (
-            indoc! {"
-                xs = [1]
-                ys = [True]
-                zs = xs + ys
-            "},
-            "an operator with an operand of this type",
-        ),
-    ] {
-        assert_eq!(unsupported(source), what, "{source}");
-    }
+fn plus_with_assignment_of_another_iterable_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            xs = ['a']
+            xs += 'bc'
+        "}),
+        "an operator with an operand of this type"
+    );
 }
 
 #[test]
@@ -949,6 +937,37 @@ fn a_list_times_an_int_repeats_its_items() {
             shared[0][0] = 7
             empty: list[str] = []
             print(row, shared, empty * n, n * ['ab', 'c'])
+        "},
+    );
+}
+
+#[test]
+fn plus_of_lists_of_two_types_gives_a_list_of_both() {
+    same_as_cpython(
+        "plus_of_lists_of_two_types_gives_a_list_of_both",
+        indoc! {"
+            class P:
+                def __repr__(self) -> str:
+                    return 'P'
+
+
+            class Q:
+                def __repr__(self) -> str:
+                    return 'Q'
+
+
+            a = [1, 2]
+            b = [True]
+            c = a + b
+            d = b + a
+            print(c, d, c == d, c == [1, 2, True], len(c))
+            c.append(False)
+            print(c, c[2], c.count(1), 1 in d)
+            print([1.5] + [2], [1] + ['a'], [P()] + [Q(), Q()], [[1]] + [['a']])
+            n: list[int | None] = [None, 1]
+            print(n + [2.5], [2.5] + n)
+            f = lambda: a + b
+            print(f(), [x + [False] for x in [[1], [2]]])
         "},
     );
 }
