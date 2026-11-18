@@ -54,19 +54,20 @@ impl Lowering<'_, '_> {
             (Some(_), _) => return Err(unsupported(arg, "sum of a list of this type")),
             (None, _) => return Err(unsupported(arg, "sum of this iterable")),
         };
-        let value = if name == "sum_str" {
+        let args = if name == "sum_str" {
             // CPython refuses a `str` before it runs the generator.
             if !generator {
                 stmts.push(Stmt::Expr(list));
             }
-            self.module_call(call, "consumers", name, vec![start])?
+            vec![start]
         } else if generator {
             // The generator runs after `start`.
             let start = read(self.hold(&mut stmts, start));
-            self.module_call(call, "consumers", name, vec![list, start])?
+            vec![list, start]
         } else {
-            self.module_call(call, "consumers", name, vec![list, start])?
+            vec![list, start]
         };
+        let value = self.module_call(call, "consumers", name, args)?;
         Ok(if stmts.is_empty() {
             value
         } else {
