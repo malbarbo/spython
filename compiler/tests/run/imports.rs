@@ -149,3 +149,30 @@ fn an_import_outside_what_the_compiler_covers_has_its_own_message() {
         "a name of two imports"
     );
 }
+
+#[test]
+fn a_comprehension_variable_or_a_capture_hides_an_imported_name() {
+    same_as_cpython(
+        "a_comprehension_variable_or_a_capture_hides_an_imported_name",
+        indoc! {"
+            from math import pi
+            import math
+
+
+            print([pi for pi in [1.0, 2.0]])
+            print([math for math in [3, 4]])
+
+
+            def f() -> float:
+                pi = 2.0
+
+                def g() -> float:
+                    return pi
+
+                return g()
+
+
+            print(f())
+        "},
+    );
+}

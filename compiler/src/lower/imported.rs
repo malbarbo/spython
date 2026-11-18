@@ -26,12 +26,7 @@ impl Lowering<'_, '_> {
             _ => return None,
         };
         let name = imported.id.as_str();
-        if self
-            .scope
-            .borrow()
-            .as_ref()
-            .is_some_and(|scope| scope.is_local(name))
-        {
+        if self.binds_locally(name) {
             return None;
         }
         let member = {
