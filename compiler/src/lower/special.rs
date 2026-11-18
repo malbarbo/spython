@@ -159,6 +159,29 @@ impl Lowering<'_, '_> {
         })
     }
 
+    /// Returns `true` if the order `op` compares two values of `item`, the
+    /// rep of the items of a list, `false` otherwise. A list compares its
+    /// items, and the objects of a class need the method of `op` in every
+    /// class they may have, or the reflected method in every one of them.
+    pub(super) fn orders(&self, item: Rep, op: CmpOp) -> bool {
+        let (name, reflected) = order_methods(op).expect("an order");
+        match item {
+            Rep::Int | Rep::Float | Rep::Bool | Rep::Str => true,
+            Rep::Object(class) => match self.list_item_of(item) {
+                Some(item) => self.orders(item, op),
+                None => {
+                    let classes = self.descendants(class);
+                    [name, reflected].iter().any(|name| {
+                        classes
+                            .iter()
+                            .all(|class| self.method_func(*class, name).is_some())
+                    })
+                }
+            },
+            _ => false,
+        }
+    }
+
     /// `left op right` for an order `op` of a comparison `c` at `site`, as
     /// CPython finds it. The reflected method of the right object, as
     /// `__gt__` for `<`, comes first when its class descends from the class
@@ -182,8 +205,23 @@ impl Lowering<'_, '_> {
         {
             return Err(unsupported(c, "an order of objects of a union"));
         }
-        // The checker finds the order of a list in the typeshed, and the
-        // class `List` of the prelude has none.
+        // The module `list` of the prelude orders two lists of the same
+        // type, by the order of their items.
+        if let [Rep::Object(class), Rep::Object(other)] = reps
+            && class == other
+            && let Some(item) = self.list_item_of(reps[0])
+        {
+            if !self.orders(item, op) {
+                return Err(unsupported(c, "an order of lists of items of this type"));
+            }
+            let name = match op {
+                CmpOp::Lt => "lt",
+                CmpOp::Le => "le",
+                CmpOp::Gt => "gt",
+                _ => "ge",
+            };
+            return self.list_call_at(c, name, vec![left.0, right.0], site);
+        }
         let has = |rep, name| {
             self.classes_of(rep, || None)
                 .into_iter()
@@ -193,7 +231,7 @@ impl Lowering<'_, '_> {
             && !has(reps[0], name)
             && !has(reps[1], reflected)
         {
-            return Err(unsupported(c, "an order of lists"));
+            return Err(unsupported(c, "an order of lists of two types"));
         }
         let method = |class, name| self.method_func(class, name).map(|func| (func, false));
         self.dispatch_binary(

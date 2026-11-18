@@ -4,6 +4,7 @@ program, and the functions that the compiler calls for the operators of a `list`
 from __spython_prelude__.arrays import resized, reverse_items
 from __spython_prelude__.intrinsics import (
     Array,
+    Comparable,
     array_clear,
     array_copy,
     array_get,
@@ -331,3 +332,50 @@ def eq[T](xs: List[T] | None, ys: List[T] | None) -> bool:
             return False
         i += 1
     return xs.length == ys.length
+
+
+def differs_at[T](xs: List[T], ys: List[T]) -> int:
+    """The first index whose items differ, with the item of `xs` on the left, or the length of
+    the shorter list. Two items that are the same object are equal without the comparison, as in
+    `list_richcompare`."""
+    i = 0
+    while i < xs.length and i < ys.length:
+        x = array_get(xs.items, i)
+        y = array_get(ys.items, i)
+        if not (same(x, y) or x == y):
+            break
+        i += 1
+    return i
+
+
+# The order of two lists is the order of the first items that differ, and the order of the
+# lengths when one list starts with the other. A comparison of items that shortens a list leaves
+# the lengths to decide, as in `list_richcompare`.
+
+
+def lt[T: Comparable](xs: List[T], ys: List[T]) -> bool:
+    i = differs_at(xs, ys)
+    if i >= xs.length or i >= ys.length:
+        return xs.length < ys.length
+    return array_get(xs.items, i) < array_get(ys.items, i)
+
+
+def le[T: Comparable](xs: List[T], ys: List[T]) -> bool:
+    i = differs_at(xs, ys)
+    if i >= xs.length or i >= ys.length:
+        return xs.length <= ys.length
+    return array_get(xs.items, i) <= array_get(ys.items, i)
+
+
+def gt[T: Comparable](xs: List[T], ys: List[T]) -> bool:
+    i = differs_at(xs, ys)
+    if i >= xs.length or i >= ys.length:
+        return xs.length > ys.length
+    return array_get(xs.items, i) > array_get(ys.items, i)
+
+
+def ge[T: Comparable](xs: List[T], ys: List[T]) -> bool:
+    i = differs_at(xs, ys)
+    if i >= xs.length or i >= ys.length:
+        return xs.length >= ys.length
+    return array_get(xs.items, i) >= array_get(ys.items, i)

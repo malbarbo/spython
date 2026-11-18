@@ -389,12 +389,48 @@ fn equal_lists_have_equal_items_in_the_same_order() {
 }
 
 #[test]
-fn an_order_of_lists_is_unsupported() {
+fn lists_compare_by_their_first_items_that_differ() {
+    same_as_cpython(
+        "lists_compare_by_their_first_items_that_differ",
+        indoc! {"
+            class P:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __lt__(self, other: 'P') -> bool:
+                    print('lt', self.n, other.n)
+                    return self.n < other.n
+
+
+            def words(a: str, b: str) -> bool:
+                return a.split() < b.split()
+
+
+            print([1, 2] < [1, 3], [1, 2] <= [1, 2], [1, 2] > [1], [2] > [1, 5], [1] >= [1, 0])
+            print([1.5] < [1.5, 0.0], ['b'] < ['a', 'z'], [True] > [False])
+            print([[1, 2], [3]] < [[1, 2], [4]], [[1]] >= [[1], [2]], [1] < [2] < [3])
+            print(words('a b', 'a c'), words('b', 'a c'))
+            ps = [P(1), P(2)]
+            qs = [ps[0], P(3)]
+            print(ps < qs, ps > qs, [P(5)] > [P(4)], ps < ps[:1])
+        "},
+    );
+}
+
+#[test]
+fn an_order_of_lists_of_items_without_the_order_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"
-            b = [1] < [2]
+            class P:
+                def __lt__(self, other: 'P') -> bool:
+                    return True
+
+
+            b = [P()] <= [P()]
         "}),
-        "an order of lists"
+        "an order of lists of items of this type"
     );
 }
 
