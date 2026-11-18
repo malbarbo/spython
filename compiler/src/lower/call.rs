@@ -175,9 +175,6 @@ impl<'a> Lowering<'a, '_> {
     /// hold the implementation to that type, and a result of another type
     /// stops the program.
     pub(super) fn call_result(&self, call: &ast::ExprCall, value: Expr) -> Result<Expr, Error> {
-        if !self.may_narrow(value.rep()) {
-            return Ok(value);
-        }
         Ok(match self.narrowed(call, value)? {
             Expr::Narrow { value, rep } => Expr::Expect {
                 value,
