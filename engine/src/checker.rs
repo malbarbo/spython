@@ -791,7 +791,13 @@ impl Checker<'_> {
         for stmt in &class_def.body {
             if let Stmt::Assign(StmtAssign { targets, .. }) = stmt {
                 for target in targets {
-                    if let Expr::Name(name) = target {
+                    // An attribute that a base declares keeps the type of the
+                    // base, and ty checks the value against it.
+                    if let Expr::Name(name) = target
+                        && !self
+                            .model
+                            .inherits_class_body_declaration(class_def, name.id.as_str())
+                    {
                         self.push(
                             &MISSING_ATTRIBUTE_ANNOTATION,
                             name.range(),

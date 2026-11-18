@@ -1613,6 +1613,65 @@ fn level5_rejects_the_value_of_a_yield_from_over_an_iterator() {
     assert!(err.contains("Unknown"), "{err}");
 }
 
+#[test]
+fn level5_accepts_an_attribute_that_a_base_declares_without_an_annotation() {
+    let (out, err, success) = run_level(
+        5,
+        indoc! {"
+        class Style:
+            name: str = 'unnamed'
+            color: str | None = '#fff'
+
+        class Default(Style):
+            name = 'default'
+
+        class Deep(Default):
+            color = None
+
+        print(Default.name, Deep.name, Deep.color)
+        "},
+    );
+    assert!(success, "{err}");
+    assert_eq!(out, "default default None\n");
+}
+
+#[test]
+fn level5_checks_an_attribute_that_a_base_declares_against_its_type() {
+    let (_, err, success) = run_level(
+        5,
+        indoc! {"
+        class Style:
+            name: str = 'unnamed'
+
+        class Default(Style):
+            name = 1
+        "},
+    );
+    assert!(!success);
+    assert!(err.contains("invalid-assignment"), "{err}");
+    assert!(!err.contains("missing-attribute-annotation"), "{err}");
+}
+
+#[test]
+fn level5_requires_an_annotation_for_an_attribute_that_no_base_declares() {
+    let (_, err, success) = run_level(
+        5,
+        indoc! {"
+        class Style:
+            plain = 1
+
+        class Default(Style):
+            plain = 2
+        "},
+    );
+    assert!(!success);
+    assert_eq!(
+        err.matches("missing-attribute-annotation").count(),
+        2,
+        "{err}"
+    );
+}
+
 // --- Non-boolean condition tests (levels 0–3) ---
 
 #[test]
