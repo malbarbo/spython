@@ -245,7 +245,61 @@ fn a_consumer_of_another_iterable_is_unsupported() {
         unsupported("print(min('abc'))\n"),
         "min or max of this iterable"
     );
-    assert_eq!(unsupported("print(sum([1, 2], 10))\n"), "this call of sum");
+    assert_eq!(
+        unsupported("print(sum([1, 2], True))\n"),
+        "sum with a start of bool"
+    );
+    assert_eq!(
+        unsupported("print(sum([[1]], [True]))\n"),
+        "sum of a list of this type"
+    );
+}
+
+#[test]
+fn sum_with_a_start_adds_the_items_to_it() {
+    same_as_cpython(
+        "sum_with_a_start_adds_the_items_to_it",
+        indoc! {"
+            xs = [3, 1, 4]
+            fs = [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]
+            vazia: list[float] = []
+            print(sum(xs, 10), sum([True, True], 5), sum(xs, start=-1), sum(xs, 0.5))
+            print(sum(fs, 1), sum(fs, 0.0), sum(vazia, 7), sum(vazia, -0.0), sum([-0.0], 0))
+            print(sum([1e100, 1.0, -1e100], 0.0), sum([1e100, 1.0, -1e100], 2))
+            print(sum([2**29, 1, 1], 1e16), sum([True, False], 0.25))
+
+            def total(xs: list[float]) -> float:
+                return sum(xs, 0.0)
+
+            print(total([1.5]), total([]))
+            m = [[1], [2, 3]]
+            ys: list[int] = [0]
+            nenhuma: list[list[int]] = []
+            zs = sum(m, ys)
+            print(zs, ys, sum(nenhuma, ys) is ys, zs is ys)
+
+            def f(x: int) -> int:
+                print('f', x)
+                return x
+
+            print(sum((f(x) for x in [f(1), f(2)]), f(3)))
+            print(sum([f(4)], f(5)))
+        "},
+    );
+}
+
+#[test]
+fn sum_with_a_str_start_raises_before_it_reads_the_items() {
+    same_as_cpython(
+        "sum_with_a_str_start_raises_before_it_reads_the_items",
+        indoc! {"
+            def f(x: str) -> str:
+                print('f', x)
+                return x
+
+            print(sum((f(x) for x in [f('b')]), f('')))
+        "},
+    );
 }
 
 #[test]

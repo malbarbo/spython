@@ -371,8 +371,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("sum_floats_ret", Rejected, "the checker rejects it"),
     ("sum_gen_obj", Rejected, "the checker rejects it"),
     ("sum_list_float", Rejected, "the checker rejects it"),
-    ("sum_list_float_start", Unsupported, "part 7a"),
-    ("sum_start", Unsupported, "part 7a"),
     ("systemexit_code", Unsupported, "part 7h"),
     ("try_as", Unsupported, "part 7h"),
     ("try_bare_except", Unsupported, "part 7h"),

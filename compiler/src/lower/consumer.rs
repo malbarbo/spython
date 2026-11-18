@@ -12,19 +12,69 @@ use crate::Error;
 use crate::ir::{CmpOp, Expr, MinMaxOp, Rep, Stmt};
 
 impl Lowering<'_, '_> {
-    /// `sum(xs)` of a list of `int`, of `bool` or of `float`.
+    /// `sum(xs)` or `sum(xs, start)` of a list of numbers, or of a list of
+    /// lists with a list as `start`. A generator gives its first iterable
+    /// before `start`, and its values after, as in CPython.
     pub(super) fn sum(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
-        let ([arg], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
-            return Err(unsupported(call, "this call of sum"));
+        let (arg, start) = match (&*call.arguments.args, &*call.arguments.keywords) {
+            ([arg], []) => (arg, None),
+            ([arg, start], []) => (arg, Some(start)),
+            ([arg], [keyword])
+                if keyword
+                    .arg
+                    .as_ref()
+                    .is_some_and(|arg| arg.as_str() == "start") =>
+            {
+                (arg, Some(&keyword.value))
+            }
+            _ => return Err(unsupported(call, "this call of sum")),
         };
-        let list = self.consumed_list(call, arg)?;
-        let name = match self.list_item_of(list.rep()) {
-            Some(Rep::Int | Rep::Bool) => "sum_int",
-            Some(Rep::Float) => "sum_float",
-            Some(_) => return Err(unsupported(arg, "sum of a list of this type")),
-            None => return Err(unsupported(arg, "sum of this iterable")),
+        let mut stmts = Vec::new();
+        let list = match arg {
+            ast::Expr::Generator(generator) => {
+                let (first, values) = self.generator_call(call, generator, Consume::List)?;
+                stmts = first;
+                values
+            }
+            arg => self.expr(arg)?,
         };
-        self.module_call(call, "consumers", name, vec![list])
+        let generator = arg.is_generator_expr();
+        let start = match start {
+            Some(start) => self.expr(start)?,
+            None => Expr::Int(0),
+        };
+        let name = match (self.list_item_of(list.rep()), start.rep()) {
+            (_, Rep::Str) => "sum_str",
+            (_, Rep::Bool) => return Err(unsupported(call, "sum with a start of bool")),
+            (Some(Rep::Int | Rep::Bool), Rep::Int) => "sum_int",
+            (Some(Rep::Float), Rep::Int) => "sum_float",
+            (Some(Rep::Int | Rep::Bool), Rep::Float) => "sum_int_float",
+            (Some(Rep::Float), Rep::Float) => "sum_float_start",
+            (Some(item), start) if item == start && self.list_class(item).is_some() => "sum_lists",
+            (Some(_), _) => return Err(unsupported(arg, "sum of a list of this type")),
+            (None, _) => return Err(unsupported(arg, "sum of this iterable")),
+        };
+        let value = if name == "sum_str" {
+            // CPython refuses a `str` before it runs the generator.
+            if !generator {
+                stmts.push(Stmt::Expr(list));
+            }
+            self.module_call(call, "consumers", name, vec![start])?
+        } else if generator {
+            // The generator runs after `start`.
+            let start = read(self.hold(&mut stmts, start));
+            self.module_call(call, "consumers", name, vec![list, start])?
+        } else {
+            self.module_call(call, "consumers", name, vec![list, start])?
+        };
+        Ok(if stmts.is_empty() {
+            value
+        } else {
+            Expr::Block {
+                stmts,
+                value: Box::new(value),
+            }
+        })
     }
 
     /// `min(xs)` or `max(xs)` of `arg`, a list of numbers, of `str`s or of
