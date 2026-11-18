@@ -1032,23 +1032,6 @@ fn a_default_of_a_list_raises_value_error() {
 }
 
 #[test]
-fn an_operator_with_assignment_on_a_field_of_a_list_does_not_compile() {
-    assert_eq!(
-        unsupported(indoc! {"
-            from dataclasses import dataclass
-
-            @dataclass
-            class P:
-                xs: list[int]
-
-            p = P([1])
-            p.xs += [2]
-        "}),
-        "an operator with assignment on a list",
-    );
-}
-
-#[test]
 fn eq_of_a_union_with_a_dataclass_compares_the_fields() {
     same_as_cpython(
         "eq_of_a_union_with_a_dataclass_compares_the_fields",

@@ -84,6 +84,27 @@ class List[T]:
     def __rmul__(self, n: int) -> List[T]:
         return repeated(self, n)
 
+    def __iadd__(self, other: List[T]) -> List[T]:
+        self.extend(other)
+        return self
+
+    def __imul__(self, n: int) -> List[T]:
+        """Repeats the items in place, and removes them when `n` is not positive."""
+        m = self.length
+        if m == 0 or n == 1:
+            return self
+        if n < 1:
+            self.clear()
+            return self
+        if m > 1073741823 // n:
+            raise MemoryError()
+        count = m * n
+        if count > array_len(self.items):
+            self.items = resized(self.items, count)
+        repeat_items(self.items, m, count)
+        self.length = count
+        return self
+
     def __eq__(self, other: object) -> bool:
         """Returns `True` if `other` is a list with equal items, `False` otherwise. A list of
         another type gives its items as values of any type, as in `list_richcompare`."""

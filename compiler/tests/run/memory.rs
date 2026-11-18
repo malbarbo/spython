@@ -114,3 +114,17 @@ fn a_list_too_long_for_an_int_raises_memory_error() {
          ~~~~~~~^~~~~~~~~~~~~~~\n",
     );
 }
+
+#[test]
+fn a_list_repeated_in_place_beyond_an_int_raises_memory_error() {
+    runs_out_of_memory(
+        "a_list_repeated_in_place_beyond_an_int_raises_memory_error",
+        indoc! {"
+            xs = [1, 2]
+            xs *= 1_000_000_000
+            print(len(xs))
+        "},
+        "  File \"{file}\", line 2, in <module>\n    \
+         xs *= 1_000_000_000\n",
+    );
+}

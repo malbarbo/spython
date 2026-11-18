@@ -241,7 +241,6 @@ impl<'a> Lowering<'a, '_> {
                 let (object, class, field, rep) = self.updated_field(attr)?;
                 let left = self.object_attribute(attr, Expr::Target(class), class)?;
                 let left = self.narrowed_field(target, attr, left)?;
-                self.no_list_update(&left, stmt)?;
                 let right = self.expr(value)?;
                 let value = self.augmented(stmt, *op, (left, &**target), (right, &**value))?;
                 let value = self
@@ -262,7 +261,6 @@ impl<'a> Lowering<'a, '_> {
                     return Err(unsupported(&*a.target, "this target"));
                 };
                 let left = self.load(name)?;
-                self.no_list_update(&left, a)?;
                 let right = self.expr(&a.value)?;
                 let value = self.augmented(a, a.op, (left, &a.target), (right, &a.value))?;
                 let (target, value) = self.target(&a.target, value)?;
@@ -626,7 +624,6 @@ impl<'a> Lowering<'a, '_> {
             true => self.narrowed_place(&a.target, item, "the item", target.range())?,
             false => item,
         };
-        self.no_list_update(&left, a)?;
         let right = self.expr(&a.value)?;
         let value = self.augmented(a, a.op, (left, &a.target), (right, &a.value))?;
         let set = self.special_setitem(target, value, read(container), read(index))?;
@@ -634,16 +631,6 @@ impl<'a> Lowering<'a, '_> {
             stmts,
             value: Box::new(set),
         }))
-    }
-
-    /// Refuses an operator with assignment, as `xs += ys`, whose target
-    /// `left` is a list. CPython changes the list in place, where `+` gives
-    /// a new one.
-    pub(super) fn no_list_update(&self, left: &Expr, node: &impl Ranged) -> Result<(), Error> {
-        match self.list_class(left.rep()) {
-            Some(_) => Err(unsupported(node, "an operator with assignment on a list")),
-            None => Ok(()),
-        }
     }
 
     /// The `dict` or `set` of `iter` and the part of it that a loop over

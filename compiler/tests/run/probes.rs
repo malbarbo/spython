@@ -20,7 +20,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("assert_never", Unsupported, "part 7e"),
     ("attr_maybe_unset", Unsupported, "part 7f"),
     ("attr_set_in_other_method", Unsupported, "part 7f"),
-    ("aug_list", Unsupported, "part 7a"),
     ("big_int", Differs, "slice 8"),
     ("bound_method_ann", Unsupported, "part 7g"),
     ("bound_method_value", Unsupported, "part 7f"),

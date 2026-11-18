@@ -682,10 +682,10 @@ fn what_plus_of_lists_lacks_is_unsupported() {
     for (source, what) in [
         (
             indoc! {"
-                xs = [1]
-                xs += [2]
+                xs = ['a']
+                xs += 'bc'
             "},
-            "an operator with assignment on a list",
+            "an operator with an operand of this type",
         ),
         (
             indoc! {"
@@ -852,12 +852,48 @@ fn an_operator_with_assignment_on_an_item_of_objects_calls_their_methods() {
 }
 
 #[test]
-fn an_operator_with_assignment_on_an_item_that_is_a_list_is_unsupported() {
-    let source = indoc! {"
-        m = [[1], [2]]
-        m[0] += [3]
-    "};
-    assert_eq!(unsupported(source), "an operator with assignment on a list");
+fn an_operator_with_assignment_changes_a_list_in_place() {
+    same_as_cpython(
+        "an_operator_with_assignment_changes_a_list_in_place",
+        indoc! {"
+            from dataclasses import dataclass
+
+
+            @dataclass
+            class P:
+                xs: list[int]
+
+
+            def f() -> None:
+                xs = [1]
+                ys = xs
+                xs += [2, 3]
+                xs += xs
+                ys *= 2
+                print(xs, ys, xs is ys)
+                zs = ys
+                zs *= 0
+                zs += [4]
+                print(ys)
+                ws = ['a']
+                ws *= True
+                print(ws)
+                ws *= -1
+                print(ws)
+
+
+            f()
+            m = [[1], [2]]
+            first = m[0]
+            m[0] += [3]
+            m[1] *= 3
+            print(m, first)
+            p = P([1])
+            q = p.xs
+            p.xs += [2]
+            print(p, q)
+        "},
+    );
 }
 
 #[test]
