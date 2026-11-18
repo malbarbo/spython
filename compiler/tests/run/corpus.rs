@@ -161,14 +161,6 @@ const LEFT_OUT: &[(&str, &str)] = &[
     ),
     ("ok_point_float.py", "spython.image, in slice 7"),
     ("ok_sequence_arguments.py", "spython.image, in slice 7"),
-    (
-        "test_package/module_a.py",
-        "an import of a module of the program",
-    ),
-    (
-        "test_package/subpackage/__init__.py",
-        "an import of a module of the program",
-    ),
 ];
 
 /// Returns `true` if `file` is one of [`LEFT_OUT`], `false` otherwise.
