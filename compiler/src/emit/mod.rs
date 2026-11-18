@@ -354,7 +354,7 @@ impl Emitter<'_> {
         let Some(site) = site else {
             self.body(&mut f, &func.body);
             // Every path of the body of a function with a result ends in a
-            // `return` or a `raise`.
+            // `return`, a `raise` or a call that never returns.
             if func.ret != Rep::None {
                 f.ins().unreachable();
             }

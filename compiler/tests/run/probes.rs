@@ -243,7 +243,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("none_attr", Rejected, "the checker rejects it"),
     ("none_attr_2", Rejected, "the checker rejects it"),
     ("nonlocal", Unsupported, "part 7g"),
-    ("noreturn", Unsupported, "part 7a"),
     ("not_implemented", Unsupported, "part 7f"),
     ("not_implemented_ann", Unsupported, "part 7f"),
     ("o_async", Unsupported, "a diagnostic of the checker, in 7k"),

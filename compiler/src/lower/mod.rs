@@ -916,7 +916,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let ret = match info.ret {
-            Shape::None => Rep::None,
+            // A function of `NoReturn` never returns, and the rep of its
+            // result is that of a function without one.
+            Shape::None | Shape::Never => Rep::None,
             shape => self.rep_of(Some(shape)).ok_or_else(|| match &def.returns {
                 Some(returns) => unsupported(&**returns, "a result of this type"),
                 None => unsupported(&def.name, "a result of this type"),
@@ -1055,7 +1057,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(docstring) => self.doctest_body(def, docstring)?,
             None => self.body(&def.body)?,
         };
-        if ret != Rep::None && !always_returns(&def.body) {
+        let never = |expr: &ast::Expr| expr_shape(self.model(), expr) == Some(Shape::Never);
+        if ret != Rep::None && !always_returns(&def.body, &never) {
             return Err(unsupported(
                 &def.name,
                 "a function that may end without a return",

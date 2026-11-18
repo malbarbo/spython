@@ -208,18 +208,21 @@ impl<'a> Bindings<'a> {
 }
 
 /// Returns `true` if `body` never reaches its end, `false` when it may.
-/// The answer is `false` in a case this check cannot decide.
-pub(super) fn always_returns(body: &[ast::Stmt]) -> bool {
+/// The answer is `false` in a case this check cannot decide. `never` says
+/// whether an expression never gives a value, as a call of a function of
+/// `NoReturn` does.
+pub(super) fn always_returns(body: &[ast::Stmt], never: &dyn Fn(&ast::Expr) -> bool) -> bool {
     body.iter().any(|stmt| match stmt {
         ast::Stmt::Return(_) | ast::Stmt::Raise(_) => true,
+        ast::Stmt::Expr(e) => never(&e.value),
         ast::Stmt::If(i) => {
-            always_returns(&i.body)
+            always_returns(&i.body, never)
                 && i.elif_else_clauses
                     .last()
                     .is_some_and(|clause| clause.test.is_none())
                 && i.elif_else_clauses
                     .iter()
-                    .all(|clause| always_returns(&clause.body))
+                    .all(|clause| always_returns(&clause.body, never))
         }
         ast::Stmt::While(w) => {
             matches!(&*w.test, ast::Expr::BooleanLiteral(b) if b.value) && !breaks(&w.body)

@@ -62,3 +62,53 @@ fn a_final_variable_takes_the_type_of_its_value() {
         "},
     );
 }
+
+#[test]
+fn a_call_of_a_function_that_never_returns_ends_the_body() {
+    same_as_cpython(
+        "a_call_of_a_function_that_never_returns_ends_the_body",
+        indoc! {"
+            from typing import NoReturn
+
+
+            def fail(m: str) -> NoReturn:
+                raise ValueError(m)
+
+
+            def f(x: int) -> int:
+                if x > 0:
+                    return x
+                fail('negative')
+
+
+            print(f(1))
+            print(f(-1))
+        "},
+    );
+}
+
+#[test]
+fn a_call_of_a_function_of_never_ends_a_branch() {
+    same_as_cpython(
+        "a_call_of_a_function_of_never_ends_a_branch",
+        indoc! {"
+            from typing import Never
+
+
+            def stop() -> Never:
+                while True:
+                    raise RuntimeError('stop')
+
+
+            def g(x: int) -> str:
+                if x > 0:
+                    return 'a'
+                else:
+                    stop()
+
+
+            print(g(1))
+            print(g(-1))
+        "},
+    );
+}
