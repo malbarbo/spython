@@ -116,27 +116,26 @@ impl<'a> Lowering<'a, '_> {
     /// Returns `true` if `name` reads a variable, `false` if it reads a
     /// function or a class. The sources are the ones of `load`.
     pub(super) fn is_variable(&self, name: &str) -> bool {
-        let local = self
-            .scope
-            .borrow()
-            .as_ref()
-            .is_some_and(|scope| scope.is_local(name));
+        self.binds_locally(name) || self.vars.borrow().ids.contains_key(name)
+    }
+
+    /// Returns `true` if `name` reads a comprehension variable, a local of
+    /// the function, or a capture, `false` if it reads a global.
+    pub(super) fn binds_locally(&self, name: &str) -> bool {
         self.comprehension_var(name).is_some()
             || self.captures(name)
-            || local
-            || self.vars.borrow().ids.contains_key(name)
+            || self
+                .scope
+                .borrow()
+                .as_ref()
+                .is_some_and(|scope| scope.is_local(name))
     }
 
     /// The global that `name` reads when the global holds a type, as
     /// `A | B` or a `NewType`, and `None` otherwise.
     pub(super) fn type_form(&self, name: &ast::ExprName) -> Option<VarId> {
         let id = name.id.as_str();
-        let local = self
-            .scope
-            .borrow()
-            .as_ref()
-            .is_some_and(|scope| scope.is_local(id));
-        if local || self.comprehension_var(id).is_some() || self.captures(id) {
+        if self.binds_locally(id) {
             return None;
         }
         if !self.type_forms.borrow().contains(id) {
