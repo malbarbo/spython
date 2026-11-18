@@ -97,9 +97,7 @@ class List[T]:
         if n < 1:
             self.clear()
             return self
-        if m > 1073741823 // n:
-            raise MemoryError()
-        count = m * n
+        count = repeat_count(m, n)
         if count > array_len(self.items):
             self.items = resized(self.items, count)
         repeat_items(self.items, m, count)
@@ -280,15 +278,23 @@ def repeated[T](xs: List[T], n: int) -> List[T]:
     positive. A length that does not fit in an int raises `MemoryError`, as a length too big for
     the memory does."""
     m = xs.length
-    if n > 0 and m > 1073741823 // n:
-        raise MemoryError()
-    count = m * n if n > 0 else 0
+    count = repeat_count(m, n)
     items: Array[T] = array_new(count)
     if count > 0:
         array_copy(items, 0, xs.items, 0, m)
         repeat_items(items, m, count)
     ys: List[T] = List()
     return ys.done(items)
+
+
+def repeat_count(m: int, n: int) -> int:
+    """The length of `n` copies of `m` items, and 0 when `n` is not positive. A length that does
+    not fit in an int raises `MemoryError`."""
+    if n <= 0:
+        return 0
+    if m > 1073741823 // n:
+        raise MemoryError()
+    return m * n
 
 
 def repeat_items[T](items: Array[T], m: int, count: int) -> None:
