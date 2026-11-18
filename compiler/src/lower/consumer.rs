@@ -55,33 +55,19 @@ impl Lowering<'_, '_> {
     /// one type, which go in a list. CPython calls `key` for each value as
     /// it comes, and compares the result with the result of the extreme so
     /// far, with `<` for `min` and `>` for `max`. A `key` of `None` is no
-    /// key.
+    /// key, and then the values themselves need the order.
     pub(super) fn min_max_key(&self, call: &ast::ExprCall, op: MinMaxOp) -> Result<Expr, Error> {
-        let list = match &*call.arguments.args {
+        let values = match &*call.arguments.args {
             [] => return Err(unsupported(call, "min or max of an iterable")),
             // CPython calls `key` for each value as the generator gives it.
             [arg] if arg.is_generator_expr() => {
                 return Err(unsupported(arg, "min or max of a generator with a key"));
             }
-            [arg] => self.ordered_list(arg, self.expr(arg)?)?,
-            args => {
-                let items = args
-                    .iter()
-                    .map(|arg| self.expr(arg))
-                    .collect::<Result<Vec<_>, _>>()?;
-                let rep = items.first().map(Expr::rep).expect("two or more values");
-                if !self.is_ordered(rep) {
-                    return Err(unsupported(call, "min or max of values of this type"));
-                }
-                if items.iter().any(|item| item.rep() != rep) {
-                    return Err(unsupported(call, "min or max of values of two types"));
-                }
-                let classes = Vec::new();
-                let list = self
-                    .list_class_for(TypeArg { rep, classes })
-                    .expect("the class List");
-                self.list_from(list, items, self.site(ruff_text_size::Ranged::range(call)))
-            }
+            [arg] => Ok((arg, self.expr(arg)?)),
+            args => Err(args
+                .iter()
+                .map(|arg| self.expr(arg))
+                .collect::<Result<Vec<_>, _>>()?),
         };
         let key = match &*call.arguments.keywords {
             [keyword]
@@ -93,6 +79,14 @@ impl Lowering<'_, '_> {
                 self.optional_key(&keyword.value)?
             }
             _ => return Err(unsupported(call, "min or max with these keyword arguments")),
+        };
+        let list = match (values, &key) {
+            (Ok((arg, list)), None) => self.ordered_list(arg, list)?,
+            (Ok((_, list)), Some(_)) if self.list_item_of(list.rep()).is_some() => list,
+            (Ok((arg, _)), Some(_)) => {
+                return Err(unsupported(arg, "min or max of this iterable"));
+            }
+            (Err(items), _) => self.values_list(call, items, key.is_none())?,
         };
         let (name, args) = match (op, key) {
             (MinMaxOp::Min, Some(key)) => ("min_key", vec![list, key]),
@@ -196,6 +190,44 @@ impl Lowering<'_, '_> {
             }
         }
         Ok((key, reverse))
+    }
+
+    /// `min(items)` or `max(items)` of `call`, two or more values of one
+    /// type that the prelude compares, as two objects or two lists.
+    pub(super) fn min_max_values(
+        &self,
+        call: &ast::ExprCall,
+        op: MinMaxOp,
+        items: Vec<Expr>,
+    ) -> Result<Expr, Error> {
+        let list = self.values_list(call, items, true)?;
+        let name = match op {
+            MinMaxOp::Min => "min_of",
+            MinMaxOp::Max => "max_of",
+        };
+        self.module_call(call, "consumers", name, vec![list])
+    }
+
+    /// A new list of `items`, the values of `min` or `max` of `call`, which
+    /// have one type, and the order when `ordered` says so.
+    fn values_list(
+        &self,
+        call: &ast::ExprCall,
+        items: Vec<Expr>,
+        ordered: bool,
+    ) -> Result<Expr, Error> {
+        let rep = items.first().map(Expr::rep).expect("two or more values");
+        if ordered && !self.is_ordered(rep) {
+            return Err(unsupported(call, "min or max of values of this type"));
+        }
+        if items.iter().any(|item| item.rep() != rep) {
+            return Err(unsupported(call, "min or max of values of two types"));
+        }
+        let classes = Vec::new();
+        let Some(list) = self.list_class_for(TypeArg { rep, classes }) else {
+            return Err(unsupported(call, "min or max of values of this type"));
+        };
+        Ok(self.list_from(list, items, self.site(ruff_text_size::Ranged::range(call))))
     }
 
     /// `list`, the value of `arg`, the list of `min` or `max`, which has to

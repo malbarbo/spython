@@ -712,3 +712,48 @@ fn min_and_max_of_a_generator_with_a_key_are_unsupported() {
         "min or max with these keyword arguments"
     );
 }
+
+#[test]
+fn min_and_max_of_objects_and_of_lists_compare_them_in_the_prelude() {
+    same_as_cpython(
+        "min_and_max_of_objects_and_of_lists_compare_them_in_the_prelude",
+        indoc! {"
+            class P:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __lt__(self, other: 'P') -> bool:
+                    print('lt', self.n, other.n)
+                    return self.n < other.n
+
+                def __repr__(self) -> str:
+                    return f'P({self.n})'
+
+
+            class Q:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __repr__(self) -> str:
+                    return f'Q({self.n})'
+
+
+            def size(q: Q) -> int:
+                return q.n
+
+
+            def count(qs: list[Q]) -> int:
+                return len(qs)
+
+
+            print(min([2], [1, 7]), max([2], [1, 7], [2, 0]))
+            print(min(P(3), P(1), P(2)), max(P(3), P(1)))
+            print(min(Q(3), Q(1), key=size), max([Q(1)], [Q(5), Q(0)], key=count))
+            print(min([Q(2)], key=size))
+        "},
+    );
+}

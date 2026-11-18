@@ -473,19 +473,16 @@ impl<'a> Lowering<'a, '_> {
         }
         let first = self.expr(first)?;
         let rep = first.rep();
-        if matches!(
-            rep,
-            Rep::None | Rep::StrOrNone | Rep::Uniform | Rep::Object(_) | Rep::ObjectOrNone(_)
-        ) {
-            return Err(unsupported(call, "min or max of None"));
-        }
         let mut args = vec![first];
         for arg in rest {
-            let lowered = self.expr(arg)?;
-            if lowered.rep() != rep {
-                return Err(unsupported(call, "min or max of values of two types"));
-            }
-            args.push(lowered);
+            args.push(self.expr(arg)?);
+        }
+        // The prelude compares the values that are not numbers or `str`s.
+        if !matches!(rep, Rep::Int | Rep::Bool | Rep::Float | Rep::Str) {
+            return self.min_max_values(call, op, args);
+        }
+        if args.iter().any(|arg| arg.rep() != rep) {
+            return Err(unsupported(call, "min or max of values of two types"));
         }
         Ok(Expr::MinMax { op, args })
     }
