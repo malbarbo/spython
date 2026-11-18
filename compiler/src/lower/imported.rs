@@ -60,24 +60,28 @@ impl Lowering<'_, '_> {
         self.after(Binding::Import(import), imported, value)
     }
 
-    /// Returns `true` if `decorator` reads `final` or `override` of
-    /// `typing`, which an import binds before the decorator, `false`
-    /// otherwise. Each of the two gives back what it decorates.
-    pub(super) fn is_marker(&self, decorator: &ast::Decorator) -> bool {
-        self.member_of("typing", &decorator.expression)
-            .is_some_and(|(imported, member)| {
-                matches!(member.as_str(), "final" | "override")
-                    && self.imported_before(imported, decorator.start())
-            })
+    /// The member of `typing` that `decorator` reads, if an import binds it
+    /// before the decorator.
+    fn typing_decorator(&self, decorator: &ast::Decorator) -> Option<String> {
+        let (imported, member) = self.member_of("typing", &decorator.expression)?;
+        self.imported_before(imported, decorator.start())
+            .then_some(member)
     }
 
-    /// Returns `true` if `decorator` reads `overload` of `typing`, which an
-    /// import binds before the decorator, `false` otherwise.
+    /// Returns `true` if `decorator` reads `final` or `override` of
+    /// `typing`, `false` otherwise. Each of the two gives back what it
+    /// decorates.
+    pub(super) fn is_marker(&self, decorator: &ast::Decorator) -> bool {
+        matches!(
+            self.typing_decorator(decorator).as_deref(),
+            Some("final" | "override")
+        )
+    }
+
+    /// Returns `true` if `decorator` reads `overload` of `typing`, `false`
+    /// otherwise.
     fn is_overload_decorator(&self, decorator: &ast::Decorator) -> bool {
-        self.member_of("typing", &decorator.expression)
-            .is_some_and(|(imported, member)| {
-                member == "overload" && self.imported_before(imported, decorator.start())
-            })
+        self.typing_decorator(decorator).as_deref() == Some("overload")
     }
 
     /// Returns `true` if `overload` of `typing` decorates `def`, `false`
