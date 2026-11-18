@@ -345,10 +345,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         // A decorator other than `dataclass` may make the class something
         // else, which the checker does not describe.
-        let frozen = self
-            .dataclass(def)
-            .map(|_| self.dataclass_decorator(def))
-            .transpose()?;
+        let frozen = self.dataclass_decorator(def)?;
         let info = class_info(self.model(), def).ok_or_else(|| unsupported(def, "this class"))?;
         let base = self.program_base(def, &info, frozen)?;
         let mut init_escapes = false;
@@ -2810,13 +2807,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Checks that the one decorator of `def` other than the markers of
     /// `typing` is `dataclass`, which the compiler takes without arguments
-    /// or with `frozen=True`, and returns `true` for `frozen=True`.
-    fn dataclass_decorator(&self, def: &ast::StmtClassDef) -> Result<bool, Error> {
+    /// or with `frozen=True`, and returns `true` for `frozen=True`. `None`
+    /// when `def` has no decorator other than the markers.
+    fn dataclass_decorator(&self, def: &ast::StmtClassDef) -> Result<Option<bool>, Error> {
         let mut decorators = def
             .decorator_list
             .iter()
             .filter(|decorator| !self.is_marker(decorator));
         let decorator = match (decorators.next(), decorators.next()) {
+            (None, _) => return Ok(None),
             (Some(decorator), None) => &decorator.expression,
             _ => return Err(unsupported(def, "a class with these decorators")),
         };
@@ -2842,7 +2841,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if !self.names_dataclass(def, func) {
             return Err(unsupported(decorator, "this decorator of a class"));
         }
-        Ok(frozen)
+        Ok(Some(frozen))
     }
 
     /// Checks that `def`, a class with a decorator, with `base` or without
