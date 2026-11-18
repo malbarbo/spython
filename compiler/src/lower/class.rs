@@ -2747,9 +2747,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok((members, methods))
     }
 
-    /// Returns `true` if `expr` reads the class `known` of the standard
-    /// library through a name that an import binds before `def`, as `Enum`
-    /// or `enum.Enum` does, `false` otherwise.
     /// Returns `true` if `def` names no base, or names `object` alone,
     /// `false` otherwise. `info` is what the checker gives for the class.
     fn has_no_base(&self, def: &ast::StmtClassDef, info: &ClassInfo) -> bool {
@@ -2766,6 +2763,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             })
     }
 
+    /// Returns `true` if `expr` reads the class `known` of the standard
+    /// library through a name that an import binds before `def`, as `Enum`
+    /// or `enum.Enum` does, `false` otherwise.
     fn names_known(&self, def: &ast::StmtClassDef, expr: &ast::Expr, known: KnownClass) -> bool {
         matches!(
             self.imported_shape(def, expr),
