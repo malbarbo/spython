@@ -687,3 +687,40 @@ fn dicts_of_two_types_compare_their_keys_and_values() {
         "},
     );
 }
+
+#[test]
+fn an_operator_with_assignment_updates_a_value_of_a_dict() {
+    same_as_cpython(
+        "an_operator_with_assignment_updates_a_value_of_a_dict",
+        indoc! {"
+            def count(words: list[str]) -> dict[str, int]:
+                d: dict[str, int] = {}
+                for w in words:
+                    if w not in d:
+                        d[w] = 0
+                    d[w] += 1
+                return d
+
+
+            print(count(['a', 'b', 'a']))
+            totals = {'x': 1.5}
+            totals['x'] += 2
+            names = {1: 'a'}
+            names[1] += 'b'
+            lists = {'k': [[1, 2]]}
+            lists['k'][0][1] -= 5
+            print(totals, names, lists)
+        "},
+    );
+}
+
+#[test]
+fn an_operator_with_assignment_on_a_missing_key_raises() {
+    same_as_cpython(
+        "an_operator_with_assignment_on_a_missing_key_raises",
+        indoc! {"
+            d = {'a': 1}
+            d['b'] += 1
+        "},
+    );
+}

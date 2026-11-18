@@ -7,7 +7,7 @@ use ty_python_semantic::types::lowering::{Shape, declared_shape, expr_shape};
 use super::call::is_builtins;
 use super::class::generated_call;
 use super::flow::{Declared, imported_name};
-use super::{Lowering, dict_part, params_of, unsupported};
+use super::{Lowering, dict_part, params_of, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ArithOp, CmpOp, Expr, FuncId, Place, Rep, Stmt};
@@ -253,6 +253,9 @@ impl<'a> Lowering<'a, '_> {
                     field,
                     value,
                 }))
+            }
+            ast::Stmt::AugAssign(a) if let ast::Expr::Subscript(target) = &*a.target => {
+                self.augmented_item(a, target).map(Some)
             }
             ast::Stmt::AugAssign(a) => {
                 let ast::Expr::Name(name) = &*a.target else {
@@ -589,6 +592,48 @@ impl<'a> Lowering<'a, '_> {
                 else_: self.body(else_)?,
             },
         ]))
+    }
+
+    /// `a`, an operator with assignment on the item `target`, as
+    /// `xs[i] += 1`. The container and the index run once, and then come
+    /// `__getitem__`, the value on the right, the operator and
+    /// `__setitem__`, as in CPython.
+    fn augmented_item(
+        &self,
+        a: &ast::StmtAugAssign,
+        target: &ast::ExprSubscript,
+    ) -> Result<Stmt, Error> {
+        let container = self.expr(&target.value)?;
+        if container.rep().class().is_none() {
+            return Err(unsupported(target, "an assignment to an item of this type"));
+        }
+        if target.slice.is_slice_expr() {
+            return Err(unsupported(
+                target,
+                "an operator with assignment on a slice",
+            ));
+        }
+        let list = self.list_object(container.rep()).is_some();
+        let index = match list {
+            true => self.int_operand(&target.slice)?,
+            false => self.expr(&target.slice)?,
+        };
+        let mut stmts = Vec::new();
+        let container = self.hold(&mut stmts, container);
+        let index = self.hold(&mut stmts, index);
+        let item = self.special_getitem(target, read(container), read(index))?;
+        let left = match list {
+            true => self.narrowed_place(&a.target, item, "the item", target.range())?,
+            false => item,
+        };
+        self.no_list_update(&left, a)?;
+        let right = self.expr(&a.value)?;
+        let value = self.augmented(a, a.op, (left, &a.target), (right, &a.value))?;
+        let set = self.special_setitem(target, value, read(container), read(index))?;
+        Ok(Stmt::Expr(Expr::Block {
+            stmts,
+            value: Box::new(set),
+        }))
     }
 
     /// Refuses an operator with assignment, as `xs += ys`, whose target

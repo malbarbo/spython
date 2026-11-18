@@ -857,3 +857,35 @@ fn a_class_with_hash_runs() {
         "},
     );
 }
+
+#[test]
+fn an_operator_with_assignment_on_an_item_calls_getitem_and_setitem() {
+    same_as_cpython(
+        "an_operator_with_assignment_on_an_item_calls_getitem_and_setitem",
+        indoc! {"
+            class Table:
+                values: dict[str, int]
+
+                def __init__(self) -> None:
+                    self.values = {'a': 1}
+
+                def __getitem__(self, key: str) -> int:
+                    print('get', key)
+                    return self.values[key]
+
+                def __setitem__(self, key: str, value: int) -> None:
+                    print('set', key, value)
+                    self.values[key] = value
+
+
+            t = Table()
+            t['a'] += 4
+            print(t.values)
+            mixed: list[int | float] = [1, 2.5]
+            mixed[0] += 1
+            mixed[1] *= 2
+            mixed[0] /= 4
+            print(mixed)
+        "},
+    );
+}

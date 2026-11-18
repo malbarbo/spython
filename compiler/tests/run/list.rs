@@ -745,3 +745,124 @@ fn a_slice_of_a_list_with_a_step_of_zero_raises_value_error() {
         "},
     );
 }
+
+#[test]
+fn an_operator_with_assignment_updates_an_item() {
+    same_as_cpython(
+        "an_operator_with_assignment_updates_an_item",
+        indoc! {"
+            class Grid:
+                cells: list[list[int]]
+
+                def __init__(self) -> None:
+                    self.cells = [[0, 0], [0, 0]]
+
+
+            def f() -> None:
+                xs = [1, 2, 3]
+                xs[0] += 10
+                xs[-1] *= 2
+                xs[True] -= 5
+                print(xs)
+                fs = [1.5, 2.0]
+                fs[0] += 1
+                fs[1] /= 4
+                print(fs)
+                ss = ['a', 'b']
+                ss[1] += 'c'
+                print(ss)
+
+
+            f()
+            m = [[1, 2], [3, 4]]
+            m[0][1] += 9
+            m[1][0] //= 2
+            print(m)
+            g = Grid()
+            g.cells[1][1] += 7
+            g.cells[0] = [5, 5]
+            g.cells[0][0] **= 2
+            print(g.cells)
+        "},
+    );
+}
+
+#[test]
+fn an_operator_with_assignment_on_an_item_runs_each_part_once_in_order() {
+    same_as_cpython(
+        "an_operator_with_assignment_on_an_item_runs_each_part_once_in_order",
+        indoc! {"
+            xs = [1, 2, 3]
+            m = [[1, 2], [3, 4]]
+
+
+            def seq() -> list[int]:
+                print('seq')
+                return xs
+
+
+            def at(i: int) -> int:
+                print('index', i)
+                return i
+
+
+            def value() -> int:
+                print('value', xs)
+                return 10
+
+
+            seq()[at(1)] += value()
+            m[at(0)][at(1)] += value()
+            print(xs, m)
+        "},
+    );
+}
+
+#[test]
+fn an_operator_with_assignment_on_an_item_out_of_range_raises() {
+    same_as_cpython(
+        "an_operator_with_assignment_on_an_item_out_of_range_raises",
+        indoc! {"
+            xs = [1, 2]
+            xs[2] += 1
+        "},
+    );
+}
+
+#[test]
+fn an_operator_with_assignment_on_an_item_of_objects_calls_their_methods() {
+    same_as_cpython(
+        "an_operator_with_assignment_on_an_item_of_objects_calls_their_methods",
+        indoc! {"
+            class Counter:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __iadd__(self, k: int) -> 'Counter':
+                    print('iadd', self.n, k)
+                    self.n += k
+                    return self
+
+                def __mul__(self, k: int) -> 'Counter':
+                    return Counter(self.n * k)
+
+
+            cs = [Counter(1), Counter(2)]
+            first = cs[0]
+            cs[0] += 5
+            cs[1] *= 3
+            print(cs[0] is first, cs[0].n, cs[1].n)
+        "},
+    );
+}
+
+#[test]
+fn an_operator_with_assignment_on_an_item_that_is_a_list_is_unsupported() {
+    let source = indoc! {"
+        m = [[1], [2]]
+        m[0] += [3]
+    "};
+    assert_eq!(unsupported(source), "an operator with assignment on a list");
+}

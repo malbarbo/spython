@@ -686,7 +686,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// `value`, the read `expr` of `what`, a field or an item of a list, as
     /// [`Self::narrowed_field`] says. The read covers `range`.
-    fn narrowed_place(
+    pub(super) fn narrowed_place(
         &self,
         expr: &ast::Expr,
         value: Expr,
