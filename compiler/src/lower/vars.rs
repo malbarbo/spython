@@ -87,26 +87,37 @@ impl<'a> Lowering<'a, '_> {
         let value = self.expr(&named.value)?;
         let rep = value.rep();
         let (place, held) = self.variable(name, rep)?;
-        let value = self
-            .coerce(value, held)
-            .expect("a variable that holds the value");
-        let load = Expr::Load {
-            place,
-            rep: held,
-            check: None,
-        };
-        Ok(Expr::Block {
-            stmts: vec![Stmt::Assign {
+        // A variable of a wider rep gets the value from a hidden variable of
+        // the rep of the value, which gives the value back without a read of
+        // the variable and a narrowing.
+        let (stmts, given) = if held == rep {
+            let assign = Stmt::Assign {
                 targets: vec![place],
                 value,
-            }],
-            value: Box::new(if held == rep {
-                load
-            } else {
-                Expr::Narrow {
-                    value: Box::new(load),
-                    rep,
-                }
+            };
+            (vec![assign], place)
+        } else {
+            let mut stmts = Vec::new();
+            let (hidden, _) = self.hold(&mut stmts, value);
+            let read = Expr::Load {
+                place: hidden,
+                rep,
+                check: None,
+            };
+            stmts.push(Stmt::Assign {
+                targets: vec![place],
+                value: self
+                    .coerce(read, held)
+                    .expect("a variable that holds the value"),
+            });
+            (stmts, hidden)
+        };
+        Ok(Expr::Block {
+            stmts,
+            value: Box::new(Expr::Load {
+                place: given,
+                rep,
+                check: None,
             }),
         })
     }
