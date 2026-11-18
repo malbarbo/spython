@@ -646,6 +646,14 @@ impl Lowering<'_, '_> {
         let (Some(receiver), Some(param)) = (sig.params.first(), sig.params.get(1)) else {
             unreachable!("a method of an operator has self and other");
         };
+        // A list takes the count of a repetition as an `int`, which a
+        // `bool` gives as 0 or 1.
+        let other = match (other.rep(), *param) {
+            (Rep::Bool, Rep::Int) if self.list_class(object.rep()).is_some() => {
+                Expr::BoolAsInt(Box::new(other))
+            }
+            _ => other,
+        };
         let other = self
             .coerce(other, *param)
             .ok_or_else(|| unsupported(node, "an operator with an operand of this type"))?;

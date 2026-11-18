@@ -78,6 +78,12 @@ class List[T]:
         xs: List[T] = List()
         return xs.done(items)
 
+    def __mul__(self, n: int) -> List[T]:
+        return repeated(self, n)
+
+    def __rmul__(self, n: int) -> List[T]:
+        return repeated(self, n)
+
     def __eq__(self, other: object) -> bool:
         """Returns `True` if `other` is a list with equal items, `False` otherwise. A list of
         another type gives its items as values of any type, as in `list_richcompare`."""
@@ -232,6 +238,32 @@ def slice_step[T](
         array_set(items, i, array_get(xs.items, first + i * k))
     ys: List[T] = List()
     return ys.done(items)
+
+
+def repeated[T](xs: List[T], n: int) -> List[T]:
+    """`xs * n`, a new list with the items of `xs` `n` times, and no item when `n` is not
+    positive. A length that does not fit in an int raises `MemoryError`, as a length too big for
+    the memory does."""
+    m = xs.length
+    if n > 0 and m > 1073741823 // n:
+        raise MemoryError()
+    count = m * n if n > 0 else 0
+    items: Array[T] = array_new(count)
+    if count > 0:
+        array_copy(items, 0, xs.items, 0, m)
+        repeat_items(items, m, count)
+    ys: List[T] = List()
+    return ys.done(items)
+
+
+def repeat_items[T](items: Array[T], m: int, count: int) -> None:
+    """Fills `items` up to `count` with copies of its first `m` items, twice as many at each copy,
+    as `_Py_memory_repeat`."""
+    done = m
+    while done < count:
+        k = min(done, count - done)
+        array_copy(items, done, items, 0, k)
+        done += k
 
 
 def grow[T](xs: List[T], need: int) -> None:

@@ -100,3 +100,17 @@ fn a_memory_error_in_a_recursion_writes_how_many_frames_it_leaves_out() {
         ),
     );
 }
+
+#[test]
+fn a_list_too_long_for_an_int_raises_memory_error() {
+    runs_out_of_memory(
+        "a_list_too_long_for_an_int_raises_memory_error",
+        indoc! {"
+            xs = [1, 2] * 1_000_000_000
+            print(len(xs))
+        "},
+        "  File \"{file}\", line 1, in <module>\n    \
+         xs = [1, 2] * 1_000_000_000\n         \
+         ~~~~~~~^~~~~~~~~~~~~~~\n",
+    );
+}

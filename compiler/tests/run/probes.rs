@@ -204,8 +204,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("list_compare", Unsupported, "part 7a"),
     ("list_copy_ctor", Unsupported, "part 7d"),
     ("list_index_tuple", Unsupported, "part 7b"),
-    ("list_mul", Unsupported, "part 7a"),
-    ("list_of_lists", Unsupported, "part 7a"),
     ("list_of_str", Unsupported, "part 7d"),
     ("list_of_tuple_param", Unsupported, "part 7b"),
     ("list_of_tuples_sort", Unsupported, "part 7b"),

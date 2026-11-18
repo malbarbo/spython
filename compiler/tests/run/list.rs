@@ -695,13 +695,6 @@ fn what_plus_of_lists_lacks_is_unsupported() {
             "},
             "an operator with an operand of this type",
         ),
-        (
-            indoc! {"
-                xs = [1]
-                ys = xs * 2
-            "},
-            "this operator on an object",
-        ),
     ] {
         assert_eq!(unsupported(source), what, "{source}");
     }
@@ -865,4 +858,22 @@ fn an_operator_with_assignment_on_an_item_that_is_a_list_is_unsupported() {
         m[0] += [3]
     "};
     assert_eq!(unsupported(source), "an operator with assignment on a list");
+}
+
+#[test]
+fn a_list_times_an_int_repeats_its_items() {
+    same_as_cpython(
+        "a_list_times_an_int_repeats_its_items",
+        indoc! {"
+            print([0] * 3, 3 * [1, 2], [1, 2] * 0, [1] * -2, True * ['a'], [2.5] * False)
+            print([1, 2, 3] * 7)
+            n = 4
+            row = [[0] * 2 for _ in range(2)]
+            row[0][1] = 5
+            shared = [[0] * 2] * 2
+            shared[0][0] = 7
+            empty: list[str] = []
+            print(row, shared, empty * n, n * ['ab', 'c'])
+        "},
+    );
 }
