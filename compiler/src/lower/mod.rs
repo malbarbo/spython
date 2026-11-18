@@ -86,6 +86,7 @@ pub(crate) fn lower(
         func_types: RefCell::new(FuncTypes::default()),
         values: RefCell::new(HashMap::new()),
         inner_defs: RefCell::new(HashMap::new()),
+        never_returns: RefCell::new(HashSet::new()),
         assigned_globals: RefCell::new(HashSet::new()),
         type_forms: RefCell::new(HashSet::new()),
         scope: RefCell::new(None),
@@ -280,6 +281,8 @@ struct Lowering<'a, 'db> {
     values: RefCell<HashMap<FuncId, FuncId>>,
     /// The type of function of each `def` inside a function.
     inner_defs: RefCell<HashMap<DefId, FuncTypeId>>,
+    /// The `def`s that declare a result of `Never` or `NoReturn`.
+    never_returns: RefCell<HashSet<DefId>>,
     /// The globals that a function declares with `global`, which a call may
     /// assign between a test of the value and a read.
     assigned_globals: RefCell<HashSet<String>>,
@@ -964,6 +967,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Ok(rep)
             })
             .collect::<Result<Vec<_>, _>>()?;
+        if info.ret == Shape::Never {
+            self.never_returns.borrow_mut().insert(info.id.clone());
+        }
         let ret = match info.ret {
             // A function of `NoReturn` never returns, and the rep of its
             // result is that of a function without one.
@@ -1106,7 +1112,27 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(docstring) => self.doctest_body(def, docstring)?,
             None => self.body(&def.body)?,
         };
-        let never = |expr: &ast::Expr| expr_shape(self.model(), expr) == Some(Shape::Never);
+        // The checker gives `Never` to a name in code that it sees as
+        // unreachable, and the code after an `if TYPE_CHECKING:` that
+        // returns does run, so only a call of `assert_never` or of a `def` of
+        // `Never` counts.
+        let never = |expr: &ast::Expr| {
+            let ast::Expr::Call(call) = expr else {
+                return false;
+            };
+            if self
+                .member_of("typing", &call.func)
+                .is_some_and(|(_, member)| member == "assert_never")
+            {
+                return true;
+            }
+            match expr_shape(self.model(), &call.func) {
+                Some(Shape::Function(def) | Shape::BoundMethod(_, def)) => {
+                    self.never_returns.borrow().contains(&def)
+                }
+                _ => false,
+            }
+        };
         if ret != Rep::None && !always_returns(&def.body, &never) {
             return Err(unsupported(
                 &def.name,

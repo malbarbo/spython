@@ -114,6 +114,51 @@ fn a_call_of_a_function_of_never_ends_a_branch() {
 }
 
 #[test]
+fn a_name_after_a_return_under_type_checking_does_not_end_a_function() {
+    assert_eq!(
+        unsupported(indoc! {"
+            from typing import TYPE_CHECKING
+
+
+            def f(n: int) -> int:
+                y = n
+                if TYPE_CHECKING:
+                    return 1
+                y
+
+
+            print(f(2))
+        "}),
+        "a function that may end without a return"
+    );
+}
+
+#[test]
+fn a_method_of_never_ends_a_branch() {
+    same_as_cpython(
+        "a_method_of_never_ends_a_branch",
+        indoc! {"
+            from typing import NoReturn
+
+
+            class Stop:
+                def stop(self) -> NoReturn:
+                    raise RuntimeError('stop')
+
+
+            def g(x: int, s: Stop) -> str:
+                if x > 0:
+                    return 'a'
+                s.stop()
+
+
+            print(g(1, Stop()))
+            print(g(-1, Stop()))
+        "},
+    );
+}
+
+#[test]
 fn type_checking_is_false_when_the_program_runs() {
     same_as_cpython(
         "type_checking_is_false_when_the_program_runs",
