@@ -9,7 +9,7 @@ use ty_python_semantic::types::lowering::expr_shape;
 use super::generator::Consume;
 use super::{Lowering, TypeArg, read, unsupported};
 use crate::Error;
-use crate::ir::{Expr, MinMaxOp, Rep, Stmt};
+use crate::ir::{CmpOp, Expr, MinMaxOp, Rep, Stmt};
 
 impl Lowering<'_, '_> {
     /// `sum(xs)` of a list of `int`, of `bool` or of `float`.
@@ -257,11 +257,15 @@ impl Lowering<'_, '_> {
     }
 
     /// Returns `true` if the prelude compares values of `rep` with `<` and
-    /// `>`, `false` otherwise. A list has no order yet.
+    /// `>`, `false` otherwise. The checker proves it for an object that is
+    /// not a list.
     fn is_ordered(&self, rep: Rep) -> bool {
-        matches!(
-            rep,
-            Rep::Int | Rep::Float | Rep::Bool | Rep::Str | Rep::Object(_)
-        ) && self.list_class(rep).is_none()
+        match self.list_item_of(rep) {
+            Some(item) => self.orders(item, CmpOp::Lt) && self.orders(item, CmpOp::Gt),
+            None => matches!(
+                rep,
+                Rep::Int | Rep::Float | Rep::Bool | Rep::Str | Rep::Object(_)
+            ),
+        }
     }
 }

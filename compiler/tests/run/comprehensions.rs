@@ -615,7 +615,7 @@ fn sorted_of_another_iterable_is_unsupported() {
     );
     assert_eq!(
         unsupported(
-            "print(sorted([[2], [1]], key=lambda x: x))
+            "print(sorted([2, 1], key=lambda x: x if x > 1 else 0.5))
 "
         ),
         "a key of this type"
@@ -624,7 +624,7 @@ fn sorted_of_another_iterable_is_unsupported() {
 
 #[test]
 fn sorted_of_items_that_the_prelude_cannot_order_is_unsupported() {
-    for call in ["sorted([[2], [1]])", "sorted(x for x in [[1]])"] {
+    for call in ["sorted([2, 1.5])", "sorted(x for x in [2, 1.5])"] {
         let source = format!("print({call})\n");
         assert_eq!(
             unsupported_at(&source),

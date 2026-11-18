@@ -415,6 +415,9 @@ fn lists_compare_by_their_first_items_that_differ() {
             ps = [P(1), P(2)]
             qs = [ps[0], P(3)]
             print(ps < qs, ps > qs, [P(5)] > [P(4)], ps < ps[:1])
+            m = [[3, 1], [1, 2], [1]]
+            m.sort()
+            print(m, sorted([['b'], ['a', 'c']]), max([[1], [0, 9]]), min([[2], [1, 7]]))
         "},
     );
 }
