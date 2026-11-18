@@ -95,11 +95,7 @@ impl Lowering<'_, '_> {
             return Err(unsupported(arg, "min or max of a generator of objects"));
         }
         let list = self.ordered_list(arg, list)?;
-        let name = match op {
-            MinMaxOp::Min => "min_of",
-            MinMaxOp::Max => "max_of",
-        };
-        self.module_call(call, "consumers", name, vec![list])
+        self.module_call(call, "consumers", min_max_name(op, false), vec![list])
     }
 
     /// `min` or `max` with a `key`, of a list or of two or more values of
@@ -252,11 +248,7 @@ impl Lowering<'_, '_> {
         items: Vec<Expr>,
     ) -> Result<Expr, Error> {
         let list = self.values_list(call, items, true)?;
-        let name = match op {
-            MinMaxOp::Min => "min_of",
-            MinMaxOp::Max => "max_of",
-        };
-        self.module_call(call, "consumers", name, vec![list])
+        self.module_call(call, "consumers", min_max_name(op, false), vec![list])
     }
 
     /// A new list of `items`, the values of `min` or `max` of `call`, which
@@ -350,5 +342,16 @@ impl Lowering<'_, '_> {
                 Rep::Int | Rep::Float | Rep::Bool | Rep::Str | Rep::Object(_)
             ),
         }
+    }
+}
+
+/// The function of the module `consumers` of the prelude for `op`, with a
+/// `key` or without one.
+fn min_max_name(op: MinMaxOp, key: bool) -> &'static str {
+    match (op, key) {
+        (MinMaxOp::Min, false) => "min_of",
+        (MinMaxOp::Max, false) => "max_of",
+        (MinMaxOp::Min, true) => "min_key",
+        (MinMaxOp::Max, true) => "max_key",
     }
 }
