@@ -2729,7 +2729,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ast::Expr::Attribute(ast::ExprAttribute { value, .. }) => value.as_name_expr()?,
             _ => return None,
         };
-        self.imported_before(name, def)
+        self.imported_before(name, def.start())
             .then(|| expr_shape(self.model(), expr))
             .flatten()
     }
@@ -3024,12 +3024,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
 impl Lowering<'_, '_> {
     /// Returns `true` if an import in the code of the module, out of any
-    /// `if` or `while`, binds `name` before `def`, `false` otherwise. The
+    /// `if` or `while`, binds `name` before `start`, `false` otherwise. A
     /// `class` statement reads the name when it runs, and the read raises
     /// `NameError` before the import. No other statement binds a name of
     /// an import.
-    fn imported_before(&self, name: &ast::ExprName, def: &ast::StmtClassDef) -> bool {
-        self.module_before(def.start())
+    fn imported_before(&self, name: &ast::ExprName, start: TextSize) -> bool {
+        self.module_before(start)
             .any(|stmt| imports(stmt, name.id.as_str()))
     }
 
