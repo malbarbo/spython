@@ -31,9 +31,9 @@ pub(super) enum Declared<'a> {
     Targets,
     /// The annotation of the assignment.
     Annotation(&'a ast::StmtAnnAssign),
-    /// An annotation of the name of the target of a `:=` in the scope of
-    /// the name, which the checker does not give for the `:=`.
-    Named,
+    /// An annotation of `name`, the target of a `:=`, in the scope of the
+    /// name. The checker does not give the declaration for a `:=`.
+    Named(&'a ast::ExprName),
 }
 
 /// What a body binds, out of its `if`s and its loops too.
@@ -195,7 +195,7 @@ impl<'a> Bindings<'a> {
             self.assignments.push((
                 std::slice::from_ref(&*named.target),
                 &named.value,
-                Declared::Named,
+                Declared::Named(named_target(named)),
             ));
             self.assign(&named.target);
         }
@@ -269,6 +269,14 @@ pub(super) fn names_in(expr: &ast::Expr) -> Vec<&ast::ExprName> {
     let mut names = Names(Vec::new());
     names.visit_expr(expr);
     names.0
+}
+
+/// The name that `named` assigns. The parser accepts no other target.
+pub(super) fn named_target(named: &ast::ExprNamed) -> &ast::ExprName {
+    named
+        .target
+        .as_name_expr()
+        .expect("the target of a := is a name")
 }
 
 /// Each `:=` of `expr`, in the order of the code. A `:=` in a comprehension

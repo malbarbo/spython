@@ -6,6 +6,7 @@ use ty_python_semantic::types::lowering::{
     Shape, expr_shape, is_definitely_bound, is_implicit_global,
 };
 
+use super::flow::named_target;
 use super::name_error::may_suggest;
 use super::{Lowering, unbound_local, unsupported};
 use crate::Error;
@@ -74,9 +75,7 @@ impl<'a> Lowering<'a, '_> {
     /// that function, and the lowering gives such a function only its
     /// parameters.
     pub(super) fn named(&self, named: &ast::ExprNamed) -> Result<Expr, Error> {
-        let ast::Expr::Name(name) = &*named.target else {
-            return Err(unsupported(&*named.target, "this target"));
-        };
+        let name = named_target(named);
         if let Some(scope) = self.scope.borrow().as_ref() {
             let id = name.id.as_str();
             if scope.class.is_some() {

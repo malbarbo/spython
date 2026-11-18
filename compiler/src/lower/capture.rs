@@ -7,7 +7,7 @@ use ruff_python_ast as ast;
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_text_size::{Ranged, TextRange};
 
-use super::flow::{Bindings, named_in, names_in};
+use super::flow::{Bindings, named_in, named_target, names_in};
 
 /// The captures of the functions inside a body.
 #[derive(Default)]
@@ -219,9 +219,7 @@ impl<'a> Walk<'a, '_> {
     /// to `assigned`.
     fn exprs(&mut self, expr: &'a ast::Expr, assigned: &HashSet<&'a str>) {
         for named in named_in(expr) {
-            if let ast::Expr::Name(name) = &*named.target {
-                self.bind(name.id.as_str());
-            }
+            self.bind(named_target(named).id.as_str());
         }
         #[derive(Default)]
         struct Functions<'a> {

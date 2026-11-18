@@ -724,12 +724,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let declared = match declared {
                     Declared::Targets => slot_shape(self.model(), target),
                     Declared::Annotation(ann) => declared_shape(self.model(), ann),
-                    Declared::Named => match target {
-                        ast::Expr::Name(name) => annotations
-                            .get(name.id.as_str())
-                            .and_then(|ann| declared_shape(self.model(), ann)),
-                        _ => None,
-                    },
+                    Declared::Named(name) => annotations
+                        .get(name.id.as_str())
+                        .and_then(|ann| declared_shape(self.model(), ann)),
                 };
                 let shape = declared.or_else(|| expr_shape(self.model(), value));
                 // The checker gives a copy of a name of the module the type
