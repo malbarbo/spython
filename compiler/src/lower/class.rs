@@ -137,6 +137,14 @@ impl<'a> Classes<'a> {
             .collect()
     }
 
+    /// Returns `true` if another class descends from `class`, `false`
+    /// otherwise.
+    pub fn has_subclass(&self, class: ClassId) -> bool {
+        (0..self.list.len())
+            .map(ClassId::new)
+            .any(|other| other != class && self.chain(other).any(|c| c == class))
+    }
+
     /// The classes of the IR.
     pub fn into_ir(self) -> Vec<UserClass> {
         let slot = |id: usize, key: Key| {
@@ -916,6 +924,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The classes that are `class` or descend from it.
     pub(super) fn descendants(&self, class: ClassId) -> Vec<ClassId> {
         self.classes.borrow().descendants(class)
+    }
+
+    /// Returns `true` if another class descends from `class`, `false`
+    /// otherwise.
+    pub(super) fn has_subclass(&self, class: ClassId) -> bool {
+        self.classes.borrow().has_subclass(class)
     }
 
     /// Returns `true` if `class` is `ancestor` or descends from it, `false`
