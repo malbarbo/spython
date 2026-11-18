@@ -895,9 +895,10 @@ A parte compila a função com `yield`, com `yield` como comando e como
 valor de uma atribuição, `yield from`, o `return` com valor, a expressão
 geradora como valor e a regra da PEP 479, em que um `StopIteration` que
 escapa do corpo vira `RuntimeError: generator raised StopIteration`. O
-`ty` dá `Unknown` ao valor de `yield from` sobre uma lista ou outro
-gerador, e ao `yield` de um gerador anotado com `-> Iterable[int]`, e o
-fork precisa disso corrigido antes.
+checker aceita `yield from` como comando, que descarta o valor. O `ty`
+dá `Unknown` ao valor de `yield from` sobre uma lista ou outro gerador, e
+ao `yield` de um gerador anotado com `-> Iterable[int]`, e o fork precisa
+disso corrigido antes de usar esses valores.
 
 Uma função com `yield` vira uma classe gerada, com o número do estado e o
 último item. O corpo usa os locais do wasm, como uma função comum, e a
