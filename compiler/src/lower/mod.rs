@@ -638,11 +638,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // A `None` joins the other values of a variable once they are all
         // declared. A variable of `None` alone has no rep.
         for (name, value) in nones {
-            let declared = match self.scope.borrow().as_ref() {
-                Some(scope) if scope.is_local(name) => scope.vars.find(name).is_some(),
-                _ => self.vars.borrow().find(name).is_some(),
-            };
-            if declared {
+            if self.find_var(name).is_some() {
                 self.declare_var(name, Rep::None, value)?;
             }
         }

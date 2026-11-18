@@ -44,7 +44,18 @@ impl<'a> Lowering<'a, '_> {
         value: Rep,
     ) -> Result<(Place, Rep), Error> {
         let name = target.id.as_str();
-        let found = match self.scope.borrow().as_ref() {
+        match self.find_var(name) {
+            Some((place, rep)) if rep == value || self.holds(rep, value) => Ok((place, rep)),
+            Some(_) => Err(unsupported(target, "a variable with values of two types")),
+            // The checker gives the value a type that no rep holds.
+            None => Err(unsupported(target, "a variable of this type")),
+        }
+    }
+
+    /// The variable of `name`, a local of the function that the lowering is
+    /// in or else a global of the module, together with its rep.
+    pub(super) fn find_var(&self, name: &str) -> Option<(Place, Rep)> {
+        match self.scope.borrow().as_ref() {
             Some(scope) if scope.is_local(name) => scope
                 .vars
                 .find(name)
@@ -54,12 +65,6 @@ impl<'a> Lowering<'a, '_> {
                 .borrow()
                 .find(name)
                 .map(|(id, rep)| (Place::Global(id), rep)),
-        };
-        match found {
-            Some((place, rep)) if rep == value || self.holds(rep, value) => Ok((place, rep)),
-            Some(_) => Err(unsupported(target, "a variable with values of two types")),
-            // The checker gives the value a type that no rep holds.
-            None => Err(unsupported(target, "a variable of this type")),
         }
     }
 
