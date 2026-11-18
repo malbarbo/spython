@@ -126,9 +126,14 @@ fn cpython(name: &str, source: &str) -> Output {
 }
 
 /// Runs the program in `file` in the python3 on the `PATH`, or in the one
-/// that `PYTHON` names.
+/// that `PYTHON` names. CPython gets a longer limit, since a deep traceback
+/// takes it seconds, and more on a machine that runs the other tests.
 fn python(file: &Path) -> Output {
-    output_within_limit(python_command(file))
+    output_with_limit(
+        python_command(file),
+        Stdio::piped(),
+        Duration::from_secs(60),
+    )
 }
 
 /// The command that runs the program in `file`, as [`python`] says.
@@ -202,8 +207,13 @@ fn output_within_limit(command: Command) -> Output {
 /// Runs `command` as [`output_within_limit`] does, with `stdout` as its
 /// standard output. The output has what the program printed only when
 /// `stdout` is a pipe.
-fn output_with_stdout(mut command: Command, stdout: Stdio) -> Output {
-    let limit = Duration::from_secs(10);
+fn output_with_stdout(command: Command, stdout: Stdio) -> Output {
+    output_with_limit(command, stdout, Duration::from_secs(10))
+}
+
+/// Runs `command` as [`output_with_stdout`] does, and fails the test when
+/// the program runs for more than `limit`.
+fn output_with_limit(mut command: Command, stdout: Stdio, limit: Duration) -> Output {
     let mut child = command
         .stdout(stdout)
         .stderr(Stdio::piped())
