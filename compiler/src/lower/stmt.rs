@@ -322,11 +322,12 @@ impl<'a> Lowering<'a, '_> {
                 }
                 // The compiler reads `Enum`, `auto` and `dataclass` in the
                 // form of a class alone, the names of `typing` in an
-                // annotation alone, and every name of `math` at its use.
+                // annotation or at their use, and every name of `math` at
+                // its use.
                 let known = |name: &str| match module {
                     "enum" => ["Enum", "auto"].contains(&name),
                     "dataclasses" => name == "dataclass",
-                    "typing" => ANNOTATION_NAMES.contains(&name),
+                    "typing" => ANNOTATION_NAMES.contains(&name) || name == "TYPE_CHECKING",
                     _ => true,
                 };
                 if let Some(alias) = i.names.iter().find(|alias| !known(alias.name.as_str())) {

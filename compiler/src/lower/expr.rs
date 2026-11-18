@@ -178,6 +178,14 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::NoneLiteral(_) => Ok(Expr::None),
             ast::Expr::Name(_) | ast::Expr::Attribute(_) => match self.member_of("math", expr) {
                 Some((imported, member)) => self.math_constant(expr, imported, &member),
+                // The checker reads the code under `if TYPE_CHECKING:`, and
+                // the program never runs it.
+                None if let Some((imported, member)) = self.member_of("typing", expr) => {
+                    match member.as_str() {
+                        "TYPE_CHECKING" => self.after_import(imported, Expr::Bool(false)),
+                        _ => Err(unsupported(expr, "this name of typing")),
+                    }
+                }
                 None => match expr {
                     ast::Expr::Name(name) => self.load(name),
                     ast::Expr::Attribute(attr) => match &*attr.value {

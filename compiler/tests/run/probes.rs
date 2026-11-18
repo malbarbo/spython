@@ -404,7 +404,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("type_alias_old", Unsupported, "part 7a"),
     ("type_alias_union", Unsupported, "part 7a"),
     ("type_builtin", Unsupported, "part 7f"),
-    ("type_checking", Unsupported, "part 7a"),
     ("typing_counter", Rejected, "the checker rejects it"),
     ("typing_defaultdict", Rejected, "the checker rejects it"),
     ("typing_deque", Rejected, "the checker rejects it"),

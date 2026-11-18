@@ -112,3 +112,25 @@ fn a_call_of_a_function_of_never_ends_a_branch() {
         "},
     );
 }
+
+#[test]
+fn type_checking_is_false_when_the_program_runs() {
+    same_as_cpython(
+        "type_checking_is_false_when_the_program_runs",
+        indoc! {"
+            from typing import TYPE_CHECKING
+
+            if TYPE_CHECKING:
+                print('checked')
+            else:
+                print('run')
+
+
+            def f() -> bool:
+                return not TYPE_CHECKING
+
+
+            print(TYPE_CHECKING, f())
+        "},
+    );
+}
