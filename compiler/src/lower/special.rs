@@ -213,12 +213,9 @@ impl Lowering<'_, '_> {
             if !self.orders(item, op) {
                 return Err(unsupported(c, "an order of lists of items of this type"));
             }
-            let name = match op {
-                CmpOp::Lt => "lt",
-                CmpOp::Le => "le",
-                CmpOp::Gt => "gt",
-                _ => "ge",
-            };
+            // The function of the prelude has the name of the method, as
+            // `lt` for `__lt__`.
+            let name = name.trim_matches('_');
             return self.list_call_at(c, name, vec![left.0, right.0], site);
         }
         let has = |rep, name| {
