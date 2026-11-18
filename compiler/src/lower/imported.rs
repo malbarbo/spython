@@ -17,6 +17,17 @@ impl Lowering<'_, '_> {
         module: &str,
         expr: &'e ast::Expr,
     ) -> Option<(&'e ast::ExprName, String)> {
+        let (imported, from, member) = self.imported_member(expr)?;
+        (from == module).then_some((imported, member))
+    }
+
+    /// The name of the import in `expr`, the module of the import, and the
+    /// name in the module that `expr` reads. `None` when `expr` reads no
+    /// name of a module.
+    pub(super) fn imported_member<'e>(
+        &self,
+        expr: &'e ast::Expr,
+    ) -> Option<(&'e ast::ExprName, String, String)> {
         let (imported, attr) = match expr {
             ast::Expr::Name(imported) => (imported, None),
             ast::Expr::Attribute(ast::ExprAttribute { value, attr, .. }) => match &**value {
@@ -26,20 +37,17 @@ impl Lowering<'_, '_> {
             _ => return None,
         };
         let name = imported.id.as_str();
+        let (module, member) = {
+            let imports = self.imports.borrow();
+            let imported = imports.imported.get(name)?;
+            (imported.module.clone(), imported.member.clone())
+        };
         if self.binds_locally(name) {
             return None;
         }
-        let member = {
-            let imports = self.imports.borrow();
-            let imported = imports.imported.get(name)?;
-            if imported.module != module {
-                return None;
-            }
-            imported.member.clone()
-        };
         match (member, attr) {
-            (Some(member), None) => Some((imported, member)),
-            (None, Some(attr)) => Some((imported, attr.to_owned())),
+            (Some(member), None) => Some((imported, module, member)),
+            (None, Some(attr)) => Some((imported, module, attr.to_owned())),
             _ => None,
         }
     }

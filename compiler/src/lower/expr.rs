@@ -178,17 +178,17 @@ impl<'a> Lowering<'a, '_> {
             },
             ast::Expr::BooleanLiteral(b) => Ok(Expr::Bool(b.value)),
             ast::Expr::NoneLiteral(_) => Ok(Expr::None),
-            ast::Expr::Name(_) | ast::Expr::Attribute(_) => match self.member_of("math", expr) {
-                Some((imported, member)) => self.math_constant(expr, imported, &member),
+            ast::Expr::Name(_) | ast::Expr::Attribute(_) => match self.imported_member(expr) {
+                Some((imported, module, member)) if module == "math" => {
+                    self.math_constant(expr, imported, &member)
+                }
                 // The checker reads the code under `if TYPE_CHECKING:`, and
                 // the program never runs it.
-                None if let Some((imported, member)) = self.member_of("typing", expr) => {
-                    match member.as_str() {
-                        "TYPE_CHECKING" => self.after_import(imported, Expr::Bool(false)),
-                        _ => Err(unsupported(expr, "this name of typing")),
-                    }
-                }
-                None => match expr {
+                Some((imported, module, member)) if module == "typing" => match member.as_str() {
+                    "TYPE_CHECKING" => self.after_import(imported, Expr::Bool(false)),
+                    _ => Err(unsupported(expr, "this name of typing")),
+                },
+                _ => match expr {
                     ast::Expr::Name(name) => self.load(name),
                     ast::Expr::Attribute(attr) => match &*attr.value {
                         ast::Expr::Name(name)
@@ -325,12 +325,14 @@ impl<'a> Lowering<'a, '_> {
                 Some(name) if let Some(unit) = self.prelude_builtin(name) => {
                     self.bound_call(call, (unit, name), None)
                 }
-                _ => match self.member_of("math", &call.func) {
-                    Some((imported, member)) => self.math_call(call, imported, &member),
-                    None => match self.member_of("typing", &call.func) {
-                        Some((imported, member)) => self.typing_call(call, imported, &member),
-                        None => self.call(call),
-                    },
+                _ => match self.imported_member(&call.func) {
+                    Some((imported, module, member)) if module == "math" => {
+                        self.math_call(call, imported, &member)
+                    }
+                    Some((imported, module, member)) if module == "typing" => {
+                        self.typing_call(call, imported, &member)
+                    }
+                    _ => self.call(call),
                 },
             },
             _ => Err(unsupported(expr, "this expression")),
