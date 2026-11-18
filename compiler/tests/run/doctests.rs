@@ -773,3 +773,24 @@ fn an_example_assigns_a_name_that_the_checker_narrows_in_the_module() {
         "#},
     );
 }
+
+#[test]
+fn an_example_assigns_a_name_with_a_named_expression() {
+    same_as_the_runner(
+        "an_example_assigns_a_name_with_a_named_expression",
+        indoc! {r#"
+            def dobro(n: int) -> int:
+                """
+                >>> (a := 3) + 1
+                4
+                >>> dobro(a)
+                6
+                >>> [b for x in [1, 2] if (b := x * 10) > 10]
+                [20]
+                >>> b
+                20
+                """
+                return 2 * n
+        "#},
+    );
+}

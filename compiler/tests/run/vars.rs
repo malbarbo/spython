@@ -424,7 +424,60 @@ fn a_named_expression_in_a_lambda_is_unsupported() {
             f: Callable[[int], int] = lambda x: (y := x + 1) * y
             print(f(1))
         "}),
-        "a := in a lambda"
+        "a := in a lambda or a generator expression"
+    );
+}
+
+#[test]
+fn a_named_expression_in_a_generator_expression_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            y = 100
+
+
+            def f(xs: list[int]) -> None:
+                print(any((y := x) > 1 for x in xs))
+                print(y)
+
+
+            f([1, 2, 3])
+            print(y)
+        "}),
+        "a := in a lambda or a generator expression"
+    );
+}
+
+#[test]
+fn a_named_expression_in_the_body_of_a_class_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            from dataclasses import dataclass
+
+            y = 0
+
+
+            @dataclass
+            class C:
+                x: int = (y := 5)
+
+
+            print(y, C().x)
+        "}),
+        "a := in the body of a class"
+    );
+    assert_eq!(
+        unsupported(indoc! {"
+            y = 0
+
+
+            class C:
+                def m(self, k: int = (y := 3)) -> int:
+                    return k
+
+
+            print(y, C().m())
+        "}),
+        "a := in the body of a class"
     );
 }
 

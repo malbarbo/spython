@@ -972,6 +972,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ret: Rep::None,
             locals: HashSet::new(),
             order: Vec::new(),
+            globals: HashSet::new(),
             vars: Vars::default(),
             namespace,
             class: Some(def.start()),

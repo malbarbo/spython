@@ -65,10 +65,25 @@ impl<'a> Lowering<'a, '_> {
 
     /// `target := value`, which assigns the value to the variable and gives
     /// it. In a comprehension, the variable is one of the code around it.
+    /// A `:=` in a `lambda` or in a generator expression binds a variable of
+    /// that function, and the lowering gives such a function only its
+    /// parameters.
     pub(super) fn named(&self, named: &ast::ExprNamed) -> Result<Expr, Error> {
         let ast::Expr::Name(name) = &*named.target else {
             return Err(unsupported(&*named.target, "this target"));
         };
+        if let Some(scope) = self.scope.borrow().as_ref() {
+            let id = name.id.as_str();
+            if scope.class.is_some() {
+                return Err(unsupported(named, "a := in the body of a class"));
+            }
+            if !scope.is_local(id) && !scope.globals.contains(id) {
+                return Err(unsupported(
+                    named,
+                    "a := in a lambda or a generator expression",
+                ));
+            }
+        }
         let value = self.expr(&named.value)?;
         let rep = value.rep();
         let (place, held) = self.variable(name, rep)?;
