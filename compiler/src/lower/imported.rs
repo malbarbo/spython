@@ -121,18 +121,10 @@ impl Lowering<'_, '_> {
             .filter_map(|param| param.default.as_deref())
             .map(|default| Ok(Stmt::Expr(self.expr(default)?)))
             .collect::<Result<_, Error>>()?;
-        // A function does not evaluate the annotations of a def inside it.
-        if self
-            .scope
-            .borrow()
-            .as_ref()
-            .is_none_or(|scope| scope.class.is_some())
-        {
-            let annotations = params_of(def)
-                .filter_map(|param| param.annotation())
-                .chain(def.returns.as_deref());
-            self.check_annotations(annotations)?;
-        }
+        let annotations = params_of(def)
+            .filter_map(|param| param.annotation())
+            .chain(def.returns.as_deref());
+        self.check_annotations(annotations)?;
         Ok(defaults)
     }
 }

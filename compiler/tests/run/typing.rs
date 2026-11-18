@@ -263,6 +263,33 @@ fn an_overload_apart_from_its_implementation_is_unsupported() {
 }
 
 #[test]
+fn an_overload_in_a_function_that_names_a_later_class_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            from typing import overload
+
+
+            def f() -> None:
+                @overload
+                def g(x: A) -> int: ...
+                @overload
+                def g(x: str) -> str: ...
+                def g(x: object) -> int | str:
+                    return 'a'
+                print(g('a'))
+
+
+            f()
+
+
+            class A:
+                pass
+        "}),
+        "a class in an annotation before its `class` statement"
+    );
+}
+
+#[test]
 fn an_alias_of_a_type_annotates_as_its_type() {
     same_as_cpython(
         "an_alias_of_a_type_annotates_as_its_type",
