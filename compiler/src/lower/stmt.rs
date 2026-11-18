@@ -351,8 +351,16 @@ impl<'a> Lowering<'a, '_> {
                     "dataclasses" => name == "dataclass",
                     "typing" => {
                         ANNOTATION_NAMES.contains(&name)
-                            || ["NewType", "TYPE_CHECKING", "final", "overload", "override"]
-                                .contains(&name)
+                            || [
+                                "NewType",
+                                "TYPE_CHECKING",
+                                "assert_never",
+                                "cast",
+                                "final",
+                                "overload",
+                                "override",
+                            ]
+                            .contains(&name)
                     }
                     _ => true,
                 };

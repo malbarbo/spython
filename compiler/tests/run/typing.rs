@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, unsupported};
+use super::{path, run, same_as_cpython, unsupported};
 
 #[test]
 fn the_old_names_of_typing_annotate_as_the_builtins_do() {
@@ -367,5 +367,111 @@ fn a_type_in_an_annotation_before_its_assignment_is_unsupported() {
             type Forma = int | str
         "}),
         "a type in an annotation before its assignment"
+    );
+}
+
+#[test]
+fn a_cast_gives_back_its_value() {
+    same_as_cpython(
+        "a_cast_gives_back_its_value",
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import cast
+
+
+            @dataclass
+            class A:
+                x: int
+
+
+            def pick(flag: bool) -> int | str:
+                if flag:
+                    return 1
+                return 'a'
+
+
+            o: object = 'text'
+            n = cast(int, pick(True))
+            s = cast(str, o)
+            a = cast(A, cast(object, A(2)))
+            u = cast(int | str, 3)
+            print(n + 1, s.upper(), a.x, u)
+        "},
+    );
+}
+
+#[test]
+fn a_cast_to_a_type_that_the_value_does_not_have_stops_the_program() {
+    let name = "a_cast_to_a_type_that_the_value_does_not_have_stops_the_program";
+    let output = run(
+        name,
+        indoc! {"
+            from typing import cast
+
+            o: object = 'text'
+            print('before')
+            n = cast(int, o)
+            print(n + 1)
+        "},
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "before\n",
+        "stdout"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!(
+            "Traceback (most recent call last):\n  \
+             File \"{}\", line 5, in <module>\n    \
+             n = cast(int, o)\n\
+             spython: the value of the cast is not of the type int\n",
+            path(name, "py").display()
+        ),
+        "stderr"
+    );
+    assert_eq!(output.status.code(), Some(1), "exit code");
+}
+
+#[test]
+fn a_cast_that_changes_the_type_of_a_number_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            from typing import cast
+
+            o: object = True
+            n = cast(int, o)
+        "}),
+        "a cast that changes the type of a number"
+    );
+    assert_eq!(
+        unsupported(indoc! {"
+            from typing import cast
+
+            x = cast(float, 1)
+        "}),
+        "a cast that changes the type of a number"
+    );
+}
+
+#[test]
+fn assert_never_ends_the_body() {
+    same_as_cpython(
+        "assert_never_ends_the_body",
+        indoc! {"
+            from typing import assert_never
+
+
+            def f(x: int | str) -> str:
+                if isinstance(x, int):
+                    return 'int'
+                elif isinstance(x, str):
+                    return 'str'
+                else:
+                    assert_never(x)
+
+
+            print(f(1), f('a'))
+        "},
     );
 }

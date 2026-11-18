@@ -818,6 +818,9 @@ impl Reprs {
             (Rep::Object(_) | Rep::ObjectOrNone(_), Rep::Object(class)) => {
                 self.test_class(f, class, false);
             }
+            (Rep::Object(_) | Rep::ObjectOrNone(_), Rep::ObjectOrNone(class)) => {
+                self.test_class(f, class, true);
+            }
             _ => unreachable!("a test of {from:?} for {to:?}"),
         }
     }

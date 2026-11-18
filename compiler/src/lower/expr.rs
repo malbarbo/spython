@@ -318,7 +318,10 @@ impl<'a> Lowering<'a, '_> {
                 }
                 _ => match self.member_of("math", &call.func) {
                     Some((imported, member)) => self.math_call(call, imported, &member),
-                    None => self.call(call),
+                    None => match self.member_of("typing", &call.func) {
+                        Some((imported, member)) => self.typing_call(call, imported, &member),
+                        None => self.call(call),
+                    },
                 },
             },
             _ => Err(unsupported(expr, "this expression")),

@@ -18,6 +18,7 @@ mod name_error;
 mod prelude;
 mod special;
 mod stmt;
+mod typing;
 mod vars;
 
 use std::cell::{Cell, RefCell};
