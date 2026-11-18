@@ -86,6 +86,7 @@ pub(crate) fn lower(
         values: RefCell::new(HashMap::new()),
         inner_defs: RefCell::new(HashMap::new()),
         assigned_globals: RefCell::new(HashSet::new()),
+        type_forms: RefCell::new(HashSet::new()),
         scope: RefCell::new(None),
         comprehension: RefCell::default(),
         substitutes: RefCell::default(),
@@ -281,6 +282,12 @@ struct Lowering<'a, 'db> {
     /// The globals that a function declares with `global`, which a call may
     /// assign between a test of the value and a read.
     assigned_globals: RefCell<HashSet<String>>,
+    /// The globals that hold a type, as `A | B`, a `NewType` or the alias
+    /// of a `type` statement, which the program reads in an annotation and
+    /// in a call of a `NewType` alone. Each one is a variable of `bool`
+    /// whose value no code reads, which tells whether the module assigned
+    /// the global.
+    type_forms: RefCell<HashSet<String>>,
     /// The function whose body the lowering is in, and `None` in the code
     /// of the module.
     scope: RefCell<Option<Scope>>,
@@ -716,7 +723,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 // An annotation declares the rep of the variable, and the
                 // value gives it otherwise. The lowering of the assignment
                 // rejects a value without a rep.
+                if let ast::Expr::Name(name) = target
+                    && self.holds_type(*declared, value)
+                {
+                    if self.scope.borrow().is_some() {
+                        return Err(unsupported(value, "a type in a variable of a function"));
+                    }
+                    self.declare_var(name.id.as_str(), Rep::Bool, value)?;
+                    self.type_forms.borrow_mut().insert(name.id.to_string());
+                    continue;
+                }
                 let declared = match declared {
+                    Declared::TypeAlias => None,
                     Declared::Targets => slot_shape(self.model(), target),
                     Declared::Annotation(ann) => declared_shape(self.model(), ann),
                     Declared::Named(named) => named_shape(self.model(), named),
@@ -755,6 +773,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         }
         Ok(nones)
+    }
+
+    /// Returns `true` if an assignment of `value`, which `declared`
+    /// declares, gives its target a type, `false` otherwise. The checker
+    /// gives `list[int]` the type of the class `list`.
+    pub(super) fn holds_type(&self, declared: Declared, value: &ast::Expr) -> bool {
+        let declared = match declared {
+            Declared::TypeAlias => return true,
+            Declared::Annotation(ann) => declared_shape(self.model(), ann),
+            Declared::Targets | Declared::Named(_) => None,
+        };
+        match declared.or_else(|| expr_shape(self.model(), value)) {
+            Some(Shape::TypeForm) => true,
+            Some(Shape::Class(_)) => value.is_subscript_expr(),
+            _ => false,
+        }
     }
 
     fn declare_var(&self, name: &str, rep: Rep, value: &impl Ranged) -> Result<(), Error> {

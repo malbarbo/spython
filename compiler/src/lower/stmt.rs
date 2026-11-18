@@ -6,7 +6,7 @@ use ty_python_semantic::types::lowering::{Shape, declared_shape, expr_shape};
 
 use super::call::is_builtins;
 use super::class::generated_call;
-use super::flow::imported_name;
+use super::flow::{Declared, imported_name};
 use super::{Lowering, dict_part, params_of, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -168,6 +168,22 @@ impl<'a> Lowering<'a, '_> {
                     })),
                     _ => Err(unsupported(target, "an assignment to an item of this type")),
                 }
+            }
+            ast::Stmt::Assign(a) if self.holds_type(Declared::Targets, &a.value) => {
+                self.type_assignment(&a.targets, Some(&a.value))
+            }
+            ast::Stmt::AnnAssign(
+                ann @ ast::StmtAnnAssign {
+                    value: Some(value), ..
+                },
+            ) if self.holds_type(Declared::Annotation(ann), value) => {
+                self.type_assignment(std::slice::from_ref(&*ann.target), Some(value))
+            }
+            ast::Stmt::TypeAlias(t) => {
+                if t.type_params.is_some() {
+                    return Err(unsupported(stmt, "a generic type alias"));
+                }
+                self.type_assignment(std::slice::from_ref(&*t.name), None)
             }
             ast::Stmt::Assign(a) if self.module_copy(&a.targets, &a.value).is_some() => {
                 let (target, from) = self
@@ -335,7 +351,8 @@ impl<'a> Lowering<'a, '_> {
                     "dataclasses" => name == "dataclass",
                     "typing" => {
                         ANNOTATION_NAMES.contains(&name)
-                            || ["TYPE_CHECKING", "final", "overload", "override"].contains(&name)
+                            || ["NewType", "TYPE_CHECKING", "final", "overload", "override"]
+                                .contains(&name)
                     }
                     _ => true,
                 };
@@ -346,6 +363,27 @@ impl<'a> Lowering<'a, '_> {
             }
             _ => Err(unsupported(stmt, "this statement")),
         }
+    }
+
+    /// The assignment of a type to `targets`, which the program reads in
+    /// an annotation and in a call of a `NewType` alone. The `value` of the
+    /// type reads its names as an annotation does, and a `type` statement
+    /// gives no value, since it reads the value when the program asks for
+    /// it. Each target holds `True`, which tells that it has a value.
+    fn type_assignment(
+        &self,
+        targets: &[ast::Expr],
+        value: Option<&ast::Expr>,
+    ) -> Result<Option<Stmt>, Error> {
+        self.check_annotations(value.into_iter())?;
+        let targets = targets
+            .iter()
+            .map(|target| Ok(self.place(target, Rep::Bool)?.0))
+            .collect::<Result<_, Error>>()?;
+        Ok(Some(Stmt::Assign {
+            targets,
+            value: Expr::Bool(true),
+        }))
     }
 
     /// Returns `true` if `node`, a value of `rep`, may be `None`, `false`

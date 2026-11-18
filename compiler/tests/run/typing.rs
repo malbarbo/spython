@@ -261,3 +261,111 @@ fn an_overload_apart_from_its_implementation_is_unsupported() {
         "an overload without a def of its name after it"
     );
 }
+
+#[test]
+fn an_alias_of_a_type_annotates_as_its_type() {
+    same_as_cpython(
+        "an_alias_of_a_type_annotates_as_its_type",
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import Literal, Optional, TypeAlias
+
+
+            @dataclass
+            class A:
+                x: int
+
+
+            @dataclass
+            class B:
+                y: str
+
+
+            Forma = A | B
+            Velha: TypeAlias = A | B
+            Matriz = list[list[int]]
+            Talvez = Optional[int]
+            Dir = Literal['N', 'S']
+            type Nova = A | B
+            type Nome = str
+
+
+            def f(v: Forma, w: Velha, z: Nova, n: Nome) -> str:
+                if isinstance(v, A) and isinstance(w, B) and isinstance(z, A):
+                    return str(v.x) + w.y + str(z.x) + n
+                return n
+
+
+            def g(m: Matriz, t: Talvez, d: Dir) -> int:
+                if t is None:
+                    return len(m)
+                return t
+
+
+            print(f(A(1), B('b'), A(2), 'n'), g([[1], [2]], None, 'N'), g([], 7, 'S'))
+        "},
+    );
+}
+
+#[test]
+fn a_new_type_gives_back_its_argument() {
+    same_as_cpython(
+        "a_new_type_gives_back_its_argument",
+        indoc! {"
+            from typing import NewType
+
+            Id = NewType('Id', int)
+            Name = NewType('Name', str)
+
+
+            def next_id(i: Id) -> Id:
+                return Id(i + 1)
+
+
+            print(next_id(Id(3)), Name('ana').upper())
+        "},
+    );
+}
+
+#[test]
+fn a_call_of_a_new_type_before_its_assignment_raises_name_error() {
+    same_as_cpython(
+        "a_call_of_a_new_type_before_its_assignment_raises_name_error",
+        indoc! {"
+            from typing import NewType
+
+
+            def make() -> int:
+                return Id(3)
+
+
+            print(make())
+            Id = NewType('Id', int)
+        "},
+    );
+}
+
+#[test]
+fn a_type_as_a_value_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            Forma = int | str
+            print(Forma)
+        "}),
+        "a type as a value"
+    );
+}
+
+#[test]
+fn a_type_in_an_annotation_before_its_assignment_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            def f(v: Forma) -> None:
+                pass
+
+
+            type Forma = int | str
+        "}),
+        "a type in an annotation before its assignment"
+    );
+}

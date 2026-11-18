@@ -25,6 +25,9 @@ impl<'a> Lowering<'a, '_> {
             return self.call_value(call);
         };
         let callee = name.id.as_str();
+        if let Some(var) = self.type_form(name) {
+            return self.new_type_call(call, name, var);
+        }
         if self.is_variable(callee) {
             return self.call_value(call);
         }
@@ -115,6 +118,48 @@ impl<'a> Lowering<'a, '_> {
             check,
         };
         self.call_result(call, value)
+    }
+
+    /// `call` of `name`, a `NewType` in the global `var`, which gives back
+    /// its argument. The read of `name` raises `NameError` before the
+    /// assignment of the `NewType`.
+    fn new_type_call(
+        &self,
+        call: &ast::ExprCall,
+        name: &ast::ExprName,
+        var: VarId,
+    ) -> Result<Expr, Error> {
+        let ([arg], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
+            return Err(unsupported(
+                call,
+                "a call of a NewType with these arguments",
+            ));
+        };
+        if arg.is_starred_expr() {
+            return Err(unsupported(
+                call,
+                "a call of a NewType with these arguments",
+            ));
+        }
+        let check = self.global_check(name)?;
+        let value = self.expr(arg)?;
+        let rep = self
+            .rep_of(expr_shape(self.model(), &ast::Expr::Call(call.clone())))
+            .ok_or_else(|| unsupported(call, "a value of this type"))?;
+        let value = self
+            .coerce(value, rep)
+            .ok_or_else(|| unsupported(arg, "an argument of this type"))?;
+        Ok(match check {
+            Some(check) => {
+                self.vars.borrow_mut().get_mut(var).flagged = true;
+                Expr::After {
+                    binding: Binding::Global(var),
+                    check,
+                    value: Box::new(value),
+                }
+            }
+            None => value,
+        })
     }
 
     /// `value`, the result of `call`, as a value of the type that the

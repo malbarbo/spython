@@ -2622,6 +2622,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     "a class in an annotation before its `class` statement",
                 ));
             }
+            if self.type_form(name).is_some() && self.global_check(name)?.is_some() {
+                return Err(unsupported(
+                    name,
+                    "a type in an annotation before its assignment",
+                ));
+            }
         }
         Ok(())
     }

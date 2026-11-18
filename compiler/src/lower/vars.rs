@@ -10,7 +10,7 @@ use super::flow::named_target;
 use super::name_error::may_suggest;
 use super::{Lowering, read, unbound_local, unsupported};
 use crate::Error;
-use crate::ir::{Binding, Check, Expr, Place, Rep, Stmt, Undefined};
+use crate::ir::{Binding, Check, Expr, Place, Rep, Stmt, Undefined, VarId};
 
 impl<'a> Lowering<'a, '_> {
     /// The variable that `target` names, with `value` as a value of its
@@ -127,6 +127,24 @@ impl<'a> Lowering<'a, '_> {
             || self.vars.borrow().ids.contains_key(name)
     }
 
+    /// The global that `name` reads when the global holds a type, as
+    /// `A | B` or a `NewType`, and `None` otherwise.
+    pub(super) fn type_form(&self, name: &ast::ExprName) -> Option<VarId> {
+        let id = name.id.as_str();
+        let local = self
+            .scope
+            .borrow()
+            .as_ref()
+            .is_some_and(|scope| scope.is_local(id));
+        if local || self.comprehension_var(id).is_some() || self.captures(id) {
+            return None;
+        }
+        if !self.type_forms.borrow().contains(id) {
+            return None;
+        }
+        self.vars.borrow().find(id).map(|(var, _)| var)
+    }
+
     /// The value of the variable that `name` reads.
     pub(super) fn load(&self, name: &ast::ExprName) -> Result<Expr, Error> {
         let id = name.id.as_str();
@@ -177,6 +195,9 @@ impl<'a> Lowering<'a, '_> {
                 check,
             };
             return self.narrowed_name(name, load);
+        }
+        if self.type_form(name).is_some() {
+            return Err(unsupported(name, "a type as a value"));
         }
         let global = self.vars.borrow().find(id);
         let Some((var, rep)) = global else {

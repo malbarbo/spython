@@ -31,6 +31,8 @@ pub(super) enum Declared<'a> {
     /// The checker, which knows the declaration of the target of the `:=`
     /// by the node of the `:=`.
     Named(&'a ast::ExprNamed),
+    /// A `type` statement, whose target holds a type.
+    TypeAlias,
 }
 
 /// What a body binds, out of its `if`s and its loops too.
@@ -51,9 +53,9 @@ pub(super) struct Bindings<'a> {
     pub imports: Vec<(&'a str, &'a ast::Alias, Option<&'a str>)>,
     /// The names of the `global` statements.
     pub globals: HashSet<&'a str>,
-    /// Each name that the body assigns, with `=` or `:=`, imports, takes as
-    /// the target of a `for` or binds with a `def`. Any other way to bind a
-    /// name makes the lowering of the function fail.
+    /// Each name that the body assigns, with `=`, `:=` or `type`, imports,
+    /// takes as the target of a `for` or binds with a `def`. Any other way
+    /// to bind a name makes the lowering of the function fail.
     pub assigned: HashSet<&'a str>,
     /// Each name of the body in the order of the code that CPython makes
     /// for it, which gives the order of the locals of a frame. The value of
@@ -147,6 +149,16 @@ impl<'a> Bindings<'a> {
                     if let Some(exc) = &r.exc {
                         self.visit(exc);
                     }
+                }
+                // The alias evaluates its value when the program reads it.
+                ast::Stmt::TypeAlias(t) => {
+                    self.visit(&t.name);
+                    self.assign(&t.name);
+                    self.assignments.push((
+                        std::slice::from_ref(&*t.name),
+                        &t.value,
+                        Declared::TypeAlias,
+                    ));
                 }
                 ast::Stmt::Global(g) => self
                     .globals
