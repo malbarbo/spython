@@ -8,7 +8,7 @@ use ty_python_semantic::types::lowering::{
 
 use super::flow::named_target;
 use super::name_error::may_suggest;
-use super::{Lowering, unbound_local, unsupported};
+use super::{Lowering, read, unbound_local, unsupported};
 use crate::Error;
 use crate::ir::{Binding, Check, Expr, Place, Rep, Stmt, Undefined};
 
@@ -94,35 +94,23 @@ impl<'a> Lowering<'a, '_> {
         // A variable of a wider rep gets the value from a hidden variable of
         // the rep of the value, which gives the value back without a read of
         // the variable and a narrowing.
-        let (stmts, given) = if held == rep {
-            let assign = Stmt::Assign {
-                targets: vec![place],
-                value,
-            };
-            (vec![assign], place)
+        let mut stmts = Vec::new();
+        let (value, given) = if held == rep {
+            (value, place)
         } else {
-            let mut stmts = Vec::new();
             let (hidden, _) = self.hold(&mut stmts, value);
-            let read = Expr::Load {
-                place: hidden,
-                rep,
-                check: None,
-            };
-            stmts.push(Stmt::Assign {
-                targets: vec![place],
-                value: self
-                    .coerce(read, held)
-                    .expect("a variable that holds the value"),
-            });
-            (stmts, hidden)
+            let value = self
+                .coerce(read((hidden, rep)), held)
+                .expect("a variable that holds the value");
+            (value, hidden)
         };
+        stmts.push(Stmt::Assign {
+            targets: vec![place],
+            value,
+        });
         Ok(Expr::Block {
             stmts,
-            value: Box::new(Expr::Load {
-                place: given,
-                rep,
-                check: None,
-            }),
+            value: Box::new(read((given, rep))),
         })
     }
 
