@@ -3088,8 +3088,11 @@ impl Lowering<'_, '_> {
     /// the read raises `NameError` before the import. No other statement
     /// binds a name of an import.
     pub(super) fn imported_before(&self, name: &ast::ExprName, start: TextSize) -> bool {
-        self.module_before(start)
-            .any(|stmt| imports(stmt, name.id.as_str()))
+        self.unit
+            .get()
+            .imported
+            .get(name.id.as_str())
+            .is_some_and(|end| *end <= start)
     }
 
     /// Returns `true` if a statement of the code of the module, out of any
@@ -3097,41 +3100,53 @@ impl Lowering<'_, '_> {
     /// module runs each such statement before the code at `start`, and no
     /// statement takes the value of a name away.
     pub(super) fn bound_before(&self, name: &str, start: TextSize) -> bool {
-        let target =
-            |target: &ast::Expr| matches!(target, ast::Expr::Name(n) if n.id.as_str() == name);
-        self.module_before(start).any(|stmt| match stmt {
-            ast::Stmt::FunctionDef(def) => def.name.as_str() == name,
-            ast::Stmt::ClassDef(def) => def.name.as_str() == name,
-            ast::Stmt::Assign(a) => a.targets.iter().any(target),
-            ast::Stmt::AnnAssign(a) => a.value.is_some() && target(&a.target),
-            ast::Stmt::AugAssign(a) => target(&a.target),
-            stmt => imports(stmt, name),
-        })
-    }
-
-    /// The statements of the code of the module that end before `start`.
-    fn module_before(&self, start: TextSize) -> impl Iterator<Item = &ast::Stmt> {
         self.unit
             .get()
-            .suite
-            .iter()
-            .take_while(move |stmt| stmt.end() <= start)
+            .bound
+            .get(name)
+            .is_some_and(|end| *end <= start)
     }
 }
 
-/// Returns `true` if `stmt` is an import that binds `name`, `false`
-/// otherwise.
-fn imports(stmt: &ast::Stmt, name: &str) -> bool {
-    match stmt {
-        ast::Stmt::Import(i) => i
-            .names
-            .iter()
-            .any(|alias| imported_name(alias, false) == name),
-        ast::Stmt::ImportFrom(i) => i
-            .names
-            .iter()
-            .any(|alias| imported_name(alias, true) == name),
-        _ => false,
+/// The end of the first statement of `suite` that binds each name, out of
+/// any `if` or `while`, first for the imports alone and then for every
+/// statement.
+pub(super) fn first_bindings(
+    suite: &[ast::Stmt],
+) -> (HashMap<&str, TextSize>, HashMap<&str, TextSize>) {
+    let (mut imported, mut bound) = (HashMap::new(), HashMap::new());
+    for stmt in suite {
+        let mut names = Vec::new();
+        match stmt {
+            ast::Stmt::FunctionDef(def) => names.push(def.name.as_str()),
+            ast::Stmt::ClassDef(def) => names.push(def.name.as_str()),
+            ast::Stmt::Assign(a) => names.extend(a.targets.iter().filter_map(name_of)),
+            ast::Stmt::AnnAssign(a) if a.value.is_some() => names.extend(name_of(&a.target)),
+            ast::Stmt::AugAssign(a) => names.extend(name_of(&a.target)),
+            ast::Stmt::Import(i) => {
+                names.extend(i.names.iter().map(|alias| imported_name(alias, false)));
+            }
+            ast::Stmt::ImportFrom(i) => {
+                names.extend(i.names.iter().map(|alias| imported_name(alias, true)));
+            }
+            _ => {}
+        }
+        let import = matches!(stmt, ast::Stmt::Import(_) | ast::Stmt::ImportFrom(_));
+        for name in names {
+            if import {
+                imported.entry(name).or_insert(stmt.end());
+            }
+            bound.entry(name).or_insert(stmt.end());
+        }
+    }
+    (imported, bound)
+}
+
+/// The name that `target` binds when it is a plain name.
+fn name_of(target: &ast::Expr) -> Option<&str> {
+    match target {
+        ast::Expr::Name(name) => Some(name.id.as_str()),
+        _ => None,
     }
 }
 

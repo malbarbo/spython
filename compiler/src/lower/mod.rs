@@ -216,8 +216,11 @@ struct Unit<'a, 'db> {
     defs: HashMap<&'a str, &'a ast::StmtFunctionDef>,
     /// The classes of a module of the prelude, by name.
     classes: HashMap<&'a str, &'a ast::StmtClassDef>,
-    /// The statements of the module.
-    suite: &'a [ast::Stmt],
+    /// The end of the first import of each name in the code of the module.
+    imported: HashMap<&'a str, TextSize>,
+    /// The end of the first statement that binds each name in the code of
+    /// the module.
+    bound: HashMap<&'a str, TextSize>,
 }
 
 impl<'a, 'db> Unit<'a, 'db> {
@@ -240,6 +243,7 @@ impl<'a, 'db> Unit<'a, 'db> {
                 _ => None,
             })
             .collect();
+        let (imported, bound) = class::first_bindings(loaded.module.suite());
         Unit {
             file: loaded.file,
             model: &loaded.model,
@@ -249,7 +253,8 @@ impl<'a, 'db> Unit<'a, 'db> {
             prelude,
             defs,
             classes,
-            suite: loaded.module.suite().as_slice(),
+            imported,
+            bound,
         }
     }
 }
