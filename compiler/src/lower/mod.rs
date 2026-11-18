@@ -620,12 +620,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             self.declare_fields()?;
             self.declare_methods()?;
-            for def in &bindings.defs {
+            for def in self.implementations(&bindings.defs) {
                 self.declare_func(def)?;
                 nones.extend(self.declare_globals(def)?);
             }
         } else {
-            for def in &bindings.defs {
+            for def in self.implementations(&bindings.defs) {
                 self.declare_inner(def)?;
             }
         }
@@ -839,6 +839,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
             defs.push(func);
         }
         Ok(())
+    }
+
+    /// The `def`s of `defs` other than the overloads, which the program
+    /// never calls.
+    fn implementations(&self, defs: &[&'a ast::StmtFunctionDef]) -> Vec<&'a ast::StmtFunctionDef> {
+        defs.iter()
+            .copied()
+            .filter(|def| !self.is_overload(def))
+            .collect()
     }
 
     /// Declares the variable of `def`, a `def` inside a function, which

@@ -327,7 +327,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("o_vars", Rejected, "the checker rejects it"),
     ("object_sentinel", Rejected, "the checker rejects it"),
     ("optional_object_attr", Unsupported, "part 7f"),
-    ("overload", Unsupported, "part 7a"),
     ("parens", Unsupported, "part 7a"),
     ("parens2", Unsupported, "part 7a"),
     ("percent_tuple", Unsupported, "part 7c"),

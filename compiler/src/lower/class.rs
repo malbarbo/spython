@@ -1025,8 +1025,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<(Vec<Stmt>, Option<Stmt>), Error> {
         let mut body = Vec::new();
         let mut mutable = None;
-        for stmt in &def.body {
+        for (i, stmt) in def.body.iter().enumerate() {
             match stmt {
+                ast::Stmt::FunctionDef(method) if self.is_overload(method) => {
+                    body.extend(self.overload(method, def.body.get(i + 1))?);
+                }
                 // A member of an `Enum` joins the namespace.
                 ast::Stmt::Assign(member) => {
                     if let [ast::Expr::Name(name)] = &*member.targets {
@@ -1780,14 +1783,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .chain(order.into_iter().map(|arg| arg + 1))
                 .collect()
         });
-        Ok(Expr::Call {
+        let value = Expr::Call {
             func,
             args: std::iter::once(receiver).chain(args).collect(),
             order,
             rep: sig.ret,
             site: self.call_site(func, call),
             check: None,
-        })
+        };
+        self.call_result(call, value)
     }
 
     /// The binding of each argument of `call` to a parameter of `def`, a
@@ -1927,14 +1931,39 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The bindings of the checker for the arguments of `call`, with the
     /// index of each parameter in `names`. The index of the checker may
-    /// count `self`, and the name finds the parameter.
+    /// count `self`, and the name finds the parameter. The checker binds no
+    /// argument of a call of an overloaded method, and then a positional
+    /// argument goes to the parameter in its place and a keyword argument
+    /// to the parameter of its name.
     fn bindings_by_name(
         &self,
         call: &ast::ExprCall,
         names: &[&str],
     ) -> Result<Vec<ArgBinding>, Error> {
-        Ok(call_bindings(self.model(), call)
-            .ok_or_else(|| unsupported(call, "a call with these arguments"))?
+        let Some(bindings) = call_bindings(self.model(), call) else {
+            return call
+                .arguments
+                .iter_source_order()
+                .enumerate()
+                .map(|(i, arg)| {
+                    let parameter_name = match arg {
+                        ast::ArgOrKeyword::Arg(ast::Expr::Starred(_)) => None,
+                        ast::ArgOrKeyword::Arg(_) => names.get(i).map(|name| (*name).to_owned()),
+                        ast::ArgOrKeyword::Keyword(keyword) => {
+                            keyword.arg.as_ref().map(ToString::to_string)
+                        }
+                    };
+                    let parameter_name = parameter_name
+                        .ok_or_else(|| unsupported(call, "a call with these arguments"))?;
+                    Ok(ArgBinding {
+                        parameter: names.iter().position(|name| *name == parameter_name),
+                        parameter_name: Some(parameter_name),
+                        parameter_shape: None,
+                    })
+                })
+                .collect();
+        };
+        Ok(bindings
             .into_iter()
             .map(|binding| ArgBinding {
                 parameter: binding
@@ -2629,6 +2658,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut greatest: Option<i32> = None;
         for (i, stmt) in def.body.iter().enumerate() {
             let (target, value) = match stmt {
+                ast::Stmt::FunctionDef(method) if self.is_overload(method) => continue,
                 // The class `Enum` defines the special methods.
                 ast::Stmt::FunctionDef(method)
                     if is_special(&method.name) && !is_conversion(&method.name) =>
@@ -2806,6 +2836,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut methods = Vec::new();
         for (i, stmt) in def.body.iter().enumerate() {
             match stmt {
+                ast::Stmt::FunctionDef(method) if self.is_overload(method) => {}
                 // The decorator writes the special methods, and keeps one
                 // that the class defines.
                 ast::Stmt::FunctionDef(method)
@@ -2955,6 +2986,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         .ok_or_else(|| unsupported(stmt, "a field of this type"))?;
                     checked.push((name, shape));
                 }
+                ast::Stmt::FunctionDef(method) if self.is_overload(method) => {}
                 // The compiler calls no special method other than `__init__`
                 // for an operator or a builtin yet.
                 ast::Stmt::FunctionDef(method)

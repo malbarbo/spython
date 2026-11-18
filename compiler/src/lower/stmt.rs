@@ -40,7 +40,13 @@ const ANNOTATION_NAMES: [&str; 13] = [
 impl<'a> Lowering<'a, '_> {
     pub(super) fn body(&self, body: &'a [ast::Stmt]) -> Result<Vec<Stmt>, Error> {
         let mut lowered = Vec::new();
-        for stmt in body {
+        for (i, stmt) in body.iter().enumerate() {
+            if let ast::Stmt::FunctionDef(def) = stmt
+                && self.is_overload(def)
+            {
+                lowered.extend(self.overload(def, body.get(i + 1))?);
+                continue;
+            }
             if let ast::Stmt::FunctionDef(def) = stmt
                 && self.scope.borrow().is_none()
             {
@@ -329,7 +335,7 @@ impl<'a> Lowering<'a, '_> {
                     "dataclasses" => name == "dataclass",
                     "typing" => {
                         ANNOTATION_NAMES.contains(&name)
-                            || ["TYPE_CHECKING", "final", "override"].contains(&name)
+                            || ["TYPE_CHECKING", "final", "overload", "override"].contains(&name)
                     }
                     _ => true,
                 };

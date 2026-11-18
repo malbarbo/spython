@@ -106,14 +106,26 @@ impl<'a> Lowering<'a, '_> {
             self.global_check(name)?
         };
         let (args, order) = self.arguments(call, &sig, bindings.as_deref())?;
-        Ok(Expr::Call {
+        let value = Expr::Call {
             func,
             args,
             order,
             rep: sig.ret,
             site: self.call_site(func, call),
             check,
-        })
+        };
+        self.call_result(call, value)
+    }
+
+    /// `value`, the result of `call`, as a value of the type that the
+    /// checker gives to the call. A call of an overloaded function has the
+    /// result of the overload that the arguments pick, which may be
+    /// narrower than the result of the implementation.
+    pub(super) fn call_result(&self, call: &ast::ExprCall, value: Expr) -> Result<Expr, Error> {
+        if !self.may_narrow(value.rep()) {
+            return Ok(value);
+        }
+        self.narrowed(&ast::Expr::Call(call.clone()), value)
     }
 
     /// `call` of a value of a type of function, with an argument for each
@@ -141,13 +153,14 @@ impl<'a> Lowering<'a, '_> {
             })
             .collect::<Result<_, _>>()?;
         let site = self.site(call.range());
-        Ok(Expr::CallValue {
+        let value = Expr::CallValue {
             callee: Box::new(callee),
             args,
             rep: ty.ret,
             site,
             limit: site,
-        })
+        };
+        self.call_result(call, value)
     }
 
     /// `call` of `name`, a name with the functions `defs`, which calls the

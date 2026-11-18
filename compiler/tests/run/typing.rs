@@ -189,3 +189,75 @@ fn a_decorator_of_typing_before_its_import_is_unsupported() {
         "this def"
     );
 }
+
+#[test]
+fn a_call_of_an_overloaded_function_runs_the_implementation() {
+    same_as_cpython(
+        "a_call_of_an_overloaded_function_runs_the_implementation",
+        indoc! {"
+            from typing import overload
+
+
+            def note(x: int) -> int:
+                print('default', x)
+                return x
+
+
+            @overload
+            def f(x: int, scale: int = note(1)) -> int: ...
+            @overload
+            def f(x: str, scale: int = note(2)) -> str: ...
+            def f(x: int | str, scale: int = note(3)) -> int | str:
+                if isinstance(x, int):
+                    return x * scale
+                return x * scale
+
+
+            class C:
+                @overload
+                def get(self, k: int) -> int: ...
+                @overload
+                def get(self, k: str) -> str: ...
+                def get(self, k: int | str) -> int | str:
+                    return k
+
+
+            def outer() -> str:
+                @overload
+                def g(v: int) -> int: ...
+                @overload
+                def g(v: str) -> str: ...
+                def g(v: int | str) -> int | str:
+                    return v
+
+                return str(g(2) + 1) + g('b').upper()
+
+
+            n = f(2)
+            s = f('ab', scale=2)
+            print(n + 1, s.upper(), f(x=4, scale=2))
+            c = C()
+            print(c.get(1) + 1, c.get(k='k').upper())
+            print(outer())
+        "},
+    );
+}
+
+#[test]
+fn an_overload_apart_from_its_implementation_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            from typing import overload
+
+
+            @overload
+            def f(x: int) -> int: ...
+            print('between')
+            @overload
+            def f(x: str) -> str: ...
+            def f(x: int | str) -> int | str:
+                return x
+        "}),
+        "an overload without a def of its name after it"
+    );
+}
