@@ -345,17 +345,9 @@ impl<'a> Lowering<'a, '_> {
         value: Expr,
         slice: &ast::ExprSlice,
     ) -> Result<Expr, Error> {
-        let parts = match &slice.step {
-            Some(_) => vec![&slice.lower, &slice.upper, &slice.step],
-            None => vec![&slice.lower, &slice.upper],
-        };
-        let mut args = vec![value];
-        for part in parts {
-            args.push(match part.as_deref() {
-                None | Some(ast::Expr::NoneLiteral(_)) => Expr::None,
-                Some(part) => self.int_operand(part)?,
-            });
-        }
+        let args = std::iter::once(value)
+            .chain(self.list_slice_bounds(slice)?)
+            .collect();
         let name = match slice.step {
             Some(_) => "slice_step",
             None => "slice_of",
@@ -380,6 +372,23 @@ impl<'a> Lowering<'a, '_> {
             stmts,
             value: Box::new(read(zs)),
         })
+    }
+
+    /// The bounds of `slice`, a slice of a list, with the step when the
+    /// slice has one. A bound that the slice leaves out, or that is `None`,
+    /// goes to the prelude as `None`.
+    pub(super) fn list_slice_bounds(&self, slice: &ast::ExprSlice) -> Result<Vec<Expr>, Error> {
+        let parts = match &slice.step {
+            Some(_) => vec![&slice.lower, &slice.upper, &slice.step],
+            None => vec![&slice.lower, &slice.upper],
+        };
+        parts
+            .into_iter()
+            .map(|part| match part.as_deref() {
+                None | Some(ast::Expr::NoneLiteral(_)) => Ok(Expr::None),
+                Some(part) => self.int_operand(part),
+            })
+            .collect()
     }
 
     /// The list of the literal `list`, whose type the checker gives, as the
