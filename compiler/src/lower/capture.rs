@@ -7,7 +7,7 @@ use ruff_python_ast as ast;
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_text_size::{Ranged, TextRange};
 
-use super::flow::{Bindings, names_in};
+use super::flow::{Bindings, named_in, names_in};
 
 /// The captures of the functions inside a body.
 #[derive(Default)]
@@ -214,8 +214,15 @@ impl<'a> Walk<'a, '_> {
     }
 
     /// Finds each `lambda` and each generator expression of `expr`, which
-    /// capture what they read.
+    /// capture what they read, and binds the name of each `:=` of `expr`.
+    /// A `:=` may not run, as in `a and (n := 1)`, so its name does not go
+    /// to `assigned`.
     fn exprs(&mut self, expr: &'a ast::Expr, assigned: &HashSet<&'a str>) {
+        for named in named_in(expr) {
+            if let ast::Expr::Name(name) = &*named.target {
+                self.bind(name.id.as_str());
+            }
+        }
         #[derive(Default)]
         struct Functions<'a> {
             lambdas: Vec<&'a ast::ExprLambda>,

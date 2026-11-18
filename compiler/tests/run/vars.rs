@@ -427,3 +427,44 @@ fn a_named_expression_in_a_lambda_is_unsupported() {
         "a := in a lambda"
     );
 }
+
+#[test]
+fn a_function_inside_reads_the_value_of_a_named_expression() {
+    same_as_cpython(
+        "a_function_inside_reads_the_value_of_a_named_expression",
+        indoc! {"
+            def f() -> None:
+                n = 0
+
+                def show() -> None:
+                    print(n)
+
+                if (n := 5) > 0:
+                    show()
+
+
+            def g(xs: list[int]) -> None:
+                last = 0
+
+                def show() -> None:
+                    print('last', last)
+
+                for x in xs:
+                    if (last := x) > 0:
+                        show()
+
+
+            def h() -> None:
+                def show() -> None:
+                    print(m)
+
+                print((m := 3))
+                show()
+
+
+            f()
+            g([1, 2])
+            h()
+        "},
+    );
+}
