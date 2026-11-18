@@ -8,6 +8,7 @@ use super::class::generated_call;
 use super::generator::Consume;
 use super::{Lowering, read, unsupported};
 use crate::Error;
+use crate::cpython::Class;
 use crate::ir::{
     ArithOp, BitOp, ClassId, CmpOp, DivOp, Expr, FloatOp, FuncId, LogicOp, MinMaxOp, Rep, Site,
     Stmt,
@@ -703,6 +704,7 @@ impl<'a> Lowering<'a, '_> {
                 Expr::Expect {
                     value,
                     rep,
+                    class: Class::TypeError,
                     text: format!("{what} changed after the test that narrowed its type"),
                     site: self.site(range),
                 }
