@@ -2,7 +2,7 @@
 //! the body binds, their order in the code, and whether the body always
 //! returns, raises or breaks.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use ruff_python_ast as ast;
 use ruff_python_ast::visitor::{Visitor, walk_expr};
@@ -21,9 +21,6 @@ pub(super) fn imported_name(alias: &ast::Alias, from: bool) -> &str {
 /// type of the targets.
 pub(super) type Assigned<'a> = (&'a [ast::Expr], &'a ast::Expr, Declared<'a>);
 
-/// The first annotation of each name of a body.
-pub(super) type Annotations<'a> = HashMap<&'a str, &'a ast::StmtAnnAssign>;
-
 /// What declares the type of the targets of an assignment.
 #[derive(Clone, Copy)]
 pub(super) enum Declared<'a> {
@@ -31,9 +28,9 @@ pub(super) enum Declared<'a> {
     Targets,
     /// The annotation of the assignment.
     Annotation(&'a ast::StmtAnnAssign),
-    /// An annotation of `name`, the target of a `:=`, in the scope of the
-    /// name. The checker does not give the declaration for a `:=`.
-    Named(&'a ast::ExprName),
+    /// The checker, which knows the declaration of the target of the `:=`
+    /// by the node of the `:=`.
+    Named(&'a ast::ExprNamed),
 }
 
 /// What a body binds, out of its `if`s and its loops too.
@@ -41,8 +38,6 @@ pub(super) enum Declared<'a> {
 pub(super) struct Bindings<'a> {
     /// Each assignment of a value.
     pub assignments: Vec<Assigned<'a>>,
-    /// The first annotation of each name, with a value or not.
-    pub annotations: Annotations<'a>,
     /// The target and the iterable of each `for`.
     pub loops: Vec<(&'a ast::Expr, &'a ast::Expr)>,
     /// The `def` statements of the body, out of its `if`s and its loops
@@ -91,9 +86,6 @@ impl<'a> Bindings<'a> {
                         .push((&a.targets, &a.value, Declared::Targets));
                 }
                 ast::Stmt::AnnAssign(a) => {
-                    if let ast::Expr::Name(name) = &*a.target {
-                        self.annotations.entry(name.id.as_str()).or_insert(a);
-                    }
                     // CPython makes no code for a declaration without a value.
                     if let Some(value) = &a.value {
                         self.visit(value);
@@ -195,7 +187,7 @@ impl<'a> Bindings<'a> {
             self.assignments.push((
                 std::slice::from_ref(&*named.target),
                 &named.value,
-                Declared::Named(named_target(named)),
+                Declared::Named(named),
             ));
             self.assign(&named.target);
         }
