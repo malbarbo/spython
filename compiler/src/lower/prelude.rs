@@ -1277,8 +1277,8 @@ mod tests {
                 .collect();
             funcs(&source)
         };
-        assert_eq!(types(2) - types(1), 12);
-        assert_eq!(types(3) - types(2), 12);
+        assert_eq!(types(2) - types(1), 13);
+        assert_eq!(types(3) - types(2), 13);
     }
 
     #[test]

@@ -380,14 +380,8 @@ def eq[T](xs: List[T] | None, ys: List[T] | None) -> bool:
         return False
     if xs.length != ys.length:
         return False
-    i = 0
-    while i < xs.length and i < ys.length:
-        x = array_get(xs.items, i)
-        y = array_get(ys.items, i)
-        if not (same(x, y) or x == y):
-            return False
-        i += 1
-    return xs.length == ys.length
+    i = differs_at(xs, ys)
+    return (i >= xs.length or i >= ys.length) and xs.length == ys.length
 
 
 def differs_at[T](xs: List[T], ys: List[T]) -> int:

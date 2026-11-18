@@ -389,6 +389,37 @@ fn equal_lists_have_equal_items_in_the_same_order() {
 }
 
 #[test]
+fn an_equality_of_items_that_empties_the_lists_leaves_the_lengths_to_decide() {
+    same_as_cpython(
+        "an_equality_of_items_that_empties_the_lists_leaves_the_lengths_to_decide",
+        indoc! {"
+            class X:
+                xs: list['X']
+                ys: list['X']
+
+                def __init__(self, xs: list['X'], ys: list['X']) -> None:
+                    self.xs = xs
+                    self.ys = ys
+
+                def __eq__(self, other: object) -> bool:
+                    self.xs.clear()
+                    self.ys.clear()
+                    return False
+
+
+            a: list[X] = []
+            b: list[X] = []
+            a.append(X(a, b))
+            b.append(X(a, b))
+            print(a == b, a != b)
+            a.append(X(a, b))
+            b.append(X(a, b))
+            print(a != b)
+        "},
+    );
+}
+
+#[test]
 fn lists_compare_by_their_first_items_that_differ() {
     same_as_cpython(
         "lists_compare_by_their_first_items_that_differ",
