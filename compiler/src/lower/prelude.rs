@@ -107,7 +107,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return self.bound_call(call, (unit, name), None);
         }
         let receiver = self.expr(&attr.value)?;
-        if self.tuple_object(receiver.rep()).is_some() {
+        // A method of a `NamedTuple` comes before the methods of `tuple`.
+        if let Some(class) = self.tuple_object(receiver.rep())
+            && self.method(class, name).is_none()
+        {
             return self.tuple_method(call, attr, receiver);
         }
         if receiver.rep() == Rep::Uniform

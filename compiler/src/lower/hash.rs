@@ -226,7 +226,9 @@ impl Lowering<'_, '_> {
             }
             let eq = classes.own_method(class, "__eq__").is_some();
             match classes.get(class).kind {
-                Kind::Dataclass { frozen: true } | Kind::Tuple => return Source::Fields(class),
+                Kind::Dataclass { frozen: true } | Kind::Tuple | Kind::NamedTuple => {
+                    return Source::Fields(class);
+                }
                 Kind::Dataclass { frozen: false } => return Source::Unhashable,
                 Kind::Enum | Kind::Plain if eq => return Source::Unhashable,
                 Kind::Enum => return Source::Name(class),

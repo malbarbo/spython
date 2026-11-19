@@ -209,7 +209,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("min_max_args", Rejected, "part 7d"),
     ("module_dict_lit_sorted", Unsupported, "part 7d"),
     ("multiple_inheritance", Unsupported, "part 7f"),
-    ("namedtuple", Unsupported, "part 7b"),
     ("nested_class", Unsupported, "part 7f"),
     ("nested_def_default", Unsupported, "part 7g"),
     ("nested_unpack_for", Unsupported, "part 7d"),

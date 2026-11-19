@@ -6,7 +6,7 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::KnownClass;
 use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
-use super::class::{generated_call, param};
+use super::class::{Kind, generated_call, param};
 use super::expr::float_value;
 use super::{Lowering, read, unsupported};
 use crate::Error;
@@ -96,7 +96,7 @@ impl Lowering<'_, '_> {
     /// `value`, the tuple of fixed length of `node`, as a tuple of the copy
     /// of `Tuple` for the join of the types of its items, with the copy.
     pub(super) fn as_copy(&self, node: &ast::Expr, value: Expr) -> Result<(ClassId, Expr), Error> {
-        let Some(Shape::Tuple(items)) = expr_shape(self.model(), node) else {
+        let Some(Shape::Tuple(items)) = self.tuple_shape(node) else {
             return Err(unsupported(node, "a tuple of this type"));
         };
         let shape = Shape::TupleOf(Box::new(Shape::Union(items)));
@@ -105,9 +105,50 @@ impl Lowering<'_, '_> {
             .and_then(|rep| self.tuple_copy(rep))
             .ok_or_else(|| unsupported(node, "a tuple of this type"))?;
         let value = self
-            .coerce(value, Rep::Object(copy))
+            .items_as(value, copy)
             .ok_or_else(|| unsupported(node, "a tuple of this type"))?;
         Ok((copy, value))
+    }
+
+    /// `value`, a tuple, as a tuple of `target` that gives its items to an
+    /// operation, and `None` when an item has no conversion. The program
+    /// never sees the tuple, so a `NamedTuple` converts too.
+    fn items_as(&self, value: Expr, target: ClassId) -> Option<Expr> {
+        let rep = Rep::Object(target);
+        if self.holds(rep, value.rep()) {
+            return self.coerce(value, rep);
+        }
+        let Rep::Object(class) = value.rep() else {
+            return None;
+        };
+        let convert = self.tuple_conversion(class, target)?;
+        Some(quiet_call(convert, vec![value], rep))
+    }
+
+    /// The type of `node`, with the type of a `NamedTuple` as the type of
+    /// the tuple of its fields.
+    pub(super) fn tuple_shape(&self, node: &ast::Expr) -> Option<Shape> {
+        match expr_shape(self.model(), node)? {
+            Shape::Instance(class, args) => {
+                let classes = self.classes.borrow();
+                let named = classes
+                    .ids
+                    .get(&class)
+                    .map(|id| classes.get(*id))
+                    .filter(|declared| declared.kind == Kind::NamedTuple);
+                Some(match named {
+                    Some(declared) => Shape::Tuple(
+                        declared
+                            .nodes
+                            .iter()
+                            .map(|(_, shape)| shape.clone())
+                            .collect(),
+                    ),
+                    None => Shape::Instance(class, args),
+                })
+            }
+            shape => Some(shape),
+        }
     }
 
     /// `sub in s`, where `s` is a tuple of `class` of a fixed length. Each
@@ -257,8 +298,8 @@ impl Lowering<'_, '_> {
     ) -> Result<Expr, Error> {
         let shape = tuple_result(
             op,
-            expr_shape(self.model(), left_node),
-            expr_shape(self.model(), right_node),
+            self.tuple_shape(left_node),
+            self.tuple_shape(right_node),
         );
         let expr = node;
         let rep = self
@@ -337,7 +378,7 @@ impl Lowering<'_, '_> {
             }
             (ast::Operator::Add, None, Some(copy)) => {
                 let convert = |side: (Place, Rep)| {
-                    self.coerce(read(side), Rep::Object(copy))
+                    self.items_as(read(side), copy)
                         .ok_or_else(|| unsupported(expr, "an operator on tuples"))
                 };
                 let add = self
@@ -351,7 +392,7 @@ impl Lowering<'_, '_> {
                     None => (right, left, "__rmul__"),
                 };
                 let tuple = self
-                    .coerce(read(tuple), Rep::Object(copy))
+                    .items_as(read(tuple), copy)
                     .ok_or_else(|| unsupported(expr, "an operator on tuples"))?;
                 let count = self.int_value(read(count), expr)?;
                 let mul = self.method_func(copy, name).expect("Tuple has __mul__");
@@ -541,13 +582,14 @@ impl Lowering<'_, '_> {
     /// of another class or such a tuple or `None`, and `None` when an item
     /// has no conversion. A tuple is covariant, so `(1, 2)` is a value of
     /// `tuple[int | str, int]`, whose class keeps a uniform value in its
-    /// first field. The conversion makes a new tuple.
+    /// first field. The conversion makes a new tuple, so a tuple that may
+    /// be a `NamedTuple` has none.
     pub(super) fn convert_tuple(&self, value: Expr, rep: Rep) -> Option<Expr> {
         let from = value.rep();
         let (Some(class), Some(target)) = (from.class(), rep.class()) else {
             return None;
         };
-        if !self.is_tuple_like(class) || !self.is_tuple_like(target) {
+        if !self.is_tuple_like(class) || !self.is_tuple_like(target) || self.may_be_named(class) {
             return None;
         }
         let func = self.tuple_conversion(class, target)?;
@@ -585,10 +627,17 @@ impl Lowering<'_, '_> {
             | (Rep::ObjectOrNone(class), Rep::ObjectOrNone(target)) => {
                 self.is_tuple_like(class)
                     && self.is_tuple_like(target)
+                    && !self.may_be_named(class)
                     && self.tuple_conversion(class, target).is_some()
             }
             _ => false,
         }
+    }
+
+    /// Returns `true` if a tuple of `class` may be a `NamedTuple`, `false`
+    /// otherwise.
+    fn may_be_named(&self, class: ClassId) -> bool {
+        self.is_named_tuple_class(class) || self.has_subclass(class)
     }
 
     /// The function that converts a tuple of `class` to a tuple of
@@ -764,14 +813,14 @@ impl Lowering<'_, '_> {
     }
 
     /// `value`, a uniform value, as a value of `rep`, the type that the
-    /// checker narrows it to, at `site`. A tuple of another class whose
-    /// type the checker takes for the type of `rep` becomes a tuple of the
-    /// class of `rep` first.
+    /// checker narrows it to. A tuple of another class whose type the
+    /// checker takes for the type of `rep` becomes a tuple of the class of
+    /// `rep` first, which may stop the program at `site`.
     pub(super) fn narrow(&self, value: Expr, rep: Rep, site: Site) -> Expr {
         let value = match rep.class() {
             Some(target) if value.rep() == Rep::Uniform && self.is_tuple_like(target) => {
                 Expr::Call {
-                    func: self.normalizer(target),
+                    func: self.normalizer(target, true),
                     args: vec![value],
                     order: None,
                     rep: Rep::Uniform,
@@ -788,21 +837,23 @@ impl Lowering<'_, '_> {
     }
 
     /// The function that gives a uniform value back, with a tuple of a
-    /// class that converts to `target` as a tuple of `target`. Its code
-    /// waits for [`Self::define_normalizers`].
-    fn normalizer(&self, target: ClassId) -> FuncId {
+    /// class that converts to `target` as a tuple of `target`. When `seen`
+    /// is `true`, the program sees the tuple, and a `NamedTuple` of another
+    /// type stops the program, since a new tuple would lose its class. Its
+    /// code waits for [`Self::define_normalizers`].
+    fn normalizer(&self, target: ClassId, seen: bool) -> FuncId {
         let found = self
             .classes
             .borrow()
             .normalizers
             .iter()
-            .find(|(class, ..)| *class == target)
-            .map(|(_, func, _)| *func);
+            .find(|(class, shown, ..)| *class == target && *shown == seen)
+            .map(|(_, _, func, _)| *func);
         found.unwrap_or_else(|| {
             let defaults = vec![None];
             let func = self.reserve_with(vec![Rep::Uniform], Rep::Uniform, defaults, false);
             let mut classes = self.classes.borrow_mut();
-            classes.normalizers.push((target, func, 0));
+            classes.normalizers.push((target, seen, func, 0));
             func
         })
     }
@@ -817,7 +868,7 @@ impl Lowering<'_, '_> {
         loop {
             let count = self.classes.borrow().list.len();
             let next = self.classes.borrow().normalizers.get(i).copied();
-            let Some((target, func, known)) = next else {
+            let Some((target, seen, func, known)) = next else {
                 break;
             };
             i += 1;
@@ -837,23 +888,39 @@ impl Lowering<'_, '_> {
                 if class == target || !self.is_tuple_like(class) {
                     continue;
                 }
-                let Some(convert) = self.tuple_conversion(class, target) else {
-                    continue;
+                let then = if self.descends(class, target) {
+                    Stmt::Return(Some(uniform()))
+                } else if seen && self.is_named_tuple_class(class) {
+                    if self.tuple_conversion(class, target).is_none() {
+                        continue;
+                    }
+                    Stmt::Raise {
+                        class: Class::Limit,
+                        arg: Some(Expr::Str(
+                            "the NamedTuple cannot become a tuple of another type".to_owned(),
+                        )),
+                        site: Site::NONE,
+                    }
+                } else {
+                    let Some(convert) = self.tuple_conversion(class, target) else {
+                        continue;
+                    };
+                    let object = Expr::AsExact {
+                        value: Box::new(uniform()),
+                        class,
+                    };
+                    let converted = quiet_call(convert, vec![object], Rep::Object(target));
+                    Stmt::Return(Some(Expr::Widen {
+                        value: Box::new(converted),
+                        rep: Rep::Uniform,
+                    }))
                 };
-                let object = Expr::AsExact {
-                    value: Box::new(uniform()),
-                    class,
-                };
-                let converted = quiet_call(convert, vec![object], Rep::Object(target));
                 body.push(Stmt::If {
                     cond: Expr::IsExact {
                         value: Box::new(uniform()),
                         class,
                     },
-                    then: vec![Stmt::Return(Some(Expr::Widen {
-                        value: Box::new(converted),
-                        rep: Rep::Uniform,
-                    }))],
+                    then: vec![then],
                     else_: Vec::new(),
                 });
             }
@@ -861,7 +928,7 @@ impl Lowering<'_, '_> {
             self.define(func, false, body);
             let mut classes = self.classes.borrow_mut();
             let entry = classes.normalizers.get_mut(i - 1).expect("a normalizer");
-            entry.2 = count;
+            entry.3 = count;
             defined = true;
         }
         defined
@@ -1242,7 +1309,11 @@ impl Lowering<'_, '_> {
             },
             Stmt::Assign {
                 targets: vec![Place::Local(VarId::new(2))],
-                value: quiet_call(self.normalizer(uniforms), vec![other()], Rep::Uniform),
+                value: quiet_call(
+                    self.normalizer(uniforms, false),
+                    vec![other()],
+                    Rep::Uniform,
+                ),
             },
             Stmt::If {
                 cond: Expr::IsExact {
@@ -1269,8 +1340,8 @@ impl Lowering<'_, '_> {
     pub(super) fn augmented_tuple(&self, a: &ast::StmtAugAssign) -> Option<Shape> {
         tuple_result(
             a.op,
-            expr_shape(self.model(), &*a.target),
-            expr_shape(self.model(), &*a.value),
+            self.tuple_shape(&a.target),
+            self.tuple_shape(&a.value),
         )
     }
 

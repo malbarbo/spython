@@ -1,7 +1,8 @@
 //! The classes of the module. The compiler reads a fixed form of a
-//! dataclass, of an `Enum` and of a class with an `__init__` in the text
-//! and asks the checker for the names and the types. The compiled program
-//! runs no code of the decorator, of the base nor of the annotations.
+//! dataclass, of an `Enum`, of a `NamedTuple` and of a class with an
+//! `__init__` in the text and asks the checker for the names and the
+//! types. The compiled program runs no code of the decorator, of the base
+//! nor of the annotations.
 
 use std::collections::HashMap;
 
@@ -62,9 +63,9 @@ pub(super) struct Classes<'a> {
     /// class, by the two classes, and `None` for two classes without one.
     pub conversions: HashMap<(ClassId, ClassId), Option<FuncId>>,
     /// The function that converts a uniform value that holds a tuple to a
-    /// tuple of a class, by the class, with the number of classes that its
-    /// code knows.
-    pub normalizers: Vec<(ClassId, FuncId, usize)>,
+    /// tuple of a class, by the class and whether the program sees the
+    /// tuple, with the number of classes that its code knows.
+    pub normalizers: Vec<(ClassId, bool, FuncId, usize)>,
     /// The function that tells whether a tuple of a class and a tuple of
     /// another class are equal, by the two classes.
     pub tuple_eqs: HashMap<(ClassId, ClassId), FuncId>,
@@ -336,11 +337,20 @@ pub(super) enum Kind {
     Plain,
     /// The class of a tuple of a fixed length, with a field for each item.
     Tuple,
+    /// A class with the one base `NamedTuple`, whose objects are tuples. It
+    /// extends the class of the tuple with the reps of its fields.
+    NamedTuple,
 }
 
 impl Kind {
     pub fn is_dataclass(self) -> bool {
         matches!(self, Kind::Dataclass { .. })
+    }
+
+    /// Returns `true` if an object of the class is a tuple, `false`
+    /// otherwise.
+    fn is_tuple(self) -> bool {
+        matches!(self, Kind::Tuple | Kind::NamedTuple)
     }
 
     /// Returns `true` if a program may assign the fields of an object of
@@ -385,7 +395,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let info = class_info(self.model(), def).ok_or_else(|| unsupported(def, "this class"))?;
         let base = self.program_base(def, &info, frozen)?;
         let mut init_escapes = false;
-        let (kind, checked, fields, members, methods) = if let Some(frozen) = frozen {
+        let (kind, checked, fields, members, methods) = if self.is_named_tuple(def) {
+            if frozen.is_some() {
+                return Err(unsupported(def, "a NamedTuple with a decorator"));
+            }
+            let (checked, methods) = self.named_tuple_form(def)?;
+            (Kind::NamedTuple, checked, Vec::new(), Vec::new(), methods)
+        } else if let Some(frozen) = frozen {
             let (checked, methods) = self.dataclass_form(def, &info, base)?;
             let kind = Kind::Dataclass { frozen };
             (kind, checked, Vec::new(), Vec::new(), methods)
@@ -581,13 +597,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn is_empty_tuple(&self, class: ClassId) -> bool {
         let classes = self.classes.borrow();
         let declared = classes.get(class);
-        declared.kind == Kind::Tuple && declared.fields.is_empty()
+        declared.kind.is_tuple() && declared.fields.is_empty()
     }
 
-    /// Returns `true` if `class` is the class of a tuple, `false`
-    /// otherwise.
+    /// Returns `true` if `class` is the class of a tuple of a fixed length
+    /// or a `NamedTuple`, `false` otherwise.
     pub(super) fn is_tuple(&self, class: ClassId) -> bool {
-        self.classes.borrow().get(class).kind == Kind::Tuple
+        self.classes.borrow().get(class).kind.is_tuple()
+    }
+
+    /// Returns `true` if `class` is a `NamedTuple`, `false` otherwise.
+    pub(super) fn is_named_tuple_class(&self, class: ClassId) -> bool {
+        self.classes.borrow().get(class).kind == Kind::NamedTuple
     }
 
     /// The fields and the methods of `def`, a generic class of the module
@@ -678,11 +699,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     }
                 }
             }
+            // A `NamedTuple` goes where the tuple of its reps goes.
+            let named = self.classes.borrow().get(class).kind == Kind::NamedTuple;
+            let tuple =
+                named.then(|| self.tuple_class(fields.iter().map(|(_, rep)| *rep).collect()));
             let mut classes = self.classes.borrow_mut();
             let declared = classes.get_mut(class);
             declared.fields = fields;
             declared.defaults = defaults;
             declared.nodes = nodes;
+            if tuple.is_some() {
+                declared.base = tuple;
+            }
         }
         Ok(())
     }
@@ -1188,8 +1216,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The assignment of `value`, the default of the field `name` of `def`,
     /// to `var`, which holds values of `rep`. `mutable` gets the raise of
-    /// the decorator when the default is the first that is a list or an
-    /// object of a mutable dataclass.
+    /// the decorator of a dataclass when the default is the first that is
+    /// a list or an object of a mutable dataclass.
     fn class_default(
         &self,
         def: &ast::StmtClassDef,
@@ -1200,7 +1228,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         mutable: &mut Option<Stmt>,
     ) -> Result<Stmt, Error> {
         let lowered = self.expr(value)?;
+        // A `NamedTuple` takes any default.
         let object = match lowered.rep() {
+            _ if self.dataclass(def).is_none() => None,
             rep if self.list_object(rep).is_some() => Some("list".to_owned()),
             Rep::Object(class) if self.is_mutable(class) => Some(format!(
                 "__main__.{}",
@@ -1653,6 +1683,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if kind.is_dataclass() {
             return self.dataclass_repr(class);
         }
+        if kind == Kind::NamedTuple {
+            return self.named_tuple_repr(class);
+        }
         let name = def.name.to_string();
         if kind == Kind::Plain {
             // CPython writes the address of the object too, which changes
@@ -1733,6 +1766,47 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }))],
         );
         Ok(wrapper)
+    }
+
+    /// The function that gives the `repr` of an object of `class`, a
+    /// `NamedTuple`, which writes `P(x=1, y=2)` with the `repr` of each
+    /// field. The `__repr__` of `collections` writes no `...` for an object
+    /// inside its own `repr`, so a list among the fields stops the
+    /// recursion.
+    fn named_tuple_repr(&self, class: ClassId) -> Result<FuncId, Error> {
+        let (def, fields) = {
+            let classes = self.classes.borrow();
+            let declared = classes.get(class);
+            (declared.def(), declared.fields.clone())
+        };
+        let func = self.reserve(vec![Rep::Object(class)], Rep::Str);
+        // A field may hold an object of the class itself.
+        self.classes.borrow_mut().get_mut(class).own_repr = Some(func);
+        let indent = " ".repeat(37);
+        let site = self.add_site(
+            format!("{COLLECTIONS}\n__repr__"),
+            471,
+            format!(
+                "  File \"{COLLECTIONS}\", line 471, in __repr__\n    \
+                 return self.__class__.__name__ + repr_fmt % self\n\
+                 {indent}~~~~~~~~~^~~~~~\n"
+            ),
+        );
+        let mut parts = vec![Expr::Str(format!("{}(", def.name))];
+        for (i, (name, _)) in fields.iter().enumerate() {
+            let separator = if i > 0 { ", " } else { "" };
+            parts.push(Expr::Str(format!("{separator}{name}=")));
+            let field = u32::try_from(i).expect("fewer than 2^32 fields");
+            let range = field_declaration(def, name).unwrap_or(def.range());
+            parts.push(self.repr_at(self.own_field(class, field), site, range)?);
+        }
+        parts.push(Expr::Str(")".to_owned()));
+        self.define(
+            func,
+            true,
+            vec![Stmt::Return(Some(Expr::Join { parts, site }))],
+        );
+        Ok(func)
     }
 
     /// The function that gives the `repr` of a tuple of `class`, which
@@ -1828,7 +1902,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 };
                 (init, self.param_bindings(call, def)?)
             }
-            Kind::Dataclass { .. } => (self.class_init(class), self.field_bindings(call, class)?),
+            Kind::Dataclass { .. } | Kind::NamedTuple => {
+                (self.class_init(class), self.field_bindings(call, class)?)
+            }
             Kind::Tuple => unreachable!("the class of a tuple has no name"),
         };
         let sig = self.funcs.borrow().get(init).clone();
@@ -3060,6 +3136,67 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok((own, methods))
     }
 
+    /// Returns `true` if the one base of `def` is `NamedTuple` of `typing`,
+    /// through a name that an import binds before `def`, `false`
+    /// otherwise.
+    fn is_named_tuple(&self, def: &ast::StmtClassDef) -> bool {
+        let Some(arguments) = def.arguments.as_deref() else {
+            return false;
+        };
+        let ([base], []) = (&*arguments.args, &*arguments.keywords) else {
+            return false;
+        };
+        self.member_of("typing", base)
+            .is_some_and(|(imported, member)| {
+                member == "NamedTuple" && self.imported_before(imported, def.start())
+            })
+    }
+
+    /// Checks that `def`, a class with the base `NamedTuple`, has the form
+    /// that the compiler takes, and gives the name and the type of each
+    /// field of its body, together with its methods. The checker rejects a
+    /// field that starts with `_` and a field without a default after one
+    /// with a default.
+    fn named_tuple_form(
+        &self,
+        def: &'a ast::StmtClassDef,
+    ) -> Result<(Checked, Vec<Method<'a>>), Error> {
+        if def.type_params.is_some() {
+            return Err(unsupported(def, "a generic NamedTuple"));
+        }
+        let mut fields = Vec::new();
+        let mut methods = Vec::new();
+        for (i, stmt) in def.body.iter().enumerate() {
+            match stmt {
+                ast::Stmt::FunctionDef(method) if self.is_overload(method) => {}
+                // The class `tuple` defines the special methods.
+                ast::Stmt::FunctionDef(method)
+                    if is_special(&method.name) && !is_conversion(&method.name) =>
+                {
+                    return Err(unsupported(method, "a special method in a NamedTuple"));
+                }
+                ast::Stmt::FunctionDef(method) => push_method(&mut methods, method)?,
+                _ if is_filler(i, stmt) => {}
+                ast::Stmt::AnnAssign(
+                    node @ ast::StmtAnnAssign {
+                        target,
+                        simple: true,
+                        ..
+                    },
+                ) => {
+                    let ast::Expr::Name(name) = &**target else {
+                        return Err(unsupported(stmt, "this statement in a NamedTuple"));
+                    };
+                    let shape = declared_shape(self.model(), node)
+                        .ok_or_else(|| unsupported(node, "a field of this type"))?;
+                    fields.push((name.id.to_string(), shape));
+                }
+                _ => return Err(unsupported(stmt, "this statement in a NamedTuple")),
+            }
+        }
+        Ok((fields, methods))
+    }
+
     /// The `class` statement of `base` and of each class that it descends
     /// from, from the first one, and none without a base.
     fn ancestors(&self, base: Option<ClassId>) -> Vec<&'a ast::StmtClassDef> {
@@ -3099,6 +3236,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             (Kind::Plain, None) => Ok(Some(base)),
             (Kind::Dataclass { frozen: theirs }, Some(ours)) if theirs == ours => Ok(Some(base)),
             (Kind::Enum, _) => Err(unsupported(name, "an Enum as a base")),
+            (Kind::NamedTuple, _) => Err(unsupported(name, "a NamedTuple as a base")),
             (Kind::Tuple, _) => unreachable!("the class of a tuple has no class of the checker"),
             (Kind::Dataclass { .. }, None) => Err(unsupported(name, "a dataclass as a base")),
             (Kind::Plain, Some(_)) => Err(unsupported(
@@ -3431,6 +3569,10 @@ pub(super) fn generated_call(func: FuncId, args: Vec<Expr>, rep: Rep, site: Site
 
 /// The path of the module `reprlib` of CPython 3.13 on Linux.
 const REPRLIB: &str = "/usr/lib/python3.13/reprlib.py";
+
+/// The path of the module `collections` of CPython 3.13 on Linux, which
+/// writes the methods of a `NamedTuple`.
+const COLLECTIONS: &str = "/usr/lib/python3.13/collections/__init__.py";
 
 /// The node of each field of `def`, a dataclass of the accepted form, in
 /// order.

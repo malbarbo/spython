@@ -30,6 +30,7 @@ mod loops;
 mod math;
 mod memory;
 mod name_error;
+mod named_tuple;
 mod numeric;
 mod print;
 mod probes;

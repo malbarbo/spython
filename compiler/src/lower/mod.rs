@@ -745,7 +745,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .into_iter()
                 .find(|(t, _)| std::ptr::eq(*t, target))
                 .map(|(_, shape)| shape),
-            None => match expr_shape(self.model(), iter)? {
+            None => match self.tuple_shape(iter)? {
                 Shape::List(item) | Shape::TupleOf(item) => Some(*item),
                 Shape::Tuple(items) => Some(Shape::Union(items)),
                 Shape::Str | Shape::StrLit(_) => Some(Shape::Str),
