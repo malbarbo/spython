@@ -214,15 +214,17 @@ impl Lowering<'_, '_> {
     /// gives its members the `hash` of their names. A body with `__eq__`
     /// and without `__hash__` takes the `hash` away.
     fn hash_source(&self, class: ClassId) -> Source {
-        let classes = self.classes.borrow();
-        for class in classes.chain(class) {
+        let chain: Vec<ClassId> = self.classes.borrow().chain(class).collect();
+        for class in chain {
+            let classes = self.classes.borrow();
             if let Some(method) = classes.own_method(class, "__hash__") {
                 return Source::Method(method.func());
             }
-            if classes.get(class).copy.is_some()
-                && let Some(method) = classes.own_method(class, "hash")
-            {
-                return Source::Copy(method.func());
+            // A copy declares its method when a call asks for it.
+            if classes.get(class).copy.is_some() && classes.own_method(class, "hash").is_some() {
+                drop(classes);
+                let func = self.method_func(class, "hash").expect("a method hash");
+                return Source::Copy(func);
             }
             let eq = classes.own_method(class, "__eq__").is_some();
             match classes.get(class).kind {

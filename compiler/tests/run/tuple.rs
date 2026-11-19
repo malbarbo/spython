@@ -316,3 +316,18 @@ fn a_tuple_is_a_parameter_a_result_an_item_and_a_key() {
         "},
     );
 }
+
+#[test]
+fn a_tuple_of_any_length_has_a_hash() {
+    same_as_cpython(
+        "a_tuple_of_any_length_has_a_hash",
+        indoc! {"
+            t: tuple[int, ...] = (1, 2)
+            s: set[tuple[int, ...]] = {t, (3,)}
+            print((1, 2) in s, (2, 1) in s, len(s))
+            d: dict[tuple[str, ...], str] = {}
+            d[('a', 'b')] = 'x'
+            print(d[('a', 'b')], ('a',) in d)
+        "},
+    );
+}
