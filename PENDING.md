@@ -3,17 +3,18 @@
 What is open, one line each, with where its detail lives. This file is an
 index: the plan or doc it cites is the source of truth. The commit that
 closes an item deletes its line; the commit that opens one adds it. Checked
-against the tree on 2026-11-18, at `45ac4e3`.
+against the tree on 2026-11-19, at `b67b7a8`.
 
 ## Next
 
 - **Slice 7b, tuples** (`docs/pt-br/plano-fatia-7-linguagem.md`, "7b"):
-  7a is done, reviewed and simplified; item 14, the tuple type with its
-  operations, comes first.
+  item 14 is done; item 15, the unpacking in an assignment and in the
+  target of a `for`, comes next. The probe S2 of the plan still has to
+  measure a tuple of a fixed length against a `tuple[T, ...]`.
 
 ## Waiting on a decision (the user's)
 
-- **Push**: `wasmgc` is 95 commits ahead of `origin/wasmgc`, and `main` is
+- **Push**: `wasmgc` is 107 commits ahead of `origin/wasmgc`, and `main` is
   2 ahead of `origin/main`.
 - **The backup branches**: `backup-before-reword` and
   `backup-before-reword-2` can go.
@@ -25,6 +26,9 @@ against the tree on 2026-11-18, at `45ac4e3`.
   refuses it with "an operator with an operand of this type".
 - A method call on a union of the student's classes (`x.f()` with
   `x: A | B`) is refused with "a call of this method".
+- `n = math.nan; (n,) == (n,)` gives `False`, and so does `[n] == [n]`,
+  where CPython gives `True`, since a `float` has no identity in the
+  compiler.
 - A recursion that fills the stack becomes `RecursionError` under
   wasmtime only (`compiler/src/trap.rs`); deno and the browser do not
   translate the trap.
