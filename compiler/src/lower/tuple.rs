@@ -387,9 +387,7 @@ impl Lowering<'_, '_> {
     /// A new tuple of `class`, a copy of `Tuple`, with `items`, an array of
     /// its items.
     fn copy_with(&self, class: ClassId, items: Expr) -> Expr {
-        let done = self.method_func(class, "done").expect("Tuple has done");
-        let empty = self.new_copy(class, Vec::new(), Site::NONE);
-        generated_call(done, vec![empty, items], Rep::Object(class), Site::NONE)
+        self.new_copy(class, vec![items], Site::NONE)
     }
 
     /// The `tuple[object, ...]` that two tuples of other types become, to

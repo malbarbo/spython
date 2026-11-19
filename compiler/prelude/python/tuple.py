@@ -31,18 +31,12 @@ from __spython_prelude__.slices import (
 
 
 class Tuple[T]:
-    # The items, from the first one, with no room for more. A conversion of a tuple calls `done`
-    # and reads `items` by name, so the compiler has to change with these names.
+    # The items, from the first one, with no room for more. A conversion of a tuple makes one
+    # from its items and reads `items` by name, so the compiler has to change with this name.
     items: Array[T]
 
-    def __init__(self) -> None:
-        items: Array[T] = array_new(0)
+    def __init__(self, items: Array[T]) -> None:
         self.items = items
-
-    def done(self, items: Array[T]) -> Tuple[T]:
-        """Takes `items` as the items of the tuple, and gives the tuple."""
-        self.items = items
-        return self
 
     def __len__(self) -> int:
         return array_len(self.items)
@@ -66,8 +60,7 @@ class Tuple[T]:
         items: Array[T] = array_new(n + m)
         array_copy(items, 0, self.items, 0, n)
         array_copy(items, n, other.items, 0, m)
-        ys: Tuple[T] = Tuple()
-        return ys.done(items)
+        return Tuple(items)
 
     def __mul__(self, n: int) -> Tuple[T]:
         return repeated(self, n)
@@ -166,8 +159,7 @@ def slice_of[T](xs: Tuple[T], start: int | None, stop: int | None) -> Tuple[T]:
     items: Array[T] = array_new(count)
     if count > 0:
         array_copy(items, 0, xs.items, first, count)
-    ys: Tuple[T] = Tuple()
-    return ys.done(items)
+    return Tuple(items)
 
 
 def slice_step[T](
@@ -181,8 +173,7 @@ def slice_step[T](
     items: Array[T] = array_new(count)
     for i in range(count):
         array_set(items, i, array_get(xs.items, first + i * k))
-    ys: Tuple[T] = Tuple()
-    return ys.done(items)
+    return Tuple(items)
 
 
 def repeated[T](xs: Tuple[T], n: int) -> Tuple[T]:
@@ -194,8 +185,7 @@ def repeated[T](xs: Tuple[T], n: int) -> Tuple[T]:
     if count > 0:
         array_copy(items, 0, xs.items, 0, m)
         repeat_items(items, m, count)
-    ys: Tuple[T] = Tuple()
-    return ys.done(items)
+    return Tuple(items)
 
 
 def differs_at[T](xs: Tuple[T], ys: Tuple[T]) -> int:
