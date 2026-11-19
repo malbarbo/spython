@@ -61,6 +61,10 @@ def is_integer(n: int) -> bool:
     return True
 
 
+def divmod_of(a: int, b: int) -> tuple[int, int]:
+    return (a // b, a % b)
+
+
 def power(base: int, exp: int) -> int | float:
     """`base ** exp`, which is a `float` for a negative `exp`, as in Python."""
     if exp < 0:

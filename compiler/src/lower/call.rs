@@ -507,6 +507,28 @@ impl<'a> Lowering<'a, '_> {
         )
     }
 
+    /// `divmod(a, b)` of two numbers, two `int`s, where a `bool` counts as
+    /// an `int`, or two `float`s when one of them is a `float`.
+    pub(super) fn divmod(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let ([a, b], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
+            return Err(unsupported(call, "this call of divmod"));
+        };
+        let (left, right) = (self.expr(a)?, self.expr(b)?);
+        let int = |rep| matches!(rep, Rep::Int | Rep::Bool);
+        let number = |rep| int(rep) || rep == Rep::Float;
+        let (module, args) = match (left.rep(), right.rep()) {
+            (l, r) if int(l) && int(r) => (
+                "int",
+                vec![self.int_value(left, a)?, self.int_value(right, b)?],
+            ),
+            (l, r) if number(l) && number(r) => {
+                ("float", vec![float_value(left, a)?, float_value(right, b)?])
+            }
+            _ => return Err(unsupported(call, "divmod of these types")),
+        };
+        self.prelude_call(call, module, "divmod_of", args)
+    }
+
     /// `round(x)` or `round(x, None)` of a number, which gives an `int`,
     /// and `round(x, n)`, which keeps the type of `x`. Only the literal
     /// `None` stands for the missing number of digits.

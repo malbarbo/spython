@@ -351,3 +351,41 @@ fn round_outside_what_the_compiler_covers_has_its_own_message() {
         "this call of round"
     );
 }
+
+/// `divmod` gives the parts of `//` and `%`, of two `int`s or of two
+/// `float`s, with the `ZeroDivisionError` of CPython.
+#[test]
+fn divmod_follows_python() {
+    same_as_cpython(
+        "divmod_follows_python",
+        indoc! {"
+            import math
+
+
+            def f(n: int) -> int:
+                q, r = divmod(n, 10)
+                return q + r
+
+
+            def g(n: int) -> tuple[int, int]:
+                return divmod(n, 10)
+
+
+            print(f(47), g(-47), divmod(7, 2), divmod(-7, 2), divmod(True, 2), divmod(-1, 3))
+            print(divmod(7, -2.0), divmod(-0.0, 1), divmod(0.0, -1), divmod(7.5, 2))
+            print(divmod(5, math.inf), divmod(-5, math.inf), divmod(math.inf, 2))
+            zero = 0
+            print(divmod(7.5, zero))
+        "},
+    );
+}
+
+#[test]
+fn divmod_of_an_int_by_zero_raises_zero_division_error() {
+    same_as_cpython(
+        "divmod_of_an_int_by_zero_raises_zero_division_error",
+        indoc! {"
+            print(divmod(7, False))
+        "},
+    );
+}

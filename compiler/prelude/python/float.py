@@ -10,6 +10,14 @@ from __spython_prelude__.intrinsics import (
 from __spython_prelude__.str import hex_digit, repr_of
 
 
+def divmod_of(a: float, b: float) -> tuple[float, float]:
+    """`divmod(a, b)`, whose two parts are those of `a // b` and `a % b`, which CPython computes
+    together in `_float_div_mod`."""
+    if b == 0.0:
+        raise ZeroDivisionError("float divmod()")
+    return (a // b, a % b)
+
+
 def is_integer(x: float) -> bool:
     """`float.is_integer`. An infinity and a NaN leave a NaN as the rest."""
     return x % 1.0 == 0.0
