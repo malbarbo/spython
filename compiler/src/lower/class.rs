@@ -301,6 +301,38 @@ pub(super) struct Declared<'a> {
     pub copy: Option<ClassCopy>,
 }
 
+impl Declared<'_> {
+    /// A class of `kind` with `fields`, without a statement, a base, a
+    /// method or a function of the compiler yet.
+    fn new(kind: Kind, fields: Vec<(String, Rep)>) -> Self {
+        Declared {
+            statement: None,
+            ordered: false,
+            kind,
+            base: None,
+            init_escapes: false,
+            checked: Vec::new(),
+            nodes: Vec::new(),
+            fields,
+            members: Vec::new(),
+            own_str: None,
+            own_repr: None,
+            own_format: None,
+            own_truth: None,
+            own_hash: None,
+            init: None,
+            reinit: None,
+            methods: Vec::new(),
+            eq: None,
+            eq_or_none: None,
+            str_or_none: None,
+            repr_or_none: None,
+            defaults: Vec::new(),
+            copy: None,
+        }
+    }
+}
+
 /// A generic class of the prelude, in the file of its module, with what
 /// each of its type variables stands for in a copy.
 #[derive(Clone)]
@@ -431,28 +463,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let id = ClassId::new(classes.list.len());
         classes.list.push(Declared {
             statement: Some(def),
-            ordered: false,
-            kind,
             base,
             init_escapes,
             checked,
-            nodes: Vec::new(),
-            fields,
             members,
-            own_str: None,
-            own_repr: None,
-            own_format: None,
-            own_truth: None,
-            own_hash: None,
-            init: None,
-            reinit: None,
             methods,
-            eq: None,
-            eq_or_none: None,
-            str_or_none: None,
-            repr_or_none: None,
-            defaults: Vec::new(),
-            copy: None,
+            ..Declared::new(kind, fields)
         });
         if kind == Kind::Enum && !classes.get(id).members.is_empty() {
             classes.instantiated.insert(id);
@@ -531,32 +547,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let id = ClassId::new(classes.list.len());
         classes.list.push(Declared {
             statement: Some(def),
-            ordered: false,
-            kind: Kind::Plain,
-            base: None,
-            init_escapes: false,
             checked,
             nodes,
-            fields,
-            members: Vec::new(),
-            own_str: None,
-            own_repr: None,
-            own_format: None,
-            own_truth: None,
-            own_hash: None,
-            init: None,
-            reinit: None,
             methods,
-            eq: None,
-            eq_or_none: None,
-            str_or_none: None,
-            repr_or_none: None,
-            defaults: Vec::new(),
             copy: Some(ClassCopy {
                 file: unit.file,
                 generic,
                 types,
             }),
+            ..Declared::new(Kind::Plain, fields)
         });
         classes.copies.insert(key, id);
         Some(id)
@@ -575,31 +574,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .enumerate()
             .map(|(i, rep)| (i.to_string(), *rep))
             .collect();
-        classes.list.push(Declared {
-            statement: None,
-            ordered: false,
-            kind: Kind::Tuple,
-            base: None,
-            init_escapes: false,
-            checked: Vec::new(),
-            nodes: Vec::new(),
-            fields,
-            members: Vec::new(),
-            own_str: None,
-            own_repr: None,
-            own_format: None,
-            own_truth: None,
-            own_hash: None,
-            init: None,
-            reinit: None,
-            methods: Vec::new(),
-            eq: None,
-            eq_or_none: None,
-            str_or_none: None,
-            repr_or_none: None,
-            defaults: Vec::new(),
-            copy: None,
-        });
+        classes.list.push(Declared::new(Kind::Tuple, fields));
         classes.tuples.insert(items, id);
         id
     }
