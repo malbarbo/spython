@@ -274,7 +274,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .map(Expr::rep)
             .collect();
         let (func, params) = self
-            .prelude_for(call, unit, name, &reps)?
+            .prelude_for(call, unit, name, (&reps, &[]))?
             .ok_or_else(|| unsupported(call, &format!("a call of this {what}")))?;
         let sig = self.funcs.borrow().get(func).clone();
         let mut param_of = vec![0; args.len()];
@@ -418,12 +418,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .iter()
             .map(|arg| self.expr(arg))
             .collect::<Result<Vec<_>, _>>()?;
+        let hints: Vec<Option<TypeArg>> = call
+            .arguments
+            .args
+            .iter()
+            .zip(&given)
+            .map(|(arg, value)| self.union_hint(arg, value.rep()))
+            .collect();
         let unit = self.prelude_unit_of(def.file);
         let (func, args) = self
             .generic_args(
                 call,
                 (unit, &def.name),
-                given,
+                (given, &hints),
                 (false, "a call with these arguments"),
             )?
             .expect("a function of the prelude");
@@ -472,12 +479,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .generic_args(
                 node,
                 (unit, name),
-                args,
+                (args, &[]),
                 (false, "a call with these arguments"),
             )?
             .expect("a function of the module");
         let raises = self.funcs.borrow().raises.get(func.index()).copied();
         Ok(self.prelude_call_of(func, args, raises.unwrap_or(true).then_some(site)))
+    }
+
+    /// The type of `arg`, a value of `rep`, when `rep` is a union, with the
+    /// classes that the union may hold, which a type variable of a generic
+    /// function of the prelude takes.
+    pub(super) fn union_hint(&self, arg: &ast::Expr, rep: Rep) -> Option<TypeArg> {
+        (rep == Rep::Uniform).then(|| TypeArg {
+            rep,
+            classes: self.classes_in(expr_shape(self.model(), arg)),
+        })
     }
 
     /// The call at `node` of the function `name` of the module `module` of
@@ -494,7 +511,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .generic_args(
                 node,
                 (unit, name),
-                args,
+                (args, &[]),
                 (false, "a call with these arguments"),
             )?
             .expect("a function of the module");
@@ -516,7 +533,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let found = self.generic_args(
             node,
             (unit, name),
-            given,
+            (given, &[]),
             (false, "a call with these arguments"),
         )?;
         Ok(found.expect("a function of the module list"))
@@ -530,11 +547,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         &self,
         node: &impl Ranged,
         (unit, name): (&'a Unit<'a, 'db>, &str),
-        given: Vec<Expr>,
+        (given, hints): (Vec<Expr>, &[Option<TypeArg>]),
         (defaults, count): (bool, &str),
     ) -> Result<Option<(FuncId, Vec<Expr>)>, Error> {
         let reps: Vec<Rep> = given.iter().map(Expr::rep).collect();
-        let Some((func, params)) = self.prelude_for(node, unit, name, &reps)? else {
+        let Some((func, params)) = self.prelude_for(node, unit, name, (&reps, hints))? else {
             return Ok(None);
         };
         let args = self.prelude_args(node, (func, &params.0), given, (defaults, count))?;
@@ -587,7 +604,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .prelude_unit("list")
             .expect("the module list of the prelude");
         let object = self.list_class(rep).map(Rep::Object).expect("a list");
-        self.prelude_for(&TextRange::default(), unit, "repr_of", &[object])?
+        self.prelude_for(&TextRange::default(), unit, "repr_of", (&[object], &[]))?
             .expect("the repr of a list");
         Ok(())
     }
@@ -693,7 +710,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         node: &impl Ranged,
         unit: &'a Unit<'a, 'db>,
         name: &str,
-        args: &[Rep],
+        (args, hints): (&[Rep], &[Option<TypeArg>]),
     ) -> Result<Option<(FuncId, Rc<PreludeParams>)>, Error> {
         let Some((name, def)) = unit.defs.get_key_value(name) else {
             return Ok(None);
@@ -722,6 +739,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             names,
             shapes,
             args,
+            hints,
             |array| self.array_arg(array),
             |ty| self.func_type_of(ty),
             |class| self.copy_args(class),
@@ -1022,6 +1040,7 @@ fn type_map(
     names: &[String],
     params: &[Shape],
     args: &[Rep],
+    hints: &[Option<TypeArg>],
     item: impl Fn(ArrayId) -> TypeArg,
     func: impl Fn(FuncTypeId) -> FuncType,
     copy: impl Fn(ClassId) -> Option<Vec<TypeArg>>,
@@ -1087,10 +1106,17 @@ fn type_map(
         }
     }
     let bound: Vec<bool> = found.iter().map(Option::is_some).collect();
-    for (shape, rep) in params.iter().zip(args) {
+    for (k, (shape, rep)) in params.iter().zip(args).enumerate() {
         let Shape::TypeVar(name) = shape else {
             continue;
         };
+        // A value of a union gives a variable the classes that its type
+        // may hold, which the call knows apart from its rep.
+        let hint = hints
+            .get(k)
+            .cloned()
+            .flatten()
+            .filter(|hint| hint.rep == *rep);
         let Some(i) = names.iter().position(|var| var == name) else {
             continue;
         };
@@ -1104,6 +1130,7 @@ fn type_map(
                     classes: Vec::new(),
                 });
             }
+            Some(slot @ None) if hint.is_some() => *slot = hint,
             Some(Some(arg)) if arg.rep == *rep => {}
             _ => return None,
         }
@@ -1245,6 +1272,7 @@ mod tests {
             &["T".to_owned()],
             params,
             args,
+            &[],
             |_| unreachable!("no array in the test"),
             |_| unreachable!("no function in the test"),
             |class| {
