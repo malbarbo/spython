@@ -19,6 +19,101 @@ const DIGITS_MIN: i32 = -308;
 /// the least normal float has. A float of at least 1 has at most 309.
 const DIGITS: usize = 767;
 
+/// The longest text of [`digits`], with each digit of the exact value of a
+/// float, a carry in front, and `e` with the place of the point.
+pub const DIGITS_TEXT_MAX: usize = DIGITS + 13;
+
+/// Writes the digits of `|x|`, a finite float, to `out` as [`digits`]
+/// says, and returns their length.
+///
+/// # Safety
+///
+/// `out` has to point to [`DIGITS_TEXT_MAX`] writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn f64_digits(
+    x: f64,
+    mode: i32,
+    n: i32,
+    out: *mut [u8; DIGITS_TEXT_MAX],
+) -> usize {
+    digits(x, mode, n, unsafe { &mut *out })
+}
+
+/// Writes to `out` the digits of `|x|`, a finite float, as `_Py_dg_dtoa` of
+/// CPython gives them, and returns their length. The digits have no zero at
+/// either end and come before `e` and the place of the point, so `314e1` is
+/// 3.14, and zero gives `0e1`. Mode 0 asks for the shortest digits that read
+/// back as `x`, mode 2 for `n` significant digits, at least 1, and mode 3
+/// for the digits up to the `n`-th after the point, where `n` is not
+/// negative. A value that rounds to nothing in mode 3 gives no digits and the
+/// place `-n`. A tie goes to the even digit.
+pub fn digits(x: f64, mode: i32, n: i32, out: &mut [u8; DIGITS_TEXT_MAX]) -> usize {
+    let mut text = Buffer::<DIGITS_TEXT_MAX>::new();
+    let point = if x == 0.0 {
+        text.push(b'0');
+        1
+    } else if mode == 0 {
+        let mut buffer = ryu::Buffer::new();
+        let d = crate::Decimal::parse(buffer.format_finite(x.abs()).as_bytes());
+        for &c in d.digits.iter().take(d.len) {
+            text.push(c);
+        }
+        i64::from(d.point)
+    } else {
+        rounded(x.abs(), mode, n, &mut text)
+    };
+    while text.bytes().last() == Some(&b'0') && text.len > 1 {
+        text.len -= 1;
+    }
+    text.push(b'e');
+    if point < 0 {
+        text.push(b'-');
+    }
+    text.decimal(u32::try_from(point.unsigned_abs()).unwrap_or(u32::MAX));
+    let len = text.len;
+    for (slot, &c) in out.iter_mut().zip(text.bytes()) {
+        *slot = c;
+    }
+    len
+}
+
+/// Writes to `text` the digits of `x`, a positive finite float, rounded as
+/// [`digits`] says for mode 2 or 3, and returns the place of the point.
+fn rounded(x: f64, mode: i32, n: i32, text: &mut Buffer<DIGITS_TEXT_MAX>) -> i64 {
+    let (digits, fraction) = exact(x);
+    let digits = digits.bytes();
+    // The value is `0.digits * 10^point`.
+    let point = digits.len() as i64 - fraction as i64;
+    let keep = if mode == 2 {
+        i64::from(n.max(1))
+    } else {
+        point + i64::from(n)
+    };
+    let Ok(keep) = usize::try_from(keep) else {
+        return -i64::from(n);
+    };
+    let Some(kept) = digits.get(..keep) else {
+        for &c in digits {
+            text.push(c);
+        }
+        return point;
+    };
+    // A spot in front for a carry out of the first digit.
+    let mut work = Buffer::<{ DIGITS + 1 }>::new();
+    work.push(b'0');
+    for &c in kept {
+        work.push(c);
+    }
+    if rounds_up(digits, keep) {
+        carry(work.bytes_mut());
+    }
+    let carried = work.bytes().first() == Some(&b'1');
+    for &c in work.bytes().iter().skip(usize::from(!carried)) {
+        text.push(c);
+    }
+    point + i64::from(carried)
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn f64_round(x: f64, n: i32) -> f64 {
     round(x, n)

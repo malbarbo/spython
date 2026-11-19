@@ -31,7 +31,7 @@ pub use gamma::{gamma, lgamma};
 pub use hypot::hypot;
 pub use log::log;
 pub use pow::{exp, exp2, pow};
-pub use round::round;
+pub use round::{DIGITS_TEXT_MAX, digits, round};
 pub use tanh::tanh;
 
 /// The `float` of the `len` bytes of ASCII at `text`, which have the form of
