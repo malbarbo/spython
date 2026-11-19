@@ -70,6 +70,11 @@ against the tree on 2026-11-19, at the commit that edits this line.
 - The flexible representation of PEP 393 (i8/i16/i32) for `str`, once
   `str` has more operations (the compiler review of 2026-11-08, item 7).
 - `math.fsum`, `prod`, `sumprod` and `dist`.
+- A `for` over a tuple of a fixed length, and its `count` and `index`,
+  copy the tuple to a `Tuple` of the join of its items first. The cost
+  is one small allocation for each run of the loop, which V8 takes well.
+  If a profile shows it, the general fix is to skip a copy that does not
+  escape (the review of 7b and 7c, item 7).
 - CPython 3.13.15 deletes `__file__` and `__cached__` before the
   traceback, so the NameError candidates change; when Debian moves past
   3.13.5, the two tests of the 750 limit and the table of globals change.
