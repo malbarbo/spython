@@ -86,6 +86,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return self.super_call(call, attr, sup);
         }
         let name = attr.attr.as_str();
+        // Only a literal template of `str.format` names its fields where
+        // the compiler reads them.
+        if name == "format" && self.rep_of(expr_shape(self.model(), &*attr.value)) == Some(Rep::Str)
+        {
+            return match &*attr.value {
+                ast::Expr::StringLiteral(template) => self.str_format(call, template),
+                _ => Err(unsupported(
+                    call,
+                    "str.format with a template that is not a literal",
+                )),
+            };
+        }
         // A method through its type, as `float.fromhex(s)` or
         // `str.upper(s)`, takes each argument in the place of a parameter.
         if let ast::Expr::Name(_) = &*attr.value

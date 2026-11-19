@@ -649,7 +649,7 @@ impl<'a> Lowering<'a, '_> {
     /// surrogate. The parser reads the escape of a lone surrogate, as in
     /// "\ud800", as U+FFFD. Python keeps the surrogate, and printing it
     /// raises UnicodeEncodeError.
-    fn check_surrogate(&self, node: &impl Ranged, value: &str) -> Result<(), Error> {
+    pub(super) fn check_surrogate(&self, node: &impl Ranged, value: &str) -> Result<(), Error> {
         let source = self
             .source()
             .get(std::ops::Range::<usize>::from(node.range()));
@@ -1472,7 +1472,7 @@ pub(super) enum SetUse {
 
 /// Adds `text` to `parts`, joined to the literal at the end of `parts`, as
 /// Python joins the literals that come one after the other.
-fn push_literal(parts: &mut Vec<Expr>, text: &str) {
+pub(super) fn push_literal(parts: &mut Vec<Expr>, text: &str) {
     match parts.last_mut() {
         Some(Expr::Str(last)) => last.push_str(text),
         _ => parts.push(Expr::Str(text.to_owned())),
@@ -1480,7 +1480,7 @@ fn push_literal(parts: &mut Vec<Expr>, text: &str) {
 }
 
 /// The `str` that `parts` give together, which may raise at `site`.
-fn joined(mut parts: Vec<Expr>, site: Site) -> Expr {
+pub(super) fn joined(mut parts: Vec<Expr>, site: Site) -> Expr {
     if parts.len() > 1 {
         return Expr::Join { parts, site };
     }

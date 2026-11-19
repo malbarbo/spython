@@ -314,7 +314,7 @@ fn lower_gives_the_final_sigma_at_the_end_of_a_word() {
 fn a_method_of_a_str_that_the_prelude_lacks_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"
-            print('ab'.format('x'))
+            print('{x}'.format_map({'x': 1}))
         "}),
         "a call of this method"
     );

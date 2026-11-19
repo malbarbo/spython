@@ -371,6 +371,18 @@ fn a_format_that_raises_has_the_frame_of_the_line() {
             "},
         ),
         (
+            "a_template_raises_after_the_fields_before_the_error",
+            indoc! {"
+                class A:
+                    def __format__(self, spec: str) -> str:
+                        print('format de A')
+                        return 'a'
+
+                print('{} {nome}'.format(A(),
+                                         idade=3))
+            "},
+        ),
+        (
             "a_field_of_a_format_raises",
             indoc! {"
                 ws = [0]
@@ -510,6 +522,164 @@ fn a_format_of_another_form_is_unsupported() {
                 print(f'{f:>5}')
             "},
             "a format of this type",
+        ),
+    ] {
+        assert_eq!(unsupported(source), what, "{source}");
+    }
+}
+
+/// A template of `str.format` that CPython does not read raises its
+/// error, and so does a field without its argument.
+#[test]
+fn a_wrong_template_raises() {
+    same_as_the_runner(
+        "a_wrong_template_raises",
+        indoc! {r#"
+            def modelos() -> None:
+                """
+                >>> '{'.format(1)
+                Traceback (most recent call last):
+                ValueError: Single '{' encountered in format string
+                >>> '}'.format(1)
+                Traceback (most recent call last):
+                ValueError: Single '}' encountered in format string
+                >>> 'a}b'.format(1)
+                Traceback (most recent call last):
+                ValueError: Single '}' encountered in format string
+                >>> '{0'.format(1)
+                Traceback (most recent call last):
+                ValueError: expected '}' before end of string
+                >>> '{0!'.format(1)
+                Traceback (most recent call last):
+                ValueError: end of string while looking for conversion specifier
+                >>> '{0!r'.format(1)
+                Traceback (most recent call last):
+                ValueError: unmatched '{' in format spec
+                >>> '{0!rx}'.format(1)
+                Traceback (most recent call last):
+                ValueError: expected ':' after conversion specifier
+                >>> '{0!x}'.format(1)
+                Traceback (most recent call last):
+                ValueError: Unknown conversion specifier x
+                >>> '{0!é}'.format(1)
+                Traceback (most recent call last):
+                ValueError: Unknown conversion specifier \\xe9
+                >>> '{0:'.format(1)
+                Traceback (most recent call last):
+                ValueError: unmatched '{' in format spec
+                >>> '{0:{'.format(1)
+                Traceback (most recent call last):
+                ValueError: unmatched '{' in format spec
+                >>> '{a{}'.format(1)
+                Traceback (most recent call last):
+                ValueError: unexpected '{' in field name
+                >>> '{}{0}'.format(1, 2)
+                Traceback (most recent call last):
+                ValueError: cannot switch from automatic field numbering to manual field specification
+                >>> '{0}{}'.format(1, 2)
+                Traceback (most recent call last):
+                ValueError: cannot switch from manual field specification to automatic field numbering
+                >>> '{2}'.format(1, 2)
+                Traceback (most recent call last):
+                IndexError: Replacement index 2 out of range for positional args tuple
+                >>> '{}{}{}'.format(1, 2)
+                Traceback (most recent call last):
+                IndexError: Replacement index 2 out of range for positional args tuple
+                >>> '{x}'.format(1)
+                Traceback (most recent call last):
+                KeyError: 'x'
+                >>> '{x}'.format(1, y=2)
+                Traceback (most recent call last):
+                KeyError: 'x'
+                >>> '{99999999999999999999}'.format(1)
+                Traceback (most recent call last):
+                ValueError: Too many decimal digits in format string
+                >>> '{}{99999999999999999999}'.format(1)
+                Traceback (most recent call last):
+                ValueError: Too many decimal digits in format string
+                >>> '{0:{1:{2}}}'.format(1, 2, 3)
+                Traceback (most recent call last):
+                ValueError: Max string recursion exceeded
+                >>> '{:{}}'.format(5)
+                Traceback (most recent call last):
+                IndexError: Replacement index 1 out of range for positional args tuple
+                >>> '{0:q}'.format(1)
+                Traceback (most recent call last):
+                ValueError: Unknown format code 'q' for object of type 'int'
+                >>> '{:>{}}'.format('a')
+                Traceback (most recent call last):
+                IndexError: Replacement index 1 out of range for positional args tuple
+                >>> '{0} {1:{9}}'.format(1, 2)
+                Traceback (most recent call last):
+                IndexError: Replacement index 9 out of range for positional args tuple
+                >>> '{{}}{{'.format()
+                '{}{'
+                >>> '{00}{01}'.format('a', 'b')
+                'ab'
+                >>> '{ x}'.format(x=1)
+                Traceback (most recent call last):
+                KeyError: ' x'
+                >>> '{!r}'.format('a')
+                "'a'"
+                >>> '{0!s:>4}{0!a:>6}'.format('é')
+                "   é'\\\\xe9'"
+                >>> '{:}'.format(None)
+                'None'
+                >>> '{!r:>6}'.format(None)
+                '  None'
+                >>> '{0!}'.format(1)
+                Traceback (most recent call last):
+                ValueError: unmatched '{' in format spec
+                >>> '{!:}'.format(1)
+                Traceback (most recent call last):
+                ValueError: Unknown conversion specifier :
+                """
+        "#},
+    );
+}
+
+/// A literal template of `str.format` takes its arguments by position, by
+/// number and by name, and each argument runs once, before the template.
+#[test]
+fn a_literal_template_formats_its_arguments() {
+    same_as_cpython(
+        "a_literal_template_formats_its_arguments",
+        indoc! {"
+            def f(n: int) -> int:
+                print('f', n)
+                return n
+
+            print('{} e {:.1f}'.format(1, 2.0))
+            print('{0}{1}{0}|{nome:>5}|{x!r}|{x!s:^7}|{0:{w}.{p}f}'.format(3.14159, f(2), nome='Ana', x='a', w=8, p=f(3)))
+            print('{:{}}|{:{}{}}'.format('a', 3, 7, '>', 4))
+            print('sem campos {{}}'.format(f(9)), 'nada'.format())
+            print('{0}{0}'.format([1, 2]), '{}'.format(None), '{:>4}'.format(True))
+            print('ab' 'c{}'.format(1))
+        "},
+    );
+}
+
+#[test]
+fn a_template_that_is_not_a_literal_is_unsupported() {
+    for (source, what) in [
+        (
+            indoc! {"
+                t = '{}'
+                print(t.format(1))
+            "},
+            "str.format with a template that is not a literal",
+        ),
+        (
+            indoc! {"
+                print('{0.real}'.format(1))
+            "},
+            "a field of str.format with an attribute or an index",
+        ),
+        (
+            indoc! {"
+                print('{٠}'.format(1))
+            "},
+            "a field of str.format whose name may be a number",
         ),
     ] {
         assert_eq!(unsupported(source), what, "{source}");

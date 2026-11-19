@@ -600,3 +600,20 @@ def group(digits: str, least: int, size: int, separator: int) -> str:
             parts.reverse()
             return chr_of(separator).join(parts)
         least -= 1
+
+
+def template_error(text: str) -> str:
+    """Raises the `ValueError` of a template of `str.format` that CPython does not read."""
+    raise ValueError(text)
+
+
+def missing_index(index: str) -> str:
+    """Raises the `IndexError` of a field of `str.format` without its argument."""
+    raise IndexError(
+        "Replacement index " + index + " out of range for positional args tuple"
+    )
+
+
+def missing_key(name: str) -> str:
+    """Raises the `KeyError` of a field of `str.format` without its argument."""
+    raise KeyError(name)
