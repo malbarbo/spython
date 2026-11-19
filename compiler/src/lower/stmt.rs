@@ -432,7 +432,7 @@ impl<'a> Lowering<'a, '_> {
         if let Some(class) = self.tuple_object(seq.rep()) {
             // The body of a `for` over `()` never runs, and the checker
             // gives its target no type.
-            if self.field_reps(class).is_empty() {
+            if self.is_empty_tuple(class) {
                 let mut stmts = vec![Stmt::Expr(seq)];
                 stmts.extend(self.body(else_)?);
                 return Ok(stmts);

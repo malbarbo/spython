@@ -687,7 +687,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
             }
             // A `NamedTuple` goes where the tuple of its reps goes.
-            let named = self.classes.borrow().get(class).kind == Kind::NamedTuple;
+            let named = self.is_named_tuple_class(class);
             let tuple =
                 named.then(|| self.tuple_class(fields.iter().map(|(_, rep)| *rep).collect()));
             let mut classes = self.classes.borrow_mut();

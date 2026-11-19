@@ -157,7 +157,7 @@ impl Lowering<'_, '_> {
         let sub = self.hold(&mut stmts, sub);
         let s = self.hold(&mut stmts, s);
         let mut found = Expr::Bool(false);
-        for field in (0..self.field_reps(class).len()).rev() {
+        for field in (0..self.field_count(class)).rev() {
             let item = || self.field_at(read(s), class, field);
             let eq = self.item_eq(&item, &|| read(sub))?;
             found = match found {
@@ -232,7 +232,7 @@ impl Lowering<'_, '_> {
             .rep_of(expr_shape(self.model(), sub))
             .ok_or_else(|| unsupported(sub, "a slice of this type"))?;
         let target = self.tuple_object(rep).expect("a tuple of a fixed length");
-        let count = self.field_reps(class).len();
+        let count = self.field_count(class);
         let Some(fields) = slice_fields(count, start, stop, step) else {
             stmts.push(Stmt::Raise {
                 class: Class::ValueError,
@@ -303,7 +303,7 @@ impl Lowering<'_, '_> {
                         }
                     };
                     let class = self.tuple_object(side.1).expect("a tuple");
-                    for field in 0..self.field_reps(class).len() {
+                    for field in 0..self.field_count(class) {
                         fields.push(self.field_at(read(side), class, field));
                     }
                 }
@@ -432,6 +432,11 @@ impl Lowering<'_, '_> {
             .collect()
     }
 
+    /// The number of fields of an object of `class`.
+    pub(super) fn field_count(&self, class: ClassId) -> usize {
+        self.classes.borrow().get(class).fields.len()
+    }
+
     /// The item of `value`, a tuple of `class`, at the index of `sub`. An
     /// index that the checker knows reads the field, and another one calls
     /// a function that picks it.
@@ -444,7 +449,7 @@ impl Lowering<'_, '_> {
         if let ast::Expr::Slice(slice) = &*sub.slice {
             return self.fixed_slice(sub, value, class, slice);
         }
-        let count = self.field_reps(class).len();
+        let count = self.field_count(class);
         let site = self.site(sub.range());
         let known = match expr_shape(self.model(), &*sub.slice) {
             Some(Shape::IntLit(index)) => Some(index),
@@ -693,7 +698,7 @@ impl Lowering<'_, '_> {
     /// The items of the parameter 0, a tuple of `class` of a fixed length,
     /// each as a value of `rep`, and `None` when one has no conversion.
     fn items_of_fields(&self, class: ClassId, rep: Rep) -> Option<Vec<Expr>> {
-        (0..self.field_reps(class).len())
+        (0..self.field_count(class))
             .map(|field| self.coerce(self.param_field(0, class, field), rep))
             .collect()
     }
@@ -756,14 +761,12 @@ impl Lowering<'_, '_> {
     pub(super) fn narrow(&self, value: Expr, rep: Rep, site: Site) -> Expr {
         let value = match rep.class() {
             Some(target) if value.rep() == Rep::Uniform && self.is_tuple_like(target) => {
-                Expr::Call {
-                    func: self.normalizer(target, true),
-                    args: vec![value],
-                    order: None,
-                    rep: Rep::Uniform,
-                    site: Some(site),
-                    check: None,
-                }
+                generated_call(
+                    self.normalizer(target, true),
+                    vec![value],
+                    Rep::Uniform,
+                    site,
+                )
             }
             _ => value,
         };
@@ -1301,7 +1304,7 @@ impl Lowering<'_, '_> {
 
     /// The length of `operand`, a tuple of `class`, which runs.
     pub(super) fn tuple_len(&self, operand: Expr, class: ClassId) -> Expr {
-        let count = self.field_reps(class).len();
+        let count = self.field_count(class);
         Expr::Block {
             stmts: vec![Stmt::Expr(operand)],
             value: Box::new(Expr::Int(
