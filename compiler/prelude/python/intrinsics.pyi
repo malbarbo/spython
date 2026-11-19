@@ -49,6 +49,25 @@ def hash_tuple_end(h: Hash, length: int) -> Hash:
     """The `hash` of a tuple of `length` items, from `h`, the `hash` of the tuple up to its last
     item."""
 
+def type_name[T](x: T) -> str:
+    """The name of the class of `x`, as `type(x).__name__` gives it."""
+
+def kind_of[T](x: T) -> int:
+    """1 when `x` is a `bool`, 2 when it is another `int`, 3 for a `float`, 4 for a `str` and 0
+    for a value of any other type."""
+
+def as_bool[T](x: T) -> bool:
+    """`x`, which `kind_of` found to be a `bool`."""
+
+def as_int[T](x: T) -> int:
+    """`x`, which `kind_of` found to be an `int`."""
+
+def as_float[T](x: T) -> float:
+    """`x`, which `kind_of` found to be a `float`."""
+
+def as_str[T](x: T) -> str:
+    """`x`, which `kind_of` found to be a `str`."""
+
 def exact[T](x: T, other: object) -> T | None:
     """`other` as a value of the type of `x`, an object, when the class of `other` is exactly the
     class of `x`, and `None` otherwise. `x` has no effect."""

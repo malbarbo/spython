@@ -649,6 +649,155 @@ impl<'a, 'db> Lowering<'a, 'db> {
         generated_call(func, vec![other], rep, Site::NONE)
     }
 
+    /// The name of the class of `value`, the argument at `node`, as
+    /// `type(x).__name__` gives it.
+    fn type_name(&self, value: Expr, node: &ast::Expr) -> Expr {
+        let rep = value.rep();
+        let fixed = match rep {
+            Rep::Int => Some("int"),
+            Rep::Float => Some("float"),
+            Rep::Bool => Some("bool"),
+            Rep::Str => Some("str"),
+            Rep::None => Some("NoneType"),
+            Rep::Func(_) => Some("function"),
+            _ => None,
+        };
+        let classes = self.classes_of(rep, || expr_shape(self.model(), node));
+        let fixed = fixed.map(str::to_owned).or_else(|| match (rep, &*classes) {
+            (Rep::Object(_), [class]) => Some(self.type_name_of(*class)),
+            _ => None,
+        });
+        if let Some(name) = fixed {
+            return Expr::Block {
+                stmts: vec![Stmt::Expr(value)],
+                value: Box::new(Expr::Str(name)),
+            };
+        }
+        let name = |text: &str| Stmt::Return(Some(Expr::Str(text.to_owned())));
+        let mut body = Vec::new();
+        if matches!(rep, Rep::StrOrNone | Rep::ObjectOrNone(_) | Rep::Uniform) {
+            body.push(Stmt::If {
+                cond: Expr::IsNone(Box::new(param(0, rep))),
+                then: vec![name("NoneType")],
+                else_: Vec::new(),
+            });
+        }
+        if rep == Rep::StrOrNone {
+            body.push(name("str"));
+        }
+        let object = || match rep {
+            Rep::ObjectOrNone(class) => Expr::Narrow {
+                value: Box::new(param(0, rep)),
+                rep: Rep::Object(class),
+            },
+            _ => param(0, rep),
+        };
+        for class in classes {
+            body.push(Stmt::If {
+                cond: Expr::IsExact {
+                    value: Box::new(object()),
+                    class,
+                },
+                then: vec![name(&self.type_name_of(class))],
+                else_: Vec::new(),
+            });
+        }
+        if rep == Rep::Uniform {
+            // A `bool` is an `int` too, so its test comes first.
+            for (primitive, text) in [
+                (Rep::Bool, "bool"),
+                (Rep::Int, "int"),
+                (Rep::Float, "float"),
+                (Rep::Str, "str"),
+            ] {
+                body.push(Stmt::If {
+                    cond: Expr::IsInstance {
+                        value: Box::new(param(0, rep)),
+                        rep: Some(primitive),
+                        check: None,
+                    },
+                    then: vec![name(text)],
+                    else_: Vec::new(),
+                });
+            }
+        }
+        body.push(Stmt::Unreachable);
+        let func = self.generated(vec![rep], Rep::Str, body);
+        generated_call(func, vec![value], Rep::Str, Site::NONE)
+    }
+
+    /// The kind of `value` that `kind_of` of the intrinsics gives.
+    fn kind_of(&self, value: Expr) -> Expr {
+        const KINDS: [(Rep, i32); 4] = [
+            (Rep::Bool, 1),
+            (Rep::Int, 2),
+            (Rep::Float, 3),
+            (Rep::Str, 4),
+        ];
+        let rep = value.rep();
+        let mut body = Vec::new();
+        if let Some((_, kind)) = KINDS.iter().find(|(kind, _)| *kind == rep) {
+            return Expr::Block {
+                stmts: vec![Stmt::Expr(value)],
+                value: Box::new(Expr::Int(*kind)),
+            };
+        }
+        match rep {
+            Rep::StrOrNone => body.push(Stmt::If {
+                cond: Expr::IsNone(Box::new(param(0, rep))),
+                then: vec![Stmt::Return(Some(Expr::Int(0)))],
+                else_: vec![Stmt::Return(Some(Expr::Int(4)))],
+            }),
+            // A `bool` is an `int` too, so its test comes first.
+            Rep::Uniform => {
+                for (primitive, kind) in KINDS {
+                    body.push(Stmt::If {
+                        cond: Expr::IsInstance {
+                            value: Box::new(param(0, rep)),
+                            rep: Some(primitive),
+                            check: None,
+                        },
+                        then: vec![Stmt::Return(Some(Expr::Int(kind)))],
+                        else_: Vec::new(),
+                    });
+                }
+                body.push(Stmt::Return(Some(Expr::Int(0))));
+            }
+            _ => {
+                return Expr::Block {
+                    stmts: vec![Stmt::Expr(value)],
+                    value: Box::new(Expr::Int(0)),
+                };
+            }
+        }
+        let func = self.generated(vec![rep], Rep::Int, body);
+        generated_call(func, vec![value], Rep::Int, Site::NONE)
+    }
+
+    /// `value`, which a test of the prelude found to be of `rep`. A value of
+    /// a rep that never holds one of `rep` never gets past the test.
+    fn as_rep(&self, value: Expr, rep: Rep) -> Expr {
+        if value.rep() == rep {
+            return value;
+        }
+        if self.holds(value.rep(), rep) {
+            return Expr::Narrow {
+                value: Box::new(value),
+                rep,
+            };
+        }
+        let none = match rep {
+            Rep::Bool => Expr::Bool(false),
+            Rep::Float => Expr::Float(0.0),
+            Rep::Str => Expr::Str(String::new()),
+            _ => Expr::Int(0),
+        };
+        Expr::Block {
+            stmts: vec![Stmt::Expr(value), Stmt::Unreachable],
+            value: Box::new(none),
+        }
+    }
+
     /// The module of the prelude in `file`.
     pub(super) fn prelude_unit_of(&self, file: File) -> &'a Unit<'a, 'db> {
         self.prelude
@@ -908,6 +1057,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .zip(n)
                     .map(|((value, mode), n)| Expr::FloatDigits { value, mode, n })
             }
+            "type_name" => {
+                let node = call
+                    .arguments
+                    .args
+                    .first()
+                    .expect("type_name has an argument");
+                let value = arg().expect("type_name has an argument");
+                return Ok(self.type_name(*value, node));
+            }
+            "kind_of" => arg().map(|value| self.kind_of(*value)),
+            "as_bool" => arg().map(|value| self.as_rep(*value, Rep::Bool)),
+            "as_int" => arg().map(|value| self.as_rep(*value, Rep::Int)),
+            "as_float" => arg().map(|value| self.as_rep(*value, Rep::Float)),
+            "as_str" => arg().map(|value| self.as_rep(*value, Rep::Str)),
             "hash_of" => {
                 let arg = arg().expect("hash_of has an argument");
                 return self.hash_value(call, *arg, Site::NONE);

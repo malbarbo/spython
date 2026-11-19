@@ -33,7 +33,11 @@ impl Lowering<'_, '_> {
 
     /// The class of each object that a value of `rep` may be, where `shape`
     /// gives the type of a uniform value.
-    fn classes_of(&self, rep: Rep, shape: impl FnOnce() -> Option<Shape>) -> Vec<ClassId> {
+    pub(super) fn classes_of(
+        &self,
+        rep: Rep,
+        shape: impl FnOnce() -> Option<Shape>,
+    ) -> Vec<ClassId> {
         match rep {
             Rep::Object(class) | Rep::ObjectOrNone(class) => self.descendants(class),
             Rep::Uniform => self.classes_in(shape()),
