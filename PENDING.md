@@ -3,21 +3,21 @@
 What is open, one line each, with where its detail lives. This file is an
 index: the plan or doc it cites is the source of truth. The commit that
 closes an item deletes its line; the commit that opens one adds it. Checked
-against the tree on 2026-11-19, at `074dc41`.
+against the tree on 2026-11-19, at `ff26deb`.
 
 ## Next
 
 - **Slice 7b, tuples** (`docs/pt-br/plano-fatia-7-linguagem.md`, "7b"):
-  items 14 and 15 are done; item 16, the tuple as a parameter, a result,
-  an item and a key, comes next. The probe S2 of the plan still has to
-  measure a tuple of a fixed length against a `tuple[T, ...]`. A `for`
-  over a tuple (the probe `for_tuple`) and the unpacking of a union of
-  tuples, as `t: tuple[int, str] | tuple[str, int]`, are still
-  unsupported.
+  items 14 to 16 are done; item 17, `divmod`, `partition`, `frexp` and
+  the other functions that take or give a tuple, comes next. The probe
+  S2 of the plan still has to measure a tuple of a fixed length against
+  a `tuple[T, ...]`. A union of tuples, as `t: tuple[int, str] |
+  tuple[str, int]` or the items of `[(1, 'a'), (2, 3)]`, has no `len`,
+  index, order or unpacking yet.
 
 ## Waiting on a decision (the user's)
 
-- **Push**: `wasmgc` is 110 commits ahead of `origin/wasmgc`, and `main` is
+- **Push**: `wasmgc` is 114 commits ahead of `origin/wasmgc`, and `main` is
   2 ahead of `origin/main`.
 - **The backup branches**: `backup-before-reword` and
   `backup-before-reword-2` can go.
@@ -32,6 +32,8 @@ against the tree on 2026-11-19, at `074dc41`.
 - `n = math.nan; (n,) == (n,)` gives `False`, and so does `[n] == [n]`,
   where CPython gives `True`, since a `float` has no identity in the
   compiler.
+- `[i for i in ()]` is refused with "a list of this type", since the
+  checker gives it the type `list[Never]`.
 - A recursion that fills the stack becomes `RecursionError` under
   wasmtime only (`compiler/src/trap.rs`); deno and the browser do not
   translate the trap.
