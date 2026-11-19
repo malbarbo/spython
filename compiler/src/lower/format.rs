@@ -506,17 +506,21 @@ impl<'n> Lowering<'_, '_> {
                 )));
             };
             *next += 1;
-            (*next - 1).to_string()
+            *next - 1
         } else if name.chars().all(|c| c.is_ascii_digit()) {
             let digits = name.trim_start_matches('0');
             let digits = if digits.is_empty() { "0" } else { digits };
             // `get_integer` of CPython reads at most a `Py_ssize_t`.
-            if digits.parse::<i64>().is_err() {
+            let Some(index) = digits
+                .parse::<i64>()
+                .ok()
+                .and_then(|index| usize::try_from(index).ok())
+            else {
                 return Ok(Err((
                     "template_error",
                     "Too many decimal digits in format string".to_owned(),
                 )));
-            }
+            };
             if *numbering == Numbering::Undecided {
                 *numbering = Numbering::Manual;
             }
@@ -527,7 +531,7 @@ impl<'n> Lowering<'_, '_> {
                         .to_owned(),
                 )));
             }
-            digits.to_owned()
+            index
         } else {
             if let Some((_, value, node)) = args.keywords.iter().find(|(key, ..)| *key == name) {
                 return Ok(Ok((value.map_or(Expr::None, read), *node)));
@@ -542,13 +546,9 @@ impl<'n> Lowering<'_, '_> {
             }
             return Ok(Err(("missing_key", name.to_owned())));
         };
-        let arg = index
-            .parse::<usize>()
-            .ok()
-            .and_then(|i| args.positional.get(i));
-        Ok(match arg {
+        Ok(match args.positional.get(index) {
             Some((value, node)) => Ok((value.map_or(Expr::None, read), *node)),
-            None => Err(("missing_index", index)),
+            None => Err(("missing_index", index.to_string())),
         })
     }
 }
