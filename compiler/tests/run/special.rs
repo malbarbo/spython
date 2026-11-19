@@ -889,3 +889,37 @@ fn an_operator_with_assignment_on_an_item_calls_getitem_and_setitem() {
         "},
     );
 }
+
+/// The `__eq__` of a container gives `NotImplemented` to an object of
+/// another type, so the `__eq__` of the object decides.
+#[test]
+fn a_container_takes_the_eq_of_the_other_object() {
+    same_as_cpython(
+        "a_container_takes_the_eq_of_the_other_object",
+        indoc! {"
+            class A:
+                def __eq__(self, o: object) -> bool:
+                    print('A.eq')
+                    return True
+
+            class B:
+                pass
+
+            def igual(x: object, y: object) -> bool:
+                return x == y
+
+            t: tuple[int, ...] = (1, 2)
+            xs = [1]
+            d = {1: 2}
+            s = {1}
+            print(t == A(), xs == A(), d == A(), s == A())
+            print(t != A(), xs != A(), d != A(), s != A())
+            print(A() == t, A() != xs)
+            print(igual(t, A()), igual(xs, A()), igual(d, A()), igual(s, A()))
+            print(igual(t, B()), igual(xs, B()), igual(xs, [1]))
+            ys: list[A | list[int]] = [A(), [1], [2]]
+            for y in ys:
+                print(xs == y, y == xs, xs != y)
+        "},
+    );
+}

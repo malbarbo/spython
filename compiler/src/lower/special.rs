@@ -253,7 +253,7 @@ impl Lowering<'_, '_> {
             (name.to_owned(), left, right, Rep::Bool, site),
             &|class| method(class, name),
             (&|class| method(class, reflected), false),
-            &|_, _| true,
+            &|left, right| self.descends(right, left),
             &|(func, _), object, other, site| self.call_operator(c, func, object, other, site),
             &|_, _| Ok(vec![Stmt::Unreachable]),
         )
@@ -292,7 +292,12 @@ impl Lowering<'_, '_> {
             (format!("{op:?}"), left, right, Rep::Bool, site),
             method,
             (method, false),
-            &|_, _| true,
+            // The `__eq__` of a container of the prelude gives
+            // `NotImplemented` to an object of a class of the program.
+            &|left, right| {
+                self.descends(right, left)
+                    || (self.copy_file(left).is_some() && self.copy_file(right).is_none())
+            },
             &|method, object, other, site| Ok(self.call_eq(method, object, other, site)),
             &|v, w| {
                 let eq = self.object_eq(
@@ -375,7 +380,9 @@ impl Lowering<'_, '_> {
             ),
             &|class| method(class, name),
             (&|class| method(class, reflected), true),
-            &|left, right| method(right, reflected) != method(left, reflected),
+            &|left, right| {
+                self.descends(right, left) && method(right, reflected) != method(left, reflected)
+            },
             &|(func, _), object, other, site| {
                 let call = self.call_operator(node, func, object, other, site)?;
                 Ok(self.coerce(call, ret).expect("the join holds every result"))
@@ -741,9 +748,9 @@ impl Lowering<'_, '_> {
     /// `direct` gives the method that the operator calls on an object of a
     /// class on the left, and `reflected` the one on the right, each with
     /// whether the value is the `not` of the result of the method. The
-    /// reflected method of the right object comes first when its class is
-    /// a proper subclass of the class of the left object and `first` takes
-    /// the two classes. Then comes the method of the left object, and then
+    /// reflected method of the right object comes first when `first` takes
+    /// the class of the left object and its own, two classes that differ.
+    /// Then comes the method of the left object, and then
     /// the reflected method of the right object, which `arith` skips when
     /// the two objects have the same class, as CPython does for an
     /// arithmetic operator. `call` calls a method with an object and the
@@ -771,9 +778,7 @@ impl Lowering<'_, '_> {
                 let ancestors = lefts
                     .iter()
                     .copied()
-                    .filter(|left| {
-                        left != right && self.descends(*right, *left) && first(*left, *right)
-                    })
+                    .filter(|left| left != right && first(*left, *right))
                     .collect();
                 (*right, ancestors)
             })
