@@ -1464,7 +1464,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let class = rep.class()?;
         let unit = self.prelude_unit("list")?;
         let is_list = self.copy_file(class) == Some(unit.file)
-            && self.classes.borrow().get(class).def.name.as_str() == "List";
+            && self.classes.borrow().get(class).name() == "List";
         is_list.then_some(class)
     }
 

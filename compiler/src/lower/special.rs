@@ -313,7 +313,7 @@ impl Lowering<'_, '_> {
             .join_all(rets)
             .ok_or_else(|| unsupported(node, "methods of an operator with results of two types"))?;
         let message = |class: ClassId| {
-            let name = self.classes.borrow().get(class).def.name.to_string();
+            let name = self.classes.borrow().get(class).name().to_owned();
             format!(
                 "unsupported operand type(s) for {}: '{name}' and '{name}'",
                 operator_symbol(op, augmented)

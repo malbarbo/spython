@@ -207,7 +207,9 @@ type Checked = Vec<(String, Shape)>;
 
 /// A class of the module, with what the lowering knows of it.
 pub(super) struct Declared<'a> {
-    pub def: &'a ast::StmtClassDef,
+    /// The `class` statement of the class, and `None` for a class that the
+    /// compiler makes.
+    pub statement: Option<&'a ast::StmtClassDef>,
     /// `true` when the program asks which globals got a value first.
     pub ordered: bool,
     pub kind: Kind,
@@ -276,7 +278,17 @@ pub(super) struct ClassCopy {
     pub types: Vec<(String, TypeArg)>,
 }
 
-impl Declared<'_> {
+impl<'a> Declared<'a> {
+    /// The `class` statement of a class of the program or of the prelude.
+    pub fn def(&self) -> &'a ast::StmtClassDef {
+        self.statement.expect("a class with a class statement")
+    }
+
+    /// The name of the class.
+    pub fn name(&self) -> &str {
+        self.def().name.as_str()
+    }
+
     /// The function that gives the `repr` of an object or `None` when
     /// `repr` is `true`, and the one that gives the `str` otherwise.
     fn or_none(&mut self, repr: bool) -> &mut Option<FuncId> {
@@ -369,7 +381,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut classes = self.classes.borrow_mut();
         let id = ClassId::new(classes.list.len());
         classes.list.push(Declared {
-            def,
+            statement: Some(def),
             ordered: false,
             kind,
             base,
@@ -468,7 +480,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut classes = self.classes.borrow_mut();
         let id = ClassId::new(classes.list.len());
         classes.list.push(Declared {
-            def,
+            statement: Some(def),
             ordered: false,
             kind: Kind::Plain,
             base: None,
@@ -552,7 +564,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         base.nodes.clone(),
                     )
                 });
-                (declared.def, declared.checked.clone(), base)
+                (declared.def(), declared.checked.clone(), base)
             };
             // The fields of the base come first, and a field that the class
             // declares again keeps its place, with the default of the class.
@@ -945,7 +957,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         classes
             .list
             .iter()
-            .position(|declared| std::ptr::eq(declared.def, def))
+            .position(|declared| declared.statement.is_some_and(|own| std::ptr::eq(own, def)))
             .map(ClassId::new)
             .ok_or_else(|| unsupported(def, "a class in an if or a while"))
     }
@@ -1113,7 +1125,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             rep if self.list_object(rep).is_some() => Some("list".to_owned()),
             Rep::Object(class) if self.is_mutable(class) => Some(format!(
                 "__main__.{}",
-                self.classes.borrow().get(class).def.name
+                self.classes.borrow().get(class).name()
             )),
             Rep::ObjectOrNone(_) | Rep::Uniform
                 if self.may_be_mutable(expr_shape(self.model(), value)) =>
@@ -1498,7 +1510,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (def, kind, own_str) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
-            (declared.def, declared.kind, declared.own_str)
+            (declared.def(), declared.kind, declared.own_str)
         };
         if kind != Kind::Enum {
             return self.exact_repr(class);
@@ -1551,7 +1563,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (def, kind, own_repr) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
-            (declared.def, declared.kind, declared.own_repr)
+            (declared.def(), declared.kind, declared.own_repr)
         };
         if let Some(func) = own_repr {
             return Ok(func);
@@ -1595,7 +1607,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (def, fields) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
-            (declared.def, declared.fields.clone())
+            (declared.def(), declared.fields.clone())
         };
         let params = vec![Rep::Object(class)];
         let wrapper = self.reserve(params.clone(), Rep::Str);
@@ -2604,15 +2616,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(Shape::Class(class)) => classes.ids.get(&class).copied(),
             // The checker sees each class of a name with two classes in a
             // function.
-            _ if classes
-                .list
-                .iter()
-                .filter(|c| c.def.name.as_str() == id)
-                .count()
-                > 1 =>
-            {
-                None
-            }
+            _ if classes.list.iter().filter(|c| c.name() == id).count() > 1 => None,
             _ => Some(named),
         }
     }
@@ -2936,7 +2940,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut ancestors: Vec<_> = base
             .into_iter()
             .flat_map(|base| classes.chain(base))
-            .map(|class| classes.get(class).def)
+            .map(|class| classes.get(class).def())
             .collect();
         ancestors.reverse();
         ancestors

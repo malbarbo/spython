@@ -208,7 +208,7 @@ impl Lowering<'_, '_> {
         let (def, fields) = {
             let classes = self.classes.borrow();
             let declared = classes.get(owner);
-            (declared.def, declared.fields.len())
+            (declared.def(), declared.fields.len())
         };
         let hash = match self.hash_source(owner) {
             // `__hash__` gives an `int`, whose `hash` takes -1 to -2.
