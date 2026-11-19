@@ -6,8 +6,34 @@ from __spython_prelude__.intrinsics import (
     builder_new,
     code_point,
     parse_float,
+    stop,
 )
 from __spython_prelude__.str import hex_digit, repr_of
+
+
+def as_integer_ratio(x: float) -> tuple[int, int]:
+    """The least numerator and the positive denominator whose ratio is `x`. The denominator is a
+    power of 2, so `x` doubles until it has no fraction."""
+    if x != x:
+        raise ValueError("cannot convert NaN to integer ratio")
+    if x - x != 0.0:
+        raise OverflowError("cannot convert Infinity to integer ratio")
+    den = 1.0
+    while x % 1.0 != 0.0:
+        if den * 2.0 > 1073741823.0:
+            ratio_too_large()
+        x *= 2.0
+        den *= 2.0
+    if x > 1073741823.0 or x < -1073741824.0:
+        ratio_too_large()
+    return (int(x), int(den))
+
+
+def ratio_too_large() -> None:
+    stop(
+        "the result of as_integer_ratio does not fit in an int, which goes from -1073741824 to "
+        + "1073741823"
+    )
 
 
 def divmod_of(a: float, b: float) -> tuple[float, float]:

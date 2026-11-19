@@ -57,6 +57,10 @@ def conjugate(n: int) -> int:
     return n
 
 
+def as_integer_ratio(n: int) -> tuple[int, int]:
+    return (n, 1)
+
+
 def is_integer(n: int) -> bool:
     return True
 

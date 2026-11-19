@@ -389,3 +389,50 @@ fn divmod_of_an_int_by_zero_raises_zero_division_error() {
         "},
     );
 }
+
+/// `as_integer_ratio` of an `int` is the `int` over 1, and that of a
+/// `float` the least ratio with a power of 2 below.
+#[test]
+fn as_integer_ratio_follows_python() {
+    same_as_cpython(
+        "as_integer_ratio_follows_python",
+        indoc! {"
+            import math
+
+            print((2.5).as_integer_ratio(), (-0.75).as_integer_ratio(), (0.0).as_integer_ratio())
+            print((-0.0).as_integer_ratio(), (1e9).as_integer_ratio(), (3.0).as_integer_ratio())
+            print((5).as_integer_ratio(), (-7).as_integer_ratio(), (1 / 1024).as_integer_ratio())
+            x = 0.375
+            n, d = x.as_integer_ratio()
+            print(n, d, n / d == x)
+            for v in [math.nan, math.inf]:
+                print(v)
+            print(math.nan.as_integer_ratio())
+        "},
+    );
+}
+
+#[test]
+fn as_integer_ratio_of_an_infinity_raises_overflow_error() {
+    same_as_cpython(
+        "as_integer_ratio_of_an_infinity_raises_overflow_error",
+        indoc! {"
+            x = -1e308 * 10
+            print(x.as_integer_ratio())
+        "},
+    );
+}
+
+#[test]
+fn as_integer_ratio_outside_31_bits_stops_the_program() {
+    stops_at_the_int_limit(
+        "as_integer_ratio_outside_31_bits_stops_the_program",
+        indoc! {"
+            print((0.1).as_integer_ratio())
+        "},
+        "",
+        1,
+        "    print((0.1).as_integer_ratio())\n          ~~~~~~~~~~~~~~~~~~~~~~^^\n",
+        "of as_integer_ratio",
+    );
+}
