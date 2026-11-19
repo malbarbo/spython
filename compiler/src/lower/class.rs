@@ -1897,16 +1897,28 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             let end = if count == 1 { ",)" } else { ")" };
             parts.push(Expr::Str(end.to_owned()));
-            Expr::IfElse {
-                cond: Box::new(Expr::InRepr(Box::new(own(class)))),
-                then: Box::new(Expr::Str("(...)".to_owned())),
-                else_: Box::new(Expr::DuringRepr {
-                    object: Box::new(own(class)),
-                    value: Box::new(Expr::Join {
-                        parts,
-                        site: Site::NONE,
+            let text = Expr::Join {
+                parts,
+                site: Site::NONE,
+            };
+            // Only an item that holds an object may hold the tuple again.
+            let primitive = self.field_reps(class).iter().all(|rep| {
+                matches!(
+                    rep,
+                    Rep::Int | Rep::Float | Rep::Bool | Rep::Str | Rep::None | Rep::StrOrNone
+                )
+            });
+            if primitive {
+                text
+            } else {
+                Expr::IfElse {
+                    cond: Box::new(Expr::InRepr(Box::new(own(class)))),
+                    then: Box::new(Expr::Str("(...)".to_owned())),
+                    else_: Box::new(Expr::DuringRepr {
+                        object: Box::new(own(class)),
+                        value: Box::new(text),
                     }),
-                }),
+                }
             }
         };
         let func = self.generated(
