@@ -1879,7 +1879,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// which a list among its items may hold, writes `(...)`, as in
     /// CPython.
     fn tuple_repr(&self, class: ClassId) -> Result<FuncId, Error> {
-        let count = self.classes.borrow().get(class).fields.len();
+        let count = self.field_count(class);
         let body = if count == 0 {
             Expr::Str("()".to_owned())
         } else {
