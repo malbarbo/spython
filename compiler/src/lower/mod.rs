@@ -1305,6 +1305,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.reserve_with(params, ret, defaults, true)
     }
 
+    /// [`Self::reserve`] of a function that never raises.
+    fn reserve_quiet(&self, params: Vec<Rep>, ret: Rep) -> FuncId {
+        let defaults = params.iter().map(|_| None).collect();
+        self.reserve_with(params, ret, defaults, false)
+    }
+
     /// [`Self::reserve`] of a function with the global of each default in
     /// `defaults`, which may raise when `raises` is `true`.
     fn reserve_with(

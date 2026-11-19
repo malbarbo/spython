@@ -619,13 +619,7 @@ impl Lowering<'_, '_> {
             } else {
                 vec![Rep::Array(self.copy_array(target)), Rep::Int]
             };
-            let defaults = vec![None];
-            let func = self.reserve_with(
-                vec![Rep::Object(class)],
-                Rep::Object(target),
-                defaults,
-                false,
-            );
+            let func = self.reserve_quiet(vec![Rep::Object(class)], Rep::Object(target));
             self.define_with(func, false, &locals, body);
             func
         });
@@ -793,8 +787,7 @@ impl Lowering<'_, '_> {
             .find(|(class, shown, ..)| *class == target && *shown == seen)
             .map(|(_, _, func, _)| *func);
         found.unwrap_or_else(|| {
-            let defaults = vec![None];
-            let func = self.reserve_with(vec![Rep::Uniform], Rep::Uniform, defaults, false);
+            let func = self.reserve_quiet(vec![Rep::Uniform], Rep::Uniform);
             let mut classes = self.classes.borrow_mut();
             classes.normalizers.push((target, seen, func, 0));
             func
@@ -880,8 +873,7 @@ impl Lowering<'_, '_> {
     /// A function that the compiler writes, as [`Self::generated`] does,
     /// whose code never raises.
     fn quiet(&self, params: Vec<Rep>, ret: Rep, body: Vec<Stmt>) -> FuncId {
-        let defaults = params.iter().map(|_| None).collect();
-        let func = self.reserve_with(params, ret, defaults, false);
+        let func = self.reserve_quiet(params, ret);
         self.define(func, false, body);
         func
     }
