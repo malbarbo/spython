@@ -1130,8 +1130,9 @@ impl Lowering<'_, '_> {
     }
 
     /// Whether `ours op theirs` holds for an order `op` of two items of
-    /// tuples, as a `bool`. A number, a `str` and a tuple have an order,
-    /// and `c` is the comparison that refuses an item of another type.
+    /// tuples, as a `bool`. A number and a `str` have an order, and an
+    /// object takes it from its class, as a list or a tuple does. `c` is
+    /// the comparison that refuses an item of another type.
     fn item_order(
         &self,
         c: &ast::ExprCompare,
@@ -1166,6 +1167,9 @@ impl Lowering<'_, '_> {
         }
         if a == Rep::Str && b == Rep::Str {
             return Ok(Expr::Compare(Box::new(ours), vec![(op, theirs)]));
+        }
+        if a.class().is_some() || b.class().is_some() {
+            return self.special_order(c, op, (ours, None), (theirs, None), Site::NONE);
         }
         Err(unsupported(c, "an order of tuples with items of this type"))
     }

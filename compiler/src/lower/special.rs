@@ -195,7 +195,7 @@ impl Lowering<'_, '_> {
     /// `__lt__` for `<`, and the reflected method of the right object when
     /// the left one has none. The checker proves that one of them has the
     /// method.
-    fn special_order(
+    pub(super) fn special_order(
         &self,
         c: &ast::ExprCompare,
         op: CmpOp,

@@ -190,3 +190,42 @@ fn a_tuple_of_fixed_length_has_the_operations_of_cpython() {
         "},
     );
 }
+
+/// An item of a tuple that is a list, a `tuple[T, ...]` or an object of a
+/// class with `__lt__` gives the order of the tuple, as in CPython.
+#[test]
+fn a_tuple_orders_items_that_are_lists_tuples_and_objects() {
+    same_as_cpython(
+        "a_tuple_orders_items_that_are_lists_tuples_and_objects",
+        indoc! {"
+            class C:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __lt__(self, o: 'C') -> bool:
+                    if self.n == 99:
+                        raise ValueError('99')
+                    return self.n < o.n
+
+                def __repr__(self) -> str:
+                    return 'C(' + str(self.n) + ')'
+
+
+            def ordena(t: tuple[int, ...], u: tuple[int, ...]) -> None:
+                xs = [(1, t), (1, u), (0, t)]
+                print(sorted(xs), (1, t) < (1, u), (1, t) >= (1, u))
+
+
+            ordena((1, 2), (1,))
+            ys = [(2, C(1)), (2, C(0)), (1, C(5))]
+            ys.sort()
+            print(ys, (1, C(1)) < (1, C(2)), max(ys))
+            zs = [(1, 'a', [1.5]), (1, 'a', [0.5, 2.0])]
+            print(sorted(zs, reverse=True), (1, [2]) > (1, [1, 5]))
+            ws = [(1, C(2)), (1, C(99))]
+            ws.sort()
+        "},
+    );
+}
