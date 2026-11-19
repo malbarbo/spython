@@ -74,6 +74,16 @@ class Set[T]:
             self.add(array_get(items, i))
         return self
 
+    def frozen(self) -> Set[T]:
+        """A new `set` with the items of the `set`, put in one by one in the order of its slots.
+        CPython makes a `frozenset` of a display of constants, and the merge of the constants of
+        the code makes the `frozenset` again in this way."""
+        new: Set[T] = Set()
+        for i in range(self.mask + 1):
+            if array_get(self.states, i) == 1:
+                new.add_entry(array_get(self.keys, i), array_get(self.hashes, i))
+        return new
+
     def from_list(self, items: list[T]) -> Set[T]:
         """Puts `items` in the `set`, in order, and gives the `set`, as `set(items)` does."""
         for x in items:

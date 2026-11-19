@@ -100,6 +100,7 @@ pub(crate) fn lower(
         prelude_params: RefCell::new(HashMap::new()),
         types: RefCell::new(Vec::new()),
         raises: Cell::new(false),
+        set_use: Cell::new(None),
         uniform_repr: Cell::new(false),
         object_str: Cell::new(false),
         annotation: Cell::new(None),
@@ -341,6 +342,9 @@ struct Lowering<'a, 'db> {
     /// Whether the code of the function of the prelude that the lowering
     /// is in has an instruction that may raise.
     raises: Cell<bool>,
+    /// The range of the display of a `set` that a `for`, a comprehension
+    /// or an `in` takes, with what takes it.
+    set_use: Cell<Option<(TextRange, expr::SetUse)>>,
     /// Whether the program gives the `repr` of a uniform value.
     uniform_repr: Cell<bool>,
     /// Whether the program writes or gives the `str` of a value of

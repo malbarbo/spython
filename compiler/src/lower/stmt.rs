@@ -444,7 +444,7 @@ impl<'a> Lowering<'a, '_> {
         if let Some(stmts) = self.for_dict(target, iter, body, else_)? {
             return Ok(stmts);
         }
-        let seq = self.expr(iter)?;
+        let seq = self.iterable(iter)?;
         let rep = seq.rep();
         let list = self.list_object(rep);
         if rep != Rep::Str && list.is_none() {
@@ -542,7 +542,7 @@ impl<'a> Lowering<'a, '_> {
         let Some((value, part)) = self.dict_loop(iter) else {
             return Ok(None);
         };
-        let dict = self.expr(value)?;
+        let dict = self.iterable(value)?;
         let Rep::Object(class) = dict.rep() else {
             return Err(unsupported(iter, "a for over this type"));
         };

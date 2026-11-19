@@ -10,6 +10,7 @@ use super::generator::Consume;
 use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
+use crate::cpython::constants::is_constant;
 use crate::ir::{
     ArithOp, BitOp, ClassId, CmpOp, DivOp, Expr, FloatOp, FuncId, LogicOp, MinMaxOp, Rep, Site,
     Stmt,
@@ -524,7 +525,40 @@ impl<'a> Lowering<'a, '_> {
     /// A literal of `set`, an object of the copy of the class `Set` of the
     /// prelude. The items run in order, and then the method `done` puts
     /// them in the `set`, as `BUILD_SET` does.
+    /// `iter`, the iterable of a `for` or of a comprehension, which CPython
+    /// takes as the `frozenset` of a display of a `set` of constants.
+    pub(super) fn iterable(&self, iter: &ast::Expr) -> Result<Expr, Error> {
+        self.display_in(iter, SetUse::Iterated)
+    }
+
+    /// `node`, the right operand of `in`, which CPython takes as the
+    /// `frozenset` of a display of a `set` of constants.
+    fn container(&self, node: &ast::Expr) -> Result<Expr, Error> {
+        self.display_in(node, SetUse::Tested)
+    }
+
+    /// `node`, which `used` takes when it is a display of a `set`.
+    fn display_in(&self, node: &ast::Expr, used: SetUse) -> Result<Expr, Error> {
+        if node.is_set_expr() {
+            self.set_use.set(Some((node.range(), used)));
+        }
+        let value = self.expr(node);
+        self.set_use.set(None);
+        value
+    }
+
+    /// A display of a `set`. The items go in in order, as `BUILD_SET` puts
+    /// them. CPython makes a `frozenset` of a display of constants, once
+    /// from the items and once more from the order of the first one, as
+    /// the merge of the constants of the code does. A `for` takes that
+    /// `frozenset`, and a display of more than two items puts its items in
+    /// an empty `set`, as `set_merge` does.
     fn set(&self, expr: &ast::Expr, set: &ast::ExprSet) -> Result<Expr, Error> {
+        let used = self
+            .set_use
+            .take()
+            .filter(|(range, _)| *range == expr.range())
+            .map(|(_, used)| used);
         let class = self
             .copy_of(expr)
             .ok_or_else(|| unsupported(set, "a set of this type"))?;
@@ -544,7 +578,18 @@ impl<'a> Lowering<'a, '_> {
             self.new_copy(class, Vec::new(), site),
             Expr::Array { array, items },
         ];
-        Ok(generated_call(done, args, Rep::Object(class), site))
+        let built = generated_call(done, args, Rep::Object(class), site);
+        let constant = set.elts.iter().all(is_constant);
+        let method = |name, value| {
+            let func = self.method_func(class, name).expect("a method of Set");
+            generated_call(func, vec![value], Rep::Object(class), site)
+        };
+        Ok(match used {
+            Some(SetUse::Tested) => built,
+            Some(SetUse::Iterated) if constant => method("frozen", built),
+            None if constant && set.elts.len() > 2 => method("copy", method("frozen", built)),
+            _ => built,
+        })
     }
 
     /// A call of `set`, which makes a `set` of the type that the checker
@@ -810,7 +855,7 @@ impl<'a> Lowering<'a, '_> {
             (&*c.ops, &*c.operands)
         {
             let sub = self.expr(left)?;
-            let s = self.expr(right)?;
+            let s = self.container(right)?;
             if s.rep().class().is_some() {
                 let is_in = self.special_contains(c, sub, s)?;
                 return Ok(match op {
@@ -1357,4 +1402,14 @@ pub(super) fn int_literal(node: &impl Ranged, value: Option<i64>) -> Result<Expr
         }
         _ => Err(unsupported(node, "an int that does not fit in 31 bits")),
     }
+}
+
+/// What takes a display of a `set`, which CPython makes a `frozenset` of
+/// when its items are constants.
+#[derive(Clone, Copy)]
+pub(super) enum SetUse {
+    /// A `for` or a comprehension, which iterates the `frozenset`.
+    Iterated,
+    /// The right operand of `in`, which tests the `frozenset`.
+    Tested,
 }

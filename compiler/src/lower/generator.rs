@@ -251,7 +251,7 @@ impl Lowering<'_, '_> {
             return Ok(operands);
         }
         let node = self.dict_loop(iter).map_or(iter, |(dict, _)| dict);
-        Ok(vec![(node.range(), self.expr(node)?)])
+        Ok(vec![(node.range(), self.iterable(node)?)])
     }
 
     /// What a new value of the function of `generator` holds for each name

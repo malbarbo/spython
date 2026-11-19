@@ -552,3 +552,33 @@ fn sets_of_two_types_compare_their_items() {
         "},
     );
 }
+
+/// CPython makes a `frozenset` of a display of more than two constants,
+/// after it folds the operators on constants, and puts its items in an
+/// empty `set`, whose table has another order. A `for` and an `in` take
+/// the `frozenset` itself.
+#[test]
+fn a_display_of_constants_has_the_order_of_cpython() {
+    same_as_cpython(
+        "a_display_of_constants_has_the_order_of_cpython",
+        indoc! {"
+            um = 1
+            print({1, 9, 17, 33, 2, 41, 3}, {um, 9, 17, 33, 2, 41, 3})
+            print({8, 1, 16, 0, 24}, {9, 1, 17}, {1, 9})
+            print({-1, 7, 15, 23, 31}, {1 + 1, 10, 18, 26, 34}, {2 * 3, 14, 22, 30, 38})
+            print({'a', 'b', 'c', 'd', 'e'}, {'a' * 2, 'b', 'c', 'd', 'e'})
+            print({(1, 2), (3, 4), (5, 6), (0, 0), (-1, -1), (7, 1), (2, 9)})
+            print({(um, 2), (3, 4), (5, 6), (0, 0), (-1, -1), (7, 1), (2, 9)})
+            print({'abc'[0], 'b', 'c', 'd', 'e'}, {not 1, 3, 11, 19, 27})
+            print({2 ** 3, 16, 24, 32, 40}, {7 // 2, 11, 19, 27, 35}, {7 % 3, 9, 17, 25, 33})
+            print({1.5, 2.5, 3.5, 4.5, 5.5}, {True, None, 0.5, 'x', 7})
+            print(len({'a' * 5000, 'b', 'c', 'd', 'e'}), {'a' * 2 + 'b', 'b', 'c', 'd', 'e'})
+            print({1 / 2, 9.5, 17.5, 33.5, 2.5}, {-0.0, 0, 1, 9, 17}, {(), (1,), ((2,),)})
+            print({-(-3), ~5, +7, 15, 23}, {3 << 2, 12 >> 1, 5 & 3, 5 | 8, 5 ^ 1})
+            for x in {1, 9, 17, 33, 2, 41, 3}:
+                print(x)
+            print([x for x in {1, 9, 17, 33, 2, 41, 3}], 41 in {1, 9, 17, 33, 2, 41, 3})
+            print(set({1, 9, 17, 33, 2, 41, 3}))
+        "},
+    );
+}
