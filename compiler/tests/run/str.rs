@@ -787,3 +787,22 @@ fn partition_and_rpartition_follow_python() {
         "},
     );
 }
+
+/// `startswith` and `endswith` take a tuple of strings too, and give
+/// `True` when one of them matches.
+#[test]
+fn startswith_and_endswith_take_a_tuple() {
+    same_as_cpython(
+        "startswith_and_endswith_take_a_tuple",
+        indoc! {"
+            print('ab'.startswith(('x', 'a')), 'ab'.startswith(()), 'ab'.startswith(('x', 'b'), 1))
+            print('abc'.endswith(('b', 'x'), 0, 2))
+            exts = ('.py', '.txt')
+            for nome in ['a.py', 'b.txt', 'c.md', '.py']:
+                print(nome, nome.endswith(exts), nome.startswith(exts), nome.endswith('.md'))
+            t: tuple[str, ...] = ('', 'z')
+            print('abc'.startswith(t, 5), 'abc'.startswith('', 3), 'abc'.startswith('', 4))
+            print('abc'.endswith(t, -1, -5), 'abc'.endswith('', -1, -5), 'abc'.startswith('bc', -2))
+        "},
+    );
+}

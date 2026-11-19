@@ -202,25 +202,56 @@ def count(s: str, sub: str, start: int | None = None, end: int | None = None) ->
 
 
 def startswith(
-    s: str, prefix: str, start: int | None = None, end: int | None = None
+    s: str,
+    prefix: str | tuple[str, ...],
+    start: int | None = None,
+    end: int | None = None,
 ) -> bool:
+    """Returns `True` if `s[start:end]` starts with `prefix`, or with an item of `prefix` when it
+    is a tuple, `False` otherwise."""
     n = len(s)
     first = slice_start(start, n)
-    last = slice_end(end, n) - len(prefix)
-    if last < first:
+    last = slice_end(end, n)
+    if isinstance(prefix, str):
+        return starts_at(s, prefix, first, last)
+    for p in prefix:
+        if starts_at(s, p, first, last):
+            return True
+    return False
+
+
+def endswith(
+    s: str,
+    suffix: str | tuple[str, ...],
+    start: int | None = None,
+    end: int | None = None,
+) -> bool:
+    """Returns `True` if `s[start:end]` ends with `suffix`, or with an item of `suffix` when it is
+    a tuple, `False` otherwise."""
+    n = len(s)
+    first = slice_start(start, n)
+    last = slice_end(end, n)
+    if isinstance(suffix, str):
+        return ends_at(s, suffix, first, last)
+    for p in suffix:
+        if ends_at(s, p, first, last):
+            return True
+    return False
+
+
+def starts_at(s: str, prefix: str, first: int, last: int) -> bool:
+    """Returns `True` if `s[first:last]` starts with `prefix`, `False` otherwise."""
+    if last - len(prefix) < first:
         return False
     return found_at(s, prefix, first)
 
 
-def endswith(
-    s: str, suffix: str, start: int | None = None, end: int | None = None
-) -> bool:
-    n = len(s)
-    first = slice_start(start, n)
-    last = slice_end(end, n) - len(suffix)
-    if last < first:
+def ends_at(s: str, suffix: str, first: int, last: int) -> bool:
+    """Returns `True` if `s[first:last]` ends with `suffix`, `False` otherwise."""
+    at = last - len(suffix)
+    if at < first:
         return False
-    return found_at(s, suffix, last)
+    return found_at(s, suffix, at)
 
 
 def partition(s: str, sep: str) -> tuple[str, str, str]:

@@ -92,7 +92,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("e_set_isdisjoint", Unsupported, "part 7d"),
     ("e_set_pop", Unsupported, "part 7d"),
     ("e_set_union_m", Unsupported, "part 7d"),
-    ("e_startswith_tuple", Unsupported, "part 7b"),
     ("ellipsis_stmt", Unsupported, "part 7f"),
     ("empty_class", Unsupported, "part 7f"),
     ("enum_flag", Unsupported, "part 7f"),
