@@ -446,9 +446,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         name: &str,
         args: Vec<Expr>,
     ) -> Result<Expr, Error> {
-        let (func, args) = self.list_args(node, name, args)?;
-        let site = self.call_site(func, node);
-        Ok(self.prelude_call_of(func, args, site))
+        self.module_call(node, "list", name, args)
     }
 
     /// [`Self::list_call`] with the call at `site`.
@@ -459,9 +457,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         args: Vec<Expr>,
         site: Site,
     ) -> Result<Expr, Error> {
-        let (func, args) = self.list_args(node, name, args)?;
-        let raises = self.funcs.borrow().raises.get(func.index()).copied();
-        Ok(self.prelude_call_of(func, args, raises.unwrap_or(true).then_some(site)))
+        self.module_call_at("list", node, name, args, site)
     }
 
     /// [`Self::list_call_at`] of the function `name` of the module
@@ -474,17 +470,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         args: Vec<Expr>,
         site: Site,
     ) -> Result<Expr, Error> {
-        let unit = self.prelude_unit(module).expect("a module of the prelude");
-        let (func, args) = self
-            .generic_args(
-                node,
-                (unit, name),
-                (args, &[]),
-                (false, "a call with these arguments"),
-            )?
-            .expect("a function of the module");
-        let raises = self.funcs.borrow().raises.get(func.index()).copied();
-        Ok(self.prelude_call_of(func, args, raises.unwrap_or(true).then_some(site)))
+        self.module_call_hinted(module, node, name, (args, &[]), site)
     }
 
     /// [`Self::module_call_at`] where `hints` gives the type of each
@@ -497,15 +483,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (args, hints): (Vec<Expr>, &[Option<TypeArg>]),
         site: Site,
     ) -> Result<Expr, Error> {
-        let unit = self.prelude_unit(module).expect("a module of the prelude");
-        let (func, args) = self
-            .generic_args(
-                node,
-                (unit, name),
-                (args, hints),
-                (false, "a call with these arguments"),
-            )?
-            .expect("a function of the module");
+        let (func, args) = self.module_args(module, node, name, (args, hints))?;
         let raises = self.funcs.borrow().raises.get(func.index()).copied();
         Ok(self.prelude_call_of(func, args, raises.unwrap_or(true).then_some(site)))
     }
@@ -529,37 +507,29 @@ impl<'a, 'db> Lowering<'a, 'db> {
         name: &str,
         args: Vec<Expr>,
     ) -> Result<Expr, Error> {
-        let unit = self.prelude_unit(module).expect("a module of the prelude");
-        let (func, args) = self
-            .generic_args(
-                node,
-                (unit, name),
-                (args, &[]),
-                (false, "a call with these arguments"),
-            )?
-            .expect("a function of the module");
+        let (func, args) = self.module_args(module, node, name, (args, &[]))?;
         let site = self.call_site(func, node);
         Ok(self.prelude_call_of(func, args, site))
     }
 
-    /// The function `name` of the module `list` of the prelude, in the copy
-    /// for the reps of `given`, with `given` as its arguments.
-    fn list_args(
+    /// The function `name` of the module `module` of the prelude, in the
+    /// copy for the reps of `given` and the types of `hints`, with `given`
+    /// as its arguments.
+    fn module_args(
         &self,
+        module: &str,
         node: &impl Ranged,
         name: &str,
-        given: Vec<Expr>,
+        (given, hints): (Vec<Expr>, &[Option<TypeArg>]),
     ) -> Result<(FuncId, Vec<Expr>), Error> {
-        let unit = self
-            .prelude_unit("list")
-            .expect("the module list of the prelude");
+        let unit = self.prelude_unit(module).expect("a module of the prelude");
         let found = self.generic_args(
             node,
             (unit, name),
-            (given, &[]),
+            (given, hints),
             (false, "a call with these arguments"),
         )?;
-        Ok(found.expect("a function of the module list"))
+        Ok(found.expect("a function of the module"))
     }
 
     /// The function `name` of `unit`, a module of the prelude, in the copy
