@@ -5,7 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::expr_shape;
 
-use super::class::{generated_call, param};
+use super::class::{generated_call, param, try_if_exact};
 use super::{Lowering, TypeArg, read, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, Expr, Place, Rep, Site, Stmt, VarId};
@@ -67,20 +67,15 @@ impl Lowering<'_, '_> {
             Rep::Uniform if !own.is_empty() => {
                 let mut body = Vec::new();
                 for class in own {
-                    let object = Expr::AsExact {
-                        value: Box::new(param(1, rep)),
+                    body.push(try_if_exact(
+                        || param(1, rep),
                         class,
-                    };
-                    let text =
-                        self.percent_object(node, param(0, Rep::Str), object, class, site)?;
-                    body.push(Stmt::If {
-                        cond: Expr::IsExact {
-                            value: Box::new(param(1, rep)),
-                            class,
+                        |object| {
+                            let template = param(0, Rep::Str);
+                            let text = self.percent_object(node, template, object, class, site)?;
+                            Ok(vec![Stmt::Return(Some(text))])
                         },
-                        then: vec![Stmt::Return(Some(text))],
-                        else_: Vec::new(),
-                    });
+                    )?);
                 }
                 let hint = self.union_hint(right_node, rep);
                 let text = self.percent_one(node, param(0, Rep::Str), param(1, rep), hint, site)?;

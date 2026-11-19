@@ -6,7 +6,7 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::KnownClass;
 use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
-use super::class::{Kind, generated_call, param};
+use super::class::{Kind, generated_call, if_exact, param};
 use super::expr::float_value;
 use super::special::Operand;
 use super::{Lowering, read, unsupported};
@@ -815,53 +815,41 @@ impl Lowering<'_, '_> {
                 continue;
             }
             let uniform = || param(0, Rep::Uniform);
-            let mut body = vec![Stmt::If {
-                cond: Expr::IsExact {
-                    value: Box::new(uniform()),
-                    class: target,
-                },
-                then: vec![Stmt::Return(Some(uniform()))],
-                else_: Vec::new(),
-            }];
+            let mut body = vec![if_exact(uniform, target, |_| {
+                vec![Stmt::Return(Some(uniform()))]
+            })];
             for class in (0..count).map(ClassId::new) {
                 if class == target || !self.is_tuple_like(class) {
                     continue;
                 }
                 let then = if self.descends(class, target) {
-                    Stmt::Return(Some(uniform()))
+                    if_exact(uniform, class, |_| vec![Stmt::Return(Some(uniform()))])
                 } else if seen && self.is_named_tuple_class(class) {
                     if self.tuple_conversion(class, target).is_none() {
                         continue;
                     }
-                    Stmt::Raise {
-                        class: Class::Limit,
-                        arg: Some(Expr::Str(
-                            "the NamedTuple cannot become a tuple of another type".to_owned(),
-                        )),
-                        site: Site::NONE,
-                    }
+                    if_exact(uniform, class, |_| {
+                        vec![Stmt::Raise {
+                            class: Class::Limit,
+                            arg: Some(Expr::Str(
+                                "the NamedTuple cannot become a tuple of another type".to_owned(),
+                            )),
+                            site: Site::NONE,
+                        }]
+                    })
                 } else {
                     let Some(convert) = self.tuple_conversion(class, target) else {
                         continue;
                     };
-                    let object = Expr::AsExact {
-                        value: Box::new(uniform()),
-                        class,
-                    };
-                    let converted = quiet_call(convert, vec![object], Rep::Object(target));
-                    Stmt::Return(Some(Expr::Widen {
-                        value: Box::new(converted),
-                        rep: Rep::Uniform,
-                    }))
+                    if_exact(uniform, class, |object| {
+                        let converted = quiet_call(convert, vec![object], Rep::Object(target));
+                        vec![Stmt::Return(Some(Expr::Widen {
+                            value: Box::new(converted),
+                            rep: Rep::Uniform,
+                        }))]
+                    })
                 };
-                body.push(Stmt::If {
-                    cond: Expr::IsExact {
-                        value: Box::new(uniform()),
-                        class,
-                    },
-                    then: vec![then],
-                    else_: Vec::new(),
-                });
+                body.push(then);
             }
             body.push(Stmt::Return(Some(uniform())));
             self.define(func, false, body);
@@ -1235,14 +1223,7 @@ impl Lowering<'_, '_> {
             .method_func(uniforms, "__eq__")
             .expect("Tuple has __eq__");
         let body = vec![
-            Stmt::If {
-                cond: Expr::IsExact {
-                    value: Box::new(other()),
-                    class,
-                },
-                then: vec![Stmt::Return(Some(same_class))],
-                else_: Vec::new(),
-            },
+            if_exact(other, class, |_| vec![Stmt::Return(Some(same_class))]),
             Stmt::Assign {
                 targets: vec![Place::Local(VarId::new(2))],
                 value: quiet_call(
@@ -1251,19 +1232,14 @@ impl Lowering<'_, '_> {
                     Rep::Uniform,
                 ),
             },
-            Stmt::If {
-                cond: Expr::IsExact {
-                    value: Box::new(held()),
-                    class: uniforms,
-                },
-                then: vec![Stmt::Return(Some(generated_call(
+            if_exact(held, uniforms, |_| {
+                vec![Stmt::Return(Some(generated_call(
                     eq,
                     vec![converted, held()],
                     Rep::Bool,
                     Site::NONE,
-                )))],
-                else_: Vec::new(),
-            },
+                )))]
+            }),
             Stmt::Return(Some(Expr::Bool(false))),
         ];
         let func = self.reserve(vec![Rep::Object(class), Rep::Uniform], Rep::Bool);

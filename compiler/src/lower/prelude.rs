@@ -10,7 +10,7 @@ use ty_python_semantic::types::lowering::{DefId, Shape, call_bindings, expr_shap
 
 use std::rc::Rc;
 
-use super::class::{generated_call, param};
+use super::class::{generated_call, if_exact, param};
 use super::{Loaded, Lowering, PreludeParams, Sig, TypeArg, Unit, params_of, unsupported};
 use crate::Error;
 use crate::cpython::names;
@@ -617,22 +617,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn exact_of(&self, class: ClassId, other: Expr) -> Expr {
         let rep = Rep::ObjectOrNone(class);
         let other = self.coerce(other, Rep::Uniform).expect("a value as object");
-        let found = Expr::AsExact {
-            value: Box::new(param(0, Rep::Uniform)),
-            class,
-        };
         let body = vec![
-            Stmt::If {
-                cond: Expr::IsExact {
-                    value: Box::new(param(0, Rep::Uniform)),
-                    class,
+            if_exact(
+                || param(0, Rep::Uniform),
+                class,
+                |found| {
+                    vec![Stmt::Return(Some(
+                        self.coerce(found, rep)
+                            .expect("an object as an object or None"),
+                    ))]
                 },
-                then: vec![Stmt::Return(Some(
-                    self.coerce(found, rep)
-                        .expect("an object as an object or None"),
-                ))],
-                else_: Vec::new(),
-            },
+            ),
             Stmt::Return(Some(
                 self.coerce(Expr::None, rep)
                     .expect("None as an object or None"),
@@ -683,14 +678,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             _ => param(0, rep),
         };
         for class in classes {
-            body.push(Stmt::If {
-                cond: Expr::IsExact {
-                    value: Box::new(object()),
-                    class,
-                },
-                then: vec![name(&self.type_name_of(class))],
-                else_: Vec::new(),
-            });
+            body.push(if_exact(object, class, |_| {
+                vec![name(&self.type_name_of(class))]
+            }));
         }
         if rep == Rep::Uniform {
             body.extend(primitive_tests(

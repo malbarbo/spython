@@ -7,7 +7,7 @@ use ruff_text_size::{Ranged, TextRange};
 
 use ty_python_semantic::types::lowering::Shape;
 
-use super::class::{Kind, generated_call, param, widen};
+use super::class::{Kind, generated_call, if_exact, param, widen};
 use super::{Error, Lowering, unsupported};
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
 
@@ -174,23 +174,14 @@ impl Lowering<'_, '_> {
                 continue;
             }
             let hash = self.exact_hash(class)?;
-            let object = Expr::AsExact {
-                value: Box::new(uniform()),
-                class,
-            };
-            body.push(Stmt::If {
-                cond: Expr::IsExact {
-                    value: Box::new(uniform()),
-                    class,
-                },
-                then: vec![Stmt::Return(Some(generated_call(
+            body.push(if_exact(uniform, class, |object| {
+                vec![Stmt::Return(Some(generated_call(
                     hash,
                     vec![widen(object, self.self_rep(hash))],
                     Rep::Hash,
                     Site::NONE,
-                )))],
-                else_: Vec::new(),
-            });
+                )))]
+            }));
         }
         body.push(Stmt::Return(Some(Expr::Hash(Box::new(uniform())))));
         self.define(func, false, body);

@@ -5,6 +5,7 @@
 //! nor of the annotations.
 
 use std::collections::HashMap;
+use std::convert::Infallible;
 
 use ruff_db::files::File;
 use ruff_python_ast as ast;
@@ -3629,6 +3630,37 @@ pub(super) fn generated_call(func: FuncId, args: Vec<Expr>, rep: Rep, site: Site
         site: Some(site),
         check: None,
     }
+}
+
+/// The `if` that runs `then` when the class of `value()` is exactly
+/// `class`. `then` takes the value as an object of `class`.
+pub(super) fn if_exact(
+    value: impl Fn() -> Expr,
+    class: ClassId,
+    then: impl FnOnce(Expr) -> Vec<Stmt>,
+) -> Stmt {
+    let Ok(stmt) = try_if_exact(value, class, |object| Ok::<_, Infallible>(then(object)));
+    stmt
+}
+
+/// [`if_exact`] with a `then` that may fail.
+pub(super) fn try_if_exact<E>(
+    value: impl Fn() -> Expr,
+    class: ClassId,
+    then: impl FnOnce(Expr) -> Result<Vec<Stmt>, E>,
+) -> Result<Stmt, E> {
+    let object = Expr::AsExact {
+        value: Box::new(value()),
+        class,
+    };
+    Ok(Stmt::If {
+        cond: Expr::IsExact {
+            value: Box::new(value()),
+            class,
+        },
+        then: then(object)?,
+        else_: Vec::new(),
+    })
 }
 
 /// The path of the module `reprlib` of CPython 3.13 on Linux.

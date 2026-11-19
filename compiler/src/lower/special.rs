@@ -5,7 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
-use super::class::{generated_call, param, widen};
+use super::class::{generated_call, if_exact, param, widen};
 use super::{Lowering, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -552,24 +552,15 @@ impl Lowering<'_, '_> {
         let mut body = Vec::new();
         for class in classes {
             let func = self.exact_truth(class)?;
-            let object = Expr::AsExact {
-                value: Box::new(uniform()),
-                class,
-            };
-            let truth = generated_call(
-                func,
-                vec![widen(object, self.self_rep(func))],
-                Rep::Bool,
-                site,
-            );
-            body.push(Stmt::If {
-                cond: Expr::IsExact {
-                    value: Box::new(uniform()),
-                    class,
-                },
-                then: vec![Stmt::Return(Some(truth))],
-                else_: Vec::new(),
-            });
+            body.push(if_exact(uniform, class, |object| {
+                let object = widen(object, self.self_rep(func));
+                vec![Stmt::Return(Some(generated_call(
+                    func,
+                    vec![object],
+                    Rep::Bool,
+                    site,
+                )))]
+            }));
         }
         body.push(Stmt::Return(Some(Expr::Truth(Box::new(uniform())))));
         let func = self.generated(vec![Rep::Uniform], Rep::Bool, body);
