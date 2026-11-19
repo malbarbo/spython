@@ -117,14 +117,6 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// Returns `true` if `class` is a copy of the class `name` of the
-    /// module `module` of the prelude, `false` otherwise.
-    fn is_copy(&self, class: ClassId, module: &str, name: &str) -> bool {
-        self.prelude_unit(module)
-            .is_some_and(|unit| self.copy_file(class) == Some(unit.file))
-            && self.classes.borrow().get(class).name() == name
-    }
-
     /// `template % object`, for an `object` of `class`.
     fn percent_object(
         &self,

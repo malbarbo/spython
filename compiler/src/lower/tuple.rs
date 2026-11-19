@@ -32,11 +32,8 @@ impl Lowering<'_, '_> {
     /// holds, the class of a `tuple[T, ...]`, which may hold `None` too,
     /// and `None` for a rep of another type.
     pub(super) fn tuple_copy(&self, rep: Rep) -> Option<ClassId> {
-        let class = rep.class()?;
-        let unit = self.prelude_unit("tuple")?;
-        let is_copy = self.copy_file(class) == Some(unit.file)
-            && self.classes.borrow().get(class).name() == "Tuple";
-        is_copy.then_some(class)
+        rep.class()
+            .filter(|class| self.is_copy(*class, "tuple", "Tuple"))
     }
 
     /// Returns `true` if `class` is the class of a tuple of a fixed length

@@ -1575,11 +1575,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// holds, which may hold `None` too, and `None` for a rep of another
     /// type.
     pub(super) fn list_class(&self, rep: Rep) -> Option<ClassId> {
-        let class = rep.class()?;
-        let unit = self.prelude_unit("list")?;
-        let is_list = self.copy_file(class) == Some(unit.file)
-            && self.classes.borrow().get(class).name() == "List";
-        is_list.then_some(class)
+        rep.class()
+            .filter(|class| self.is_copy(*class, "list", "List"))
+    }
+
+    /// Returns `true` if `class` is a copy of the class `name` of the
+    /// module `module` of the prelude, `false` otherwise.
+    pub(super) fn is_copy(&self, class: ClassId, module: &str, name: &str) -> bool {
+        self.prelude_unit(module)
+            .is_some_and(|unit| self.copy_file(class) == Some(unit.file))
+            && self.classes.borrow().get(class).name() == name
     }
 
     /// The copy of the class `List` of the prelude whose objects `rep`
