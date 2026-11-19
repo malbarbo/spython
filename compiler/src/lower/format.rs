@@ -279,15 +279,8 @@ impl<'n> Lowering<'_, '_> {
         parts: &mut Vec<Expr>,
     ) -> Result<Next, Error> {
         let site = self.site(call.range());
-        let fail = |parts: &mut Vec<Expr>, text: &str| -> Result<Next, Error> {
-            let error = self.prelude_call_at(
-                "format",
-                "template_error",
-                vec![Expr::Str(text.to_owned())],
-                site,
-            )?;
-            parts.push(error);
-            Ok(Next::Stop)
+        let fail = |parts: &mut Vec<Expr>, text: &str| {
+            self.template_fail(parts, "template_error", text, site)
         };
         if depth == 0 {
             return fail(parts, "Max string recursion exceeded");
@@ -351,11 +344,8 @@ impl<'n> Lowering<'_, '_> {
         parts: &mut Vec<Expr>,
     ) -> Result<Next, Error> {
         let site = self.site(call.range());
-        let fail = |parts: &mut Vec<Expr>, function: &str, text: &str| -> Result<Next, Error> {
-            let error =
-                self.prelude_call_at("format", function, vec![Expr::Str(text.to_owned())], site)?;
-            parts.push(error);
-            Ok(Next::Stop)
+        let fail = |parts: &mut Vec<Expr>, function: &str, text: &str| {
+            self.template_fail(parts, function, text, site)
         };
         let name_start = *i;
         let mut stop = None;
@@ -478,6 +468,21 @@ impl<'n> Lowering<'_, '_> {
         let spec = joined(spec_parts, site);
         parts.push(self.format_of(node, value, spec, range)?);
         Ok(Next::Continue)
+    }
+
+    /// Pushes to `parts` the call of `function` of `format.py`, which
+    /// raises the error of a template with `text`, and ends the call.
+    fn template_fail(
+        &self,
+        parts: &mut Vec<Expr>,
+        function: &str,
+        text: &str,
+        site: Site,
+    ) -> Result<Next, Error> {
+        let error =
+            self.prelude_call_at("format", function, vec![Expr::Str(text.to_owned())], site)?;
+        parts.push(error);
+        Ok(Next::Stop)
     }
 
     /// The argument of the field `name`, as `field_name_split` and
