@@ -151,30 +151,8 @@ impl<'a> Lowering<'a, '_> {
                 let [ast::Expr::Subscript(target)] = &*a.targets else {
                     return Err(unsupported(a, "this target"));
                 };
-                let container = self.expr(&target.value)?;
-                if let ast::Expr::Slice(slice) = &*target.slice
-                    && self.list_object(container.rep()).is_some()
-                {
-                    return self
-                        .assign_slice(target, slice, container, &a.value)
-                        .map(Some);
-                }
-                if container.rep().class().is_some() {
-                    let index = self.expr(&target.slice)?;
-                    let value = self.expr(&a.value)?;
-                    let call = self.special_setitem(target, value, container, index)?;
-                    return Ok(Some(Stmt::Expr(call)));
-                }
-                match container.rep() {
-                    // A builder of the prelude is a `str` that its code
-                    // writes one code point at a time.
-                    Rep::Str if self.in_prelude() => Ok(Some(Stmt::StrSet {
-                        builder: container,
-                        index: self.expr(&target.slice)?,
-                        value: self.expr(&a.value)?,
-                    })),
-                    _ => Err(unsupported(target, "an assignment to an item of this type")),
-                }
+                let value = self.expr(&a.value)?;
+                self.assign_item(target, value).map(Some)
             }
             ast::Stmt::Assign(a) if self.holds_type(Declared::Targets, &a.value) => {
                 self.type_assignment(&a.targets, Some(&a.value))
@@ -599,21 +577,46 @@ impl<'a> Lowering<'a, '_> {
         ]))
     }
 
-    /// `container[slice] = value` of `target`, where `container` is a
-    /// list, which puts the items of `value`, a list of the same type, in
-    /// place of the items of the slice. The value runs first, then the
+    /// The assignment of `value` to `target`, an item or a slice. The value
+    /// runs first, then the container and then the index, as in CPython.
+    fn assign_item(&self, target: &ast::ExprSubscript, value: Expr) -> Result<Stmt, Error> {
+        let container = self.expr(&target.value)?;
+        if let ast::Expr::Slice(slice) = &*target.slice
+            && self.list_object(container.rep()).is_some()
+        {
+            return self.assign_slice(target, slice, container, value);
+        }
+        if container.rep().class().is_some() {
+            let index = self.expr(&target.slice)?;
+            let call = self.special_setitem(target, value, container, index)?;
+            return Ok(Stmt::Expr(call));
+        }
+        match container.rep() {
+            // A builder of the prelude is a `str` that its code writes one
+            // code point at a time.
+            Rep::Str if self.in_prelude() => Ok(Stmt::StrSet {
+                builder: container,
+                index: self.expr(&target.slice)?,
+                value,
+            }),
+            _ => Err(unsupported(target, "an assignment to an item of this type")),
+        }
+    }
+
+    /// `container[slice] = items` of `target`, where `container` is a
+    /// list, which puts the items of `items`, a list of the same type, in
+    /// place of the items of the slice. The items run first, then the
     /// list and then the bounds, as in CPython.
     fn assign_slice(
         &self,
         target: &ast::ExprSubscript,
         slice: &ast::ExprSlice,
         container: Expr,
-        value: &ast::Expr,
+        items: Expr,
     ) -> Result<Stmt, Error> {
-        let items = self.expr(value)?;
         if items.rep() != container.rep() {
             return Err(unsupported(
-                value,
+                target,
                 "an assignment to a slice of a value of this type",
             ));
         }
