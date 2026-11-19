@@ -152,7 +152,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("int_special", Unsupported, "part 7f"),
     ("intenum", Unsupported, "part 7f"),
     ("isinstance_bool_int", Rejected, "the checker rejects it"),
-    ("isinstance_tuple", Unsupported, "part 7b"),
     ("issubclass", Unsupported, "part 7f"),
     ("items_l4", Unsupported, "part 7d"),
     ("iter_next", Unsupported, "part 7d"),

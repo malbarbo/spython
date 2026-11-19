@@ -11,10 +11,10 @@ use ty_python_semantic::types::lowering::{
 
 use super::class::{generated_call, param};
 use super::expr::float_value;
-use super::{Lowering, Sig, params_of, unsupported};
+use super::{Lowering, Sig, params_of, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{Binding, CmpOp, Expr, FuncId, MinMaxOp, Place, Rep, Site, Stmt, VarId};
+use crate::ir::{Binding, CmpOp, Expr, FuncId, LogicOp, MinMaxOp, Place, Rep, Site, Stmt, VarId};
 
 impl<'a> Lowering<'a, '_> {
     /// A call of a function of the module, with positional arguments.
@@ -606,12 +606,52 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// `isinstance(x, t)` of a class of the program, or of `int`, `float`,
-    /// `bool`, `str`, `list`, `dict`, `set` or `object`.
+    /// `bool`, `str`, `list`, `dict`, `set` or `object`, or of a tuple of
+    /// them in the text, as `isinstance(x, (int, float))`.
     pub(super) fn isinstance(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let ([value, class], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return Err(unsupported(call, "this call of isinstance"));
         };
         let lowered = self.expr(value)?;
+        if !class.is_tuple_expr() {
+            return self.instance_test(call, value, lowered, class);
+        }
+        // The tuple runs whole, with the check of each name of a class,
+        // before the first test, so each test runs, and in order.
+        let mut stmts = Vec::new();
+        // `None` needs no variable.
+        let held = match lowered.rep() {
+            Rep::None => {
+                stmts.push(Stmt::Expr(lowered));
+                None
+            }
+            _ => Some(self.hold(&mut stmts, lowered)),
+        };
+        let mut tests = Vec::new();
+        for class in classes_in(class) {
+            let held = held.map_or(Expr::None, read);
+            let test = self.instance_test(call, value, held, class)?;
+            tests.push(read(self.hold(&mut stmts, test)));
+        }
+        let value = tests
+            .into_iter()
+            .reduce(|any, test| Expr::logic(LogicOp::Or, any, test))
+            .unwrap_or(Expr::Bool(false));
+        Ok(Expr::Block {
+            stmts,
+            value: Box::new(value),
+        })
+    }
+
+    /// `isinstance(x, class)`, where `lowered` is the value of `x` at
+    /// `value`, and `class` is no tuple.
+    fn instance_test(
+        &self,
+        call: &ast::ExprCall,
+        value: &ast::Expr,
+        lowered: Expr,
+        class: &ast::Expr,
+    ) -> Result<Expr, Error> {
         let from = lowered.rep();
         let Some(Shape::Class(id)) = expr_shape(self.model(), class) else {
             return Err(unsupported(class, "isinstance with this class"));
@@ -885,6 +925,15 @@ fn instance_of(from: Rep, rep: Rep, others: &[Rep]) -> Option<Rep> {
         Rep::Uniform => Some(rep),
         Rep::StrOrNone if rep == Rep::Str => Some(rep),
         _ => None,
+    }
+}
+
+/// Each class of `classes`, the tuple of classes of an `isinstance`, with
+/// the classes of an inner tuple in their place.
+fn classes_in(classes: &ast::Expr) -> Vec<&ast::Expr> {
+    match classes {
+        ast::Expr::Tuple(tuple) => tuple.elts.iter().flat_map(classes_in).collect(),
+        class => vec![class],
     }
 }
 

@@ -165,7 +165,7 @@ fn isinstance_outside_the_accepted_form_is_unsupported() {
         (
             indoc! {"
                 def f(v: object) -> bool:
-                    return isinstance(v, (int, str))
+                    return isinstance(v, (str, tuple))
             "},
             "isinstance with this class",
         ),
@@ -209,6 +209,61 @@ fn isinstance_finds_a_list_a_dict_and_a_set_of_any_type() {
             print(first([3]), first(None))
             xs = [1]
             print(isinstance(xs, list), isinstance(xs, dict), isinstance({1}, set))
+        "},
+    );
+}
+
+/// `isinstance` with a tuple of classes, nested or empty too, tests each
+/// class, after the check of every name of the tuple.
+#[test]
+fn isinstance_tests_each_class_of_a_tuple() {
+    same_as_cpython(
+        "isinstance_tests_each_class_of_a_tuple",
+        indoc! {"
+            from dataclasses import dataclass
+
+
+            @dataclass
+            class A:
+                x: int
+
+
+            @dataclass
+            class B(A):
+                pass
+
+
+            @dataclass
+            class C:
+                y: str
+
+
+            def f(x: int | str) -> bool:
+                return isinstance(x, (int, float))
+
+
+            def g(v: int | str | float | None | A | C) -> str:
+                if isinstance(v, (int, float)):
+                    return 'número ' + str(v + 1)
+                if isinstance(v, (str, (A,))):
+                    return 'texto ou A ' + str(v)
+                if isinstance(v, ()):
+                    return 'nunca'
+                return 'outro ' + str(v)
+
+
+            def h(x: int) -> bool:
+                return isinstance(x, (int, D))
+
+
+            print(f(1), f('a'), isinstance(None, (int, str)))
+            for v in [1, 2.5, 'a', None, A(1), B(2), C('c')]:
+                print(g(v), isinstance(v, (bool, C)), isinstance(v, (A, B)), isinstance(v, (object,)))
+            print(h(1))
+
+
+            class D:
+                pass
         "},
     );
 }
