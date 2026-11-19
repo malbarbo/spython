@@ -3,18 +3,21 @@
 What is open, one line each, with where its detail lives. This file is an
 index: the plan or doc it cites is the source of truth. The commit that
 closes an item deletes its line; the commit that opens one adds it. Checked
-against the tree on 2026-11-19, at `b67b7a8`.
+against the tree on 2026-11-19, at `074dc41`.
 
 ## Next
 
 - **Slice 7b, tuples** (`docs/pt-br/plano-fatia-7-linguagem.md`, "7b"):
-  item 14 is done; item 15, the unpacking in an assignment and in the
-  target of a `for`, comes next. The probe S2 of the plan still has to
-  measure a tuple of a fixed length against a `tuple[T, ...]`.
+  items 14 and 15 are done; item 16, the tuple as a parameter, a result,
+  an item and a key, comes next. The probe S2 of the plan still has to
+  measure a tuple of a fixed length against a `tuple[T, ...]`. A `for`
+  over a tuple (the probe `for_tuple`) and the unpacking of a union of
+  tuples, as `t: tuple[int, str] | tuple[str, int]`, are still
+  unsupported.
 
 ## Waiting on a decision (the user's)
 
-- **Push**: `wasmgc` is 107 commits ahead of `origin/wasmgc`, and `main` is
+- **Push**: `wasmgc` is 110 commits ahead of `origin/wasmgc`, and `main` is
   2 ahead of `origin/main`.
 - **The backup branches**: `backup-before-reword` and
   `backup-before-reword-2` can go.
