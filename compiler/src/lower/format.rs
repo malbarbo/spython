@@ -73,12 +73,7 @@ impl Lowering<'_, '_> {
     /// object of a class with a `__format__` of the program, `false`
     /// otherwise.
     fn has_format(&self, node: &ast::Expr, rep: Rep) -> bool {
-        let classes = match rep {
-            Rep::Object(class) | Rep::ObjectOrNone(class) => self.descendants(class),
-            Rep::Uniform => self.classes_in(expr_shape(self.model(), node)),
-            _ => return false,
-        };
-        classes
+        self.classes_of(rep, || expr_shape(self.model(), node))
             .into_iter()
             .any(|class| self.method(class, "__format__").is_some())
     }
