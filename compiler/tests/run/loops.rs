@@ -117,6 +117,43 @@ fn the_list_of_a_for_is_the_one_before_the_loop_with_its_length_at_each_test() {
     );
 }
 
+/// A `for` over a tuple takes each item, and the target of a tuple of a
+/// fixed length takes the union of the types of its items.
+#[test]
+fn for_takes_each_item_of_a_tuple() {
+    same_as_cpython(
+        "for_takes_each_item_of_a_tuple",
+        indoc! {"
+            def soma(t: tuple[int, ...]) -> int:
+                s = 0
+                for x in t:
+                    s += x
+                return s
+
+
+            def exclama(t: tuple[str, ...]) -> list[str]:
+                return [s + '!' for s in t]
+
+
+            print(soma((1, 2, 3)), soma(()), exclama(('a', 'b')))
+            for x in (1, 2):
+                print(x)
+            for y in (1, 2.5, 'a', None, (3, 4)):
+                print(y)
+            for z in (1, 2.5):
+                print(z, isinstance(z, int))
+            for a, b in ((1, 'x'), (2, 'y')):
+                print(a, b)
+            p = (1, 'b')
+            print([w for w in p], [v for v in (3, 4) if v > 3], sum(c for c in (1, 2)))
+            for i in ():
+                print(i)
+            else:
+                print('fim')
+        "},
+    );
+}
+
 /// The checker rejects a read of the variable after the loop in the same
 /// scope, but not in a function.
 #[test]

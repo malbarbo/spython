@@ -713,7 +713,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         None if self.range_call(iter).is_some() => Some(Rep::Int),
                         None => match self.rep_of(expr_shape(self.model(), *iter)) {
                             Some(Rep::Str) => Some(Rep::Str),
-                            Some(rep) => self.list_item_of(rep),
+                            Some(rep) => self
+                                .list_item_of(rep)
+                                .or_else(|| self.rep_of(self.loop_item_shape(target, iter))),
                             None => None,
                         },
                     };
@@ -745,6 +747,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .map(|(_, shape)| shape),
             None => match expr_shape(self.model(), iter)? {
                 Shape::List(item) | Shape::TupleOf(item) => Some(*item),
+                Shape::Tuple(items) => Some(Shape::Union(items)),
                 Shape::Str | Shape::StrLit(_) => Some(Shape::Str),
                 _ => None,
             },

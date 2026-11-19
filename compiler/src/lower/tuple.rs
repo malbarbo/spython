@@ -95,7 +95,7 @@ impl Lowering<'_, '_> {
 
     /// `value`, the tuple of fixed length of `node`, as a tuple of the copy
     /// of `Tuple` for the join of the types of its items, with the copy.
-    fn as_copy(&self, node: &ast::Expr, value: Expr) -> Result<(ClassId, Expr), Error> {
+    pub(super) fn as_copy(&self, node: &ast::Expr, value: Expr) -> Result<(ClassId, Expr), Error> {
         let Some(Shape::Tuple(items)) = expr_shape(self.model(), node) else {
             return Err(unsupported(node, "a tuple of this type"));
         };

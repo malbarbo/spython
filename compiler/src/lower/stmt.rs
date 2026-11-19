@@ -425,10 +425,23 @@ impl<'a> Lowering<'a, '_> {
         if let Some(stmts) = self.for_dict(target, iter, body, else_)? {
             return Ok(stmts);
         }
-        let seq = self.iterable(iter)?;
+        let mut seq = self.iterable(iter)?;
+        // A tuple of a fixed length becomes a tuple of the copy of `Tuple`
+        // for the join of the types of its items, as the target takes.
+        if let Some(class) = self.tuple_object(seq.rep()) {
+            // The body of a `for` over `()` never runs, and the checker
+            // gives its target no type.
+            if self.field_reps(class).is_empty() {
+                let mut stmts = vec![Stmt::Expr(seq)];
+                stmts.extend(self.body(else_)?);
+                return Ok(stmts);
+            }
+            seq = self.as_copy(iter, seq)?.1;
+        }
         let rep = seq.rep();
         let list = self.list_object(rep);
-        if rep != Rep::Str && list.is_none() {
+        let copy = self.tuple_copy(rep);
+        if rep != Rep::Str && list.is_none() && copy.is_none() {
             return Err(unsupported(iter, "a for over this type"));
         }
         let site = self.site(iter.range());
@@ -442,8 +455,8 @@ impl<'a> Lowering<'a, '_> {
         };
         // A list reads its length and its array at each turn, as the
         // iterator of a list of CPython does.
-        let (item, len) = match list {
-            Some(class) => {
+        let (item, len) = match (list, copy) {
+            (Some(class), _) => {
                 let field = |name| {
                     let (field, field_rep) = self.named_field(class, name);
                     Box::new(Expr::Field {
@@ -460,7 +473,16 @@ impl<'a> Lowering<'a, '_> {
                 };
                 (item, *field("length"))
             }
-            None => {
+            (None, Some(class)) => {
+                let items = || self.copy_items(*read(seq_var, rep), class);
+                let item = Expr::Item {
+                    array: Box::new(items()),
+                    index: read(index, Rep::Int),
+                    rep: self.copy_item(class),
+                };
+                (item, Expr::ArrayLen(Box::new(items())))
+            }
+            (None, None) => {
                 let item = Expr::Index {
                     value: read(seq_var, rep),
                     index: read(index, Rep::Int),
