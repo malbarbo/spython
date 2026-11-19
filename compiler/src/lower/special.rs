@@ -21,7 +21,7 @@ impl Lowering<'_, '_> {
     /// `__ne__` of `object` gives the `not` of `__eq__`. `None` when the
     /// method is the one of `object`, which compares the identity of the
     /// objects.
-    fn eq_method(&self, class: ClassId, op: CmpOp) -> Option<(FuncId, bool)> {
+    pub(super) fn eq_method(&self, class: ClassId, op: CmpOp) -> Option<(FuncId, bool)> {
         let method = |name| self.method_func(class, name);
         match op {
             CmpOp::Ne => method("__ne__")
@@ -273,11 +273,25 @@ impl Lowering<'_, '_> {
         right: Operand,
         site: Site,
     ) -> Result<Expr, Error> {
+        self.eq_with(op, left, right, site, &|class| self.eq_method(class, op))
+    }
+
+    /// [`Self::special_eq`], where `method` gives the method of a class
+    /// that the comparison calls, and `None` for a class that compares as
+    /// a uniform value.
+    pub(super) fn eq_with(
+        &self,
+        op: CmpOp,
+        left: Operand,
+        right: Operand,
+        site: Site,
+        method: &dyn Fn(ClassId) -> Option<(FuncId, bool)>,
+    ) -> Result<Expr, Error> {
         let (left_shape, right_shape) = (left.1.clone(), right.1.clone());
         self.dispatch_binary(
             (format!("{op:?}"), left, right, Rep::Bool, site),
-            &|class| self.eq_method(class, op),
-            (&|class| self.eq_method(class, op), false),
+            method,
+            (method, false),
             &|_, _| true,
             &|method, object, other, site| Ok(self.call_eq(method, object, other, site)),
             &|v, w| {

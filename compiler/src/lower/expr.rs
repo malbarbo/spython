@@ -942,7 +942,6 @@ impl<'a> Lowering<'a, '_> {
             .iter()
             .any(|(lowered, _)| self.holds_tuple(lowered.rep()))
         {
-            let operands = operands.into_iter().map(|(lowered, _)| lowered).collect();
             return self.tuple_compare(c, ops, operands);
         }
         if operands

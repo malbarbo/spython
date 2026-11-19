@@ -8,6 +8,7 @@ use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_s
 
 use super::class::{Kind, generated_call, param};
 use super::expr::float_value;
+use super::special::Operand;
 use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -950,21 +951,24 @@ impl Lowering<'_, '_> {
         &self,
         c: &ast::ExprCompare,
         ops: Vec<CmpOp>,
-        operands: Vec<Expr>,
+        operands: Vec<(Expr, &ast::Expr)>,
     ) -> Result<Expr, Error> {
         let site = self.site(c.range());
-        let mut operands = operands.into_iter();
-        let first = operands.next().expect("a comparison has a first operand");
+        let mut operands = operands
+            .into_iter()
+            .map(|(lowered, node)| (lowered, expr_shape(self.model(), node)));
+        let (first, mut shape) = operands.next().expect("a comparison has a first operand");
         if let [op] = *ops {
             let right = operands.next().expect("a comparison has a second operand");
-            return self.tuple_pair_test(c, op, first, right, site);
+            return self.tuple_pair_test(c, op, (first, shape), right, site);
         }
         let mut links = Vec::new();
         let mut rep = first.rep();
-        for (op, operand) in ops.into_iter().zip(operands) {
-            let left = Expr::ChainLeft(rep);
-            let right = Expr::ChainRight(operand.rep());
+        for (op, (operand, operand_shape)) in ops.into_iter().zip(operands) {
+            let left = (Expr::ChainLeft(rep), shape);
+            let right = (Expr::ChainRight(operand.rep()), operand_shape.clone());
             rep = operand.rep();
+            shape = operand_shape;
             links.push((operand, self.tuple_pair_test(c, op, left, right, site)?));
         }
         Ok(Expr::Chain {
@@ -975,16 +979,32 @@ impl Lowering<'_, '_> {
 
     /// `left op right` of the comparison `c` at `site`, where an operand
     /// is a tuple. Two tuples compare item by item. A tuple is equal to no
-    /// value of another type, and a tuple or `None` compares as a uniform
-    /// value.
+    /// value of another type, unless the `__eq__` of the value says so,
+    /// and a tuple or `None` compares as a uniform value.
     fn tuple_pair_test(
         &self,
         c: &ast::ExprCompare,
         op: CmpOp,
-        left: Expr,
-        right: Expr,
+        left: Operand,
+        right: Operand,
         site: Site,
     ) -> Result<Expr, Error> {
+        // A class of the program other than a tuple has the only `__eq__`
+        // that takes a tuple of a fixed length.
+        let method = |class| {
+            (self.copy_file(class).is_none() && !self.is_tuple(class))
+                .then(|| self.eq_method(class, op))
+                .flatten()
+        };
+        let calls = matches!(op, CmpOp::Eq | CmpOp::Ne)
+            && [&left, &right]
+                .iter()
+                .flat_map(|(value, shape)| self.classes_of(value.rep(), || shape.clone()))
+                .any(|class| method(class).is_some());
+        if calls {
+            return self.eq_with(op, left, right, site, &method);
+        }
+        let ((left, _), (right, _)) = (left, right);
         if let (Some(ours), Some(theirs)) = (
             self.tuple_object(left.rep()),
             self.tuple_object(right.rep()),

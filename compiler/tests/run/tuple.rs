@@ -331,3 +331,46 @@ fn a_tuple_of_any_length_has_a_hash() {
         "},
     );
 }
+
+/// A tuple is equal to no value of another type, but the `__eq__` of the
+/// value decides first.
+#[test]
+fn a_tuple_takes_the_eq_of_the_other_value() {
+    same_as_cpython(
+        "a_tuple_takes_the_eq_of_the_other_value",
+        indoc! {"
+            from typing import NamedTuple
+
+            class A:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __eq__(self, o: object) -> bool:
+                    print('A.eq', self.n)
+                    return True
+
+            class B:
+                pass
+
+            class P(NamedTuple):
+                x: int
+
+            def objeto(n: int) -> A | B:
+                if n > 0:
+                    return A(n)
+                return B()
+
+            t = (1, 2)
+            a = A(1)
+            print(t == a, a == t, t != a, a != t)
+            print(P(1) == a, a == P(1), P(1) != a)
+            print(t == objeto(2), objeto(3) == t, t == objeto(0), t != objeto(0))
+            print(t == a == t, (1, 2) == (1, 2) != a)
+            ys: list[A | tuple[int, ...]] = [A(4), (1, 2), (3,)]
+            for y in ys:
+                print(t == y, y == t, t != y)
+        "},
+    );
+}
