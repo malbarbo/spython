@@ -1147,3 +1147,33 @@ fn an_empty_list_takes_its_type_from_the_list_it_goes_in() {
         "},
     );
 }
+
+/// A list inside its own `repr` writes `[...]`, through another list, a
+/// tuple or a `dict` too, and an empty list writes `[]` even there.
+#[test]
+fn a_list_inside_its_own_repr_writes_dots() {
+    same_as_cpython(
+        "a_list_inside_its_own_repr_writes_dots",
+        indoc! {"
+            xs: list[object] = [1]
+            xs.append(xs)
+            print(xs, len(xs))
+            ys: list[object] = [2]
+            zs: list[object] = [ys]
+            ys.append(zs)
+            print(ys, zs)
+            dentro: list[object] = []
+            t = (dentro, 'fim')
+            dentro.append(t)
+            print(dentro, t)
+            d: dict[str, object] = {}
+            ws: list[object] = [d]
+            d['ws'] = ws
+            print(ws, d)
+            nada: list[int] = []
+            vazia: list[object] = [nada]
+            vazia.append(vazia)
+            print(vazia, str(xs))
+        "},
+    );
+}

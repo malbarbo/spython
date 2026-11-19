@@ -11,7 +11,9 @@ from __spython_prelude__.intrinsics import (
     array_len,
     array_new,
     array_set,
+    during_repr,
     exact,
+    in_repr,
     same,
 )
 from __spython_prelude__.slices import (
@@ -360,7 +362,17 @@ def grow[T](xs: List[T], need: int) -> None:
 
 
 def repr_of[T](xs: List[T]) -> str:
-    """The `repr` of `xs`, which is also its `str`."""
+    """The `repr` of `xs`, which is also its `str`. A list with items inside its own `repr` is
+    `[...]`, as in CPython."""
+    if xs.length == 0:
+        return "[]"
+    if in_repr(xs):
+        return "[...]"
+    return during_repr(xs, items_repr(xs))
+
+
+def items_repr[T](xs: List[T]) -> str:
+    """The `repr` of `xs`, a list with items."""
     parts: list[str] = []
     i = 0
     while i < xs.length:
