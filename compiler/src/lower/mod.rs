@@ -9,6 +9,7 @@ mod consumer;
 mod doctest;
 mod expr;
 mod flow;
+mod format;
 mod generator;
 mod hash;
 mod imported;

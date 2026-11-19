@@ -267,17 +267,6 @@ fn an_f_string_evaluates_every_field_from_left_to_right() {
 }
 
 #[test]
-fn a_field_with_a_conversion_or_a_format_is_unsupported() {
-    for field in ["{x!a}", "{x:.2f}", "{x:}", "{x=}"] {
-        assert_eq!(
-            unsupported(&format!("x = 2.5\nprint(f\"{field}\")\n")),
-            "a replacement field with a conversion or a format",
-            "{field}"
-        );
-    }
-}
-
-#[test]
 fn str_of_none_and_of_a_str_or_none_follows_python() {
     same_as_cpython(
         "str_of_none_and_of_a_str_or_none_follows_python",

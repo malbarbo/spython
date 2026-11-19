@@ -326,6 +326,7 @@ impl<'a> Lowering<'a, '_> {
                 Some("int") => self.int(call),
                 Some("str") => self.str(call),
                 Some("repr") => self.repr(call),
+                Some("format") => self.format_call(call),
                 Some("ord") => self.ord(call),
                 Some("chr") => self.chr(call),
                 Some("set") => self.set_call(call),
@@ -661,61 +662,93 @@ impl<'a> Lowering<'a, '_> {
         Ok(())
     }
 
-    /// An f-string where no replacement field has the conversion `!a`, a
-    /// format or an `=`.
+    /// An f-string.
     fn fstring(&self, node: &ast::ExprFString) -> Result<Expr, Error> {
         let mut parts: Vec<Expr> = Vec::new();
-        // Python joins the literals that come one after the other.
-        let literal = |parts: &mut Vec<Expr>, text: &str| match parts.last_mut() {
-            Some(Expr::Str(last)) => last.push_str(text),
-            _ => parts.push(Expr::Str(text.to_owned())),
-        };
         for part in &node.value {
             match part {
                 ast::FStringPartRef::Literal(s) => {
                     self.check_surrogate(node, &s.value)?;
-                    literal(&mut parts, &s.value);
+                    push_literal(&mut parts, &s.value);
                 }
                 ast::FStringPartRef::FString(f) => {
-                    for element in &f.elements {
-                        match element {
-                            ast::InterpolatedStringElement::Literal(l) => {
-                                self.check_surrogate(node, &l.value)?;
-                                literal(&mut parts, &l.value);
-                            }
-                            ast::InterpolatedStringElement::Interpolation(field) => {
-                                let plain = field.debug_text.is_none()
-                                    && field.format_spec.is_none()
-                                    && field.conversion != ast::ConversionFlag::Ascii;
-                                if !plain {
-                                    return Err(unsupported(
-                                        field,
-                                        "a replacement field with a conversion or a format",
-                                    ));
-                                }
-                                let value = self.expr(&field.expression)?;
-                                let text = if field.conversion == ast::ConversionFlag::Repr {
-                                    self.repr_of(value, field.range())?
-                                } else {
-                                    self.str_of(value, &field.expression, field.range())?
-                                };
-                                match text {
-                                    Expr::Str(text) => literal(&mut parts, &text),
-                                    value => parts.push(value),
-                                }
-                            }
-                        }
+                    self.fstring_elements(node, &f.elements, &mut parts)?
+                }
+            }
+        }
+        Ok(joined(parts, self.site(node.range())))
+    }
+
+    /// Pushes to `parts` the text of each of `elements`, the literals and
+    /// the replacement fields of an f-string or of its format.
+    fn fstring_elements(
+        &self,
+        node: &ast::ExprFString,
+        elements: &ast::InterpolatedStringElements,
+        parts: &mut Vec<Expr>,
+    ) -> Result<(), Error> {
+        for element in elements {
+            match element {
+                ast::InterpolatedStringElement::Literal(l) => {
+                    self.check_surrogate(node, &l.value)?;
+                    push_literal(parts, &l.value);
+                }
+                ast::InterpolatedStringElement::Interpolation(field) => {
+                    if let Some(debug) = &field.debug_text {
+                        push_literal(parts, debug.as_str());
+                    }
+                    match self.replacement(node, field)? {
+                        Expr::Str(text) => push_literal(parts, &text),
+                        value => parts.push(value),
                     }
                 }
             }
         }
-        if parts.len() > 1 {
-            return Ok(Expr::Join {
-                parts,
-                site: self.site(node.range()),
-            });
+        Ok(())
+    }
+
+    /// The text of `field`, a replacement field of an f-string. The
+    /// conversion runs before the fields of the format, and `=` without a
+    /// conversion and a format asks for the `repr`.
+    fn replacement(
+        &self,
+        node: &ast::ExprFString,
+        field: &ast::InterpolatedElement,
+    ) -> Result<Expr, Error> {
+        let mut value = self.expr(&field.expression)?;
+        let conversion = match field.conversion {
+            ast::ConversionFlag::None
+                if field.debug_text.is_some() && field.format_spec.is_none() =>
+            {
+                ast::ConversionFlag::Repr
+            }
+            conversion => conversion,
+        };
+        match conversion {
+            ast::ConversionFlag::None => {}
+            ast::ConversionFlag::Str => {
+                value = self.str_of(value, &field.expression, field.range())?;
+            }
+            ast::ConversionFlag::Repr => value = self.repr_of(value, field.range())?,
+            ast::ConversionFlag::Ascii => {
+                let repr = self.repr_of(value, field.range())?;
+                value = self.prelude_call_at(
+                    "builtins",
+                    "ascii_of",
+                    vec![repr],
+                    self.site(field.range()),
+                )?;
+            }
         }
-        Ok(parts.pop().unwrap_or_else(|| Expr::Str(String::new())))
+        let spec = match &field.format_spec {
+            Some(spec) => {
+                let mut parts = Vec::new();
+                self.fstring_elements(node, &spec.elements, &mut parts)?;
+                joined(parts, self.site(spec.range()))
+            }
+            None => Expr::Str(String::new()),
+        };
+        self.format_of(&field.expression, value, spec, field.range())
     }
 
     /// The `str` of `lowered`, the value of `node`. The conversion covers
@@ -1435,4 +1468,21 @@ pub(super) enum SetUse {
     Iterated,
     /// The right operand of `in`, which tests the `frozenset`.
     Tested,
+}
+
+/// Adds `text` to `parts`, joined to the literal at the end of `parts`, as
+/// Python joins the literals that come one after the other.
+fn push_literal(parts: &mut Vec<Expr>, text: &str) {
+    match parts.last_mut() {
+        Some(Expr::Str(last)) => last.push_str(text),
+        _ => parts.push(Expr::Str(text.to_owned())),
+    }
+}
+
+/// The `str` that `parts` give together, which may raise at `site`.
+fn joined(mut parts: Vec<Expr>, site: Site) -> Expr {
+    if parts.len() > 1 {
+        return Expr::Join { parts, site };
+    }
+    parts.pop().unwrap_or_else(|| Expr::Str(String::new()))
 }
