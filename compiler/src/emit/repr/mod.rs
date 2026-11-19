@@ -1621,6 +1621,27 @@ impl Reprs {
         f.free(h);
     }
 
+    /// Pops the `hash` of a tuple up to its last item and the `int` of its
+    /// length, and pushes the `hash` of the tuple, as [`Self::hash_tuple_end`]
+    /// does for a length that the code knows.
+    pub fn hash_tuple_end_of(&self, f: &mut FuncState) {
+        self.int.as_i32(f);
+        let h = f.temp(ValType::I64);
+        f.ins()
+            .i64_extend_i32_s()
+            .i64_const((XXPRIME_5 ^ 3527539) as i64)
+            .i64_xor()
+            .i64_add()
+            .local_set(h)
+            .i64_const(1546275796)
+            .local_get(h)
+            .local_get(h)
+            .i64_const(-1)
+            .i64_eq()
+            .select();
+        f.free(h);
+    }
+
     /// Pops an `int`, a code point, and pushes the `int` of its value as a
     /// decimal digit, or -1.
     pub fn decimal_value(&self, m: &mut ModuleState, f: &mut FuncState) {

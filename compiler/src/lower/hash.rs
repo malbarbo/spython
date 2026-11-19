@@ -15,6 +15,9 @@ use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
 enum Source {
     /// The method `__hash__` of the program.
     Method(FuncId),
+    /// The method `hash` of a copy of the class `Tuple` of the prelude,
+    /// which gives a `hash`.
+    Copy(FuncId),
     /// The fields of a frozen dataclass or the items of a tuple, as a
     /// tuple of them.
     Fields(ClassId),
@@ -100,6 +103,7 @@ impl Lowering<'_, '_> {
             // the type of each item, since the class of a tuple serves items
             // of more than one type.
             Shape::Tuple(items) => return items.iter().all(|item| self.hashable_in(item, seen)),
+            Shape::TupleOf(item) => return self.hashable_in(item, seen),
             Shape::Instance(class, _) if self.is_object(class) => return false,
             Shape::Dict(..) | Shape::Set(_) | Shape::List(_) => return false,
             _ => {}
@@ -119,6 +123,22 @@ impl Lowering<'_, '_> {
     fn class_hashable(&self, class: ClassId, seen: &mut HashSet<ClassId>) -> bool {
         match self.hash_source(class) {
             Source::Method(_) | Source::Name(_) => true,
+            // A uniform item may hold a value without a `hash`.
+            Source::Copy(func) => {
+                let item = self
+                    .copy_args(self.receiver(func))
+                    .and_then(|args| args.first().map(|arg| arg.rep));
+                match item {
+                    Some(
+                        Rep::Int | Rep::Bool | Rep::Float | Rep::None | Rep::Str | Rep::StrOrNone,
+                    ) => true,
+                    Some(Rep::Object(class) | Rep::ObjectOrNone(class)) => self
+                        .descendants(class)
+                        .into_iter()
+                        .all(|class| self.class_hashable(class, seen)),
+                    _ => false,
+                }
+            }
             // The checker gives no type to the items of a class of a tuple,
             // and a uniform item may hold a value without a `hash`.
             Source::Fields(owner) if self.is_tuple(owner) => {
@@ -199,6 +219,11 @@ impl Lowering<'_, '_> {
             if let Some(method) = classes.own_method(class, "__hash__") {
                 return Source::Method(method.func());
             }
+            if classes.get(class).copy.is_some()
+                && let Some(method) = classes.own_method(class, "hash")
+            {
+                return Source::Copy(method.func());
+            }
             let eq = classes.own_method(class, "__eq__").is_some();
             match classes.get(class).kind {
                 Kind::Dataclass { frozen: true } | Kind::Tuple => return Source::Fields(class),
@@ -215,7 +240,7 @@ impl Lowering<'_, '_> {
     /// Each class whose `hash` comes from the same class shares it.
     pub(super) fn exact_hash(&self, class: ClassId) -> Result<FuncId, Error> {
         let owner = match self.hash_source(class) {
-            Source::Method(func) => self.receiver(func),
+            Source::Method(func) | Source::Copy(func) => self.receiver(func),
             Source::Fields(owner) | Source::Name(owner) => owner,
             Source::Unhashable | Source::Identity => {
                 unreachable!("a table of a class without a hash")
@@ -237,6 +262,12 @@ impl Lowering<'_, '_> {
                 Rep::Int,
                 Site::NONE,
             ))),
+            Source::Copy(func) => generated_call(
+                func,
+                vec![param(0, Rep::Object(owner))],
+                Rep::Hash,
+                Site::NONE,
+            ),
             Source::Name(_) => Expr::Hash(Box::new(self.own_field(owner, 0))),
             _ => Expr::HashTuple(
                 (0..fields)

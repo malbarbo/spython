@@ -876,6 +876,7 @@ impl<'a> Ins<'a> {
         i64_shl();
         i64_shr_u();
         i64_sub();
+        i64_xor();
         f64_const(value: Ieee64);
         f64_abs();
         f64_add();

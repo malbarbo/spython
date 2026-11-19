@@ -1691,6 +1691,17 @@ impl Emitter<'_> {
                 }
                 self.reprs.hash_tuple_end(f, items.len());
             }
+            Expr::HashTupleStart => self.reprs.hash_tuple_start(f),
+            Expr::HashTupleItem { hash, item } => {
+                self.expr(f, hash);
+                self.expr(f, item);
+                self.reprs.hash_tuple_item(f);
+            }
+            Expr::HashTupleEnd { hash, len } => {
+                self.expr(f, hash);
+                self.expr(f, len);
+                self.reprs.hash_tuple_end_of(f);
+            }
             Expr::HashSlot { hash, mask } => {
                 self.expr(f, hash);
                 self.expr(f, mask);

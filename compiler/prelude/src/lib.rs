@@ -22,4 +22,5 @@ pub const FILES: &[(&str, &str)] = &[
     ("slices.py", include_str!("../python/slices.py")),
     ("sort.py", include_str!("../python/sort.py")),
     ("str.py", include_str!("../python/str.py")),
+    ("tuple.py", include_str!("../python/tuple.py")),
 ];

@@ -1362,6 +1362,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .collect::<Option<Vec<_>>>()?;
                 Some(Rep::Object(self.tuple_class(items)))
             }
+            Shape::TupleOf(item) => {
+                let unit = self.prelude_unit("tuple")?;
+                self.prelude_class(unit, "Tuple", vec![*item])
+                    .map(Rep::Object)
+            }
             Shape::List(item) => {
                 let unit = self.prelude_unit("list")?;
                 self.prelude_class(unit, "List", vec![*item])

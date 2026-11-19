@@ -6,12 +6,12 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::KnownClass;
 use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
-use super::class::{Kind, generated_call, param};
+use super::class::{generated_call, param};
 use super::expr::float_value;
 use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{ClassId, CmpOp, Expr, FuncId, LogicOp, Place, Rep, Site, Stmt, VarId};
+use crate::ir::{ArrayId, ClassId, CmpOp, Expr, FuncId, LogicOp, Place, Rep, Site, Stmt, VarId};
 
 /// A lowered value that generated code reads more than once, as a field
 /// of a parameter.
@@ -25,6 +25,100 @@ impl Lowering<'_, '_> {
             Rep::Object(class) if self.is_tuple(class) => Some(class),
             _ => None,
         }
+    }
+
+    /// The copy of the class `Tuple` of the prelude whose objects `rep`
+    /// holds, the class of a `tuple[T, ...]`, which may hold `None` too,
+    /// and `None` for a rep of another type.
+    pub(super) fn tuple_copy(&self, rep: Rep) -> Option<ClassId> {
+        let class = rep.class()?;
+        let unit = self.prelude_unit("tuple")?;
+        let is_copy = self.copy_file(class) == Some(unit.file)
+            && self.classes.borrow().get(class).name() == "Tuple";
+        is_copy.then_some(class)
+    }
+
+    /// Returns `true` if `class` is the class of a tuple of a fixed length
+    /// or a copy of the class `Tuple`, `false` otherwise.
+    fn is_tuple_like(&self, class: ClassId) -> bool {
+        self.is_tuple(class) || self.tuple_copy(Rep::Object(class)).is_some()
+    }
+
+    /// The rep of the items of a tuple of `class`, a copy of `Tuple`.
+    pub(super) fn copy_item(&self, class: ClassId) -> Rep {
+        self.copy_args(class)
+            .and_then(|args| args.first().map(|arg| arg.rep))
+            .expect("a copy of Tuple")
+    }
+
+    /// The slice `sub` of `value`, a `tuple[T, ...]`, as a new tuple, which
+    /// the module `tuple` of the prelude gives.
+    pub(super) fn tuple_slice(
+        &self,
+        sub: &ast::ExprSubscript,
+        value: Expr,
+        slice: &ast::ExprSlice,
+    ) -> Result<Expr, Error> {
+        let args = std::iter::once(value)
+            .chain(self.list_slice_bounds(slice)?)
+            .collect();
+        let name = match slice.step {
+            Some(_) => "slice_step",
+            None => "slice_of",
+        };
+        self.module_call_at("tuple", sub, name, args, self.site(sub.range()))
+    }
+
+    /// `left op right` for an order `op` of the comparison `c` at `site`,
+    /// where both are tuples of the same copy of `Tuple`.
+    pub(super) fn copy_order(
+        &self,
+        c: &ast::ExprCompare,
+        op: CmpOp,
+        left: Expr,
+        right: Expr,
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let class = left.rep().class().expect("a tuple");
+        if !self.orders(self.copy_item(class), op) {
+            return Err(unsupported(c, "an order of tuples with items of this type"));
+        }
+        let name = match op {
+            CmpOp::Lt => "lt",
+            CmpOp::Le => "le",
+            CmpOp::Gt => "gt",
+            CmpOp::Ge => "ge",
+            CmpOp::Eq | CmpOp::Ne => unreachable!("an order"),
+        };
+        self.module_call_at("tuple", c, name, vec![left, right], site)
+    }
+
+    /// The array of the items of `object`, a tuple of `class`, a copy of
+    /// `Tuple`.
+    fn copy_items(&self, object: Expr, class: ClassId) -> Expr {
+        let (field, rep) = self.named_field(class, "items");
+        Expr::Field {
+            object: Box::new(object),
+            class,
+            field,
+            rep,
+        }
+    }
+
+    /// A new tuple of `class`, a copy of `Tuple`, with `items`, an array of
+    /// its items.
+    fn copy_with(&self, class: ClassId, items: Expr) -> Expr {
+        let done = self.method_func(class, "done").expect("Tuple has done");
+        let empty = self.new_copy(class, Vec::new(), Site::NONE);
+        generated_call(done, vec![empty, items], Rep::Object(class), Site::NONE)
+    }
+
+    /// The `tuple[object, ...]` that two tuples of other types become, to
+    /// compare as uniform values.
+    fn uniform_copy(&self) -> Option<ClassId> {
+        let unit = self.prelude_unit("tuple")?;
+        let item = self.type_arg(self.object_shape())?;
+        self.prelude_class_of(unit, "Tuple", vec![item])
     }
 
     /// A literal of a tuple, whose items run in order.
@@ -181,7 +275,7 @@ impl Lowering<'_, '_> {
         let (Some(class), Some(target)) = (from.class(), rep.class()) else {
             return None;
         };
-        if !self.is_tuple(class) || !self.is_tuple(target) {
+        if !self.is_tuple_like(class) || !self.is_tuple_like(target) {
             return None;
         }
         let func = self.tuple_conversion(class, target)?;
@@ -217,8 +311,8 @@ impl Lowering<'_, '_> {
         match (from, rep) {
             (Rep::Object(class), Rep::Object(target) | Rep::ObjectOrNone(target))
             | (Rep::ObjectOrNone(class), Rep::ObjectOrNone(target)) => {
-                self.is_tuple(class)
-                    && self.is_tuple(target)
+                self.is_tuple_like(class)
+                    && self.is_tuple_like(target)
                     && self.tuple_conversion(class, target).is_some()
             }
             _ => false,
@@ -226,34 +320,44 @@ impl Lowering<'_, '_> {
     }
 
     /// The function that converts a tuple of `class` to a tuple of
-    /// `target`, with the same length, and `None` when an item has no
-    /// conversion.
+    /// `target`, and `None` when an item has no conversion. A tuple of a
+    /// fixed length converts to one of the same length and to a copy of
+    /// `Tuple`, and a copy converts to another copy and to a tuple of a
+    /// fixed length.
     fn tuple_conversion(&self, class: ClassId, target: ClassId) -> Option<FuncId> {
         if let Some(func) = self.classes.borrow().conversions.get(&(class, target)) {
             return *func;
         }
-        let (from, to) = (self.field_reps(class), self.field_reps(target));
-        let fields = if from.len() == to.len() {
-            from.iter()
-                .zip(&to)
-                .enumerate()
-                .map(|(field, (from, to))| {
-                    let field = u32::try_from(field).expect("fewer than 2^32 items");
-                    let item = Expr::Field {
-                        object: Box::new(param(0, Rep::Object(class))),
-                        class,
-                        field,
-                        rep: *from,
-                    };
-                    self.coerce(item, *to)
-                })
-                .collect::<Option<Vec<_>>>()
-        } else {
-            None
+        let body = match (self.is_tuple(class), self.is_tuple(target)) {
+            (true, true) => self.fields_conversion(class, target),
+            (true, false) => self
+                .items_of_fields(class, self.copy_item(target))
+                .map(|items| {
+                    let array = self.copy_array(target);
+                    vec![Stmt::Return(Some(
+                        self.copy_with(target, Expr::Array { array, items }),
+                    ))]
+                }),
+            (false, false) => self.items_conversion(class, target),
+            (false, true) => self.length_conversion(class, target),
         };
-        let func = fields.map(|fields| {
-            let body = vec![Stmt::Return(Some(self.new_tuple(target, fields)))];
-            self.quiet(vec![Rep::Object(class)], Rep::Object(target), body)
+        let func = body.map(|body| {
+            // The conversion of two copies keeps the new array and the index
+            // in two locals.
+            let locals = if self.is_tuple(class) || self.is_tuple(target) {
+                Vec::new()
+            } else {
+                vec![Rep::Array(self.copy_array(target)), Rep::Int]
+            };
+            let defaults = vec![None];
+            let func = self.reserve_with(
+                vec![Rep::Object(class)],
+                Rep::Object(target),
+                defaults,
+                false,
+            );
+            self.define_with(func, false, &locals, body);
+            func
         });
         self.classes
             .borrow_mut()
@@ -262,13 +366,138 @@ impl Lowering<'_, '_> {
         func
     }
 
+    /// The code that converts a tuple of `class` to a tuple of `target`,
+    /// both of a fixed length, and `None` when the lengths differ or an
+    /// item has no conversion.
+    fn fields_conversion(&self, class: ClassId, target: ClassId) -> Option<Vec<Stmt>> {
+        let (from, to) = (self.field_reps(class), self.field_reps(target));
+        if from.len() != to.len() {
+            return None;
+        }
+        let fields = (0..from.len())
+            .zip(&to)
+            .map(|(field, to)| {
+                let field = u32::try_from(field).expect("fewer than 2^32 items");
+                self.coerce(self.param_field(0, class, field), *to)
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(vec![Stmt::Return(Some(self.new_tuple(target, fields)))])
+    }
+
+    /// The code that converts a tuple of `class`, a copy of `Tuple`, to a
+    /// tuple of `target`, of a fixed length, and `None` when an item has no
+    /// conversion. The checker gives a variable of `tuple[int, ...]` the
+    /// type `tuple[int, int]` after `t = (1, 2)`, and a tuple of another
+    /// length is a type that does not hold, which stops the program.
+    fn length_conversion(&self, class: ClassId, target: ClassId) -> Option<Vec<Stmt>> {
+        let item = self.copy_item(class);
+        let items = || self.copy_items(param(0, Rep::Object(class)), class);
+        let reps = self.field_reps(target);
+        let fields = reps
+            .iter()
+            .enumerate()
+            .map(|(i, rep)| {
+                let read = || Expr::Item {
+                    array: Box::new(items()),
+                    index: Box::new(Expr::Int(i32::try_from(i).expect("fewer than 2^31 items"))),
+                    rep: item,
+                };
+                match self.coerce(read(), *rep) {
+                    Some(value) => Some(value),
+                    None if self.holds(item, *rep) => Some(self.narrow(read(), *rep)),
+                    None => None,
+                }
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let len = Expr::Int(i32::try_from(reps.len()).expect("fewer than 2^31 items"));
+        Some(vec![
+            Stmt::If {
+                cond: Expr::Compare(
+                    Box::new(Expr::ArrayLen(Box::new(items()))),
+                    vec![(CmpOp::Ne, len)],
+                ),
+                then: vec![Stmt::Raise {
+                    class: Class::Limit,
+                    arg: Some(Expr::Str(
+                        "the tuple has another length than its type".to_owned(),
+                    )),
+                    site: Site::NONE,
+                }],
+                else_: Vec::new(),
+            },
+            Stmt::Return(Some(self.new_tuple(target, fields))),
+        ])
+    }
+
+    /// The items of the parameter 0, a tuple of `class` of a fixed length,
+    /// each as a value of `rep`, and `None` when one has no conversion.
+    fn items_of_fields(&self, class: ClassId, rep: Rep) -> Option<Vec<Expr>> {
+        (0..self.field_reps(class).len())
+            .map(|field| {
+                let field = u32::try_from(field).expect("fewer than 2^32 items");
+                self.coerce(self.param_field(0, class, field), rep)
+            })
+            .collect()
+    }
+
+    /// The code that converts a tuple of `class` to a tuple of `target`,
+    /// two copies of `Tuple`, item by item, and `None` when an item has no
+    /// conversion. The new array is the local 1, and the index the local 2.
+    fn items_conversion(&self, class: ClassId, target: ClassId) -> Option<Vec<Stmt>> {
+        let (from, to) = (self.copy_item(class), self.copy_item(target));
+        let array = self.copy_array(target);
+        let items = || self.copy_items(param(0, Rep::Object(class)), class);
+        let index = || param(2, Rep::Int);
+        let item = Expr::Item {
+            array: Box::new(items()),
+            index: Box::new(index()),
+            rep: from,
+        };
+        let item = self.coerce(item, to)?;
+        let new = Place::Local(VarId::new(1));
+        let len = Expr::ArrayLen(Box::new(items()));
+        Some(vec![
+            Stmt::Assign {
+                targets: vec![new],
+                value: Expr::ArrayNew {
+                    array,
+                    len: Box::new(len),
+                    site: Site::NONE,
+                },
+            },
+            Stmt::ForRange {
+                var: Place::Local(VarId::new(2)),
+                start: Expr::Int(0),
+                stop: Expr::ArrayLen(Box::new(items())),
+                step: Expr::Int(1),
+                body: vec![Stmt::Expr(Expr::SetItem {
+                    array: Box::new(param(1, Rep::Array(array))),
+                    index: Box::new(index()),
+                    value: Box::new(item),
+                })],
+                else_: Vec::new(),
+                site: Site::NONE,
+            },
+            Stmt::Return(Some(self.copy_with(target, param(1, Rep::Array(array))))),
+        ])
+    }
+
+    /// The type of the array of the items of a tuple of `class`, a copy of
+    /// `Tuple`.
+    fn copy_array(&self, class: ClassId) -> ArrayId {
+        self.named_field(class, "items")
+            .1
+            .array()
+            .expect("the items of a copy of Tuple are an array")
+    }
+
     /// `value`, a uniform value, as a value of `rep`, the type that the
     /// checker narrows it to. A tuple of another class whose type the
     /// checker takes for the type of `rep` becomes a tuple of the class of
     /// `rep` first.
     pub(super) fn narrow(&self, value: Expr, rep: Rep) -> Expr {
         let value = match rep.class() {
-            Some(target) if value.rep() == Rep::Uniform && self.is_tuple(target) => {
+            Some(target) if value.rep() == Rep::Uniform && self.is_tuple_like(target) => {
                 let func = self.normalizer(target);
                 quiet_call(func, vec![value], Rep::Uniform)
             }
@@ -327,7 +556,7 @@ impl Lowering<'_, '_> {
                 else_: Vec::new(),
             }];
             for class in (0..count).map(ClassId::new) {
-                if class == target || !self.is_tuple(class) {
+                if class == target || !self.is_tuple_like(class) {
                     continue;
                 }
                 let Some(convert) = self.tuple_conversion(class, target) else {
@@ -426,7 +655,25 @@ impl Lowering<'_, '_> {
             });
         }
         if !matches!(op, CmpOp::Eq | CmpOp::Ne) {
-            return Err(unsupported(c, "an order of a tuple and a value of a union"));
+            // A tuple of a fixed length becomes a tuple of the copy of
+            // `Tuple` on the other side.
+            let copy = self
+                .tuple_copy(left.rep())
+                .or_else(|| self.tuple_copy(right.rep()))
+                .filter(|_| {
+                    [left.rep(), right.rep()]
+                        .iter()
+                        .all(|rep| matches!(rep, Rep::Object(_)))
+                });
+            let Some(class) = copy else {
+                return Err(unsupported(c, "an order of a tuple and a value of a union"));
+            };
+            let target = Rep::Object(class);
+            let (Some(left), Some(right)) = (self.coerce(left, target), self.coerce(right, target))
+            else {
+                return Err(unsupported(c, "an order of tuples of two types"));
+            };
+            return self.copy_order(c, op, left, right, site);
         }
         let uniform = |value| {
             self.coerce(value, Rep::Uniform)
@@ -651,18 +898,16 @@ impl Lowering<'_, '_> {
         Err(unsupported(c, "an order of tuples with items of this type"))
     }
 
-    /// Gives each tuple of a class that the program makes the function
-    /// that tells whether it is equal to a uniform value, which the `==` of
-    /// two uniform values calls. Returns `true` if it gives one, `false`
-    /// otherwise.
+    /// Gives each tuple of a class that the program makes, of a fixed
+    /// length or a copy of `Tuple`, the function that tells whether it is
+    /// equal to a uniform value, which the `==` of two uniform values
+    /// calls. Returns `true` if it gives one, `false` otherwise.
     pub(super) fn declare_tuple_eqs(&self) -> Result<bool, Error> {
         let mut declared = false;
         for class in self.all_classes() {
-            let waits = {
+            let waits = self.is_tuple_like(class) && {
                 let classes = self.classes.borrow();
-                classes.get(class).kind == Kind::Tuple
-                    && classes.instantiated.contains(&class)
-                    && !classes.uniform_eqs.contains_key(&class)
+                classes.instantiated.contains(&class) && !classes.uniform_eqs.contains_key(&class)
             };
             if waits {
                 let func = self.uniform_tuple_eq(class)?;
@@ -674,49 +919,47 @@ impl Lowering<'_, '_> {
     }
 
     /// The function that tells whether a tuple of `class` is equal to a
-    /// uniform value, as a `bool`. A tuple of another class with the same
-    /// length becomes a tuple of uniform items, as the tuple of `class`
-    /// does, and the two compare item by item. A value of another type is
-    /// not equal.
+    /// uniform value, as a `bool`. A tuple of another class becomes a
+    /// `tuple[object, ...]`, as the tuple of `class` does, and the two
+    /// compare item by item. A value of another type is not equal.
     fn uniform_tuple_eq(&self, class: ClassId) -> Result<FuncId, Error> {
-        let count = self.field_reps(class).len();
-        let uniforms = self.tuple_class(vec![Rep::Uniform; count]);
+        let uniforms = self.uniform_copy().expect("the class Tuple of the prelude");
+        let own = || param(0, Rep::Object(class));
         let other = || param(1, Rep::Uniform);
-        let normalized = Place::Local(VarId::new(2));
         let held = || param(2, Rep::Uniform);
-        let ours = Expr::AsExact {
-            value: Box::new(other()),
-            class,
+        let same_class = if self.is_tuple(class) {
+            let theirs = Expr::AsExact {
+                value: Box::new(other()),
+                class,
+            };
+            let eq = self.tuple_eq(class, class)?;
+            generated_call(eq, vec![own(), theirs], Rep::Bool, Site::NONE)
+        } else {
+            let eq = self.method_func(class, "__eq__").expect("Tuple has __eq__");
+            generated_call(eq, vec![own(), other()], Rep::Bool, Site::NONE)
         };
-        let theirs = Expr::AsExact {
-            value: Box::new(held()),
-            class: uniforms,
-        };
-        let own = param(0, Rep::Object(class));
         let converted = if class == uniforms {
-            own
+            own()
         } else {
             let convert = self
                 .tuple_conversion(class, uniforms)
                 .expect("each item converts to a uniform value");
-            quiet_call(convert, vec![own], Rep::Object(uniforms))
+            quiet_call(convert, vec![own()], Rep::Object(uniforms))
         };
+        let eq = self
+            .method_func(uniforms, "__eq__")
+            .expect("Tuple has __eq__");
         let body = vec![
             Stmt::If {
                 cond: Expr::IsExact {
                     value: Box::new(other()),
                     class,
                 },
-                then: vec![Stmt::Return(Some(generated_call(
-                    self.tuple_eq(class, class)?,
-                    vec![param(0, Rep::Object(class)), ours],
-                    Rep::Bool,
-                    Site::NONE,
-                )))],
+                then: vec![Stmt::Return(Some(same_class))],
                 else_: Vec::new(),
             },
             Stmt::Assign {
-                targets: vec![normalized],
+                targets: vec![Place::Local(VarId::new(2))],
                 value: quiet_call(self.normalizer(uniforms), vec![other()], Rep::Uniform),
             },
             Stmt::If {
@@ -725,8 +968,8 @@ impl Lowering<'_, '_> {
                     class: uniforms,
                 },
                 then: vec![Stmt::Return(Some(generated_call(
-                    self.tuple_eq(uniforms, uniforms)?,
-                    vec![converted, theirs],
+                    eq,
+                    vec![converted, held()],
                     Rep::Bool,
                     Site::NONE,
                 )))],

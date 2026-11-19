@@ -125,3 +125,39 @@ fn a_tuple_is_a_key_of_a_dict_and_an_item_of_a_set() {
         "},
     );
 }
+
+/// A `tuple[T, ...]` is a copy of the class `Tuple` of the prelude, with
+/// the operations of CPython, and a tuple of a fixed length goes to it.
+#[test]
+fn a_tuple_of_variable_length_has_the_operations_of_cpython() {
+    same_as_cpython(
+        "a_tuple_of_variable_length_has_the_operations_of_cpython",
+        indoc! {"
+            def total(xs: tuple[int, ...]) -> int:
+                t = 0
+                for i in range(len(xs)):
+                    t += xs[i]
+                return t
+
+            a: tuple[int, ...] = (1, 2, 3)
+            b = a * 2
+            print(a, b, len(b), total(b), b[1:4], b[::2], b[-1], 3 * a)
+            print(3 in b, 9 in b, b.count(2), b.index(3), b.index(1, 2), b[True])
+            print(a + a, a == (1, 2, 3), (1, 2, 3) == a, a < (1, 2, 4), (1, 2) < a, a != b)
+            print(a[3:] == (), a[1:] == (2, 3), b > a, a >= a, a <= (1, 2))
+            vazio: tuple[str, ...] = ()
+            print(vazio, len(vazio), 'x' in vazio, bool(vazio), bool(a))
+            um: tuple[str, ...] = ('a',)
+            print(um, repr(um), str(um))
+            d = {a: 'a'}
+            print(d[(1, 2, 3)], (1, 2, 3) in {a}, a in {(1, 2, 3)}, {a, (1, 2, 3)})
+            mix: tuple[int | str, ...] = (1, 'b')
+            print(mix, mix[1], a == mix, mix == (1, 'b'))
+            o: object = a
+            print(o == (1, 2, 3), o == [1, 2, 3], o, [o])
+            largo: tuple[int | None, ...] = a
+            print(largo, largo == a)
+            print(a.index(9))
+        "},
+    );
+}

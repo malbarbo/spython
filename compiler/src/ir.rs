@@ -861,6 +861,21 @@ pub(crate) enum Expr {
     /// The `hash` of a tuple whose items have the `hash`es of the values,
     /// as CPython gives it.
     HashTuple(Vec<Expr>),
+    /// The `hash` of a tuple before its first item, for a tuple whose
+    /// items a loop takes one by one.
+    HashTupleStart,
+    /// The `hash` of a tuple up to an item, from the `hash` of the tuple
+    /// before the item and the `hash` of the item.
+    HashTupleItem {
+        hash: Box<Expr>,
+        item: Box<Expr>,
+    },
+    /// The `hash` of a tuple of `len` items, an `int`, from the `hash` of
+    /// the tuple up to its last item.
+    HashTupleEnd {
+        hash: Box<Expr>,
+        len: Box<Expr>,
+    },
     /// The low bits of a `hash` that `mask`, an `int` of the form
     /// 2^k - 1, keeps, as an `int`. A table of CPython starts its probe
     /// there.
@@ -1522,7 +1537,12 @@ impl Expr {
             | Expr::Div { .. }
             | Expr::FloatPow { .. }
             | Expr::ParseFloat(_) => Rep::Float,
-            Expr::Hash(_) | Expr::HashTuple(_) | Expr::HashShift(_) => Rep::Hash,
+            Expr::Hash(_)
+            | Expr::HashTuple(_)
+            | Expr::HashTupleStart
+            | Expr::HashTupleItem { .. }
+            | Expr::HashTupleEnd { .. }
+            | Expr::HashShift(_) => Rep::Hash,
             Expr::Bool(_)
             | Expr::IsNone(_)
             | Expr::Is(..)

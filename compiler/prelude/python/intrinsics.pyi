@@ -38,6 +38,17 @@ def hash_shift(h: Hash) -> Hash:
 def hash_eq(a: Hash, b: Hash) -> bool:
     """Returns `True` if `a` and `b` are the same `hash`, `False` otherwise."""
 
+def hash_tuple_start() -> Hash:
+    """The `hash` of a tuple before its first item, as `tuplehash` starts it."""
+
+def hash_tuple_add(h: Hash, item: Hash) -> Hash:
+    """The `hash` of a tuple up to an item whose `hash` is `item`, from `h`, the `hash` of the
+    tuple before the item."""
+
+def hash_tuple_end(h: Hash, length: int) -> Hash:
+    """The `hash` of a tuple of `length` items, from `h`, the `hash` of the tuple up to its last
+    item."""
+
 def exact[T](x: T, other: object) -> T | None:
     """`other` as a value of the type of `x`, an object, when the class of `other` is exactly the
     class of `x`, and `None` otherwise. `x` has no effect."""

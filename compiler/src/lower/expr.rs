@@ -256,6 +256,13 @@ impl<'a> Lowering<'a, '_> {
                 if let Some(class) = self.tuple_object(value.rep()) {
                     return self.tuple_item(sub, value, class);
                 }
+                if self.tuple_copy(value.rep()).is_some() {
+                    if let ast::Expr::Slice(slice) = &*sub.slice {
+                        return self.tuple_slice(sub, value, slice);
+                    }
+                    let index = self.int_operand(&sub.slice)?;
+                    return self.special_getitem(sub, value, index);
+                }
                 if self.list_object(value.rep()).is_some() {
                     if let ast::Expr::Slice(slice) = &*sub.slice {
                         return self.list_slice(sub, value, slice);

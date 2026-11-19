@@ -166,6 +166,13 @@ impl Lowering<'_, '_> {
         let (name, reflected) = order_methods(op).expect("an order");
         match item {
             Rep::Int | Rep::Float | Rep::Bool | Rep::Str => true,
+            Rep::Object(class) if self.is_tuple(class) => self
+                .field_reps(class)
+                .into_iter()
+                .all(|item| self.orders(item, op)),
+            Rep::Object(_) if let Some(class) = self.tuple_copy(item) => {
+                self.orders(self.copy_item(class), op)
+            }
             Rep::Object(class) => match self.list_item_of(item) {
                 Some(item) => self.orders(item, op),
                 None => {
@@ -217,6 +224,14 @@ impl Lowering<'_, '_> {
             // `lt` for `__lt__`.
             let name = name.trim_matches('_');
             return self.list_call_at(c, name, vec![left.0, right.0], site);
+        }
+        // The module `tuple` of the prelude orders two tuples of the same
+        // type of variable length.
+        if let [Rep::Object(class), Rep::Object(other)] = reps
+            && class == other
+            && self.tuple_copy(reps[0]).is_some()
+        {
+            return self.copy_order(c, op, left.0, right.0, site);
         }
         let has = |rep, name| {
             self.classes_of(rep, || None)
