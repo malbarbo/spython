@@ -372,3 +372,21 @@ fn an_object_with_getitem_is_unsupported() {
     "};
     assert_eq!(unsupported(source), "% with an object that has __getitem__");
 }
+
+/// A tuple or `None` gives its items, and `None` is the single argument.
+#[test]
+fn a_tuple_or_none_gives_the_arguments() {
+    same_as_cpython(
+        "a_tuple_or_none_gives_the_arguments",
+        indoc! {"
+            def f(x: tuple[int, int] | None) -> str:
+                return '%s %s' % x
+
+            def g(x: tuple[int] | None) -> str:
+                return '%s' % x
+
+            print(f((1, 2)), g((3,)), g(None))
+            print(f(None))
+        "},
+    );
+}
