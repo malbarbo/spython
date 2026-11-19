@@ -11,7 +11,7 @@ use ty_python_semantic::types::lowering::{
 
 use super::class::{generated_call, param};
 use super::expr::float_value;
-use super::{Lowering, Sig, params_of, read, unsupported};
+use super::{Lowering, Sig, params_of, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{Binding, CmpOp, Expr, FuncId, LogicOp, MinMaxOp, Place, Rep, Site, Stmt, VarId};
@@ -619,17 +619,10 @@ impl<'a> Lowering<'a, '_> {
         // The tuple runs whole, with the check of each name of a class,
         // before the first test, so each test runs, and in order.
         let mut stmts = Vec::new();
-        // `None` needs no variable.
-        let held = match lowered.rep() {
-            Rep::None => {
-                stmts.push(Stmt::Expr(lowered));
-                None
-            }
-            _ => Some(self.hold(&mut stmts, lowered)),
-        };
+        let held = self.hold_value(&mut stmts, lowered);
         let mut tests = Vec::new();
         for class in classes_in(class) {
-            let held = held.map_or(Expr::None, read);
+            let held = read_held(held);
             let test = self.instance_test(call, value, held, class)?;
             tests.push(read(self.hold(&mut stmts, test)));
         }

@@ -9,8 +9,8 @@ use ruff_text_size::{Ranged, TextRange};
 use super::class::{generated_call, param};
 use super::expr::{joined, push_literal};
 use super::prelude::{PRIMITIVES, primitive_tests};
-use super::{Error, Lowering, expr_shape, read, unsupported};
-use crate::ir::{Expr, FuncId, Place, Rep, Site, Stmt};
+use super::{Error, Held, Lowering, expr_shape, read_held, unsupported};
+use crate::ir::{Expr, FuncId, Rep, Site, Stmt};
 
 impl Lowering<'_, '_> {
     /// `format(value)` or `format(value, format_spec)`.
@@ -183,8 +183,6 @@ struct Args<'n> {
     keywords: Vec<(&'n str, Held, &'n ast::Expr)>,
 }
 
-type Held = Option<(Place, Rep)>;
-
 /// The argument of a field and its node, or the function of `format.py`
 /// that raises the error of a field without one, with its text.
 type Found<'n> = Result<(Expr, &'n ast::Expr), (&'static str, String)>;
@@ -225,12 +223,7 @@ impl<'n> Lowering<'_, '_> {
         let mut stmts = Vec::new();
         let hold = |stmts: &mut Vec<Stmt>, node: &ast::Expr| -> Result<Held, Error> {
             let value = self.expr(node)?;
-            // `None` needs no variable.
-            if value.rep() == Rep::None {
-                stmts.push(Stmt::Expr(value));
-                return Ok(None);
-            }
-            Ok(Some(self.hold(stmts, value)))
+            Ok(self.hold_value(stmts, value))
         };
         let mut positional = Vec::new();
         for arg in &call.arguments.args {
@@ -534,7 +527,7 @@ impl<'n> Lowering<'_, '_> {
             index
         } else {
             if let Some((_, value, node)) = args.keywords.iter().find(|(key, ..)| *key == name) {
-                return Ok(Ok((value.map_or(Expr::None, read), *node)));
+                return Ok(Ok((read_held(*value), *node)));
             }
             // A name of the program is an identifier, which starts with no
             // digit, but a name of digits of another script is a number.
@@ -547,7 +540,7 @@ impl<'n> Lowering<'_, '_> {
             return Ok(Err(("missing_key", name.to_owned())));
         };
         Ok(match args.positional.get(index) {
-            Some((value, node)) => Ok((value.map_or(Expr::None, read), *node)),
+            Some((value, node)) => Ok((read_held(*value), *node)),
             None => Err(("missing_index", index.to_string())),
         })
     }

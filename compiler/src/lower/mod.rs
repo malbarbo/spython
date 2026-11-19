@@ -1288,6 +1288,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (var, rep)
     }
 
+    /// `value`, which runs at the end of `stmts`, in a hidden variable, and
+    /// `None` for the value `None`.
+    fn hold_value(&self, stmts: &mut Vec<Stmt>, value: Expr) -> Held {
+        if value.rep() == Rep::None {
+            stmts.push(Stmt::Expr(value));
+            return None;
+        }
+        Some(self.hold(stmts, value))
+    }
+
     /// A function that the compiler writes, without a frame in a
     /// traceback, with a parameter of each rep of `params` and the code of
     /// `body`, which reads the parameters as the first locals.
@@ -1828,6 +1838,15 @@ fn read((place, rep): (Place, Rep)) -> Expr {
         rep,
         check: None,
     }
+}
+
+/// A value that a hidden variable holds, and `None` for the value `None`,
+/// which needs no variable.
+type Held = Option<(Place, Rep)>;
+
+/// The value of `held`.
+fn read_held(held: Held) -> Expr {
+    held.map_or(Expr::None, read)
 }
 
 fn unsupported(node: &impl Ranged, what: &str) -> Error {

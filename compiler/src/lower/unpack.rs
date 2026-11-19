@@ -6,7 +6,7 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::expr_shape;
 
 use super::flow::{is_pattern, pattern_elts};
-use super::{Lowering, read, unsupported};
+use super::{Lowering, read, read_held, unsupported};
 use crate::Error;
 use crate::ir::{ArithOp, ClassId, Expr, Place, Rep, Stmt};
 
@@ -88,7 +88,7 @@ impl Lowering<'_, '_> {
         let mut items = Vec::new();
         for (elt, rep) in tuple.elts.iter().zip(self.field_reps(class)) {
             let item = self.literal_item(elt, rep)?;
-            items.push(self.held(&mut stmts, item));
+            items.push(read_held(self.hold_value(&mut stmts, item)));
         }
         for (target, item) in elts.iter().zip(items) {
             stmts.extend(self.assign_to(target, item)?);
@@ -123,7 +123,7 @@ impl Lowering<'_, '_> {
         // target may change a list that the unpacking reads.
         let items: Vec<Expr> = items
             .into_iter()
-            .map(|item| self.held(&mut stmts, item))
+            .map(|item| read_held(self.hold_value(&mut stmts, item)))
             .collect();
         for (elt, item) in elts.iter().zip(items) {
             let elt = match elt {
@@ -251,16 +251,6 @@ impl Lowering<'_, '_> {
         }
         items.extend((1..=after).rev().map(|n| item(from_end(n))));
         Ok(items)
-    }
-
-    /// `item`, which runs at the end of `stmts`, as a value that runs
-    /// nothing. A hidden variable holds the item, but `None` needs none.
-    fn held(&self, stmts: &mut Vec<Stmt>, item: Expr) -> Expr {
-        if item.rep() == Rep::None {
-            stmts.push(Stmt::Expr(item));
-            return Expr::None;
-        }
-        read(self.hold(stmts, item))
     }
 
     /// The list class of `star`, a `*` target, which the variable of its
