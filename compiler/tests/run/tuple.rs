@@ -229,3 +229,90 @@ fn a_tuple_orders_items_that_are_lists_tuples_and_objects() {
         "},
     );
 }
+
+/// A tuple goes as a parameter, with a default too, comes back as a
+/// result, and is an item of a list, a key of a `dict`, an item of a
+/// `set` and the result of the `key` of a sort.
+#[test]
+fn a_tuple_is_a_parameter_a_result_an_item_and_a_key() {
+    same_as_cpython(
+        "a_tuple_is_a_parameter_a_result_an_item_and_a_key",
+        indoc! {"
+            from dataclasses import dataclass
+
+
+            @dataclass(frozen=True)
+            class P:
+                x: int
+
+
+            def par(a: int, b: str) -> tuple[int, str]:
+                return a, b
+
+
+            def minmax(xs: list[int]) -> tuple[int, int]:
+                return min(xs), max(xs)
+
+
+            def fib(n: int) -> tuple[int, int]:
+                if n == 0:
+                    return (0, 1)
+                a, b = fib(n - 1)
+                return (b, a + b)
+
+
+            def desloca(p: tuple[int, int] = (0, 0), d: int = 1) -> tuple[int, int]:
+                return (p[0] + d, p[1] + d)
+
+
+            def tam(s: str) -> tuple[int, str]:
+                return (len(s), s)
+
+
+            def chave(p: tuple[str, int]) -> tuple[int, str]:
+                return (-p[1], p[0])
+
+
+            def vazia() -> tuple[()]:
+                return ()
+
+
+            lo, hi = minmax([5, 9, 7])
+            print(par(1, 'a'), lo, hi, fib(10), desloca(), desloca((1, 1), 2), vazia())
+            ps = [(3, 'c'), (1, 'a'), (2, 'b')]
+            ps.append((0, 'z'))
+            print(ps, ps[0], (1, 'a') in ps, ps.index((2, 'b')))
+            ps.sort()
+            print(ps)
+            ws = ['pera', 'uva', 'kiwi', 'abacaxi', 'fig']
+            print(sorted(ws, key=lambda s: (len(s), s)), min(ws, key=tam), max(ws, key=tam))
+            ws.sort(key=lambda s: (-len(s), s))
+            print(ws)
+            notas = [('ana', 7), ('bia', 9), ('caio', 7)]
+            print(sorted(notas, key=chave), sorted(notas, key=lambda p: p[1], reverse=True))
+            print(sorted([(3.5, 'x'), (1.0, 'y'), (3.5, 'a')], reverse=True))
+            d: dict[tuple[int, int], list[str]] = {}
+            d[(1, 2)] = ['a']
+            d[(1, 2)].append('b')
+            print(d, d.get((3, 4)), [k for k in d])
+            for k in d:
+                print(k[0], k[1])
+            for (a, b), v in d.items():
+                print(a, b, v)
+            n: dict[tuple[int, str, None], int] = {(1, 'a', None): 1, (2, 'b', None): 2}
+            f = {((1, 2), 3.5): 2, ((1, 2), -0.0): 3}
+            print(n.pop((1, 'a', None)), n, f[((1, 2), 0.0)], f, {(P(1), 2): 'p'}[(P(1), 2)])
+            grade: dict[tuple[int, int], str] = {}
+            for i in range(2):
+                for j in range(2):
+                    grade[i, j] = '.'
+            print(grade, grade[1, 0], {(i, j): i * j for i in range(3) for j in range(2)})
+            s = {(1, 2), (2, 1)}
+            s.add((1, 2))
+            s.discard((2, 1))
+            print(s, {(i, i * i) for i in range(5)})
+            pontos: dict[str, tuple[float, float]] = {'o': (0.0, 0.0)}
+            print(pontos['o'])
+        "},
+    );
+}
