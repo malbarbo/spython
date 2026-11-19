@@ -374,3 +374,26 @@ fn a_tuple_takes_the_eq_of_the_other_value() {
         "},
     );
 }
+
+/// A tuple of a fixed length is equal to a tuple of any length with the
+/// same items, as two uniform values too.
+#[test]
+fn a_tuple_is_equal_to_a_tuple_of_any_length() {
+    same_as_cpython(
+        "a_tuple_is_equal_to_a_tuple_of_any_length",
+        indoc! {"
+            def igual(x: object, y: object) -> bool:
+                return x == y
+
+            def diferente(x: object, y: object) -> bool:
+                return x != y
+
+            t: tuple[int, ...] = (1, 2)
+            u: tuple[object, ...] = (1, 'a')
+            print(igual(t, (1, 2)), igual((1, 2), t), igual(t, (1, 3)), igual(t, (1,)))
+            print(diferente(t, (1, 2)), diferente((1, 2), t), igual(u, (1, 'a')))
+            print(igual(t, t), igual(t, u), igual(t, [1, 2]), igual((1, 2), (1, 2)))
+            print(t == (1, 2), (1, 2) == t, t != (1, 2))
+        "},
+    );
+}

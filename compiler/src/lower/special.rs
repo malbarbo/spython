@@ -288,6 +288,10 @@ impl Lowering<'_, '_> {
         method: &dyn Fn(ClassId) -> Option<(FuncId, bool)>,
     ) -> Result<Expr, Error> {
         let (left_shape, right_shape) = (left.1.clone(), right.1.clone());
+        let fixed = [&left, &right]
+            .iter()
+            .flat_map(|(value, shape)| self.classes_of(value.rep(), || shape.clone()))
+            .any(|class| self.is_tuple(class));
         self.dispatch_binary(
             (format!("{op:?}"), left, right, Rep::Bool, site),
             method,
@@ -298,7 +302,21 @@ impl Lowering<'_, '_> {
                 self.descends(right, left)
                     || (self.copy_file(left).is_some() && self.copy_file(right).is_none())
             },
-            &|method, object, other, site| Ok(self.call_eq(method, object, other, site)),
+            // The `__eq__` of `Tuple` takes no tuple of a fixed length, which
+            // the `==` of two uniform values takes.
+            &|(func, not), object, other, site| {
+                if fixed && self.tuple_copy(Rep::Object(self.receiver(func))).is_some() {
+                    let uniform = |value| {
+                        Box::new(
+                            self.coerce(value, Rep::Uniform)
+                                .expect("a uniform value holds any value"),
+                        )
+                    };
+                    let eq = Expr::Compare(uniform(object), vec![(CmpOp::Eq, *uniform(other))]);
+                    return Ok(if not { Expr::Not(Box::new(eq)) } else { eq });
+                }
+                Ok(self.call_eq((func, not), object, other, site))
+            },
             &|v, w| {
                 let eq = self.object_eq(
                     (v, left_shape.clone()),
