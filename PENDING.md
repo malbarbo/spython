@@ -3,12 +3,13 @@
 What is open, one line each, with where its detail lives. This file is an
 index: the plan or doc it cites is the source of truth. The commit that
 closes an item deletes its line; the commit that opens one adds it. Checked
-against the tree on 2026-11-19, at `c4a816d`.
+against the tree on 2026-11-19, at the commit that edits this line.
 
 ## Next
 
-- **Slice 7c, the format** (`docs/pt-br/plano-fatia-7-linguagem.md`,
-  "7c"): item 19 is done; item 20, the `%` of `str`, comes next.
+- **Slice 7d, the iteration of the prelude**
+  (`docs/pt-br/plano-fatia-7-linguagem.md`, "7d"): item 21, the limits of
+  `ty` in the fork, comes next. Slice 7c is done.
 - **Slice 7b, tuples**: items 14 to 18 are done. The probe S2 of the plan
   still has to measure a tuple of a fixed length against a
   `tuple[T, ...]`. A union of tuples, as `t: tuple[int, str] |
@@ -17,7 +18,7 @@ against the tree on 2026-11-19, at `c4a816d`.
 
 ## Waiting on a decision (the user's)
 
-- **Push**: `wasmgc` is 134 commits ahead of `origin/wasmgc`, and `main` is
+- **Push**: `wasmgc` is 140 commits ahead of `origin/wasmgc`, and `main` is
   2 ahead of `origin/main`.
 - **The backup branches**: `backup-before-reword` and
   `backup-before-reword-2` can go.
@@ -43,6 +44,18 @@ against the tree on 2026-11-19, at `c4a816d`.
 - A module of the prelude has no global of its own, as `LARGEST =
   1073741823`; a call of the program that reaches the function that reads
   it fails with "a name that the module does not assign".
+- The checker takes `isinstance(x, int)` for an `x` of a type variable
+  for a test that never passes, so the code under it has no types;
+  `percent.py` tests the type with the intrinsic `kind_of`.
+- The checker keeps the narrowing of a field, as `self.ch == 46`, past a
+  call of a method that assigns the field, so a later test of the field
+  looks like one that never passes; `Percent.next_ch` gives the value.
+- A type variable of the prelude takes no `None`, and a function takes no
+  parameter of the type `None`; `percent.py` has `step_none` and
+  `percent_none` for it.
+- `%` with an object of a class of the program with `__getitem__` is
+  refused with "% with an object that has __getitem__", since the method
+  would take the key of `%(key)` as a `str`.
 - A call in the prelude has to pass every argument, since the defaults of
   a function of the prelude are not globals; `find(s, sep)` fails with "a
   call with these arguments" at the call of the program.
