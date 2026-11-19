@@ -84,16 +84,15 @@ class Tuple[T]:
         if not isinstance(other, Tuple):
             return False
         n = array_len(self.items)
-        if n != other.__len__():
-            return False
+        m = other.__len__()
         i = 0
-        while i < n:
+        while i < n and i < m:
             x = array_get(self.items, i)
             y = other.object_at(i)
             if not (same(x, y) or x == y):
                 return False
             i += 1
-        return True
+        return n == m
 
     def object_at(self, i: int) -> object:
         """The item at `i`, for the `==` of a tuple of another type."""

@@ -426,3 +426,29 @@ fn tuples_of_different_lengths_compare_their_items() {
         "},
     );
 }
+
+/// A tuple of any length compares the items of a tuple of another type
+/// before the lengths too.
+#[test]
+fn tuples_of_two_types_compare_their_items_first() {
+    same_as_cpython(
+        "tuples_of_two_types_compare_their_items_first",
+        indoc! {"
+            class A:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __eq__(self, o: object) -> bool:
+                    print('eq', self.n)
+                    return self.n < 5
+
+            def f(t: tuple[A, ...], u: tuple[A | int, ...]) -> bool:
+                return t == u
+
+            print(f((A(1), A(2)), (A(3),)), f((A(7), A(2)), (A(3),)))
+            print(f((A(1),), (A(3), 4)), f((A(1), A(2)), (A(3), A(4))))
+        "},
+    );
+}
