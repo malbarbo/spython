@@ -83,6 +83,10 @@ pub(super) struct Classes<'a> {
     /// The function of the `format` of a value of a union, by its rep and,
     /// for a uniform value, the classes that it may be.
     pub union_formats: HashMap<(Rep, Vec<ClassId>), FuncId>,
+    /// The function of `%` with a template and a value of a union, by the
+    /// rep of the value, the classes with arguments of their own, the type
+    /// of the other values and the count of [`Self::percents`].
+    pub percent_unions: HashMap<PercentUnion, FuncId>,
     /// The function of `%` with a template and a tuple of a fixed length,
     /// by the class of the tuple and, for a tuple with a uniform item, the
     /// number of classes that the item may be.
@@ -95,6 +99,9 @@ pub(super) struct Classes<'a> {
     /// name of the method and what each of its type variables stands for.
     pub generic_methods: HashMap<(ClassId, String, Vec<TypeArg>), FuncId>,
 }
+
+/// The key of [`Classes::percent_unions`].
+pub(super) type PercentUnion = (Rep, Vec<ClassId>, Option<TypeArg>, usize);
 
 /// What a call through a value of a class calls.
 #[derive(Clone, PartialEq, Eq, Hash)]

@@ -390,3 +390,25 @@ fn a_tuple_or_none_gives_the_arguments() {
         "},
     );
 }
+
+/// Two `%` of the same union share a function, and the error of each one
+/// gives the line of its own `%`.
+#[test]
+fn a_union_percent_raises_at_its_line() {
+    same_as_cpython(
+        "a_union_percent_raises_at_its_line",
+        indoc! {"
+            def f(x: tuple[int, int] | None) -> str:
+                return '%d %d' % x
+
+            def g(x: tuple[int, int] | None) -> str:
+                return '%d' % x
+
+            def h(x: tuple[int, int] | int) -> str:
+                return '%d %d' % x
+
+            print(f((1, 2)), h((3, 4)))
+            print(g((5, 6)))
+        "},
+    );
+}

@@ -8,7 +8,7 @@ use ty_python_semantic::types::lowering::expr_shape;
 use super::class::{generated_call, param, try_if_exact};
 use super::{Lowering, TypeArg, unsupported};
 use crate::Error;
-use crate::ir::{ClassId, Expr, Place, Rep, Site, Stmt, VarId};
+use crate::ir::{ClassId, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
 
 impl Lowering<'_, '_> {
     /// `template % right` at `node`, for a `template` of `str`. A tuple
@@ -36,12 +36,52 @@ impl Lowering<'_, '_> {
             .collect();
         match rep {
             Rep::Object(class) => self.percent_object(node, template, right, class, site),
-            Rep::ObjectOrNone(class) if !own.is_empty() => {
+            Rep::ObjectOrNone(_) | Rep::Uniform if !own.is_empty() => {
+                let func = self.percent_union(node, right_node, rep, own)?;
+                Ok(generated_call(func, vec![template, right], Rep::Str, site))
+            }
+            _ => {
+                let hint = self.union_hint(right_node, rep);
+                self.percent_one(node, template, right, hint, site)
+            }
+        }
+    }
+
+    /// The function of `template % right` for a `right` of `rep`, a union
+    /// whose type `right_node` gives, with an object of each class of
+    /// `own`, which gives the arguments in a way of its own.
+    fn percent_union(
+        &self,
+        node: &impl Ranged,
+        right_node: &ast::Expr,
+        rep: Rep,
+        own: Vec<ClassId>,
+    ) -> Result<FuncId, Error> {
+        let hint = self.union_hint(right_node, rep);
+        // A tuple with a uniform item has a function for each count of
+        // classes, as `percent_object` makes it.
+        let uniform_item = own
+            .iter()
+            .any(|class| self.is_tuple(*class) && self.field_reps(*class).contains(&Rep::Uniform));
+        let count = if uniform_item {
+            self.all_classes().count()
+        } else {
+            0
+        };
+        let key = (rep, own, hint, count);
+        if let Some(&func) = self.classes.borrow().percent_unions.get(&key) {
+            return Ok(func);
+        }
+        // The call gives the site, so each `%` of the same union shares
+        // the function.
+        let site = Site::NONE;
+        let body = match rep {
+            Rep::ObjectOrNone(class) => {
                 let object = Expr::Narrow {
                     value: Box::new(param(1, rep)),
                     rep: Rep::Object(class),
                 };
-                let body = vec![
+                vec![
                     Stmt::If {
                         cond: Expr::IsNone(Box::new(param(1, rep))),
                         then: vec![Stmt::Return(Some(self.percent_one(
@@ -60,13 +100,11 @@ impl Lowering<'_, '_> {
                         class,
                         site,
                     )?)),
-                ];
-                let func = self.generated(vec![Rep::Str, rep], Rep::Str, body);
-                Ok(generated_call(func, vec![template, right], Rep::Str, site))
+                ]
             }
-            Rep::Uniform if !own.is_empty() => {
+            _ => {
                 let mut body = Vec::new();
-                for class in own {
+                for &class in &key.1 {
                     body.push(try_if_exact(
                         || param(1, rep),
                         class,
@@ -77,17 +115,15 @@ impl Lowering<'_, '_> {
                         },
                     )?);
                 }
-                let hint = self.union_hint(right_node, rep);
+                let hint = key.2.clone();
                 let text = self.percent_one(node, param(0, Rep::Str), param(1, rep), hint, site)?;
                 body.push(Stmt::Return(Some(text)));
-                let func = self.generated(vec![Rep::Str, rep], Rep::Str, body);
-                Ok(generated_call(func, vec![template, right], Rep::Str, site))
+                body
             }
-            _ => {
-                let hint = self.union_hint(right_node, rep);
-                self.percent_one(node, template, right, hint, site)
-            }
-        }
+        };
+        let func = self.generated(vec![Rep::Str, rep], Rep::Str, body);
+        self.classes.borrow_mut().percent_unions.insert(key, func);
+        Ok(func)
     }
 
     /// Returns `true` if an object of `class` gives the arguments of `%` in
