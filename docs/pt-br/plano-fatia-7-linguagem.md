@@ -183,8 +183,8 @@ análise achou.
     `format()` e em `str.format` com um modelo literal, com os campos
     aninhados, `!r`, `!s`, `!a` e o `=`.
 20. O `%` de `str`, com o seu próprio leitor no prelude em Python, que
-    serve ao modelo literal e ao que vem de uma variável, e o
-    `%(nome)s` sobre um `dict`. Um modelo literal é lido na compilação.
+    lê o modelo, literal ou não, cada vez que o programa roda, e o
+    `%(nome)s` sobre um `dict`.
 
 **7d. A iteração do prelude**
 
@@ -400,11 +400,14 @@ objeto sem `__format__` com formato não vazio lança `TypeError`.
 O `%` de `str` tem regras próprias. `"%d" % 3.7` dá `'3'`, enquanto
 `format(3.7, "d")` lança `ValueError`, e um valor `object` que guarda uma
 tupla é desempacotado. Por isso o `%` tem o seu leitor e as suas
-conversões, e divide com o formato só os dígitos. O leitor fica no
-prelude, em Python. Com um modelo literal, o compilador lê o modelo e
-chama as conversões direto, com o mesmo resultado. As mensagens são as do
-CPython, como `not enough arguments for format string` e `not all
-arguments converted during string formatting`.
+conversões, e divide com o formato só os dígitos. O `percent.py` do
+prelude lê o modelo cada vez que o programa roda, literal ou não, como o
+`PyUnicode_Format` do CPython. O compilador só escolhe, pelo tipo do
+operando da direita, como os argumentos chegam ao leitor. Uma tupla dá
+cada item com o seu tipo, um `dict` dá o valor de cada chave, e qualquer
+outro valor é o argumento único. As mensagens são as do CPython, como
+`not enough arguments for format string` e `not all arguments converted
+during string formatting`.
 
 ### A iteração do prelude
 
