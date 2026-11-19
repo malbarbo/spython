@@ -361,11 +361,12 @@ A ordem acha o primeiro item diferente pela identidade e depois pelo
 lista do prelude já faz assim. Com `n = math.nan`, `(n, 1) < (n, 2)` dá
 `True` no CPython, e o teste de `nan` usa dois `float("nan")`.
 
-Uma tupla de tamanho variável, `tuple[T, ...]`, é um array imutável no
-rec group, onde ele não se confunde com o `str`. A coerção de uma tupla
-fixa para uma variável, como de `tuple[int, int]` para `tuple[int, ...]`,
-copia os itens, e a sondagem S2 mede se uma tupla fixa de itens iguais
-deveria ser o array.
+Uma tupla de tamanho variável, `tuple[T, ...]`, é uma cópia da classe
+genérica `Tuple[T]` do prelúdio, em Python sobre `Array[T]`, como a
+lista é uma cópia de `List[T]`. As operações dela ficam em Python. A
+coerção de uma tupla fixa para uma variável, como de `tuple[int, int]`
+para `tuple[int, ...]`, copia os itens, e a sondagem S2 mede se uma
+tupla fixa de itens iguais deveria ser a tupla variável.
 
 O índice variável numa tupla fixa chama uma função gerada que escolhe o
 campo, com a `Rep` da união dos itens. O desempacotamento avalia o lado
