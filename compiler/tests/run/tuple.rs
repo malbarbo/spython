@@ -161,3 +161,32 @@ fn a_tuple_of_variable_length_has_the_operations_of_cpython() {
         "},
     );
 }
+
+/// `in`, `count`, `index`, the slice, `+` and `*` of a tuple of a fixed
+/// length, which give a tuple of a fixed length when the checker knows the
+/// length of the result, and a `tuple[T, ...]` otherwise.
+#[test]
+fn a_tuple_of_fixed_length_has_the_operations_of_cpython() {
+    same_as_cpython(
+        "a_tuple_of_fixed_length_has_the_operations_of_cpython",
+        indoc! {"
+            t = (1, 'a', 2.5, 'a')
+            n = int('2')
+            print('a' in t, 3 in t, 2.5 in t, 'b' not in t, 1.0 in t, True in (1, 2))
+            print(t.count('a'), (1, 2, 1).count(1), (1, 2, 3).index(3), t.index('a', 2))
+            print(t[1:], t[:-1], t[::2], t[::-1], t[1:3], t[5:], t[-10:2], t[3:1], t[:])
+            print(t[n:], t[:n], t[::n], (1, 2, 3)[n - 1:])
+            print(t + (None,), (1,) + (2,) + (), t * 2, 2 * (1, 2), (0,) * n, () * 3)
+            u: tuple[int, ...] = (4, 5)
+            print((1, 2) + u, u + (6,), (7,) * 0, u * -1)
+            v = (1, 2)
+            v += (3,)
+            print(v, len(v))
+            acc: tuple[int, ...] = ()
+            for i in range(4):
+                acc += (i * i,)
+            print(acc, acc[-1], acc * 2 == acc + acc)
+            print((1, 2, 3).index(4))
+        "},
+    );
+}

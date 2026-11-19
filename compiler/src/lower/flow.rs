@@ -33,6 +33,8 @@ pub(super) enum Declared<'a> {
     Named(&'a ast::ExprNamed),
     /// A `type` statement, whose target holds a type.
     TypeAlias,
+    /// An augmented assignment, whose value is the result of its operator.
+    Augmented(&'a ast::StmtAugAssign),
 }
 
 /// What a body binds, out of its `if`s and its loops too.
@@ -103,6 +105,11 @@ impl<'a> Bindings<'a> {
                 ast::Stmt::AugAssign(a) => {
                     self.visit(&a.target);
                     self.visit(&a.value);
+                    self.assignments.push((
+                        std::slice::from_ref(&a.target),
+                        &a.value,
+                        Declared::Augmented(a),
+                    ));
                     self.assign(&a.target);
                 }
                 ast::Stmt::If(i) => {

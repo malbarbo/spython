@@ -760,6 +760,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     Declared::Targets => slot_shape(self.model(), target),
                     Declared::Annotation(ann) => declared_shape(self.model(), ann),
                     Declared::Named(named) => named_shape(self.model(), named),
+                    // Only the operator of a tuple may give the variable a
+                    // value of another class.
+                    Declared::Augmented(a) => match self.augmented_tuple(a) {
+                        Some(shape) => Some(shape),
+                        None => continue,
+                    },
                 };
                 // A bare `Final` declares no type, and the checker gives it
                 // as `Any`.
@@ -804,7 +810,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let declared = match declared {
             Declared::TypeAlias => return true,
             Declared::Annotation(ann) => declared_shape(self.model(), ann),
-            Declared::Targets | Declared::Named(_) => None,
+            Declared::Targets | Declared::Named(_) | Declared::Augmented(_) => None,
         };
         match declared.or_else(|| expr_shape(self.model(), value)) {
             Some(Shape::TypeForm) => true,

@@ -93,6 +93,278 @@ impl Lowering<'_, '_> {
         self.module_call_at("tuple", c, name, vec![left, right], site)
     }
 
+    /// `value`, the tuple of fixed length of `node`, as a tuple of the copy
+    /// of `Tuple` for the join of the types of its items, with the copy.
+    fn as_copy(&self, node: &ast::Expr, value: Expr) -> Result<(ClassId, Expr), Error> {
+        let Some(Shape::Tuple(items)) = expr_shape(self.model(), node) else {
+            return Err(unsupported(node, "a tuple of this type"));
+        };
+        let shape = Shape::TupleOf(Box::new(Shape::Union(items)));
+        let copy = self
+            .rep_of(Some(shape))
+            .and_then(|rep| self.tuple_copy(rep))
+            .ok_or_else(|| unsupported(node, "a tuple of this type"))?;
+        let value = self
+            .coerce(value, Rep::Object(copy))
+            .ok_or_else(|| unsupported(node, "a tuple of this type"))?;
+        Ok((copy, value))
+    }
+
+    /// `sub in s`, where `s` is a tuple of `class` of a fixed length. Each
+    /// item compares with `sub` in order, with the item on the left, up to
+    /// the first one that is equal, as `tuplecontains` does.
+    pub(super) fn tuple_contains(&self, sub: Expr, s: Expr, class: ClassId) -> Result<Expr, Error> {
+        let mut stmts = Vec::new();
+        let sub = self.hold(&mut stmts, sub);
+        let s = self.hold(&mut stmts, s);
+        let mut found = Expr::Bool(false);
+        for field in (0..self.field_reps(class).len()).rev() {
+            let field = u32::try_from(field).expect("fewer than 2^32 items");
+            let item = || {
+                let rep = *self
+                    .field_reps(class)
+                    .get(field as usize)
+                    .expect("a field of the class");
+                Expr::Field {
+                    object: Box::new(read(s)),
+                    class,
+                    field,
+                    rep,
+                }
+            };
+            let eq = self.item_eq(&item, &|| read(sub))?;
+            found = match found {
+                Expr::Bool(false) => eq,
+                found => Expr::logic(LogicOp::Or, eq, found),
+            };
+        }
+        Ok(Expr::Block {
+            stmts,
+            value: Box::new(found),
+        })
+    }
+
+    /// The call of the method `count` or `index` of `value`, the tuple of a
+    /// fixed length of `attr`, which the copy of `Tuple` for its items
+    /// makes.
+    pub(super) fn tuple_method(
+        &self,
+        call: &ast::ExprCall,
+        attr: &ast::ExprAttribute,
+        value: Expr,
+    ) -> Result<Expr, Error> {
+        if !matches!(attr.attr.as_str(), "count" | "index") {
+            return Err(unsupported(call, "a call of this method"));
+        }
+        let (copy, value) = self.as_copy(&attr.value, value)?;
+        let file = self.copy_file(copy).expect("a copy of Tuple");
+        self.copy_method_call(call, (attr, &call.arguments.args), value, (copy, file))
+    }
+
+    /// The slice `sub` of `value`, a tuple of `class` of a fixed length. A
+    /// slice whose bounds the checker knows is a tuple of a fixed length,
+    /// and another one is a slice of the copy of `Tuple` for its items.
+    pub(super) fn fixed_slice(
+        &self,
+        sub: &ast::ExprSubscript,
+        value: Expr,
+        class: ClassId,
+        slice: &ast::ExprSlice,
+    ) -> Result<Expr, Error> {
+        let Some(Shape::Tuple(_)) = expr_shape(self.model(), sub) else {
+            let (_, value) = self.as_copy(&sub.value, value)?;
+            return self.tuple_slice(sub, value, slice);
+        };
+        let bound = |part: &Option<Box<ast::Expr>>| -> Result<Option<i64>, Error> {
+            match part.as_deref() {
+                None | Some(ast::Expr::NoneLiteral(_)) => Ok(None),
+                Some(part) => match expr_shape(self.model(), part) {
+                    Some(Shape::IntLit(i)) => Ok(Some(i)),
+                    Some(Shape::BoolLit(b)) => Ok(Some(i64::from(b))),
+                    _ => Err(unsupported(part, "a bound of a slice of a tuple")),
+                },
+            }
+        };
+        let (start, stop, step) = (
+            bound(&slice.lower)?,
+            bound(&slice.upper)?,
+            bound(&slice.step)?,
+        );
+        let mut stmts = Vec::new();
+        let held = self.hold(&mut stmts, value);
+        // The bounds run after the tuple.
+        for part in [&slice.lower, &slice.upper, &slice.step] {
+            if let Some(part) = part.as_deref()
+                && !is_literal(part)
+                && !part.is_none_literal_expr()
+            {
+                stmts.push(Stmt::Expr(self.int_operand(part)?));
+            }
+        }
+        let rep = self
+            .rep_of(expr_shape(self.model(), sub))
+            .ok_or_else(|| unsupported(sub, "a slice of this type"))?;
+        let target = self.tuple_object(rep).expect("a tuple of a fixed length");
+        let count = self.field_reps(class).len();
+        let Some(fields) = slice_fields(count, start, stop, step) else {
+            stmts.push(Stmt::Raise {
+                class: Class::ValueError,
+                arg: Some(Expr::Str("slice step cannot be zero".to_owned())),
+                site: self.site(sub.range()),
+            });
+            return Ok(Expr::Block {
+                stmts,
+                value: Box::new(self.new_tuple(target, Vec::new())),
+            });
+        };
+        let reps = self.field_reps(target);
+        let fields = fields
+            .into_iter()
+            .zip(reps)
+            .map(|(field, rep)| {
+                let field = u32::try_from(field).expect("fewer than 2^32 items");
+                let item = Expr::Field {
+                    object: Box::new(read(held)),
+                    class,
+                    field,
+                    rep: *self
+                        .field_reps(class)
+                        .get(field as usize)
+                        .expect("a field of the class"),
+                };
+                self.coerce(item, rep)
+                    .ok_or_else(|| unsupported(sub, "a slice of this type"))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        Ok(Expr::Block {
+            stmts,
+            value: Box::new(self.new_tuple(target, fields)),
+        })
+    }
+
+    /// `left op right` at `node`, each with its node, where an operand is
+    /// a tuple of a fixed length, or both are tuples of two copies of
+    /// `Tuple`. The result has the type that the checker gives it, from
+    /// the types of the operands. `+` of two tuples of a fixed length has
+    /// a fixed length too, and so has `() * n`, and the rest is a tuple of
+    /// a copy of `Tuple`.
+    pub(super) fn tuple_binary(
+        &self,
+        node: &impl Ranged,
+        op: ast::Operator,
+        (left, left_node): (Expr, &ast::Expr),
+        (right, right_node): (Expr, &ast::Expr),
+    ) -> Result<Expr, Error> {
+        let shape = tuple_result(
+            op,
+            expr_shape(self.model(), left_node),
+            expr_shape(self.model(), right_node),
+        );
+        let expr = node;
+        let rep = self
+            .rep_of(shape)
+            .ok_or_else(|| unsupported(expr, "an operator on tuples"))?;
+        let site = self.site(expr.range());
+        let mut stmts = Vec::new();
+        let (left, right) = (self.hold(&mut stmts, left), self.hold(&mut stmts, right));
+        let value = match (op, self.tuple_object(rep), self.tuple_copy(rep)) {
+            (ast::Operator::Add, Some(target), _) => {
+                let mut fields = Vec::new();
+                for (side, node) in [(left, left_node), (right, right_node)] {
+                    // The checker narrows a variable of `tuple[int, ...]` to
+                    // the type of its value.
+                    let side = match self.tuple_object(side.1) {
+                        Some(_) => side,
+                        None => {
+                            let fixed = self
+                                .rep_of(expr_shape(self.model(), node))
+                                .filter(|rep| self.tuple_object(*rep).is_some())
+                                .and_then(|rep| self.coerce(read(side), rep))
+                                .ok_or_else(|| unsupported(expr, "an operator on tuples"))?;
+                            self.hold(&mut stmts, fixed)
+                        }
+                    };
+                    let class = self.tuple_object(side.1).expect("a tuple");
+                    for (field, item) in self.field_reps(class).into_iter().enumerate() {
+                        let field = u32::try_from(field).expect("fewer than 2^32 items");
+                        fields.push(Expr::Field {
+                            object: Box::new(read(side)),
+                            class,
+                            field,
+                            rep: item,
+                        });
+                    }
+                }
+                let reps = self.field_reps(target);
+                let fields = fields
+                    .into_iter()
+                    .zip(reps)
+                    .map(|(field, rep)| {
+                        self.coerce(field, rep)
+                            .ok_or_else(|| unsupported(expr, "an operator on tuples"))
+                    })
+                    .collect::<Result<Vec<_>, Error>>()?;
+                self.new_tuple(target, fields)
+            }
+            // The checker knows the length of the result of `() * n`.
+            (ast::Operator::Mult, Some(target), _) => {
+                let side = match self.tuple_object(left.1) {
+                    Some(_) => left,
+                    None => right,
+                };
+                let class = self.tuple_object(side.1).expect("a tuple");
+                let items = self.field_reps(class);
+                let reps = self.field_reps(target);
+                if !reps.is_empty() && items.is_empty() {
+                    return Err(unsupported(expr, "an operator on tuples"));
+                }
+                let fields = reps
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, rep)| {
+                        let field = i % items.len().max(1);
+                        let item = Expr::Field {
+                            object: Box::new(read(side)),
+                            class,
+                            field: u32::try_from(field).expect("fewer than 2^32 items"),
+                            rep: *items.get(field).expect("a field of the class"),
+                        };
+                        self.coerce(item, rep)
+                            .ok_or_else(|| unsupported(expr, "an operator on tuples"))
+                    })
+                    .collect::<Result<Vec<_>, Error>>()?;
+                self.new_tuple(target, fields)
+            }
+            (ast::Operator::Add, None, Some(copy)) => {
+                let convert = |side: (Place, Rep)| {
+                    self.coerce(read(side), Rep::Object(copy))
+                        .ok_or_else(|| unsupported(expr, "an operator on tuples"))
+                };
+                let add = self
+                    .method_func(copy, "__add__")
+                    .expect("Tuple has __add__");
+                generated_call(add, vec![convert(left)?, convert(right)?], rep, site)
+            }
+            (ast::Operator::Mult, None, Some(copy)) => {
+                let (tuple, count, name) = match self.tuple_object(left.1) {
+                    Some(_) => (left, right, "__mul__"),
+                    None => (right, left, "__rmul__"),
+                };
+                let tuple = self
+                    .coerce(read(tuple), Rep::Object(copy))
+                    .ok_or_else(|| unsupported(expr, "an operator on tuples"))?;
+                let count = self.int_value(read(count), expr)?;
+                let mul = self.method_func(copy, name).expect("Tuple has __mul__");
+                generated_call(mul, vec![tuple, count], rep, site)
+            }
+            _ => return Err(unsupported(expr, "an operator on tuples")),
+        };
+        Ok(Expr::Block {
+            stmts,
+            value: Box::new(value),
+        })
+    }
+
     /// The array of the items of `object`, a tuple of `class`, a copy of
     /// `Tuple`.
     fn copy_items(&self, object: Expr, class: ClassId) -> Expr {
@@ -164,8 +436,8 @@ impl Lowering<'_, '_> {
         value: Expr,
         class: ClassId,
     ) -> Result<Expr, Error> {
-        if let ast::Expr::Slice(_) = &*sub.slice {
-            return Err(unsupported(sub, "a slice of a tuple"));
+        if let ast::Expr::Slice(slice) = &*sub.slice {
+            return self.fixed_slice(sub, value, class, slice);
         }
         let count = self.field_reps(class).len();
         let site = self.site(sub.range());
@@ -982,6 +1254,16 @@ impl Lowering<'_, '_> {
         Ok(func)
     }
 
+    /// The type of the value of `a`, an augmented assignment, when its
+    /// operator is the one of a tuple, and `None` otherwise.
+    pub(super) fn augmented_tuple(&self, a: &ast::StmtAugAssign) -> Option<Shape> {
+        tuple_result(
+            a.op,
+            expr_shape(self.model(), &*a.target),
+            expr_shape(self.model(), &*a.value),
+        )
+    }
+
     /// Returns `true` if `rep` holds tuples, which may be `None` too,
     /// `false` otherwise.
     pub(super) fn holds_tuple(&self, rep: Rep) -> bool {
@@ -1044,5 +1326,80 @@ fn quiet_call(func: FuncId, args: Vec<Expr>, rep: Rep) -> Expr {
         rep,
         site: None,
         check: None,
+    }
+}
+
+/// The fields that `[start:stop:step]` takes of a tuple of `count` items,
+/// in order, as `PySlice_AdjustIndices` gives them, and `None` for a step
+/// of 0, which raises.
+fn slice_fields(
+    count: usize,
+    start: Option<i64>,
+    stop: Option<i64>,
+    step: Option<i64>,
+) -> Option<Vec<usize>> {
+    let n = i64::try_from(count).expect("fewer than 2^63 items");
+    let step = step.unwrap_or(1);
+    if step == 0 {
+        return None;
+    }
+    let adjust = |bound: i64, low: i64, high: i64| {
+        let bound = if bound < 0 { bound + n } else { bound };
+        bound.clamp(low, high)
+    };
+    let (start, stop) = if step > 0 {
+        (
+            start.map_or(0, |start| adjust(start, 0, n)),
+            stop.map_or(n, |stop| adjust(stop, 0, n)),
+        )
+    } else {
+        (
+            start.map_or(n - 1, |start| adjust(start, -1, n - 1)),
+            stop.map_or(-1, |stop| adjust(stop, -1, n - 1)),
+        )
+    };
+    let mut fields = Vec::new();
+    let mut i = start;
+    while (step > 0 && i < stop) || (step < 0 && i > stop) {
+        fields.push(usize::try_from(i).expect("an index in range"));
+        i += step;
+    }
+    Some(fields)
+}
+
+/// The type of each item of a tuple of `shape`, and `None` for a type of
+/// another kind.
+fn tuple_items(shape: Shape) -> Option<Vec<Shape>> {
+    match shape {
+        Shape::Tuple(items) => Some(items),
+        Shape::TupleOf(item) => Some(vec![*item]),
+        _ => None,
+    }
+}
+
+/// The type of `left op right`, of an operand of the type `left` and one
+/// of the type `right`, where an operand is a tuple, as the checker gives
+/// it, and `None` for an operator of other types. `+` of two tuples of a
+/// fixed length has a fixed length too, and so has `() * n`.
+fn tuple_result(op: ast::Operator, left: Option<Shape>, right: Option<Shape>) -> Option<Shape> {
+    match (op, left?, right?) {
+        (ast::Operator::Add, Shape::Tuple(a), Shape::Tuple(b)) => {
+            Some(Shape::Tuple([a, b].concat()))
+        }
+        (ast::Operator::Add, a, b) => {
+            let items = [tuple_items(a)?, tuple_items(b)?].concat();
+            Some(Shape::TupleOf(Box::new(Shape::Union(items))))
+        }
+        (ast::Operator::Mult, Shape::Tuple(items), _)
+        | (ast::Operator::Mult, _, Shape::Tuple(items))
+            if items.is_empty() =>
+        {
+            Some(Shape::Tuple(Vec::new()))
+        }
+        (ast::Operator::Mult, shape @ (Shape::Tuple(_) | Shape::TupleOf(_)), _)
+        | (ast::Operator::Mult, _, shape @ (Shape::Tuple(_) | Shape::TupleOf(_))) => {
+            Some(Shape::TupleOf(Box::new(Shape::Union(tuple_items(shape)?))))
+        }
+        _ => None,
     }
 }

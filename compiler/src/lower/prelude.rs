@@ -107,6 +107,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return self.bound_call(call, (unit, name), None);
         }
         let receiver = self.expr(&attr.value)?;
+        if self.tuple_object(receiver.rep()).is_some() {
+            return self.tuple_method(call, attr, receiver);
+        }
         if receiver.rep() == Rep::Uniform
             && let Some(generic) =
                 expr_shape(self.model(), &*attr.value).and_then(|shape| self.family_of(&shape))
@@ -292,7 +295,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `args` after the receiver. The call takes the method of the class
     /// directly, with the arguments as a call of a method of a builtin type
     /// takes them.
-    fn copy_method_call(
+    pub(super) fn copy_method_call(
         &self,
         call: &ast::ExprCall,
         (attr, args): (&ast::ExprAttribute, &[ast::Expr]),

@@ -215,6 +215,7 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::BinOp(b) => {
                 let left = self.expr(&b.left)?;
                 let right = self.expr(&b.right)?;
+
                 if let (ast::Operator::Add, Some(xs), Some(ys)) = (
                     b.op,
                     self.list_class(left.rep()),
@@ -863,6 +864,13 @@ impl<'a> Lowering<'a, '_> {
         {
             let sub = self.expr(left)?;
             let s = self.container(right)?;
+            if let Some(class) = self.tuple_object(s.rep()) {
+                let is_in = self.tuple_contains(sub, s, class)?;
+                return Ok(match op {
+                    ast::CmpOp::In => is_in,
+                    _ => Expr::Not(Box::new(is_in)),
+                });
+            }
             if s.rep().class().is_some() {
                 let is_in = self.special_contains(c, sub, s)?;
                 return Ok(match op {
@@ -1042,6 +1050,13 @@ impl<'a> Lowering<'a, '_> {
         (left, left_node): (Expr, &ast::Expr),
         (right, right_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
+        let copies = [left.rep(), right.rep()].map(|rep| self.tuple_copy(rep));
+        if self.tuple_object(left.rep()).is_some()
+            || self.tuple_object(right.rep()).is_some()
+            || matches!(copies, [Some(a), Some(b)] if a != b)
+        {
+            return self.tuple_binary(node, op, (left, left_node), (right, right_node));
+        }
         if left.rep().class().is_some() || right.rep().class().is_some() {
             return self.special_arith(node, (op, augmented), left, right);
         }
