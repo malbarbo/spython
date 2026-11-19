@@ -12,7 +12,9 @@ use super::special::Operand;
 use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{ArrayId, ClassId, CmpOp, Expr, FuncId, LogicOp, Place, Rep, Site, Stmt, VarId};
+use crate::ir::{
+    ArithOp, ArrayId, ClassId, CmpOp, Expr, FuncId, LogicOp, Place, Rep, Site, Stmt, VarId,
+};
 
 /// A lowered value that generated code reads more than once, as a field
 /// of a parameter.
@@ -504,31 +506,40 @@ impl Lowering<'_, '_> {
         let rep = self
             .join_all(reps.iter().copied())
             .ok_or_else(|| unsupported(sub, "an item of this type"))?;
+        if let Some(&func) = self.classes.borrow().tuple_indexes.get(&class) {
+            return Ok(generated_call(func, vec![value, index], rep, site));
+        }
         let count = i32::try_from(reps.len()).expect("fewer than 2^31 items");
-        let object = || param(0, Rep::Object(class));
-        let mut body: Vec<Stmt> = reps
-            .iter()
-            .enumerate()
-            .map(|(field, _)| {
-                let at = i32::try_from(field).expect("fewer than 2^31 items");
-                let is = |i: i32| {
-                    Expr::Compare(
-                        Box::new(param(1, Rep::Int)),
-                        vec![(CmpOp::Eq, Expr::Int(i))],
-                    )
-                };
-                let item = self.field_at(object(), class, field);
-                Stmt::If {
-                    cond: Expr::logic(LogicOp::Or, is(at), is(at - count)),
-                    then: vec![Stmt::Return(Some(
-                        self.coerce(item, rep).expect("the join holds each item"),
-                    ))],
-                    else_: Vec::new(),
-                }
-            })
-            .collect();
+        let i = || param(1, Rep::Int);
+        let compare = |op, n| Expr::Compare(Box::new(i()), vec![(op, Expr::Int(n))]);
+        // A negative index counts from the end.
+        let mut body = vec![Stmt::If {
+            cond: compare(CmpOp::Lt, 0),
+            then: vec![Stmt::Assign {
+                targets: vec![Place::Local(VarId::new(1))],
+                value: Expr::Arith {
+                    op: ArithOp::Add,
+                    left: Box::new(i()),
+                    right: Box::new(Expr::Int(count)),
+                    site: Site::NONE,
+                },
+            }],
+            else_: Vec::new(),
+        }];
+        for field in 0..reps.len() {
+            let at = i32::try_from(field).expect("fewer than 2^31 items");
+            let item = self.field_at(param(0, Rep::Object(class)), class, field);
+            body.push(Stmt::If {
+                cond: compare(CmpOp::Eq, at),
+                then: vec![Stmt::Return(Some(
+                    self.coerce(item, rep).expect("the join holds each item"),
+                ))],
+                else_: Vec::new(),
+            });
+        }
         body.push(out_of_range(Site::NONE));
         let func = self.generated(vec![Rep::Object(class), Rep::Int], rep, body);
+        self.classes.borrow_mut().tuple_indexes.insert(class, func);
         Ok(generated_call(func, vec![value, index], rep, site))
     }
 
