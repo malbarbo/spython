@@ -676,7 +676,7 @@ impl Lowering<'_, '_> {
                 };
                 match self.coerce(read(), *rep) {
                     Some(value) => Some(value),
-                    None if self.holds(item, *rep) => Some(self.narrow(read(), *rep)),
+                    None if self.holds(item, *rep) => Some(self.narrow(read(), *rep, Site::NONE)),
                     None => None,
                 }
             })
@@ -764,14 +764,20 @@ impl Lowering<'_, '_> {
     }
 
     /// `value`, a uniform value, as a value of `rep`, the type that the
-    /// checker narrows it to. A tuple of another class whose type the
-    /// checker takes for the type of `rep` becomes a tuple of the class of
-    /// `rep` first.
-    pub(super) fn narrow(&self, value: Expr, rep: Rep) -> Expr {
+    /// checker narrows it to, at `site`. A tuple of another class whose
+    /// type the checker takes for the type of `rep` becomes a tuple of the
+    /// class of `rep` first.
+    pub(super) fn narrow(&self, value: Expr, rep: Rep, site: Site) -> Expr {
         let value = match rep.class() {
             Some(target) if value.rep() == Rep::Uniform && self.is_tuple_like(target) => {
-                let func = self.normalizer(target);
-                quiet_call(func, vec![value], Rep::Uniform)
+                Expr::Call {
+                    func: self.normalizer(target),
+                    args: vec![value],
+                    order: None,
+                    rep: Rep::Uniform,
+                    site: Some(site),
+                    check: None,
+                }
             }
             _ => value,
         };

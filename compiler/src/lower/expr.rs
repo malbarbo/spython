@@ -110,7 +110,7 @@ impl<'a> Lowering<'a, '_> {
         let rep = value.rep();
         match self.rep_of(expr_shape(self.model(), expr)) {
             Some(narrowed) if narrowed != rep && self.holds(rep, narrowed) => {
-                Ok(self.narrow(value, narrowed))
+                Ok(self.narrow(value, narrowed, self.site(expr.range())))
             }
             _ => Ok(value),
         }

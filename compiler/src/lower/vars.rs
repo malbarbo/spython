@@ -281,7 +281,7 @@ impl<'a> Lowering<'a, '_> {
         Ok(if narrowed == rep {
             load
         } else {
-            self.narrow(load, narrowed)
+            self.narrow(load, narrowed, self.site(node.range()))
         })
     }
 
