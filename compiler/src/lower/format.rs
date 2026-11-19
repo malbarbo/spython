@@ -59,7 +59,7 @@ impl Lowering<'_, '_> {
                 site,
             )),
             Rep::ObjectOrNone(_) | Rep::StrOrNone | Rep::Uniform => {
-                let func = self.union_format(node, rep, site)?;
+                let func = self.union_format(node, rep)?;
                 Ok(generated_call(func, vec![lowered, spec], Rep::Str, site))
             }
             _ => Err(unsupported(node, "a format of this type")),
@@ -90,7 +90,18 @@ impl Lowering<'_, '_> {
     /// The function that gives the `format` of a value of `rep`, a union
     /// whose type `node` gives, with a format. It tests the type of the
     /// value when it runs.
-    fn union_format(&self, node: &ast::Expr, rep: Rep, site: Site) -> Result<FuncId, Error> {
+    fn union_format(&self, node: &ast::Expr, rep: Rep) -> Result<FuncId, Error> {
+        let classes = match rep {
+            Rep::Uniform => self.uniform_classes(expr_shape(self.model(), node), |_| true),
+            _ => Vec::new(),
+        };
+        let key = (rep, classes);
+        if let Some(&func) = self.classes.borrow().union_formats.get(&key) {
+            return Ok(func);
+        }
+        // The call gives the site, so each union of the same classes
+        // shares the function.
+        let site = Site::NONE;
         let value = || param(0, rep);
         let spec = || param(1, Rep::Str);
         let mut body = vec![Stmt::If {
@@ -121,8 +132,7 @@ impl Lowering<'_, '_> {
                 body.push(Stmt::Return(Some(text)));
             }
             _ => {
-                let classes = self.uniform_classes(expr_shape(self.model(), node), |_| true);
-                for class in classes {
+                for &class in &key.1 {
                     let func = self.class_format(class);
                     body.push(if_exact(value, class, |object| {
                         let text = generated_call(func, vec![object, spec()], Rep::Str, site);
@@ -148,7 +158,9 @@ impl Lowering<'_, '_> {
                 body.push(Stmt::Unreachable);
             }
         }
-        Ok(self.generated(vec![rep, Rep::Str], Rep::Str, body))
+        let func = self.generated(vec![rep, Rep::Str], Rep::Str, body);
+        self.classes.borrow_mut().union_formats.insert(key, func);
+        Ok(func)
     }
 }
 

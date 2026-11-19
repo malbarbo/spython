@@ -685,3 +685,22 @@ fn a_template_that_is_not_a_literal_is_unsupported() {
         assert_eq!(unsupported(source), what, "{source}");
     }
 }
+
+/// Two formats of the same union share a function, and the error of each
+/// one gives the line of its own format.
+#[test]
+fn a_union_format_raises_at_its_line() {
+    same_as_cpython(
+        "a_union_format_raises_at_its_line",
+        indoc! {"
+            def f(x: int | str, spec: str) -> str:
+                return format(x, spec)
+
+            def g(x: int | str) -> str:
+                return f'{x:q}'
+
+            print(f(1, 'd'), f('a', 's'))
+            print(g('a'))
+        "},
+    );
+}

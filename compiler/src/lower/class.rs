@@ -80,6 +80,9 @@ pub(super) struct Classes<'a> {
     /// The function that gives the item of a tuple of a class at an index
     /// that the checker does not know, by the class.
     pub tuple_indexes: HashMap<ClassId, FuncId>,
+    /// The function of the `format` of a value of a union, by its rep and,
+    /// for a uniform value, the classes that it may be.
+    pub union_formats: HashMap<(Rep, Vec<ClassId>), FuncId>,
     /// The function of `%` with a template and a tuple of a fixed length,
     /// by the class of the tuple and, for a tuple with a uniform item, the
     /// number of classes that the item may be.
