@@ -1093,23 +1093,8 @@ impl Lowering<'_, '_> {
                 Site::NONE,
             ));
         }
-        let number = |rep| matches!(rep, Rep::Int | Rep::Bool | Rep::Float);
-        let anywhere = TextRange::default();
-        if number(a) && number(b) {
-            return Ok(if a == Rep::Float || b == Rep::Float {
-                Expr::Compare(
-                    Box::new(float_value(ours(), &anywhere)?),
-                    vec![(CmpOp::Eq, float_value(theirs(), &anywhere)?)],
-                )
-            } else {
-                Expr::Compare(
-                    Box::new(self.int_value(ours(), &anywhere)?),
-                    vec![(CmpOp::Eq, self.int_value(theirs(), &anywhere)?)],
-                )
-            });
-        }
-        if a == Rep::Str && b == Rep::Str {
-            return Ok(Expr::Compare(Box::new(ours()), vec![(CmpOp::Eq, theirs())]));
+        if primitive_pair(a, b) {
+            return self.primitive_compare(CmpOp::Eq, ours(), theirs());
         }
         // A uniform item may hold an object of any class.
         let shape = |rep| (rep == Rep::Uniform).then(|| self.object_shape());
@@ -1181,28 +1166,31 @@ impl Lowering<'_, '_> {
                 Site::NONE,
             ));
         }
-        let number = |rep| matches!(rep, Rep::Int | Rep::Bool | Rep::Float);
-        let anywhere = TextRange::default();
-        if number(a) && number(b) {
-            return Ok(if a == Rep::Float || b == Rep::Float {
-                Expr::Compare(
-                    Box::new(float_value(ours, &anywhere)?),
-                    vec![(op, float_value(theirs, &anywhere)?)],
-                )
-            } else {
-                Expr::Compare(
-                    Box::new(self.int_value(ours, &anywhere)?),
-                    vec![(op, self.int_value(theirs, &anywhere)?)],
-                )
-            });
-        }
-        if a == Rep::Str && b == Rep::Str {
-            return Ok(Expr::Compare(Box::new(ours), vec![(op, theirs)]));
+        if primitive_pair(a, b) {
+            return self.primitive_compare(op, ours, theirs);
         }
         if a.class().is_some() || b.class().is_some() {
             return self.special_order(c, op, (ours, None), (theirs, None), Site::NONE);
         }
         Err(unsupported(c, "an order of tuples with items of this type"))
+    }
+
+    /// `ours op theirs` for two numbers or two `str`, which
+    /// `primitive_pair` tells apart.
+    fn primitive_compare(&self, op: CmpOp, ours: Expr, theirs: Expr) -> Result<Expr, Error> {
+        let anywhere = TextRange::default();
+        let (ours, theirs) = match (ours.rep(), theirs.rep()) {
+            (Rep::Str, Rep::Str) => (ours, theirs),
+            (Rep::Float, _) | (_, Rep::Float) => (
+                float_value(ours, &anywhere)?,
+                float_value(theirs, &anywhere)?,
+            ),
+            _ => (
+                self.int_value(ours, &anywhere)?,
+                self.int_value(theirs, &anywhere)?,
+            ),
+        };
+        Ok(Expr::Compare(Box::new(ours), vec![(op, theirs)]))
     }
 
     /// Gives each tuple of a class that the program makes, of a fixed
@@ -1441,4 +1429,11 @@ fn tuple_result(op: ast::Operator, left: Option<Shape>, right: Option<Shape>) ->
         }
         _ => None,
     }
+}
+
+/// Returns `true` if items of `a` and `b` are two numbers or two `str`,
+/// which `primitive_compare` compares, `false` otherwise.
+fn primitive_pair(a: Rep, b: Rep) -> bool {
+    let number = |rep| matches!(rep, Rep::Int | Rep::Bool | Rep::Float);
+    (number(a) && number(b)) || (a == Rep::Str && b == Rep::Str)
 }
