@@ -3,13 +3,12 @@
 What is open, one line each, with where its detail lives. This file is an
 index: the plan or doc it cites is the source of truth. The commit that
 closes an item deletes its line; the commit that opens one adds it. Checked
-against the tree on 2026-11-19, at `ff26deb`.
+against the tree on 2026-11-19, at `5842809`.
 
 ## Next
 
 - **Slice 7b, tuples** (`docs/pt-br/plano-fatia-7-linguagem.md`, "7b"):
-  items 14 to 16 are done; item 17, `divmod`, `partition`, `frexp` and
-  the other functions that take or give a tuple, comes next. The probe
+  items 14 to 17 are done; item 18, `NamedTuple`, comes next. The probe
   S2 of the plan still has to measure a tuple of a fixed length against
   a `tuple[T, ...]`. A union of tuples, as `t: tuple[int, str] |
   tuple[str, int]` or the items of `[(1, 'a'), (2, 3)]`, has no `len`,
@@ -17,7 +16,7 @@ against the tree on 2026-11-19, at `ff26deb`.
 
 ## Waiting on a decision (the user's)
 
-- **Push**: `wasmgc` is 114 commits ahead of `origin/wasmgc`, and `main` is
+- **Push**: `wasmgc` is 122 commits ahead of `origin/wasmgc`, and `main` is
   2 ahead of `origin/main`.
 - **The backup branches**: `backup-before-reword` and
   `backup-before-reword-2` can go.
@@ -34,6 +33,9 @@ against the tree on 2026-11-19, at `ff26deb`.
   compiler.
 - `[i for i in ()]` is refused with "a list of this type", since the
   checker gives it the type `list[Never]`.
+- A call in the prelude has to pass every argument, since the defaults of
+  a function of the prelude are not globals; `find(s, sep)` fails with "a
+  call with these arguments" at the call of the program.
 - A recursion that fills the stack becomes `RecursionError` under
   wasmtime only (`compiler/src/trap.rs`); deno and the browser do not
   translate the trap.
@@ -44,8 +46,7 @@ against the tree on 2026-11-19, at `ff26deb`.
   `named_in` in one pass (the review of 7a items 7 and 8).
 - The flexible representation of PEP 393 (i8/i16/i32) for `str`, once
   `str` has more operations (the compiler review of 2026-11-08, item 7).
-- `math.fsum`, `prod`, `sumprod` and `dist`; `frexp` and `modf` are 7b
-  item 17.
+- `math.fsum`, `prod`, `sumprod` and `dist`.
 - CPython 3.13.15 deletes `__file__` and `__cached__` before the
   traceback, so the NameError candidates change; when Debian moves past
   3.13.5, the two tests of the 750 limit and the table of globals change.
