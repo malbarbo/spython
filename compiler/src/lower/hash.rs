@@ -124,35 +124,12 @@ impl Lowering<'_, '_> {
         match self.hash_source(class) {
             Source::Method(_) | Source::Name(_) => true,
             // A uniform item may hold a value without a `hash`.
-            Source::Copy(func) => {
-                let item = self
-                    .copy_args(self.receiver(func))
-                    .and_then(|args| args.first().map(|arg| arg.rep));
-                match item {
-                    Some(
-                        Rep::Int | Rep::Bool | Rep::Float | Rep::None | Rep::Str | Rep::StrOrNone,
-                    ) => true,
-                    Some(Rep::Object(class) | Rep::ObjectOrNone(class)) => self
-                        .descendants(class)
-                        .into_iter()
-                        .all(|class| self.class_hashable(class, seen)),
-                    _ => false,
-                }
-            }
-            // The checker gives no type to the items of a class of a tuple,
-            // and a uniform item may hold a value without a `hash`.
-            Source::Fields(owner) if self.is_tuple(owner) => {
-                self.field_reps(owner).into_iter().all(|rep| match rep {
-                    Rep::Int | Rep::Bool | Rep::Float | Rep::None | Rep::Str | Rep::StrOrNone => {
-                        true
-                    }
-                    Rep::Object(class) | Rep::ObjectOrNone(class) => self
-                        .descendants(class)
-                        .into_iter()
-                        .all(|class| self.class_hashable(class, seen)),
-                    Rep::Uniform | Rep::Array(_) | Rep::Hash | Rep::Func(_) => false,
-                })
-            }
+            Source::Copy(func) => self.rep_hashable(self.copy_item(self.receiver(func)), seen),
+            // The checker gives no type to the items of a class of a tuple.
+            Source::Fields(owner) if self.is_tuple(owner) => self
+                .field_reps(owner)
+                .into_iter()
+                .all(|rep| self.rep_hashable(rep, seen)),
             Source::Fields(owner) => {
                 let fields: Vec<Shape> = {
                     let classes = self.classes.borrow();
@@ -162,6 +139,19 @@ impl Lowering<'_, '_> {
                 !seen.insert(owner) || fields.iter().all(|shape| self.hashable_in(shape, seen))
             }
             Source::Unhashable | Source::Identity => false,
+        }
+    }
+
+    /// Returns `true` if each value of `rep` has a `hash`, `false`
+    /// otherwise. A uniform value may hold a value without a `hash`.
+    fn rep_hashable(&self, rep: Rep, seen: &mut HashSet<ClassId>) -> bool {
+        match rep {
+            Rep::Int | Rep::Bool | Rep::Float | Rep::None | Rep::Str | Rep::StrOrNone => true,
+            Rep::Object(class) | Rep::ObjectOrNone(class) => self
+                .descendants(class)
+                .into_iter()
+                .all(|class| self.class_hashable(class, seen)),
+            Rep::Uniform | Rep::Array(_) | Rep::Hash | Rep::Func(_) => false,
         }
     }
 
