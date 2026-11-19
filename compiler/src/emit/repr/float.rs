@@ -15,6 +15,10 @@ use crate::emit::runtime::exc::Exceptions;
 use crate::emit::runtime::host::{self, Host, SCRATCH_SIZE};
 use crate::ir::{CmpOp, DivOp, FloatFunc2, FloatOp, HYPOT_MAX, MathFunc, MathFunc2};
 
+/// The longest text that `f64_digits` writes, `DIGITS_TEXT_MAX` of the
+/// builtins.
+const DIGITS_TEXT_MAX: usize = 780;
+
 pub(super) enum FloatRepr {
     /// An `f64`.
     F64 {
@@ -435,6 +439,19 @@ impl FloatRepr {
             FloatRepr::F64 { scratch, .. } => {
                 let repr = m.builtin("f64_repr");
                 f.ins().i32_const(*scratch).call(repr);
+                str.scratch_ascii(m, f);
+            }
+        }
+    }
+
+    /// Pops a finite `float` and two `i32`s, a mode and a number, and pushes
+    /// the `str` of the digits that `f64_digits` writes to the scratch area.
+    pub fn digits(&self, m: &mut ModuleState, f: &mut FuncState, str: &mut StrRepr) {
+        match self {
+            FloatRepr::F64 { scratch, .. } => {
+                const { assert!(DIGITS_TEXT_MAX <= SCRATCH_SIZE) };
+                let digits = m.builtin("f64_digits");
+                f.ins().i32_const(*scratch).call(digits);
                 str.scratch_ascii(m, f);
             }
         }

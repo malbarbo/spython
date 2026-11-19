@@ -850,6 +850,13 @@ pub(crate) enum Expr {
     /// The `float` of a `str` of ASCII in the form of a `float` of Python
     /// without underscores.
     ParseFloat(Box<Expr>),
+    /// The digits of `|value|`, a finite `float`, as a `str`, which the
+    /// builtin `f64_digits` gives for `mode` and `n`, two `int`s.
+    FloatDigits {
+        value: Box<Expr>,
+        mode: Box<Expr>,
+        n: Box<Expr>,
+    },
     /// The `hash` of the value, as CPython gives it.
     Hash(Box<Expr>),
     /// A `hash` as an `int`, for the builtin `hash`. A `hash` outside 31
@@ -1497,7 +1504,8 @@ impl Expr {
             | Expr::UniformStr { .. }
             | Expr::Captured
             | Expr::CapturedException
-            | Expr::Index { .. } => Rep::Str,
+            | Expr::Index { .. }
+            | Expr::FloatDigits { .. } => Rep::Str,
             Expr::Int(_)
             | Expr::BoolAsInt(_)
             | Expr::Arith { .. }

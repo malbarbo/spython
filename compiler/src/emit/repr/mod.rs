@@ -1491,6 +1491,14 @@ impl Reprs {
         self.int.small_as_int(f);
     }
 
+    /// Pops a finite `float`, a mode and a number, two `int`s, and pushes
+    /// the digits of the `float` that `f64_digits` gives for them.
+    pub fn float_digits(&mut self, m: &mut ModuleState, f: &mut FuncState) {
+        // The two `int`s are on top, and each is its `i32`.
+        self.int.as_i32(f);
+        self.float.digits(m, f, &mut self.str);
+    }
+
     /// Pops a `str` of ASCII in the form of a `float` of Python without
     /// underscores, and pushes its `float`.
     pub fn parse_float(&mut self, m: &mut ModuleState, f: &mut FuncState) {

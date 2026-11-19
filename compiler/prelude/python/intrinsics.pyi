@@ -177,3 +177,10 @@ def array_copy[T](
 def array_clear[T](a: Array[T], start: int, count: int) -> None:
     """Sets `count` items of `a`, from `start`, to the default of their type, so the items that
     were there may go. The range is in range."""
+
+def float_digits(x: float, mode: int, n: int) -> str:
+    """The digits of `|x|`, a finite `float`, as `_Py_dg_dtoa` of CPython gives them, with no zero
+    at either end, then `e` and the place of the point, so `314e1` is 3.14 and zero is `0e1`. Mode 0
+    gives the shortest digits that read back as `x`, mode 2 gives `n` significant digits, at least
+    1, and mode 3 gives the digits up to the `n`-th after the point, for an `n` that is not
+    negative. A value that rounds to nothing in mode 3 gives no digits and the place `-n`."""
