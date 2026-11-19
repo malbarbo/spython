@@ -12,7 +12,7 @@ fn an_int_takes_a_format() {
         "an_int_takes_a_format",
         indoc! {"
             for n in [0, 7, -7, 255, -255, 1234567, -1073741824, 1073741823]:
-                print(format(n), format(n, ''), format(n, 'd'), format(n, '5'), format(n, '<6'))
+                print(format(n), format(n, ''), format(n, 'd'), format(n, '5'), format(n, '<05'))
                 print(f'{n:>8}|{n:^9}|{n:=+8}|{n: }|{n:+}|{n:-}|{n:08}|{n:x<8}')
                 print(f'{n:b}|{n:#b}|{n:o}|{n:#o}|{n:x}|{n:#x}|{n:X}|{n:#X}|{n:n}')
                 print(f'{n:,}|{n:_}|{n:_x}|{n:#_b}|{n:012,}|{n:012_}|{n:#012_X}|{n:010,}')
