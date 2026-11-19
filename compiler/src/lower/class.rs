@@ -1676,15 +1676,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(method) = self.method(class, "__format__") {
             return Ok(method.func());
         }
-        let (name, kind, own_format) = {
+        let name = self.type_name_of(class);
+        let (kind, own_format) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
-            // The class of a copy has the name of its builtin.
-            let name = match declared.copy {
-                Some(_) => declared.name().to_lowercase(),
-                None => declared.name().to_owned(),
-            };
-            (name, declared.kind, declared.own_format)
+            (declared.kind, declared.own_format)
         };
         if let Some(func) = own_format {
             return Ok(func);
@@ -1712,6 +1708,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let func = self.generated(vec![Rep::Object(class), Rep::Str], Rep::Str, body);
         self.classes.borrow_mut().get_mut(class).own_format = Some(func);
         Ok(func)
+    }
+
+    /// The name of `class`, as `type(x).__name__` gives it for an object of
+    /// the class. A copy of a class of the prelude has the name of its
+    /// builtin.
+    pub(super) fn type_name_of(&self, class: ClassId) -> String {
+        let classes = self.classes.borrow();
+        let declared = classes.get(class);
+        match declared.copy {
+            Some(_) => declared.name().to_lowercase(),
+            None => declared.name().to_owned(),
+        }
     }
 
     /// The function of the method `name` of `class`, `__str__` or
