@@ -246,6 +246,81 @@ fn a_format_may_have_fields() {
     );
 }
 
+/// A `__format__` of the program takes the format, even an empty one.
+/// Without one, the format of `object` takes only an empty format, and the
+/// one of `Enum` formats the `str` of the member.
+#[test]
+fn an_object_takes_a_format() {
+    same_as_cpython(
+        "an_object_takes_a_format",
+        indoc! {"
+            from dataclasses import dataclass
+            from enum import Enum
+            from typing import NamedTuple
+
+            class Moeda:
+                valor: float
+
+                def __init__(self, valor: float) -> None:
+                    self.valor = valor
+
+                def __format__(self, spec: str) -> str:
+                    if spec == '':
+                        return 'R$ ' + str(self.valor)
+                    return 'R$ ' + format(self.valor, spec)
+
+                def __str__(self) -> str:
+                    return 'moeda'
+
+                def __repr__(self) -> str:
+                    return 'Moeda(' + repr(self.valor) + ')'
+
+            class Real(Moeda):
+                pass
+
+            class Base:
+                def __str__(self) -> str:
+                    return 'base'
+
+            class Filha(Base):
+                def __format__(self, spec: str) -> str:
+                    return 'filha ' + spec
+
+            class Cor(Enum):
+                VERDE = 1
+                AZUL = 2
+
+            @dataclass
+            class P:
+                x: int
+
+            class T(NamedTuple):
+                a: int
+
+            m = Moeda(2.5)
+            print(f'{m}|{m:.2f}|{m:>8}|{m!s}|{m!r:.4}|{Real(3.0):.1f}', format(m), format(m, '.3f'))
+            b: Base = Filha()
+            print(f'{b}|{b:x}|{Base()}|{Base():}', format(Base()), format(b, 'y'))
+            print(f'{Cor.VERDE}|{Cor.AZUL:>12}|{Cor.VERDE:.3}|{P(1)}|{T(2)}|{[1, 2]}|{(1, 2)}')
+            print(f'{ {1: 2} }|{ {3} }|{None}|{None:}|{[5]!r:>4}')
+            xs: list[int | str | None | Moeda | float | bool] = [1, 'a', None, m, 2.5, True]
+            for x in xs:
+                print(f'{x}|{x!r}|{x:}')
+            ys: list[int | str | float | bool | Cor] = [7, 'b', 1.5, False, Cor.AZUL]
+            for y in ys:
+                print(f'{y:>6}|{y:<6}|', format(y, '^6'))
+            s: str | None = 'oi'
+            print(f'{s:>4}|{s}')
+            s = None
+            print(f'{s}|{s:}')
+            q: Moeda | None = m
+            print(f'{q:.1f}|{q}')
+            q = None
+            print(f'{q}')
+        "},
+    );
+}
+
 /// `=` writes the text of the field, and then the `repr` of the value
 /// when the field has neither a conversion nor a format.
 #[test]
@@ -264,12 +339,35 @@ fn a_field_with_an_equals_sign_writes_its_text() {
 fn a_format_that_raises_has_the_frame_of_the_line() {
     for (name, source) in [
         (
+            "the_format_of_an_object_raises_type_error",
+            indoc! {"
+                class A:
+                    pass
+
+                print('antes')
+                print(f'{1:>3}{A():x}')
+            "},
+        ),
+        (
             "a_format_function_raises_value_error",
             indoc! {"
                 print('antes')
                 x = 5
                 print(format(x,
                              'q'))
+            "},
+        ),
+        (
+            "a_format_of_the_program_raises",
+            indoc! {"
+                class A:
+                    def __format__(self, spec: str) -> str:
+                        raise ValueError('formato ' + spec)
+
+                def mostra(a: A) -> str:
+                    return f'{a:>5}'
+
+                print(mostra(A()))
             "},
         ),
         (
@@ -332,13 +430,88 @@ fn a_wide_format_groups_its_zeros() {
     );
 }
 
+/// The format of `object` takes only an empty format, and the one of
+/// `Enum` formats the `str` of the member as a `str`.
 #[test]
-fn a_format_of_a_function_is_unsupported() {
-    let source = indoc! {"
-        def f() -> None:
-            pass
+fn the_format_of_an_object_without_its_own_raises() {
+    same_as_the_runner(
+        "the_format_of_an_object_without_its_own_raises",
+        indoc! {r#"
+            from dataclasses import dataclass
+            from enum import Enum
+            from typing import NamedTuple
 
-        print(f'{f:>5}')
-    "};
-    assert_eq!(unsupported(source), "a format of this type");
+            class A:
+                pass
+
+            class Cor(Enum):
+                VERDE = 1
+
+            @dataclass
+            class P:
+                x: int
+
+            class T(NamedTuple):
+                a: int
+
+            def formatos() -> None:
+                """
+                >>> format([1], 'x')
+                Traceback (most recent call last):
+                TypeError: unsupported format string passed to list.__format__
+                >>> format({1: 2}, '>3')
+                Traceback (most recent call last):
+                TypeError: unsupported format string passed to dict.__format__
+                >>> format({1}, 's')
+                Traceback (most recent call last):
+                TypeError: unsupported format string passed to set.__format__
+                >>> format((1, 2), '5')
+                Traceback (most recent call last):
+                TypeError: unsupported format string passed to tuple.__format__
+                >>> format(A(), '5')
+                Traceback (most recent call last):
+                TypeError: unsupported format string passed to A.__format__
+                >>> format(P(1), 'x')
+                Traceback (most recent call last):
+                TypeError: unsupported format string passed to P.__format__
+                >>> format(T(1), 'x')
+                Traceback (most recent call last):
+                TypeError: unsupported format string passed to T.__format__
+                >>> format(Cor.VERDE, 'x')
+                Traceback (most recent call last):
+                ValueError: Unknown format code 'x' for object of type 'str'
+                >>> format(Cor.VERDE, '>12')
+                '   Cor.VERDE'
+                >>> format([1], '')
+                '[1]'
+                >>> format(T(1), '')
+                'T(a=1)'
+                """
+        "#},
+    );
+}
+
+#[test]
+fn a_format_of_another_form_is_unsupported() {
+    for (source, what) in [
+        (
+            indoc! {"
+                class A:
+                    def __format__(self, spec: str, extra: int = 0) -> str:
+                        return spec
+            "},
+            "a __format__ other than (self, format_spec: str) -> str",
+        ),
+        (
+            indoc! {"
+                def f() -> None:
+                    pass
+
+                print(f'{f:>5}')
+            "},
+            "a format of this type",
+        ),
+    ] {
+        assert_eq!(unsupported(source), what, "{source}");
+    }
 }

@@ -98,6 +98,8 @@ pub(super) enum Key {
     Truth,
     /// The `hash` of the object.
     Hash,
+    /// The `format` of the object, with a format.
+    Format,
 }
 
 /// The function that a call of `key` through a value of `class` calls,
@@ -257,6 +259,9 @@ pub(super) struct Declared<'a> {
     /// The `repr` that the compiler writes for an object of exactly the
     /// class, and that a class without `__repr__` has.
     pub own_repr: Option<FuncId>,
+    /// The `format` that the compiler writes for an object of exactly the
+    /// class, which `object.__format__` or `Enum.__format__` gives.
+    pub own_format: Option<FuncId>,
     /// The truth that the compiler writes for an object of a class whose
     /// truth comes from the `__len__` of this class, or, for a class
     /// without a base, from neither `__bool__` nor `__len__`.
@@ -432,6 +437,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             members,
             own_str: None,
             own_repr: None,
+            own_format: None,
             own_truth: None,
             own_hash: None,
             init: None,
@@ -531,6 +537,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             members: Vec::new(),
             own_str: None,
             own_repr: None,
+            own_format: None,
             own_truth: None,
             own_hash: None,
             init: None,
@@ -576,6 +583,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             members: Vec::new(),
             own_str: None,
             own_repr: None,
+            own_format: None,
             own_truth: None,
             own_hash: None,
             init: None,
@@ -791,7 +799,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `__bool__` a `bool`.
     /// `__contains__` takes a value and gives a `bool`, `__getitem__`
     /// takes a key, and `__setitem__` takes a key and a value and gives
-    /// `None`.
+    /// `None`. `__format__` takes a `str` and gives a `str`.
     fn check_special(&self, class: ClassId, method: Method<'a>) -> Result<(), Error> {
         let name = method.def.name.as_str();
         let funcs = self.funcs.borrow();
@@ -809,6 +817,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 return Err(unsupported(
                     method.def,
                     "a __neg__, __len__, __bool__ or __hash__ other than (self)",
+                ));
+            }
+            return Ok(());
+        }
+        if name == "__format__" {
+            if defaults || sig.params.get(1..) != Some(&[Rep::Str]) || sig.ret != Rep::Str {
+                return Err(unsupported(
+                    method.def,
+                    "a __format__ other than (self, format_spec: str) -> str",
                 ));
             }
             return Ok(());
@@ -1443,6 +1460,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
         )
     }
 
+    /// The function that gives the `format` of a value of `class` with a
+    /// format, a `str`. An object of a subclass may have its own.
+    pub(super) fn class_format(&self, class: ClassId) -> FuncId {
+        self.slot(
+            class,
+            Key::Format,
+            vec![Rep::Object(class), Rep::Str],
+            Rep::Str,
+            Vec::new(),
+        )
+    }
+
     /// The function that a call of `key` through a value of `class` calls,
     /// with a parameter of each rep of `params`, the first an object of
     /// `class`, the global of each default in `defaults`, and a result of
@@ -1511,6 +1540,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         Key::Repr => self.exact_repr(exact)?,
                         Key::Truth => self.exact_truth(exact)?,
                         Key::Hash => self.exact_hash(exact)?,
+                        Key::Format => self.exact_format(exact)?,
                     };
                     Ok((exact, body))
                 })
@@ -1634,6 +1664,53 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }))];
         let func = self.generated(vec![Rep::Object(class)], Rep::Str, body);
         self.classes.borrow_mut().get_mut(class).own_str = Some(func);
+        Ok(func)
+    }
+
+    /// The function that gives the `format` of an object of exactly
+    /// `class` with a format, its `__format__`. Without one, the
+    /// `__format__` of `Enum` formats the `str` of the object as a `str`,
+    /// and the one of `object` takes only an empty format and gives the
+    /// `str`.
+    fn exact_format(&self, class: ClassId) -> Result<FuncId, Error> {
+        if let Some(method) = self.method(class, "__format__") {
+            return Ok(method.func());
+        }
+        let (name, kind, own_format) = {
+            let classes = self.classes.borrow();
+            let declared = classes.get(class);
+            // The class of a copy has the name of its builtin.
+            let name = match declared.copy {
+                Some(_) => declared.name().to_lowercase(),
+                None => declared.name().to_owned(),
+            };
+            (name, declared.kind, declared.own_format)
+        };
+        if let Some(func) = own_format {
+            return Ok(func);
+        }
+        let text = generated_call(
+            self.exact_str(class)?,
+            vec![own(class)],
+            Rep::Str,
+            Site::NONE,
+        );
+        let spec = param(1, Rep::Str);
+        let body = if kind == Kind::Enum {
+            let text =
+                self.prelude_call_at("format", "format_str", vec![text, spec], Site::NONE)?;
+            vec![Stmt::Return(Some(text))]
+        } else {
+            let check = self.prelude_call_at(
+                "format",
+                "format_object",
+                vec![Expr::Str(name), spec],
+                Site::NONE,
+            )?;
+            vec![Stmt::Expr(check), Stmt::Return(Some(text))]
+        };
+        let func = self.generated(vec![Rep::Object(class), Rep::Str], Rep::Str, body);
+        self.classes.borrow_mut().get_mut(class).own_format = Some(func);
         Ok(func)
     }
 
@@ -3512,10 +3589,10 @@ fn is_special(name: &str) -> bool {
     name.len() > 4 && name.starts_with("__") && name.ends_with("__")
 }
 
-/// Returns `true` if `name` is `__str__` or `__repr__`, the methods that
-/// give the text of an object, `false` otherwise.
+/// Returns `true` if `name` is `__str__`, `__repr__` or `__format__`, the
+/// methods that give the text of an object, `false` otherwise.
 fn is_conversion(name: &str) -> bool {
-    matches!(name, "__str__" | "__repr__")
+    matches!(name, "__str__" | "__repr__" | "__format__")
 }
 
 /// The object in the first parameter of a function of the compiler for an
