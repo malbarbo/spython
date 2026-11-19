@@ -3,6 +3,7 @@ an `int`, a `float` and a `str` with it, for `format`, an f-string and `str.form
 `float` come from `float_digits`, which gives what `_Py_dg_dtoa` gives `format_float_short` in
 `Python/pystrtod.c`. A character of a format is its code point here, and 0 stands for none."""
 
+from __spython_prelude__.builtins import in_base
 from __spython_prelude__.intrinsics import code_point, decimal_value, float_digits, stop
 from __spython_prelude__.str import chr_of, upper
 
@@ -209,18 +210,7 @@ def code_text(c: int) -> str:
     printable ASCII, as CPython writes it."""
     if 32 < c < 128:
         return "'" + chr_of(c) + "'"
-    return "'\\x" + hex_of(c) + "'"
-
-
-def hex_of(n: int) -> str:
-    """`n`, which is not negative, in lowercase hexadecimal."""
-    digits = "0123456789abcdef"
-    text = digits[n % 16]
-    n //= 16
-    while n > 0:
-        text = digits[n % 16] + text
-        n //= 16
-    return text
+    return "'\\x" + in_base(c, 4, 0) + "'"
 
 
 def format_int(n: int, text: str) -> str:
@@ -286,7 +276,7 @@ def int_digits(n: int, spec: Spec) -> str:
     if bits == 0:
         digits = str(n)
     else:
-        digits = in_base(n, bits)
+        digits = in_base(n, bits, 0)
     if n < 0:
         digits = digits[1:]
     prefix = ""
@@ -296,24 +286,6 @@ def int_digits(n: int, spec: Spec) -> str:
         digits = upper(digits)
         prefix = upper(prefix)
     return number(spec, n < 0, prefix, digits, False, "")
-
-
-def in_base(n: int, bits: int) -> str:
-    """`n` in the base `2 ** bits`, in lowercase, with a `-` before a negative `n`."""
-    base = 1 << bits
-    digits = "0123456789abcdef"
-    # The digits come from a value that is not positive, since the least `int` has no opposite.
-    v = n
-    if n > 0:
-        v = -n
-    text = digits[-(v % -base)]
-    v = (v - v % -base) // base
-    while v != 0:
-        text = digits[-(v % -base)] + text
-        v = (v - v % -base) // base
-    if n < 0:
-        return "-" + text
-    return text
 
 
 def format_float(x: float, text: str) -> str:

@@ -19,8 +19,9 @@ def hex(number: int) -> str:
 
 
 def in_base(n: int, bits: int, letter: int) -> str:
-    """`n` in the base `2 ** bits`, after a 0 and the code point `letter`,
-    with a `-` before a negative `n`."""
+    """`n` in the base `2 ** bits`, in lowercase, after a 0 and the code
+    point `letter` when `letter` is not 0, with a `-` before a negative
+    `n`."""
     base = 1 << bits
     # The digits come from a value that is not positive, since the least
     # `int` has no opposite.
@@ -36,13 +37,17 @@ def in_base(n: int, bits: int, letter: int) -> str:
     sign = 0
     if n < 0:
         sign = 1
-    b = builder_new(sign + 2 + digits)
+    prefix = 0
+    if letter != 0:
+        prefix = 2
+    b = builder_new(sign + prefix + digits)
     if n < 0:
         b[0] = 45
-    b[sign] = 48
-    b[sign + 1] = letter
-    at = sign + 1 + digits
-    while at > sign + 1:
+    if letter != 0:
+        b[sign] = 48
+        b[sign + 1] = letter
+    at = sign + prefix + digits - 1
+    while at >= sign + prefix:
         b[at] = hex_digit(-(v % -base))
         v = (v - v % -base) // base
         at -= 1

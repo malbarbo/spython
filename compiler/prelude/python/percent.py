@@ -3,9 +3,9 @@ writes each argument with it. The arguments come one at a time and in order. `ne
 template up to the next place that takes one, and `give` writes the argument there. A character
 of the template is its code point here."""
 
-from __spython_prelude__.builtins import ascii_of
+from __spython_prelude__.builtins import ascii_of, in_base
 from __spython_prelude__.dict import Dict
-from __spython_prelude__.format import above, in_base, short
+from __spython_prelude__.format import above, short
 from __spython_prelude__.intrinsics import (
     array_get,
     as_bool,
@@ -267,7 +267,7 @@ class Percent:
                 "unsupported format character '"
                 + shown
                 + "' (0x"
-                + in_base(c, 4)
+                + in_base(c, 4, 0)
                 + ") at index "
                 + str(self.pos - 1)
             )
@@ -508,10 +508,10 @@ def int_text(p: Percent, n: int) -> str:
     digits = ""
     prefix = ""
     if c == 111:  # o
-        digits = in_base(n, 3)
+        digits = in_base(n, 3, 0)
         prefix = "0o"
     elif c == 120 or c == 88:  # x and X
-        digits = in_base(n, 4)
+        digits = in_base(n, 4, 0)
         prefix = "0x"
     else:
         digits = str(n)
