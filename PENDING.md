@@ -3,12 +3,12 @@
 What is open, one line each, with where its detail lives. This file is an
 index: the plan or doc it cites is the source of truth. The commit that
 closes an item deletes its line; the commit that opens one adds it. Checked
-against the tree on 2026-11-19, at `5a46997`.
+against the tree on 2026-11-19, at `c4a816d`.
 
 ## Next
 
 - **Slice 7c, the format** (`docs/pt-br/plano-fatia-7-linguagem.md`,
-  "7c"): item 19, the format mini-language of CPython, comes next.
+  "7c"): item 19 is done; item 20, the `%` of `str`, comes next.
 - **Slice 7b, tuples**: items 14 to 18 are done. The probe S2 of the plan
   still has to measure a tuple of a fixed length against a
   `tuple[T, ...]`. A union of tuples, as `t: tuple[int, str] |
@@ -17,7 +17,7 @@ against the tree on 2026-11-19, at `5a46997`.
 
 ## Waiting on a decision (the user's)
 
-- **Push**: `wasmgc` is 126 commits ahead of `origin/wasmgc`, and `main` is
+- **Push**: `wasmgc` is 134 commits ahead of `origin/wasmgc`, and `main` is
   2 ahead of `origin/main`.
 - **The backup branches**: `backup-before-reword` and
   `backup-before-reword-2` can go.
@@ -40,6 +40,9 @@ against the tree on 2026-11-19, at `5a46997`.
   to a wider tuple, as `tuple[int | str, int]`, since it may be the
   `NamedTuple`; the compiler refuses it with the message of the place,
   as "an argument of this type".
+- A module of the prelude has no global of its own, as `LARGEST =
+  1073741823`; a call of the program that reaches the function that reads
+  it fails with "a name that the module does not assign".
 - A call in the prelude has to pass every argument, since the defaults of
   a function of the prelude are not globals; `find(s, sep)` fails with "a
   call with these arguments" at the call of the program.
