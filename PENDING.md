@@ -18,7 +18,7 @@ against the tree on 2026-11-19, at the commit that edits this line.
 
 ## Waiting on a decision (the user's)
 
-- **Push**: `wasmgc` is 140 commits ahead of `origin/wasmgc`, and `main` is
+- **Push**: `wasmgc` is 174 commits ahead of `origin/wasmgc`, and `main` is
   2 ahead of `origin/main`.
 - **The backup branches**: `backup-before-reword` and
   `backup-before-reword-2` can go.
@@ -75,6 +75,12 @@ against the tree on 2026-11-19, at the commit that edits this line.
   is one small allocation for each run of the loop, which V8 takes well.
   If a profile shows it, the general fix is to skip a copy that does not
   escape (the review of 7b and 7c, item 7).
+- A tuple of a fixed length has no `__len__`, `object_at` or other method
+  of its own, so about 12 places of `lower/` test for it by hand, and
+  `uniform_tuple_eq` copies both tuples to a `Tuple` of `object` to
+  compare a tuple with one of another class. The general fix gives the
+  tuple those methods, and lets an `__eq__` of the prelude decline, as
+  `NotImplemented` does (the /simplify of 7b and 7c, S18, S20 and S21).
 - CPython 3.13.15 deletes `__file__` and `__cached__` before the
   traceback, so the NameError candidates change; when Debian moves past
   3.13.5, the two tests of the 750 limit and the table of globals change.
