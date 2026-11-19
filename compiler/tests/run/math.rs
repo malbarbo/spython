@@ -134,7 +134,7 @@ fn math_outside_what_the_compiler_covers_has_its_own_message() {
         unsupported(indoc! {"
             import math
 
-            print(math.frexp(5.0))
+            print(math.fsum([1.0]))
         "}),
         "this function of math"
     );
@@ -973,4 +973,26 @@ fn comb_and_perm_that_do_not_fit_stop_the_program() {
         );
         assert_eq!(output.status.code(), Some(1), "exit code");
     }
+}
+
+/// `frexp` and `modf` give a tuple with every bit of the number, for a
+/// subnormal, the largest `float`, a zero with its sign, an infinity and
+/// NaN too.
+#[test]
+fn frexp_and_modf_follow_python() {
+    same_as_cpython(
+        "frexp_and_modf_follow_python",
+        indoc! {"
+            import math
+            from math import frexp
+
+            for v in [0.0, -0.0, 1.0, -3.5, 1e-310, 5e-324, -5e-324, 1e308, 0.1, 0.75]:
+                print(v, math.frexp(v), math.modf(v))
+            for v in [1.7976931348623157e308, 2.0**-1022, 123456.789, math.inf, -math.inf, math.nan]:
+                print(v, math.frexp(v), math.modf(v))
+            print(frexp(8), math.modf(-7), math.frexp(True))
+            m, e = math.frexp(10.0)
+            print(math.ldexp(m, e))
+        "},
+    );
 }

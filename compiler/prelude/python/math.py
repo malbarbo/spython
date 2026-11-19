@@ -51,3 +51,44 @@ def factorial(n: int) -> int:
         result = result * n
         n = n - 1
     return result
+
+
+def frexp(x: float) -> tuple[float, int]:
+    """The mantissa `m` and the exponent `e` with `x == m * 2**e`, where `abs(m)` is at least 0.5
+    and less than 1, and `(x, 0)` for a zero, an infinity and NaN. A product or a quotient by a
+    power of 2 is exact, so `m` keeps every bit of `x`."""
+    if x == 0.0 or not isfinite(x):
+        return (x, 0)
+    m = abs(x)
+    e = 0
+    # The powers 2, 4, 16, ..., 2**512, whose exponents halve from the last one.
+    powers = [2.0]
+    for _ in range(9):
+        powers.append(powers[-1] * powers[-1])
+    k = 512
+    for i in range(9, -1, -1):
+        p = powers[i]
+        while m >= p:
+            m /= p
+            e += k
+        while m * p < 1.0:
+            m *= p
+            e -= k
+        k //= 2
+    if m >= 1.0:
+        m /= 2.0
+        e += 1
+    return (-m if x < 0.0 else m, e)
+
+
+def modf(x: float) -> tuple[float, float]:
+    """The fraction and the whole part of `x`, both with the sign of `x`."""
+    if x != x or x == 0.0:  # noqa: PLR0124
+        return (x, x)
+    if x < 0.0:
+        fraction, whole = modf(-x)
+        return (-fraction, -whole)
+    if isinf(x):
+        return (0.0, x)
+    fraction = x % 1.0
+    return (fraction, x - fraction)

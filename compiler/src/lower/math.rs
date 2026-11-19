@@ -61,6 +61,8 @@ impl<'a> Lowering<'a, '_> {
                 | "lcm"
                 | "comb"
                 | "perm"
+                | "frexp"
+                | "modf"
         ) || MathFunc::of(member).is_some()
             || MathFunc2::of(member).is_some()
             || FloatFunc2::of(member).is_some();
@@ -173,7 +175,7 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Option<Expr>, Error> {
         if matches!(
             member,
-            "isnan" | "isinf" | "isfinite" | "degrees" | "radians"
+            "isnan" | "isinf" | "isfinite" | "degrees" | "radians" | "frexp" | "modf"
         ) {
             let args = vec![self.math_float(arg)?];
             return self.prelude_call(call, "math", member, args).map(Some);
