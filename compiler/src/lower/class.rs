@@ -76,6 +76,10 @@ pub(super) struct Classes<'a> {
     /// The function that tells whether a tuple of a class is equal to a
     /// uniform value, by the class.
     pub uniform_eqs: HashMap<ClassId, FuncId>,
+    /// The function of `%` with a template and a tuple of a fixed length,
+    /// by the class of the tuple and, for a tuple with a uniform item, the
+    /// number of classes that the item may be.
+    pub percents: HashMap<(ClassId, usize), FuncId>,
     /// The methods that an [`Expr::CopyCall`] calls, by the generic class
     /// and the name, with the reps of the parameters after `self` and of
     /// the result.

@@ -142,15 +142,24 @@ impl Lowering<'_, '_> {
         }
         // Each item of a tuple of a fixed length goes to the template in
         // its own call, with its own type. The function has the template,
-        // the tuple and then the template that it reads.
+        // the tuple and then the template that it reads, and each `%` of a
+        // tuple of the class shares it while the classes stay the same.
         let reps = self.field_reps(class);
+        let classes = if reps.contains(&Rep::Uniform) {
+            self.all_classes().count()
+        } else {
+            0
+        };
+        if let Some(&func) = self.classes.borrow().percents.get(&(class, classes)) {
+            return Ok(generated_call(func, vec![template, object], Rep::Str, site));
+        }
         let count = Expr::Int(i32::try_from(reps.len()).expect("a tuple of fewer items"));
         let start = self.module_call_at(
             "percent",
             node,
             "start",
             vec![param(0, Rep::Str), count],
-            site,
+            Site::NONE,
         )?;
         let p_rep = start.rep();
         let p = || param(2, p_rep);
@@ -169,20 +178,24 @@ impl Lowering<'_, '_> {
             // a union may be an object of any class, as the type of the
             // item is `object` to the tuple.
             let step = if rep == Rep::None {
-                self.module_call_at("percent", node, "step_none", vec![p()], site)?
+                self.module_call_at("percent", node, "step_none", vec![p()], Site::NONE)?
             } else {
                 let hint = (rep == Rep::Uniform).then(|| TypeArg {
                     rep,
                     classes: self.all_classes().collect(),
                 });
                 let args = vec![p(), item];
-                self.module_call_hinted("percent", node, "step", (args, &[None, hint]), site)?
+                self.module_call_hinted("percent", node, "step", (args, &[None, hint]), Site::NONE)?
             };
             body.push(Stmt::Expr(step));
         }
-        let text = self.module_call_at("percent", node, "finish", vec![p()], site)?;
+        let text = self.module_call_at("percent", node, "finish", vec![p()], Site::NONE)?;
         body.push(Stmt::Return(Some(text)));
         let func = self.reserve(vec![Rep::Str, Rep::Object(class)], Rep::Str);
+        self.classes
+            .borrow_mut()
+            .percents
+            .insert((class, classes), func);
         self.define_with(func, false, &[p_rep], body);
         Ok(generated_call(func, vec![template, object], Rep::Str, site))
     }
