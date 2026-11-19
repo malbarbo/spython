@@ -63,6 +63,9 @@ pub(super) struct Classes<'a> {
     /// The function that converts a tuple of a class to a tuple of another
     /// class, by the two classes, and `None` for two classes without one.
     pub conversions: HashMap<(ClassId, ClassId), Option<FuncId>>,
+    /// The function that converts a tuple of a class or `None` to a tuple
+    /// of another class or `None`, by the two classes.
+    pub optional_conversions: HashMap<(ClassId, ClassId), FuncId>,
     /// The function that converts a uniform value that holds a tuple to a
     /// tuple of a class, by the class and whether the program sees the
     /// tuple, with the number of classes that its code knows.

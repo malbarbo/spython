@@ -562,6 +562,10 @@ impl Lowering<'_, '_> {
         match (from, rep) {
             (Rep::Object(_), _) => self.coerce(converted(value), rep),
             (Rep::ObjectOrNone(_), Rep::ObjectOrNone(_)) => {
+                let key = (class, target);
+                if let Some(&func) = self.classes.borrow().optional_conversions.get(&key) {
+                    return Some(quiet_call(func, vec![value], rep));
+                }
                 let object = Expr::Narrow {
                     value: Box::new(param(0, from)),
                     rep: Rep::Object(class),
@@ -578,6 +582,10 @@ impl Lowering<'_, '_> {
                     }),
                 }))];
                 let func = self.quiet(vec![from], rep, body);
+                self.classes
+                    .borrow_mut()
+                    .optional_conversions
+                    .insert(key, func);
                 Some(quiet_call(func, vec![value], rep))
             }
             _ => None,
