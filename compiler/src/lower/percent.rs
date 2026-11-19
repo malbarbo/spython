@@ -6,7 +6,7 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::expr_shape;
 
 use super::class::{generated_call, param};
-use super::{Lowering, TypeArg, unsupported};
+use super::{Lowering, TypeArg, read, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, Expr, Place, Rep, Site, Stmt, VarId};
 
@@ -197,27 +197,18 @@ impl Lowering<'_, '_> {
         hint: Option<TypeArg>,
         site: Site,
     ) -> Result<Expr, Error> {
-        // A type variable of the prelude takes no `None`.
-        // The template comes before the value, as the operands of `%` do,
-        // and a function takes `None` as a block that runs it.
+        // A type variable of the prelude takes no `None`. The template runs
+        // before the value, as the operands of `%` do.
         if x.rep() == Rep::None {
-            let text = self.module_call_at(
-                "percent",
-                node,
-                "percent_none",
-                vec![param(0, Rep::Str)],
-                site,
-            )?;
-            let func = self.generated(
-                vec![Rep::Str, Rep::Bool],
-                Rep::Str,
-                vec![Stmt::Return(Some(text))],
-            );
-            let none = Expr::Block {
-                stmts: vec![Stmt::Expr(x)],
-                value: Box::new(Expr::Bool(false)),
-            };
-            return Ok(generated_call(func, vec![template, none], Rep::Str, site));
+            let mut stmts = Vec::new();
+            let held = self.hold(&mut stmts, template);
+            stmts.push(Stmt::Expr(x));
+            let text =
+                self.module_call_at("percent", node, "percent_none", vec![read(held)], site)?;
+            return Ok(Expr::Block {
+                stmts,
+                value: Box::new(text),
+            });
         }
         let args = vec![template, x, Expr::Bool(false), Expr::Str(String::new())];
         let hints = [None, hint];
