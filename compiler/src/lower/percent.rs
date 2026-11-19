@@ -167,13 +167,8 @@ impl Lowering<'_, '_> {
             targets: vec![Place::Local(VarId::new(2))],
             value: start,
         }];
-        for (field, rep) in (0..).zip(reps) {
-            let item = Expr::Field {
-                object: Box::new(param(1, Rep::Object(class))),
-                class,
-                field,
-                rep,
-            };
+        for (field, rep) in reps.into_iter().enumerate() {
+            let item = self.field_at(param(1, Rep::Object(class)), class, field);
             // A type variable of the prelude takes no `None`, and an item of
             // a union may be an object of any class, as the type of the
             // item is `object` to the tuple.

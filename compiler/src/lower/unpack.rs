@@ -159,12 +159,7 @@ impl Lowering<'_, '_> {
                 "an unpacking of a tuple of another length",
             ));
         }
-        let field = |i: usize| Expr::Field {
-            object: Box::new(read(held)),
-            class,
-            field: u32::try_from(i).expect("fewer than 2^32 items"),
-            rep: *reps.get(i).expect("a field of the class"),
-        };
+        let field = |i: usize| self.field_at(read(held), class, i);
         let mut items: Vec<Expr> = (0..before).map(field).collect();
         if let Some(star) = star {
             let list = self

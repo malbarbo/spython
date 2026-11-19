@@ -161,19 +161,7 @@ impl Lowering<'_, '_> {
         let s = self.hold(&mut stmts, s);
         let mut found = Expr::Bool(false);
         for field in (0..self.field_reps(class).len()).rev() {
-            let field = u32::try_from(field).expect("fewer than 2^32 items");
-            let item = || {
-                let rep = *self
-                    .field_reps(class)
-                    .get(field as usize)
-                    .expect("a field of the class");
-                Expr::Field {
-                    object: Box::new(read(s)),
-                    class,
-                    field,
-                    rep,
-                }
-            };
+            let item = || self.field_at(read(s), class, field);
             let eq = self.item_eq(&item, &|| read(sub))?;
             found = match found {
                 Expr::Bool(false) => eq,
@@ -264,16 +252,7 @@ impl Lowering<'_, '_> {
             .into_iter()
             .zip(reps)
             .map(|(field, rep)| {
-                let field = u32::try_from(field).expect("fewer than 2^32 items");
-                let item = Expr::Field {
-                    object: Box::new(read(held)),
-                    class,
-                    field,
-                    rep: *self
-                        .field_reps(class)
-                        .get(field as usize)
-                        .expect("a field of the class"),
-                };
+                let item = self.field_at(read(held), class, field);
                 self.coerce(item, rep)
                     .ok_or_else(|| unsupported(sub, "a slice of this type"))
             })
@@ -327,14 +306,8 @@ impl Lowering<'_, '_> {
                         }
                     };
                     let class = self.tuple_object(side.1).expect("a tuple");
-                    for (field, item) in self.field_reps(class).into_iter().enumerate() {
-                        let field = u32::try_from(field).expect("fewer than 2^32 items");
-                        fields.push(Expr::Field {
-                            object: Box::new(read(side)),
-                            class,
-                            field,
-                            rep: item,
-                        });
+                    for field in 0..self.field_reps(class).len() {
+                        fields.push(self.field_at(read(side), class, field));
                     }
                 }
                 let reps = self.field_reps(target);
@@ -365,12 +338,7 @@ impl Lowering<'_, '_> {
                     .enumerate()
                     .map(|(i, rep)| {
                         let field = i % items.len().max(1);
-                        let item = Expr::Field {
-                            object: Box::new(read(side)),
-                            class,
-                            field: u32::try_from(field).expect("fewer than 2^32 items"),
-                            rep: *items.get(field).expect("a field of the class"),
-                        };
+                        let item = self.field_at(read(side), class, field);
                         self.coerce(item, rep)
                             .ok_or_else(|| unsupported(expr, "an operator on tuples"))
                     })
@@ -511,16 +479,7 @@ impl Lowering<'_, '_> {
             .ok()
             .filter(|field| (*field as usize) < count)
             .ok_or_else(|| unsupported(&*sub.slice, "an index out of range"))?;
-        let rep = *self
-            .field_reps(class)
-            .get(field as usize)
-            .expect("a field in range");
-        let item = Expr::Field {
-            object: Box::new(object),
-            class,
-            field,
-            rep,
-        };
+        let item = self.field_at(object, class, field as usize);
         if stmts.is_empty() {
             return Ok(item);
         }
@@ -550,7 +509,7 @@ impl Lowering<'_, '_> {
         let mut body: Vec<Stmt> = reps
             .iter()
             .enumerate()
-            .map(|(field, item)| {
+            .map(|(field, _)| {
                 let at = i32::try_from(field).expect("fewer than 2^31 items");
                 let is = |i: i32| {
                     Expr::Compare(
@@ -558,13 +517,7 @@ impl Lowering<'_, '_> {
                         vec![(CmpOp::Eq, Expr::Int(i))],
                     )
                 };
-                let field = u32::try_from(field).expect("fewer than 2^32 items");
-                let item = Expr::Field {
-                    object: Box::new(object()),
-                    class,
-                    field,
-                    rep: *item,
-                };
+                let item = self.field_at(object(), class, field);
                 Stmt::If {
                     cond: Expr::logic(LogicOp::Or, is(at), is(at - count)),
                     then: vec![Stmt::Return(Some(
@@ -698,10 +651,7 @@ impl Lowering<'_, '_> {
         }
         let fields = (0..from.len())
             .zip(&to)
-            .map(|(field, to)| {
-                let field = u32::try_from(field).expect("fewer than 2^32 items");
-                self.coerce(self.param_field(0, class, field), *to)
-            })
+            .map(|(field, to)| self.coerce(self.param_field(0, class, field), *to))
             .collect::<Option<Vec<_>>>()?;
         Some(vec![Stmt::Return(Some(self.new_tuple(target, fields)))])
     }
@@ -755,10 +705,7 @@ impl Lowering<'_, '_> {
     /// each as a value of `rep`, and `None` when one has no conversion.
     fn items_of_fields(&self, class: ClassId, rep: Rep) -> Option<Vec<Expr>> {
         (0..self.field_reps(class).len())
-            .map(|field| {
-                let field = u32::try_from(field).expect("fewer than 2^32 items");
-                self.coerce(self.param_field(0, class, field), rep)
-            })
+            .map(|field| self.coerce(self.param_field(0, class, field), rep))
             .collect()
     }
 
@@ -1066,7 +1013,6 @@ impl Lowering<'_, '_> {
         let (ours, theirs) = (self.field_reps(class), self.field_reps(other));
         let mut same = Expr::Bool(true);
         for field in (0..ours.len().min(theirs.len())).rev() {
-            let field = u32::try_from(field).expect("fewer than 2^32 items");
             let eq = self.item_eq(&|| self.param_field(0, class, field), &|| {
                 self.param_field(1, other, field)
             })?;
@@ -1110,7 +1056,6 @@ impl Lowering<'_, '_> {
         let (ours, theirs) = (self.field_reps(class), self.field_reps(other));
         let mut body = Vec::new();
         for field in 0..ours.len().min(theirs.len()) {
-            let field = u32::try_from(field).expect("fewer than 2^32 items");
             let left = || self.param_field(0, class, field);
             let right = || self.param_field(1, other, field);
             let order = self.item_order(c, left(), right(), op)?;
@@ -1132,17 +1077,8 @@ impl Lowering<'_, '_> {
     }
 
     /// The field at `field` of the parameter `i`, a tuple of `class`.
-    fn param_field(&self, i: usize, class: ClassId, field: u32) -> Expr {
-        let rep = *self
-            .field_reps(class)
-            .get(field as usize)
-            .expect("a field of the class");
-        Expr::Field {
-            object: Box::new(param(i, Rep::Object(class))),
-            class,
-            field,
-            rep,
-        }
+    fn param_field(&self, i: usize, class: ClassId, field: usize) -> Expr {
+        self.field_at(param(i, Rep::Object(class)), class, field)
     }
 
     /// Whether the items that `ours` and `theirs` read, at the same index

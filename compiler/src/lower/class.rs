@@ -2382,18 +2382,23 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The field at `field` of the object of `class` that the first
     /// parameter of a function of the compiler holds.
     pub(super) fn own_field(&self, class: ClassId, field: u32) -> Expr {
+        self.field_at(own(class), class, field as usize)
+    }
+
+    /// The field at `field` of `object`, an object of `class`.
+    pub(super) fn field_at(&self, object: Expr, class: ClassId, field: usize) -> Expr {
         let rep = self
             .classes
             .borrow()
             .get(class)
             .fields
-            .get(field as usize)
+            .get(field)
             .expect("a field of the class")
             .1;
         Expr::Field {
-            object: Box::new(own(class)),
+            object: Box::new(object),
             class,
-            field,
+            field: u32::try_from(field).expect("fewer than 2^32 fields"),
             rep,
         }
     }
@@ -2766,14 +2771,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .iter()
             .zip(nodes)
             .enumerate()
-            .map(|(i, ((_, rep), (_, shape)))| {
+            .map(|(i, (_, (_, shape)))| {
+                let theirs = self.field_at(other(), class, i);
                 let field = u32::try_from(i).expect("fewer than 2^32 fields");
-                let theirs = Expr::Field {
-                    object: Box::new(other()),
-                    class,
-                    field,
-                    rep: *rep,
-                };
                 self.field_eq(self.own_field(class, field), theirs, site, shape)
             })
             .collect::<Result<Vec<_>, Error>>()?
