@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use ruff_text_size::Ranged;
+use ruff_text_size::{Ranged, TextRange};
 
 use ty_python_semantic::types::lowering::Shape;
 
@@ -15,7 +15,8 @@ use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
 enum Source {
     /// The method `__hash__` of the program.
     Method(FuncId),
-    /// The fields of a frozen dataclass, as a tuple of them.
+    /// The fields of a frozen dataclass or the items of a tuple, as a
+    /// tuple of them.
     Fields(ClassId),
     /// The name of a member of an `Enum`.
     Name(ClassId),
@@ -95,6 +96,10 @@ impl Lowering<'_, '_> {
                 return shapes.iter().all(|shape| self.hashable_in(shape, seen));
             }
             Shape::None => return true,
+            // A tuple has a `hash` when each item has one. The test reads
+            // the type of each item, since the class of a tuple serves items
+            // of more than one type.
+            Shape::Tuple(items) => return items.iter().all(|item| self.hashable_in(item, seen)),
             Shape::Instance(class, _) if self.is_object(class) => return false,
             Shape::Dict(..) | Shape::Set(_) | Shape::List(_) => return false,
             _ => {}
@@ -114,6 +119,20 @@ impl Lowering<'_, '_> {
     fn class_hashable(&self, class: ClassId, seen: &mut HashSet<ClassId>) -> bool {
         match self.hash_source(class) {
             Source::Method(_) | Source::Name(_) => true,
+            // The checker gives no type to the items of a class of a tuple,
+            // and a uniform item may hold a value without a `hash`.
+            Source::Fields(owner) if self.is_tuple(owner) => {
+                self.field_reps(owner).into_iter().all(|rep| match rep {
+                    Rep::Int | Rep::Bool | Rep::Float | Rep::None | Rep::Str | Rep::StrOrNone => {
+                        true
+                    }
+                    Rep::Object(class) | Rep::ObjectOrNone(class) => self
+                        .descendants(class)
+                        .into_iter()
+                        .all(|class| self.class_hashable(class, seen)),
+                    Rep::Uniform | Rep::Array(_) | Rep::Hash | Rep::Func(_) => false,
+                })
+            }
             Source::Fields(owner) => {
                 let fields: Vec<Shape> = {
                     let classes = self.classes.borrow();
@@ -182,7 +201,7 @@ impl Lowering<'_, '_> {
             }
             let eq = classes.own_method(class, "__eq__").is_some();
             match classes.get(class).kind {
-                Kind::Dataclass { frozen: true } => return Source::Fields(class),
+                Kind::Dataclass { frozen: true } | Kind::Tuple => return Source::Fields(class),
                 Kind::Dataclass { frozen: false } => return Source::Unhashable,
                 Kind::Enum | Kind::Plain if eq => return Source::Unhashable,
                 Kind::Enum => return Source::Name(class),
@@ -208,7 +227,7 @@ impl Lowering<'_, '_> {
         let (def, fields) = {
             let classes = self.classes.borrow();
             let declared = classes.get(owner);
-            (declared.def(), declared.fields.len())
+            (declared.statement, declared.fields.len())
         };
         let hash = match self.hash_source(owner) {
             // `__hash__` gives an `int`, whose `hash` takes -1 to -2.
@@ -223,7 +242,8 @@ impl Lowering<'_, '_> {
                 (0..fields)
                     .map(|field| {
                         let field = u32::try_from(field).expect("fewer than 2^32 fields");
-                        self.hash_value(def, self.own_field(owner, field), Site::NONE)
+                        let node = def.map_or(TextRange::default(), Ranged::range);
+                        self.hash_value(&node, self.own_field(owner, field), Site::NONE)
                     })
                     .collect::<Result<_, _>>()?,
             ),

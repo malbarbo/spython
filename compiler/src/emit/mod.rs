@@ -145,6 +145,14 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
             .filter_map(|(i, class)| Some((ClassId::new(i), index(class.copy_eq)?)))
             .collect(),
     );
+    reprs.set_tuple_eqs(
+        program
+            .classes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, class)| Some((ClassId::new(i), index(class.tuple_eq)?)))
+            .collect(),
+    );
     // The flag of each name that an import binds, as the flag of a `def`.
     let imports = program
         .imports

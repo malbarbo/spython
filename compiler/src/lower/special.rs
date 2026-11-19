@@ -451,10 +451,7 @@ impl Lowering<'_, '_> {
             return Ok(Err(value));
         };
         let classes = self.descendants(class);
-        if classes
-            .iter()
-            .all(|class| self.truth_method(*class).is_none())
-        {
+        if !classes.iter().any(|class| self.has_truth(*class)) {
             return Ok(Err(value));
         }
         let func = self.class_truth(class);
@@ -488,7 +485,7 @@ impl Lowering<'_, '_> {
         value: Expr,
         shape: Option<Shape>,
     ) -> Result<Result<Expr, Expr>, Error> {
-        let classes = self.uniform_classes(shape, |class| self.truth_method(class).is_some());
+        let classes = self.uniform_classes(shape, |class| self.has_truth(class));
         if classes.is_empty() {
             return Ok(Err(value));
         }
@@ -521,6 +518,13 @@ impl Lowering<'_, '_> {
         Ok(Ok(generated_call(func, vec![value], Rep::Bool, site)))
     }
 
+    /// Returns `true` if an object of `class` may be false, `false`
+    /// otherwise. An object of a class with `__bool__` or `__len__` may be
+    /// false, and so is the empty tuple.
+    fn has_truth(&self, class: ClassId) -> bool {
+        self.truth_method(class).is_some() || self.is_empty_tuple(class)
+    }
+
     /// The method that gives the truth of an object of `class`, `__bool__`
     /// or else `__len__`, with its name, and `None` when the class has
     /// neither.
@@ -534,9 +538,9 @@ impl Lowering<'_, '_> {
     /// The function that gives the truth of an object of exactly `class`.
     /// It calls `__bool__`, or else `__len__`, which gives `False` for 0
     /// and raises `ValueError` when negative. An object of a class with
-    /// neither is true. Each class whose truth comes from the same
-    /// `__len__`, or from neither method in the same hierarchy, shares the
-    /// function.
+    /// neither is true, and the empty tuple is false. Each class whose
+    /// truth comes from the same `__len__`, or from neither method in the
+    /// same hierarchy, shares the function.
     pub(super) fn exact_truth(&self, class: ClassId) -> Result<FuncId, Error> {
         let method = self.truth_method(class);
         let owner = match method {
@@ -557,7 +561,7 @@ impl Lowering<'_, '_> {
                 let len = self.prelude_call_at("int", "length", vec![len], Site::NONE)?;
                 Expr::Compare(Box::new(len), vec![(CmpOp::Ne, Expr::Int(0))])
             }
-            None => Expr::Bool(true),
+            None => Expr::Bool(!self.is_empty_tuple(owner)),
         };
         let func = self.generated(
             vec![Rep::Object(owner)],

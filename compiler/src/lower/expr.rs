@@ -108,10 +108,9 @@ impl<'a> Lowering<'a, '_> {
             })?;
         let rep = value.rep();
         match self.rep_of(expr_shape(self.model(), expr)) {
-            Some(narrowed) if narrowed != rep && self.holds(rep, narrowed) => Ok(Expr::Narrow {
-                value: Box::new(value),
-                rep: narrowed,
-            }),
+            Some(narrowed) if narrowed != rep && self.holds(rep, narrowed) => {
+                Ok(self.narrow(value, narrowed))
+            }
             _ => Ok(value),
         }
     }
@@ -250,8 +249,12 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::DictComp(comp) => self.dict_comp(expr, comp),
             ast::Expr::Dict(dict) => self.dict(expr, dict),
             ast::Expr::Set(set) => self.set(expr, set),
+            ast::Expr::Tuple(tuple) => self.tuple(expr, tuple),
             ast::Expr::Subscript(sub) => {
                 let value = self.expr(&sub.value)?;
+                if let Some(class) = self.tuple_object(value.rep()) {
+                    return self.tuple_item(sub, value, class);
+                }
                 if self.list_object(value.rep()).is_some() {
                     if let ast::Expr::Slice(slice) = &*sub.slice {
                         return self.list_slice(sub, value, slice);
@@ -842,6 +845,13 @@ impl<'a> Lowering<'a, '_> {
             .map(|operand| Ok((self.expr(operand)?, operand)))
             .collect::<Result<Vec<_>, Error>>()?;
         if operands
+            .iter()
+            .any(|(lowered, _)| self.holds_tuple(lowered.rep()))
+        {
+            let operands = operands.into_iter().map(|(lowered, _)| lowered).collect();
+            return self.tuple_compare(c, ops, operands);
+        }
+        if operands
             .windows(2)
             .zip(&ops)
             .any(|(pair, op)| matches!(pair, [left, right] if self.calls_special(left, right, *op)))
@@ -896,6 +906,19 @@ impl<'a> Lowering<'a, '_> {
         let union = |(lowered, _): &(Expr, _)| {
             matches!(lowered.rep(), Rep::None | Rep::StrOrNone | Rep::Uniform)
         };
+        // The order of two uniform values knows no tuple.
+        let may_be_tuple = |(lowered, node): &(Expr, &ast::Expr)| {
+            lowered.rep() == Rep::Uniform
+                && self
+                    .classes_in(expr_shape(self.model(), *node))
+                    .into_iter()
+                    .any(|class| self.is_tuple(class))
+        };
+        if ops.iter().any(|op| !matches!(op, CmpOp::Eq | CmpOp::Ne))
+            && operands.iter().any(may_be_tuple)
+        {
+            return Err(unsupported(c, "an order of a union with a tuple"));
+        }
         if operands.iter().any(union) {
             let mut operands = operands.into_iter().map(|(lowered, _)| {
                 self.coerce(lowered, Rep::Uniform)

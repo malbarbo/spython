@@ -160,6 +160,10 @@ pub(crate) struct UserClass {
     /// lowering of a `==` of uniform values knows only the classes of the
     /// program, since a later type may make a new copy.
     pub copy_eq: Option<FuncId>,
+    /// The function that tells whether a tuple of the class is equal to a
+    /// uniform value, for the class of a tuple, which the `==` of two
+    /// uniform values calls when the left one is a tuple of the class.
+    pub tuple_eq: Option<FuncId>,
     /// The generic class of the prelude that the class copies.
     pub generic: Option<GenericId>,
     /// The methods of a copy that an [`Expr::CopyCall`] calls, by name.
@@ -1374,7 +1378,7 @@ pub(crate) enum LogicOp {
     Or,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum CmpOp {
     Eq,
     Ne,

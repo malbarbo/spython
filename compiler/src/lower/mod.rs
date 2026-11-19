@@ -18,6 +18,7 @@ mod name_error;
 mod prelude;
 mod special;
 mod stmt;
+mod tuple;
 mod typing;
 mod vars;
 
@@ -144,8 +145,16 @@ pub(crate) fn lower(
         let resolved = lowering.resolve_slots()?;
         let eqs = lowering.declare_copy_eqs();
         let methods = lowering.declare_copy_methods()?;
+        let tuple_eqs = lowering.declare_tuple_eqs()?;
+        let normalizers = lowering.define_normalizers();
         lowering.lower_queue(&mut funcs)?;
-        if !resolved && !eqs && !methods && !pending(&str_repr, with_repr) && !pending_str(with_str)
+        if !resolved
+            && !eqs
+            && !methods
+            && !normalizers
+            && !tuple_eqs
+            && !pending(&str_repr, with_repr)
+            && !pending_str(with_str)
         {
             break;
         }
@@ -1339,6 +1348,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .get(&class)
                 .copied()
                 .map(Rep::Object),
+            Shape::Tuple(items) => {
+                let items = items
+                    .into_iter()
+                    .map(|item| match item {
+                        Shape::None => Some(Rep::None),
+                        item => self.rep_of(Some(item)),
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                Some(Rep::Object(self.tuple_class(items)))
+            }
             Shape::List(item) => {
                 let unit = self.prelude_unit("list")?;
                 self.prelude_class(unit, "List", vec![*item])
@@ -1593,13 +1612,17 @@ const MAX_PARAMS: usize = 1000;
 
 impl Lowering<'_, '_> {
     /// `value` as a value of `rep`, and `None` when a variable of `rep`
-    /// does not hold it.
+    /// does not hold it. A tuple goes to a tuple of another class through
+    /// a conversion.
     fn coerce(&self, value: Expr, rep: Rep) -> Option<Expr> {
         let from = value.rep();
         if from == rep {
             return Some(value);
         }
-        self.holds(rep, from).then(|| Expr::Widen {
+        if !self.holds(rep, from) {
+            return self.convert_tuple(value, rep);
+        }
+        Some(Expr::Widen {
             value: Box::new(value),
             rep,
         })

@@ -47,7 +47,11 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<(Place, Rep), Error> {
         let name = target.id.as_str();
         match self.find_var(name) {
-            Some((place, rep)) if rep == value || self.holds(rep, value) => Ok((place, rep)),
+            Some((place, rep))
+                if rep == value || self.holds(rep, value) || self.converts(rep, value) =>
+            {
+                Ok((place, rep))
+            }
             Some(_) => Err(unsupported(target, "a variable with values of two types")),
             // The checker gives the value a type that no rep holds.
             None => Err(unsupported(target, "a variable of this type")),
@@ -277,10 +281,7 @@ impl<'a> Lowering<'a, '_> {
         Ok(if narrowed == rep {
             load
         } else {
-            Expr::Narrow {
-                value: Box::new(load),
-                rep: narrowed,
-            }
+            self.narrow(load, narrowed)
         })
     }
 

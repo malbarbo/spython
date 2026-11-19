@@ -56,6 +56,25 @@ pub(super) struct Classes<'a> {
     /// The id of each generic class of the prelude, by its file and its
     /// name.
     pub generics: HashMap<(File, String), GenericId>,
+    /// The class of each tuple of a fixed length, by the rep of each item.
+    pub tuples: HashMap<Vec<Rep>, ClassId>,
+    /// The function that converts a tuple of a class to a tuple of another
+    /// class, by the two classes, and `None` for two classes without one.
+    pub conversions: HashMap<(ClassId, ClassId), Option<FuncId>>,
+    /// The function that converts a uniform value that holds a tuple to a
+    /// tuple of a class, by the class, with the number of classes that its
+    /// code knows.
+    pub normalizers: Vec<(ClassId, FuncId, usize)>,
+    /// The function that tells whether a tuple of a class and a tuple of
+    /// another class are equal, by the two classes.
+    pub tuple_eqs: HashMap<(ClassId, ClassId), FuncId>,
+    /// The function that tells whether an order holds between a tuple of a
+    /// class and a tuple of another class, by the two classes and the
+    /// order.
+    pub tuple_orders: HashMap<(ClassId, ClassId, CmpOp), FuncId>,
+    /// The function that tells whether a tuple of a class is equal to a
+    /// uniform value, by the class.
+    pub uniform_eqs: HashMap<ClassId, FuncId>,
     /// The methods that an [`Expr::CopyCall`] calls, by the generic class
     /// and the name, with the reps of the parameters after `self` and of
     /// the result.
@@ -167,7 +186,9 @@ impl<'a> Classes<'a> {
                     .collect(),
                 str: slot(id, Key::Str),
                 repr: slot(id, Key::Repr),
-                repr_guard: class.kind.is_dataclass() || class.copy.is_some(),
+                repr_guard: class.kind.is_dataclass()
+                    || class.kind == Kind::Tuple
+                    || class.copy.is_some(),
                 copy_eq: class
                     .copy
                     .as_ref()
@@ -178,6 +199,7 @@ impl<'a> Classes<'a> {
                             .find(|method| method.def.name.as_str() == "__eq__")
                     })
                     .and_then(|method| method.func),
+                tuple_eq: self.uniform_eqs.get(&ClassId::new(id)).copied(),
                 generic: class.copy.as_ref().map(|copy| copy.generic),
                 copy_methods: class
                     .copy
@@ -207,8 +229,8 @@ type Checked = Vec<(String, Shape)>;
 
 /// A class of the module, with what the lowering knows of it.
 pub(super) struct Declared<'a> {
-    /// The `class` statement of the class, and `None` for a class that the
-    /// compiler makes.
+    /// The `class` statement of the class, and `None` for the class of a
+    /// tuple, which the compiler makes.
     pub statement: Option<&'a ast::StmtClassDef>,
     /// `true` when the program asks which globals got a value first.
     pub ordered: bool,
@@ -279,14 +301,14 @@ pub(super) struct ClassCopy {
 }
 
 impl<'a> Declared<'a> {
-    /// The `class` statement of a class of the program or of the prelude.
+    /// The `class` statement of a class that is not the class of a tuple.
     pub fn def(&self) -> &'a ast::StmtClassDef {
         self.statement.expect("a class with a class statement")
     }
 
-    /// The name of the class.
+    /// The name of the class, which is `tuple` for the class of a tuple.
     pub fn name(&self) -> &str {
-        self.def().name.as_str()
+        self.statement.map_or("tuple", |def| def.name.as_str())
     }
 
     /// The function that gives the `repr` of an object or `None` when
@@ -312,6 +334,8 @@ pub(super) enum Kind {
     /// A class without a decorator, with annotated fields that its
     /// `__init__` assigns, and with a base of the same form or none.
     Plain,
+    /// The class of a tuple of a fixed length, with a field for each item.
+    Tuple,
 }
 
 impl Kind {
@@ -509,6 +533,61 @@ impl<'a, 'db> Lowering<'a, 'db> {
         });
         classes.copies.insert(key, id);
         Some(id)
+    }
+
+    /// The class of a tuple with an item of each rep of `items`, which the
+    /// first call for it declares.
+    pub(super) fn tuple_class(&self, items: Vec<Rep>) -> ClassId {
+        let mut classes = self.classes.borrow_mut();
+        if let Some(&class) = classes.tuples.get(&items) {
+            return class;
+        }
+        let id = ClassId::new(classes.list.len());
+        let fields = items
+            .iter()
+            .enumerate()
+            .map(|(i, rep)| (i.to_string(), *rep))
+            .collect();
+        classes.list.push(Declared {
+            statement: None,
+            ordered: false,
+            kind: Kind::Tuple,
+            base: None,
+            init_escapes: false,
+            checked: Vec::new(),
+            nodes: Vec::new(),
+            fields,
+            members: Vec::new(),
+            own_str: None,
+            own_repr: None,
+            own_truth: None,
+            own_hash: None,
+            init: None,
+            reinit: None,
+            methods: Vec::new(),
+            eq: None,
+            eq_or_none: None,
+            str_or_none: None,
+            repr_or_none: None,
+            defaults: Vec::new(),
+            copy: None,
+        });
+        classes.tuples.insert(items, id);
+        id
+    }
+
+    /// Returns `true` if `class` is the class of the empty tuple, `false`
+    /// otherwise.
+    pub(super) fn is_empty_tuple(&self, class: ClassId) -> bool {
+        let classes = self.classes.borrow();
+        let declared = classes.get(class);
+        declared.kind == Kind::Tuple && declared.fields.is_empty()
+    }
+
+    /// Returns `true` if `class` is the class of a tuple, `false`
+    /// otherwise.
+    pub(super) fn is_tuple(&self, class: ClassId) -> bool {
+        self.classes.borrow().get(class).kind == Kind::Tuple
     }
 
     /// The fields and the methods of `def`, a generic class of the module
@@ -1507,10 +1586,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(func) = self.conversion(class, "__str__")? {
             return Ok(func);
         }
-        let (def, kind, own_str) = {
+        let (name, kind, own_str) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
-            (declared.def(), declared.kind, declared.own_str)
+            (declared.name().to_owned(), declared.kind, declared.own_str)
         };
         if kind != Kind::Enum {
             return self.exact_repr(class);
@@ -1519,7 +1598,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Ok(func);
         }
         let body = vec![Stmt::Return(Some(Expr::Concat {
-            left: Box::new(Expr::Str(format!("{}.", def.name))),
+            left: Box::new(Expr::Str(format!("{name}."))),
             right: Box::new(self.own_field(class, 0)),
             site: Site::NONE,
         }))];
@@ -1563,11 +1642,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (def, kind, own_repr) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
-            (declared.def(), declared.kind, declared.own_repr)
+            (declared.statement, declared.kind, declared.own_repr)
         };
         if let Some(func) = own_repr {
             return Ok(func);
         }
+        let Some(def) = def else {
+            return self.tuple_repr(class);
+        };
         if kind.is_dataclass() {
             return self.dataclass_repr(class);
         }
@@ -1653,6 +1735,50 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(wrapper)
     }
 
+    /// The function that gives the `repr` of a tuple of `class`, which
+    /// writes `(1, 'a')`, `(1,)` and `()`. A tuple inside its own `repr`,
+    /// which a list among its items may hold, writes `(...)`, as in
+    /// CPython.
+    fn tuple_repr(&self, class: ClassId) -> Result<FuncId, Error> {
+        let count = self.classes.borrow().get(class).fields.len();
+        let body = if count == 0 {
+            Expr::Str("()".to_owned())
+        } else {
+            let mut parts = vec![Expr::Str("(".to_owned())];
+            for field in 0..count {
+                if field > 0 {
+                    parts.push(Expr::Str(", ".to_owned()));
+                }
+                let field = u32::try_from(field).expect("fewer than 2^32 items");
+                parts.push(self.repr_at(
+                    self.own_field(class, field),
+                    Site::NONE,
+                    TextRange::default(),
+                )?);
+            }
+            let end = if count == 1 { ",)" } else { ")" };
+            parts.push(Expr::Str(end.to_owned()));
+            Expr::IfElse {
+                cond: Box::new(Expr::InRepr(Box::new(own(class)))),
+                then: Box::new(Expr::Str("(...)".to_owned())),
+                else_: Box::new(Expr::DuringRepr {
+                    object: Box::new(own(class)),
+                    value: Box::new(Expr::Join {
+                        parts,
+                        site: Site::NONE,
+                    }),
+                }),
+            }
+        };
+        let func = self.generated(
+            vec![Rep::Object(class)],
+            Rep::Str,
+            vec![Stmt::Return(Some(body))],
+        );
+        self.classes.borrow_mut().get_mut(class).own_repr = Some(func);
+        Ok(func)
+    }
+
     /// The site of the call in the function `wrapper` of `reprlib`, and the
     /// site of the code of the `__repr__` of a dataclass with `fields`
     /// fields. The module `dataclasses` writes the `__init__` and then the
@@ -1703,6 +1829,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 (init, self.param_bindings(call, def)?)
             }
             Kind::Dataclass { .. } => (self.class_init(class), self.field_bindings(call, class)?),
+            Kind::Tuple => unreachable!("the class of a tuple has no name"),
         };
         let sig = self.funcs.borrow().get(init).clone();
         let (args, order) = self.arguments(call, &sig, Some(&bindings))?;
@@ -2972,6 +3099,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             (Kind::Plain, None) => Ok(Some(base)),
             (Kind::Dataclass { frozen: theirs }, Some(ours)) if theirs == ours => Ok(Some(base)),
             (Kind::Enum, _) => Err(unsupported(name, "an Enum as a base")),
+            (Kind::Tuple, _) => unreachable!("the class of a tuple has no class of the checker"),
             (Kind::Dataclass { .. }, None) => Err(unsupported(name, "a dataclass as a base")),
             (Kind::Plain, Some(_)) => Err(unsupported(
                 name,

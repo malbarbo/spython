@@ -1,0 +1,127 @@
+//! The tuples of a fixed length.
+
+use indoc::indoc;
+
+use super::same_as_cpython;
+
+#[test]
+fn a_tuple_gives_its_items_and_its_length() {
+    same_as_cpython(
+        "a_tuple_gives_its_items_and_its_length",
+        indoc! {"
+            def ponto(x: int, y: float) -> tuple[int, float]:
+                return (x, y)
+
+            def item(t: tuple[int, str, bool], i: int) -> int | str | bool:
+                return t[i]
+
+            t = (1, 'a', True)
+            print(t, t[0], t[1], t[-1], t[True], len(t))
+            p = ponto(3, 4.5)
+            print(p, p[0] + 1, p[1] * 2)
+            print(item(t, 1), item(t, -3), item(t, 2))
+            um = (7,)
+            vazio = ()
+            print(um, vazio, len(um), len(vazio), repr(um), str(t))
+            if vazio:
+                print('vazio é verdadeiro')
+            if um:
+                print('um é verdadeiro')
+            aninhado = ((1, 2), ('x', None), [3.5])
+            print(aninhado, aninhado[0][1], aninhado[1][1] is None)
+            xs: list[object] = [1]
+            dentro = (xs, 'fim')
+            xs.append(dentro)
+            print(dentro)
+            print(item(t, 3))
+        "},
+    );
+}
+
+/// A tuple is covariant, so a tuple of one class goes to a variable, a
+/// parameter or a union of a wider tuple.
+#[test]
+fn a_tuple_goes_to_a_wider_tuple() {
+    same_as_cpython(
+        "a_tuple_goes_to_a_wider_tuple",
+        indoc! {"
+            def primeiro(p: tuple[int | str, str | None]) -> int | str:
+                return p[0]
+
+            def descreve(x: int | tuple[int | str, int]) -> str:
+                if isinstance(x, int):
+                    return 'int ' + str(x)
+                return 'tupla ' + str(x[0]) + ' ' + str(x[1] + 1)
+
+            t: tuple[int | str, int] = (1, 2)
+            print(t, primeiro((3, None)), primeiro(('a', 'b')))
+            print(descreve(5), descreve((7, 8)), descreve(('z', 9)), descreve(t))
+            pares: list[tuple[int, str]] = [(1, 'a'), (2, 'b')]
+            print(pares, pares[1][1])
+            o: object = (1, 'x', 2.5)
+            print(o, [o, (None,)])
+            talvez: tuple[int, int] | None = None
+            print(talvez)
+            talvez = (4, 5)
+            if talvez is not None:
+                print(talvez[0] + talvez[1])
+        "},
+    );
+}
+
+/// Two tuples compare item by item, as CPython does, with `==` across
+/// classes of tuples and inside a union, and with an order that the first
+/// pair of different items decides.
+#[test]
+fn a_tuple_compares_item_by_item() {
+    same_as_cpython(
+        "a_tuple_compares_item_by_item",
+        indoc! {"
+            from dataclasses import dataclass
+
+            @dataclass
+            class P:
+                x: int
+
+            a = (1, 'a')
+            print(a == (1, 'a'), a != (1, 'a'), a == (1, 'b'), (1, 2) == (1, 2, 3))
+            print((1, 2) == (1.0, 2.0), (True, 2) == (1, 2), () == ())
+            print((1, 2) < (1, 3), (1, 2) < (1, 2, 0), (2,) > (1, 9), (1, 2) <= (1, 2))
+            print((1, 2) < (1, 3) < (2, 0), ('b', 1) >= ('a', 5), (1.5, 'x') < (1.5, 'y'))
+            print((P(1), 2) == (P(1), 2), (P(1),) == (P(2),), ((1, 2), 3) == ((1, 2), 3))
+            u: object = (1, 2)
+            v: object = (1.0, 2.0)
+            w: object = [1, 2]
+            print(u == v, u == w, u == (1, 2), u != (2, 1), v == u)
+            x: int | tuple[int, int] = (3, 4)
+            print(x == (3, 4), x == 3, x == (3.0, 4))
+            print((float('nan'),) == (float('nan'),), (None, 'a') == (None, 'a'))
+            print(((1, 'a'), [P(2)]) == ((1, 'a'), [P(2)]))
+        "},
+    );
+}
+
+/// A tuple of items with a `hash` is a key of a `dict` and an item of a
+/// `set`, with the `hash` of CPython, so the order of a `set` is the one
+/// of CPython.
+#[test]
+fn a_tuple_is_a_key_of_a_dict_and_an_item_of_a_set() {
+    same_as_cpython(
+        "a_tuple_is_a_key_of_a_dict_and_an_item_of_a_set",
+        indoc! {"
+            d: dict[tuple[int, int], str] = {(0, 0): 'o', (1, 2): 'a'}
+            print(d[(0, 0)], (1, 2) in d, (2, 1) in d, d)
+            d[(2, 1)] = 'b'
+            print(d)
+            um = 1
+            s = {(um, 'a'), (2, 'b'), (1, 'a'), (3, 'c'), (-1, ''), (0, 'x')}
+            print(len(s), (2, 'b') in s, s)
+            t: set[tuple[float, str | None]] = set()
+            for i in range(20):
+                t.add((i / 4, str(i) if i % 3 else None))
+            print(t)
+            print({(1.0, 2.0), (1.5, -0.0), (2.0, 1.0)} == {(2.0, 1.0), (1.0, 2.0), (1.5, 0.0)})
+            print(sorted([(2, 'b'), (1, 'z'), (2, 'a')]), max((1, 2), (1, 3)))
+        "},
+    );
+}

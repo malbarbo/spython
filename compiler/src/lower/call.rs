@@ -399,6 +399,9 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(call, "this call of len"));
         };
         let operand = self.expr(arg)?;
+        if let Some(class) = self.tuple_object(operand.rep()) {
+            return Ok(self.tuple_len(operand, class));
+        }
         if operand.rep().class().is_some() {
             return self.special_len(call, operand);
         }

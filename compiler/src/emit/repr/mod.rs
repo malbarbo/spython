@@ -82,6 +82,9 @@ pub(crate) struct Reprs {
     /// The `__eq__` of each copy of a generic class of the prelude, which
     /// takes the object and a uniform value.
     copy_eqs: Vec<(ClassId, FuncIdx)>,
+    /// The function that tells whether a tuple of each class of a tuple is
+    /// equal to a uniform value.
+    tuple_eqs: Vec<(ClassId, FuncIdx)>,
     /// The rep of the items of each type of array.
     array_items: Vec<Rep>,
     /// The generic class of the prelude that each class copies.
@@ -153,6 +156,7 @@ impl Reprs {
             class_reprs: Vec::new(),
             str_repr: None,
             copy_eqs: Vec::new(),
+            tuple_eqs: Vec::new(),
             array_items: arrays.iter().map(|array| array.item).collect(),
             generics: classes.iter().map(|class| class.generic).collect(),
             repr_stack: None,
@@ -334,6 +338,12 @@ impl Reprs {
     /// whose objects the program makes.
     pub fn set_copy_eqs(&mut self, eqs: Vec<(ClassId, FuncIdx)>) {
         self.copy_eqs = eqs;
+    }
+
+    /// Sets the function that tells whether a tuple of each class of a
+    /// tuple is equal to a uniform value.
+    pub fn set_tuple_eqs(&mut self, eqs: Vec<(ClassId, FuncIdx)>) {
+        self.tuple_eqs = eqs;
     }
 
     /// Pops a value of a union and pushes its `repr`, which may raise.
@@ -1924,6 +1934,23 @@ impl Reprs {
                 .local_get(b)
                 .ref_test(heap)
                 .i32_and();
+            f.if_(BlockType::Empty);
+            f.ins()
+                .local_get(a)
+                .ref_cast(heap, false)
+                .local_get(b)
+                .call(eq)
+                .i32_eqz()
+                .i32_const(unordered)
+                .i32_mul()
+                .return_();
+            f.end();
+        }
+        // A tuple on the left compares with any value, as a tuple of
+        // another class with the same items is equal to it.
+        for &(class, eq) in &self.tuple_eqs {
+            let heap = self.layout.exact(class).heap_type();
+            f.ins().local_get(a).ref_test(heap);
             f.if_(BlockType::Empty);
             f.ins()
                 .local_get(a)
