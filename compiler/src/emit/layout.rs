@@ -37,6 +37,9 @@ struct Shape {
     /// The place of the exact type among the exact types, for a class with
     /// subclasses.
     exact: Option<usize>,
+    /// The place of each field in the struct, and `None` for a field of
+    /// `None`, which keeps no value.
+    slots: Vec<Option<u32>>,
 }
 
 impl Layout {
@@ -57,10 +60,22 @@ impl Layout {
                     exacts += 1;
                     exacts - 1
                 });
+                let mut next = 0;
+                let slots = class
+                    .fields
+                    .iter()
+                    .map(|rep| {
+                        (*rep != Rep::None).then(|| {
+                            next += 1;
+                            next - 1
+                        })
+                    })
+                    .collect();
                 Shape {
                     base: class.base,
                     unset: class.unset,
                     exact,
+                    slots,
                 }
             })
             .collect();
@@ -129,6 +144,16 @@ impl Layout {
         }
     }
 
+    /// The place of the field at `field` of `class` in its struct, and
+    /// `None` for a field of `None`.
+    pub fn slot(&self, class: ClassId, field: u32) -> Option<u32> {
+        *self
+            .shape(class)
+            .slots
+            .get(field as usize)
+            .expect("a field of the class")
+    }
+
     /// Returns `true` if `class` has subclasses, `false` otherwise.
     pub fn is_open(&self, class: ClassId) -> bool {
         self.shape(class).exact.is_some()
@@ -177,6 +202,7 @@ impl Layout {
             class
                 .fields
                 .iter()
+                .filter(|&&rep| rep != Rep::None)
                 .map(|&rep| (StorageType::Val(value_type(rep)), class.mutable))
                 .collect(),
         )

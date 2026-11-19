@@ -456,9 +456,14 @@ impl Reprs {
     }
 
     /// Pops an object of `class` and pushes its field at `field`. A field
-    /// has the type of a value of its rep.
+    /// has the type of a value of its rep, and a field of `None` pushes
+    /// nothing.
     pub fn field(&self, f: &mut FuncState, class: ClassId, field: u32, rep: Rep) {
-        f.ins().struct_get(self.class(class), field);
+        let Some(slot) = self.layout.slot(class, field) else {
+            f.ins().drop();
+            return;
+        };
+        f.ins().struct_get(self.class(class), slot);
         if self.layout.unset(class) {
             non_null(f, rep);
         }
@@ -491,7 +496,11 @@ impl Reprs {
     /// Pops an object of `class` and a value of the field at `field`, and
     /// sets the field to the value.
     pub fn set_field(&self, f: &mut FuncState, class: ClassId, field: u32) {
-        f.ins().struct_set(self.class(class), field);
+        let slot = self
+            .layout
+            .slot(class, field)
+            .expect("an assigned field has a value");
+        f.ins().struct_set(self.class(class), slot);
     }
 
     /// The node and the top of the stack of the objects whose `repr` runs.
