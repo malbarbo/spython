@@ -8,6 +8,7 @@ use ruff_text_size::{Ranged, TextRange};
 
 use super::class::{generated_call, param};
 use super::expr::{joined, push_literal};
+use super::prelude::{PRIMITIVES, primitive_tests};
 use super::{Error, Lowering, expr_shape, read, unsupported};
 use crate::ir::{Expr, FuncId, Place, Rep, Site, Stmt};
 
@@ -152,25 +153,22 @@ impl Lowering<'_, '_> {
                         else_: Vec::new(),
                     });
                 }
-                // A `bool` is an `int` too, so its test comes first.
-                for primitive in [Rep::Bool, Rep::Int, Rep::Float, Rep::Str] {
+                let mut texts = Vec::new();
+                for primitive in PRIMITIVES {
                     let narrowed = Expr::Narrow {
                         value: Box::new(value()),
                         rep: primitive,
                     };
                     let name = primitive_format(primitive).expect("a builtin type");
-                    let text =
-                        self.prelude_call_at("format", name, vec![narrowed, spec()], site)?;
-                    body.push(Stmt::If {
-                        cond: Expr::IsInstance {
-                            value: Box::new(value()),
-                            rep: Some(primitive),
-                            check: None,
-                        },
-                        then: vec![Stmt::Return(Some(text))],
-                        else_: Vec::new(),
-                    });
+                    texts.push(self.prelude_call_at(
+                        "format",
+                        name,
+                        vec![narrowed, spec()],
+                        site,
+                    )?);
                 }
+                let mut texts = texts.into_iter();
+                body.extend(primitive_tests(value, |_| vec![Stmt::Return(texts.next())]));
                 body.push(Stmt::Unreachable);
             }
         }

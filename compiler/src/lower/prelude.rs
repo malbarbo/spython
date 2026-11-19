@@ -696,23 +696,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             });
         }
         if rep == Rep::Uniform {
-            // A `bool` is an `int` too, so its test comes first.
-            for (primitive, text) in [
-                (Rep::Bool, "bool"),
-                (Rep::Int, "int"),
-                (Rep::Float, "float"),
-                (Rep::Str, "str"),
-            ] {
-                body.push(Stmt::If {
-                    cond: Expr::IsInstance {
-                        value: Box::new(param(0, rep)),
-                        rep: Some(primitive),
-                        check: None,
-                    },
-                    then: vec![name(text)],
-                    else_: Vec::new(),
-                });
-            }
+            body.extend(primitive_tests(
+                || param(0, rep),
+                |primitive| vec![name(primitive_name(primitive))],
+            ));
         }
         body.push(Stmt::Unreachable);
         let func = self.generated(vec![rep], Rep::Str, body);
@@ -721,18 +708,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The kind of `value` that `kind_of` of the intrinsics gives.
     fn kind_of(&self, value: Expr) -> Expr {
-        const KINDS: [(Rep, i32); 4] = [
-            (Rep::Bool, 1),
-            (Rep::Int, 2),
-            (Rep::Float, 3),
-            (Rep::Str, 4),
-        ];
         let rep = value.rep();
         let mut body = Vec::new();
-        if let Some((_, kind)) = KINDS.iter().find(|(kind, _)| *kind == rep) {
+        if PRIMITIVES.contains(&rep) {
             return Expr::Block {
                 stmts: vec![Stmt::Expr(value)],
-                value: Box::new(Expr::Int(*kind)),
+                value: Box::new(Expr::Int(primitive_kind(rep))),
             };
         }
         match rep {
@@ -741,19 +722,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 then: vec![Stmt::Return(Some(Expr::Int(0)))],
                 else_: vec![Stmt::Return(Some(Expr::Int(4)))],
             }),
-            // A `bool` is an `int` too, so its test comes first.
             Rep::Uniform => {
-                for (primitive, kind) in KINDS {
-                    body.push(Stmt::If {
-                        cond: Expr::IsInstance {
-                            value: Box::new(param(0, rep)),
-                            rep: Some(primitive),
-                            check: None,
-                        },
-                        then: vec![Stmt::Return(Some(Expr::Int(kind)))],
-                        else_: Vec::new(),
-                    });
-                }
+                body = primitive_tests(
+                    || param(0, rep),
+                    |primitive| vec![Stmt::Return(Some(Expr::Int(primitive_kind(primitive))))],
+                );
                 body.push(Stmt::Return(Some(Expr::Int(0))));
             }
             _ => {
@@ -1192,6 +1165,52 @@ impl<'a, 'db> Lowering<'a, 'db> {
 /// parameters have takes the rep of their argument, unless it is uniform,
 /// whose classes the call does not know, or `None`, which no parameter
 /// holds. `None` when a variable gets no rep or two.
+/// The reps of the primitive types, in the order that tells them apart in a
+/// uniform value. A `bool` is an `int` too, so its test comes first.
+pub(super) const PRIMITIVES: [Rep; 4] = [Rep::Bool, Rep::Int, Rep::Float, Rep::Str];
+
+/// One test of a uniform `value` for each type of `PRIMITIVES`, in that
+/// order, which runs the statements that `then` gives for the type.
+pub(super) fn primitive_tests(
+    value: impl Fn() -> Expr,
+    mut then: impl FnMut(Rep) -> Vec<Stmt>,
+) -> Vec<Stmt> {
+    PRIMITIVES
+        .into_iter()
+        .map(|primitive| Stmt::If {
+            cond: Expr::IsInstance {
+                value: Box::new(value()),
+                rep: Some(primitive),
+                check: None,
+            },
+            then: then(primitive),
+            else_: Vec::new(),
+        })
+        .collect()
+}
+
+/// The name of the type of a primitive `rep`.
+fn primitive_name(rep: Rep) -> &'static str {
+    match rep {
+        Rep::Bool => "bool",
+        Rep::Int => "int",
+        Rep::Float => "float",
+        Rep::Str => "str",
+        _ => unreachable!("a primitive rep"),
+    }
+}
+
+/// The kind of a primitive `rep` that `kind_of` of the intrinsics gives.
+fn primitive_kind(rep: Rep) -> i32 {
+    match rep {
+        Rep::Bool => 1,
+        Rep::Int => 2,
+        Rep::Float => 3,
+        Rep::Str => 4,
+        _ => unreachable!("a primitive rep"),
+    }
+}
+
 fn type_map(
     names: &[String],
     params: &[Shape],
