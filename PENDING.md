@@ -13,9 +13,6 @@ against the tree on 2026-11-18, at `45ac4e3`.
 
 ## Waiting on a decision (the user's)
 
-- **The pygments request, part (a)**: an unannotated method that overrides
-  an annotated method of the base, with the same parameters, skips
-  missing-parameter-annotation and missing-return-annotation.
 - **The pygments request, part (b)**: a class attribute assigned a literal
   needs no annotation (str, int, bool and float literals, and a tuple,
   list or set of str literals). The pygments session wants the hash of the
