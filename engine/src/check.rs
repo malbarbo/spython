@@ -146,6 +146,9 @@ where
     // A `float` is a float, so `x: float = 1` is an error. The compiler keeps
     // a `float` in an f64, and an `int` there would change what it prints.
     settings.strict_numbers = true;
+    // `name = "a"` in a class body declares `name: str`, so a subclass is
+    // checked against it as against an annotation.
+    settings.literal_declarations = true;
     db.project().update_program(&mut db, settings);
     Ok(db)
 }

@@ -13,10 +13,6 @@ against the tree on 2026-11-18, at `45ac4e3`.
 
 ## Waiting on a decision (the user's)
 
-- **The pygments request, part (b)**: a class attribute assigned a literal
-  needs no annotation (str, int, bool and float literals, and a tuple,
-  list or set of str literals). The pygments session wants the hash of the
-  commit.
 - **Push**: `wasmgc` is 95 commits ahead of `origin/wasmgc`, and `main` is
   2 ahead of `origin/main`.
 - **The backup branches**: `backup-before-reword` and

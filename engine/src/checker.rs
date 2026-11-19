@@ -792,11 +792,16 @@ impl Checker<'_> {
             if let Stmt::Assign(StmtAssign { targets, .. }) = stmt {
                 for target in targets {
                     // An attribute that a base declares keeps the type of the
-                    // base, and ty checks the value against it.
+                    // base, and one bound once to a literal declares the type of
+                    // the literal. ty checks the values against both. A dunder
+                    // such as `__slots__` changes what the class does, so it
+                    // still needs the annotation.
                     if let Expr::Name(name) = target
                         && !self
                             .model
                             .inherits_class_body_declaration(class_def, name.id.as_str())
+                        && (is_dunder(name.id.as_str())
+                            || !self.model.declares_by_literal(class_def, name.id.as_str()))
                     {
                         self.push(
                             &MISSING_ATTRIBUTE_ANNOTATION,
@@ -1659,6 +1664,12 @@ fn is_math_e(expr: &Expr) -> bool {
 /// Returns `true` if `decorators` contains a bare-name or attribute decorator
 /// whose final identifier matches one of `names`, `false` otherwise. Matches
 /// both `@override` and `@typing.override`, etc.
+/// Returns `true` if `name` starts and ends with two underscores, as
+/// `__slots__` does, `false` otherwise.
+fn is_dunder(name: &str) -> bool {
+    name.len() > 4 && name.starts_with("__") && name.ends_with("__")
+}
+
 fn has_decorator_named(decorators: &[Decorator], names: &[&str]) -> bool {
     decorators.iter().any(|d| match &d.expression {
         Expr::Name(n) => names.contains(&n.id.as_str()),

@@ -62,7 +62,10 @@ declare_lint! {
 declare_lint! {
     /// ## What it does
     /// Checks that every variable assigned directly in a class body carries
-    /// a type annotation.
+    /// a type annotation. A variable that a base declares needs none, and
+    /// neither does one bound once to a `str`, `int`, `float` or `bool`
+    /// literal, or to a tuple, list or set of `str` literals. The literal
+    /// declares its type, as the annotation would.
     ///
     /// ## Why is this bad?
     /// Unannotated class-level assignments are treated as having type `Unknown`
@@ -72,15 +75,13 @@ declare_lint! {
     /// ## Example
     /// ```python
     /// class Point:
-    ///     x = 0   # error: no annotation
-    ///     y = 0   # error: no annotation
+    ///     x = abs(-1)   # error: no annotation
     /// ```
     ///
     /// Use instead:
     /// ```python
     /// class Point:
-    ///     x: int = 0
-    ///     y: int = 0
+    ///     x: int = abs(-1)
     /// ```
     pub(crate) static MISSING_ATTRIBUTE_ANNOTATION = {
         summary: "missing type annotation for a class-body variable assignment",

@@ -10,8 +10,8 @@ def greet(name: str):  # Missing return annotation
 
 
 class Point:
-    x = 0  # Missing annotation
-    y = 0  # Missing annotation
+    x = abs(0)  # Missing annotation
+    y = abs(0)  # Missing annotation
 
     def __init__(self, x: int, y: int):  # Missing return annotation
         self.x = x

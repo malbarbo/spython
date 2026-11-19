@@ -1,3 +1,3 @@
 class Point:
-    x = 0
-    y = 0
+    x = abs(0)
+    y = abs(0)

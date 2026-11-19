@@ -1658,16 +1658,85 @@ fn level5_requires_an_annotation_for_an_attribute_that_no_base_declares() {
         5,
         indoc! {"
         class Style:
-            plain = 1
+            plain = abs(1)
 
         class Default(Style):
-            plain = 2
+            plain = abs(2)
         "},
     );
     assert!(!success);
     assert_eq!(
         err.matches("missing-attribute-annotation").count(),
         2,
+        "{err}"
+    );
+}
+
+#[test]
+fn level5_takes_the_type_of_an_attribute_from_a_literal() {
+    let (out, err, success) = run_level(
+        5,
+        indoc! {"
+        class Lexer:
+            name = 'Python'
+            priority = -1
+            ratio = 0.5
+            stable = True
+            pair = ('py', 'pyw')
+            aliases = ['py']
+            kinds = {'py'}
+
+        class Sub(Lexer):
+            name = 'Sub'
+
+        def show(lexer: Lexer) -> None:
+            print(lexer.name, lexer.priority, lexer.ratio, lexer.stable)
+            print(lexer.pair, lexer.aliases, lexer.kinds)
+
+        show(Sub())
+        "},
+    );
+    assert!(success, "{err}");
+    assert_eq!(out, "Sub -1 0.5 True\n('py', 'pyw') ['py'] {'py'}\n");
+}
+
+#[test]
+fn level5_checks_an_override_against_the_type_of_a_literal() {
+    let (_, err, success) = run_level(
+        5,
+        indoc! {"
+        class Lexer:
+            name = 'Python'
+            priority = 1
+
+        class Sub(Lexer):
+            name: int = 3
+            priority = 'high'
+        "},
+    );
+    assert!(!success);
+    assert!(err.contains("invalid-attribute-override"), "{err}");
+    assert!(err.contains("invalid-assignment"), "{err}");
+    assert!(!err.contains("missing-attribute-annotation"), "{err}");
+}
+
+#[test]
+fn level5_requires_an_annotation_for_an_attribute_that_a_literal_cannot_declare() {
+    let (_, err, success) = run_level(
+        5,
+        indoc! {"
+        class Lexer:
+            empty = []
+            numbers = [1, 2]
+            text = f'{1}'
+            twice = 1
+            twice = 2
+        "},
+    );
+    assert!(!success);
+    assert_eq!(
+        err.matches("missing-attribute-annotation").count(),
+        5,
         "{err}"
     );
 }

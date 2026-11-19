@@ -39,17 +39,17 @@ error[missing-attribute-annotation]: Class attribute `x` is missing a type annot
   --> err_multiple_annotations.py:13:5
    |
 12 | class Point:
-13 |     x = 0  # Missing annotation
+13 |     x = abs(0)  # Missing annotation
    |     ^
-14 |     y = 0  # Missing annotation
+14 |     y = abs(0)  # Missing annotation
    |
 
 error[missing-attribute-annotation]: Class attribute `y` is missing a type annotation
   --> err_multiple_annotations.py:14:5
    |
 12 | class Point:
-13 |     x = 0  # Missing annotation
-14 |     y = 0  # Missing annotation
+13 |     x = abs(0)  # Missing annotation
+14 |     y = abs(0)  # Missing annotation
    |     ^
 15 |
 16 |     def __init__(self, x: int, y: int):  # Missing return annotation
@@ -58,7 +58,7 @@ error[missing-attribute-annotation]: Class attribute `y` is missing a type annot
 error[missing-return-annotation]: Function `__init__` is missing a return type annotation
   --> err_multiple_annotations.py:16:9
    |
-14 |     y = 0  # Missing annotation
+14 |     y = abs(0)  # Missing annotation
 15 |
 16 |     def __init__(self, x: int, y: int):  # Missing return annotation
    |         ^^^^^^^^
