@@ -377,13 +377,20 @@ item além do esperado para dar o erro. As mensagens são as do 3.13, como
 
 ### O formato
 
-Um formato constante, como `.2f`, é lido pelo compilador, e a chamada vai
-direto para a função do prelude com os campos já separados. Um formato que
-depende de um campo aninhado, como `{x:{w}}`, é lido em tempo de execução,
-com os erros do CPython. O alinhamento, o preenchimento, o sinal, o
-agrupamento e as bases de `int` ficam em Python. Os dígitos de `float` com
-precisão vêm de `exact()`, no `round.rs` do crate de builtins, que já
-arredonda o empate para o par como o `PyOS_double_to_string`.
+Como no CPython, o formato é uma `str` que o `format.py` do prelude lê
+cada vez que o programa formata um valor, seja ele constante, como `.2f`,
+ou feito de campos, como `{x:{w}}`. O leitor é um só, e os erros são os
+do CPython em todo caso. O compilador só escolhe a função pelo tipo do
+valor, e um objeto chama o `__format__` da sua classe por um slot. O
+alinhamento, o preenchimento, o sinal, o agrupamento e as bases de `int`
+ficam em Python. Os dígitos de `float` com precisão vêm do builtin
+`f64_digits`, sobre o `exact()` do `round.rs`, que arredonda o empate para
+o par como o `_Py_dg_dtoa`.
+
+O modelo literal de `str.format` dá ao compilador os nomes dos campos, e o
+compilador o lê como o `build_string` do CPython. Cada argumento roda uma
+vez, antes do modelo. Um modelo que o CPython não lê, ou um campo sem o
+seu argumento, lança o erro do CPython no campo onde o CPython o encontra.
 
 Os casos que o teste cobre são do CPython. Um `bool` com formato não
 vazio se formata como `int`. Um formato vazio chama `__format__('')`, e
