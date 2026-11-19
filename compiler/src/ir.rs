@@ -131,7 +131,7 @@ pub(crate) struct GenericId(u32);
 pub(crate) struct UserClass {
     /// `true` when the program asks which globals got a value first.
     pub ordered: bool,
-    /// The class that the class extends, which comes before it. The
+    /// The class that the class extends, whose id may be greater. The
     /// fields of the base are the first fields of the class.
     pub base: Option<ClassId>,
     /// The rep of each field of an object of the class, in order.

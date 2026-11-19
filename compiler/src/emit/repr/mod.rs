@@ -176,13 +176,12 @@ impl Reprs {
             })
             .collect();
         let mut composites = Vec::new();
-        for i in 0..classes.len() {
-            let class = ClassId::new(i);
+        for &class in reprs.layout.order() {
             let base = reprs
                 .layout
                 .base(class)
                 .map(|base| reprs.layout.class(base));
-            composites.push((i, base, !reprs.layout.is_open(class)));
+            composites.push((class.index(), base, !reprs.layout.is_open(class)));
         }
         for i in 0..classes.len() {
             let class = ClassId::new(i);
@@ -275,15 +274,19 @@ impl Reprs {
         group.truncate(classes.len());
         debug_assert_eq!(
             group,
-            (0..classes.len())
-                .map(|i| reprs.layout.class(ClassId::new(i)))
+            reprs
+                .layout
+                .order()
+                .iter()
+                .map(|class| reprs.layout.class(*class))
                 .collect::<Vec<_>>(),
             "the classes in their rec group"
         );
         reprs.members = classes
             .iter()
-            .zip(group)
-            .map(|(class, ty)| {
+            .enumerate()
+            .map(|(i, class)| {
+                let ty = reprs.layout.class(ClassId::new(i));
                 class
                     .members
                     .iter()

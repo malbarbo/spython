@@ -7,10 +7,10 @@ use super::module::{Composite, TypeIdx};
 use crate::ir::{ClassId, Rep, UserClass};
 
 /// The types of the rec group, from `first`. The struct of each class comes
-/// first, each after the struct of its base, then the exact type of each
-/// class with subclasses, then each type of array, then the struct of a
-/// value and the type of the code of each type
-/// of function, then the struct of the values of each function that
+/// first, each after the struct of its base, which may have a greater id.
+/// Then come the exact type of each class with subclasses, each type of
+/// array, the struct of a value and the type of the code of each type of
+/// function, then the struct of the values of each function that
 /// captures variables, then the struct of a cell of each rep, and then the
 /// node of the stack of the objects whose `repr` runs.
 ///
@@ -21,6 +21,8 @@ use crate::ir::{ClassId, Rep, UserClass};
 pub(crate) struct Layout {
     first: TypeIdx,
     classes: Vec<Shape>,
+    /// The classes in the order of their structs in the rec group.
+    order: Vec<ClassId>,
     /// The number of classes with subclasses.
     exacts: usize,
     arrays: usize,
@@ -37,6 +39,9 @@ struct Shape {
     /// The place of the exact type among the exact types, for a class with
     /// subclasses.
     exact: Option<usize>,
+    /// The place of the struct among the structs of the classes, once
+    /// [`Layout::place`] gives it one.
+    place: Option<usize>,
     /// The place of each field in the struct, and `None` for a field of
     /// `None`, which keeps no value.
     slots: Vec<Option<u32>>,
@@ -75,19 +80,47 @@ impl Layout {
                     base: class.base,
                     unset: class.unset,
                     exact,
+                    place: None,
                     slots,
                 }
             })
             .collect();
-        Layout {
+        let mut layout = Layout {
             first,
             classes,
+            order: Vec::new(),
             exacts,
             arrays,
             funcs,
             closures,
             cells,
+        };
+        for class in (0..layout.classes()).map(ClassId::new) {
+            layout.place(class);
         }
+        layout
+    }
+
+    /// Gives `class` the next place among the structs, after its base,
+    /// unless it has one.
+    fn place(&mut self, class: ClassId) {
+        if self.shape(class).place.is_some() {
+            return;
+        }
+        if let Some(base) = self.base(class) {
+            self.place(base);
+        }
+        let place = self.order.len();
+        self.order.push(class);
+        self.classes
+            .get_mut(class.index())
+            .expect("a class of the program")
+            .place = Some(place);
+    }
+
+    /// The classes in the order of their structs in the rec group.
+    pub fn order(&self) -> &[ClassId] {
+        &self.order
     }
 
     /// The number of classes of the program.
@@ -132,8 +165,8 @@ impl Layout {
     /// The struct of an object of `class`, the static type of a value of
     /// the class.
     pub fn class(&self, class: ClassId) -> TypeIdx {
-        assert!(class.index() < self.classes(), "a class of the program");
-        self.first.plus(class.index())
+        self.first
+            .plus(self.shape(class).place.expect("a placed class"))
     }
 
     /// The final type of an object whose class is exactly `class`.
