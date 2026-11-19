@@ -156,6 +156,20 @@ class Dict[K, V]:
             return None
         return array_get(self.values, ix)
 
+    def popitem(self) -> tuple[K, V]:
+        """Removes the last entry and gives its key and its value. The slot of the entry stays
+        taken, so the table takes no more entries than before, as in CPython."""
+        if self.used == 0:
+            raise KeyError("popitem(): dictionary is empty")
+        i = self.entries - 1
+        while not array_get(self.live, i):
+            i -= 1
+        array_set(self.indices, self.slot_of(array_get(self.hashes, i), i), -1)
+        array_set(self.live, i, False)
+        self.entries = i
+        self.used -= 1
+        return (array_get(self.keys, i), array_get(self.values, i))
+
     def copy(self) -> Dict[K, V]:
         """A new `dict` with the items of this one. A table with few removed entries goes to
         the copy as it is, and the copy of another one has a new table, as in CPython."""

@@ -724,3 +724,35 @@ fn an_operator_with_assignment_on_a_missing_key_raises() {
         "},
     );
 }
+
+/// `popitem` removes the last item, after removals and insertions too,
+/// and an empty `dict` raises `KeyError`.
+#[test]
+fn popitem_removes_the_last_item() {
+    same_as_cpython(
+        "popitem_removes_the_last_item",
+        indoc! {"
+            d = {'a': 1, 'b': 2, 'c': 3}
+            print(d.popitem(), d)
+            d.pop('a')
+            d['z'] = 9
+            print(d.popitem(), d.popitem(), d, len(d))
+            d['x'] = 5
+            d['y'] = 6
+            print(d, d.popitem(), d)
+            e: dict[int, list[str]] = {}
+            for i in range(20):
+                e[i] = [str(i)]
+            for i in range(15):
+                k, v = e.popitem()
+                if i % 4 == 0:
+                    e[k * 10] = v
+            print(e)
+            for i in range(30):
+                e[i + 100] = []
+            print(e, len(e))
+            vazio: dict[str, int] = {}
+            print(vazio.popitem())
+        "},
+    );
+}

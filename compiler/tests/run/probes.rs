@@ -84,7 +84,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("e_bool_of_list", Rejected, "the checker rejects it"),
     ("e_dict_fromkeys", Unsupported, "part 7d"),
     ("e_dict_keys_list", Unsupported, "part 7d"),
-    ("e_dict_popitem", Unsupported, "part 7b"),
     ("e_format", Unsupported, "part 7c"),
     ("e_hash_str", Differs, "slice 8"),
     ("e_id_eq", Rejected, "the checker rejects it"),
