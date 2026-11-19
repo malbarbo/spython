@@ -661,10 +661,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             _ => None,
         });
         if let Some(name) = fixed {
-            return Expr::Block {
-                stmts: vec![Stmt::Expr(value)],
-                value: Box::new(Expr::Str(name)),
-            };
+            return Expr::after(value, Expr::Str(name));
         }
         let name = |text: &str| Stmt::Return(Some(Expr::Str(text.to_owned())));
         let mut body = Vec::new();
@@ -711,10 +708,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let rep = value.rep();
         let mut body = Vec::new();
         if PRIMITIVES.contains(&rep) {
-            return Expr::Block {
-                stmts: vec![Stmt::Expr(value)],
-                value: Box::new(Expr::Int(primitive_kind(rep))),
-            };
+            return Expr::after(value, Expr::Int(primitive_kind(rep)));
         }
         match rep {
             Rep::StrOrNone => body.push(Stmt::If {
@@ -730,10 +724,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 body.push(Stmt::Return(Some(Expr::Int(0))));
             }
             _ => {
-                return Expr::Block {
-                    stmts: vec![Stmt::Expr(value)],
-                    value: Box::new(Expr::Int(0)),
-                };
+                return Expr::after(value, Expr::Int(0));
             }
         }
         let func = self.generated(vec![rep], Rep::Int, body);

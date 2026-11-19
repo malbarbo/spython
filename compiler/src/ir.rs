@@ -1491,6 +1491,14 @@ impl Expr {
         }
     }
 
+    /// `value`, after `first` runs and its value goes away.
+    pub fn after(first: Expr, value: Expr) -> Expr {
+        Expr::Block {
+            stmts: vec![Stmt::Expr(first)],
+            value: Box::new(value),
+        }
+    }
+
     pub fn rep(&self) -> Rep {
         match self {
             Expr::Str(_)

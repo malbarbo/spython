@@ -1016,10 +1016,7 @@ impl Lowering<'_, '_> {
         let body = if ours.len() == theirs.len() {
             same
         } else {
-            Expr::Block {
-                stmts: vec![Stmt::Expr(same)],
-                value: Box::new(Expr::Bool(false)),
-            }
+            Expr::after(same, Expr::Bool(false))
         };
         self.define(func, false, vec![Stmt::Return(Some(body))]);
         Ok(func)
@@ -1305,12 +1302,10 @@ impl Lowering<'_, '_> {
     /// The length of `operand`, a tuple of `class`, which runs.
     pub(super) fn tuple_len(&self, operand: Expr, class: ClassId) -> Expr {
         let count = self.field_count(class);
-        Expr::Block {
-            stmts: vec![Stmt::Expr(operand)],
-            value: Box::new(Expr::Int(
-                i32::try_from(count).expect("fewer than 2^31 items"),
-            )),
-        }
+        Expr::after(
+            operand,
+            Expr::Int(i32::try_from(count).expect("fewer than 2^31 items")),
+        )
     }
 }
 

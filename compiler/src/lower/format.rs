@@ -51,10 +51,7 @@ impl Lowering<'_, '_> {
             return self.prelude_call_at("format", name, vec![lowered, spec], site);
         }
         match rep {
-            Rep::None => Ok(Expr::Block {
-                stmts: vec![Stmt::Expr(lowered)],
-                value: Box::new(self.none_format(spec, site)?),
-            }),
+            Rep::None => Ok(Expr::after(lowered, self.none_format(spec, site)?)),
             Rep::Object(class) => Ok(generated_call(
                 self.class_format(class),
                 vec![lowered, spec],
@@ -87,10 +84,7 @@ impl Lowering<'_, '_> {
             vec![Expr::Str("NoneType".to_owned()), spec],
             site,
         )?;
-        Ok(Expr::Block {
-            stmts: vec![Stmt::Expr(check)],
-            value: Box::new(Expr::Str("None".to_owned())),
-        })
+        Ok(Expr::after(check, Expr::Str("None".to_owned())))
     }
 
     /// The function that gives the `format` of a value of `rep`, a union
@@ -447,10 +441,7 @@ impl<'n> Lowering<'_, '_> {
             self.template(call, spec, depth - 1, args, numbering, &mut spec_parts)?
         {
             // The error of the format ends the template.
-            parts.push(Expr::Block {
-                stmts: vec![Stmt::Expr(value)],
-                value: Box::new(joined(spec_parts, site)),
-            });
+            parts.push(Expr::after(value, joined(spec_parts, site)));
             return Ok(Next::Stop);
         }
         let spec = joined(spec_parts, site);
