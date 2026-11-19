@@ -487,6 +487,29 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(self.prelude_call_of(func, args, raises.unwrap_or(true).then_some(site)))
     }
 
+    /// [`Self::module_call_at`] where `hints` gives the type of each
+    /// argument of a union, as [`Self::union_hint`] does.
+    pub(super) fn module_call_hinted(
+        &self,
+        module: &str,
+        node: &impl Ranged,
+        name: &str,
+        (args, hints): (Vec<Expr>, &[Option<TypeArg>]),
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let unit = self.prelude_unit(module).expect("a module of the prelude");
+        let (func, args) = self
+            .generic_args(
+                node,
+                (unit, name),
+                (args, hints),
+                (false, "a call with these arguments"),
+            )?
+            .expect("a function of the module");
+        let raises = self.funcs.borrow().raises.get(func.index()).copied();
+        Ok(self.prelude_call_of(func, args, raises.unwrap_or(true).then_some(site)))
+    }
+
     /// The type of `arg`, a value of `rep`, when `rep` is a union, with the
     /// classes that the union may hold, which a type variable of a generic
     /// function of the prelude takes.

@@ -33,6 +33,7 @@ mod memory;
 mod name_error;
 mod named_tuple;
 mod numeric;
+mod percent;
 mod print;
 mod probes;
 mod raise;

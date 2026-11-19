@@ -16,6 +16,7 @@ mod imported;
 mod init;
 mod math;
 mod name_error;
+mod percent;
 mod prelude;
 mod special;
 mod stmt;

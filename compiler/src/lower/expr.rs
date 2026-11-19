@@ -1084,6 +1084,9 @@ impl<'a> Lowering<'a, '_> {
         (left, left_node): (Expr, &ast::Expr),
         (right, right_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
+        if op == ast::Operator::Mod && left.rep() == Rep::Str {
+            return self.percent(node, left, (right, right_node));
+        }
         let copies = [left.rep(), right.rep()].map(|rep| self.tuple_copy(rep));
         if self.tuple_object(left.rep()).is_some()
             || self.tuple_object(right.rep()).is_some()
