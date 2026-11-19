@@ -770,3 +770,20 @@ fn more_literals_than_one_function_of_start_builds_keep_their_text() {
         &source,
     );
 }
+
+/// `partition` and `rpartition` give a tuple of three parts, and an empty
+/// separator raises `ValueError`.
+#[test]
+fn partition_and_rpartition_follow_python() {
+    same_as_cpython(
+        "partition_and_rpartition_follow_python",
+        indoc! {"
+            print('a=b'.partition('='), 'a=b=c'.rpartition('='), 'abc'.partition('x'))
+            print('abc'.rpartition('x'), 'chave: valor'.partition(': '), ''.partition('a'))
+            print('aaa'.partition('aa'), 'aaa'.rpartition('aa'), 'çãé'.partition('ã'))
+            nome, _, resto = 'ana silva'.partition(' ')
+            print(nome, resto)
+            print('a'.rpartition(''))
+        "},
+    );
+}

@@ -223,6 +223,28 @@ def endswith(
     return found_at(s, suffix, last)
 
 
+def partition(s: str, sep: str) -> tuple[str, str, str]:
+    """The part of `s` before the first `sep`, `sep` and the part after it, or `s` and two empty
+    strings when `s` has no `sep`."""
+    if len(sep) == 0:
+        raise ValueError("empty separator")
+    i = find(s, sep, None, None)
+    if i < 0:
+        return (s, "", "")
+    return (s[:i], sep, s[i + len(sep) :])
+
+
+def rpartition(s: str, sep: str) -> tuple[str, str, str]:
+    """The part of `s` before the last `sep`, `sep` and the part after it, or two empty strings and
+    `s` when `s` has no `sep`."""
+    if len(sep) == 0:
+        raise ValueError("empty separator")
+    i = rfind(s, sep, None, None)
+    if i < 0:
+        return ("", "", s)
+    return (s[:i], sep, s[i + len(sep) :])
+
+
 def replace(s: str, old: str, new: str, count: int | None = None) -> str:
     n = len(s)
     m = len(old)
