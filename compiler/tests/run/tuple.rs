@@ -397,3 +397,32 @@ fn a_tuple_is_equal_to_a_tuple_of_any_length() {
         "},
     );
 }
+
+/// Two tuples of different lengths compare their items before they are
+/// not equal, as `tuplerichcompare` does.
+#[test]
+fn tuples_of_different_lengths_compare_their_items() {
+    same_as_cpython(
+        "tuples_of_different_lengths_compare_their_items",
+        indoc! {"
+            class A:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __eq__(self, o: object) -> bool:
+                    print('eq', self.n)
+                    if self.n < 0:
+                        raise ValueError('n')
+                    return self.n < 5
+
+            def h(t: tuple[A, A], u: tuple[A]) -> bool:
+                return t == u
+
+            print(h((A(1), A(2)), (A(3),)), h((A(7), A(2)), (A(3),)))
+            print((A(1),) != (A(2), A(3)), () == (A(1),))
+            h((A(-1), A(2)), (A(3),))
+        "},
+    );
+}

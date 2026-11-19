@@ -1051,9 +1051,9 @@ impl Lowering<'_, '_> {
     }
 
     /// The function that tells whether a tuple of `class` and a tuple of
-    /// `other` are equal, as a `bool`. Two tuples of different lengths are
-    /// not, and the items of two tuples of the same length compare in
-    /// order, up to the first pair that is not equal.
+    /// `other` are equal, as a `bool`. The items compare in order, up to
+    /// the first pair that is not equal, and two tuples of different
+    /// lengths are not equal.
     pub(super) fn tuple_eq(&self, class: ClassId, other: ClassId) -> Result<FuncId, Error> {
         if let Some(&func) = self.classes.borrow().tuple_eqs.get(&(class, other)) {
             return Ok(func);
@@ -1064,21 +1064,26 @@ impl Lowering<'_, '_> {
             .tuple_eqs
             .insert((class, other), func);
         let (ours, theirs) = (self.field_reps(class), self.field_reps(other));
+        let mut same = Expr::Bool(true);
+        for field in (0..ours.len().min(theirs.len())).rev() {
+            let field = u32::try_from(field).expect("fewer than 2^32 items");
+            let eq = self.item_eq(&|| self.param_field(0, class, field), &|| {
+                self.param_field(1, other, field)
+            })?;
+            same = match same {
+                Expr::Bool(true) => eq,
+                same => Expr::logic(LogicOp::And, eq, same),
+            };
+        }
+        // The items of two tuples of different lengths compare up to the
+        // first pair that is not equal, as in `tuplerichcompare`.
         let body = if ours.len() == theirs.len() {
-            let mut same = Expr::Bool(true);
-            for field in (0..ours.len()).rev() {
-                let field = u32::try_from(field).expect("fewer than 2^32 items");
-                let eq = self.item_eq(&|| self.param_field(0, class, field), &|| {
-                    self.param_field(1, other, field)
-                })?;
-                same = match same {
-                    Expr::Bool(true) => eq,
-                    same => Expr::logic(LogicOp::And, eq, same),
-                };
-            }
             same
         } else {
-            Expr::Bool(false)
+            Expr::Block {
+                stmts: vec![Stmt::Expr(same)],
+                value: Box::new(Expr::Bool(false)),
+            }
         };
         self.define(func, false, vec![Stmt::Return(Some(body))]);
         Ok(func)
