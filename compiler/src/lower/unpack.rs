@@ -1,0 +1,301 @@
+//! The unpacking of a value into a tuple or a list of targets, as in
+//! `a, b = t`, `a, *rest = xs` and `for k, v in pairs`.
+
+use ruff_python_ast as ast;
+use ruff_text_size::Ranged;
+use ty_python_semantic::types::lowering::expr_shape;
+
+use super::flow::{is_pattern, pattern_elts};
+use super::{Lowering, read, unsupported};
+use crate::Error;
+use crate::ir::{ArithOp, ClassId, Expr, Place, Rep, Stmt};
+
+/// The type of a value of a length that an unpacking checks when it runs.
+#[derive(Clone, Copy)]
+enum Sequence {
+    /// A tuple of the class, a copy of `Tuple`.
+    Tuple(ClassId),
+    /// A list of the class, a copy of `List`.
+    List(ClassId),
+    Str,
+}
+
+impl Lowering<'_, '_> {
+    /// `a`, an assignment with a tuple or a list among its targets. The
+    /// value runs once, and the targets take it from left to right.
+    pub(super) fn assign_all(&self, a: &ast::StmtAssign) -> Result<Vec<Stmt>, Error> {
+        if let [target] = &a.targets[..]
+            && let Some(stmts) = self.unpack_literal(target, &a.value)?
+        {
+            return Ok(stmts);
+        }
+        let value = self.expr(&a.value)?;
+        if let [target] = &a.targets[..] {
+            return self.assign_to(target, value);
+        }
+        let mut stmts = Vec::new();
+        let held = self.hold(&mut stmts, value);
+        for target in &a.targets {
+            stmts.extend(self.assign_to(target, read(held))?);
+        }
+        Ok(stmts)
+    }
+
+    /// The assignment of `value` to `target`, which unpacks the value when
+    /// `target` is a tuple or a list of targets.
+    pub(super) fn assign_to(&self, target: &ast::Expr, value: Expr) -> Result<Vec<Stmt>, Error> {
+        match target {
+            ast::Expr::Attribute(attr) => Ok(vec![self.assign_field(attr, value)?]),
+            ast::Expr::Subscript(sub) => Ok(vec![self.assign_item(sub, value)?]),
+            target if is_pattern(target) => self.unpack(target, value),
+            target => {
+                let (place, value) = self.target(target, value)?;
+                Ok(vec![Stmt::Assign {
+                    targets: vec![place],
+                    value,
+                }])
+            }
+        }
+    }
+
+    /// `target = value`, where `target` is a tuple or a list of targets
+    /// and `value` is a tuple in the text with an item for each target,
+    /// as in `a, b = b, a`. The items run in order, and then the targets
+    /// take them, with no tuple in between. `None` for another assignment.
+    fn unpack_literal(
+        &self,
+        target: &ast::Expr,
+        value: &ast::Expr,
+    ) -> Result<Option<Vec<Stmt>>, Error> {
+        let elts = pattern_elts(target);
+        let ast::Expr::Tuple(tuple) = value else {
+            return Ok(None);
+        };
+        if !is_pattern(target)
+            || elts.len() != tuple.elts.len()
+            || elts
+                .iter()
+                .chain(&tuple.elts)
+                .any(ast::Expr::is_starred_expr)
+        {
+            return Ok(None);
+        }
+        let rep = self.rep_of(expr_shape(self.model(), value));
+        let Some(class) = rep.and_then(|rep| self.tuple_object(rep)) else {
+            return Ok(None);
+        };
+        let mut stmts = Vec::new();
+        let mut items = Vec::new();
+        for (elt, rep) in tuple.elts.iter().zip(self.field_reps(class)) {
+            let item = self.literal_item(elt, rep)?;
+            items.push(self.held(&mut stmts, item));
+        }
+        for (target, item) in elts.iter().zip(items) {
+            stmts.extend(self.assign_to(target, item)?);
+        }
+        Ok(Some(stmts))
+    }
+
+    /// `target = value`, where `target` is a tuple or a list of targets,
+    /// with a `*` target or not. The unpacking takes each item of the value
+    /// and checks the count, and then the targets take the items from left
+    /// to right, as in CPython. So `i, xs[i] = 2, 9` writes in `xs[2]`.
+    fn unpack(&self, target: &ast::Expr, value: Expr) -> Result<Vec<Stmt>, Error> {
+        let rep = value.rep();
+        let fixed = self.tuple_object(rep);
+        let sequence = match rep {
+            Rep::Str => Some(Sequence::Str),
+            Rep::Object(class) if self.tuple_copy(rep).is_some() => Some(Sequence::Tuple(class)),
+            Rep::Object(class) if self.list_object(rep).is_some() => Some(Sequence::List(class)),
+            _ => None,
+        };
+        let elts = pattern_elts(target);
+        let mut stmts = Vec::new();
+        let held = self.hold(&mut stmts, value);
+        let items = match (fixed, sequence) {
+            (Some(class), _) => self.fields_of(target, class, held)?,
+            (None, Some(sequence)) => self.items_of(target, sequence, held, &mut stmts)?,
+            (None, None) => {
+                return Err(unsupported(target, "an unpacking of a value of this type"));
+            }
+        };
+        // The items run before the first target takes its item, since a
+        // target may change a list that the unpacking reads.
+        let items: Vec<Expr> = items
+            .into_iter()
+            .map(|item| self.held(&mut stmts, item))
+            .collect();
+        for (elt, item) in elts.iter().zip(items) {
+            let elt = match elt {
+                ast::Expr::Starred(starred) => &*starred.value,
+                elt => elt,
+            };
+            stmts.extend(self.assign_to(elt, item)?);
+        }
+        Ok(stmts)
+    }
+
+    /// The item of `held`, a tuple of `class` of a fixed length, for each
+    /// target of `target`, and the list of the items that the `*` target
+    /// takes. The checker rejects a tuple with a count of items that the
+    /// targets do not take.
+    fn fields_of(
+        &self,
+        target: &ast::Expr,
+        class: ClassId,
+        held: (Place, Rep),
+    ) -> Result<Vec<Expr>, Error> {
+        let elts = pattern_elts(target);
+        let reps = self.field_reps(class);
+        let (before, after) = counts(elts);
+        let star = elts.iter().find_map(ast::Expr::as_starred_expr);
+        let fits = match star {
+            Some(_) => reps.len() >= before + after,
+            None => reps.len() == before,
+        };
+        if !fits {
+            return Err(unsupported(
+                target,
+                "an unpacking of a tuple of another length",
+            ));
+        }
+        let field = |i: usize| Expr::Field {
+            object: Box::new(read(held)),
+            class,
+            field: u32::try_from(i).expect("fewer than 2^32 items"),
+            rep: *reps.get(i).expect("a field of the class"),
+        };
+        let mut items: Vec<Expr> = (0..before).map(field).collect();
+        if let Some(star) = star {
+            let list = self
+                .starred_list(star)
+                .ok_or_else(|| unsupported(star, "a starred target of this type"))?;
+            let item = self.list_item_of(Rep::Object(list)).expect("a list");
+            let rest = (before..reps.len() - after)
+                .map(|i| {
+                    self.coerce(field(i), item)
+                        .ok_or_else(|| unsupported(star, "a starred target of this type"))
+                })
+                .collect::<Result<_, _>>()?;
+            items.push(self.list_from(list, rest, self.site(star.range())));
+        }
+        items.extend((reps.len() - after..reps.len()).map(field));
+        Ok(items)
+    }
+
+    /// The item of `held`, a tuple of a copy of `Tuple`, a list or a `str`
+    /// as `sequence` says, for each target of `target`, and the list of the
+    /// items that the `*` target takes. The code that `stmts` gets checks
+    /// the count of the items first, which raises `ValueError` at `target`.
+    fn items_of(
+        &self,
+        target: &ast::Expr,
+        sequence: Sequence,
+        held: (Place, Rep),
+        stmts: &mut Vec<Stmt>,
+    ) -> Result<Vec<Expr>, Error> {
+        let elts = pattern_elts(target);
+        let (before, after) = counts(elts);
+        let star = elts.iter().any(ast::Expr::is_starred_expr);
+        let site = self.site(target.range());
+        let len = match sequence {
+            Sequence::Tuple(class) => Expr::ArrayLen(Box::new(self.copy_items(read(held), class))),
+            Sequence::List(class) => self.list_field(read(held), class, "length"),
+            Sequence::Str => Expr::Len {
+                operand: Box::new(read(held)),
+                site,
+            },
+        };
+        let len = self.hold(stmts, len);
+        let (check, expected) = match star {
+            true => ("check_unpack_star", before + after),
+            false => ("check_unpack", before),
+        };
+        let expected = Expr::Int(i32::try_from(expected).expect("fewer than 2^31 targets"));
+        stmts.push(Stmt::Expr(self.module_call_at(
+            "tuple",
+            target,
+            check,
+            vec![read(len), expected],
+            site,
+        )?));
+        let int = |n: usize| Expr::Int(i32::try_from(n).expect("fewer than 2^31 targets"));
+        // The index `n` from the end, which is not negative after the check.
+        let from_end = |n: usize| Expr::Arith {
+            op: ArithOp::Sub,
+            left: Box::new(read(len)),
+            right: Box::new(int(n)),
+            site,
+        };
+        let item = |index: Expr| match sequence {
+            Sequence::Tuple(class) => Expr::Item {
+                array: Box::new(self.copy_items(read(held), class)),
+                index: Box::new(index),
+                rep: self.copy_item(class),
+            },
+            Sequence::List(class) => Expr::Item {
+                array: Box::new(self.list_field(read(held), class, "items")),
+                index: Box::new(index),
+                rep: self.list_item_of(Rep::Object(class)).expect("a list"),
+            },
+            Sequence::Str => Expr::Index {
+                value: Box::new(read(held)),
+                index: Box::new(index),
+                site,
+            },
+        };
+        let mut items: Vec<Expr> = (0..before).map(|i| item(int(i))).collect();
+        if star {
+            let (module, name) = match sequence {
+                Sequence::Tuple(_) => ("tuple", "rest_of"),
+                Sequence::List(_) => ("list", "slice_of"),
+                Sequence::Str => ("str", "chars"),
+            };
+            let args = vec![read(held), int(before), from_end(after)];
+            items.push(self.module_call_at(module, target, name, args, site)?);
+        }
+        items.extend((1..=after).rev().map(|n| item(from_end(n))));
+        Ok(items)
+    }
+
+    /// `item`, which runs at the end of `stmts`, as a value that runs
+    /// nothing. A hidden variable holds the item, but `None` needs none.
+    fn held(&self, stmts: &mut Vec<Stmt>, item: Expr) -> Expr {
+        if item.rep() == Rep::None {
+            stmts.push(Stmt::Expr(item));
+            return Expr::None;
+        }
+        read(self.hold(stmts, item))
+    }
+
+    /// The list class of `star`, a `*` target, which the variable of its
+    /// name gives when the checker gives the target `list[Never]`.
+    fn starred_list(&self, star: &ast::ExprStarred) -> Option<ClassId> {
+        let checked = self.rep_of(expr_shape(self.model(), &*star.value));
+        let rep = checked.or_else(|| {
+            let name = star.value.as_name_expr()?;
+            Some(self.find_var(name.id.as_str())?.1)
+        })?;
+        self.list_object(rep)
+    }
+
+    /// The field `name` of `list`, a list of the copy `class` of `List`.
+    fn list_field(&self, list: Expr, class: ClassId, name: &str) -> Expr {
+        let (field, rep) = self.named_field(class, name);
+        Expr::Field {
+            object: Box::new(list),
+            class,
+            field,
+            rep,
+        }
+    }
+}
+
+/// The count of the targets of `elts` before the `*` target, or of all of
+/// them without a `*` target, and the count of the targets after it.
+fn counts(elts: &[ast::Expr]) -> (usize, usize) {
+    match elts.iter().position(ast::Expr::is_starred_expr) {
+        Some(star) => (star, elts.len() - star - 1),
+        None => (elts.len(), 0),
+    }
+}

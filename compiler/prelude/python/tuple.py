@@ -244,3 +244,43 @@ def ge[T: Comparable](xs: Tuple[T], ys: Tuple[T]) -> bool:
     if i >= array_len(xs.items) or i >= array_len(ys.items):
         return array_len(xs.items) >= array_len(ys.items)
     return array_get(xs.items, i) >= array_get(ys.items, i)
+
+
+# An unpacking checks the count of the items of a tuple, a list or a `str` with these functions,
+# whose messages are those of CPython 3.13.
+
+
+def check_unpack(n: int, expected: int) -> None:
+    """Raises `ValueError` when `n`, the count of the items of an unpacking without `*`, is not
+    `expected`, the count of its targets."""
+    if n > expected:
+        raise ValueError("too many values to unpack (expected " + str(expected) + ")")
+    if n < expected:
+        raise ValueError(
+            "not enough values to unpack (expected "
+            + str(expected)
+            + ", got "
+            + str(n)
+            + ")"
+        )
+
+
+def check_unpack_star(n: int, expected: int) -> None:
+    """Raises `ValueError` when `n`, the count of the items of an unpacking with `*`, is less
+    than `expected`, the count of its other targets."""
+    if n < expected:
+        raise ValueError(
+            "not enough values to unpack (expected at least "
+            + str(expected)
+            + ", got "
+            + str(n)
+            + ")"
+        )
+
+
+def rest_of[T](xs: Tuple[T], start: int, stop: int) -> list[T]:
+    """The items of `xs` from `start` up to `stop`, in a new list, for the `*` of an unpacking."""
+    ys: list[T] = []
+    for i in range(start, stop):
+        ys.append(array_get(xs.items, i))
+    return ys

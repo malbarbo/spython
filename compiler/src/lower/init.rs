@@ -10,6 +10,7 @@ use ruff_python_ast as ast;
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_text_size::{Ranged, TextRange};
 
+use super::flow::{is_pattern, pattern_elts};
 use super::unsupported;
 use crate::Error;
 
@@ -99,11 +100,7 @@ impl<'a> Check<'a> {
             ast::Stmt::Assign(a) => {
                 self.reads(&a.value, &assigned)?;
                 for target in &a.targets {
-                    if let Some(field) = self.field_of(target) {
-                        assigned.insert(field);
-                    } else {
-                        self.reads(target, &assigned)?;
-                    }
+                    self.assign(target, &mut assigned)?;
                 }
             }
             // The lowering takes a name alone as the target, and an
@@ -177,6 +174,26 @@ impl<'a> Check<'a> {
             }
         }
         Ok(Some(assigned))
+    }
+
+    /// Adds the field that `target` assigns to `assigned`, in the order of
+    /// the targets of an unpacking, and checks the uses of `self` in any
+    /// other target.
+    fn assign(&self, target: &'a ast::Expr, assigned: &mut HashSet<&'a str>) -> Result<(), Error> {
+        if let Some(field) = self.field_of(target) {
+            assigned.insert(field);
+            return Ok(());
+        }
+        match target {
+            ast::Expr::Starred(starred) => self.assign(&starred.value, assigned),
+            target if is_pattern(target) => {
+                for elt in pattern_elts(target) {
+                    self.assign(elt, assigned)?;
+                }
+                Ok(())
+            }
+            target => self.reads(target, assigned),
+        }
     }
 
     /// The field that `target` names, when it is a field of `self`.

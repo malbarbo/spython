@@ -367,7 +367,7 @@ impl Lowering<'_, '_> {
 
     /// The array of the items of `object`, a tuple of `class`, a copy of
     /// `Tuple`.
-    fn copy_items(&self, object: Expr, class: ClassId) -> Expr {
+    pub(super) fn copy_items(&self, object: Expr, class: ClassId) -> Expr {
         let (field, rep) = self.named_field(class, "items");
         Expr::Field {
             object: Box::new(object),

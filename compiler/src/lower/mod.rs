@@ -20,6 +20,7 @@ mod special;
 mod stmt;
 mod tuple;
 mod typing;
+mod unpack;
 mod vars;
 
 use std::cell::{Cell, RefCell};
@@ -45,7 +46,7 @@ use crate::{Docstring, Error, Unsupported};
 use capture::Captures;
 use class::Classes;
 use doctest::{DoctestScope, Tests};
-use flow::{Assigned, Bindings, Declared, always_returns};
+use flow::{Assigned, Bindings, Declared, always_returns, is_pattern, pattern_elts};
 use name_error::unbound_local;
 
 /// The program of `file`. With `tests`, the docstrings of the file and
@@ -720,7 +721,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
             };
             for (target, rep) in targets {
-                if let ast::Expr::Name(name) = target
+                if is_pattern(target) {
+                    let shape = self.loop_item_shape(target, iter);
+                    self.declare_pattern(target, shape, &keep, iter)?;
+                } else if let ast::Expr::Name(name) = target
                     && keep(name.id.as_str())
                     && let Some(rep) = rep
                 {
@@ -729,6 +733,72 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         }
         Ok(())
+    }
+
+    /// The type of the items that `target`, the target of a `for` over
+    /// `iter` or a part of one, takes.
+    fn loop_item_shape(&self, target: &ast::Expr, iter: &ast::Expr) -> Option<Shape> {
+        match dict_loop(self.model(), target, iter) {
+            Some(targets) => targets
+                .into_iter()
+                .find(|(t, _)| std::ptr::eq(*t, target))
+                .map(|(_, shape)| shape),
+            None => match expr_shape(self.model(), iter)? {
+                Shape::List(item) | Shape::TupleOf(item) => Some(*item),
+                Shape::Str | Shape::StrLit(_) => Some(Shape::Str),
+                _ => None,
+            },
+        }
+    }
+
+    /// Declares each name of `target`, a tuple or a list of targets that
+    /// unpacks a value of the type `value`, whose name `keep` accepts, with
+    /// the type that the checker gives the name there. Gives the names
+    /// whose value is `None`, which wait for the other values of their
+    /// variable. `node` is where the value comes from.
+    fn declare_pattern(
+        &self,
+        target: &'a ast::Expr,
+        value: Option<Shape>,
+        keep: &impl Fn(&str) -> bool,
+        node: &'a ast::Expr,
+    ) -> Result<Nones<'a>, Error> {
+        let elts = pattern_elts(target);
+        let mut nones = Vec::new();
+        for (i, elt) in elts.iter().enumerate() {
+            let unpacked = value
+                .as_ref()
+                .and_then(|value| unpacked_shape(value, elts, i));
+            if is_pattern(elt) {
+                nones.extend(self.declare_pattern(elt, unpacked, keep, node)?);
+                continue;
+            }
+            let (target, starred) = match elt {
+                ast::Expr::Starred(starred) => (&*starred.value, true),
+                elt => (elt, false),
+            };
+            let ast::Expr::Name(name) = target else {
+                continue;
+            };
+            if !keep(name.id.as_str()) {
+                continue;
+            }
+            let checked = slot_shape(self.model(), target)
+                .filter(|shape| *shape != Shape::Any)
+                .or_else(|| expr_shape(self.model(), target));
+            // The checker gives `list[Never]` to a `*` target that takes no
+            // item, as in `a, *b = (1,)`.
+            let shape = match checked {
+                Some(Shape::List(item)) if starred && *item == Shape::Any => unpacked,
+                checked => checked.or(unpacked),
+            };
+            match self.rep_of(shape.clone()) {
+                Some(rep) => self.declare_var(name.id.as_str(), rep, node)?,
+                None if shape == Some(Shape::None) => nones.push((name.id.as_str(), node)),
+                None => {}
+            }
+        }
+        Ok(nones)
     }
 
     /// Declares each variable of `assigned` whose name `keep` accepts, in
@@ -742,6 +812,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut nones = Vec::new();
         for (targets, value, declared) in assigned {
             for target in *targets {
+                if is_pattern(target) {
+                    let shape = expr_shape(self.model(), *value);
+                    nones.extend(self.declare_pattern(target, shape, &keep, value)?);
+                    continue;
+                }
                 // An annotation declares the rep of the variable, and the
                 // value gives it otherwise. The lowering of the assignment
                 // rejects a value without a rep.
@@ -1769,6 +1844,33 @@ fn dict_loop<'e>(
             [k, v] => Some(vec![(k, *key), (v, *value)]),
             _ => None,
         },
+        _ => None,
+    }
+}
+
+/// The type of the item of a value of the type `value` that the target
+/// `elts[i]` of an unpacking takes, and the type of a list of such items
+/// for a `*` target. A `*` target that takes no item of a tuple takes a
+/// list of the type of all its items.
+fn unpacked_shape(value: &Shape, elts: &[ast::Expr], i: usize) -> Option<Shape> {
+    let star = elts.iter().position(ast::Expr::is_starred_expr);
+    match value {
+        Shape::Tuple(items) => match star {
+            Some(star) if i == star => {
+                let after = elts.len() - star - 1;
+                let rest = items.get(star..items.len().checked_sub(after)?)?;
+                let rest = if rest.is_empty() { items } else { rest };
+                Some(Shape::List(Box::new(Shape::Union(rest.to_vec()))))
+            }
+            Some(star) if i > star => items.get(items.len().checked_sub(elts.len() - i)?).cloned(),
+            _ => items.get(i).cloned(),
+        },
+        Shape::List(item) | Shape::TupleOf(item) if star == Some(i) => {
+            Some(Shape::List(item.clone()))
+        }
+        Shape::List(item) | Shape::TupleOf(item) => Some((**item).clone()),
+        Shape::Str | Shape::StrLit(_) if star == Some(i) => Some(Shape::List(Box::new(Shape::Str))),
+        Shape::Str | Shape::StrLit(_) => Some(Shape::Str),
         _ => None,
     }
 }

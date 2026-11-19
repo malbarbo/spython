@@ -6,7 +6,7 @@ use ty_python_semantic::types::lowering::{Shape, declared_shape, expr_shape};
 
 use super::call::is_builtins;
 use super::class::generated_call;
-use super::flow::{Declared, imported_name};
+use super::flow::{Declared, imported_name, is_pattern};
 use super::{Lowering, dict_part, params_of, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -67,6 +67,9 @@ impl<'a> Lowering<'a, '_> {
             }
             match stmt {
                 ast::Stmt::For(f) => lowered.extend(self.for_(f)?),
+                ast::Stmt::Assign(a) if a.targets.iter().any(is_pattern) => {
+                    lowered.extend(self.assign_all(a)?);
+                }
                 _ => lowered.extend(self.stmt(stmt)?),
             }
             if let ast::Stmt::FunctionDef(def) = stmt
@@ -470,22 +473,16 @@ impl<'a> Lowering<'a, '_> {
                 (item, len)
             }
         };
-        let (place, item) = self.target(target, item)?;
-        let mut lowered = vec![
-            Stmt::Assign {
-                targets: vec![place],
-                value: item,
+        let mut lowered = self.assign_to(target, item)?;
+        lowered.push(Stmt::Assign {
+            targets: vec![index],
+            value: Expr::Arith {
+                op: ArithOp::Add,
+                left: read(index, Rep::Int),
+                right: Box::new(Expr::Int(1)),
+                site,
             },
-            Stmt::Assign {
-                targets: vec![index],
-                value: Expr::Arith {
-                    op: ArithOp::Add,
-                    left: read(index, Rep::Int),
-                    right: Box::new(Expr::Int(1)),
-                    site,
-                },
-            },
-        ];
+        });
         lowered.extend(body()?);
         Ok(vec![
             Stmt::Assign {
@@ -545,22 +542,14 @@ impl<'a> Lowering<'a, '_> {
             ("items", ast::Expr::Tuple(tuple)) if tuple.elts.len() == 2 => {
                 let mut assigns = Vec::new();
                 for (target, name) in tuple.elts.iter().zip(["key", "value"]) {
-                    let (place, value) = self.target(target, call(name))?;
-                    assigns.push(Stmt::Assign {
-                        targets: vec![place],
-                        value,
-                    });
+                    assigns.extend(self.assign_to(target, call(name))?);
                 }
                 assigns
             }
             ("items", target) => return Err(unsupported(target, "this target")),
             (part, target) => {
                 let name = if part == "keys" { "key" } else { "value" };
-                let (place, value) = self.target(target, call(name))?;
-                vec![Stmt::Assign {
-                    targets: vec![place],
-                    value,
-                }]
+                self.assign_to(target, call(name))?
             }
         };
         lowered.extend(body()?);
@@ -579,7 +568,11 @@ impl<'a> Lowering<'a, '_> {
 
     /// The assignment of `value` to `target`, an item or a slice. The value
     /// runs first, then the container and then the index, as in CPython.
-    fn assign_item(&self, target: &ast::ExprSubscript, value: Expr) -> Result<Stmt, Error> {
+    pub(super) fn assign_item(
+        &self,
+        target: &ast::ExprSubscript,
+        value: Expr,
+    ) -> Result<Stmt, Error> {
         let container = self.expr(&target.value)?;
         if let ast::Expr::Slice(slice) = &*target.slice
             && self.list_object(container.rep()).is_some()

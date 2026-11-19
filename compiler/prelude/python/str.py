@@ -1008,3 +1008,12 @@ def hex_digit(d: int) -> int:
     if d < 10:
         return 48 + d
     return 87 + d
+
+
+def chars(s: str, start: int, stop: int) -> list[str]:
+    """The characters of `s` from `start` up to `stop`, in a new list, for the `*` of an
+    unpacking."""
+    parts: list[str] = []
+    for i in range(start, stop):
+        parts.append(s[i])
+    return parts

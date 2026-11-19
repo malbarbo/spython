@@ -3,7 +3,7 @@
 use indoc::{formatdoc, indoc};
 
 use super::doctests::same_as_the_runner;
-use super::{same_as_cpython, unsupported};
+use super::same_as_cpython;
 
 #[test]
 fn for_takes_each_item_of_a_list_and_each_code_point_of_a_str() {
@@ -156,29 +156,6 @@ fn a_for_in_an_example_assigns_its_variable() {
                 return s
         "#},
     );
-}
-
-#[test]
-fn what_a_for_lacks_yet_is_unsupported() {
-    for (source, what) in [
-        (
-            indoc! {"
-                for a, b in [[1, 2]]:
-                    pass
-            "},
-            "this target",
-        ),
-        (
-            indoc! {"
-                xs = [1]
-                for xs[0] in [2]:
-                    pass
-            "},
-            "this target",
-        ),
-    ] {
-        assert_eq!(unsupported(source), what, "{source}");
-    }
 }
 
 #[test]

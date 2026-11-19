@@ -131,12 +131,6 @@ impl<'a> Bindings<'a> {
                     self.visit(&f.iter);
                     self.visit(&f.target);
                     self.assign(&f.target);
-                    // `for k, v in d.items()` assigns two names.
-                    if let ast::Expr::Tuple(tuple) = &*f.target {
-                        for elt in &tuple.elts {
-                            self.assign(elt);
-                        }
-                    }
                     self.loops.push((&f.target, &f.iter));
                     self.add(&f.body);
                     self.add(&f.orelse);
@@ -220,9 +214,11 @@ impl<'a> Bindings<'a> {
     }
 
     fn assign(&mut self, target: &'a ast::Expr) {
-        if let ast::Expr::Name(name) = target {
-            self.assigned.insert(name.id.as_str());
-        }
+        self.assigned.extend(
+            target_names(target)
+                .into_iter()
+                .filter_map(|name| Some(name.as_name_expr()?.id.as_str())),
+        );
     }
 }
 
@@ -268,6 +264,31 @@ fn breaks(body: &[ast::Stmt]) -> bool {
         ast::Stmt::For(f) => breaks(&f.orelse),
         _ => false,
     })
+}
+
+/// Returns `true` if `target` is a tuple or a list of targets, which
+/// unpacks its value, `false` otherwise.
+pub(super) fn is_pattern(target: &ast::Expr) -> bool {
+    matches!(target, ast::Expr::Tuple(_) | ast::Expr::List(_))
+}
+
+/// The targets inside `target`, a tuple or a list of targets.
+pub(super) fn pattern_elts(target: &ast::Expr) -> &[ast::Expr] {
+    match target {
+        ast::Expr::Tuple(tuple) => &tuple.elts,
+        ast::Expr::List(list) => &list.elts,
+        _ => &[],
+    }
+}
+
+/// Each name that `target`, the target of an assignment, binds, inside
+/// the tuples, the lists and the `*` of an unpacking too.
+pub(super) fn target_names(target: &ast::Expr) -> Vec<&ast::Expr> {
+    match target {
+        ast::Expr::Name(_) => vec![target],
+        ast::Expr::Starred(starred) => target_names(&starred.value),
+        target => pattern_elts(target).iter().flat_map(target_names).collect(),
+    }
 }
 
 /// Each name that `expr` reads, in the order of the code.

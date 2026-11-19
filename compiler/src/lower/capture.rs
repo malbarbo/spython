@@ -7,7 +7,7 @@ use ruff_python_ast as ast;
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_text_size::{Ranged, TextRange};
 
-use super::flow::{Bindings, named_in, named_target, names_in};
+use super::flow::{Bindings, is_pattern, named_in, named_target, names_in, pattern_elts};
 
 /// The captures of the functions inside a body.
 #[derive(Default)]
@@ -199,8 +199,9 @@ impl<'a> Walk<'a, '_> {
                 self.bind(name.id.as_str());
                 assigned.insert(name.id.as_str());
             }
-            ast::Expr::Tuple(tuple) => {
-                for elt in &tuple.elts {
+            ast::Expr::Starred(starred) => self.target(&starred.value, assigned),
+            target if is_pattern(target) => {
+                for elt in pattern_elts(target) {
                     self.target(elt, assigned);
                 }
             }

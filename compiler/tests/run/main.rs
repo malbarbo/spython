@@ -42,6 +42,7 @@ mod str;
 mod tuple;
 mod typing;
 mod union;
+mod unpack;
 mod vars;
 
 /// The module of `source`, which has to pass the checker at the last level.
