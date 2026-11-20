@@ -730,12 +730,14 @@ impl Reprs {
         m.global(ty, &init)
     }
 
-    /// Pushes a value of `rep` that no read sees.
+    /// Pushes a value of `rep` that no read sees, which is no value for
+    /// `None`, as for any value of `None`.
     pub fn unset(&mut self, m: &mut ModuleState, f: &mut FuncState, rep: Rep) {
         match rep {
             Rep::Str => self.str_literal(m, f, ""),
             Rep::Int => self.int_literal(f, 0),
             Rep::Float => self.float_literal(f, 0.0),
+            Rep::None => {}
             Rep::Bool => {
                 f.ins().i32_const(0);
             }
