@@ -207,11 +207,15 @@ análise achou.
     `frozenset()`, `dict()`, `sorted`, `sum`, `min` e `max` com
     `key` e `default`, `any`, `all`, `join`, `in`, os métodos de `dict` e
     de `set` que recebem um iterável, `math.fsum`, `math.prod`,
-    `math.sumprod` e `math.dist`.
+    `math.sumprod` e `math.dist`. As operações de conjunto das views
+    `keys()` e `items()`, que o CPython compara como `set`, com o `==`, e
+    os operadores entre um `set` e um `frozenset`.
 26. O desempacotamento de um iterável e o `*` e o `**` numa literal e numa
     chamada, como `[*xs, *ys]`, `{**d}`, `{*xs}` e `f(*xs)`.
 27. `iter` e `next` sobre os iteradores do prelude, e o `__next__`
-    público numa base comum.
+    público numa base comum. O iterador de `dict` e o de `set` terminam de
+    vez, como no CPython, onde um `next` depois do fim não vê mais a
+    mudança do `dict`.
 
 **7e. `match`**
 
@@ -1155,6 +1159,35 @@ um objeto de uma classe que herda de `Iter[T]` chama o `next()`, e o
 8. `compiler: add range as a value`
 9. `compiler: add the views of a dict as values`
 10. `compiler: add frozenset as a copy of Set`
+
+#### O que a implementação mudou
+
+O fork ganhou três commits. O `ClassInfo` dá o tipo da primeira base,
+uma instância de um `Protocol` de classe, como `Iterator[int]`, tem o
+tipo da classe com os argumentos, e o `range` cujo vazio o checker
+conhece é uma instância de `range`.
+
+O `for` sobre um `dict`, uma view ou um `set` passou a usar um iterador
+por parte, `DictKeyIter`, `DictValueIter` e `DictItemIter`, que herdam
+de uma base comum, e o mesmo vale para o `reversed`. O `map` e o
+`filter` têm uma base que o tipo do checker nomeia, `Map[R]` e
+`Filter[T]`, e uma classe por forma, `Map1` a `Map5`, `FilterBy`,
+`FilterTrue` e `FilterNotNone`. A função guardada num campo é chamada
+por uma variável local, porque `self.f(x)` é uma chamada de método.
+
+O programa lê um campo de uma cópia quando o builtin tem uma
+propriedade com o nome, como `start` de um `range`. Uma cópia com o
+método `hash` tem `hash` quando cada argumento de tipo tem. Uma chamada
+sobre um valor de uma família de cópias, como `other.set_object()`
+depois de `isinstance(other, FrozenSet)`, toma os tipos de uma cópia
+para valores de qualquer tipo quando o programa não fez nenhuma.
+
+O `frozenset` guarda um `set` e não herda dele, porque o `isinstance`
+de um valor uniforme testa as cópias exatas de `Set`, e o `frozenset`
+não é um `set`. O compilador recusa a comparação de uma view de chaves
+ou de pares no programa, e os operadores entre um `set` e um
+`frozenset`, que ficam para o item 25. O prelude compara uma view por
+identidade, como numa lista de views.
 
 ## Testes
 
