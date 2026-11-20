@@ -476,11 +476,16 @@ class DictRevIterBase[K, V, T](Iter[T]):
 
     def step(self) -> int:
         """The index of the entry of the `dict` before the last one that the loop saw, or -1
-        before the first one. A change of the size of the `dict` raises `RuntimeError`."""
+        before the first one. A change of the size of the `dict`, or a resize that leaves fewer
+        entries than `pos`, raises `RuntimeError`."""
         d = self.d
         if self.used != d.used:
             raise RuntimeError("dictionary changed size during iteration")
         i = self.pos
+        # A resize that keeps the size may leave fewer entries than `pos`, where CPython 3.13
+        # reads past the end of its array.
+        if i >= d.entries:
+            raise RuntimeError("dictionary keys changed during iteration")
         while i >= 0 and not array_get(d.live, i):
             i -= 1
         if i < 0:

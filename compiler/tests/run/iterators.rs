@@ -561,3 +561,29 @@ fn a_builtin_takes_the_iterators_after_its_arguments() {
         "},
     );
 }
+
+/// A `reversed` over a `dict` that a resize leaves with fewer entries
+/// raises `RuntimeError`, where CPython 3.13 reads past the end of its
+/// array.
+#[test]
+fn reversed_over_a_dict_that_a_resize_shrank_raises() {
+    let output = run(
+        "reversed_over_a_dict_that_a_resize_shrank_raises",
+        indoc! {"
+            d = {i: i for i in range(100)}
+            for i in range(95):
+                d.pop(i)
+            for k in reversed(d):
+                print(k)
+                for j in range(100):
+                    d[1000 + j] = 0
+                    d.pop(1000 + j)
+        "},
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "99\n");
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .ends_with("RuntimeError: dictionary keys changed during iteration\n")
+    );
+}
