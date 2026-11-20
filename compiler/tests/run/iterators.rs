@@ -218,3 +218,39 @@ fn map_holds_a_function_of_any_arity() {
         "},
     );
 }
+
+#[test]
+fn filter_gives_the_items_that_pass() {
+    same_as_cpython(
+        "filter_gives_the_items_that_pass",
+        indoc! {"
+            def par(x: int) -> bool:
+                return x % 2 == 0
+
+
+            for x in filter(par, [1, 2, 3, 4]):
+                print(x)
+            for c in filter(lambda c: c != 'b', 'abc'):
+                print(c)
+            for x in filter(lambda x: x, [0, 1, 2, 0]):
+                print(x)
+            for s in filter(lambda s: len(s), ['', 'a', '', 'bc']):
+                print(s)
+            for x in filter(None, [0, 3, 0, 4]):
+                print(x)
+            nomes: list[str | None] = ['ana', None, '', 'bia']
+            for nome in filter(None, nomes):
+                print(nome.upper())
+            idades = {'ana': 3, 'bia': 5}
+            for nome in filter(lambda nome: idades[nome] > 4, idades):
+                print(nome)
+            for i, x in enumerate(filter(par, map(lambda x: x + 1, [1, 2, 3]))):
+                print(i, x)
+            f = filter(par, [2, 4])
+            for x in f:
+                print(x)
+            for x in f:
+                print('de novo', x)
+        "},
+    );
+}

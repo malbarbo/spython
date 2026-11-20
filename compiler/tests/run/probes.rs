@@ -116,7 +116,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("fact13", Differs, "slice 8"),
     ("field_maybe_unassigned", Unsupported, "part 7f"),
     ("field_never_assigned", Unsupported, "part 7f"),
-    ("filter_for", Unsupported, "part 7d"),
     ("filter_lambda", Unsupported, "part 7d"),
     ("filter_var", Unsupported, "part 7d"),
     ("finally_break", Unsupported, "part 7h"),

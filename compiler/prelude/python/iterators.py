@@ -448,3 +448,66 @@ class Map5[A, B, C, D, E, R](Map[R]):
             return False, unset()
         f = self.f
         return True, f(a, b, c, d, e)
+
+
+class Filter[T](Iter[T]):
+    """The object of `filter`, which gives the items of its iterator that pass a test, as
+    `filter_next` of CPython 3.13 does. Each class `Filter<test>` extends it."""
+
+    def next(self) -> tuple[bool, T]:
+        return False, unset()
+
+
+class FilterBy[T, R](Filter[T]):
+    """A `filter` whose items pass when the result of `f` for them is true."""
+
+    f: Callable[[T], R]
+    it: Iter[T]
+
+    def __init__(self, f: Callable[[T], R], it: Iter[T]) -> None:
+        self.f = f
+        self.it = it
+
+    def next(self) -> tuple[bool, T]:
+        while True:
+            found, x = self.it.next()
+            if not found:
+                return False, unset()
+            f = self.f
+            if f(x):
+                return True, x
+
+
+class FilterTrue[T](Filter[T]):
+    """A `filter` of `None`, whose items pass when they are true."""
+
+    it: Iter[T]
+
+    def __init__(self, it: Iter[T]) -> None:
+        self.it = it
+
+    def next(self) -> tuple[bool, T]:
+        while True:
+            found, x = self.it.next()
+            if not found:
+                return False, unset()
+            if x:
+                return True, x
+
+
+class FilterNotNone[T](Filter[T]):
+    """A `filter` of `None` over items that may be `None`, whose items pass when they are true,
+    and so are not `None`."""
+
+    it: Iter[T | None]
+
+    def __init__(self, it: Iter[T | None]) -> None:
+        self.it = it
+
+    def next(self) -> tuple[bool, T]:
+        while True:
+            found, x = self.it.next()
+            if not found:
+                return False, unset()
+            if x is not None and x:
+                return True, x

@@ -30,6 +30,7 @@ impl<'a> Lowering<'a, '_> {
         match (class.name.as_str(), args.as_slice()) {
             ("enumerate", _) => Some(("iterators", "Enumerate", args)),
             ("map", _) => Some(("iterators", "Map", args)),
+            ("filter", _) => Some(("iterators", "Filter", args)),
             ("zip", [Shape::Tuple(items)]) => {
                 let name =
                     ["Zip1", "Zip2", "Zip3", "Zip4", "Zip5"].get(items.len().checked_sub(1)?)?;
@@ -264,6 +265,47 @@ impl<'a> Lowering<'a, '_> {
         let class = self.iterator_class("iterators", &format!("Map{}", its.len()), types);
         let args = std::iter::once(func).chain(its).collect();
         self.new_iterator(call, class, args)
+    }
+
+    /// `filter` of a function, or of `None`, and an iterable, an object of a
+    /// class of the prelude that extends `Filter[T]`. With `None`, an item
+    /// passes when it is true, and an iterable whose items may be `None`
+    /// gives the items of the type `T` that the checker gives.
+    pub(super) fn filter(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let ([func, iterable], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
+            return Err(unsupported(call, "this call of filter"));
+        };
+        let Some(Rep::Object(filter)) = self.rep_of(expr_shape(self.model(), call)) else {
+            return Err(unsupported(call, "this call of filter"));
+        };
+        let item = self.copy_args(filter).expect("a copy of Filter").remove(0);
+        if func.is_none_literal_expr() {
+            let it = self.iter_of(iterable)?;
+            let from = self.iterator_arg(it.rep().class().expect("an iterator"));
+            let name = if from == item {
+                "FilterTrue"
+            } else {
+                "FilterNotNone"
+            };
+            let class = self.iterator_class("iterators", name, vec![item]);
+            return self.new_iterator(call, class, vec![it]);
+        }
+        let func = self.expr(func)?;
+        let Rep::Func(ty) = func.rep() else {
+            return Err(unsupported(call, "this call of filter"));
+        };
+        let ret = self.func_type_of(ty).ret;
+        // A type variable never stands for `None`.
+        if ret == Rep::None {
+            return Err(unsupported(call, "this call of filter"));
+        }
+        let it = self.iter_of(iterable)?;
+        let result = TypeArg {
+            rep: ret,
+            classes: Vec::new(),
+        };
+        let class = self.iterator_class("iterators", "FilterBy", vec![item, result]);
+        self.new_iterator(call, class, vec![func, it])
     }
 
     /// A new object of `class`, an iterator of the prelude, from `args`,
