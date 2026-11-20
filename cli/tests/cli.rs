@@ -2239,6 +2239,39 @@ fn level3_explains_why_a_power_assignment_is_not_an_int() {
 }
 
 #[test]
+fn level5_explains_why_a_sum_of_floats_is_not_a_float() {
+    let (_, err, success) = run_level(
+        5,
+        indoc! {"
+        def total(xs: list[float]) -> float:
+            t: float = sum(xs)
+            return sum(xs)
+    "},
+    );
+    assert!(!success);
+    assert_eq!(
+        err.matches("The sum of an empty iterable is the `int` 0")
+            .count(),
+        2,
+        "stderr: {err}"
+    );
+}
+
+#[test]
+fn level5_allows_a_sum_of_floats_that_starts_from_a_float() {
+    let (out, err, success) = run_level(
+        5,
+        indoc! {"
+        def total(xs: list[float]) -> float:
+            return sum(xs, 0.0)
+        print(total([]), sum([1, 2]))
+    "},
+    );
+    assert!(success, "stderr: {err}");
+    assert_eq!(out, "0.0 3\n");
+}
+
+#[test]
 fn level0_allows_int_of_a_power_of_ints() {
     let (out, err, success) = run_level(
         0,

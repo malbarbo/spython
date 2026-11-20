@@ -315,6 +315,7 @@ fn check_project(
 pub(crate) fn type_check(db: &ProjectDatabase) -> Vec<Diagnostic> {
     let mut diagnostics = db.check();
     checker::explain_int_or_float_powers(db, &mut diagnostics);
+    checker::explain_sums_from_zero(db, &mut diagnostics);
     diagnostics
 }
 /// Run the annotation checker on all files registered in `db`.

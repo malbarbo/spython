@@ -1634,6 +1634,14 @@ fn is_builtin_pow(model: &SemanticModel, call: &ExprCall) -> bool {
         .is_some_and(|function| function.known(model.db()) == Some(KnownFunction::Pow))
 }
 
+/// Returns `true` if `call` calls the builtin `sum`, `false` otherwise.
+fn is_builtin_sum(model: &SemanticModel, call: &ExprCall) -> bool {
+    call.func
+        .inferred_type(model)
+        .and_then(Type::as_function_literal)
+        .is_some_and(|function| function.known(model.db()) == Some(KnownFunction::Sum))
+}
+
 /// The value of `expr` when it is a `float` literal, with or without a unary
 /// `+` or `-`.
 fn float_literal(expr: &Expr) -> Option<f64> {
@@ -2074,6 +2082,21 @@ pub(crate) fn explain_int_or_float_powers(db: &dyn Db, diagnostics: &mut [Diagno
     );
 }
 
+/// Add a note to each error of ty about a `sum` of floats that is not a
+/// `float`. The type of `sum(xs)` is `float | Literal[0]`, because the sum
+/// of an empty iterable is the `int` 0, and the message of ty does not say
+/// why.
+pub(crate) fn explain_sums_from_zero(db: &dyn Db, diagnostics: &mut [Diagnostic]) {
+    explain_errors(
+        db,
+        diagnostics,
+        "Literal[0]",
+        sums_from_zero,
+        "The sum of an empty iterable is the `int` 0; \
+         use `sum(..., 0.0)` to start the sum from a `float`",
+    );
+}
+
 /// Add `note` to each error of ty that mentions `mention`, in its message
 /// or in the message of its primary annotation, and whose primary range
 /// contains one of the ranges that `ranges` finds in the file of the error.
@@ -2192,6 +2215,43 @@ fn int_or_float_powers(db: &dyn Db, file: File) -> Vec<TextRange> {
     };
     powers.visit_body(module.suite());
     powers.ranges
+}
+
+/// The ranges in `file` of the calls of `sum` without a start whose type is
+/// a union with the `int` 0, where ty reports an error about the sum.
+fn sums_from_zero(db: &dyn Db, file: File) -> Vec<TextRange> {
+    struct Sums<'a> {
+        model: &'a SemanticModel<'a>,
+        ranges: Vec<TextRange>,
+    }
+
+    impl<'a> Visitor<'a> for Sums<'_> {
+        fn visit_expr(&mut self, expr: &'a Expr) {
+            if let Expr::Call(call) = expr
+                && is_builtin_sum(self.model, call)
+                && call.arguments.find_argument_value("start", 1).is_none()
+                && let Some(Type::Union(union)) = expr.inferred_type(self.model)
+                && union
+                    .elements(self.model.db())
+                    .iter()
+                    .any(|element| element.as_int_literal() == Some(0))
+            {
+                self.ranges.push(expr.range());
+            }
+            walk_expr(self, expr);
+        }
+    }
+
+    let program_file = db.program_file(file);
+    let parsed = parsed_module(db, program_file.python_file(db));
+    let module = parsed.load(db);
+    let model = SemanticModel::new(db, program_file);
+    let mut sums = Sums {
+        model: &model,
+        ranges: Vec::new(),
+    };
+    sums.visit_body(module.suite());
+    sums.ranges
 }
 
 /// The expressions directly inside an expression.
