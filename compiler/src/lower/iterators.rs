@@ -519,7 +519,9 @@ impl<'a> Lowering<'a, '_> {
 
     /// A new object of `class`, an iterator of the prelude, from `args`,
     /// for `call`, after `stmts`. An iterator whose items the parameter of
-    /// `class` does not hold is unsupported.
+    /// `class` does not hold is unsupported, and so is a function, the
+    /// first argument of `map` or `filter`, whose parameters have other
+    /// types than the items.
     fn new_iterator(
         &self,
         call: &ast::ExprCall,
@@ -532,9 +534,17 @@ impl<'a> Lowering<'a, '_> {
         let args = args
             .into_iter()
             .zip(params)
-            .map(|(arg, rep)| self.coerce(arg, rep))
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| unsupported(call, "an iterator of this type"))?;
+            .map(|(arg, rep)| {
+                let func = matches!(arg.rep(), Rep::Func(_));
+                self.coerce(arg, rep)
+                    .ok_or_else(|| match call.arguments.args.first() {
+                        Some(node) if func => {
+                            unsupported(node, "a function whose parameters differ from the items")
+                        }
+                        _ => unsupported(call, "an iterator of this type"),
+                    })
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
         let object = self.new_copy(class, args, self.site(call.range()));
         Ok(match stmts.is_empty() {
             true => object,

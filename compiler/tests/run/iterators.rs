@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{run, same_as_cpython, unsupported};
+use super::{run, same_as_cpython, unsupported, unsupported_at};
 
 #[test]
 fn enumerate_counts_the_items_of_any_iterable() {
@@ -586,4 +586,42 @@ fn reversed_over_a_dict_that_a_resize_shrank_raises() {
         String::from_utf8_lossy(&output.stderr)
             .ends_with("RuntimeError: dictionary keys changed during iteration\n")
     );
+}
+
+/// A function of `map` or `filter` whose parameters take more than the
+/// items is unsupported, and the error names the function.
+#[test]
+fn a_function_wider_than_the_items_is_unsupported() {
+    for (source, name) in [
+        (
+            indoc! {"
+            def dobro(x: int | None) -> int:
+                return 0 if x is None else 2 * x
+
+
+            xs = [1, 2]
+            for y in map(dobro, xs):
+                print(y)
+        "},
+            "dobro",
+        ),
+        (
+            indoc! {"
+            def positivo(x: int | None) -> bool:
+                return x is not None and x > 0
+
+
+            xs = [1, -2]
+            for y in filter(positivo, xs):
+                print(y)
+        "},
+            "positivo",
+        ),
+    ] {
+        let (what, node) = unsupported_at(source);
+        assert_eq!(
+            (what.as_str(), node),
+            ("a function whose parameters differ from the items", name)
+        );
+    }
 }
