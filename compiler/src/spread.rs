@@ -452,20 +452,27 @@ fn in_scope(local: bool, place: Place) -> Option<usize> {
     }
 }
 
-/// The variable that `expr` reads a field of, through the fields of the
-/// path, from the outer tuple, when `expr` is such a read.
-fn field_path(expr: &Expr) -> Option<(Place, Vec<u32>)> {
-    let Expr::Field { object, field, .. } = expr else {
+/// The variable that `expr` reads a field of, directly or through other
+/// fields, when `expr` is such a read.
+fn field_root(expr: &Expr) -> Option<Place> {
+    let Expr::Field { object, .. } = expr else {
         return None;
     };
-    let (place, mut path) = match &**object {
+    match &**object {
         Expr::Load {
             place, check: None, ..
-        } => (*place, Vec::new()),
-        object => field_path(object)?,
-    };
-    path.push(*field);
-    Some((place, path))
+        } => Some(*place),
+        object => field_root(object),
+    }
+}
+
+/// Adds the fields that `expr`, a read of a field that [`field_root`]
+/// finds, goes through to `path`, from the outer tuple.
+fn field_path(expr: &Expr, path: &mut Vec<u32>) {
+    if let Expr::Field { object, field, .. } = expr {
+        field_path(object, path);
+        path.push(*field);
+    }
 }
 
 /// Finds the variables of the scope whose every assignment gives a new
@@ -491,9 +498,9 @@ impl Visit for Uses<'_> {
         match stmt {
             Stmt::Assign { targets, value } => match targets.as_slice() {
                 [place] => {
-                    let given = self.given.of(value);
                     let var = in_scope(self.local, *place).and_then(|i| self.vars.get_mut(i));
                     if let Some(Some(candidate)) = var {
+                        let given = self.given.of(value);
                         match given.filter(|given| given.class == candidate.given.class) {
                             Some(given) => candidate.given = meet(&candidate.given, &given),
                             None => self.drop(*place),
@@ -522,10 +529,12 @@ impl Visit for Uses<'_> {
     }
 
     fn expr(&mut self, expr: &mut Expr) {
-        if let Some((place, path)) = field_path(expr)
+        if let Some(place) = field_root(expr)
             && let Some(var) = in_scope(self.local, place).and_then(|i| self.vars.get_mut(i))
         {
             if let Some(candidate) = var {
+                let mut path = Vec::new();
+                field_path(expr, &mut path);
                 candidate.reads.add(&path);
             }
             return;
@@ -622,7 +631,7 @@ impl Visit for Rewrite {
     }
 
     fn expr(&mut self, expr: &mut Expr) {
-        if let Some((place, _)) = field_path(expr)
+        if let Some(place) = field_root(expr)
             && self.split(place).is_some()
         {
             let rest = self.read(expr);
