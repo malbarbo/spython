@@ -744,6 +744,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                             Some(Rep::Str) => Some(Rep::Str),
                             Some(rep) => self
                                 .list_item_of(rep)
+                                .or_else(|| self.iterator_item(rep))
                                 .or_else(|| self.rep_of(self.loop_item_shape(target, iter))),
                             None => None,
                         },

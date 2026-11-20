@@ -39,6 +39,20 @@ impl<'a> Lowering<'a, '_> {
             .any(|class| self.is_copy(class, "iterators", "Iter"))
     }
 
+    /// The rep of the items of an iterator of `rep`, and `None` for a rep of
+    /// another type.
+    pub(super) fn iterator_item(&self, rep: Rep) -> Option<Rep> {
+        let Rep::Object(class) = rep else {
+            return None;
+        };
+        if !self.is_iterator(class) {
+            return None;
+        }
+        let next = self.method(class, "next")?.func();
+        let step = self.funcs.borrow().get(next).ret.class()?;
+        Some(self.classes.borrow().get(step).fields.get(1)?.1)
+    }
+
     /// The copy of the class `name` of the module `module` of the prelude
     /// for `args`.
     fn iterator_class(&self, module: &str, name: &str, args: Vec<TypeArg>) -> ClassId {

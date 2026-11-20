@@ -33,6 +33,8 @@ fn enumerate_counts_the_items_of_any_iterable() {
             for i, (j, c) in enumerate(enumerate('ab', 5)):
                 print(i, j, c)
             print([i * x for i, x in enumerate([3, 4])])
+            for par in enumerate('ab'):
+                print(par)
             vazia: list[int] = []
             for i, x in enumerate(vazia):
                 print(i, x)
