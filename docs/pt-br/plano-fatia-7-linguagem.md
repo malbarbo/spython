@@ -943,9 +943,14 @@ espalha quando, em cada `return`, o valor dele é uma tupla nova ou
 `unset()`, e aí cada campo dele vira um resultado. O `unset()` de um
 campo espalhado é o `unset()` de cada campo de dentro. Assim `return
 True, (k, v)` devolve três valores e nenhum struct. O passo guarda a
-forma de cada função, quais campos se espalham, e a chamada a outra
-função que devolve por valor só conta como tupla nova se a forma das
-duas for a mesma. A forma só encolhe a cada volta, até nada mudar.
+forma de cada função, quais campos se espalham. A chamada a outra função
+que devolve por valor a mesma classe conta como tupla nova, e a forma de
+quem chama fica só com os campos que as duas espalham. Assim um despacho
+entre métodos de formas diferentes continua por valor. A forma só encolhe
+a cada volta, até nada mudar. Os valores de uma chamada nunca dão uma
+forma que espalha mais, e por isso o emissor só monta o struct de um
+campo e nunca lê o campo de um struct, que poderia ser o null de um
+`unset()`.
 
 Fica de fora a função que é o código de um valor, porque o tipo do
 código vem do `FuncType`, que todas as funções do tipo dividem. Quem a
@@ -989,7 +994,7 @@ outra função pode lê-lo inteiro.
 
 O passo também segue a forma. Um campo espalhado fica numa variável por
 campo de dentro quando toda leitura dele desce até um campo de dentro,
-como `t[1][0]`. Se alguma leitura usa o par inteiro, como `p` em `for p
+como `t[1][0]`, e quando toda atribuição à variável o espalha. Se alguma leitura usa o par inteiro, como `p` em `for p
 in d.items()`, o `Stmt::Spread` monta o struct desse campo uma vez, na
 atribuição, e a variável guarda o struct. Assim duas leituras dão o
 mesmo objeto, com o mesmo `is`, e o par custa a alocação que o CPython
@@ -1050,12 +1055,14 @@ tentativa do campo, com o `""` para `str`.
    intrínseco `unset`, que só o protocolo usa
 
 Cada um tem os seus testes. O 1 testa `return False, None` numa função
-com `-> tuple[bool, str | None]`. O 2 testa o `is` e a montagem do
+com `-> tuple[bool, str | None]`. O 2 testa o `is` de uma lista dentro
+da tupla, porque o checker recusa o `is` entre tuplas, e a montagem do
 struct numa lista, num `return` de despacho e numa recursão, uma função
 do aluno que devolve uma tupla chamada direto e passada como `Callable`,
 e `f()[0]`. O 3 testa uma variável lida por índice, que não entra, e o
 desempacotamento no nível do módulo. O 4 testa `return True, (k, v)`
-lido por `t[1][0]` e pelo par inteiro, com o `is` do par. O 5 testa um
+lido por `t[1][0]` e pelo par inteiro, com o `is` da lista dentro do
+par, e um despacho entre métodos de formas diferentes. O 5 testa um
 `for` até o fim sobre um `set[str]` e sobre o `.values()` de um
 `dict[str, str]`, os mesmos laços no nível do módulo, e a mudança do
 `dict` durante o laço.
