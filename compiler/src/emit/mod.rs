@@ -1836,6 +1836,19 @@ impl<'a> Emitter<'a> {
                 self.expr(f, len);
                 self.reprs.hash_tuple_end_of(f);
             }
+            Expr::HashSetStart => {
+                f.ins().i64_const(0);
+            }
+            Expr::HashSetItem { hash, item } => {
+                self.expr(f, hash);
+                self.expr(f, item);
+                self.reprs.hash_set_item(f);
+            }
+            Expr::HashSetEnd { hash, len } => {
+                self.expr(f, hash);
+                self.expr(f, len);
+                self.reprs.hash_set_end(f);
+            }
             Expr::HashSlot { hash, mask } => {
                 self.expr(f, hash);
                 self.expr(f, mask);

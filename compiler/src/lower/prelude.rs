@@ -1055,6 +1055,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             "hash_tuple_end" => arg()
                 .zip(arg())
                 .map(|(hash, len)| Expr::HashTupleEnd { hash, len }),
+            "hash_set_start" => Some(Expr::HashSetStart),
+            "hash_set_add" => arg()
+                .zip(arg())
+                .map(|(hash, item)| Expr::HashSetItem { hash, item }),
+            "hash_set_end" => arg()
+                .zip(arg())
+                .map(|(hash, len)| Expr::HashSetEnd { hash, len }),
             "stop" => arg().map(|text| Expr::Stop {
                 text,
                 site: self.site(call.range()),

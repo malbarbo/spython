@@ -1675,6 +1675,65 @@ impl Reprs {
         f.free(h);
     }
 
+    /// Pops the `hash` of a `frozenset` up to an item and the `hash` of the
+    /// item, and pushes the `hash` of the `frozenset` up to the item, the
+    /// xor of the shuffled bits of the `hash` of each item, as
+    /// `frozenset_hash` of CPython 3.13 takes them.
+    pub fn hash_set_item(&self, f: &mut FuncState) {
+        let item = f.temp(ValType::I64);
+        f.ins()
+            .local_set(item)
+            .local_get(item)
+            .i64_const(89869747)
+            .i64_xor()
+            .local_get(item)
+            .i64_const(16)
+            .i64_shl()
+            .i64_xor()
+            .i64_const(3644798167)
+            .i64_mul()
+            .i64_xor();
+        f.free(item);
+    }
+
+    /// Pops the `hash` of a `frozenset` up to its last item and the `int`
+    /// of its length, and pushes the `hash` of the `frozenset`, as
+    /// `frozenset_hash` of CPython 3.13 ends it. CPython keeps -1 for an
+    /// error, and takes it to 590923713.
+    pub fn hash_set_end(&self, f: &mut FuncState) {
+        self.int.as_i32(f);
+        let h = f.temp(ValType::I64);
+        f.ins()
+            .i64_extend_i32_s()
+            .i64_const(1)
+            .i64_add()
+            .i64_const(1927868237)
+            .i64_mul()
+            .i64_xor()
+            .local_set(h)
+            .local_get(h)
+            .local_get(h)
+            .i64_const(11)
+            .i64_shr_u()
+            .local_get(h)
+            .i64_const(25)
+            .i64_shr_u()
+            .i64_xor()
+            .i64_xor()
+            .i64_const(69069)
+            .i64_mul()
+            .i64_const(907133923)
+            .i64_add()
+            .local_set(h)
+            .i64_const(590923713)
+            .local_get(h)
+            .local_get(h)
+            .i64_const(-1)
+            .i64_eq()
+            .select();
+        f.free(h);
+    }
+
     /// Pops an `int`, a code point, and pushes the `int` of its value as a
     /// decimal digit, or -1.
     pub fn decimal_value(&self, m: &mut ModuleState, f: &mut FuncState) {

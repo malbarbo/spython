@@ -941,6 +941,21 @@ pub(crate) enum Expr {
         hash: Box<Expr>,
         len: Box<Expr>,
     },
+    /// The `hash` of a `frozenset` before its first item.
+    HashSetStart,
+    /// The `hash` of a `frozenset` up to an item, from the `hash` of the
+    /// `frozenset` before the item and the `hash` of the item. The order of
+    /// the items does not change the result.
+    HashSetItem {
+        hash: Box<Expr>,
+        item: Box<Expr>,
+    },
+    /// The `hash` of a `frozenset` of `len` items, an `int`, from the
+    /// `hash` of the `frozenset` up to its last item.
+    HashSetEnd {
+        hash: Box<Expr>,
+        len: Box<Expr>,
+    },
     /// The low bits of a `hash` that `mask`, an `int` of the form
     /// 2^k - 1, keeps, as an `int`. A table of CPython starts its probe
     /// there.
@@ -1617,6 +1632,9 @@ impl Expr {
             | Expr::HashTupleStart
             | Expr::HashTupleItem { .. }
             | Expr::HashTupleEnd { .. }
+            | Expr::HashSetStart
+            | Expr::HashSetItem { .. }
+            | Expr::HashSetEnd { .. }
             | Expr::HashShift(_) => Rep::Hash,
             Expr::Bool(_)
             | Expr::IsNone(_)
@@ -1774,6 +1792,7 @@ impl Expr {
             | Expr::Captured
             | Expr::CapturedException
             | Expr::HashTupleStart
+            | Expr::HashSetStart
             | Expr::Unset(_)
             | Expr::LogicLeft(_)
             | Expr::Target(_)
@@ -1887,6 +1906,14 @@ impl Expr {
                 item: right,
             }
             | Expr::HashTupleEnd {
+                hash: left,
+                len: right,
+            }
+            | Expr::HashSetItem {
+                hash: left,
+                item: right,
+            }
+            | Expr::HashSetEnd {
                 hash: left,
                 len: right,
             }

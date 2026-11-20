@@ -52,6 +52,17 @@ def hash_tuple_end(h: Hash, length: int) -> Hash:
     """The `hash` of a tuple of `length` items, from `h`, the `hash` of the tuple up to its last
     item."""
 
+def hash_set_start() -> Hash:
+    """The `hash` of a `frozenset` before its first item."""
+
+def hash_set_add(h: Hash, item: Hash) -> Hash:
+    """The `hash` of a `frozenset` up to an item whose `hash` is `item`, from `h`, the `hash` of
+    the `frozenset` before the item. The order of the items does not change the result."""
+
+def hash_set_end(h: Hash, length: int) -> Hash:
+    """The `hash` of a `frozenset` of `length` items, from `h`, the `hash` of the `frozenset` up
+    to its last item, as `frozenset_hash` gives it."""
+
 def type_name[T](x: T) -> str:
     """The name of the class of `x`, as `type(x).__name__` gives it."""
 
