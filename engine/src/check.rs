@@ -314,8 +314,7 @@ fn check_project(
 /// What ty finds in `db`, with the notes spython adds to its errors.
 pub(crate) fn type_check(db: &ProjectDatabase) -> Vec<Diagnostic> {
     let mut diagnostics = db.check();
-    checker::explain_int_or_float_powers(db, &mut diagnostics);
-    checker::explain_sums_from_zero(db, &mut diagnostics);
+    checker::explain_errors(db, &mut diagnostics);
     diagnostics
 }
 /// Run the annotation checker on all files registered in `db`.

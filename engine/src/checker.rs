@@ -2061,53 +2061,52 @@ fn forbidden_msg(construct: &str, level: Level, min_level: Level) -> String {
     format!("{construct} is not allowed at level {level}, requires level {min_level}")
 }
 
-/// Add a note to each error of ty about a power of two ints that is not an
-/// `int`. The type of `2 ** n` is `int | float`, because a negative `n`
-/// gives a `float`, and the message of ty does not say why.
-pub(crate) fn explain_int_or_float_powers(db: &dyn Db, diagnostics: &mut [Diagnostic]) {
-    explain_errors(
-        db,
-        diagnostics,
-        "int | float",
-        "float",
-        int_or_float_powers,
-        "The exponent can be negative, and then the result is a `float`; \
-         use `int(...)` or `float(...)` if you know the sign",
-    );
-}
-
-/// Add a note to each error of ty about a `sum` of floats that is not a
-/// `float`. The type of `sum(xs)` is `float | Literal[0]`, because the sum
-/// of an empty iterable is the `int` 0, and the message of ty does not say
-/// why.
-pub(crate) fn explain_sums_from_zero(db: &dyn Db, diagnostics: &mut [Diagnostic]) {
-    explain_errors(
-        db,
-        diagnostics,
-        "Literal[0]",
-        "Literal[0]",
-        sums_from_zero,
-        "The sum of an empty iterable is the `int` 0; \
-         use `sum(..., 0.0)` to start the sum from a `float`",
-    );
-}
-
-/// Add `note` to each error of ty that is about `element`, and whose
-/// primary range contains one of the ranges that `ranges` finds in the
-/// file of the error. When ty names the elements of a union that do not
-/// fit, `element` has to be one of them, because the note explains only
-/// that element. Otherwise the message of the error or of its primary
-/// annotation has to mention `mention`.
-fn explain_errors(
-    db: &dyn Db,
-    diagnostics: &mut [Diagnostic],
-    mention: &str,
-    element: &str,
+/// A note that spython adds to the errors of ty about a type that the
+/// message of ty does not explain.
+struct Explanation {
+    /// The type that the message of an error mentions.
+    mention: &'static str,
+    /// The element of a union that the note explains.
+    element: &'static str,
+    /// The ranges in a module of the expressions that the note is about.
     ranges: fn(&SemanticModel, &[Stmt]) -> Vec<TextRange>,
-    note: &str,
-) {
-    let mut found: HashMap<File, Vec<TextRange>> = HashMap::new();
+    note: &'static str,
+}
+
+const EXPLANATIONS: [Explanation; 2] = [
+    // The type of `2 ** n` is `int | float`, because a negative `n` gives
+    // a `float`.
+    Explanation {
+        mention: "int | float",
+        element: "float",
+        ranges: int_or_float_powers,
+        note: "The exponent can be negative, and then the result is a `float`; \
+               use `int(...)` or `float(...)` if you know the sign",
+    },
+    // The type of `sum(xs)` for a list of floats is `float | Literal[0]`,
+    // because the sum of an empty iterable is the `int` 0.
+    Explanation {
+        mention: "Literal[0]",
+        element: "Literal[0]",
+        ranges: sums_from_zero,
+        note: "The sum of an empty iterable is the `int` 0; \
+               use `sum(..., 0.0)` to start the sum from a `float`",
+    },
+];
+
+/// Add the note of each of `EXPLANATIONS` to each error of ty that is
+/// about its element, and whose primary range contains one of the ranges
+/// that the explanation finds in the file of the error. When ty names the
+/// elements of a union that do not fit, the element of the explanation has
+/// to be one of them, because the note explains only that element.
+/// Otherwise the message of the error or of its primary annotation has to
+/// mention the type of the explanation.
+pub(crate) fn explain_errors(db: &dyn Db, diagnostics: &mut [Diagnostic]) {
+    let mut found: HashMap<File, Vec<Vec<TextRange>>> = HashMap::new();
     for diag in diagnostics.iter_mut() {
+        if diag.severity() != Severity::Error {
+            continue;
+        }
         let Some(annotation) = diag.primary_annotation() else {
             continue;
         };
@@ -2116,34 +2115,55 @@ fn explain_errors(
             continue;
         };
         let file = *file;
-        if diag.severity() != Severity::Error {
-            continue;
-        }
         let elements: Vec<String> = diag
             .sub_diagnostics()
             .iter()
             .map(|sub| sub.concise_message().to_string())
             .filter(|message| message.starts_with("element `"))
             .collect();
-        let explains = if elements.is_empty() {
-            diag.concise_message().to_string().contains(mention)
-                || annotation
-                    .get_message()
-                    .is_some_and(|message| message.contains(mention))
+        let messages = if elements.is_empty() {
+            let mut messages = vec![diag.concise_message().to_string()];
+            messages.extend(annotation.get_message().map(str::to_string));
+            messages
         } else {
-            let culprit = format!("element `{element}` of union ");
-            elements.iter().any(|message| message.starts_with(&culprit))
+            Vec::new()
         };
-        if !explains {
+        let about: Vec<bool> = EXPLANATIONS
+            .iter()
+            .map(|explanation| {
+                if elements.is_empty() {
+                    messages
+                        .iter()
+                        .any(|message| message.contains(explanation.mention))
+                } else {
+                    let culprit = format!("element `{}` of union ", explanation.element);
+                    elements.iter().any(|message| message.starts_with(&culprit))
+                }
+            })
+            .collect();
+        if !about.contains(&true) {
             continue;
         }
         let ranges = found.entry(file).or_insert_with(|| {
             let program_file = db.program_file(file);
             let parsed = parsed_module(db, program_file.python_file(db));
             let model = SemanticModel::new(db, program_file);
-            ranges(&model, parsed.load(db).suite())
+            let module = parsed.load(db);
+            EXPLANATIONS
+                .iter()
+                .map(|explanation| (explanation.ranges)(&model, module.suite()))
+                .collect()
         });
-        if ranges.iter().any(|inner| range.contains_range(*inner)) {
+        let notes: Vec<&str> = EXPLANATIONS
+            .iter()
+            .zip(about)
+            .zip(ranges.iter())
+            .filter(|((_, about), ranges)| {
+                *about && ranges.iter().any(|inner| range.contains_range(*inner))
+            })
+            .map(|((explanation, _), _)| explanation.note)
+            .collect();
+        for note in notes {
             diag.info(note);
         }
     }
