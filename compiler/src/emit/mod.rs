@@ -388,25 +388,17 @@ impl<'a> Emitter<'a> {
 
     fn stmt(&mut self, f: &mut FuncState, stmt: &Stmt) {
         match stmt {
-            Stmt::Expr(Expr::Call {
-                func,
-                args,
-                order,
-                site,
-                check,
-                ..
-            }) if let Some(form) = &self.program_func(*func).spread => {
-                self.call_values(f, *func, (args, order.as_deref()), *site, check.as_ref());
-                for _ in 0..form.width(&self.program.classes) {
+            Stmt::Expr(expr) => match self.values(f, expr) {
+                Some(form) => {
+                    for _ in form.leaves(&self.program.classes) {
+                        f.ins().drop();
+                    }
+                }
+                None if expr.rep() != Rep::None => {
                     f.ins().drop();
                 }
-            }
-            Stmt::Expr(expr) => {
-                self.expr(f, expr);
-                if expr.rep() != Rep::None {
-                    f.ins().drop();
-                }
-            }
+                None => {}
+            },
             Stmt::Assign { targets, value } => {
                 self.expr(f, value);
                 let from = value.rep();
@@ -1023,16 +1015,24 @@ impl<'a> Emitter<'a> {
         f.end();
     }
 
-    fn call(
-        &mut self,
-        f: &mut FuncState,
-        func: FuncId,
-        args: (&[Expr], Option<&[u32]>),
-        site: Option<Site>,
-        check: Option<&Check>,
-    ) {
-        self.call_values(f, func, args, site, check);
-        self.gather(f, func);
+    /// Pushes the value of `expr`, or the values of the tuple that a call
+    /// gives in the form it returns, when `expr` calls a function with
+    /// [`crate::ir::Func::spread`].
+    fn values(&mut self, f: &mut FuncState, expr: &Expr) -> Option<&'a Spread> {
+        let Expr::Call {
+            func,
+            args,
+            order,
+            site,
+            check,
+            ..
+        } = expr
+        else {
+            self.expr(f, expr);
+            return None;
+        };
+        self.call_values(f, *func, (args, order.as_deref()), *site, check.as_ref());
+        self.program_func(*func).spread.as_ref()
     }
 
     /// Pushes the values of `value`, a new tuple of the class of `form`, in
@@ -1050,15 +1050,8 @@ impl<'a> Emitter<'a> {
                     }
                 }
             }
-            Expr::Call {
-                func,
-                args,
-                order,
-                site,
-                check,
-                ..
-            } if let Some(from) = &self.program_func(*func).spread => {
-                self.call_values(f, *func, (args, order.as_deref()), *site, check.as_ref());
+            Expr::Call { .. } => {
+                let from = self.values(f, value).expect("a call that spreads");
                 if from != form {
                     self.reshape(f, from, Some(form));
                 }
@@ -1130,7 +1123,7 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// [`Self::call`] without [`Self::gather`].
+    /// The call of `func`, which leaves the values that it returns.
     fn call_values(
         &mut self,
         f: &mut FuncState,
@@ -1371,14 +1364,11 @@ impl<'a> Emitter<'a> {
                 f.ins().ref_eq();
             }
             Expr::Load { place, rep, check } => self.load(f, *place, *rep, check.as_ref()),
-            Expr::Call {
-                func,
-                args,
-                order,
-                site,
-                check,
-                ..
-            } => self.call(f, *func, (args, order.as_deref()), *site, check.as_ref()),
+            Expr::Call { .. } => {
+                if let Some(form) = self.values(f, expr) {
+                    self.reshape(f, form, None);
+                }
+            }
             Expr::BoolAsInt(operand) => {
                 self.expr(f, operand);
                 self.reprs.bool_as_int(f);
