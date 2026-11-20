@@ -76,6 +76,64 @@ class StrIter(Iter[str]):
         return True, self.s[i]
 
 
+class ListRevIter[T](Iter[T]):
+    """The iterator of `reversed` over a `list`, which follows `listreviter_next` of CPython
+    3.13. An index past the end of a list that got shorter ends it for good."""
+
+    xs: List[T]
+    # The index of the next item, and -1 once the iterator ended.
+    i: int
+
+    def __init__(self, xs: List[T]) -> None:
+        self.xs = xs
+        self.i = xs.length - 1
+
+    def next(self) -> tuple[bool, T]:
+        i = self.i
+        xs = self.xs
+        if i < 0 or i >= xs.length:
+            self.i = -1
+            return False, unset()
+        self.i = i - 1
+        return True, array_get(xs.items, i)
+
+
+class TupleRevIter[T](Iter[T]):
+    """The iterator of `reversed` over a `tuple`."""
+
+    items: Array[T]
+    i: int
+
+    def __init__(self, xs: Tuple[T]) -> None:
+        self.items = xs.items
+        self.i = array_len(xs.items) - 1
+
+    def next(self) -> tuple[bool, T]:
+        i = self.i
+        if i < 0:
+            return False, unset()
+        self.i = i - 1
+        return True, array_get(self.items, i)
+
+
+class StrRevIter(Iter[str]):
+    """The iterator of `reversed` over a `str`."""
+
+    s: str
+    i: int
+
+    def __init__(self, s: str) -> None:
+        self.s = s
+        self.i = len(s) - 1
+
+    def next(self) -> tuple[bool, str]:
+        i = self.i
+        if i < 0:
+            return False, ""
+        self.i = i - 1
+        return True, self.s[i]
+
+
 class Enumerate[T](Iter[tuple[int, T]]):
     """The object of `enumerate`, which gives each item of `it` after its count."""
 

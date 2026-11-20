@@ -254,3 +254,64 @@ fn filter_gives_the_items_that_pass() {
         "},
     );
 }
+
+#[test]
+fn reversed_gives_the_items_from_the_last_one() {
+    same_as_cpython(
+        "reversed_gives_the_items_from_the_last_one",
+        indoc! {"
+            for x in reversed([1, 2, 3]):
+                print(x)
+            for c in reversed('abc'):
+                print(c)
+            for x in reversed((1, 'a', None)):
+                print(x)
+            t: tuple[int, ...] = (4, 5)
+            for x in reversed(t):
+                print(x)
+            d = {'a': 1, 'b': 2, 'c': 3}
+            d.pop('b')
+            for k in reversed(d):
+                print(k)
+            for k in reversed(d.keys()):
+                print(k)
+            for v in reversed(d.values()):
+                print(v)
+            for k, v in reversed(d.items()):
+                print(k, v)
+            for i, c in enumerate(reversed('xy')):
+                print(i, c)
+            vazia: list[int] = []
+            for x in reversed(vazia):
+                print(x)
+            else:
+                print('vazio')
+            r = reversed([1, 2])
+            for x in r:
+                print(x)
+            for x in r:
+                print('de novo', x)
+        "},
+    );
+}
+
+/// The iterator of `reversed` over a `list` ends at an index past the
+/// end of a list that got shorter, and a change of the size of a `dict`
+/// raises.
+#[test]
+fn reversed_sees_a_change_of_its_iterable() {
+    same_as_cpython(
+        "reversed_sees_a_change_of_its_iterable",
+        indoc! {"
+            xs = [1, 2, 3, 4]
+            for x in reversed(xs):
+                print(x)
+                if x == 4:
+                    xs.pop()
+                    xs.pop()
+            d = {'a': 1}
+            for k in reversed(d):
+                d['b'] = 2
+        "},
+    );
+}

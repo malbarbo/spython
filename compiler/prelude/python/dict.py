@@ -447,3 +447,58 @@ class DictItemIter[K, V](DictIterBase[K, V, tuple[K, V]]):
         if i < 0:
             return False, unset()
         return True, (array_get(self.d.keys, i), array_get(self.d.values, i))
+
+
+class DictRevIterBase[K, V, T](Iter[T]):
+    """The place of a loop of `reversed` over a `dict`, which follows `dictreviter_iternext` of
+    CPython 3.13. Each class that extends it gives the key, the value or both of the entry that
+    `step` finds."""
+
+    d: Dict[K, V]
+    # The last entry that the loop has yet to see.
+    pos: int
+    # The size of the `dict` when the loop started.
+    used: int
+
+    def __init__(self, d: Dict[K, V]) -> None:
+        self.d = d
+        self.pos = d.entries - 1
+        self.used = d.used
+
+    def step(self) -> int:
+        """The index of the entry of the `dict` before the last one that the loop saw, or -1
+        before the first one. A change of the size of the `dict` raises `RuntimeError`."""
+        d = self.d
+        if self.used != d.used:
+            raise RuntimeError("dictionary changed size during iteration")
+        i = self.pos
+        while i >= 0 and not array_get(d.live, i):
+            i -= 1
+        if i < 0:
+            return -1
+        self.pos = i - 1
+        return i
+
+
+class DictRevKeyIter[K, V](DictRevIterBase[K, V, K]):
+    def next(self) -> tuple[bool, K]:
+        i = self.step()
+        if i < 0:
+            return False, unset()
+        return True, array_get(self.d.keys, i)
+
+
+class DictRevValueIter[K, V](DictRevIterBase[K, V, V]):
+    def next(self) -> tuple[bool, V]:
+        i = self.step()
+        if i < 0:
+            return False, unset()
+        return True, array_get(self.d.values, i)
+
+
+class DictRevItemIter[K, V](DictRevIterBase[K, V, tuple[K, V]]):
+    def next(self) -> tuple[bool, tuple[K, V]]:
+        i = self.step()
+        if i < 0:
+            return False, unset()
+        return True, (array_get(self.d.keys, i), array_get(self.d.values, i))

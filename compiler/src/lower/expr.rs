@@ -339,6 +339,7 @@ impl<'a> Lowering<'a, '_> {
                 Some("zip") => self.zip(call),
                 Some("map") => self.map(call),
                 Some("filter") => self.filter(call),
+                Some("reversed") => self.reversed(call),
                 Some("all") => self.any_all(call, Consume::All),
                 Some(name) if let Some(unit) = self.prelude_builtin(name) => {
                     self.bound_call(call, (unit, name), None)

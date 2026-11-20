@@ -313,7 +313,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("range_value_l3", Unsupported, "part 7d"),
     ("recursion_caught", Unsupported, "part 7h"),
     ("reduce_like_any_lambda", Rejected, "the checker rejects it"),
-    ("reversed", Unsupported, "part 7d"),
     ("reversed_special", Unsupported, "part 7f"),
     ("sequence", Unsupported, "part 7d"),
     ("sequence_param", Unsupported, "part 7d"),

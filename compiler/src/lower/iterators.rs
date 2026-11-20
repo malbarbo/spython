@@ -5,9 +5,10 @@
 
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
+use ty_module_resolver::KnownModule;
 use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
-use super::call::is_builtins;
+use super::call::{is_builtins, is_module};
 use super::class::{generated_call, widen};
 use super::{Lowering, TypeArg, read, unsupported};
 use crate::Error;
@@ -16,18 +17,23 @@ use crate::ir::{ClassId, Expr, Rep, Site, Stmt};
 impl<'a> Lowering<'a, '_> {
     /// The module of the prelude, the name of the class and its type
     /// arguments that stand for `class` with `args`, a class of the stubs
-    /// of the builtins, and `None` for another class. A `zip` of `n`
-    /// iterables has the class `Zip<n>`, with the types of the items of its
-    /// tuples.
+    /// of the builtins or `Iterator` of `typing`, and `None` for another
+    /// class. A `zip` of `n` iterables has the class `Zip<n>`, with the
+    /// types of the items of its tuples.
     pub(super) fn builtin_iterator(
         &self,
         class: &CheckerClass,
         args: Vec<Shape>,
     ) -> Option<(&'static str, &'static str, Vec<Shape>)> {
-        if !is_builtins(self.model().db(), class.file) {
+        let db = self.model().db();
+        if is_module(db, class.file, KnownModule::Typing) && class.name == "Iterator" {
+            return Some(("iterators", "Iter", args));
+        }
+        if !is_builtins(db, class.file) {
             return None;
         }
         match (class.name.as_str(), args.as_slice()) {
+            ("reversed", _) => Some(("iterators", "Iter", args)),
             ("enumerate", _) => Some(("iterators", "Enumerate", args)),
             ("map", _) => Some(("iterators", "Map", args)),
             ("filter", _) => Some(("iterators", "Filter", args)),
@@ -107,7 +113,25 @@ impl<'a> Lowering<'a, '_> {
 
     /// A new iterator over `value`, the value of `node`, and `value` itself
     /// when it is an iterator, as `iter` gives.
-    fn iter_from(&self, node: &ast::Expr, mut value: Expr, site: Site) -> Result<Expr, Error> {
+    fn iter_from(&self, node: &ast::Expr, value: Expr, site: Site) -> Result<Expr, Error> {
+        if let Rep::Object(class) = value.rep()
+            && self.is_iterator(class)
+        {
+            return Ok(value);
+        }
+        self.sequence_iter(node, value, ["ListIter", "TupleIter", "StrIter"], site)
+    }
+
+    /// A new object of the class of `names` for a `list`, a `tuple` or a
+    /// `str` over `value`, the value of `node`. A value of another type is
+    /// unsupported.
+    fn sequence_iter(
+        &self,
+        node: &ast::Expr,
+        mut value: Expr,
+        [list, tuple, str]: [&str; 3],
+        site: Site,
+    ) -> Result<Expr, Error> {
         if let Some(class) = self.tuple_object(value.rep()) {
             if self.is_empty_tuple(class) {
                 return Err(unsupported(node, "an iterable of this type"));
@@ -116,15 +140,11 @@ impl<'a> Lowering<'a, '_> {
         }
         let rep = value.rep();
         let (name, args) = if let Some(class) = self.list_object(rep) {
-            ("ListIter", self.copy_args(class).expect("a copy of List"))
+            (list, self.copy_args(class).expect("a copy of List"))
         } else if let Some(class) = self.tuple_copy(rep) {
-            ("TupleIter", self.copy_args(class).expect("a copy of Tuple"))
+            (tuple, self.copy_args(class).expect("a copy of Tuple"))
         } else if rep == Rep::Str {
-            ("StrIter", Vec::new())
-        } else if let Rep::Object(class) = rep
-            && self.is_iterator(class)
-        {
-            return Ok(value);
+            (str, Vec::new())
         } else {
             return Err(unsupported(node, "an iterable of this type"));
         };
@@ -306,6 +326,30 @@ impl<'a> Lowering<'a, '_> {
         };
         let class = self.iterator_class("iterators", "FilterBy", vec![item, result]);
         self.new_iterator(call, class, vec![func, it])
+    }
+
+    /// `reversed` of a `list`, a `tuple`, a `str`, a `dict` or a view of a
+    /// `dict`, an iterator of the prelude that gives the items from the
+    /// last one.
+    pub(super) fn reversed(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let ([node], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
+            return Err(unsupported(call, "this call of reversed"));
+        };
+        if let Some((value, part)) = self.dict_loop(node) {
+            let value = self.iterable(value)?;
+            let name = match part {
+                Some("keys") => "DictRevKeyIter",
+                Some("values") => "DictRevValueIter",
+                Some("items") => "DictRevItemIter",
+                _ => return Err(unsupported(call, "this call of reversed")),
+            };
+            let args = self.copy_args(value.rep().class().expect("a dict"));
+            let class = self.iterator_class("dict", name, args.expect("a copy of Dict"));
+            return self.new_iterator(call, class, vec![value]);
+        }
+        let value = self.iterable(node)?;
+        let names = ["ListRevIter", "TupleRevIter", "StrRevIter"];
+        self.sequence_iter(node, value, names, self.site(call.range()))
     }
 
     /// A new object of `class`, an iterator of the prelude, from `args`,
