@@ -557,29 +557,16 @@ impl<'a> Lowering<'a, '_> {
             .expect("a method of the iterator");
         let step_rep = self.funcs.borrow().get(next).ret;
         let step_var = self.hidden_var(step_rep);
-        let field = |object: Expr, i: u32| {
+        let read_step = || Expr::Load {
+            place: step_var,
+            rep: step_rep,
+            check: None,
+        };
+        let field = |object: Expr, i: usize| {
             let class = object.rep().class().expect("a tuple");
-            let rep = *self
-                .field_reps(class)
-                .get(i as usize)
-                .expect("a field of the tuple");
-            Expr::Field {
-                object: Box::new(object),
-                class,
-                field: i,
-                rep,
-            }
+            self.field_at(object, class, i)
         };
-        let item = || {
-            field(
-                Expr::Load {
-                    place: step_var,
-                    rep: step_rep,
-                    check: None,
-                },
-                1,
-            )
-        };
+        let item = || field(read_step(), 1);
         let mut lowered = match (part, target) {
             _ if !self.is_copy(iter_class, "dict", "DictIter") => self.assign_to(target, item())?,
             ("items", ast::Expr::Tuple(tuple)) if tuple.elts.len() == 2 => {
@@ -612,14 +599,7 @@ impl<'a> Lowering<'a, '_> {
                         targets: vec![step_var],
                         value: generated_call(next, vec![read_iter], step_rep, site),
                     }],
-                    value: Box::new(field(
-                        Expr::Load {
-                            place: step_var,
-                            rep: step_rep,
-                            check: None,
-                        },
-                        0,
-                    )),
+                    value: Box::new(field(read_step(), 0)),
                 },
                 body: lowered,
                 else_: self.body(else_)?,
