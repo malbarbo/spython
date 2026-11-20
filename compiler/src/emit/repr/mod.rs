@@ -752,15 +752,9 @@ impl Reprs {
 
     /// The heap type of the null of `rep`, a rep of a reference.
     fn null_type(&self, rep: Rep) -> HeapType {
-        match rep {
-            Rep::Str | Rep::StrOrNone => self.str.type_index().heap_type(),
-            Rep::Uniform => uniform::EQ,
-            Rep::Object(class) | Rep::ObjectOrNone(class) => self.class(class).heap_type(),
-            Rep::Array(array) => self.array_type(array).heap_type(),
-            Rep::Func(ty) => self.func_value(ty).heap_type(),
-            Rep::Int | Rep::Float | Rep::Bool | Rep::Hash | Rep::None => {
-                unreachable!("a rep without a reference")
-            }
+        match self.local_type(rep) {
+            Some(ValType::Ref(ty)) => ty.heap_type,
+            _ => unreachable!("a rep without a reference"),
         }
     }
 
