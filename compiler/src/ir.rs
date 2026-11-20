@@ -218,18 +218,44 @@ pub(crate) struct Func {
     pub params: u32,
     pub vars: Vec<Var>,
     pub ret: Rep,
-    /// The tuple that the function gives as values of the wasm, one for
-    /// each field, when each `return` of it gives a new tuple. The call
-    /// makes the tuple from the values.
+    /// The form of the tuple that the function gives as values of the
+    /// wasm, when each `return` of it gives a new tuple. The call makes the
+    /// tuple from the values.
     pub spread: Option<Spread>,
     pub body: Vec<Stmt>,
 }
 
-/// The form of a tuple that a function gives as values of the wasm.
+/// The form of a tuple as values of the wasm, one for each field with a
+/// value, and for a field that spreads one for each of its own values.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Spread {
     /// The class of the tuple.
     pub class: ClassId,
+    /// The form of each field that holds a tuple and spreads, and `None`
+    /// for a field that is one value.
+    pub fields: Vec<Option<Spread>>,
+}
+
+impl Spread {
+    /// The rep of each value of the wasm of a tuple of the form, in order.
+    /// A field that spreads gives the values of its own fields, and a field
+    /// of the rep `None` gives none.
+    pub fn leaves(&self, classes: &[UserClass]) -> Vec<Rep> {
+        let mut reps = Vec::new();
+        self.add_leaves(classes, &mut reps);
+        reps
+    }
+
+    fn add_leaves(&self, classes: &[UserClass], reps: &mut Vec<Rep>) {
+        let fields = &classes.get(self.class.index()).expect("a class").fields;
+        for (rep, sub) in fields.iter().zip(&self.fields) {
+            match sub {
+                Some(sub) => sub.add_leaves(classes, reps),
+                None if *rep == Rep::None => {}
+                None => reps.push(*rep),
+            }
+        }
+    }
 }
 
 impl Func {
@@ -287,11 +313,12 @@ pub(crate) enum Stmt {
         from: VarId,
         to: Place,
     },
-    /// The fields of `value`, a new tuple, go to the variables of
-    /// `targets`, one for each field with a value, after every field has
-    /// its value. Each variable has the rep of its field.
+    /// The values of `value`, a new tuple, in the form `form`, go to the
+    /// variables of `targets`, after every field has its value. Each
+    /// variable has the rep of its value.
     Spread {
         value: Expr,
+        form: Spread,
         targets: Vec<Place>,
     },
     /// The `def` of the function, from which on a call finds it.

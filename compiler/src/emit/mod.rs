@@ -13,7 +13,7 @@ use crate::cpython::{Class, Message, RANGE_STEP_ZERO, RECURSION_ERROR};
 use crate::ir::{
     Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncTypeId, GenericId,
     ImportId, LogicOp, MinMaxOp, NameError, Place, Program, Rep, Site, Spread, Stmt, Tolerance,
-    Undefined, UserClass, VarId,
+    Undefined, VarId,
 };
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TypeIdx};
 use repr::{Reprs, Types};
@@ -88,7 +88,8 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
                 .map(|var| reprs.local_type(var.rep).expect("a parameter has a value"))
                 .collect();
             let results: Vec<ValType> = match &func.spread {
-                Some(spread) => spread_reps(&program.classes, spread)
+                Some(spread) => spread
+                    .leaves(&program.classes)
                     .into_iter()
                     .map(|rep| reprs.local_type(rep).expect("a field with a value"))
                     .collect(),
@@ -431,8 +432,12 @@ impl Emitter<'_> {
                     f.free(temp);
                 }
             }
-            Stmt::Spread { value, targets } => {
-                self.values(f, value);
+            Stmt::Spread {
+                value,
+                form,
+                targets,
+            } => {
+                self.push(f, value, form);
                 for place in targets.iter().rev() {
                     self.store(f, *place);
                 }
@@ -477,8 +482,8 @@ impl Emitter<'_> {
             }
             Stmt::Return(value) => {
                 let func = self.code.func.map(|func| self.program_func(func));
-                match (value, func.and_then(|func| func.spread.as_ref())) {
-                    (Some(value), Some(_)) => self.values(f, value),
+                match (value, func.and_then(|func| func.spread.clone())) {
+                    (Some(value), Some(form)) => self.push(f, value, &form),
                     (Some(value), None) => self.expr(f, value),
                     (None, _) => {}
                 }
@@ -1031,14 +1036,19 @@ impl Emitter<'_> {
         self.gather(f, func);
     }
 
-    /// Pushes the fields of `value`, a new tuple, as the values of the wasm
-    /// that a function with [`crate::ir::Func::spread`] gives and that
-    /// [`Stmt::Spread`] takes.
-    fn values(&mut self, f: &mut FuncState, value: &Expr) {
+    /// Pushes the values of `value`, a new tuple of the class of `form`, in
+    /// the form `form`, as a function with [`crate::ir::Func::spread`] gives
+    /// them and [`Stmt::Spread`] takes them. The value gives each field
+    /// that `form` spreads as a new tuple or a call of a function that
+    /// spreads it.
+    fn push(&mut self, f: &mut FuncState, value: &Expr, form: &Spread) {
         match value {
             Expr::New { fields, .. } => {
-                for field in fields {
-                    self.expr(f, field);
+                for (field, sub) in fields.iter().zip(&form.fields) {
+                    match sub {
+                        Some(sub) => self.push(f, field, sub),
+                        None => self.expr(f, field),
+                    }
                 }
             }
             Expr::Call {
@@ -1048,8 +1058,14 @@ impl Emitter<'_> {
                 site,
                 check,
                 ..
-            } => self.call_values(f, *func, (args, order.as_deref()), *site, check.as_ref()),
-            _ => unreachable!("a return of a new tuple"),
+            } if self.program_func(*func).spread.is_some() => {
+                self.call_values(f, *func, (args, order.as_deref()), *site, check.as_ref());
+                let from = self.program_func(*func).spread.clone().expect("a form");
+                if from != *form {
+                    self.reshape(f, &from, Some(form));
+                }
+            }
+            _ => unreachable!("a new tuple"),
         }
     }
 
@@ -1057,31 +1073,64 @@ impl Emitter<'_> {
     /// function with [`crate::ir::Func::spread`].
     fn results(&self, func: FuncId) -> Vec<Rep> {
         let spread = self.program_func(func).spread.as_ref();
-        spread_reps(
-            &self.program.classes,
-            spread.expect("a function that spreads"),
-        )
+        (spread.expect("a function that spreads")).leaves(&self.program.classes)
     }
 
     /// Pops the values that a call of `func` gives, and pushes the tuple
     /// that they make, when `func` gives a tuple as values of the wasm.
     fn gather(&mut self, f: &mut FuncState, func: FuncId) {
-        let Some(spread) = &self.program_func(func).spread else {
-            return;
-        };
-        let class = spread.class;
-        let locals: Vec<(Rep, LocalIdx)> = (self.results(func).into_iter())
+        if let Some(form) = self.program_func(func).spread.clone() {
+            self.reshape(f, &form, None);
+        }
+    }
+
+    /// Pops the values of a tuple in the form `from` and pushes them in the
+    /// form `to`, a form of the same class that spreads no field that
+    /// `from` keeps whole, or the tuple itself when `to` is `None`.
+    fn reshape(&mut self, f: &mut FuncState, from: &Spread, to: Option<&Spread>) {
+        let locals: Vec<(Rep, LocalIdx)> = (from.leaves(&self.program.classes).into_iter())
             .map(|rep| (rep, f.temp(self.reprs.local_type(rep).expect("a value"))))
             .collect();
         for (_, local) in locals.iter().rev() {
             f.ins().local_set(*local);
         }
-        for (rep, local) in &locals {
-            self.reprs.load(f, *rep, *local);
-        }
-        self.reprs.new_object(f, class);
+        self.rebuild(f, from, to, &mut locals.iter().copied());
         for (_, local) in locals {
             f.free(local);
+        }
+    }
+
+    /// Pushes the values of a tuple in the form `from`, which `locals`
+    /// holds, in the form `to`, or the tuple itself when `to` is `None`.
+    fn rebuild(
+        &mut self,
+        f: &mut FuncState,
+        from: &Spread,
+        to: Option<&Spread>,
+        locals: &mut impl Iterator<Item = (Rep, LocalIdx)>,
+    ) {
+        let program = self.program;
+        let reps = &program
+            .classes
+            .get(from.class.index())
+            .expect("a class")
+            .fields;
+        for (i, (rep, sub)) in reps.iter().zip(&from.fields).enumerate() {
+            if *rep == Rep::None {
+                continue;
+            }
+            let wanted = to.and_then(|to| to.fields.get(i).expect("a field").as_ref());
+            match sub {
+                Some(sub) => self.rebuild(f, sub, wanted, locals),
+                None => {
+                    debug_assert!(wanted.is_none(), "a form that spreads more");
+                    let (rep, local) = locals.next().expect("a value for each field");
+                    self.reprs.load(f, rep, local);
+                }
+            }
+        }
+        if to.is_none() {
+            self.reprs.new_object(f, from.class);
         }
     }
 
@@ -2183,16 +2232,6 @@ impl Emitter<'_> {
             f.end();
         });
     }
-}
-
-/// The rep of each value of the wasm of a tuple of the form `spread`, which
-/// leaves out a field of the rep `None`.
-fn spread_reps(classes: &[UserClass], spread: &Spread) -> Vec<Rep> {
-    let class = classes.get(spread.class.index()).expect("a class");
-    (class.fields.iter())
-        .copied()
-        .filter(|rep| *rep != Rep::None)
-        .collect()
 }
 
 fn binding(place: Place) -> Binding {

@@ -547,3 +547,66 @@ fn a_returned_new_tuple_is_the_same_tuple_at_the_call() {
         "},
     );
 }
+
+/// A field of a returned tuple that holds a new tuple gives its own fields
+/// as values of the wasm. A variable keeps the inner tuple as one variable
+/// per field when each read of it reads a field, and as the tuple itself,
+/// made once at the assignment, when a read takes it whole.
+#[test]
+fn a_new_tuple_inside_a_returned_tuple_spreads_too() {
+    same_as_cpython(
+        "a_new_tuple_inside_a_returned_tuple_spreads_too",
+        indoc! {"
+            class Base:
+                def par(self, xs: list[int]) -> tuple[bool, tuple[list[int], int]]:
+                    return True, (xs, len(xs))
+
+
+            class Outra(Base):
+                def par(self, xs: list[int]) -> tuple[bool, tuple[list[int], int]]:
+                    p = (xs, 0)
+                    return False, p
+
+
+            def proximo(xs: list[int], i: int) -> tuple[bool, tuple[int, list[int]]]:
+                if i < len(xs):
+                    return True, (xs[i], xs)
+                return False, (0, xs)
+
+
+            def guarda(xs: list[int], i: int) -> tuple[bool, tuple[int, list[int]]]:
+                return proximo(xs, i)
+
+
+            def soma(xs: list[int]) -> int:
+                total = 0
+                i = 0
+                while True:
+                    t = proximo(xs, i)
+                    if not t[0]:
+                        break
+                    total += t[1][0]
+                    i += 1
+                return total
+
+
+            def pares(xs: list[int]) -> list[tuple[int, list[int]]]:
+                ps = []
+                for i in range(len(xs)):
+                    t = guarda(xs, i)
+                    p = t[1]
+                    ps.append(p)
+                    print(t[0], p[0], p[1] is xs, t[1][1] is xs, p == t[1])
+                return ps
+
+
+            ys = [3, 1, 2]
+            print(soma(ys), pares(ys), proximo(ys, 5))
+            ok, (x, zs) = proximo(ys, 1)
+            print(ok, x, zs is ys)
+            for o in [Base(), Outra()]:
+                r = o.par(ys)
+                print(r[0], r[1][0] is ys, r[1][1], r)
+        "},
+    );
+}
