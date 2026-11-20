@@ -6,8 +6,7 @@
 use std::collections::VecDeque;
 
 use crate::ir::{
-    Captured, ClassId, Expr, Func, FuncId, Place, Program, Rep, Spread, Stmt, UserClass, Var,
-    VarId, Visit,
+    ClassId, Expr, Func, FuncId, Place, Program, Rep, Spread, Stmt, UserClass, Var, VarId, Visit,
 };
 
 /// Marks each function whose every `return` gives a new tuple, as
@@ -510,11 +509,6 @@ impl Visit for Uses<'_> {
                     }
                 }
             },
-            Stmt::Spread { targets, .. } => {
-                for place in targets.iter().copied() {
-                    self.drop(place);
-                }
-            }
             Stmt::Copy { from, to } => {
                 self.drop(Place::Global(*from));
                 self.drop(*to);
@@ -538,17 +532,6 @@ impl Visit for Uses<'_> {
         }
         match expr {
             Expr::Load { place, .. } => self.drop(*place),
-            Expr::Closure {
-                captures: Some(captures),
-                ..
-            } => {
-                for captured in captures.iter() {
-                    if let Captured::Cell(var) = captured {
-                        self.drop(Place::Local(*var));
-                    }
-                }
-                expr.walk(self);
-            }
             _ => expr.walk(self),
         }
     }
