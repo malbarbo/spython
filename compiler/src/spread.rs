@@ -61,14 +61,14 @@ pub(crate) fn spread(program: &mut Program) {
             forms: &forms,
             targets: &targets,
         };
-        let form = forms.get(i).cloned().flatten();
+        let form = forms.get(i).expect("a function");
         let shapes = returns.get(i).expect("a function");
         let narrowed = shapes.iter().fold(form.clone(), |form, shape| {
             let form = form?;
             let given = given.shape(shape)?;
             (given.class == form.class).then(|| meet(&form, &given))
         });
-        if narrowed != form {
+        if narrowed != *form {
             *forms.get_mut(i).expect("a function") = narrowed;
             for caller in callers.get(i).expect("a function") {
                 let queued = queued.get_mut(*caller).expect("a function");
@@ -230,7 +230,8 @@ pub(crate) fn unpack(program: &mut Program) {
         classes,
         ..
     } = program;
-    let forms: Vec<Option<Spread>> = funcs.iter().map(|func| func.spread.clone()).collect();
+    // The forms leave the functions while the bodies change, and go back.
+    let forms: Vec<Option<Spread>> = funcs.iter_mut().map(|func| func.spread.take()).collect();
     let targets = targets(funcs);
     let given = Given {
         classes,
@@ -244,6 +245,9 @@ pub(crate) fn unpack(program: &mut Program) {
     for func in funcs.iter_mut() {
         let locals = tuple_vars(&func.vars, func.params as usize, classes, |_| true);
         unpack_scope(true, &given, &mut func.vars, locals, &mut [&mut func.body]);
+    }
+    for (func, form) in funcs.iter_mut().zip(forms) {
+        func.spread = form;
     }
 }
 
