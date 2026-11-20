@@ -238,37 +238,47 @@ pub(crate) fn unpack(program: &mut Program) {
         forms: &forms,
         targets: &targets,
     };
-    let mut uses = Uses {
-        local: false,
-        given: &given,
-        vars: tuple_vars(vars, 0, classes, |var| var.hidden),
-    };
-    uses.body(body);
-    uses.body(tests.as_deref_mut().unwrap_or_default());
+    let module = tuple_vars(vars, 0, classes, |var| var.hidden);
+    let mut bodies: Vec<&mut [Stmt]> = vec![body, tests.as_deref_mut().unwrap_or_default()];
+    bodies.extend(funcs.iter_mut().map(|func| &mut func.body[..]));
+    unpack_scope(false, &given, vars, module, &mut bodies);
     for func in funcs.iter_mut() {
-        uses.body(&mut func.body);
+        let locals = tuple_vars(&func.vars, func.params as usize, classes, |_| true);
+        unpack_scope(true, &given, &mut func.vars, locals, &mut [&mut func.body]);
+    }
+}
+
+/// Splits each variable of `candidates` whose assignments and reads in
+/// `bodies` allow it, among `vars`, the variables of the scope that `local`
+/// says.
+fn unpack_scope(
+    local: bool,
+    given: &Given,
+    vars: &mut Vec<Var>,
+    candidates: Vec<Option<Candidate>>,
+    bodies: &mut [&mut [Stmt]],
+) {
+    if candidates.iter().all(Option::is_none) {
+        return;
+    }
+    let mut uses = Uses {
+        local,
+        given,
+        vars: candidates,
+    };
+    for body in bodies.iter_mut() {
+        uses.body(body);
+    }
+    let splits = split(vars, uses.vars, given.classes);
+    if splits.iter().all(Option::is_none) {
+        return;
     }
     let mut rewrite = Rewrite {
-        local: false,
-        vars: split(vars, uses.vars, classes),
+        local,
+        vars: splits,
     };
-    rewrite.body(body);
-    rewrite.body(tests.as_deref_mut().unwrap_or_default());
-    for func in funcs.iter_mut() {
-        rewrite.body(&mut func.body);
-    }
-    for func in funcs.iter_mut() {
-        let mut uses = Uses {
-            local: true,
-            given: &given,
-            vars: tuple_vars(&func.vars, func.params as usize, classes, |_| true),
-        };
-        uses.body(&mut func.body);
-        let mut rewrite = Rewrite {
-            local: true,
-            vars: split(&mut func.vars, uses.vars, classes),
-        };
-        rewrite.body(&mut func.body);
+    for body in bodies.iter_mut() {
+        rewrite.body(body);
     }
 }
 
