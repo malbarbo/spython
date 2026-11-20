@@ -2170,7 +2170,7 @@ pub(crate) fn explain_errors(db: &dyn Db, diagnostics: &mut [Diagnostic]) {
 }
 
 /// The ranges in `body` of the powers whose type is `int | float`, and of
-/// the target of every `**=`, where ty reports an error about the power.
+/// the target of every `**=`.
 fn int_or_float_powers(model: &SemanticModel, body: &[Stmt]) -> Vec<TextRange> {
     struct Powers<'a> {
         model: &'a SemanticModel<'a>,
@@ -2252,7 +2252,7 @@ fn int_or_float_powers(model: &SemanticModel, body: &[Stmt]) -> Vec<TextRange> {
 }
 
 /// The ranges in `body` of the calls of `sum` without a start whose type is
-/// a union with the `int` 0, where ty reports an error about the sum.
+/// a union with the `int` 0.
 fn sums_from_zero(model: &SemanticModel, body: &[Stmt]) -> Vec<TextRange> {
     struct Sums<'a> {
         model: &'a SemanticModel<'a>,
