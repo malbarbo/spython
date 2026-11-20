@@ -307,7 +307,7 @@ struct FuncSlots {
     defined: Option<GlobalIdx>,
 }
 
-impl Emitter<'_> {
+impl<'a> Emitter<'a> {
     fn func(&mut self, id: FuncId, func: &Func) {
         // The code of a value takes the value before the parameters.
         let first = u32::from(func.value.is_some());
@@ -395,10 +395,9 @@ impl Emitter<'_> {
                 site,
                 check,
                 ..
-            }) if self.program_func(*func).spread.is_some() => {
-                let count = self.results(*func).len();
+            }) if let Some(form) = &self.program_func(*func).spread => {
                 self.call_values(f, *func, (args, order.as_deref()), *site, check.as_ref());
-                for _ in 0..count {
+                for _ in 0..form.width(&self.program.classes) {
                     f.ins().drop();
                 }
             }
@@ -482,8 +481,8 @@ impl Emitter<'_> {
             }
             Stmt::Return(value) => {
                 let func = self.code.func.map(|func| self.program_func(func));
-                match (value, func.and_then(|func| func.spread.clone())) {
-                    (Some(value), Some(form)) => self.push(f, value, &form),
+                match (value, func.and_then(|func| func.spread.as_ref())) {
+                    (Some(value), Some(form)) => self.push(f, value, form),
                     (Some(value), None) => self.expr(f, value),
                     (None, _) => {}
                 }
@@ -1058,11 +1057,10 @@ impl Emitter<'_> {
                 site,
                 check,
                 ..
-            } if self.program_func(*func).spread.is_some() => {
+            } if let Some(from) = &self.program_func(*func).spread => {
                 self.call_values(f, *func, (args, order.as_deref()), *site, check.as_ref());
-                let from = self.program_func(*func).spread.clone().expect("a form");
-                if from != *form {
-                    self.reshape(f, &from, Some(form));
+                if from != form {
+                    self.reshape(f, from, Some(form));
                 }
             }
             Expr::Unset(_) => {
@@ -1074,18 +1072,11 @@ impl Emitter<'_> {
         }
     }
 
-    /// The rep of each value of the wasm that a call of `func` gives, a
-    /// function with [`crate::ir::Func::spread`].
-    fn results(&self, func: FuncId) -> Vec<Rep> {
-        let spread = self.program_func(func).spread.as_ref();
-        (spread.expect("a function that spreads")).leaves(&self.program.classes)
-    }
-
     /// Pops the values that a call of `func` gives, and pushes the tuple
     /// that they make, when `func` gives a tuple as values of the wasm.
     fn gather(&mut self, f: &mut FuncState, func: FuncId) {
-        if let Some(form) = self.program_func(func).spread.clone() {
-            self.reshape(f, &form, None);
+        if let Some(form) = &self.program_func(func).spread {
+            self.reshape(f, form, None);
         }
     }
 
@@ -1342,9 +1333,10 @@ impl Emitter<'_> {
 
     /// The function that a call of `func` runs, which is the one that
     /// `func` names as its alias, when it has one.
-    fn program_func(&self, func: FuncId) -> &Func {
+    fn program_func(&self, func: FuncId) -> &'a Func {
+        let program = self.program;
         let get = |func: FuncId| {
-            self.program
+            program
                 .funcs
                 .get(func.index())
                 .expect("a function of the program")

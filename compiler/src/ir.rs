@@ -246,6 +246,18 @@ impl Spread {
         reps
     }
 
+    /// The number of values of the wasm of a tuple of the form, which
+    /// [`Self::leaves`] gives.
+    pub fn width(&self, classes: &[UserClass]) -> usize {
+        let fields = &classes.get(self.class.index()).expect("a class").fields;
+        (fields.iter().zip(&self.fields))
+            .map(|(rep, sub)| match sub {
+                Some(sub) => sub.width(classes),
+                None => usize::from(*rep != Rep::None),
+            })
+            .sum()
+    }
+
     fn add_leaves(&self, classes: &[UserClass], reps: &mut Vec<Rep>) {
         let fields = &classes.get(self.class.index()).expect("a class").fields;
         for (rep, sub) in fields.iter().zip(&self.fields) {
