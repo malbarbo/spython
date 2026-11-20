@@ -107,9 +107,14 @@ As sondas acharam programas do subconjunto que o checker recusa:
 - `e.args` e `StopIteration.value` são `Any`, e o `dynamic-type` os
   recusa.
 
-Os quatro primeiros são programas comuns, e a parte 7d os corrige no fork
-antes da iteração. O último fica de fora. O limite do `ty` com os
-geradores está na seção "Geradores, para o fim".
+Os quatro primeiros são programas comuns, e a parte 7d os corrige antes
+da iteração. O primeiro sumiu com o rebase do fork sobre o ruff 0.17.6.
+No fork, o `lambda` de uma chamada com overloads recebe os tipos de
+parâmetro em que os overloads concordam, e o `literal_declarations` faz o
+default literal de um `lambda` declarar o tipo do parâmetro. O spython põe
+no erro da soma uma nota que sugere `sum(..., 0.0)`. O último fica de
+fora. O limite do `ty` com os geradores está na seção "Geradores, para o
+fim".
 
 ## O que a fatia entrega
 
