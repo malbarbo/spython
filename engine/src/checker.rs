@@ -2064,7 +2064,27 @@ fn forbidden_msg(construct: &str, level: Level, min_level: Level) -> String {
 /// `int`. The type of `2 ** n` is `int | float`, because a negative `n`
 /// gives a `float`, and the message of ty does not say why.
 pub(crate) fn explain_int_or_float_powers(db: &dyn Db, diagnostics: &mut [Diagnostic]) {
-    let mut powers: HashMap<File, Vec<TextRange>> = HashMap::new();
+    explain_errors(
+        db,
+        diagnostics,
+        "int | float",
+        int_or_float_powers,
+        "The exponent can be negative, and then the result is a `float`; \
+         use `int(...)` or `float(...)` if you know the sign",
+    );
+}
+
+/// Add `note` to each error of ty that mentions `mention`, in its message
+/// or in the message of its primary annotation, and whose primary range
+/// contains one of the ranges that `ranges` finds in the file of the error.
+fn explain_errors(
+    db: &dyn Db,
+    diagnostics: &mut [Diagnostic],
+    mention: &str,
+    ranges: fn(&dyn Db, File) -> Vec<TextRange>,
+    note: &str,
+) {
+    let mut found: HashMap<File, Vec<TextRange>> = HashMap::new();
     for diag in diagnostics.iter_mut() {
         let Some(annotation) = diag.primary_annotation() else {
             continue;
@@ -2074,21 +2094,16 @@ pub(crate) fn explain_int_or_float_powers(db: &dyn Db, diagnostics: &mut [Diagno
             continue;
         };
         let file = *file;
-        let mentions_int_or_float = diag.concise_message().to_string().contains("int | float")
+        let mentions = diag.concise_message().to_string().contains(mention)
             || annotation
                 .get_message()
-                .is_some_and(|message| message.contains("int | float"));
-        if diag.severity() != Severity::Error || !mentions_int_or_float {
+                .is_some_and(|message| message.contains(mention));
+        if diag.severity() != Severity::Error || !mentions {
             continue;
         }
-        let ranges = powers
-            .entry(file)
-            .or_insert_with(|| int_or_float_powers(db, file));
-        if ranges.iter().any(|power| range.contains_range(*power)) {
-            diag.info(
-                "The exponent can be negative, and then the result is a `float`; \
-                 use `int(...)` or `float(...)` if you know the sign",
-            );
+        let ranges = found.entry(file).or_insert_with(|| ranges(db, file));
+        if ranges.iter().any(|inner| range.contains_range(*inner)) {
+            diag.info(note);
         }
     }
 }
