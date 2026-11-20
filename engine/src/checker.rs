@@ -2076,6 +2076,7 @@ pub(crate) fn explain_int_or_float_powers(db: &dyn Db, diagnostics: &mut [Diagno
         db,
         diagnostics,
         "int | float",
+        "float",
         int_or_float_powers,
         "The exponent can be negative, and then the result is a `float`; \
          use `int(...)` or `float(...)` if you know the sign",
@@ -2091,19 +2092,24 @@ pub(crate) fn explain_sums_from_zero(db: &dyn Db, diagnostics: &mut [Diagnostic]
         db,
         diagnostics,
         "Literal[0]",
+        "Literal[0]",
         sums_from_zero,
         "The sum of an empty iterable is the `int` 0; \
          use `sum(..., 0.0)` to start the sum from a `float`",
     );
 }
 
-/// Add `note` to each error of ty that mentions `mention`, in its message
-/// or in the message of its primary annotation, and whose primary range
-/// contains one of the ranges that `ranges` finds in the file of the error.
+/// Add `note` to each error of ty that is about `element`, and whose
+/// primary range contains one of the ranges that `ranges` finds in the
+/// file of the error. When ty names the elements of a union that do not
+/// fit, `element` has to be one of them, because the note explains only
+/// that element. Otherwise the message of the error or of its primary
+/// annotation has to mention `mention`.
 fn explain_errors(
     db: &dyn Db,
     diagnostics: &mut [Diagnostic],
     mention: &str,
+    element: &str,
     ranges: fn(&dyn Db, File) -> Vec<TextRange>,
     note: &str,
 ) {
@@ -2117,11 +2123,25 @@ fn explain_errors(
             continue;
         };
         let file = *file;
-        let mentions = diag.concise_message().to_string().contains(mention)
-            || annotation
-                .get_message()
-                .is_some_and(|message| message.contains(mention));
-        if diag.severity() != Severity::Error || !mentions {
+        if diag.severity() != Severity::Error {
+            continue;
+        }
+        let elements: Vec<String> = diag
+            .sub_diagnostics()
+            .iter()
+            .map(|sub| sub.concise_message().to_string())
+            .filter(|message| message.starts_with("element `"))
+            .collect();
+        let explains = if elements.is_empty() {
+            diag.concise_message().to_string().contains(mention)
+                || annotation
+                    .get_message()
+                    .is_some_and(|message| message.contains(mention))
+        } else {
+            let culprit = format!("element `{element}` of union ");
+            elements.iter().any(|message| message.starts_with(&culprit))
+        };
+        if !explains {
             continue;
         }
         let ranges = found.entry(file).or_insert_with(|| ranges(db, file));

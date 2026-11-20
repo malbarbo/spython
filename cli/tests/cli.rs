@@ -2220,6 +2220,23 @@ fn level5_does_not_blame_the_exponent_of_a_float_base() {
 }
 
 #[test]
+fn level5_does_not_explain_a_power_where_the_int_does_not_fit() {
+    let (_, err, success) = run_level(
+        5,
+        indoc! {"
+        def f(a: int, b: int) -> str:
+            return a ** b
+    "},
+    );
+    assert!(!success);
+    assert!(err.contains("found `int | float`"), "stderr: {err}");
+    assert!(
+        !err.contains("The exponent can be negative"),
+        "stderr: {err}"
+    );
+}
+
+#[test]
 fn level3_explains_why_a_power_assignment_is_not_an_int() {
     let (_, err, success) = run_level(
         3,
@@ -2253,6 +2270,64 @@ fn level5_explains_why_a_sum_of_floats_is_not_a_float() {
         err.matches("The sum of an empty iterable is the `int` 0")
             .count(),
         2,
+        "stderr: {err}"
+    );
+}
+
+#[test]
+fn level5_explains_a_sum_of_floats_joined_with_other_ints() {
+    let (_, err, success) = run_level(
+        5,
+        indoc! {"
+        def total(xs: list[float], c: bool) -> float:
+            return sum(xs) if c else 1
+    "},
+    );
+    assert!(!success);
+    assert!(
+        err.contains("found `float | Literal[0, 1]`"),
+        "stderr: {err}"
+    );
+    assert!(
+        err.contains("The sum of an empty iterable is the `int` 0"),
+        "stderr: {err}"
+    );
+}
+
+#[test]
+fn level5_does_not_explain_a_sum_where_the_float_does_not_fit() {
+    let (_, err, success) = run_level(
+        5,
+        indoc! {"
+        def total(xs: list[float]) -> int:
+            return sum(xs)
+
+        def name(xs: list[float]) -> str:
+            return sum(xs)
+    "},
+    );
+    assert!(!success);
+    assert!(err.contains("found `float | Literal[0]`"), "stderr: {err}");
+    assert!(
+        !err.contains("The sum of an empty iterable"),
+        "stderr: {err}"
+    );
+}
+
+#[test]
+fn level5_does_not_explain_a_sum_whose_zero_became_another_int() {
+    // ty folds the 0 into the literal, so the error no longer names the 0.
+    let (_, err, success) = run_level(
+        5,
+        indoc! {"
+        def total(xs: list[float]) -> float:
+            return sum(xs) + 1
+    "},
+    );
+    assert!(!success);
+    assert!(err.contains("found `float | Literal[1]`"), "stderr: {err}");
+    assert!(
+        !err.contains("The sum of an empty iterable"),
         "stderr: {err}"
     );
 }
