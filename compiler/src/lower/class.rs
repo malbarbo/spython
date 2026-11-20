@@ -1459,8 +1459,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let classes = self.classes.borrow();
         let declared = classes.get(class);
         // The fields of a copy are the data of a builtin of CPython, which
-        // only the code of the prelude reads.
-        if declared.copy.is_some() && !self.in_prelude() {
+        // only the code of the prelude reads, but for a property of the
+        // builtin with the name of a field, as `start` of a `range`. The
+        // checker gives a method of the builtin, as `keys` of a `dict`, a
+        // type of its own.
+        let property = matches!(
+            expr_shape(self.model(), attr),
+            Some(shape) if !matches!(shape, Shape::BoundMethod(..) | Shape::Function(_))
+        );
+        if declared.copy.is_some() && !self.in_prelude() && !property {
             return Err(unsupported(attr, "this attribute of an object"));
         }
         let (field, (_, rep)) = declared
