@@ -551,22 +551,20 @@ impl<'a> Lowering<'a, '_> {
         let iter = self.method_func(class, "iter").expect("a copy with iter");
         let iter_rep = self.funcs.borrow().get(iter).ret;
         let iter_class = iter_rep.class().expect("an object of an iterator");
-        let iter_var = self.hidden_var(iter_rep);
         let next = self
             .method_func(iter_class, "next")
             .expect("a method of the iterator");
         let step_rep = self.funcs.borrow().get(next).ret;
-        let step_var = self.hidden_var(step_rep);
-        let read_step = || Expr::Load {
-            place: step_var,
-            rep: step_rep,
-            check: None,
-        };
+        let mut stmts = Vec::new();
+        let iter_var = self.hold(&mut stmts, generated_call(iter, vec![dict], iter_rep, site));
+        let mut next_stmts = Vec::new();
+        let next_call = generated_call(next, vec![read(iter_var)], step_rep, site);
+        let step_var = self.hold(&mut next_stmts, next_call);
         let field = |object: Expr, i: usize| {
             let class = object.rep().class().expect("a tuple");
             self.field_at(object, class, i)
         };
-        let item = || field(read_step(), 1);
+        let item = || field(read(step_var), 1);
         let item = match (part, target) {
             (None, _) => item(),
             (Some("items"), ast::Expr::Tuple(tuple)) if tuple.elts.len() == 2 => item(),
@@ -576,28 +574,15 @@ impl<'a> Lowering<'a, '_> {
         };
         let mut lowered = self.assign_to(target, item)?;
         lowered.extend(body()?);
-        let read_iter = Expr::Load {
-            place: iter_var,
-            rep: iter_rep,
-            check: None,
-        };
-        Ok(Some(vec![
-            Stmt::Assign {
-                targets: vec![iter_var],
-                value: generated_call(iter, vec![dict], iter_rep, site),
+        stmts.push(Stmt::While {
+            cond: Expr::Block {
+                stmts: next_stmts,
+                value: Box::new(field(read(step_var), 0)),
             },
-            Stmt::While {
-                cond: Expr::Block {
-                    stmts: vec![Stmt::Assign {
-                        targets: vec![step_var],
-                        value: generated_call(next, vec![read_iter], step_rep, site),
-                    }],
-                    value: Box::new(field(read_step(), 0)),
-                },
-                body: lowered,
-                else_: self.body(else_)?,
-            },
-        ]))
+            body: lowered,
+            else_: self.body(else_)?,
+        });
+        Ok(Some(stmts))
     }
 
     /// The assignment of `value` to `target`, an item or a slice. The value
