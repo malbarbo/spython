@@ -194,8 +194,8 @@ análise achou.
 **7d. A iteração do prelude**
 
 21. Os limites do `ty` da seção "Os limites do checker", no fork.
-22. O protocolo interno `next() -> bool`, com `item()`, no `DictIter` e
-    no `SetIter`, com o item guardado num campo pelo `next()`.
+22. O retorno de uma tupla por valor, e o protocolo interno `next() ->
+    tuple[bool, T]` no `DictIter` e no `SetIter`.
 23. Em Python no prelude, o iterador da lista e o da tupla,
     `enumerate`, `zip`, `map`, `filter`, `reversed`, o objeto `range` e
     as views `keys()`, `values()` e `items()`. O `frozenset`, uma cópia do `Set` sem os métodos que mudam o conjunto,
@@ -232,7 +232,9 @@ análise achou.
     com o `br_table` e o intervalo, escolhido pelo limite da sondagem
     S3. O descritor `$Class` de cada classe, com o nome qualificado, que
     `type(x)`, o `print` de uma classe, as mensagens de `NotImplemented` e
-    as exceções usam.
+    as exceções usam. Um método que devolve uma tupla por valor, como diz
+    a seção "O item 22", dá ao `Dispatch` e ao `br_table` um resultado por
+    campo.
 33. O atributo que só o `__init__` atribui, e o atributo comum com valor
     no corpo, como `saldo: float = 0.0`, que inicia o campo.
 34. O atributo de classe com `ClassVar`, `@staticmethod`, `@classmethod` e
@@ -301,7 +303,9 @@ A parte tem quatro etapas, cada uma com o seu portão.
     um nome, de um item e de uma fatia, e `exit()` e `quit()` com
     `SystemExit`. O `sort` e o `sort_key` de `sort.py` devolvem os itens
     à lista num `finally`, porque uma `key` ou uma comparação que lança
-    deixa hoje a lista vazia, e o CPython a devolve com os itens.
+    deixa hoje a lista vazia, e o CPython a devolve com os itens. O
+    local da saída de um `return` que devolve uma tupla por valor vira um
+    local por campo.
 49. `raise ... from ...`, `from None`, o `__context__` de toda exceção
     lançada e as duas mensagens de encadeamento do traceback.
 
@@ -419,11 +423,12 @@ during string formatting`.
 
 O prelude já itera um `dict` por um protocolo interno: `DictIter.next()`
 devolve `bool` e `key()` e `value()` leem o item. A proposta generaliza
-esse protocolo. Todo iterador do prelude tem `next() -> bool` e
-`item() -> T`, e o `for` chama os dois sem exceção nenhuma. O `next()`
-guarda o item num campo, e o `item()` lê esse campo. O `__next__`
-público de um iterador do prelude é escrito em Python sobre os dois, e
-lança `StopIteration` no fim.
+esse protocolo. Todo iterador do prelude tem `next() -> tuple[bool, T]`,
+que devolve `True` e o item, ou `False` no fim, e o `for` o chama sem
+exceção nenhuma. A tupla volta por valor, sem objeto no heap, como diz a
+seção "O item 22", e o par de `items()`, de `enumerate` e de `zip`
+também. O `__next__` público de um iterador do prelude é
+escrito em Python sobre o `next()`, e lança `StopIteration` no fim.
 
 O `next()` de `map` e de `filter` chama código do aluno. Um
 `StopIteration` lançado pela função do aluno termina o laço em silêncio no
@@ -858,29 +863,202 @@ mesmo laço escrito sem as duas chamadas leva 0,9 ns por item. O corpo de
 um `for` de verdade já passa do tamanho que o V8 desenrola.
 
 A medida confirma a decisão 3. Os iteradores do prelude implementam
-`next()` e `item()`, e o `__next__` público fica numa base comum, escrito
-uma vez sobre os dois.
+`next() -> tuple[bool, T]`, como diz a seção "O item 22", e o `__next__`
+público fica numa base comum, escrito uma vez sobre o `next()`.
 
-### A medida do item 22
+### O item 22
 
-O item 22 mediu três formas do `item()` contra o laço de hoje sobre o
-índice de uma lista, com um processo do deno por forma, como a S1. O
-iterador guarda a lista, que guarda o array e o tamanho, como a classe
-`List` do prelude, e o corpo do laço passa do tamanho que o V8 desenrola.
-Os números são nanossegundos por item num laço de 1000 itens, o menor de
-três processos.
+O `next()` de um iterador do prelude devolve uma tupla, `(True, item)`
+ou `(False, unset())`, como o `Option<T>` do Rust, que é a tag e o
+conteúdo lado a lado, sem alocação. Hoje uma tupla é um struct no heap, e
+o item 22 a devolve por valor, como vários resultados do wasm. A
+otimização é geral e vale também para o programa do aluno, num `return
+a, b` lido por `x, y = f()`.
 
-| item | laço sobre o índice | `item()` relê a posição | `next()` guarda o índice | `next()` guarda o item |
-|---|---:|---:|---:|---:|
-| `int` | 1,4 | 2,4 | 2,3 | 2,3 |
-| objeto | 1,4 | 2,5 | 2,4 | 2,7 |
+#### As medidas
 
-As três formas ficam a menos de 0,4 ns uma da outra, e todas custam
-cerca de 1 ns a mais por item que o laço sobre o índice. O V8 não elimina
-o objeto do iterador criado logo antes do laço, que custa cerca de 5 ns
-por laço. Por isso o `for` direto sobre uma lista e sobre uma tupla
-continua com o índice, e o iterador delas fica para o `enumerate`, o
-`zip` e o `iter`, que precisam de um objeto.
+As medidas são do deno 2.9, com o V8 15.0, em módulos escritos à mão,
+com um processo do deno por forma, como a S1. Cada número é o menor de
+três processos, e cada processo dá o melhor de 12 execuções. Os programas
+ficam fora do repositório.
+
+A primeira compara as formas do protocolo num laço de 1000 itens sobre
+uma lista, em nanossegundos por item. O iterador guarda a lista, que
+guarda o array e o tamanho, como a classe `List` do prelude, e o corpo
+do laço passa do tamanho que o V8 desenrola.
+
+| forma | item `int` | item objeto |
+|---|---:|---:|
+| laço sobre o índice, o `for` de hoje sobre uma lista | 1,4 | 1,4 |
+| `next() -> bool` e `item()`, que relê a posição | 2,4 | 2,5 |
+| `next() -> bool` e `item()`, que lê o item guardado num campo | 2,3 | 2,7 |
+| `next()` devolve um objeto `Some` novo, ou null | | 4,4 |
+| `next()` devolve um `Some` só do iterador, ou null | | 2,9 |
+| `next()` devolve o item, ou null | | 2,3 |
+| `next()` devolve a flag e o item por valor | 2,2 | 2,3 |
+
+A flag e o item por valor empatam com o melhor de cada caso, sem
+tratamento à parte para o `None`, para um `int` ou para um item que pode
+ser null. O V8 não elimina um objeto que não escapa, nem o iterador
+criado logo antes do laço, que custa cerca de 5 ns por laço.
+
+A segunda mede uma função que devolve uma tupla de dois itens,
+desempacotada a cada volta de um laço, em nanossegundos por chamada. A
+função pequena entra inline, e a grande não.
+
+| função | item | struct, como hoje | por valor | por valor, e o struct montado na chamada |
+|---|---|---:|---:|---:|
+| pequena | `int` | 5,4 | 1,7 | 5,5 |
+| grande | `int` | 11,1 | 8,3 | 11,1 |
+| pequena | objeto novo | 17,1 | 10,2 | 17,0 |
+| grande | objeto novo | 15,7 | 12,8 | 16,1 |
+
+O retorno por valor tira a alocação da tupla, inline ou não. Montar o
+struct no lugar da chamada custa o mesmo que hoje.
+
+O `for` direto sobre uma lista e sobre uma tupla continua com o índice,
+porque o iterador custa o objeto por laço. O iterador delas fica para o
+`enumerate`, o `zip` e o `iter`, que precisam de um objeto.
+
+#### A função que devolve por valor
+
+Uma função devolve por valor quando o seu resultado é uma tupla de
+tamanho fixo e cada `return` dela dá uma tupla nova. Uma tupla nova é
+uma tupla escrita no `return`, o `Expr::New` da classe do resultado, ou
+a chamada de outra função que devolve por valor a mesma classe. A
+segunda regra cobre a função de despacho de um método, cujo corpo é
+`return metodo(self, ...)`, e a recursão. Um passo sobre a IR, depois da
+lowering, marca as funções. Ele começa com todas as candidatas e tira a
+que tem um `return` de outra forma, até nada mudar.
+
+Hoje um `return a, b` cujo literal tem um tipo diferente do declarado,
+como `return False, None` numa função com `-> tuple[bool, str | None]`,
+monta a tupla do literal e a passa por uma chamada de conversão. O
+`return_` passa a montar o `Expr::New` da classe do resultado direto,
+com cada item convertido para o rep do seu campo, e esse `return` também
+dá uma tupla nova.
+
+A regra é recursiva. Um campo cujo rep é uma tupla de tamanho fixo se
+espalha quando, em cada `return`, o valor dele é uma tupla nova ou
+`unset()`, e aí cada campo dele vira um resultado. O `unset()` de um
+campo espalhado é o `unset()` de cada campo de dentro. Assim `return
+True, (k, v)` devolve três valores e nenhum struct. O passo guarda a
+forma de cada função, quais campos se espalham, e a chamada a outra
+função que devolve por valor só conta como tupla nova se a forma das
+duas for a mesma. A forma só encolhe a cada volta, até nada mudar.
+
+Fica de fora a função que é o código de um valor, porque o tipo do
+código vem do `FuncType`, que todas as funções do tipo dividem. Quem a
+chama como valor passa pelo código do valor, que chama a função e monta
+o struct. Um alias segue a função que ele chama.
+
+No REPL, da fatia 10, o retorno por valor faz parte da assinatura da
+função, e redefinir a função pode mudar o tipo dela. O REPL precisa
+tratar isso quando compilar uma entrada por vez.
+
+Uma tupla nova não tem outra referência, e por isso montá-la no lugar da
+chamada dá o mesmo programa, com o mesmo `is`. Uma função com `return
+self.par` não muda.
+
+#### O emissor
+
+O tipo da função tem um resultado por campo da classe, e por campo de
+dentro de um campo espalhado, com o tipo de um local, que aceita null. O
+`return` de uma tupla escrita empilha os campos, e o de uma chamada
+empilha os resultados dela. A chamada em qualquer outro lugar guarda os
+resultados em locais temporários e monta o struct, com os de dentro,
+como hoje a função montaria. A moldura de uma função com `frame` é um
+`try_table` sem resultado, de onde o `return` sai, e não muda.
+
+#### O desempacotamento
+
+Um passo sobre a IR de cada função troca uma variável que guarda uma
+tupla por uma variável por campo. A variável entra quando cada
+atribuição a ela é uma tupla nova e cada leitura é um `Expr::Field`
+dela, sem marca de definida, sem célula e sem ser parâmetro. Uma
+atribuição de uma chamada vira `Stmt::Spread`, que guarda cada resultado
+na sua variável. É o caso da variável escondida do `x, y = f()`. Uma
+variável do aluno lida só pelos campos também entra.
+
+No nível do módulo, a variável escondida é um global, e o passo a troca
+por um global escondido por campo. Nenhum nome do programa chega a ela,
+e por isso nenhuma função a lê. Sem isso, um `for k in d:` no topo do
+arquivo montaria dois structs por item, e ficaria pior que hoje. Um
+global com nome, como `t = f()` no topo do arquivo, não entra, porque
+outra função pode lê-lo inteiro.
+
+O passo também segue a forma. Um campo espalhado fica numa variável por
+campo de dentro quando toda leitura dele desce até um campo de dentro,
+como `t[1][0]`. Se alguma leitura usa o par inteiro, como `p` em `for p
+in d.items()`, o `Stmt::Spread` monta o struct desse campo uma vez, na
+atribuição, e a variável guarda o struct. Assim duas leituras dão o
+mesmo objeto, com o mesmo `is`, e o par custa a alocação que o CPython
+também faz.
+
+#### O protocolo no prelude
+
+O `SetIter` e o `DictIter` ficam assim:
+
+```python
+def next(self) -> tuple[bool, T]:
+    ...
+    if i > mask:
+        return False, unset()
+    return True, array_get(s.keys, i)
+```
+
+O `DictIter.next()` devolve `tuple[bool, tuple[K, V]]`, com `return
+True, (k, v)` e `return False, unset()`. O `for` sobre as chaves, os
+valores ou os pares lê os campos de que precisa, e o `for k, v in
+d.items()` não aloca nada. O `enumerate` e o `zip` do item 23 seguem a
+mesma forma. O `for` vira
+um `while` cujo teste é um `Stmt::Spread` seguido da flag.
+
+O intrínseco `unset[T]() -> T` dá um valor válido do rep, para o item
+que ninguém lê: `""` para `str`, 0, 0.0 e `False` para os escalares, e
+null só onde o tipo do valor no wasm já aceita null. Assim o
+desempacotamento, que copia todos os campos e lê um `str` com
+`ref.as_non_null`, não para o programa no fim do laço, e montar o struct
+de `(False, unset())` é sempre seguro. O `Expr::Unset` é o mesmo da
+tentativa do campo, com o `""` para `str`.
+
+#### Os detalhes
+
+- O passo resolve o alias antes de decidir se a função devolve por
+  valor, porque o alias divide os slots da função que ele chama.
+- O emissor monta o struct em `invoke`, e assim o `copy_call` e toda
+  chamada fora de um `return` e de um `Stmt::Spread` passam pelo mesmo
+  lugar.
+- Um `Stmt::Spread` de um `Expr::New` avalia todos os campos antes de
+  guardar o primeiro, e `t = (t[1], t[0])` troca os dois.
+- O passo só troca uma atribuição com um alvo, com o rep exato da
+  classe.
+- Um campo de rep `None` não ganha variável nem resultado do wasm.
+- A variável trocada mantém o `VarId` antigo no primeiro campo, e o resto
+  da IR não muda.
+- O passo percorre também os `Example` e os `Expr::Block`.
+- Um `Stmt::Expr` com uma chamada que devolve por valor descarta cada
+  resultado com um `drop`.
+
+#### Os commits
+
+1. `compiler: convert each item of a returned tuple to its field`
+2. `compiler: return a new tuple as values of the wasm`
+3. `compiler: keep a tuple variable read by its fields as one per field`
+4. `compiler: spread a new tuple inside a returned tuple`
+5. `compiler: give SetIter and DictIter next() -> tuple[bool, T]`, com o
+   intrínseco `unset`, que só o protocolo usa
+
+Cada um tem os seus testes. O 1 testa `return False, None` numa função
+com `-> tuple[bool, str | None]`. O 2 testa o `is` e a montagem do
+struct numa lista, num `return` de despacho e numa recursão, uma função
+do aluno que devolve uma tupla chamada direto e passada como `Callable`,
+e `f()[0]`. O 3 testa uma variável lida por índice, que não entra, e o
+desempacotamento no nível do módulo. O 4 testa `return True, (k, v)`
+lido por `t[1][0]` e pelo par inteiro, com o `is` do par. O 5 testa um
+`for` até o fim sobre um `set[str]` e sobre o `.values()` de um
+`dict[str, str]`, os mesmos laços no nível do módulo, e a mudança do
+`dict` durante o laço.
 
 ## Testes
 
@@ -977,15 +1155,17 @@ dá `Unknown` ao valor de `yield from` sobre uma lista ou outro gerador, e
 ao `yield` de um gerador anotado com `-> Iterable[int]`, e o fork precisa
 disso corrigido antes de usar esses valores.
 
-Uma função com `yield` vira uma classe gerada, com o número do estado e o
-último item. O corpo usa os locais do wasm, como uma função comum, e a
+Uma função com `yield` vira uma classe gerada, com o número do estado e
+o último item. O corpo usa os locais do wasm, como uma função comum, e a
 cada `yield` guarda todos eles no objeto e os lê de volta na retomada.
 Isso vale também para as flags de definição, as células e o ambiente da
-closure, que hoje são locais do emissor. A lista dos locais que o gerador
-guarda sai do emissor, que é quem cria esses locais, e não de uma análise
-anterior que tente adivinhá-los. Uma análise assim causou vários crashes
-no backend do Gleam. Um local morto também fica guardado, e o objeto que
-ele aponta continua vivo até o gerador acabar.
+closure, que hoje são locais do emissor. A lista dos locais que o
+gerador guarda sai do emissor, que é quem cria esses locais, e não de
+uma análise anterior que tente adivinhá-los. Uma análise assim causou
+vários crashes no backend do Gleam. Um local morto também fica guardado,
+e o objeto que ele aponta continua vivo até o gerador acabar. Uma
+variável que o item 22 espalha vira vários locais, e o gerador guarda
+cada um.
 
 A lowering transforma só os comandos que têm um `yield` dentro. O corpo
 vira um laço com um `br_table` sobre o estado, e cada `yield` guarda o
@@ -1077,6 +1257,11 @@ programa pequeno.
 Em 14/nov/2026, depois da medida da seção "A lista como classe do
 prelude", o usuário decidiu que a lista vira a classe `List[T]` do
 prelude, antes da parte de lista do item 6.
+
+Em 20/nov/2026, depois das medidas da seção "O item 22", o usuário
+decidiu que o `next()` interno devolve `tuple[bool, T]`, como o
+`Option<T>` do Rust, no lugar do `next() -> bool` da decisão 3, e que a
+tupla volta por valor. O `StopIteration` continua só nos mesmos lugares.
 
 ## O que a revisão mudou
 
