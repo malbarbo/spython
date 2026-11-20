@@ -4,8 +4,8 @@
 //! only reads the fields makes no tuple.
 
 use crate::ir::{
-    Captured, ClassId, Expr, FuncId, Place, Program, Rep, Spread, Stmt, UserClass, Var, VarId,
-    Visit,
+    Captured, ClassId, Expr, Func, FuncId, Place, Program, Rep, Spread, Stmt, UserClass, Var,
+    VarId, Visit,
 };
 
 /// Marks each function whose every `return` gives a new tuple, as
@@ -24,9 +24,7 @@ use crate::ir::{
 /// value. An alias gives what its function gives.
 pub(crate) fn spread(program: &mut Program) {
     let classes = &program.classes;
-    let targets: Vec<FuncId> = (program.funcs.iter().enumerate())
-        .map(|(i, func)| func.alias.unwrap_or(FuncId::new(i)))
-        .collect();
+    let targets = targets(&program.funcs);
     let mut forms: Vec<Option<Spread>> = program
         .funcs
         .iter()
@@ -43,8 +41,11 @@ pub(crate) fn spread(program: &mut Program) {
             };
             let mut returns = Returns {
                 form: Some(form.clone()),
-                forms: &forms,
-                targets: &targets,
+                given: Given {
+                    classes,
+                    forms: &forms,
+                    targets: &targets,
+                },
             };
             returns.body(&mut func.body);
             if returns.form.as_ref() != Some(&form) {
@@ -98,43 +99,61 @@ fn meet(a: &Spread, b: &Spread) -> Spread {
     }
 }
 
-/// Narrows `form` to the form that every `return` of a function gives,
-/// and to `None` when a `return` gives no new tuple.
-struct Returns<'a> {
-    form: Option<Spread>,
+/// The id of the function that a call of each function of `funcs` runs,
+/// which is the function that its alias names, when it has one.
+fn targets(funcs: &[Func]) -> Vec<FuncId> {
+    (funcs.iter().enumerate())
+        .map(|(i, func)| func.alias.unwrap_or(FuncId::new(i)))
+        .collect()
+}
+
+/// The form that a value gives as a new tuple.
+struct Given<'a> {
+    classes: &'a [UserClass],
+    /// The form of each function that gives its tuple as values, by the id
+    /// of the function that [`targets`] gives.
     forms: &'a [Option<Spread>],
     targets: &'a [FuncId],
 }
 
-impl Returns<'_> {
-    /// The part of `form` that `value` gives as a new tuple, and `None`
-    /// when `value` is no new tuple of the class of `form`.
-    fn narrow(&self, form: Spread, value: &Expr) -> Option<Spread> {
+impl Given<'_> {
+    /// The form that `value` gives as a new tuple, and `None` when it is
+    /// no new tuple. A new tuple is an [`Expr::New`] of a tuple, a call of
+    /// a function that gives its tuple as values, or [`Expr::Unset`] of a
+    /// tuple, which gives any form.
+    fn of(&self, value: &Expr) -> Option<Spread> {
         match value {
-            Expr::New { class, fields } if *class == form.class => Some(Spread {
-                class: form.class,
-                fields: (form.fields.into_iter().zip(fields))
-                    .map(|(sub, field)| sub.and_then(|sub| self.narrow(sub, field)))
-                    .collect(),
-            }),
+            Expr::New { class, fields } => {
+                tuple_class(self.classes, Rep::Object(*class))?;
+                Some(Spread {
+                    class: *class,
+                    fields: fields.iter().map(|field| self.of(field)).collect(),
+                })
+            }
             Expr::Call { func, .. } => {
                 let target = self.targets.get(func.index()).expect("a function");
-                let called = self.forms.get(target.index()).and_then(Option::as_ref);
-                called
-                    .filter(|called| called.class == form.class)
-                    .map(|called| meet(&form, called))
+                self.forms.get(target.index()).cloned().flatten()
             }
-            Expr::Unset(_) => Some(form),
+            Expr::Unset(rep) => tuple_class(self.classes, *rep).map(|c| widest(self.classes, c)),
             _ => None,
         }
     }
+}
+
+/// Narrows `form` to the form that every `return` of a function gives,
+/// and to `None` when a `return` gives no new tuple.
+struct Returns<'a> {
+    form: Option<Spread>,
+    given: Given<'a>,
 }
 
 impl Visit for Returns<'_> {
     fn stmt(&mut self, stmt: &mut Stmt) {
         if let Stmt::Return(value) = stmt {
             self.form = match (self.form.take(), value) {
-                (Some(form), Some(value)) => self.narrow(form, value),
+                (Some(form), Some(value)) => (self.given.of(value))
+                    .filter(|given| given.class == form.class)
+                    .map(|given| meet(&form, &given)),
                 _ => None,
             };
         }
@@ -162,10 +181,15 @@ pub(crate) fn unpack(program: &mut Program) {
         ..
     } = program;
     let forms: Vec<Option<Spread>> = funcs.iter().map(|func| func.spread.clone()).collect();
-    let mut uses = Uses {
-        local: false,
+    let targets = targets(funcs);
+    let given = Given {
         classes,
         forms: &forms,
+        targets: &targets,
+    };
+    let mut uses = Uses {
+        local: false,
+        given: &given,
         vars: tuple_vars(vars, 0, classes, |var| var.hidden),
     };
     uses.body(body);
@@ -185,8 +209,7 @@ pub(crate) fn unpack(program: &mut Program) {
     for func in funcs.iter_mut() {
         let mut uses = Uses {
             local: true,
-            classes,
-            forms: &forms,
+            given: &given,
             vars: tuple_vars(&func.vars, func.params as usize, classes, |_| true),
         };
         uses.body(&mut func.body);
@@ -387,9 +410,7 @@ fn field_path(expr: &Expr) -> Option<(Place, Vec<u32>)> {
 /// Each one that fails leaves `vars`.
 struct Uses<'a> {
     local: bool,
-    classes: &'a [UserClass],
-    /// The form of the tuple of each function that gives it as values.
-    forms: &'a [Option<Spread>],
+    given: &'a Given<'a>,
     vars: Vec<Option<Candidate>>,
 }
 
@@ -399,30 +420,6 @@ impl Uses<'_> {
             *var = None;
         }
     }
-
-    /// The form that `value` gives as a new tuple, and `None` when it is
-    /// no new tuple. A field of a new tuple that holds a new tuple or
-    /// [`Expr::Unset`] spreads.
-    fn given(&self, value: &Expr) -> Option<Spread> {
-        match value {
-            Expr::New { class, fields } => {
-                let reps = &self.classes.get(class.index()).expect("a class").fields;
-                Some(Spread {
-                    class: *class,
-                    fields: (fields.iter().zip(reps))
-                        .map(|(field, rep)| match field {
-                            Expr::Unset(_) => {
-                                tuple_class(self.classes, *rep).map(|c| widest(self.classes, c))
-                            }
-                            field => self.given(field),
-                        })
-                        .collect(),
-                })
-            }
-            Expr::Call { func, .. } => self.forms.get(func.index()).cloned().flatten(),
-            _ => None,
-        }
-    }
 }
 
 impl Visit for Uses<'_> {
@@ -430,7 +427,7 @@ impl Visit for Uses<'_> {
         match stmt {
             Stmt::Assign { targets, value } => match targets.as_slice() {
                 [place] => {
-                    let given = self.given(value);
+                    let given = self.given.of(value);
                     let var = in_scope(self.local, *place).and_then(|i| self.vars.get_mut(i));
                     if let Some(Some(candidate)) = var {
                         match given.filter(|given| given.class == candidate.given.class) {
