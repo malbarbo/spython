@@ -1,6 +1,9 @@
 """The iterators of the prelude. A `for` over one of them calls `next`, which gives `True` and the
 next item, or `False` past the last one, without an exception."""
 
+# The checker of spython takes `Callable` from `typing` alone.
+from typing import Callable  # noqa: UP035
+
 from __spython_prelude__.intrinsics import Array, array_get, array_len, unset
 from __spython_prelude__.list import List
 from __spython_prelude__.tuple import Tuple
@@ -290,3 +293,158 @@ class Zip5[A, B, C, D, E](Iter[tuple[A, B, C, D, E]]):
                 zip_error(4, "shorter")
             return False, unset()
         return True, (a, b, c, d, e)
+
+
+class Map[R](Iter[R]):
+    """The object of `map`, which gives the result of a function for the items of its iterators.
+    Each class `Map<n>` extends it for a function of `n` parameters."""
+
+    def next(self) -> tuple[bool, R]:
+        return False, unset()
+
+
+class Map1[A, R](Map[R]):
+    f: Callable[[A], R]
+    a: Iter[A]
+
+    def __init__(self, f: Callable[[A], R], a: Iter[A]) -> None:
+        self.f = f
+        self.a = a
+
+    def next(self) -> tuple[bool, R]:
+        found, a = self.a.next()
+        if not found:
+            return False, unset()
+        f = self.f
+        return True, f(a)
+
+
+class Map2[A, B, R](Map[R]):
+    f: Callable[[A, B], R]
+    a: Iter[A]
+    b: Iter[B]
+
+    def __init__(self, f: Callable[[A, B], R], a: Iter[A], b: Iter[B]) -> None:
+        self.f = f
+        self.a = a
+        self.b = b
+
+    def next(self) -> tuple[bool, R]:
+        found, a = self.a.next()
+        if not found:
+            return False, unset()
+        found, b = self.b.next()
+        if not found:
+            return False, unset()
+        f = self.f
+        return True, f(a, b)
+
+
+class Map3[A, B, C, R](Map[R]):
+    f: Callable[[A, B, C], R]
+    a: Iter[A]
+    b: Iter[B]
+    c: Iter[C]
+
+    def __init__(
+        self, f: Callable[[A, B, C], R], a: Iter[A], b: Iter[B], c: Iter[C]
+    ) -> None:
+        self.f = f
+        self.a = a
+        self.b = b
+        self.c = c
+
+    def next(self) -> tuple[bool, R]:
+        found, a = self.a.next()
+        if not found:
+            return False, unset()
+        found, b = self.b.next()
+        if not found:
+            return False, unset()
+        found, c = self.c.next()
+        if not found:
+            return False, unset()
+        f = self.f
+        return True, f(a, b, c)
+
+
+class Map4[A, B, C, D, R](Map[R]):
+    f: Callable[[A, B, C, D], R]
+    a: Iter[A]
+    b: Iter[B]
+    c: Iter[C]
+    d: Iter[D]
+
+    def __init__(
+        self,
+        f: Callable[[A, B, C, D], R],
+        a: Iter[A],
+        b: Iter[B],
+        c: Iter[C],
+        d: Iter[D],
+    ) -> None:
+        self.f = f
+        self.a = a
+        self.b = b
+        self.c = c
+        self.d = d
+
+    def next(self) -> tuple[bool, R]:
+        found, a = self.a.next()
+        if not found:
+            return False, unset()
+        found, b = self.b.next()
+        if not found:
+            return False, unset()
+        found, c = self.c.next()
+        if not found:
+            return False, unset()
+        found, d = self.d.next()
+        if not found:
+            return False, unset()
+        f = self.f
+        return True, f(a, b, c, d)
+
+
+class Map5[A, B, C, D, E, R](Map[R]):
+    f: Callable[[A, B, C, D, E], R]
+    a: Iter[A]
+    b: Iter[B]
+    c: Iter[C]
+    d: Iter[D]
+    e: Iter[E]
+
+    def __init__(
+        self,
+        f: Callable[[A, B, C, D, E], R],
+        a: Iter[A],
+        b: Iter[B],
+        c: Iter[C],
+        d: Iter[D],
+        e: Iter[E],
+    ) -> None:
+        self.f = f
+        self.a = a
+        self.b = b
+        self.c = c
+        self.d = d
+        self.e = e
+
+    def next(self) -> tuple[bool, R]:
+        found, a = self.a.next()
+        if not found:
+            return False, unset()
+        found, b = self.b.next()
+        if not found:
+            return False, unset()
+        found, c = self.c.next()
+        if not found:
+            return False, unset()
+        found, d = self.d.next()
+        if not found:
+            return False, unset()
+        found, e = self.e.next()
+        if not found:
+            return False, unset()
+        f = self.f
+        return True, f(a, b, c, d, e)

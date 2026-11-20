@@ -29,6 +29,7 @@ impl<'a> Lowering<'a, '_> {
         }
         match (class.name.as_str(), args.as_slice()) {
             ("enumerate", _) => Some(("iterators", "Enumerate", args)),
+            ("map", _) => Some(("iterators", "Map", args)),
             ("zip", [Shape::Tuple(items)]) => {
                 let name =
                     ["Zip1", "Zip2", "Zip3", "Zip4", "Zip5"].get(items.len().checked_sub(1)?)?;
@@ -59,6 +60,18 @@ impl<'a> Lowering<'a, '_> {
         let next = self.method(class, "next")?.func();
         let step = self.funcs.borrow().get(next).ret.class()?;
         Some(self.classes.borrow().get(step).fields.get(1)?.1)
+    }
+
+    /// What the type variable of `Iter` stands for in the copy of `Iter`
+    /// that `class`, an iterator, descends from.
+    fn iterator_arg(&self, class: ClassId) -> TypeArg {
+        let chain: Vec<ClassId> = self.classes.borrow().chain(class).collect();
+        let iter = chain
+            .into_iter()
+            .find(|class| self.is_copy(*class, "iterators", "Iter"))
+            .expect("an iterator");
+        let mut args = self.copy_args(iter).expect("a copy of Iter");
+        args.remove(0)
     }
 
     /// The copy of the class `name` of the module `module` of the prelude
@@ -224,6 +237,32 @@ impl<'a> Lowering<'a, '_> {
             }
             None => Expr::Bool(false),
         });
+        self.new_iterator(call, class, args)
+    }
+
+    /// `map` of a function and one to five iterables, an object of a class
+    /// `Map<n>` of the prelude over an iterator of each iterable. The items
+    /// of each iterator go to the function, whose results come out.
+    pub(super) fn map(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let (func, iterables) = match (&*call.arguments.args, &*call.arguments.keywords) {
+            ([func, iterables @ ..], []) if (1..=5).contains(&iterables.len()) => (func, iterables),
+            _ => return Err(unsupported(call, "this call of map")),
+        };
+        let Some(Rep::Object(map)) = self.rep_of(expr_shape(self.model(), call)) else {
+            return Err(unsupported(call, "this call of map"));
+        };
+        let func = self.expr(func)?;
+        let its = iterables
+            .iter()
+            .map(|iterable| self.iter_of(iterable))
+            .collect::<Result<Vec<_>, Error>>()?;
+        let mut types: Vec<TypeArg> = its
+            .iter()
+            .map(|it| self.iterator_arg(it.rep().class().expect("an iterator")))
+            .collect();
+        types.extend(self.copy_args(map).expect("a copy of Map"));
+        let class = self.iterator_class("iterators", &format!("Map{}", its.len()), types);
+        let args = std::iter::once(func).chain(its).collect();
         self.new_iterator(call, class, args)
     }
 

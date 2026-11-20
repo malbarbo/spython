@@ -164,3 +164,57 @@ fn a_strict_zip_raises_at_an_argument_of_another_length() {
         );
     }
 }
+
+#[test]
+fn map_gives_the_results_of_a_function() {
+    same_as_cpython(
+        "map_gives_the_results_of_a_function",
+        indoc! {"
+            def dobro(x: int) -> int:
+                return 2 * x
+
+
+            for y in map(dobro, [1, 2, 3]):
+                print(y)
+            for s in map(lambda c: c.upper(), 'ab'):
+                print(s)
+            for z in map(lambda a, b: a * b, [1, 2, 3], (4, 5)):
+                print(z)
+            for t in map(lambda a, b, c: a + b + c, 'ab', 'cd', 'ef'):
+                print(t)
+            idades = {'ana': 3, 'bia': 5}
+            for linha in map(lambda par: par[0] + '=' + str(par[1]), idades.items()):
+                print(linha)
+            for i, x in enumerate(map(dobro, [5, 6])):
+                print(i, x)
+            print([x + 1 for x in map(dobro, [7])])
+        "},
+    );
+}
+
+/// A `map` over a `list` and one over a `str` give values of `map[str]`,
+/// and `next` finds the class of each one.
+#[test]
+fn map_holds_a_function_of_any_arity() {
+    same_as_cpython(
+        "map_holds_a_function_of_any_arity",
+        indoc! {"
+            def mostra(m: 'map[str]') -> None:
+                for s in m:
+                    print(s)
+
+
+            def texto(n: int) -> str:
+                return '<' + str(n) + '>'
+
+
+            mostra(map(texto, [1, 2]))
+            mostra(map(lambda a, b: a + b, 'ab', 'cd'))
+            m = map(lambda x: x * 10, [1, 2])
+            for x in m:
+                print(x)
+            for x in m:
+                print('de novo', x)
+        "},
+    );
+}
