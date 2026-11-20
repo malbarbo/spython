@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::same_as_cpython;
+use super::{same_as_cpython, unsupported};
 
 #[test]
 fn enumerate_counts_the_items_of_any_iterable() {
@@ -357,5 +357,62 @@ fn a_range_raises_where_cpython_raises() {
         ("range_slice_step_zero", "print(range(3)[::0])"),
     ] {
         same_as_cpython(name, code);
+    }
+}
+
+/// A view of a `dict` sees each change of the `dict`.
+#[test]
+fn the_views_of_a_dict_are_values() {
+    same_as_cpython(
+        "the_views_of_a_dict_are_values",
+        indoc! {"
+            d = {'a': 1, 'b': 2}
+            ks = d.keys()
+            vs = d.values()
+            its = d.items()
+            print(ks, vs, its, len(ks), len(vs), len(its))
+            print('a' in ks, 'z' in ks, 2 in vs, 7 in vs, ('a', 1) in its, ('a', 2) in its)
+            d['c'] = 3
+            d.pop('a')
+            print(ks, vs, its, len(ks))
+            for k in ks:
+                print(k)
+            for v in vs:
+                print(v)
+            for k, v in its:
+                print(k, v)
+            for k in reversed(ks):
+                print(k)
+            for i, (k, v) in enumerate(its):
+                print(i, k, v)
+            print([v * 10 for v in vs])
+            vazio: dict[str, list[int]] = {}
+            print(vazio.keys(), vazio.values(), vazio.items(), d.values() == d.values())
+            for view in [d.keys(), {'x': 0}.keys()]:
+                print(view, len(view))
+        "},
+    );
+}
+
+#[test]
+fn a_view_sees_a_change_of_its_dict_in_a_loop() {
+    same_as_cpython(
+        "a_view_sees_a_change_of_its_dict_in_a_loop",
+        indoc! {"
+            d = {'a': 1}
+            ks = d.keys()
+            for k in ks:
+                d[k + '!'] = 2
+        "},
+    );
+}
+
+#[test]
+fn a_comparison_of_a_view_is_unsupported() {
+    for source in [
+        "print({'a': 1}.keys() == {'a'})",
+        "print({'a': 1}.items() != {('a', 1)})",
+    ] {
+        assert_eq!(unsupported(source), "a comparison of a view of a dict");
     }
 }

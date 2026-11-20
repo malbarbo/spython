@@ -883,6 +883,28 @@ impl<'a> Lowering<'a, '_> {
     /// operand is a number. When one operand is a `float`, every operand
     /// becomes a `float`, which is exact for an `int`.
     fn compare(&self, c: &ast::ExprCompare) -> Result<Expr, Error> {
+        // CPython compares a view of the keys or of the items of a `dict` as
+        // a `set`, which the compiler does not do yet. The prelude compares
+        // such a view by identity, as in a list of views.
+        let set_view = |node: &ast::Expr| {
+            self.rep_of(expr_shape(self.model(), node))
+                .and_then(|rep| rep.class())
+                .is_some_and(|class| self.is_set_view(class))
+        };
+        let compares = |op: &ast::CmpOp| {
+            !matches!(
+                op,
+                ast::CmpOp::In | ast::CmpOp::NotIn | ast::CmpOp::Is | ast::CmpOp::IsNot
+            )
+        };
+        if !self.in_prelude()
+            && c.ops
+                .iter()
+                .zip(c.operands.windows(2))
+                .any(|(op, pair)| compares(op) && pair.iter().any(set_view))
+        {
+            return Err(unsupported(c, "a comparison of a view of a dict"));
+        }
         if let ([op @ (ast::CmpOp::Is | ast::CmpOp::IsNot)], [left, right]) =
             (&*c.ops, &*c.operands)
         {

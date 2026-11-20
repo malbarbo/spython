@@ -29,6 +29,14 @@ impl<'a> Lowering<'a, '_> {
         if is_module(db, class.file, KnownModule::Typing) && class.name == "Iterator" {
             return Some(("iterators", "Iter", args));
         }
+        if is_module(db, class.file, KnownModule::CollectionsAbcInternal) {
+            return match class.name.as_str() {
+                "dict_keys" => Some(("dict", "DictKeys", args)),
+                "dict_values" => Some(("dict", "DictValues", args)),
+                "dict_items" => Some(("dict", "DictItems", args)),
+                _ => None,
+            };
+        }
         if !is_builtins(db, class.file) {
             return None;
         }
@@ -172,6 +180,36 @@ impl<'a> Lowering<'a, '_> {
             return None;
         }
         self.method_func(class, "iter")
+    }
+
+    /// `receiver.keys()`, `receiver.values()` or `receiver.items()` of
+    /// `call`, a view of `receiver`, a `dict`, and `None` for the call of
+    /// another method.
+    pub(super) fn dict_view(
+        &self,
+        call: &ast::ExprCall,
+        name: &str,
+        receiver: &Expr,
+    ) -> Option<ClassId> {
+        let class = receiver.rep().class()?;
+        if !self.is_copy(class, "dict", "Dict") || !call.arguments.is_empty() {
+            return None;
+        }
+        let view = match name {
+            "keys" => "DictKeys",
+            "values" => "DictValues",
+            "items" => "DictItems",
+            _ => return None,
+        };
+        let args = self.copy_args(class).expect("a copy of Dict");
+        Some(self.iterator_class("dict", view, args))
+    }
+
+    /// Returns `true` if `class` is a view of the keys or of the items of a
+    /// `dict`, `false` otherwise. CPython compares such a view as a `set`,
+    /// which the compiler does not do yet.
+    pub(super) fn is_set_view(&self, class: ClassId) -> bool {
+        self.is_copy(class, "dict", "DictKeys") || self.is_copy(class, "dict", "DictItems")
     }
 
     /// The call of `method`, a method without parameters other than `self`,

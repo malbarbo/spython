@@ -141,7 +141,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
         Unsupported,
         "a diagnostic of the checker, in 7k",
     ),
-    ("in_dict_keys", Unsupported, "part 7d"),
     ("input_l0", Unsupported, "slice 10"),
     ("int_big_mult", Differs, "slice 8"),
     ("int_pow_neg", Rejected, "the checker rejects it"),

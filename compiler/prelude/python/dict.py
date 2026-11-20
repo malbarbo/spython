@@ -502,3 +502,113 @@ class DictRevItemIter[K, V](DictRevIterBase[K, V, tuple[K, V]]):
         if i < 0:
             return False, unset()
         return True, (array_get(self.d.keys, i), array_get(self.d.values, i))
+
+
+class DictKeys[K, V]:
+    """The view of the keys of a `dict`, which sees each change of the `dict`."""
+
+    d: Dict[K, V]
+
+    def __init__(self, d: Dict[K, V]) -> None:
+        self.d = d
+
+    def __len__(self) -> int:
+        return self.d.used
+
+    def __contains__(self, key: K) -> bool:
+        return key in self.d
+
+    def __repr__(self) -> str:
+        """The `repr` of a list of the keys, as `dictview_repr` gives it."""
+        if in_repr(self):
+            return "..."
+        keys: list[K] = []
+        it = DictKeyIter(self.d)
+        found, key = it.next()
+        while found:
+            keys.append(key)
+            found, key = it.next()
+        return during_repr(self, "dict_keys(" + repr(keys) + ")")
+
+    def iter(self) -> DictKeyIter[K, V]:
+        return DictKeyIter(self.d)
+
+    def reversed(self) -> DictRevKeyIter[K, V]:
+        return DictRevKeyIter(self.d)
+
+
+class DictValues[K, V]:
+    """The view of the values of a `dict`, which sees each change of the `dict`."""
+
+    d: Dict[K, V]
+
+    def __init__(self, d: Dict[K, V]) -> None:
+        self.d = d
+
+    def __len__(self) -> int:
+        return self.d.used
+
+    def __contains__(self, x: V) -> bool:
+        it = DictValueIter(self.d)
+        found, value = it.next()
+        while found:
+            if same(value, x) or value == x:
+                return True
+            found, value = it.next()
+        return False
+
+    def __repr__(self) -> str:
+        if in_repr(self):
+            return "..."
+        values: list[V] = []
+        it = DictValueIter(self.d)
+        found, value = it.next()
+        while found:
+            values.append(value)
+            found, value = it.next()
+        return during_repr(self, "dict_values(" + repr(values) + ")")
+
+    def iter(self) -> DictValueIter[K, V]:
+        return DictValueIter(self.d)
+
+    def reversed(self) -> DictRevValueIter[K, V]:
+        return DictRevValueIter(self.d)
+
+
+class DictItems[K, V]:
+    """The view of the pairs of a `dict`, which sees each change of the `dict`."""
+
+    d: Dict[K, V]
+
+    def __init__(self, d: Dict[K, V]) -> None:
+        self.d = d
+
+    def __len__(self) -> int:
+        return self.d.used
+
+    def __contains__(self, item: tuple[K, V]) -> bool:
+        """Returns `True` if the `dict` has the key of `item` with a value equal to the value of
+        `item`, `False` otherwise, as `dictitems_contains` gives."""
+        key, x = item
+        ix = self.d.find(key, hash_of(key))
+        if ix < 0:
+            return False
+        value = array_get(self.d.values, ix)
+        return same(value, x) or value == x
+
+    def __repr__(self) -> str:
+        if in_repr(self):
+            return "..."
+        items: list[tuple[K, V]] = []
+        it = DictItemIter(self.d)
+        found, item = it.next()
+        while found:
+            items.append(item)
+            found, item = it.next()
+        return during_repr(self, "dict_items(" + repr(items) + ")")
+
+    def iter(self) -> DictItemIter[K, V]:
+        return DictItemIter(self.d)
+
+    def reversed(self) -> DictRevItemIter[K, V]:
+        return DictRevItemIter(self.d)
