@@ -416,6 +416,38 @@ impl Lowering<'_, '_> {
         Ok(self.new_tuple(class, fields))
     }
 
+    /// `node` as a value of `rep`, when `node` is a literal of a tuple and
+    /// `rep` holds a plain tuple of the same length, and `None` otherwise.
+    /// The literal becomes a new tuple of the class of `rep`, with each
+    /// item converted to the rep of its field, so the value is a new tuple
+    /// even where the literal has a narrower type, as `(False, None)` has
+    /// for a `tuple[bool, str | None]`.
+    pub(super) fn tuple_as(&self, node: &ast::Expr, rep: Rep) -> Option<Result<Expr, Error>> {
+        let ast::Expr::Tuple(tuple) = node else {
+            return None;
+        };
+        let class = rep
+            .class()
+            .filter(|class| self.is_tuple(*class) && !self.may_be_named(*class))?;
+        let reps = self.field_reps(class);
+        if reps.len() != tuple.elts.len() || tuple.elts.iter().any(ast::Expr::is_starred_expr) {
+            return None;
+        }
+        let fields = tuple
+            .elts
+            .iter()
+            .zip(reps)
+            .map(|(elt, rep)| {
+                self.tuple_as(elt, rep)
+                    .unwrap_or_else(|| self.literal_item(elt, rep))
+            })
+            .collect::<Result<_, _>>();
+        Some(fields.map(|fields| {
+            let value = self.new_tuple(class, fields);
+            self.coerce(value, rep).expect("a rep of the class")
+        }))
+    }
+
     /// A new tuple of `class` with the values of `fields`, which run in
     /// order.
     pub(super) fn new_tuple(&self, class: ClassId, fields: Vec<Expr>) -> Expr {

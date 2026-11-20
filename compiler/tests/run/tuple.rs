@@ -452,3 +452,31 @@ fn tuples_of_two_types_compare_their_items_first() {
         "},
     );
 }
+
+/// The `return` of a literal whose items are narrower than the fields of
+/// the result converts each item to its field.
+#[test]
+fn a_returned_tuple_converts_each_item_to_its_field() {
+    same_as_cpython(
+        "a_returned_tuple_converts_each_item_to_its_field",
+        indoc! {"
+            def busca(xs: list[str], x: str) -> tuple[bool, str | None]:
+                for y in xs:
+                    if y == x:
+                        return True, y
+                return False, None
+
+
+            def par(n: int) -> tuple[int | str, tuple[float, str | None]]:
+                if n > 0:
+                    return n, (n * 0.5, None)
+                return 'zero', (1.5, 'z')
+
+
+            print(busca(['a', 'b'], 'b'), busca([], 'c'))
+            achou, valor = busca(['x'], 'y')
+            print(achou, valor is None)
+            print(par(2), par(0), par(1)[1][0] + 0.5)
+        "},
+    );
+}

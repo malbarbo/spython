@@ -893,10 +893,14 @@ impl<'a> Lowering<'a, '_> {
                 .coerce(Expr::None, ret)
                 .map(|value| Stmt::Return(Some(value)))
                 .ok_or_else(|| unsupported(r, "a return of None")),
-            Some(value) => self
-                .coerce(self.expr(value)?, ret)
-                .map(|value| Stmt::Return(Some(value)))
-                .ok_or_else(|| unsupported(value, "a return of this type")),
+            Some(value) => {
+                if let Some(value) = self.tuple_as(value, ret) {
+                    return value.map(|value| Stmt::Return(Some(value)));
+                }
+                self.coerce(self.expr(value)?, ret)
+                    .map(|value| Stmt::Return(Some(value)))
+                    .ok_or_else(|| unsupported(value, "a return of this type"))
+            }
         }
     }
 }
