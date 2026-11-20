@@ -105,6 +105,9 @@ pub(crate) struct Var {
     /// have no value at the capture. The variable lives in a cell that the
     /// two functions share.
     pub cell: bool,
+    /// `true` for a variable that no name of the program reads, as the one
+    /// that holds the tuple of `x, y = f()`.
+    pub hidden: bool,
 }
 
 /// A function of the module.
@@ -283,6 +286,13 @@ pub(crate) enum Stmt {
     Copy {
         from: VarId,
         to: Place,
+    },
+    /// The fields of `value`, a new tuple, go to the variables of
+    /// `targets`, one for each field with a value, after every field has
+    /// its value. Each variable has the rep of its field.
+    Spread {
+        value: Expr,
+        targets: Vec<Place>,
     },
     /// The `def` of the function, from which on a call finds it.
     Def(FuncId),
@@ -1650,7 +1660,10 @@ impl Stmt {
     /// `self`.
     pub fn walk<V: Visit + ?Sized>(&mut self, v: &mut V) {
         match self {
-            Stmt::Expr(value) | Stmt::Exit(value) | Stmt::Assign { value, .. } => v.expr(value),
+            Stmt::Expr(value)
+            | Stmt::Exit(value)
+            | Stmt::Assign { value, .. }
+            | Stmt::Spread { value, .. } => v.expr(value),
             Stmt::Return(value) => {
                 if let Some(value) = value {
                     v.expr(value);

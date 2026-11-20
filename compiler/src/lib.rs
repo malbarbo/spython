@@ -112,6 +112,7 @@ pub fn compile_tests(
 
 fn module(mut program: ir::Program) -> Result<Module, Error> {
     spread::spread(&mut program);
+    spread::unpack(&mut program);
     let (bytes, map) = emit::emit(&program);
     validate(&bytes).map_err(Error::Invalid)?;
     Ok(Module {

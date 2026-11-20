@@ -431,6 +431,12 @@ impl Emitter<'_> {
                     f.free(temp);
                 }
             }
+            Stmt::Spread { value, targets } => {
+                self.values(f, value);
+                for place in targets.iter().rev() {
+                    self.store(f, *place);
+                }
+            }
             Stmt::Copy { from, to } => {
                 let (from_rep, to_rep) = (self.var(Place::Global(*from)).rep, self.var(*to).rep);
                 self.bound(f, Binding::Global(*from));
@@ -1026,7 +1032,8 @@ impl Emitter<'_> {
     }
 
     /// Pushes the fields of `value`, a new tuple, as the values of the wasm
-    /// that a function with [`crate::ir::Func::spread`] gives.
+    /// that a function with [`crate::ir::Func::spread`] gives and that
+    /// [`Stmt::Spread`] takes.
     fn values(&mut self, f: &mut FuncState, value: &Expr) {
         match value {
             Expr::New { fields, .. } => {

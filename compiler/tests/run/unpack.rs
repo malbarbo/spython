@@ -217,3 +217,60 @@ fn what_an_unpacking_lacks_yet_is_unsupported() {
     "};
     assert_eq!(unsupported(source), "an unpacking of a value of this type");
 }
+
+/// A variable that holds a new tuple and that the program reads only by
+/// its fields becomes one variable per field, in a function and in the
+/// module. A variable read whole, or by an index that the checker does
+/// not know, keeps the tuple.
+#[test]
+fn a_tuple_read_by_its_fields_is_one_variable_per_field() {
+    same_as_cpython(
+        "a_tuple_read_by_its_fields_is_one_variable_per_field",
+        indoc! {"
+            def divide(a: int, b: int) -> tuple[int, int]:
+                return a // b, a % b
+
+
+            def nome(n: int) -> tuple[str, None, float]:
+                return str(n), None, n / 2
+
+
+            def soma(n: int) -> int:
+                total = 0
+                for i in range(n):
+                    q, r = divide(i * 7, 3)
+                    total += q * r
+                t: tuple[int, str] = (n, 'n')
+                t = (t[0] + 1, t[1] * 2)
+                u = divide(n, 2)
+                print(t[0], t[1], u[0], u[1], t)
+                v = divide(n, 3)
+                print(v[n % 2], v)
+                return total
+
+
+            def troca(n: int) -> tuple[int, int]:
+                p: tuple[int, int] = (n, n + 1)
+                p = (p[1], p[0])
+                print(p[0], p[1])
+                p = (p[1] * 10, p[0])
+                return p
+
+
+            print(soma(10), troca(4))
+            q, r = divide(17, 5)
+            print(q, r)
+            def usa(n: int) -> None:
+                for i in range(n):
+                    t = nome(i)
+                    print(t[0], t[1], t[2])
+
+
+            usa(3)
+            x, (y, z) = 1, divide(8, 3)
+            print(x, y, z)
+            w = divide(9, 2)
+            print(w[0], w)
+        "},
+    );
+}

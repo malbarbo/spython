@@ -390,6 +390,7 @@ impl Vars {
 
     fn add(&mut self, name: &str, rep: Rep) {
         let id = self.add_unnamed(rep);
+        self.get_mut(id).hidden = false;
         self.ids.insert(name.to_owned(), id);
     }
 
@@ -400,6 +401,7 @@ impl Vars {
             flagged: false,
             ordered: false,
             cell: false,
+            hidden: true,
         });
         VarId::new(self.list.len() - 1)
     }
@@ -1382,15 +1384,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// from its signature, and a local of each rep of `locals`.
     fn func_of_sig(&self, id: FuncId, frame: bool, locals: &[Rep], body: Vec<Stmt>) -> Func {
         let sig = self.funcs.borrow().get(id).clone();
-        let vars = sig
-            .params
-            .iter()
-            .chain(locals)
-            .map(|rep| Var {
+        let params = sig.params.iter().map(|rep| (rep, false));
+        let vars = params
+            .chain(locals.iter().map(|rep| (rep, true)))
+            .map(|(rep, hidden)| Var {
                 rep: *rep,
                 flagged: false,
                 ordered: false,
                 cell: false,
+                hidden,
             })
             .collect();
         Func::new(frame, sig.params.len(), vars, sig.ret, body)
