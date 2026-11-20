@@ -274,3 +274,27 @@ fn a_tuple_read_by_its_fields_is_one_variable_per_field() {
         "},
     );
 }
+
+/// A field of a tuple that no read reads spreads too, so the assignment
+/// makes no tuple for it.
+#[test]
+fn a_field_that_no_read_reads_spreads() {
+    same_as_cpython(
+        "a_field_that_no_read_reads_spreads",
+        indoc! {"
+            def inner(n: int) -> tuple[int, tuple[int, list[int]]]:
+                return n, (n, [n])
+
+
+            def usa(n: int) -> None:
+                for i in range(n):
+                    t = inner(i)
+                    print(t[0])
+                    u = inner(i + 10)
+                    print(u[1][1])
+
+
+            usa(3)
+        "},
+    );
+}

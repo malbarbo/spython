@@ -343,16 +343,19 @@ impl Reads {
     }
 
     /// The form of a tuple of `class` with these reads, where a field that
-    /// holds a tuple spreads when each read of it reads a field of it.
+    /// holds a tuple spreads when each read of it reads a field of it, or
+    /// when no read reads it, since no read then needs the tuple.
     fn form(&self, classes: &[UserClass], class: ClassId) -> Spread {
         let fields = &classes.get(class.index()).expect("a class").fields;
         Spread {
             class,
             fields: (fields.iter().enumerate())
                 .map(|(i, rep)| {
-                    let reads = self.field(u32::try_from(i).expect("fewer than 2^32 fields"))?;
                     let class = tuple_class(classes, *rep)?;
-                    (!reads.whole && !reads.fields.is_empty()).then(|| reads.form(classes, class))
+                    match self.field(u32::try_from(i).expect("fewer than 2^32 fields")) {
+                        Some(reads) => (!reads.whole).then(|| reads.form(classes, class)),
+                        None => Some(widest(classes, class)),
+                    }
                 })
                 .collect(),
         }
