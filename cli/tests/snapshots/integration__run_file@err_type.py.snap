@@ -3,7 +3,7 @@ source: cli/tests/integration.rs
 ---
 STDOUT
 STDERR
-error[invalid-return-type]: Return type does not match returned value
+error[invalid-explicit-return]: Return type does not match returned value
  --> err_type.py:2:12
   |
 1 | def add(x: int, y: int) -> int:

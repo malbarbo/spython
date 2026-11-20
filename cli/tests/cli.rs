@@ -1715,7 +1715,7 @@ fn level5_checks_an_override_against_the_type_of_a_literal() {
         "},
     );
     assert!(!success);
-    assert!(err.contains("invalid-attribute-override"), "{err}");
+    assert!(err.contains("incompatible-attribute-override"), "{err}");
     assert!(err.contains("invalid-assignment"), "{err}");
     assert!(!err.contains("missing-attribute-annotation"), "{err}");
 }
@@ -2177,7 +2177,7 @@ fn level5_rejects_a_bool_where_the_annotation_says_int() {
     );
     assert!(!success);
     assert!(err.contains("invalid-assignment"), "stderr: {err}");
-    assert!(err.contains("invalid-return-type"), "stderr: {err}");
+    assert!(err.contains("invalid-explicit-return"), "stderr: {err}");
 }
 
 #[test]

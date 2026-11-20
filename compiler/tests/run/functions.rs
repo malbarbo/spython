@@ -261,7 +261,7 @@ fn a_call_before_the_def_in_the_module_raises_name_error() {
 fn a_function_that_may_end_without_a_return_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"
-                def f(n: int) -> int:  # ty: ignore[invalid-return-type]
+                def f(n: int) -> int:  # ty: ignore[invalid-implicit-return]
                     if n > 0:
                         return 1
             "}),
@@ -269,7 +269,7 @@ fn a_function_that_may_end_without_a_return_is_unsupported() {
     );
     assert_eq!(
         unsupported(indoc! {"
-                def f(n: int) -> int:  # ty: ignore[invalid-return-type]
+                def f(n: int) -> int:  # ty: ignore[invalid-implicit-return]
                     while True:
                         if n > 0:
                             break
@@ -279,7 +279,7 @@ fn a_function_that_may_end_without_a_return_is_unsupported() {
     );
     assert_eq!(
         unsupported(indoc! {"
-                def f(n: int) -> int:  # ty: ignore[invalid-return-type]
+                def f(n: int) -> int:  # ty: ignore[invalid-implicit-return]
                     while True:
                         while n > 0:
                             n = n - 1
