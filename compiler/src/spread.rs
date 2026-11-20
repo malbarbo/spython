@@ -15,8 +15,8 @@ use crate::ir::{
 /// and the recursion. A field spreads when every `return` gives a new
 /// tuple in it, and a call spreads only what its function spreads. A
 /// function that is the code of a value stays out, since
-/// every function of its type shares the type of the code. An alias gives
-/// what its function gives.
+/// every function of its type shares the type of the code. An alias keeps
+/// no form, since a call of it runs its function.
 pub(crate) fn spread(program: &mut Program) {
     let classes = &program.classes;
     let targets = targets(&program.funcs);
@@ -80,8 +80,8 @@ pub(crate) fn spread(program: &mut Program) {
             }
         }
     }
-    for (func, target) in program.funcs.iter_mut().zip(&targets) {
-        func.spread = forms.get(target.index()).cloned().flatten();
+    for (func, form) in program.funcs.iter_mut().zip(forms) {
+        func.spread = form;
     }
 }
 

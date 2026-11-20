@@ -220,7 +220,8 @@ pub(crate) struct Func {
     pub ret: Rep,
     /// The form of the tuple that the function gives as values of the
     /// wasm, when each `return` of it gives a new tuple. The call makes the
-    /// tuple from the values.
+    /// tuple from the values. An alias has none, and its function has the
+    /// form.
     pub spread: Option<Spread>,
     pub body: Vec<Stmt>,
 }
