@@ -13,12 +13,13 @@ use crate::ir::{
 /// class of the result, or a call of another marked function of the same
 /// class, which covers the function of the dispatch of a method and the
 /// recursion. A field of a tuple spreads too when each `return` gives a
-/// new tuple in it, and a call spreads only what the function that it
-/// calls spreads. The pass starts from every candidate with every field
-/// that may spread, and narrows the form of a function by its `return`s
-/// until nothing changes. So the values of a call never make a form that
-/// spreads more, which would read a field of a tuple that may not be
-/// there. The code of a value has the type of its type of
+/// new tuple or [`Expr::Unset`] in it, and a call spreads only what the
+/// function that it calls spreads. The pass starts from every candidate
+/// with every field that may spread, and narrows the form of a function by
+/// its `return`s until nothing changes. So the values of a call never make
+/// a form that spreads more, which would read a field of a tuple that may
+/// not be there, as the null of `unset()`. The code of a value has the
+/// type of its type of
 /// function, which every function of the type shares, so it gives one
 /// value. An alias gives what its function gives.
 pub(crate) fn spread(program: &mut Program) {
@@ -123,6 +124,7 @@ impl Returns<'_> {
                     .filter(|called| called.class == form.class)
                     .map(|called| meet(&form, called))
             }
+            Expr::Unset(_) => Some(form),
             _ => None,
         }
     }
@@ -162,6 +164,7 @@ pub(crate) fn unpack(program: &mut Program) {
     let forms: Vec<Option<Spread>> = funcs.iter().map(|func| func.spread.clone()).collect();
     let mut uses = Uses {
         local: false,
+        classes,
         forms: &forms,
         vars: tuple_vars(vars, 0, classes, |var| var.hidden),
     };
@@ -182,6 +185,7 @@ pub(crate) fn unpack(program: &mut Program) {
     for func in funcs.iter_mut() {
         let mut uses = Uses {
             local: true,
+            classes,
             forms: &forms,
             vars: tuple_vars(&func.vars, func.params as usize, classes, |_| true),
         };
@@ -383,6 +387,7 @@ fn field_path(expr: &Expr) -> Option<(Place, Vec<u32>)> {
 /// Each one that fails leaves `vars`.
 struct Uses<'a> {
     local: bool,
+    classes: &'a [UserClass],
     /// The form of the tuple of each function that gives it as values.
     forms: &'a [Option<Spread>],
     vars: Vec<Option<Candidate>>,
@@ -396,14 +401,24 @@ impl Uses<'_> {
     }
 
     /// The form that `value` gives as a new tuple, and `None` when it is
-    /// no new tuple. A field of a new tuple that holds a new tuple
-    /// spreads.
+    /// no new tuple. A field of a new tuple that holds a new tuple or
+    /// [`Expr::Unset`] spreads.
     fn given(&self, value: &Expr) -> Option<Spread> {
         match value {
-            Expr::New { class, fields } => Some(Spread {
-                class: *class,
-                fields: fields.iter().map(|field| self.given(field)).collect(),
-            }),
+            Expr::New { class, fields } => {
+                let reps = &self.classes.get(class.index()).expect("a class").fields;
+                Some(Spread {
+                    class: *class,
+                    fields: (fields.iter().zip(reps))
+                        .map(|(field, rep)| match field {
+                            Expr::Unset(_) => {
+                                tuple_class(self.classes, *rep).map(|c| widest(self.classes, c))
+                            }
+                            field => self.given(field),
+                        })
+                        .collect(),
+                })
+            }
             Expr::Call { func, .. } => self.forms.get(func.index()).cloned().flatten(),
             _ => None,
         }

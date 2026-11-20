@@ -24,6 +24,7 @@ from __spython_prelude__.intrinsics import (
     hash_slot,
     in_repr,
     same,
+    unset,
 )
 
 
@@ -398,19 +399,17 @@ class DictIter[K, V]:
     used: int
     # How many entries the loop has yet to see.
     left: int
-    # The entry of the last item that `next` found.
-    index: int
 
     def __init__(self, d: Dict[K, V]) -> None:
         self.d = d
         self.pos = 0
         self.used = d.used
         self.left = d.used
-        self.index = -1
 
-    def next(self) -> bool:
-        """Finds the next entry in the `dict`, and returns `False` past the last one. A change of
-        the size of the `dict`, or one more entry than the loop expects, raises `RuntimeError`."""
+    def next(self) -> tuple[bool, tuple[K, V]]:
+        """Returns `True` and the key and the value of the next entry of the `dict`, or `False`
+        past the last one. A change of the size of the `dict`, or one more entry than the loop
+        expects, raises `RuntimeError`."""
         d = self.d
         if self.used != d.used:
             raise RuntimeError("dictionary changed size during iteration")
@@ -419,16 +418,9 @@ class DictIter[K, V]:
         while i < n and not array_get(d.live, i):
             i += 1
         if i >= n:
-            return False
+            return False, unset()
         if self.left == 0:
             raise RuntimeError("dictionary keys changed during iteration")
         self.pos = i + 1
         self.left -= 1
-        self.index = i
-        return True
-
-    def key(self) -> K:
-        return array_get(self.d.keys, self.index)
-
-    def value(self) -> V:
-        return array_get(self.d.values, self.index)
+        return True, (array_get(d.keys, i), array_get(d.values, i))

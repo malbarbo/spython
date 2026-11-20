@@ -582,3 +582,30 @@ fn a_display_of_constants_has_the_order_of_cpython() {
         "},
     );
 }
+
+/// A `for` over a `set` reads the flag and the item that `next` gives as
+/// values, to the end of the `set`, in a function and in the module.
+#[test]
+fn a_for_over_a_set_runs_to_the_end() {
+    same_as_cpython(
+        "a_for_over_a_set_runs_to_the_end",
+        indoc! {"
+            def junta(s: set[str]) -> int:
+                n = 0
+                for x in s:
+                    n += len(x)
+                return n
+
+
+            s = {'a', 'bb', 'ccc'}
+            s.discard('bb')
+            print(junta(s), junta(set()))
+            total = 0
+            for x in s:
+                total += len(x)
+            print(total, sorted(x for x in s))
+            for x in s:
+                s.add(x + x)
+        "},
+    );
+}

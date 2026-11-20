@@ -923,6 +923,11 @@ pub(crate) enum Expr {
     /// The `hash` of a tuple before its first item, for a tuple whose
     /// items a loop takes one by one.
     HashTupleStart,
+    /// A value of `rep` that no read sees, as the item that `next` of an
+    /// iterator of the prelude gives past the last one. A `str` is `""`, a
+    /// number or a `bool` is 0, and a value whose type in the wasm takes
+    /// null is null.
+    Unset(Rep),
     /// The `hash` of a tuple up to an item, from the `hash` of the tuple
     /// before the item and the `hash` of the item.
     HashTupleItem {
@@ -1553,6 +1558,7 @@ impl Expr {
 
     pub fn rep(&self) -> Rep {
         match self {
+            Expr::Unset(rep) => *rep,
             Expr::Str(_)
             | Expr::Concat { .. }
             | Expr::StrOf { .. }
@@ -1767,6 +1773,7 @@ impl Expr {
             | Expr::Captured
             | Expr::CapturedException
             | Expr::HashTupleStart
+            | Expr::Unset(_)
             | Expr::LogicLeft(_)
             | Expr::Target(_)
             | Expr::ChainLeft(_)

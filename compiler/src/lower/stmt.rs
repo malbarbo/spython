@@ -528,8 +528,11 @@ impl<'a> Lowering<'a, '_> {
     /// over its `items()` with two names as the target, or over a `set`,
     /// and `None` for a `for` over another value. An object of `DictIter`
     /// or of `SetIter` of the prelude holds the place of the loop, and its
-    /// method `next` raises the errors of a `dict` or a `set` that changes,
-    /// at the iterable.
+    /// method `next` gives `True` and the item, or `False` past the last
+    /// one. It raises the errors of a `dict` or a `set` that changes, at
+    /// the iterable. The item of a `dict` is the pair of the key and the
+    /// value. A hidden variable holds what `next` gives, and the body reads
+    /// its fields.
     fn for_dict(
         &self,
         target: &ast::Expr,
@@ -549,40 +552,75 @@ impl<'a> Lowering<'a, '_> {
         let iter_rep = self.funcs.borrow().get(iter).ret;
         let iter_class = iter_rep.class().expect("an object of an iterator");
         let iter_var = self.hidden_var(iter_rep);
-        let read = || Expr::Load {
-            place: iter_var,
-            rep: iter_rep,
-            check: None,
+        let next = self
+            .method_func(iter_class, "next")
+            .expect("a method of the iterator");
+        let step_rep = self.funcs.borrow().get(next).ret;
+        let step_var = self.hidden_var(step_rep);
+        let field = |object: Expr, i: u32| {
+            let class = object.rep().class().expect("a tuple");
+            let rep = *self
+                .field_reps(class)
+                .get(i as usize)
+                .expect("a field of the tuple");
+            Expr::Field {
+                object: Box::new(object),
+                class,
+                field: i,
+                rep,
+            }
         };
-        let call = |name: &str| {
-            let func = self
-                .method_func(iter_class, name)
-                .expect("a method of the iterator");
-            let rep = self.funcs.borrow().get(func).ret;
-            generated_call(func, vec![read()], rep, site)
+        let item = || {
+            field(
+                Expr::Load {
+                    place: step_var,
+                    rep: step_rep,
+                    check: None,
+                },
+                1,
+            )
         };
         let mut lowered = match (part, target) {
+            _ if !self.is_copy(iter_class, "dict", "DictIter") => self.assign_to(target, item())?,
             ("items", ast::Expr::Tuple(tuple)) if tuple.elts.len() == 2 => {
                 let mut assigns = Vec::new();
-                for (target, name) in tuple.elts.iter().zip(["key", "value"]) {
-                    assigns.extend(self.assign_to(target, call(name))?);
+                for (target, i) in tuple.elts.iter().zip(0..) {
+                    assigns.extend(self.assign_to(target, field(item(), i))?);
                 }
                 assigns
             }
             ("items", target) => return Err(unsupported(target, "this target")),
             (part, target) => {
-                let name = if part == "keys" { "key" } else { "value" };
-                self.assign_to(target, call(name))?
+                let i = if part == "keys" { 0 } else { 1 };
+                self.assign_to(target, field(item(), i))?
             }
         };
         lowered.extend(body()?);
+        let read_iter = Expr::Load {
+            place: iter_var,
+            rep: iter_rep,
+            check: None,
+        };
         Ok(Some(vec![
             Stmt::Assign {
                 targets: vec![iter_var],
                 value: generated_call(iter, vec![dict], iter_rep, site),
             },
             Stmt::While {
-                cond: call("next"),
+                cond: Expr::Block {
+                    stmts: vec![Stmt::Assign {
+                        targets: vec![step_var],
+                        value: generated_call(next, vec![read_iter], step_rep, site),
+                    }],
+                    value: Box::new(field(
+                        Expr::Load {
+                            place: step_var,
+                            rep: step_rep,
+                            check: None,
+                        },
+                        0,
+                    )),
+                },
                 body: lowered,
                 else_: self.body(else_)?,
             },

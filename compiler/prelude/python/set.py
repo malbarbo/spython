@@ -20,6 +20,7 @@ from __spython_prelude__.intrinsics import (
     hash_slot,
     in_repr,
     same,
+    unset,
 )
 
 
@@ -468,18 +469,15 @@ class SetIter[T]:
     pos: int
     # The size of the `set` when the loop started.
     used: int
-    # The slot of the last item that `next` found.
-    index: int
 
     def __init__(self, s: Set[T]) -> None:
         self.s = s
         self.pos = 0
         self.used = s.used
-        self.index = -1
 
-    def next(self) -> bool:
-        """Finds the next item in the `set`, and returns `False` past the last one. A change of
-        the size of the `set` raises `RuntimeError`."""
+    def next(self) -> tuple[bool, T]:
+        """Returns `True` and the next item of the `set`, or `False` past the last one. A change
+        of the size of the `set` raises `RuntimeError`."""
         s = self.s
         if self.used != s.used:
             raise RuntimeError("Set changed size during iteration")
@@ -489,9 +487,5 @@ class SetIter[T]:
             i += 1
         self.pos = i + 1
         if i > mask:
-            return False
-        self.index = i
-        return True
-
-    def key(self) -> T:
-        return array_get(self.s.keys, self.index)
+            return False, unset()
+        return True, array_get(s.keys, i)

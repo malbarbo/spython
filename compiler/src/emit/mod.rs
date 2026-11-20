@@ -1039,8 +1039,8 @@ impl Emitter<'_> {
     /// Pushes the values of `value`, a new tuple of the class of `form`, in
     /// the form `form`, as a function with [`crate::ir::Func::spread`] gives
     /// them and [`Stmt::Spread`] takes them. The value gives each field
-    /// that `form` spreads as a new tuple or a call of a function that
-    /// spreads it.
+    /// that `form` spreads as a new tuple, a call of a function that
+    /// spreads it, or [`Expr::Unset`].
     fn push(&mut self, f: &mut FuncState, value: &Expr, form: &Spread) {
         match value {
             Expr::New { fields, .. } => {
@@ -1065,7 +1065,22 @@ impl Emitter<'_> {
                     self.reshape(f, &from, Some(form));
                 }
             }
+            Expr::Unset(_) => {
+                for rep in form.leaves(&self.program.classes) {
+                    self.unset(f, rep);
+                }
+            }
             _ => unreachable!("a new tuple"),
+        }
+    }
+
+    /// Pushes a value of `rep` that no read sees.
+    fn unset(&mut self, f: &mut FuncState, rep: Rep) {
+        match rep {
+            Rep::Str => self.reprs.str_literal(&mut self.m, f, ""),
+            Rep::Int => self.reprs.int_literal(f, 0),
+            Rep::Float => self.reprs.float_literal(f, 0.0),
+            rep => self.reprs.unset(f, rep),
         }
     }
 
@@ -1931,6 +1946,7 @@ impl Emitter<'_> {
                 self.reprs.new_object(f, *class);
             }
             Expr::Empty(class) => self.reprs.empty_object(f, *class),
+            Expr::Unset(rep) => self.unset(f, *rep),
             Expr::IsExact { value, class } => {
                 self.expr(f, value);
                 self.reprs.is_exact(f, *class);

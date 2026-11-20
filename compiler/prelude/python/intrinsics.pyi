@@ -38,6 +38,9 @@ def hash_shift(h: Hash) -> Hash:
 def hash_eq(a: Hash, b: Hash) -> bool:
     """Returns `True` if `a` and `b` are the same `hash`, `False` otherwise."""
 
+def unset[T]() -> T:
+    """A value that no read sees, as the item that `next` of an iterator gives past the last one."""
+
 def hash_tuple_start() -> Hash:
     """The `hash` of a tuple before its first item, as `tuplehash` starts it."""
 

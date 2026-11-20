@@ -1039,6 +1039,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             "hash_shift" => arg().map(Expr::HashShift),
             "hash_eq" => arg().zip(arg()).map(|(a, b)| Expr::HashEq(a, b)),
             "hash_tuple_start" => Some(Expr::HashTupleStart),
+            "unset" => self.rep_of(expr_shape(self.model(), call)).map(Expr::Unset),
             "hash_tuple_add" => arg()
                 .zip(arg())
                 .map(|(hash, item)| Expr::HashTupleItem { hash, item }),

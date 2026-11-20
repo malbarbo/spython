@@ -723,17 +723,41 @@ impl Reprs {
             Rep::Int => self.int.global_init(),
             Rep::Float => self.float.global_init(),
             Rep::Bool => ConstExpr::i32_const(0),
-            Rep::Str | Rep::StrOrNone => ConstExpr::ref_null(self.str.type_index().heap_type()),
-            Rep::Uniform => ConstExpr::ref_null(uniform::EQ),
-            Rep::Object(class) | Rep::ObjectOrNone(class) => {
-                ConstExpr::ref_null(self.class(class).heap_type())
-            }
-            Rep::Array(array) => ConstExpr::ref_null(self.array_type(array).heap_type()),
             Rep::Hash => ConstExpr::i64_const(0),
-            Rep::Func(ty) => ConstExpr::ref_null(self.func_value(ty).heap_type()),
             Rep::None => unreachable!("a variable of rep None"),
+            _ => ConstExpr::ref_null(self.null_type(rep)),
         };
         m.global(ty, &init)
+    }
+
+    /// Pushes a value of `rep` that no read sees, for a `bool`, a `hash` or
+    /// a rep of a reference whose value takes null.
+    pub fn unset(&self, f: &mut FuncState, rep: Rep) {
+        match rep {
+            Rep::Bool => {
+                f.ins().i32_const(0);
+            }
+            Rep::Hash => {
+                f.ins().i64_const(0);
+            }
+            _ => {
+                f.ins().ref_null(self.null_type(rep));
+            }
+        }
+    }
+
+    /// The heap type of the null of `rep`, a rep of a reference.
+    fn null_type(&self, rep: Rep) -> HeapType {
+        match rep {
+            Rep::Str | Rep::StrOrNone => self.str.type_index().heap_type(),
+            Rep::Uniform => uniform::EQ,
+            Rep::Object(class) | Rep::ObjectOrNone(class) => self.class(class).heap_type(),
+            Rep::Array(array) => self.array_type(array).heap_type(),
+            Rep::Func(ty) => self.func_value(ty).heap_type(),
+            Rep::Int | Rep::Float | Rep::Bool | Rep::Hash | Rep::None => {
+                unreachable!("a rep without a reference")
+            }
+        }
     }
 
     /// Pushes the value of `rep` that `global` holds.

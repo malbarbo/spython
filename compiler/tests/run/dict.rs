@@ -756,3 +756,48 @@ fn popitem_removes_the_last_item() {
         "},
     );
 }
+
+/// A `for` over a `dict` reads the flag and the item that `next` gives as
+/// values, to the end of the `dict`, in a function and in the module. A
+/// `str` past the last item is a valid `str` that no read sees.
+#[test]
+fn a_for_over_a_dict_runs_to_the_end() {
+    same_as_cpython(
+        "a_for_over_a_dict_runs_to_the_end",
+        indoc! {"
+            def junta(d: dict[str, str]) -> str:
+                s = ''
+                for v in d.values():
+                    s += v
+                for k in d:
+                    s += k
+                for k, v in d.items():
+                    s += k + v
+                return s
+
+
+            def conta(d: dict[str, list[int]]) -> int:
+                n = 0
+                for k, xs in d.items():
+                    xs.append(len(k))
+                    n += len(xs)
+                return n
+
+
+            d = {'a': 'x', 'b': 'y', 'c': 'z'}
+            d.pop('b')
+            print(junta(d), junta({}))
+            for v in d.values():
+                print(v)
+            for k, v in d.items():
+                print(k, v)
+            listas: dict[str, list[int]] = {'um': [1], 'dois': []}
+            print(conta(listas), listas)
+            n: dict[int, str | None] = {1: None, 2: 'b'}
+            for k, nada in n.items():
+                print(k, nada)
+            for k in d:
+                d[k + k] = k
+        "},
+    );
+}
