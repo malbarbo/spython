@@ -1449,6 +1449,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let [item] = <[Shape; 1]>::try_from(args).ok()?;
                 Some(Rep::Array(self.array_of(self.type_arg(item)?)))
             }
+            Shape::Instance(class, args)
+                if let Some((module, name)) = self.builtin_iterator(&class) =>
+            {
+                let unit = self.prelude_unit(module)?;
+                self.prelude_class(unit, name, args).map(Rep::Object)
+            }
             shape @ Shape::Instance(..) if self.family_of(&shape).is_some() => Some(Rep::Uniform),
             Shape::Instance(class, args)
                 if let Some(unit) = self.prelude.iter().find(|unit| unit.file == class.file) =>

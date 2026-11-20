@@ -26,6 +26,7 @@ mod functions;
 mod imports;
 mod int;
 mod isinstance;
+mod iterators;
 mod list;
 mod loops;
 mod math;

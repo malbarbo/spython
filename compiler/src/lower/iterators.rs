@@ -1,16 +1,35 @@
 //! The iterators of the prelude, whose classes extend `Iter[T]` of the
-//! module `iterators`. A `for` over an iterator calls its method `next`,
-//! which gives `True` and the next item, or `False` past the last one.
+//! module `iterators`, and the builtins that make one, as `enumerate`. A
+//! `for` over an iterator calls its method `next`, which gives `True` and
+//! the next item, or `False` past the last one.
 
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
+use ty_python_semantic::types::lowering::{ClassId as CheckerClass, expr_shape};
 
+use super::call::is_builtins;
 use super::class::{generated_call, widen};
 use super::{Lowering, TypeArg, read, unsupported};
 use crate::Error;
-use crate::ir::{ClassId, Expr, Site, Stmt};
+use crate::ir::{ClassId, Expr, Rep, Site, Stmt};
 
 impl<'a> Lowering<'a, '_> {
+    /// The module of the prelude and the name of the class that stands for
+    /// `class`, a class of the stubs of the builtins, and `None` for
+    /// another class.
+    pub(super) fn builtin_iterator(
+        &self,
+        class: &CheckerClass,
+    ) -> Option<(&'static str, &'static str)> {
+        if !is_builtins(self.model().db(), class.file) {
+            return None;
+        }
+        match class.name.as_str() {
+            "enumerate" => Some(("iterators", "Enumerate")),
+            _ => None,
+        }
+    }
+
     /// Returns `true` if `class` is a copy of `Iter` of the prelude or
     /// descends from one, `false` otherwise.
     pub(super) fn is_iterator(&self, class: ClassId) -> bool {
@@ -30,22 +49,51 @@ impl<'a> Lowering<'a, '_> {
 
     /// A new iterator over the value of `node`, which runs.
     pub(super) fn iter_of(&self, node: &ast::Expr) -> Result<Expr, Error> {
-        let Some((value, part)) = self.dict_loop(node) else {
+        let site = self.site(node.range());
+        if let Some((value, part)) = self.dict_loop(node) {
+            let value = self.iterable(value)?;
+            let Some(class) = value.rep().class() else {
+                return Err(unsupported(node, "an iterable of this type"));
+            };
+            let args = self.copy_args(class).expect("a copy of Dict or of Set");
+            let (module, name) = match part {
+                None => ("set", "SetIter"),
+                Some("keys") => ("dict", "DictKeyIter"),
+                Some("values") => ("dict", "DictValueIter"),
+                Some(_) => ("dict", "DictItemIter"),
+            };
+            let class = self.iterator_class(module, name, args);
+            return Ok(self.new_copy(class, vec![value], site));
+        }
+        let value = self.iterable(node)?;
+        self.iter_from(node, value, site)
+    }
+
+    /// A new iterator over `value`, the value of `node`, and `value` itself
+    /// when it is an iterator, as `iter` gives.
+    fn iter_from(&self, node: &ast::Expr, mut value: Expr, site: Site) -> Result<Expr, Error> {
+        if let Some(class) = self.tuple_object(value.rep()) {
+            if self.is_empty_tuple(class) {
+                return Err(unsupported(node, "an iterable of this type"));
+            }
+            value = self.as_copy(node, value)?.1;
+        }
+        let rep = value.rep();
+        let (name, args) = if let Some(class) = self.list_object(rep) {
+            ("ListIter", self.copy_args(class).expect("a copy of List"))
+        } else if let Some(class) = self.tuple_copy(rep) {
+            ("TupleIter", self.copy_args(class).expect("a copy of Tuple"))
+        } else if rep == Rep::Str {
+            ("StrIter", Vec::new())
+        } else if let Rep::Object(class) = rep
+            && self.is_iterator(class)
+        {
+            return Ok(value);
+        } else {
             return Err(unsupported(node, "an iterable of this type"));
         };
-        let value = self.iterable(value)?;
-        let Some(class) = value.rep().class() else {
-            return Err(unsupported(node, "an iterable of this type"));
-        };
-        let args = self.copy_args(class).expect("a copy of Dict or of Set");
-        let (module, name) = match part {
-            None => ("set", "SetIter"),
-            Some("keys") => ("dict", "DictKeyIter"),
-            Some("values") => ("dict", "DictValueIter"),
-            Some(_) => ("dict", "DictItemIter"),
-        };
-        let class = self.iterator_class(module, name, args);
-        Ok(self.new_copy(class, vec![value], self.site(node.range())))
+        let class = self.iterator_class("iterators", name, args);
+        Ok(self.new_copy(class, vec![value], site))
     }
 
     /// The call of the method `next` of `it`, an iterator, which finds the
@@ -94,5 +142,52 @@ impl<'a> Lowering<'a, '_> {
             else_: self.body(else_)?,
         });
         Ok(stmts)
+    }
+
+    /// `enumerate(iterable)` or `enumerate(iterable, start)`, an object of
+    /// `Enumerate` of the prelude over an iterator of `iterable`.
+    pub(super) fn enumerate(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let (iterable, start) = match (&*call.arguments.args, &*call.arguments.keywords) {
+            ([iterable], []) => (iterable, None),
+            ([iterable, start], []) => (iterable, Some(start)),
+            ([iterable], [keyword])
+                if keyword
+                    .arg
+                    .as_ref()
+                    .is_some_and(|arg| arg.as_str() == "start") =>
+            {
+                (iterable, Some(&keyword.value))
+            }
+            _ => return Err(unsupported(call, "this call of enumerate")),
+        };
+        let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), call)) else {
+            return Err(unsupported(call, "this call of enumerate"));
+        };
+        let it = self.iter_of(iterable)?;
+        let start = match start {
+            Some(start) => self.int_operand(start)?,
+            None => Expr::Int(0),
+        };
+        self.new_iterator(call, class, vec![it, start])
+    }
+
+    /// A new object of `class`, an iterator of the prelude, from `args`,
+    /// for `call`. An iterator whose items the parameter of `class` does
+    /// not hold is unsupported.
+    fn new_iterator(
+        &self,
+        call: &ast::ExprCall,
+        class: ClassId,
+        args: Vec<Expr>,
+    ) -> Result<Expr, Error> {
+        let (_, init) = self.plain_init(class).expect("an iterator with __init__");
+        let params = self.funcs.borrow().get(init).params.clone();
+        let args = args
+            .into_iter()
+            .zip(params)
+            .map(|(arg, rep)| self.coerce(arg, rep))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| unsupported(call, "an iterator of this type"))?;
+        Ok(self.new_copy(class, args, self.site(call.range())))
     }
 }
