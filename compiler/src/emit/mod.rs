@@ -1067,20 +1067,10 @@ impl Emitter<'_> {
             }
             Expr::Unset(_) => {
                 for rep in form.leaves(&self.program.classes) {
-                    self.unset(f, rep);
+                    self.reprs.unset(&mut self.m, f, rep);
                 }
             }
             _ => unreachable!("a new tuple"),
-        }
-    }
-
-    /// Pushes a value of `rep` that no read sees.
-    fn unset(&mut self, f: &mut FuncState, rep: Rep) {
-        match rep {
-            Rep::Str => self.reprs.str_literal(&mut self.m, f, ""),
-            Rep::Int => self.reprs.int_literal(f, 0),
-            Rep::Float => self.reprs.float_literal(f, 0.0),
-            rep => self.reprs.unset(f, rep),
         }
     }
 
@@ -1946,7 +1936,7 @@ impl Emitter<'_> {
                 self.reprs.new_object(f, *class);
             }
             Expr::Empty(class) => self.reprs.empty_object(f, *class),
-            Expr::Unset(rep) => self.unset(f, *rep),
+            Expr::Unset(rep) => self.reprs.unset(&mut self.m, f, *rep),
             Expr::IsExact { value, class } => {
                 self.expr(f, value);
                 self.reprs.is_exact(f, *class);

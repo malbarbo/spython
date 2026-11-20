@@ -730,10 +730,12 @@ impl Reprs {
         m.global(ty, &init)
     }
 
-    /// Pushes a value of `rep` that no read sees, for a `bool`, a `hash` or
-    /// a rep of a reference whose value takes null.
-    pub fn unset(&self, f: &mut FuncState, rep: Rep) {
+    /// Pushes a value of `rep` that no read sees.
+    pub fn unset(&mut self, m: &mut ModuleState, f: &mut FuncState, rep: Rep) {
         match rep {
+            Rep::Str => self.str_literal(m, f, ""),
+            Rep::Int => self.int_literal(f, 0),
+            Rep::Float => self.float_literal(f, 0.0),
             Rep::Bool => {
                 f.ins().i32_const(0);
             }
