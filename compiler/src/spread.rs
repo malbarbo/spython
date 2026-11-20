@@ -220,8 +220,8 @@ impl Visit for Returns {
 /// it, and one variable for the whole tuple otherwise, which the
 /// assignment makes once. The first field keeps the id of the variable. A
 /// variable with a flag, in a cell or that is a parameter stays. In the
-/// module, only a hidden variable changes, since a name may read the
-/// whole tuple where the compiler does not look.
+/// module, only a hidden variable changes, since the REPL will compile
+/// code that reads a named global after this pass.
 pub(crate) fn unpack(program: &mut Program) {
     let Program {
         body,
