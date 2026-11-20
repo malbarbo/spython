@@ -993,10 +993,13 @@ global com nome, como `t = f()` no topo do arquivo, não entra, porque
 outra função pode lê-lo inteiro.
 
 O passo também segue a forma. Um campo espalhado fica numa variável por
-campo de dentro quando toda leitura dele desce até um campo de dentro,
-como `t[1][0]`, e quando toda atribuição à variável o espalha. Se alguma leitura usa o par inteiro, como `p` em `for p
-in d.items()`, o `Stmt::Spread` monta o struct desse campo uma vez, na
-atribuição, e a variável guarda o struct. Assim duas leituras dão o
+campo de dentro quando toda atribuição à variável o espalha e toda
+leitura dele desce até um campo de dentro, como `t[1][0]`. Um campo que
+nenhuma leitura lê também fica espalhado, porque ninguém precisa do
+struct. Se alguma leitura usa o campo inteiro, como `t[1]` depois de
+`t = f()` com `f() -> tuple[int, tuple[int, int]]`, o `Stmt::Spread`
+monta o struct desse campo uma vez, na atribuição, e a variável guarda
+o struct. Assim duas leituras dão o
 mesmo objeto, com o mesmo `is`, e o par custa a alocação que o CPython
 também faz.
 
