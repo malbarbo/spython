@@ -2675,7 +2675,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The call of the method `attr` of the copy that `receiver`, a
     /// uniform value of a copy of `generic`, is an object of. The method
-    /// of the first copy of `generic` gives the types of the call.
+    /// of the first copy of `generic` gives the types of the call, and a
+    /// copy for values of any type stands for the first one before the
+    /// program makes any. A method that such a call reaches has the same
+    /// types in each copy.
     pub(super) fn copy_call(
         &self,
         call: &ast::ExprCall,
@@ -2686,7 +2689,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let name = attr.attr.as_str();
         let first = self
             .all_classes()
-            .find(|class| self.copy_generic(*class) == Some(generic));
+            .find(|class| self.copy_generic(*class) == Some(generic))
+            .or_else(|| self.any_copy(generic));
         let func = first
             .and_then(|class| self.method_func(class, name))
             .filter(|_| call.arguments.keywords.is_empty())
@@ -2727,6 +2731,30 @@ impl<'a, 'db> Lowering<'a, 'db> {
             rep: sig.ret,
             site: self.call_site(func, call),
         })
+    }
+
+    /// The copy of `generic` whose type variables stand for values of any
+    /// type.
+    fn any_copy(&self, generic: GenericId) -> Option<ClassId> {
+        let (file, name) = self
+            .classes
+            .borrow()
+            .generics
+            .iter()
+            .find(|(_, id)| **id == generic)
+            .map(|(key, _)| key.clone())?;
+        let unit = self.prelude_unit_of(file);
+        let def = *unit.classes.get(name.as_str())?;
+        let count = def
+            .type_params
+            .as_ref()
+            .map_or(0, |params| params.type_params.len());
+        // The call takes only the types of the methods of the copy.
+        let any = TypeArg {
+            rep: Rep::Uniform,
+            classes: Vec::new(),
+        };
+        self.prelude_class_of(unit, &name, vec![any; count])
     }
 
     /// The classes that a uniform value of `shape` may be and that `keep`
