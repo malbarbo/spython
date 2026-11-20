@@ -821,6 +821,44 @@ corpo do módulo. O primeiro nível do V8 não troca para o código otimizado
 no meio de um laço, e o jwonder mediu que um laço no `main` mede só esse
 nível.
 
+### O resultado da S1
+
+A S1 foi medida no deno 2.9, com o V8 15.0, num módulo escrito à mão. O
+laço percorre um iterador sobre um array e soma os itens. Cada forma
+roda numa instância nova do módulo, para que o V8 otimize o laço com o
+tamanho medido, e o tempo é o melhor de 12 execuções, em nanossegundos
+por laço completo.
+
+| itens | `next()` e `item()` | `try` na chamada | `try` na chamada, um só `StopIteration` | `try` fora do laço | `try` fora do laço, um só `StopIteration` |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 3 | 228 | 240 | 224 | 217 |
+| 1 | 4 | 216 | 214 | 219 | 212 |
+| 4 | 13 | 215 | 211 | 215 | 212 |
+| 16 | 47 | 224 | 221 | 224 | 221 |
+| 100 | 339 | 330 | 310 | 333 | 322 |
+| 1000 | 3231 | 1044 | 1033 | 1116 | 1062 |
+
+O fim de um laço por exceção custa cerca de 210 ns, onde quer que o
+`try_table` fique. Entrar num `try_table` não custa nada no V8, e o
+preço é o `throw` e o desempilhamento. Um `StopIteration` novo a cada
+fim custa o mesmo que um objeto único. Um laço de 4 itens fica 16 vezes
+mais caro, e um laço interno paga esse preço uma vez por volta do laço
+de fora. O `try` em volta do laço inteiro ainda pegaria um
+`StopIteration` lançado pelo corpo do `for`, que no Python escapa, e
+precisaria de uma marca escrita a cada volta para separar os dois casos.
+
+Por item, o `__next__` sai mais barato, com cerca de 1 ns contra 3. O V8
+desenrola o laço que só sai por exceção e não desenrola o outro, e com
+`--no-wasm-loop-unrolling` a diferença cai para 2 ns contra 2,9. O resto
+vem do `item()`, que relê a posição e subtrai 1. O mesmo laço escrito sem
+as duas chamadas leva 0,9 ns por item. O corpo de um `for` de verdade já
+passa do tamanho que o V8 desenrola.
+
+A medida confirma a decisão 3. Os iteradores do prelude implementam
+`next()` e `item()`, e o `__next__` público fica numa base comum, escrito
+uma vez sobre os dois. O item 22 mede se o `next()` deve guardar o item
+num campo, para que o `item()` não releia a posição.
+
 ## Testes
 
 - Cada parte traz os testes do que compila, em `compiler/tests/run/`, com
