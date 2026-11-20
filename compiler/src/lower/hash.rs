@@ -123,8 +123,14 @@ impl Lowering<'_, '_> {
     fn class_hashable(&self, class: ClassId, seen: &mut HashSet<ClassId>) -> bool {
         match self.hash_source(class) {
             Source::Method(_) | Source::Name(_) => true,
-            // A uniform item may hold a value without a `hash`.
-            Source::Copy(func) => self.rep_hashable(self.copy_item(self.receiver(func)), seen),
+            // A copy of a class of the prelude has a `hash` when each of its
+            // type variables stands for values with a `hash`, and a uniform
+            // item may hold a value without one.
+            Source::Copy(func) => self
+                .copy_args(self.receiver(func))
+                .unwrap_or_default()
+                .into_iter()
+                .all(|arg| self.rep_hashable(arg.rep, seen)),
             // The checker gives no type to the items of a class of a tuple.
             Source::Fields(owner) if self.is_tuple(owner) => self
                 .field_reps(owner)
