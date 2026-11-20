@@ -194,11 +194,11 @@ análise achou.
 **7d. A iteração do prelude**
 
 21. Os limites do `ty` da seção "Os limites do checker", no fork.
-22. O protocolo interno `next() -> bool`, com `item()`, em todo iterador
-    do prelude.
-23. Em Python no prelude, `enumerate`, `zip`, `map`, `filter`, `reversed`,
-    o objeto `range` e as views `keys()`, `values()` e `items()`. O
-    `frozenset`, uma cópia do `Set` sem os métodos que mudam o conjunto,
+22. O protocolo interno `next() -> bool`, com `item()`, no `DictIter` e
+    no `SetIter`, com o item guardado num campo pelo `next()`.
+23. Em Python no prelude, o iterador da lista e o da tupla,
+    `enumerate`, `zip`, `map`, `filter`, `reversed`, o objeto `range` e
+    as views `keys()`, `values()` e `items()`. O `frozenset`, uma cópia do `Set` sem os métodos que mudam o conjunto,
     com o `hash` do `frozenset` do CPython.
 24. `Iterable[T]` e `Iterator[T]` como tipo de parâmetro, de variável e de
     resultado, e `Sequence[T]` e `Mapping[K, V]`, pelo nó `Implements` da
@@ -210,7 +210,8 @@ análise achou.
     `math.sumprod` e `math.dist`.
 26. O desempacotamento de um iterável e o `*` e o `**` numa literal e numa
     chamada, como `[*xs, *ys]`, `{**d}`, `{*xs}` e `f(*xs)`.
-27. `iter` e `next` sobre os iteradores do prelude.
+27. `iter` e `next` sobre os iteradores do prelude, e o `__next__`
+    público numa base comum.
 
 **7e. `match`**
 
@@ -419,7 +420,8 @@ during string formatting`.
 O prelude já itera um `dict` por um protocolo interno: `DictIter.next()`
 devolve `bool` e `key()` e `value()` leem o item. A proposta generaliza
 esse protocolo. Todo iterador do prelude tem `next() -> bool` e
-`item() -> T`, e o `for` chama os dois sem exceção nenhuma. O `__next__`
+`item() -> T`, e o `for` chama os dois sem exceção nenhuma. O `next()`
+guarda o item num campo, e o `item()` lê esse campo. O `__next__`
 público de um iterador do prelude é escrito em Python sobre os dois, e
 lança `StopIteration` no fim.
 
@@ -435,10 +437,11 @@ restaura o global da exceção tratada, como toda saída de uma função com
 `StopIteration` como `__context__`, e o traceback o mostraria com
 "During handling of the above exception", o que o CPython não faz.
 
-O `for` sobre um `str` e sobre um `range` não muda e continua com o
-índice. Uma lista passa pelo iterador da classe `List` do prelude, como um
-`dict` e um `set`, e um `enumerate(xs)` chama direto o `next()`
-da classe `enumerate` do prelude. O `zip` para no primeiro argumento que
+O `for` sobre um `str`, um `range`, uma lista e uma tupla não muda e
+continua com o índice. O laço sobre uma lista lê o tamanho a cada volta,
+como o iterador de lista do CPython. O iterador da lista serve a
+`enumerate`, a `zip` e a `iter`, e um `enumerate(xs)` chama direto o
+`next()` da classe `enumerate` do prelude. O `zip` para no primeiro argumento que
 termina, sem avançar os seguintes, e o item já tirado dos anteriores se
 perde. As views são vivas, e a mudança do `dict` durante a iteração por
 uma view dá as mesmas mensagens do `DictIter`.
@@ -856,8 +859,26 @@ passa do tamanho que o V8 desenrola.
 
 A medida confirma a decisão 3. Os iteradores do prelude implementam
 `next()` e `item()`, e o `__next__` público fica numa base comum, escrito
-uma vez sobre os dois. O item 22 mede se o `next()` deve guardar o item
-num campo, para que o `item()` não releia a posição.
+uma vez sobre os dois.
+
+### A medida do item 22
+
+O item 22 mediu três formas do `item()` contra o laço de hoje sobre o
+índice de uma lista, no mesmo deno. O iterador guarda a lista, que guarda
+o array e o tamanho, como a classe `List` do prelude, e o corpo do laço
+passa do tamanho que o V8 desenrola. Os números são nanossegundos por
+item num laço de 1000 itens.
+
+| item | laço sobre o índice | `item()` relê a posição | `next()` guarda o índice | `next()` guarda o item |
+|---|---:|---:|---:|---:|
+| `int` | 2,9 | 5,2 | 5,3 | 3,6 |
+| objeto | 3,1 | 5,6 | 5,7 | 4,7 |
+
+O `next()` guarda o item num campo, e o `item()` só lê o campo. O V8
+não elimina o objeto do iterador criado logo antes do laço, que custa
+cerca de 8 ns por laço. Por isso o `for` direto sobre uma lista e sobre
+uma tupla continua com o índice, e o iterador delas fica para o
+`enumerate`, o `zip` e o `iter`, que precisam de um objeto.
 
 ## Testes
 
