@@ -480,3 +480,70 @@ fn a_returned_tuple_converts_each_item_to_its_field() {
         "},
     );
 }
+
+/// A function whose every `return` gives a new tuple gives the fields as
+/// values of the wasm, and each call that keeps the tuple makes it.
+#[test]
+fn a_returned_new_tuple_is_the_same_tuple_at_the_call() {
+    same_as_cpython(
+        "a_returned_new_tuple_is_the_same_tuple_at_the_call",
+        indoc! {"
+            from typing import Callable
+
+
+            class Forma:
+                def medidas(self) -> tuple[int, str]:
+                    return 0, 'forma'
+
+
+            class Quadrado(Forma):
+                def medidas(self) -> tuple[int, str]:
+                    return 4, 'quadrado'
+
+
+            def divide(a: int, b: int) -> tuple[int, int]:
+                return a // b, a % b
+
+
+            def fib(n: int) -> tuple[int, int]:
+                if n == 0:
+                    return 0, 1
+                a, b = fib(n - 1)
+                return b, a + b
+
+
+            def ultimo(n: int) -> tuple[int, int]:
+                if n <= 1:
+                    return divide(n, 1)
+                return ultimo(n - 1)
+
+
+            def nada() -> tuple[None, int]:
+                return None, 1
+
+
+            def aplica(f: Callable[[int, int], tuple[int, int]], a: int) -> tuple[int, int]:
+                return f(a, 3)
+
+
+            def com(xs: list[int]) -> tuple[list[int], int]:
+                return xs, len(xs)
+
+
+            t = divide(7, 2)
+            print(t, t == divide(7, 2), divide(7, 2)[0], divide(9, 4)[1])
+            ys = [1, 2]
+            p = com(ys)
+            print(p[0] is ys, com(ys)[0] is ys, p)
+            xs = [divide(5, 2), fib(10), ultimo(4)]
+            xs.append(fib(3))
+            print(xs, nada(), nada()[0] is None)
+            formas = [Forma(), Quadrado()]
+            print([f.medidas() for f in formas], formas[1].medidas()[1])
+            print(aplica(divide, 10), aplica(lambda a, b: (b, a), 1))
+            fib(5)
+            q, r = divide(17, 5)
+            print(q, r, divide(1, 0))
+        "},
+    );
+}

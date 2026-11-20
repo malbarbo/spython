@@ -136,6 +136,9 @@ pub(crate) struct UserClass {
     pub base: Option<ClassId>,
     /// The rep of each field of an object of the class, in order.
     pub fields: Vec<Rep>,
+    /// `true` for the class of a tuple of a fixed length or of a
+    /// `NamedTuple`.
+    pub tuple: bool,
     /// `true` when the program assigns the fields of an object.
     pub mutable: bool,
     /// `true` when an object starts with no value in its fields, which the
@@ -212,7 +215,18 @@ pub(crate) struct Func {
     pub params: u32,
     pub vars: Vec<Var>,
     pub ret: Rep,
+    /// The tuple that the function gives as values of the wasm, one for
+    /// each field, when each `return` of it gives a new tuple. The call
+    /// makes the tuple from the values.
+    pub spread: Option<Spread>,
     pub body: Vec<Stmt>,
+}
+
+/// The form of a tuple that a function gives as values of the wasm.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Spread {
+    /// The class of the tuple.
+    pub class: ClassId,
 }
 
 impl Func {
@@ -228,6 +242,7 @@ impl Func {
             params: u32::try_from(params).expect("fewer than 2^32 parameters"),
             vars,
             ret,
+            spread: None,
             body,
         }
     }
@@ -1607,6 +1622,352 @@ impl Expr {
             | Expr::ArrayClear { .. }
             | Expr::SetItem { .. }
             | Expr::CopyItems { .. } => Rep::None,
+        }
+    }
+}
+
+/// A pass over the IR. [`Stmt::walk`] and [`Expr::walk`] take it to each
+/// statement and each expression right inside one, and the default of
+/// each method goes on inside.
+pub(crate) trait Visit {
+    fn stmt(&mut self, stmt: &mut Stmt) {
+        stmt.walk(self);
+    }
+
+    fn expr(&mut self, expr: &mut Expr) {
+        expr.walk(self);
+    }
+
+    fn body(&mut self, body: &mut [Stmt]) {
+        for stmt in body {
+            self.stmt(stmt);
+        }
+    }
+}
+
+impl Stmt {
+    /// Takes `v` to each statement and each expression right inside
+    /// `self`.
+    pub fn walk<V: Visit + ?Sized>(&mut self, v: &mut V) {
+        match self {
+            Stmt::Expr(value) | Stmt::Exit(value) | Stmt::Assign { value, .. } => v.expr(value),
+            Stmt::Return(value) => {
+                if let Some(value) = value {
+                    v.expr(value);
+                }
+            }
+            Stmt::If { cond, then, else_ }
+            | Stmt::While {
+                cond,
+                body: then,
+                else_,
+            } => {
+                v.expr(cond);
+                v.body(then);
+                v.body(else_);
+            }
+            Stmt::ForRange {
+                start,
+                stop,
+                step,
+                body,
+                else_,
+                ..
+            } => {
+                v.expr(start);
+                v.expr(stop);
+                v.expr(step);
+                v.body(body);
+                v.body(else_);
+            }
+            Stmt::Example(body) => v.body(body),
+            Stmt::SetField { object, value, .. } | Stmt::UpdateField { object, value, .. } => {
+                v.expr(object);
+                v.expr(value);
+            }
+            Stmt::StrSet {
+                builder,
+                index,
+                value,
+            } => {
+                v.expr(builder);
+                v.expr(index);
+                v.expr(value);
+            }
+            Stmt::Raise { arg, .. } => {
+                if let Some(arg) = arg {
+                    v.expr(arg);
+                }
+            }
+            Stmt::Copy { .. }
+            | Stmt::Def(_)
+            | Stmt::Import(_)
+            | Stmt::Class(_)
+            | Stmt::Break
+            | Stmt::Continue
+            | Stmt::Unreachable => {}
+        }
+    }
+}
+
+impl Expr {
+    /// Takes `v` to each statement and each expression right inside
+    /// `self`.
+    pub fn walk<V: Visit + ?Sized>(&mut self, v: &mut V) {
+        match self {
+            Expr::Str(_)
+            | Expr::Int(_)
+            | Expr::Float(_)
+            | Expr::Bool(_)
+            | Expr::None
+            | Expr::Load { .. }
+            | Expr::Capture { .. }
+            | Expr::Empty(_)
+            | Expr::Member { .. }
+            | Expr::Captured
+            | Expr::CapturedException
+            | Expr::HashTupleStart
+            | Expr::LogicLeft(_)
+            | Expr::Target(_)
+            | Expr::ChainLeft(_)
+            | Expr::ChainRight(_) => {}
+            Expr::Widen { value, .. }
+            | Expr::Narrow { value, .. }
+            | Expr::IsNone(value)
+            | Expr::BoolAsInt(value)
+            | Expr::IntAsFloat(value)
+            | Expr::FloatNeg(value)
+            | Expr::IntAbs { operand: value, .. }
+            | Expr::FloatAsInt { operand: value, .. }
+            | Expr::FloatAbs(value)
+            | Expr::FloatRound(value)
+            | Expr::NotNone { value, .. }
+            | Expr::Expect { value, .. }
+            | Expr::Field { object: value, .. }
+            | Expr::IsExact { value, .. }
+            | Expr::IsInstance { value, .. }
+            | Expr::IsCopy { value, .. }
+            | Expr::AsExact { value, .. }
+            | Expr::InRepr(value)
+            | Expr::After { value, .. }
+            | Expr::MathCall { operand: value, .. }
+            | Expr::FloatSqrt { operand: value, .. }
+            | Expr::FloatFloor(value)
+            | Expr::FloatCeil(value)
+            | Expr::StrOf { operand: value, .. }
+            | Expr::UniformRepr { value, .. }
+            | Expr::UniformStr { value, .. }
+            | Expr::WriteErr(value)
+            | Expr::Stop { text: value, .. }
+            | Expr::StrNew { len: value, .. }
+            | Expr::ArrayLen(value)
+            | Expr::ArrayNew { len: value, .. }
+            | Expr::DecimalValue(value)
+            | Expr::ParseFloat(value)
+            | Expr::Hash(value)
+            | Expr::HashAsInt { value, .. }
+            | Expr::HashShift(value)
+            | Expr::CodePointIs { operand: value, .. }
+            | Expr::Len { operand: value, .. }
+            | Expr::Truth(value)
+            | Expr::Not(value) => v.expr(value),
+            Expr::Is(left, right)
+            | Expr::HashEq(left, right)
+            | Expr::Arith { left, right, .. }
+            | Expr::Bits { left, right, .. }
+            | Expr::FloatArith { left, right, .. }
+            | Expr::IntRound {
+                operand: left,
+                digits: right,
+                ..
+            }
+            | Expr::DuringRepr {
+                object: left,
+                value: right,
+            }
+            | Expr::Math2Call {
+                x: left, y: right, ..
+            }
+            | Expr::Float2Call {
+                x: left, y: right, ..
+            }
+            | Expr::Ldexp {
+                x: left, i: right, ..
+            }
+            | Expr::LogBase {
+                operand: left,
+                base: right,
+                ..
+            }
+            | Expr::IntPow {
+                base: left,
+                exp: right,
+                ..
+            }
+            | Expr::IntChoose {
+                n: left, k: right, ..
+            }
+            | Expr::Fmod {
+                x: left, y: right, ..
+            }
+            | Expr::FloatRoundDigits {
+                operand: left,
+                digits: right,
+                ..
+            }
+            | Expr::Div { left, right, .. }
+            | Expr::FloatPow { left, right, .. }
+            | Expr::Concat { left, right, .. }
+            | Expr::Repeat { left, right, .. }
+            | Expr::UniformEq { left, right, .. }
+            | Expr::Item {
+                array: left,
+                index: right,
+                ..
+            }
+            | Expr::CodePoint {
+                value: left,
+                index: right,
+            }
+            | Expr::CaseAt {
+                operand: left,
+                index: right,
+                ..
+            }
+            | Expr::HashTupleItem {
+                hash: left,
+                item: right,
+            }
+            | Expr::HashTupleEnd {
+                hash: left,
+                len: right,
+            }
+            | Expr::HashSlot {
+                hash: left,
+                mask: right,
+            }
+            | Expr::Index {
+                value: left,
+                index: right,
+                ..
+            } => {
+                v.expr(left);
+                v.expr(right);
+            }
+            Expr::Fma { x, y, z, .. }
+            | Expr::MulMod { a: x, b: y, m: z }
+            | Expr::ArrayClear {
+                array: x,
+                start: y,
+                count: z,
+            }
+            | Expr::SetItem {
+                array: x,
+                index: y,
+                value: z,
+            }
+            | Expr::FloatDigits {
+                value: x,
+                mode: y,
+                n: z,
+            } => {
+                v.expr(x);
+                v.expr(y);
+                v.expr(z);
+            }
+            Expr::Call { args: values, .. }
+            | Expr::New { fields: values, .. }
+            | Expr::Array { items: values, .. }
+            | Expr::Hypot(values)
+            | Expr::IntGcd { args: values, .. }
+            | Expr::IntLcm { args: values, .. }
+            | Expr::Join { parts: values, .. }
+            | Expr::HashTuple(values)
+            | Expr::MinMax { args: values, .. }
+            | Expr::Print { args: values, .. } => {
+                for value in values {
+                    v.expr(value);
+                }
+            }
+            Expr::CallValue { callee, args, .. }
+            | Expr::CopyCall {
+                object: callee,
+                args,
+                ..
+            } => {
+                v.expr(callee);
+                for arg in args {
+                    v.expr(arg);
+                }
+            }
+            Expr::Closure { captures, .. } => {
+                for captured in captures.iter_mut().flatten() {
+                    if let Captured::Value(value) = captured {
+                        v.expr(value);
+                    }
+                }
+            }
+            Expr::IsClose {
+                a, b, tolerances, ..
+            } => {
+                v.expr(a);
+                v.expr(b);
+                for (_, value) in tolerances {
+                    v.expr(value);
+                }
+            }
+            Expr::CopyItems {
+                dst,
+                at,
+                src,
+                start,
+                count,
+            } => {
+                for value in [dst, at, src, start, count] {
+                    v.expr(value);
+                }
+            }
+            Expr::Slice {
+                value, start, stop, ..
+            } => {
+                v.expr(value);
+                for bound in [start, stop].into_iter().flatten() {
+                    v.expr(bound);
+                }
+            }
+            Expr::Logic {
+                left,
+                test,
+                value,
+                right,
+                ..
+            } => {
+                for value in [left, test, value, right] {
+                    v.expr(value);
+                }
+            }
+            Expr::Block { stmts, value } => {
+                v.body(stmts);
+                v.expr(value);
+            }
+            Expr::IfElse { cond, then, else_ } => {
+                for value in [cond, then, else_] {
+                    v.expr(value);
+                }
+            }
+            Expr::Compare(first, rest) => {
+                v.expr(first);
+                for (_, value) in rest {
+                    v.expr(value);
+                }
+            }
+            Expr::Chain { first, links } => {
+                v.expr(first);
+                for (operand, test) in links {
+                    v.expr(operand);
+                    v.expr(test);
+                }
+            }
         }
     }
 }

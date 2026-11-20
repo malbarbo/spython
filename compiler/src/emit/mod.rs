@@ -12,8 +12,8 @@ use wasm_encoder::{BlockType, ConstExpr, ValType};
 use crate::cpython::{Class, Message, RANGE_STEP_ZERO, RECURSION_ERROR};
 use crate::ir::{
     Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncTypeId, GenericId,
-    ImportId, LogicOp, MinMaxOp, NameError, Place, Program, Rep, Site, Stmt, Tolerance, Undefined,
-    VarId,
+    ImportId, LogicOp, MinMaxOp, NameError, Place, Program, Rep, Site, Spread, Stmt, Tolerance,
+    Undefined, UserClass, VarId,
 };
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TypeIdx};
 use repr::{Reprs, Types};
@@ -87,7 +87,13 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
                 .take(func.params as usize)
                 .map(|var| reprs.local_type(var.rep).expect("a parameter has a value"))
                 .collect();
-            let results: Vec<ValType> = reprs.value_type(func.ret).into_iter().collect();
+            let results: Vec<ValType> = match &func.spread {
+                Some(spread) => spread_reps(&program.classes, spread)
+                    .into_iter()
+                    .map(|rep| reprs.local_type(rep).expect("a field with a value"))
+                    .collect(),
+                None => reprs.value_type(func.ret).into_iter().collect(),
+            };
             let ty = match func.value {
                 Some(ty) => reprs.func_code(ty),
                 None => m.func_type(&params, &results),
@@ -381,6 +387,20 @@ impl Emitter<'_> {
 
     fn stmt(&mut self, f: &mut FuncState, stmt: &Stmt) {
         match stmt {
+            Stmt::Expr(Expr::Call {
+                func,
+                args,
+                order,
+                site,
+                check,
+                ..
+            }) if self.program_func(*func).spread.is_some() => {
+                let count = self.results(*func).len();
+                self.call_values(f, *func, (args, order.as_deref()), *site, check.as_ref());
+                for _ in 0..count {
+                    f.ins().drop();
+                }
+            }
             Stmt::Expr(expr) => {
                 self.expr(f, expr);
                 if expr.rep() != Rep::None {
@@ -450,8 +470,11 @@ impl Emitter<'_> {
                 self.define_global(f, defined, ordered);
             }
             Stmt::Return(value) => {
-                if let Some(value) = value {
-                    self.expr(f, value);
+                let func = self.code.func.map(|func| self.program_func(func));
+                match (value, func.and_then(|func| func.spread.as_ref())) {
+                    (Some(value), Some(_)) => self.values(f, value),
+                    (Some(value), None) => self.expr(f, value),
+                    (None, _) => {}
                 }
                 if self.code.site.is_some() {
                     self.reprs.leave(f);
@@ -994,6 +1017,72 @@ impl Emitter<'_> {
         &mut self,
         f: &mut FuncState,
         func: FuncId,
+        args: (&[Expr], Option<&[u32]>),
+        site: Option<Site>,
+        check: Option<&Check>,
+    ) {
+        self.call_values(f, func, args, site, check);
+        self.gather(f, func);
+    }
+
+    /// Pushes the fields of `value`, a new tuple, as the values of the wasm
+    /// that a function with [`crate::ir::Func::spread`] gives.
+    fn values(&mut self, f: &mut FuncState, value: &Expr) {
+        match value {
+            Expr::New { fields, .. } => {
+                for field in fields {
+                    self.expr(f, field);
+                }
+            }
+            Expr::Call {
+                func,
+                args,
+                order,
+                site,
+                check,
+                ..
+            } => self.call_values(f, *func, (args, order.as_deref()), *site, check.as_ref()),
+            _ => unreachable!("a return of a new tuple"),
+        }
+    }
+
+    /// The rep of each value of the wasm that a call of `func` gives, a
+    /// function with [`crate::ir::Func::spread`].
+    fn results(&self, func: FuncId) -> Vec<Rep> {
+        let spread = self.program_func(func).spread.as_ref();
+        spread_reps(
+            &self.program.classes,
+            spread.expect("a function that spreads"),
+        )
+    }
+
+    /// Pops the values that a call of `func` gives, and pushes the tuple
+    /// that they make, when `func` gives a tuple as values of the wasm.
+    fn gather(&mut self, f: &mut FuncState, func: FuncId) {
+        let Some(spread) = &self.program_func(func).spread else {
+            return;
+        };
+        let class = spread.class;
+        let locals: Vec<(Rep, LocalIdx)> = (self.results(func).into_iter())
+            .map(|rep| (rep, f.temp(self.reprs.local_type(rep).expect("a value"))))
+            .collect();
+        for (_, local) in locals.iter().rev() {
+            f.ins().local_set(*local);
+        }
+        for (rep, local) in &locals {
+            self.reprs.load(f, *rep, *local);
+        }
+        self.reprs.new_object(f, class);
+        for (_, local) in locals {
+            f.free(local);
+        }
+    }
+
+    /// [`Self::call`] without [`Self::gather`].
+    fn call_values(
+        &mut self,
+        f: &mut FuncState,
+        func: FuncId,
         (args, order): (&[Expr], Option<&[u32]>),
         site: Option<Site>,
         check: Option<&Check>,
@@ -1068,6 +1157,7 @@ impl Emitter<'_> {
                 self.reprs.load(f, rep, local);
             }
             self.invoke(f, func, site);
+            self.gather(f, func);
             f.br(done);
             f.end();
         }
@@ -2086,6 +2176,16 @@ impl Emitter<'_> {
             f.end();
         });
     }
+}
+
+/// The rep of each value of the wasm of a tuple of the form `spread`, which
+/// leaves out a field of the rep `None`.
+fn spread_reps(classes: &[UserClass], spread: &Spread) -> Vec<Rep> {
+    let class = classes.get(spread.class.index()).expect("a class");
+    (class.fields.iter())
+        .copied()
+        .filter(|rep| *rep != Rep::None)
+        .collect()
 }
 
 fn binding(place: Place) -> Binding {

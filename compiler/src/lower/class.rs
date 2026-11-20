@@ -201,6 +201,7 @@ impl<'a> Classes<'a> {
                 ordered: class.ordered,
                 base: class.base,
                 fields: class.fields.into_iter().map(|(_, rep)| rep).collect(),
+                tuple: class.kind.is_tuple(),
                 mutable: class.kind.is_assignable(),
                 unset: class.kind == Kind::Plain,
                 members: class

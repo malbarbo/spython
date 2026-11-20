@@ -12,12 +12,15 @@
 //! - `lower` turns a construct into nodes that the IR already has whenever
 //!   it can, as `x += 1` becomes an assignment of a sum, so `emit` grows only
 //!   with a new kind of node.
+//! - `spread` changes the IR between the two, where a change needs the
+//!   whole program, as which functions give a new tuple.
 //! - Every file opens with a `//!` that says what it holds.
 
 mod cpython;
 mod emit;
 mod ir;
 mod lower;
+mod spread;
 mod trap;
 
 use ruff_db::files::File;
@@ -107,7 +110,8 @@ pub fn compile_tests(
     )?)
 }
 
-fn module(program: ir::Program) -> Result<Module, Error> {
+fn module(mut program: ir::Program) -> Result<Module, Error> {
+    spread::spread(&mut program);
     let (bytes, map) = emit::emit(&program);
     validate(&bytes).map_err(Error::Invalid)?;
     Ok(Module {
