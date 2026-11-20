@@ -315,3 +315,47 @@ fn reversed_sees_a_change_of_its_iterable() {
         "},
     );
 }
+
+#[test]
+fn a_range_is_a_value() {
+    same_as_cpython(
+        "a_range_is_a_value",
+        indoc! {"
+            r = range(5)
+            print(r, len(r), r[0], r[-1], 3 in r, 5 in r, r.index(4), r.count(9))
+            s = range(10, 0, -3)
+            print(s, len(s), s[1], s.start, s.stop, s.step)
+            for x in s:
+                print(x)
+            for x in reversed(s):
+                print(x)
+            for i, x in enumerate(range(2, 4)):
+                print(i, x)
+            print(r[1:3], r[::-1], r[::2], s[1:], r[10:], range(0, 10, 3)[-2:])
+            print(range(3) == range(0, 3, 1), range(0) == range(5, 2), range(1, 2, 5) == range(1, 3, 7))
+            print(range(3) == range(4), range(2, 3) != range(2, 3), bool(range(0)), bool(r))
+            print(len({range(3), range(0, 3), range(0), range(4, 1), range(1, 2, 5), range(1, 2)}))
+            print({range(3), range(1, 2), range(0), range(2, 8, 3), range(-4, 4, 2)})
+            print({range(3): 'a'}[range(0, 3)])
+            print([x * 2 for x in r if x % 2 == 0])
+            vazio = range(4, 1)
+            for x in vazio:
+                print(x)
+            else:
+                print('vazio', vazio)
+            print(-3 in range(-5, 0, 2), -2 in range(-5, 0, 2), range(-1, -10, -4))
+        "},
+    );
+}
+
+#[test]
+fn a_range_raises_where_cpython_raises() {
+    for (name, code) in [
+        ("range_step_zero", "r = range(1, 5, 0)"),
+        ("range_index_out", "print(range(3)[3])"),
+        ("range_index_missing", "print(range(0, 10, 2).index(3))"),
+        ("range_slice_step_zero", "print(range(3)[::0])"),
+    ] {
+        same_as_cpython(name, code);
+    }
+}

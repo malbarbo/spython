@@ -1,0 +1,153 @@
+"""The class of `range`, which follows `rangeobject.c` of CPython 3.13, and its iterator. A `for`
+over a call of `range` takes no object of the class."""
+
+from __spython_prelude__.intrinsics import (
+    Hash,
+    exact,
+    hash_of,
+    hash_tuple_add,
+    hash_tuple_end,
+    hash_tuple_start,
+)
+from __spython_prelude__.iterators import Iter
+from __spython_prelude__.slices import step_bound, step_of, step_start
+
+
+class Range:
+    start: int
+    stop: int
+    step: int
+    length: int
+
+    def __init__(self, start: int, stop: int, step: int) -> None:
+        if step == 0:
+            raise ValueError("range() arg 3 must not be zero")
+        self.start = start
+        self.stop = stop
+        self.step = step
+        self.length = range_length(start, stop, step)
+
+    def __len__(self) -> int:
+        return self.length
+
+    def __getitem__(self, i: int) -> int:
+        if i < 0:
+            i += self.length
+        if i < 0 or i >= self.length:
+            raise IndexError("range object index out of range")
+        return self.start + i * self.step
+
+    def __contains__(self, x: int) -> bool:
+        if self.step > 0:
+            if not (self.start <= x < self.stop):
+                return False
+        elif not (self.stop < x <= self.start):
+            return False
+        return (x - self.start) % self.step == 0
+
+    def index(self, x: int) -> int:
+        if x not in self:
+            raise ValueError(str(x) + " is not in range")
+        return (x - self.start) // self.step
+
+    def count(self, x: int) -> int:
+        if x in self:
+            return 1
+        return 0
+
+    def __eq__(self, other: object) -> bool:
+        """Returns `True` if `other` is a `range` with the same items, `False` otherwise, as
+        `range_equals` gives."""
+        o = exact(self, other)
+        if o is None:
+            return False
+        if self.length != o.length:
+            return False
+        if self.length == 0:
+            return True
+        if self.start != o.start:
+            return False
+        return self.length == 1 or self.step == o.step
+
+    def hash(self) -> Hash:
+        """The `hash` of the tuple of the length, the first item and the step, with `None` for
+        the ones that the length leaves out, as `range_hash` gives it."""
+        h = hash_tuple_add(hash_tuple_start(), hash_of(self.length))
+        if self.length == 0:
+            h = hash_tuple_add(h, hash_of(None))
+            h = hash_tuple_add(h, hash_of(None))
+        else:
+            h = hash_tuple_add(h, hash_of(self.start))
+            if self.length == 1:
+                h = hash_tuple_add(h, hash_of(None))
+            else:
+                h = hash_tuple_add(h, hash_of(self.step))
+        return hash_tuple_end(h, 3)
+
+    def __repr__(self) -> str:
+        if self.step == 1:
+            return "range(" + str(self.start) + ", " + str(self.stop) + ")"
+        return (
+            "range("
+            + str(self.start)
+            + ", "
+            + str(self.stop)
+            + ", "
+            + str(self.step)
+            + ")"
+        )
+
+    def iter(self) -> RangeIter:
+        return RangeIter(self.start, self.step, self.length)
+
+    def reversed(self) -> RangeIter:
+        return RangeIter(
+            self.start + (self.length - 1) * self.step, -self.step, self.length
+        )
+
+
+class RangeIter(Iter[int]):
+    """The iterator of a `range`, which follows `rangeiter_next` of CPython 3.13."""
+
+    next_item: int
+    step: int
+    left: int
+
+    def __init__(self, start: int, step: int, length: int) -> None:
+        self.next_item = start
+        self.step = step
+        self.left = length
+
+    def next(self) -> tuple[bool, int]:
+        if self.left <= 0:
+            return False, 0
+        x = self.next_item
+        self.next_item = x + self.step
+        self.left -= 1
+        return True, x
+
+
+def range_length(start: int, stop: int, step: int) -> int:
+    """The number of items of a `range`, as `compute_range_length` gives it."""
+    lo = start
+    hi = stop
+    if step < 0:
+        lo = stop
+        hi = start
+        step = -step
+    if lo >= hi:
+        return 0
+    return (hi - lo - 1) // step + 1
+
+
+def range_slice(
+    r: Range, start: int | None, stop: int | None, step: int | None
+) -> Range:
+    """The `range` of the items of `r` in a slice, as `compute_slice` gives it."""
+    k = step_of(step)
+    first = step_start(start, r.length, k)
+    if k < 0:
+        last = step_bound(stop, r.length, True, -1)
+    else:
+        last = step_bound(stop, r.length, False, r.length)
+    return Range(r.start + first * r.step, r.start + last * r.step, r.step * k)

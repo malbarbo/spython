@@ -12,7 +12,7 @@ use super::call::{is_builtins, is_module};
 use super::class::{generated_call, widen};
 use super::{Lowering, TypeArg, read, unsupported};
 use crate::Error;
-use crate::ir::{ClassId, Expr, Rep, Site, Stmt};
+use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
 
 impl<'a> Lowering<'a, '_> {
     /// The module of the prelude, the name of the class and its type
@@ -34,6 +34,7 @@ impl<'a> Lowering<'a, '_> {
         }
         match (class.name.as_str(), args.as_slice()) {
             ("reversed", _) => Some(("iterators", "Iter", args)),
+            ("range", _) => Some(("range", "Range", args)),
             ("enumerate", _) => Some(("iterators", "Enumerate", args)),
             ("map", _) => Some(("iterators", "Map", args)),
             ("filter", _) => Some(("iterators", "Filter", args)),
@@ -61,6 +62,10 @@ impl<'a> Lowering<'a, '_> {
         let Rep::Object(class) = rep else {
             return None;
         };
+        if let Some(iter) = self.own_iter(class) {
+            let it = self.funcs.borrow().get(iter).ret;
+            return self.iterator_item(it);
+        }
         if !self.is_iterator(class) {
             return None;
         }
@@ -113,11 +118,19 @@ impl<'a> Lowering<'a, '_> {
 
     /// A new iterator over `value`, the value of `node`, and `value` itself
     /// when it is an iterator, as `iter` gives.
-    fn iter_from(&self, node: &ast::Expr, value: Expr, site: Site) -> Result<Expr, Error> {
-        if let Rep::Object(class) = value.rep()
-            && self.is_iterator(class)
-        {
-            return Ok(value);
+    pub(super) fn iter_from(
+        &self,
+        node: &ast::Expr,
+        value: Expr,
+        site: Site,
+    ) -> Result<Expr, Error> {
+        if let Rep::Object(class) = value.rep() {
+            if self.is_iterator(class) {
+                return Ok(value);
+            }
+            if let Some(iter) = self.own_iter(class) {
+                return Ok(self.call_own(iter, value, site));
+            }
         }
         self.sequence_iter(node, value, ["ListIter", "TupleIter", "StrIter"], site)
     }
@@ -150,6 +163,52 @@ impl<'a> Lowering<'a, '_> {
         };
         let class = self.iterator_class("iterators", name, args);
         Ok(self.new_copy(class, vec![value], site))
+    }
+
+    /// The method `iter` of `class`, a class of the prelude that is no
+    /// iterator and gives one, and `None` for another class.
+    pub(super) fn own_iter(&self, class: ClassId) -> Option<FuncId> {
+        if self.copy_file(class).is_none() || self.is_iterator(class) {
+            return None;
+        }
+        self.method_func(class, "iter")
+    }
+
+    /// The call of `method`, a method without parameters other than `self`,
+    /// on `object`.
+    fn call_own(&self, method: FuncId, object: Expr, site: Site) -> Expr {
+        let rep = self.funcs.borrow().get(method).ret;
+        generated_call(
+            method,
+            vec![widen(object, self.self_rep(method))],
+            rep,
+            site,
+        )
+    }
+
+    /// `range(stop)`, `range(start, stop)` or `range(start, stop, step)`
+    /// as a value, an object of `Range` of the prelude.
+    pub(super) fn range_value(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        if !call.arguments.keywords.is_empty() {
+            return Err(unsupported(call, "a range with these arguments"));
+        }
+        let mut args = call
+            .arguments
+            .args
+            .iter()
+            .map(|arg| self.int_operand(arg))
+            .collect::<Result<Vec<_>, Error>>()?;
+        match args.len() {
+            1 => {
+                args.insert(0, Expr::Int(0));
+                args.push(Expr::Int(1));
+            }
+            2 => args.push(Expr::Int(1)),
+            3 => {}
+            _ => return Err(unsupported(call, "a range with these arguments")),
+        }
+        let class = self.iterator_class("range", "Range", Vec::new());
+        Ok(self.new_copy(class, args, self.site(call.range())))
     }
 
     /// The call of the method `next` of `it`, an iterator, which finds the
@@ -348,6 +407,12 @@ impl<'a> Lowering<'a, '_> {
             return self.new_iterator(call, class, vec![value]);
         }
         let value = self.iterable(node)?;
+        if let Some(class) = value.rep().class()
+            && self.copy_file(class).is_some()
+            && let Some(reversed) = self.method_func(class, "reversed")
+        {
+            return Ok(self.call_own(reversed, value, self.site(call.range())));
+        }
         let names = ["ListRevIter", "TupleRevIter", "StrRevIter"];
         self.sequence_iter(node, value, names, self.site(call.range()))
     }

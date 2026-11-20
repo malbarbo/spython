@@ -257,6 +257,18 @@ impl<'a> Lowering<'a, '_> {
                 if let Some(class) = self.tuple_object(value.rep()) {
                     return self.tuple_item(sub, value, class);
                 }
+                if let Some(class) = value.rep().class()
+                    && self.is_copy(class, "range", "Range")
+                    && let ast::Expr::Slice(slice) = &*sub.slice
+                {
+                    let mut args = vec![value];
+                    args.extend(self.list_slice_bounds(slice)?);
+                    if slice.step.is_none() {
+                        args.push(Expr::None);
+                    }
+                    let site = self.site(sub.range());
+                    return self.module_call_at("range", sub, "range_slice", args, site);
+                }
                 if self.tuple_copy(value.rep()).is_some() {
                     if let ast::Expr::Slice(slice) = &*sub.slice {
                         return self.tuple_slice(sub, value, slice);
@@ -340,6 +352,7 @@ impl<'a> Lowering<'a, '_> {
                 Some("map") => self.map(call),
                 Some("filter") => self.filter(call),
                 Some("reversed") => self.reversed(call),
+                Some("range") => self.range_value(call),
                 Some("all") => self.any_all(call, Consume::All),
                 Some(name) if let Some(unit) = self.prelude_builtin(name) => {
                     self.bound_call(call, (unit, name), None)

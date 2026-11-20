@@ -308,7 +308,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("raise_reraise", Unsupported, "part 7h"),
     ("raise_user_l2", Unsupported, "part 7h"),
     ("raise_user_l4", Unsupported, "part 7h"),
-    ("range_ops", Unsupported, "part 7d"),
     ("range_value", Unsupported, "part 7d"),
     ("range_value_l3", Unsupported, "part 7d"),
     ("recursion_caught", Unsupported, "part 7h"),

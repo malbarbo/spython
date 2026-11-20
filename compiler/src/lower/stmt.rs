@@ -435,9 +435,10 @@ impl<'a> Lowering<'a, '_> {
         }
         let mut seq = self.iterable(iter)?;
         if let Rep::Object(class) = seq.rep()
-            && self.is_iterator(class)
+            && (self.is_iterator(class) || self.own_iter(class).is_some())
         {
-            return self.for_iter(target, seq, site, body, else_);
+            let it = self.iter_from(iter, seq, site)?;
+            return self.for_iter(target, it, site, body, else_);
         }
         // A tuple of a fixed length becomes a tuple of the copy of `Tuple`
         // for the join of the types of its items, as the target takes.
