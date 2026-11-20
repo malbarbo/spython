@@ -2121,26 +2121,26 @@ pub(crate) fn explain_errors(db: &dyn Db, diagnostics: &mut [Diagnostic]) {
             .map(|sub| sub.concise_message().to_string())
             .filter(|message| message.starts_with("element `"))
             .collect();
-        let messages = if elements.is_empty() {
+        let about: Vec<bool> = if elements.is_empty() {
             let mut messages = vec![diag.concise_message().to_string()];
             messages.extend(annotation.get_message().map(str::to_string));
-            messages
-        } else {
-            Vec::new()
-        };
-        let about: Vec<bool> = EXPLANATIONS
-            .iter()
-            .map(|explanation| {
-                if elements.is_empty() {
+            EXPLANATIONS
+                .iter()
+                .map(|explanation| {
                     messages
                         .iter()
                         .any(|message| message.contains(explanation.mention))
-                } else {
+                })
+                .collect()
+        } else {
+            EXPLANATIONS
+                .iter()
+                .map(|explanation| {
                     let culprit = format!("element `{}` of union ", explanation.element);
                     elements.iter().any(|message| message.starts_with(&culprit))
-                }
-            })
-            .collect();
+                })
+                .collect()
+        };
         if !about.contains(&true) {
             continue;
         }
@@ -2154,17 +2154,10 @@ pub(crate) fn explain_errors(db: &dyn Db, diagnostics: &mut [Diagnostic]) {
                 .map(|explanation| (explanation.ranges)(&model, module.suite()))
                 .collect()
         });
-        let notes: Vec<&str> = EXPLANATIONS
-            .iter()
-            .zip(about)
-            .zip(ranges.iter())
-            .filter(|((_, about), ranges)| {
-                *about && ranges.iter().any(|inner| range.contains_range(*inner))
-            })
-            .map(|((explanation, _), _)| explanation.note)
-            .collect();
-        for note in notes {
-            diag.info(note);
+        for ((explanation, about), ranges) in EXPLANATIONS.iter().zip(about).zip(ranges.iter()) {
+            if about && ranges.iter().any(|inner| range.contains_range(*inner)) {
+                diag.info(explanation.note);
+            }
         }
     }
 }
