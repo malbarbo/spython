@@ -567,21 +567,14 @@ impl<'a> Lowering<'a, '_> {
             self.field_at(object, class, i)
         };
         let item = || field(read_step(), 1);
-        let mut lowered = match (part, target) {
-            _ if !self.is_copy(iter_class, "dict", "DictIter") => self.assign_to(target, item())?,
-            ("items", ast::Expr::Tuple(tuple)) if tuple.elts.len() == 2 => {
-                let mut assigns = Vec::new();
-                for (target, i) in tuple.elts.iter().zip(0..) {
-                    assigns.extend(self.assign_to(target, field(item(), i))?);
-                }
-                assigns
-            }
-            ("items", target) => return Err(unsupported(target, "this target")),
-            (part, target) => {
-                let i = if part == "keys" { 0 } else { 1 };
-                self.assign_to(target, field(item(), i))?
-            }
+        let item = match (part, target) {
+            (None, _) => item(),
+            (Some("items"), ast::Expr::Tuple(tuple)) if tuple.elts.len() == 2 => item(),
+            (Some("items"), target) => return Err(unsupported(target, "this target")),
+            (Some("keys"), _) => field(item(), 0),
+            (Some(_), _) => field(item(), 1),
         };
+        let mut lowered = self.assign_to(target, item)?;
         lowered.extend(body()?);
         let read_iter = Expr::Load {
             place: iter_var,
@@ -754,14 +747,18 @@ impl<'a> Lowering<'a, '_> {
         }))
     }
 
-    /// The `dict` or `set` of `iter` and the part of it that a loop over
-    /// `iter` goes over, when the loop takes the iterator of the prelude:
-    /// `d` and `"items"` for `d.items()`. `None` for another `iter`.
-    pub(super) fn dict_loop<'e>(&self, iter: &'e ast::Expr) -> Option<(&'e ast::Expr, &'e str)> {
+    /// The `dict` or `set` of `iter` and the part of the `dict` that a loop
+    /// over `iter` goes over, when the loop takes the iterator of the
+    /// prelude: `d` and `Some("items")` for `d.items()`, and `s` and `None`
+    /// for a `set` `s`. `None` for another `iter`.
+    pub(super) fn dict_loop<'e>(
+        &self,
+        iter: &'e ast::Expr,
+    ) -> Option<(&'e ast::Expr, Option<&'e str>)> {
         let (value, part) = dict_part(iter);
         match expr_shape(self.model(), value) {
-            Some(Shape::Dict(..)) => Some((value, part)),
-            Some(Shape::Set(_)) if part == "keys" => Some((value, part)),
+            Some(Shape::Dict(..)) => Some((value, Some(part))),
+            Some(Shape::Set(_)) if part == "keys" => Some((value, None)),
             _ => None,
         }
     }
