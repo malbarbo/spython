@@ -105,24 +105,78 @@ impl<'a> Lowering<'a, '_> {
 
     /// A new iterator over the value of `node`, which runs.
     pub(super) fn iter_of(&self, node: &ast::Expr) -> Result<Expr, Error> {
+        let iterable = self.iterable_of(node)?;
+        self.iter_over(node, iterable)
+    }
+
+    /// The value of `node`, which runs, and the class of the iterator of
+    /// the prelude for a `dict`, a part of a `dict` or a `set`, which a
+    /// loop over the part makes without a view.
+    fn iterable_of(&self, node: &ast::Expr) -> Result<(Expr, Option<ClassId>), Error> {
+        let Some((value, part)) = self.dict_loop(node) else {
+            return Ok((self.iterable(node)?, None));
+        };
+        let value = self.iterable(value)?;
+        let Some(class) = value.rep().class() else {
+            return Err(unsupported(node, "an iterable of this type"));
+        };
+        let args = self.copy_args(class).expect("a copy of Dict or of Set");
+        let (module, name) = match part {
+            None => ("set", "SetIter"),
+            Some("keys") => ("dict", "DictKeyIter"),
+            Some("values") => ("dict", "DictValueIter"),
+            Some(_) => ("dict", "DictItemIter"),
+        };
+        Ok((value, Some(self.iterator_class(module, name, args))))
+    }
+
+    /// A new iterator over `value`, the value of `node` that
+    /// [`Self::iterable_of`] gives with `class`.
+    fn iter_over(
+        &self,
+        node: &ast::Expr,
+        (value, class): (Expr, Option<ClassId>),
+    ) -> Result<Expr, Error> {
         let site = self.site(node.range());
-        if let Some((value, part)) = self.dict_loop(node) {
-            let value = self.iterable(value)?;
-            let Some(class) = value.rep().class() else {
-                return Err(unsupported(node, "an iterable of this type"));
-            };
-            let args = self.copy_args(class).expect("a copy of Dict or of Set");
-            let (module, name) = match part {
-                None => ("set", "SetIter"),
-                Some("keys") => ("dict", "DictKeyIter"),
-                Some("values") => ("dict", "DictValueIter"),
-                Some(_) => ("dict", "DictItemIter"),
-            };
-            let class = self.iterator_class(module, name, args);
-            return Ok(self.new_copy(class, vec![value], site));
+        match class {
+            Some(class) => Ok(self.new_copy(class, vec![value], site)),
+            None => self.iter_from(node, value, site),
         }
-        let value = self.iterable(node)?;
-        self.iter_from(node, value, site)
+    }
+
+    /// The arguments of a call of a builtin, with a new iterator over each
+    /// iterable. As in CPython, `iter` runs once every argument ran, so a
+    /// change of a `dict` by a later argument does not break the iterator
+    /// of the `dict`. `stmts` gets the arguments that run before the first
+    /// iterator.
+    fn iterator_args(
+        &self,
+        stmts: &mut Vec<Stmt>,
+        args: Vec<IteratorArg>,
+    ) -> Result<Vec<Expr>, Error> {
+        let iterables = args
+            .iter()
+            .filter(|arg| matches!(arg, IteratorArg::Iterable(_)))
+            .count();
+        let wait = iterables > 1 || !matches!(args.last(), Some(IteratorArg::Iterable(_)));
+        let mut held = Vec::new();
+        for arg in args {
+            let (node, (value, class)) = match arg {
+                IteratorArg::Iterable(node) => (Some(node), self.iterable_of(node)?),
+                IteratorArg::Value(value) => (None, (value, None)),
+            };
+            let value = match wait {
+                true => read(self.hold(stmts, value)),
+                false => value,
+            };
+            held.push((node, (value, class)));
+        }
+        held.into_iter()
+            .map(|(node, value)| match node {
+                Some(node) => self.iter_over(node, value),
+                None => Ok(value.0),
+            })
+            .collect()
     }
 
     /// A new iterator over `value`, the value of `node`, and `value` itself
@@ -317,12 +371,16 @@ impl<'a> Lowering<'a, '_> {
         let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), call)) else {
             return Err(unsupported(call, "this call of enumerate"));
         };
-        let it = self.iter_of(iterable)?;
-        let start = match start {
-            Some(start) => self.int_operand(start)?,
-            None => Expr::Int(0),
-        };
-        self.new_iterator(call, class, vec![it, start])
+        let mut args = vec![IteratorArg::Iterable(iterable)];
+        if let Some(start) = start {
+            args.push(IteratorArg::Value(self.int_operand(start)?));
+        }
+        let mut stmts = Vec::new();
+        let mut args = self.iterator_args(&mut stmts, args)?;
+        if start.is_none() {
+            args.push(Expr::Int(0));
+        }
+        self.new_iterator(call, class, stmts, args)
     }
 
     /// `zip` of one to five iterables, and `strict`, an object of a class
@@ -343,20 +401,22 @@ impl<'a> Lowering<'a, '_> {
         let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), call)) else {
             return Err(unsupported(call, "this call of zip"));
         };
-        let mut args = call
+        let mut args: Vec<IteratorArg> = call
             .arguments
             .args
             .iter()
-            .map(|arg| self.iter_of(arg))
-            .collect::<Result<Vec<_>, Error>>()?;
-        args.push(match strict {
-            Some(strict) => {
-                let value = self.expr(strict)?;
-                self.truth(value, strict, strict)?
-            }
-            None => Expr::Bool(false),
-        });
-        self.new_iterator(call, class, args)
+            .map(IteratorArg::Iterable)
+            .collect();
+        if let Some(strict) = strict {
+            let value = self.expr(strict)?;
+            args.push(IteratorArg::Value(self.truth(value, strict, strict)?));
+        }
+        let mut stmts = Vec::new();
+        let mut args = self.iterator_args(&mut stmts, args)?;
+        if strict.is_none() {
+            args.push(Expr::Bool(false));
+        }
+        self.new_iterator(call, class, stmts, args)
     }
 
     /// `map` of a function and one to five iterables, an object of a class
@@ -370,19 +430,20 @@ impl<'a> Lowering<'a, '_> {
         let Some(Rep::Object(map)) = self.rep_of(expr_shape(self.model(), call)) else {
             return Err(unsupported(call, "this call of map"));
         };
-        let func = self.expr(func)?;
-        let its = iterables
+        let func = IteratorArg::Value(self.expr(func)?);
+        let args = std::iter::once(func)
+            .chain(iterables.iter().map(IteratorArg::Iterable))
+            .collect();
+        let mut stmts = Vec::new();
+        let args = self.iterator_args(&mut stmts, args)?;
+        let mut types: Vec<TypeArg> = args
             .iter()
-            .map(|iterable| self.iter_of(iterable))
-            .collect::<Result<Vec<_>, Error>>()?;
-        let mut types: Vec<TypeArg> = its
-            .iter()
+            .skip(1)
             .map(|it| self.iterator_arg(it.rep().class().expect("an iterator")))
             .collect();
         types.extend(self.copy_args(map).expect("a copy of Map"));
-        let class = self.iterator_class("iterators", &format!("Map{}", its.len()), types);
-        let args = std::iter::once(func).chain(its).collect();
-        self.new_iterator(call, class, args)
+        let class = self.iterator_class("iterators", &format!("Map{}", iterables.len()), types);
+        self.new_iterator(call, class, stmts, args)
     }
 
     /// `filter` of a function, or of `None`, and an iterable, an object of a
@@ -406,7 +467,7 @@ impl<'a> Lowering<'a, '_> {
                 "FilterNotNone"
             };
             let class = self.iterator_class("iterators", name, vec![item]);
-            return self.new_iterator(call, class, vec![it]);
+            return self.new_iterator(call, class, Vec::new(), vec![it]);
         }
         let func = self.expr(func)?;
         let Rep::Func(ty) = func.rep() else {
@@ -423,7 +484,7 @@ impl<'a> Lowering<'a, '_> {
             classes: Vec::new(),
         };
         let class = self.iterator_class("iterators", "FilterBy", vec![item, result]);
-        self.new_iterator(call, class, vec![func, it])
+        self.new_iterator(call, class, Vec::new(), vec![func, it])
     }
 
     /// `reversed` of a `list`, a `tuple`, a `str`, a `dict` or a view of a
@@ -443,7 +504,7 @@ impl<'a> Lowering<'a, '_> {
             };
             let args = self.copy_args(value.rep().class().expect("a dict"));
             let class = self.iterator_class("dict", name, args.expect("a copy of Dict"));
-            return self.new_iterator(call, class, vec![value]);
+            return self.new_iterator(call, class, Vec::new(), vec![value]);
         }
         let value = self.iterable(node)?;
         if let Some(class) = value.rep().class()
@@ -457,12 +518,13 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// A new object of `class`, an iterator of the prelude, from `args`,
-    /// for `call`. An iterator whose items the parameter of `class` does
-    /// not hold is unsupported.
+    /// for `call`, after `stmts`. An iterator whose items the parameter of
+    /// `class` does not hold is unsupported.
     fn new_iterator(
         &self,
         call: &ast::ExprCall,
         class: ClassId,
+        stmts: Vec<Stmt>,
         args: Vec<Expr>,
     ) -> Result<Expr, Error> {
         let (_, init) = self.plain_init(class).expect("an iterator with __init__");
@@ -473,6 +535,21 @@ impl<'a> Lowering<'a, '_> {
             .map(|(arg, rep)| self.coerce(arg, rep))
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| unsupported(call, "an iterator of this type"))?;
-        Ok(self.new_copy(class, args, self.site(call.range())))
+        let object = self.new_copy(class, args, self.site(call.range()));
+        Ok(match stmts.is_empty() {
+            true => object,
+            false => Expr::Block {
+                stmts,
+                value: Box::new(object),
+            },
+        })
     }
+}
+
+/// An argument of a call of a builtin that takes iterators.
+enum IteratorArg<'n> {
+    /// An iterable, which the builtin takes an iterator of.
+    Iterable(&'n ast::Expr),
+    /// Another argument, which ran.
+    Value(Expr),
 }

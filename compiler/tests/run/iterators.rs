@@ -526,3 +526,38 @@ fn an_iterator_writes_the_name_of_its_builtin() {
         "<map object> [<zip object>] <list_reverseiterator object> <reversed object>\n"
     );
 }
+
+/// `zip`, `map` and `enumerate` take the iterator of each argument after
+/// every argument ran, so an argument that changes a `dict` before them
+/// does not break its iterator.
+#[test]
+fn a_builtin_takes_the_iterators_after_its_arguments() {
+    same_as_cpython(
+        "a_builtin_takes_the_iterators_after_its_arguments",
+        indoc! {"
+            def cresce(d: dict[int, str]) -> list[int]:
+                d[len(d) + 1] = 'x'
+                return [0, 0, 0]
+
+
+            def conta(d: dict[int, str]) -> int:
+                d[len(d) + 1] = 'x'
+                return 10
+
+
+            def soma(a: int, b: int) -> int:
+                return a + b
+
+
+            d = {1: 'a'}
+            for k, x in zip(d, cresce(d)):
+                print(k, x)
+            for k, x in zip(d.items(), [0, 0, 0], strict=conta(d) > 0):
+                print(k, x)
+            for y in map(soma, d.keys(), cresce(d)):
+                print(y)
+            for i, v in enumerate(d.values(), conta(d)):
+                print(i, v)
+        "},
+    );
+}
