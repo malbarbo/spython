@@ -864,21 +864,23 @@ uma vez sobre os dois.
 ### A medida do item 22
 
 O item 22 mediu três formas do `item()` contra o laço de hoje sobre o
-índice de uma lista, no mesmo deno. O iterador guarda a lista, que guarda
-o array e o tamanho, como a classe `List` do prelude, e o corpo do laço
-passa do tamanho que o V8 desenrola. Os números são nanossegundos por
-item num laço de 1000 itens.
+índice de uma lista, com um processo do deno por forma, como a S1. O
+iterador guarda a lista, que guarda o array e o tamanho, como a classe
+`List` do prelude, e o corpo do laço passa do tamanho que o V8 desenrola.
+Os números são nanossegundos por item num laço de 1000 itens, o menor de
+três processos.
 
 | item | laço sobre o índice | `item()` relê a posição | `next()` guarda o índice | `next()` guarda o item |
 |---|---:|---:|---:|---:|
-| `int` | 2,9 | 5,2 | 5,3 | 3,6 |
-| objeto | 3,1 | 5,6 | 5,7 | 4,7 |
+| `int` | 1,4 | 2,4 | 2,3 | 2,3 |
+| objeto | 1,4 | 2,5 | 2,4 | 2,7 |
 
-O `next()` guarda o item num campo, e o `item()` só lê o campo. O V8
-não elimina o objeto do iterador criado logo antes do laço, que custa
-cerca de 8 ns por laço. Por isso o `for` direto sobre uma lista e sobre
-uma tupla continua com o índice, e o iterador delas fica para o
-`enumerate`, o `zip` e o `iter`, que precisam de um objeto.
+As três formas ficam a menos de 0,4 ns uma da outra, e todas custam
+cerca de 1 ns a mais por item que o laço sobre o índice. O V8 não elimina
+o objeto do iterador criado logo antes do laço, que custa cerca de 5 ns
+por laço. Por isso o `for` direto sobre uma lista e sobre uma tupla
+continua com o índice, e o iterador delas fica para o `enumerate`, o
+`zip` e o `iter`, que precisam de um objeto.
 
 ## Testes
 
