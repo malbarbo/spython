@@ -423,6 +423,21 @@ impl Lowering<'_, '_> {
         Expr::New { class, fields }
     }
 
+    /// A value of `rep` that no read sees. A tuple is a new tuple of such
+    /// values, so that it spreads as any other new tuple does.
+    pub(super) fn unset(&self, rep: Rep) -> Expr {
+        match rep {
+            Rep::Object(class) if self.is_tuple(class) => {
+                let fields = self
+                    .field_reps(class)
+                    .into_iter()
+                    .map(|rep| self.unset(rep));
+                self.new_tuple(class, fields.collect())
+            }
+            rep => Expr::Unset(rep),
+        }
+    }
+
     /// The rep of each field of an object of `class`.
     pub(super) fn field_reps(&self, class: ClassId) -> Vec<Rep> {
         let classes = self.classes.borrow();

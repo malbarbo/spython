@@ -1038,8 +1038,8 @@ impl<'a> Emitter<'a> {
     /// Pushes the values of `value`, a new tuple of the class of `form`, in
     /// the form `form`, as a function with [`crate::ir::Func::spread`] gives
     /// them and [`Stmt::Spread`] takes them. The value gives each field
-    /// that `form` spreads as a new tuple, a call of a function that
-    /// spreads it, or [`Expr::Unset`].
+    /// that `form` spreads as a new tuple or a call of a function that
+    /// spreads it.
     fn push(&mut self, f: &mut FuncState, value: &Expr, form: &Spread) {
         match value {
             Expr::New { fields, .. } => {
@@ -1054,11 +1054,6 @@ impl<'a> Emitter<'a> {
                 let from = self.values(f, value).expect("a call that spreads");
                 if from != form {
                     self.reshape(f, from, Some(form));
-                }
-            }
-            Expr::Unset(_) => {
-                for rep in form.leaves(&self.program.classes) {
-                    self.reprs.unset(&mut self.m, f, rep);
                 }
             }
             _ => unreachable!("a new tuple"),

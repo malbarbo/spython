@@ -939,9 +939,10 @@ com cada item convertido para o rep do seu campo, e esse `return` também
 dá uma tupla nova.
 
 A regra é recursiva. Um campo cujo rep é uma tupla de tamanho fixo se
-espalha quando, em cada `return`, o valor dele é uma tupla nova ou
-`unset()`, e aí cada campo dele vira um resultado. O `unset()` de um
-campo espalhado é o `unset()` de cada campo de dentro. Assim `return
+espalha quando, em cada `return`, o valor dele é uma tupla nova, e aí
+cada campo dele vira um resultado. A descida faz do `unset()` de uma
+tupla de tamanho fixo uma tupla nova do `unset()` de cada campo, que
+conta como qualquer outra tupla nova. Assim `return
 True, (k, v)` devolve três valores e nenhum struct. O passo guarda a
 forma de cada função, quais campos se espalham. A chamada a outra função
 que devolve por valor a mesma classe conta como tupla nova, e a forma de
@@ -949,8 +950,7 @@ quem chama fica só com os campos que as duas espalham. Assim um despacho
 entre métodos de formas diferentes continua por valor. A forma só encolhe
 a cada volta, até nada mudar. Os valores de uma chamada nunca dão uma
 forma que espalha mais, e por isso o emissor só monta o struct de um
-campo e nunca lê o campo de um struct, que poderia ser o null de um
-`unset()`.
+campo e nunca lê o campo de um struct.
 
 Fica de fora a função que é o código de um valor, porque o tipo do
 código vem do `FuncType`, que todas as funções do tipo dividem. Quem a

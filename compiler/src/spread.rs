@@ -13,9 +13,8 @@ use crate::ir::{
 /// Marks each function whose every `return` gives a new tuple, as
 /// [`crate::ir::Func::spread`] says, which covers the dispatch of a method
 /// and the recursion. A field spreads when every `return` gives a new
-/// tuple or [`Expr::Unset`] in it, and a call spreads only what its
-/// function spreads. So a call never spreads a field that may be the null
-/// of `unset()`. A function that is the code of a value stays out, since
+/// tuple in it, and a call spreads only what its function spreads. A
+/// function that is the code of a value stays out, since
 /// every function of its type shares the type of the code. An alias gives
 /// what its function gives.
 pub(crate) fn spread(program: &mut Program) {
@@ -148,9 +147,8 @@ impl Given<'_> {
     }
 
     /// The form that a value of `shape` gives as a new tuple, and `None`
-    /// when it is no new tuple. A new tuple is an [`Expr::New`] of a tuple,
-    /// a call of a function that gives its tuple as values, or
-    /// [`Expr::Unset`] of a tuple, which gives any form.
+    /// when it is no new tuple. A new tuple is an [`Expr::New`] of a tuple
+    /// or a call of a function that gives its tuple as values.
     fn shape(&self, shape: &Shape) -> Option<Spread> {
         match shape {
             Shape::New(class, fields) => {
@@ -164,7 +162,6 @@ impl Given<'_> {
                 let target = self.targets.get(func.index()).expect("a function");
                 self.forms.get(target.index()).cloned().flatten()
             }
-            Shape::Unset(rep) => tuple_class(self.classes, *rep).map(|c| widest(self.classes, c)),
             Shape::Other => None,
         }
     }
@@ -174,7 +171,6 @@ impl Given<'_> {
 enum Shape {
     New(ClassId, Vec<Shape>),
     Call(FuncId),
-    Unset(Rep),
     Other,
 }
 
@@ -185,7 +181,6 @@ impl Shape {
                 Shape::New(*class, fields.iter().map(Shape::of).collect())
             }
             Expr::Call { func, .. } => Shape::Call(*func),
-            Expr::Unset(rep) => Shape::Unset(*rep),
             _ => Shape::Other,
         }
     }
@@ -199,7 +194,7 @@ impl Shape {
                 }
             }
             Shape::Call(func) => funcs.push(*func),
-            Shape::Unset(_) | Shape::Other => {}
+            Shape::Other => {}
         }
     }
 }
