@@ -11,19 +11,13 @@ use crate::ir::{
 };
 
 /// Marks each function whose every `return` gives a new tuple, as
-/// [`crate::ir::Func::spread`] says. A new tuple is an [`Expr::New`] of the
-/// class of the result, or a call of another marked function of the same
-/// class, which covers the function of the dispatch of a method and the
-/// recursion. A field of a tuple spreads too when each `return` gives a
-/// new tuple or [`Expr::Unset`] in it, and a call spreads only what the
-/// function that it calls spreads. The pass starts from every candidate
-/// with every field that may spread, and narrows the form of a function by
-/// its `return`s until nothing changes. So the values of a call never make
-/// a form that spreads more, which would read a field of a tuple that may
-/// not be there, as the null of `unset()`. The code of a value has the
-/// type of its type of
-/// function, which every function of the type shares, so it gives one
-/// value. An alias gives what its function gives.
+/// [`crate::ir::Func::spread`] says, which covers the dispatch of a method
+/// and the recursion. A field spreads when every `return` gives a new
+/// tuple or [`Expr::Unset`] in it, and a call spreads only what its
+/// function spreads. So a call never spreads a field that may be the null
+/// of `unset()`. A function that is the code of a value stays out, since
+/// every function of its type shares the type of the code. An alias gives
+/// what its function gives.
 pub(crate) fn spread(program: &mut Program) {
     let classes = &program.classes;
     let targets = targets(&program.funcs);
@@ -56,6 +50,8 @@ pub(crate) fn spread(program: &mut Program) {
             callers.get_mut(target.index()).expect("a function").push(i);
         }
     }
+    // Each form starts with every field that may spread, and narrows by
+    // the returns until no form changes.
     let mut queued: Vec<bool> = forms.iter().map(Option::is_some).collect();
     let mut queue: VecDeque<usize> = (queued.iter().enumerate())
         .filter_map(|(i, queued)| queued.then_some(i))
