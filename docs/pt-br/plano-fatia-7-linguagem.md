@@ -1034,9 +1034,9 @@ tentativa do campo, com o `""` para `str`.
 
 - O passo resolve o alias antes de decidir se a função devolve por
   valor, porque o alias divide os slots da função que ele chama.
-- O emissor monta o struct em `invoke`, e assim o `copy_call` e toda
-  chamada fora de um `return` e de um `Stmt::Spread` passam pelo mesmo
-  lugar.
+- O `call` e o `copy_call` do emissor chamam o `gather` depois do
+  `invoke`, que monta o struct. Toda chamada fora de um `return`, de um
+  `Stmt::Spread` e de um `Stmt::Expr` passa por um dos dois.
 - Um `Stmt::Spread` de um `Expr::New` avalia todos os campos antes de
   guardar o primeiro, e `t = (t[1], t[0])` troca os dois.
 - O passo só troca uma atribuição com um alvo, com o rep exato da
