@@ -14,6 +14,7 @@ mod generator;
 mod hash;
 mod imported;
 mod init;
+mod iterators;
 mod math;
 mod name_error;
 mod percent;

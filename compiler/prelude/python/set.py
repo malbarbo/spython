@@ -294,9 +294,6 @@ class Set[T]:
             parts.append(repr(x))
         return "{" + ", ".join(parts) + "}"
 
-    def iter(self) -> SetIter[T]:
-        return SetIter(self)
-
     def __eq__(self, other: object) -> bool:
         """Returns `True` if `other` is a `set` with the same items, `False` otherwise. A `set` of
         another type gives its items as values of any type."""

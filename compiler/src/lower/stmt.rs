@@ -5,7 +5,6 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, declared_shape, expr_shape};
 
 use super::call::is_builtins;
-use super::class::generated_call;
 use super::flow::{Declared, imported_name, is_pattern};
 use super::{Lowering, dict_part, params_of, read, unsupported};
 use crate::Error;
@@ -423,10 +422,23 @@ impl<'a> Lowering<'a, '_> {
                 .for_range(target, range, body, else_)
                 .map(|stmt| vec![stmt]);
         }
-        if let Some(stmts) = self.for_dict(target, iter, body, else_)? {
-            return Ok(stmts);
+        let site = self.site(iter.range());
+        if let Some((_, part)) = self.dict_loop(iter) {
+            // The pair of an item of a `dict` goes to two names alone.
+            if part == Some("items")
+                && !matches!(target, ast::Expr::Tuple(tuple) if tuple.elts.len() == 2)
+            {
+                return Err(unsupported(target, "this target"));
+            }
+            let it = self.iter_of(iter)?;
+            return self.for_iter(target, it, site, body, else_);
         }
         let mut seq = self.iterable(iter)?;
+        if let Rep::Object(class) = seq.rep()
+            && self.is_iterator(class)
+        {
+            return self.for_iter(target, seq, site, body, else_);
+        }
         // A tuple of a fixed length becomes a tuple of the copy of `Tuple`
         // for the join of the types of its items, as the target takes.
         if let Some(class) = self.tuple_object(seq.rep()) {
@@ -445,7 +457,6 @@ impl<'a> Lowering<'a, '_> {
         if rep != Rep::Str && list.is_none() && copy.is_none() {
             return Err(unsupported(iter, "a for over this type"));
         }
-        let site = self.site(iter.range());
         let (seq_var, index) = (self.hidden_var(rep), self.hidden_var(Rep::Int));
         let read = |place, rep| {
             Box::new(Expr::Load {
@@ -522,67 +533,6 @@ impl<'a> Lowering<'a, '_> {
                 else_: self.body(else_)?,
             },
         ])
-    }
-
-    /// `for` over a `dict`, over its `keys()`, over its `values()`, or
-    /// over its `items()` with two names as the target, or over a `set`,
-    /// and `None` for a `for` over another value. An object of `DictIter`
-    /// or of `SetIter` of the prelude holds the place of the loop, and its
-    /// method `next` gives `True` and the item, or `False` past the last
-    /// one. It raises the errors of a `dict` or a `set` that changes, at
-    /// the iterable. The item of a `dict` is the pair of the key and the
-    /// value. A hidden variable holds what `next` gives, and the body reads
-    /// its fields.
-    fn for_dict(
-        &self,
-        target: &ast::Expr,
-        iter: &ast::Expr,
-        body: &mut dyn FnMut() -> Result<Vec<Stmt>, Error>,
-        else_: &'a [ast::Stmt],
-    ) -> Result<Option<Vec<Stmt>>, Error> {
-        let Some((value, part)) = self.dict_loop(iter) else {
-            return Ok(None);
-        };
-        let dict = self.iterable(value)?;
-        let Rep::Object(class) = dict.rep() else {
-            return Err(unsupported(iter, "a for over this type"));
-        };
-        let site = self.site(iter.range());
-        let iter = self.method_func(class, "iter").expect("a copy with iter");
-        let iter_rep = self.funcs.borrow().get(iter).ret;
-        let iter_class = iter_rep.class().expect("an object of an iterator");
-        let next = self
-            .method_func(iter_class, "next")
-            .expect("a method of the iterator");
-        let step_rep = self.funcs.borrow().get(next).ret;
-        let mut stmts = Vec::new();
-        let iter_var = self.hold(&mut stmts, generated_call(iter, vec![dict], iter_rep, site));
-        let mut next_stmts = Vec::new();
-        let next_call = generated_call(next, vec![read(iter_var)], step_rep, site);
-        let step_var = self.hold(&mut next_stmts, next_call);
-        let field = |object: Expr, i: usize| {
-            let class = object.rep().class().expect("a tuple");
-            self.field_at(object, class, i)
-        };
-        let item = || field(read(step_var), 1);
-        let item = match (part, target) {
-            (None, _) => item(),
-            (Some("items"), ast::Expr::Tuple(tuple)) if tuple.elts.len() == 2 => item(),
-            (Some("items"), target) => return Err(unsupported(target, "this target")),
-            (Some("keys"), _) => field(item(), 0),
-            (Some(_), _) => field(item(), 1),
-        };
-        let mut lowered = self.assign_to(target, item)?;
-        lowered.extend(body()?);
-        stmts.push(Stmt::While {
-            cond: Expr::Block {
-                stmts: next_stmts,
-                value: Box::new(field(read(step_var), 0)),
-            },
-            body: lowered,
-            else_: self.body(else_)?,
-        });
-        Ok(Some(stmts))
     }
 
     /// The assignment of `value` to `target`, an item or a slice. The value

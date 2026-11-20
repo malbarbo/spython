@@ -230,9 +230,6 @@ class Dict[K, V]:
     def clear(self) -> None:
         self.new_table(0, True)
 
-    def iter(self) -> DictIter[K, V]:
-        return DictIter(self)
-
     def done(self, keys: Array[K], values: Array[V]) -> Dict[K, V]:
         """Puts in the `dict` the items of a literal, each key of `keys` with the value at the same
         index of `values`, in a table that CPython sizes for them, and gives the `dict`, as
@@ -390,8 +387,10 @@ class Dict[K, V]:
         self.usable -= j
 
 
-class DictIter[K, V](Iter[tuple[K, V]]):
-    """A `for` over a `dict`, which follows `dictiter_iternextkey` of CPython 3.13."""
+class DictIterBase[K, V, T](Iter[T]):
+    """The place of a loop over a `dict`, which follows `dictiter_iternextkey` of CPython 3.13.
+    Each class that extends it gives the key, the value or both of the entry that `step`
+    finds."""
 
     d: Dict[K, V]
     # The first entry that the loop has yet to see.
@@ -407,10 +406,9 @@ class DictIter[K, V](Iter[tuple[K, V]]):
         self.used = d.used
         self.left = d.used
 
-    def next(self) -> tuple[bool, tuple[K, V]]:
-        """Returns `True` and the key and the value of the next entry of the `dict`, or `False`
-        past the last one. A change of the size of the `dict`, or one more entry than the loop
-        expects, raises `RuntimeError`."""
+    def step(self) -> int:
+        """The index of the next entry of the `dict`, or -1 past the last one. A change of the
+        size of the `dict`, or one more entry than the loop expects, raises `RuntimeError`."""
         d = self.d
         if self.used != d.used:
             raise RuntimeError("dictionary changed size during iteration")
@@ -419,9 +417,33 @@ class DictIter[K, V](Iter[tuple[K, V]]):
         while i < n and not array_get(d.live, i):
             i += 1
         if i >= n:
-            return False, unset()
+            return -1
         if self.left == 0:
             raise RuntimeError("dictionary keys changed during iteration")
         self.pos = i + 1
         self.left -= 1
-        return True, (array_get(d.keys, i), array_get(d.values, i))
+        return i
+
+
+class DictKeyIter[K, V](DictIterBase[K, V, K]):
+    def next(self) -> tuple[bool, K]:
+        i = self.step()
+        if i < 0:
+            return False, unset()
+        return True, array_get(self.d.keys, i)
+
+
+class DictValueIter[K, V](DictIterBase[K, V, V]):
+    def next(self) -> tuple[bool, V]:
+        i = self.step()
+        if i < 0:
+            return False, unset()
+        return True, array_get(self.d.values, i)
+
+
+class DictItemIter[K, V](DictIterBase[K, V, tuple[K, V]]):
+    def next(self) -> tuple[bool, tuple[K, V]]:
+        i = self.step()
+        if i < 0:
+            return False, unset()
+        return True, (array_get(self.d.keys, i), array_get(self.d.values, i))
