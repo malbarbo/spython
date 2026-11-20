@@ -346,7 +346,7 @@ impl Checker<'_> {
 
     /// Check the base and the exponent of a call to `pow`.
     fn check_pow_call(&mut self, call: &ExprCall) {
-        if !is_builtin_pow(self.model, call) {
+        if !is_builtin(self.model, call, KnownFunction::Pow) {
             return;
         }
         let arguments = &call.arguments;
@@ -1626,20 +1626,13 @@ where
     }
 }
 
-/// Returns `true` if `call` calls the builtin `pow`, `false` otherwise.
-fn is_builtin_pow(model: &SemanticModel, call: &ExprCall) -> bool {
+/// Returns `true` if `call` calls the builtin function `known`, `false`
+/// otherwise.
+fn is_builtin(model: &SemanticModel, call: &ExprCall, known: KnownFunction) -> bool {
     call.func
         .inferred_type(model)
         .and_then(Type::as_function_literal)
-        .is_some_and(|function| function.known(model.db()) == Some(KnownFunction::Pow))
-}
-
-/// Returns `true` if `call` calls the builtin `sum`, `false` otherwise.
-fn is_builtin_sum(model: &SemanticModel, call: &ExprCall) -> bool {
-    call.func
-        .inferred_type(model)
-        .and_then(Type::as_function_literal)
-        .is_some_and(|function| function.known(model.db()) == Some(KnownFunction::Sum))
+        .is_some_and(|function| function.known(model.db()) == Some(known))
 }
 
 /// The value of `expr` when it is a `float` literal, with or without a unary
@@ -2209,7 +2202,7 @@ fn int_or_float_powers(db: &dyn Db, file: File) -> Vec<TextRange> {
                         arguments.find_argument_value("exp", 1),
                     ) {
                         (Some(base), Some(exp)) => {
-                            is_builtin_pow(self.model, call)
+                            is_builtin(self.model, call, KnownFunction::Pow)
                                 && arguments.find_argument_value("mod", 2).is_none()
                                 && self.are_ints([base, exp])
                         }
@@ -2248,7 +2241,7 @@ fn sums_from_zero(db: &dyn Db, file: File) -> Vec<TextRange> {
     impl<'a> Visitor<'a> for Sums<'_> {
         fn visit_expr(&mut self, expr: &'a Expr) {
             if let Expr::Call(call) = expr
-                && is_builtin_sum(self.model, call)
+                && is_builtin(self.model, call, KnownFunction::Sum)
                 && call.arguments.find_argument_value("start", 1).is_none()
                 && let Some(Type::Union(union)) = expr.inferred_type(self.model)
                 && union
