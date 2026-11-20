@@ -215,7 +215,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// The call of `method`, a method without parameters other than `self`,
     /// on `object`.
-    fn call_own(&self, method: FuncId, object: Expr, site: Site) -> Expr {
+    pub(super) fn call_own(&self, method: FuncId, object: Expr, site: Site) -> Expr {
         let rep = self.funcs.borrow().get(method).ret;
         generated_call(
             method,

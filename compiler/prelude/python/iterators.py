@@ -16,6 +16,14 @@ class Iter[T]:
     def next(self) -> tuple[bool, T]:
         return False, unset()
 
+    def type_name(self) -> str:
+        """The name of the class of the builtin, as `type(x).__name__` gives it."""
+        return ""
+
+    def __repr__(self) -> str:
+        """The `repr` of `object`, without the address that changes from one run to the next."""
+        return "<" + self.type_name() + " object>"
+
 
 class ListIter[T](Iter[T]):
     """The iterator of a `list`, which follows `listiter_next` of CPython 3.13. It reads the
@@ -29,6 +37,9 @@ class ListIter[T](Iter[T]):
     def __init__(self, xs: List[T]) -> None:
         self.xs = xs
         self.i = 0
+
+    def type_name(self) -> str:
+        return "list_iterator"
 
     def next(self) -> tuple[bool, T]:
         i = self.i
@@ -50,6 +61,9 @@ class TupleIter[T](Iter[T]):
         self.items = xs.items
         self.i = 0
 
+    def type_name(self) -> str:
+        return "tuple_iterator"
+
     def next(self) -> tuple[bool, T]:
         i = self.i
         if i >= array_len(self.items):
@@ -67,6 +81,11 @@ class StrIter(Iter[str]):
     def __init__(self, s: str) -> None:
         self.s = s
         self.i = 0
+
+    def type_name(self) -> str:
+        if self.s.isascii():
+            return "str_ascii_iterator"
+        return "str_iterator"
 
     def next(self) -> tuple[bool, str]:
         i = self.i
@@ -88,6 +107,9 @@ class ListRevIter[T](Iter[T]):
         self.xs = xs
         self.i = xs.length - 1
 
+    def type_name(self) -> str:
+        return "list_reverseiterator"
+
     def next(self) -> tuple[bool, T]:
         i = self.i
         xs = self.xs
@@ -108,6 +130,9 @@ class TupleRevIter[T](Iter[T]):
         self.items = xs.items
         self.i = array_len(xs.items) - 1
 
+    def type_name(self) -> str:
+        return "reversed"
+
     def next(self) -> tuple[bool, T]:
         i = self.i
         if i < 0:
@@ -126,6 +151,9 @@ class StrRevIter(Iter[str]):
         self.s = s
         self.i = len(s) - 1
 
+    def type_name(self) -> str:
+        return "reversed"
+
     def next(self) -> tuple[bool, str]:
         i = self.i
         if i < 0:
@@ -143,6 +171,9 @@ class Enumerate[T](Iter[tuple[int, T]]):
     def __init__(self, it: Iter[T], start: int) -> None:
         self.it = it
         self.n = start
+
+    def type_name(self) -> str:
+        return "enumerate"
 
     def next(self) -> tuple[bool, tuple[int, T]]:
         found, x = self.it.next()
@@ -188,6 +219,9 @@ class Zip1[A](Iter[tuple[A]]):
         self.a = a
         self.strict = strict
 
+    def type_name(self) -> str:
+        return "zip"
+
     def next(self) -> tuple[bool, tuple[A]]:
         found, a = self.a.next()
         if not found:
@@ -204,6 +238,9 @@ class Zip2[A, B](Iter[tuple[A, B]]):
         self.a = a
         self.b = b
         self.strict = strict
+
+    def type_name(self) -> str:
+        return "zip"
 
     def next(self) -> tuple[bool, tuple[A, B]]:
         found, a = self.a.next()
@@ -231,6 +268,9 @@ class Zip3[A, B, C](Iter[tuple[A, B, C]]):
         self.b = b
         self.c = c
         self.strict = strict
+
+    def type_name(self) -> str:
+        return "zip"
 
     def next(self) -> tuple[bool, tuple[A, B, C]]:
         found, a = self.a.next()
@@ -269,6 +309,9 @@ class Zip4[A, B, C, D](Iter[tuple[A, B, C, D]]):
         self.c = c
         self.d = d
         self.strict = strict
+
+    def type_name(self) -> str:
+        return "zip"
 
     def next(self) -> tuple[bool, tuple[A, B, C, D]]:
         found, a = self.a.next()
@@ -317,6 +360,9 @@ class Zip5[A, B, C, D, E](Iter[tuple[A, B, C, D, E]]):
         self.e = e
         self.strict = strict
 
+    def type_name(self) -> str:
+        return "zip"
+
     def next(self) -> tuple[bool, tuple[A, B, C, D, E]]:
         found, a = self.a.next()
         if not found:
@@ -356,6 +402,9 @@ class Zip5[A, B, C, D, E](Iter[tuple[A, B, C, D, E]]):
 class Map[R](Iter[R]):
     """The object of `map`, which gives the result of a function for the items of its iterators.
     Each class `Map<n>` extends it for a function of `n` parameters."""
+
+    def type_name(self) -> str:
+        return "map"
 
     def next(self) -> tuple[bool, R]:
         return False, unset()
@@ -511,6 +560,9 @@ class Map5[A, B, C, D, E, R](Map[R]):
 class Filter[T](Iter[T]):
     """The object of `filter`, which gives the items of its iterator that pass a test, as
     `filter_next` of CPython 3.13 does. Each class `Filter<test>` extends it."""
+
+    def type_name(self) -> str:
+        return "filter"
 
     def next(self) -> tuple[bool, T]:
         return False, unset()

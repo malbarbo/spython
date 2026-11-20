@@ -479,6 +479,9 @@ class SetIter[T](Iter[T]):
         self.pos = 0
         self.used = s.used
 
+    def type_name(self) -> str:
+        return "set_iterator"
+
     def next(self) -> tuple[bool, T]:
         """Returns `True` and the next item of the `set`, or `False` past the last one. A change
         of the size of the `set` raises `RuntimeError`."""

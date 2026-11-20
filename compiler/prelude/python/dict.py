@@ -426,6 +426,9 @@ class DictIterBase[K, V, T](Iter[T]):
 
 
 class DictKeyIter[K, V](DictIterBase[K, V, K]):
+    def type_name(self) -> str:
+        return "dict_keyiterator"
+
     def next(self) -> tuple[bool, K]:
         i = self.step()
         if i < 0:
@@ -434,6 +437,9 @@ class DictKeyIter[K, V](DictIterBase[K, V, K]):
 
 
 class DictValueIter[K, V](DictIterBase[K, V, V]):
+    def type_name(self) -> str:
+        return "dict_valueiterator"
+
     def next(self) -> tuple[bool, V]:
         i = self.step()
         if i < 0:
@@ -442,6 +448,9 @@ class DictValueIter[K, V](DictIterBase[K, V, V]):
 
 
 class DictItemIter[K, V](DictIterBase[K, V, tuple[K, V]]):
+    def type_name(self) -> str:
+        return "dict_itemiterator"
+
     def next(self) -> tuple[bool, tuple[K, V]]:
         i = self.step()
         if i < 0:
@@ -481,6 +490,9 @@ class DictRevIterBase[K, V, T](Iter[T]):
 
 
 class DictRevKeyIter[K, V](DictRevIterBase[K, V, K]):
+    def type_name(self) -> str:
+        return "dict_reversekeyiterator"
+
     def next(self) -> tuple[bool, K]:
         i = self.step()
         if i < 0:
@@ -489,6 +501,9 @@ class DictRevKeyIter[K, V](DictRevIterBase[K, V, K]):
 
 
 class DictRevValueIter[K, V](DictRevIterBase[K, V, V]):
+    def type_name(self) -> str:
+        return "dict_reversevalueiterator"
+
     def next(self) -> tuple[bool, V]:
         i = self.step()
         if i < 0:
@@ -497,6 +512,9 @@ class DictRevValueIter[K, V](DictRevIterBase[K, V, V]):
 
 
 class DictRevItemIter[K, V](DictRevIterBase[K, V, tuple[K, V]]):
+    def type_name(self) -> str:
+        return "dict_reverseitemiterator"
+
     def next(self) -> tuple[bool, tuple[K, V]]:
         i = self.step()
         if i < 0:
@@ -517,6 +535,9 @@ class DictKeys[K, V]:
 
     def __contains__(self, key: K) -> bool:
         return key in self.d
+
+    def type_name(self) -> str:
+        return "dict_keys"
 
     def __repr__(self) -> str:
         """The `repr` of a list of the keys, as `dictview_repr` gives it."""
@@ -557,6 +578,9 @@ class DictValues[K, V]:
             found, value = it.next()
         return False
 
+    def type_name(self) -> str:
+        return "dict_values"
+
     def __repr__(self) -> str:
         if in_repr(self):
             return "..."
@@ -595,6 +619,9 @@ class DictItems[K, V]:
             return False
         value = array_get(self.d.values, ix)
         return same(value, x) or value == x
+
+    def type_name(self) -> str:
+        return "dict_items"
 
     def __repr__(self) -> str:
         if in_repr(self):

@@ -1727,7 +1727,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(method) = self.method(class, "__format__") {
             return Ok(method.func());
         }
-        let name = self.type_name_of(class);
         let (kind, own_format) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
@@ -1751,7 +1750,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let check = self.prelude_call_at(
                 "format",
                 "format_object",
-                vec![Expr::Str(name), spec],
+                vec![self.type_name_of(class, own(class)), spec],
                 Site::NONE,
             )?;
             vec![Stmt::Expr(check), Stmt::Return(Some(text))]
@@ -1761,16 +1760,23 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(func)
     }
 
-    /// The name of `class`, as `type(x).__name__` gives it for an object of
-    /// the class. A copy of a class of the prelude has the name of its
-    /// builtin.
-    pub(super) fn type_name_of(&self, class: ClassId) -> String {
+    /// The name of the class of `object`, an object of exactly `class`, as
+    /// `type(x).__name__` gives it. A copy of a class of the prelude gives
+    /// the name of its builtin with its method `type_name`, or else has the
+    /// name of its class in lowercase.
+    pub(super) fn type_name_of(&self, class: ClassId, object: Expr) -> Expr {
+        let copy = self.copy_generic(class).is_some();
+        if let Some(method) = self.method(class, "type_name").filter(|_| copy) {
+            let func = method.func.expect("a method without type variables");
+            return self.call_own(func, object, Site::NONE);
+        }
         let classes = self.classes.borrow();
         let declared = classes.get(class);
-        match declared.copy {
-            Some(_) => declared.name().to_lowercase(),
-            None => declared.name().to_owned(),
-        }
+        let name = match copy {
+            true => declared.name().to_lowercase(),
+            false => declared.name().to_owned(),
+        };
+        Expr::after(object, Expr::Str(name))
     }
 
     /// The function of the method `name` of `class`, `__str__` or

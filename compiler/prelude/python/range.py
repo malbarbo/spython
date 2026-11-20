@@ -118,6 +118,9 @@ class RangeIter(Iter[int]):
         self.step = step
         self.left = length
 
+    def type_name(self) -> str:
+        return "range_iterator"
+
     def next(self) -> tuple[bool, int]:
         if self.left <= 0:
             return False, 0

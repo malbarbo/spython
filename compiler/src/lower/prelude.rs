@@ -658,12 +658,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             _ => None,
         };
         let classes = self.classes_of(rep, || expr_shape(self.model(), node));
-        let fixed = fixed.map(str::to_owned).or_else(|| match (rep, &*classes) {
-            (Rep::Object(_), [class]) => Some(self.type_name_of(*class)),
-            _ => None,
-        });
         if let Some(name) = fixed {
-            return Expr::after(value, Expr::Str(name));
+            return Expr::after(value, Expr::Str(name.to_owned()));
+        }
+        if let (Rep::Object(_), [class]) = (rep, &*classes) {
+            return self.type_name_of(*class, value);
         }
         let name = |text: &str| Stmt::Return(Some(Expr::Str(text.to_owned())));
         let mut body = Vec::new();
@@ -685,8 +684,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             _ => param(0, rep),
         };
         for class in classes {
-            body.push(if_exact(object, class, |_| {
-                vec![name(&self.type_name_of(class))]
+            body.push(if_exact(object, class, |found| {
+                vec![Stmt::Return(Some(self.type_name_of(class, found)))]
             }));
         }
         if rep == Rep::Uniform {

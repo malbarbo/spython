@@ -1,8 +1,8 @@
 //! The iterators of the prelude and the builtins that make one.
 
-use indoc::indoc;
+use indoc::{formatdoc, indoc};
 
-use super::{same_as_cpython, unsupported};
+use super::{run, same_as_cpython, unsupported};
 
 #[test]
 fn enumerate_counts_the_items_of_any_iterable() {
@@ -456,4 +456,73 @@ fn an_operator_between_a_frozenset_and_a_set_is_unsupported() {
             "an operator with an operand of this type"
         );
     }
+}
+
+/// A `%` and a format of an iterator name the class of the builtin, as in
+/// CPython.
+#[test]
+fn an_iterator_has_the_name_of_its_builtin() {
+    let lines = [
+        "print('%d' % reversed(xs))",
+        "print('%d' % reversed(t))",
+        "print('%d' % reversed('ab'))",
+        "print('%d' % enumerate(xs))",
+        "print('%d' % zip(xs))",
+        "print('%d' % zip(xs, t, 'ab'))",
+        "print('%d' % map(dobro, xs))",
+        "print('%d' % map(lambda a, b: a, xs, t))",
+        "print('%d' % filter(par, xs))",
+        "print('%d' % filter(None, xs))",
+        "print('%d' % reversed(d))",
+        "print('%d' % reversed(d.values()))",
+        "print('%d' % reversed(d.items()))",
+        "print('%d' % d.keys())",
+        "print('%d' % d.values())",
+        "print('%d' % d.items())",
+        "print('%d' % frozenset(xs))",
+        "print('%d' % range(3))",
+        "print('%d' % reversed(range(3)))",
+        "print(f'{zip(xs):>3}')",
+    ];
+    for (i, line) in lines.iter().enumerate() {
+        let source = formatdoc! {"
+            def dobro(x: int) -> int:
+                return 2 * x
+
+
+            def par(x: int) -> bool:
+                return x % 2 == 0
+
+
+            xs = [1, 2]
+            t = (1, 2)
+            d = {{1: 'a'}}
+            {line}
+        "};
+        same_as_cpython(
+            &format!("an_iterator_has_the_name_of_its_builtin_{i}"),
+            &source,
+        );
+    }
+}
+
+/// The `repr` of an iterator is the one of CPython without the address,
+/// which changes from one run to the next.
+#[test]
+fn an_iterator_writes_the_name_of_its_builtin() {
+    let output = run(
+        "an_iterator_writes_the_name_of_its_builtin",
+        indoc! {"
+            def dobro(x: int) -> int:
+                return 2 * x
+
+
+            xs = [1, 2]
+            print(map(dobro, xs), [zip(xs, xs)], reversed(xs), reversed('é'))
+        "},
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "<map object> [<zip object>] <list_reverseiterator object> <reversed object>\n"
+    );
 }
