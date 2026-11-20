@@ -416,3 +416,44 @@ fn a_comparison_of_a_view_is_unsupported() {
         assert_eq!(unsupported(source), "a comparison of a view of a dict");
     }
 }
+
+#[test]
+fn a_frozenset_is_a_set_that_no_method_changes() {
+    same_as_cpython(
+        "a_frozenset_is_a_set_that_no_method_changes",
+        indoc! {"
+            f = frozenset([3, 1, 2])
+            g = frozenset({2, 5})
+            vazio: frozenset[int] = frozenset()
+            print(f, g, vazio, len(f), 2 in f, 7 in f)
+            print(f | g, f & g, f - g, f ^ g, f <= f | g, f < f, g > frozenset([5]), f >= g)
+            print(f == frozenset([1, 2, 3]), f == {1, 2, 3}, {1, 2, 3} == f, f != g, f == [1, 2, 3])
+            print(frozenset(f) is f, f.copy() is f, frozenset({1}) == frozenset({1.0}))
+            for x in f:
+                print(x)
+            for i, x in enumerate(g):
+                print(i, x)
+            h = f
+            h |= g
+            print(f, h)
+            d = {frozenset(['a']): 1, frozenset(['a', 'b']): 2}
+            print(d[frozenset(['b', 'a'])], frozenset(['a']) in d)
+            print({frozenset([1, 2]), frozenset([2, 1]), vazio, frozenset([3])})
+            print({frozenset(['x', 'y']), frozenset(['z']), frozenset(['y'])})
+        "},
+    );
+}
+
+#[test]
+fn an_operator_between_a_frozenset_and_a_set_is_unsupported() {
+    for source in [
+        "print(frozenset([1]) | {2})",
+        "print({2} - frozenset([1]))",
+        "print(frozenset([1]) <= {1, 2})",
+    ] {
+        assert_eq!(
+            unsupported(source),
+            "an operator with an operand of this type"
+        );
+    }
+}

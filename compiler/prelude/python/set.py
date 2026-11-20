@@ -16,6 +16,9 @@ from __spython_prelude__.intrinsics import (
     exact,
     hash_eq,
     hash_of,
+    hash_set_add,
+    hash_set_end,
+    hash_set_start,
     hash_shift,
     hash_slot,
     in_repr,
@@ -300,6 +303,9 @@ class Set[T]:
         o = exact(self, other)
         if o is not None:
             return self.used == o.used and self.issubset(o)
+        # A `frozenset` is equal to a `set` with the same items.
+        if isinstance(other, FrozenSet):
+            return self.__eq__(other.set_object())
         if not isinstance(other, Set):
             return False
         if self.used != other.__len__():
@@ -487,3 +493,83 @@ class SetIter[T](Iter[T]):
         if i > mask:
             return False, unset()
         return True, array_get(s.keys, i)
+
+
+class FrozenSet[T]:
+    """The class of `frozenset`, a `set` that no method changes, which holds its items in a
+    `set` that nothing else holds."""
+
+    s: Set[T]
+
+    def __init__(self, s: Set[T]) -> None:
+        self.s = s
+
+    def __len__(self) -> int:
+        return self.s.used
+
+    def __contains__(self, key: T) -> bool:
+        return key in self.s
+
+    def __repr__(self) -> str:
+        """The `repr` of the `frozenset`, which is also its `str`, as `set_repr` gives it."""
+        if in_repr(self):
+            return "frozenset(...)"
+        if self.s.used == 0:
+            return "frozenset()"
+        return during_repr(self, "frozenset(" + self.s.items_repr() + ")")
+
+    def __eq__(self, other: object) -> bool:
+        """Returns `True` if `other` is a `set` or a `frozenset` with the same items, `False`
+        otherwise."""
+        o = exact(self, other)
+        if o is not None:
+            return self.s.__eq__(o.s)
+        if isinstance(other, FrozenSet):
+            return self.s.__eq__(other.set_object())
+        return self.s.__eq__(other)
+
+    def set_object(self) -> object:
+        """The `set` of the items, for the `==` of a `frozenset` of another type."""
+        return self.s
+
+    def hash(self) -> Hash:
+        """The `hash` of the `frozenset`, from the `hash` of each item in any order, as
+        `frozenset_hash` gives it."""
+        s = self.s
+        h = hash_set_start()
+        i = 0
+        while i <= s.mask:
+            if array_get(s.states, i) == 1:
+                h = hash_set_add(h, array_get(s.hashes, i))
+            i += 1
+        return hash_set_end(h, s.used)
+
+    def __le__(self, other: FrozenSet[T]) -> bool:
+        return self.s.issubset(other.s)
+
+    def __lt__(self, other: FrozenSet[T]) -> bool:
+        return self.s < other.s
+
+    def __ge__(self, other: FrozenSet[T]) -> bool:
+        return other.s.issubset(self.s)
+
+    def __gt__(self, other: FrozenSet[T]) -> bool:
+        return self.s > other.s
+
+    def __or__(self, other: FrozenSet[T]) -> FrozenSet[T]:
+        return FrozenSet(self.s | other.s)
+
+    def __and__(self, other: FrozenSet[T]) -> FrozenSet[T]:
+        return FrozenSet(self.s & other.s)
+
+    def __sub__(self, other: FrozenSet[T]) -> FrozenSet[T]:
+        return FrozenSet(self.s - other.s)
+
+    def __xor__(self, other: FrozenSet[T]) -> FrozenSet[T]:
+        return FrozenSet(self.s ^ other.s)
+
+    def copy(self) -> FrozenSet[T]:
+        return self
+
+    def iter(self) -> SetIter[T]:
+        return SetIter(self.s)

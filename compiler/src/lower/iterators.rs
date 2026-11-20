@@ -43,6 +43,7 @@ impl<'a> Lowering<'a, '_> {
         match (class.name.as_str(), args.as_slice()) {
             ("reversed", _) => Some(("iterators", "Iter", args)),
             ("range", _) => Some(("range", "Range", args)),
+            ("frozenset", _) => Some(("set", "FrozenSet", args)),
             ("enumerate", _) => Some(("iterators", "Enumerate", args)),
             ("map", _) => Some(("iterators", "Map", args)),
             ("filter", _) => Some(("iterators", "Filter", args)),

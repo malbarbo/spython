@@ -125,8 +125,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
         Unsupported,
         "a diagnostic of the checker, in 7k",
     ),
-    ("frozenset", Unsupported, "part 7d"),
-    ("frozenset_2", Unsupported, "part 7d"),
     ("future_ann", Rejected, "part 7f"),
     ("generator_ann", Unsupported, "slice 11"),
     ("generator_func", Unsupported, "slice 11"),

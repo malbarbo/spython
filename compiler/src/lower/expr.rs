@@ -342,6 +342,7 @@ impl<'a> Lowering<'a, '_> {
                 Some("ord") => self.ord(call),
                 Some("chr") => self.chr(call),
                 Some("set") => self.set_call(call),
+                Some("frozenset") => self.frozenset_call(call),
                 Some("min") => self.min_max(call, MinMaxOp::Min),
                 Some("max") => self.min_max(call, MinMaxOp::Max),
                 Some("sum") => self.sum(call),
@@ -632,11 +633,57 @@ impl<'a> Lowering<'a, '_> {
         let class = self
             .copy_of(call)
             .ok_or_else(|| unsupported(call, "a set of this type"))?;
-        let site = self.site(call.range());
         let arg = match (&call.arguments.args[..], &call.arguments.keywords[..]) {
-            ([], []) => return Ok(self.new_copy(class, Vec::new(), site)),
-            ([arg], []) if !arg.is_starred_expr() => arg,
+            ([], []) => None,
+            ([arg], []) if !arg.is_starred_expr() => Some(arg),
             _ => return Err(unsupported(call, "a call of set with these arguments")),
+        };
+        self.new_set(call, class, arg)
+    }
+
+    /// `frozenset()` or `frozenset(x)` of a `frozenset`, a `set` or a list,
+    /// a `frozenset` that holds a new `set` of the items. A `frozenset`
+    /// gives itself, as in CPython.
+    pub(super) fn frozenset_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let class = self
+            .copy_of(call)
+            .ok_or_else(|| unsupported(call, "a frozenset of this type"))?;
+        let arg = match (&call.arguments.args[..], &call.arguments.keywords[..]) {
+            ([], []) => None,
+            ([arg], []) if !arg.is_starred_expr() => Some(arg),
+            _ => {
+                return Err(unsupported(
+                    call,
+                    "a call of frozenset with these arguments",
+                ));
+            }
+        };
+        let site = self.site(call.range());
+        let args = self.copy_args(class).expect("a copy of FrozenSet");
+        let unit = self
+            .prelude_unit("set")
+            .expect("the module set of the prelude");
+        let set = self
+            .prelude_class_of(unit, "Set", args)
+            .expect("a copy of Set");
+        let set = match arg {
+            Some(arg) if self.copy_of(arg) == Some(class) => return self.expr(arg),
+            arg => self.new_set(call, set, arg)?,
+        };
+        Ok(self.new_copy(class, vec![set], site))
+    }
+
+    /// A new `set` of `class`, empty, or with the items of the value of
+    /// `arg`, a `set` of `class` or a list, for `call`.
+    fn new_set(
+        &self,
+        call: &ast::ExprCall,
+        class: ClassId,
+        arg: Option<&ast::Expr>,
+    ) -> Result<Expr, Error> {
+        let site = self.site(call.range());
+        let Some(arg) = arg else {
+            return Ok(self.new_copy(class, Vec::new(), site));
         };
         let value = self.expr(arg)?;
         let object = Rep::Object(class);
