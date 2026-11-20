@@ -26,6 +26,7 @@ from __spython_prelude__.intrinsics import (
     same,
     unset,
 )
+from __spython_prelude__.iterators import Iter
 
 
 class Dict[K, V]:
@@ -389,7 +390,7 @@ class Dict[K, V]:
         self.usable -= j
 
 
-class DictIter[K, V]:
+class DictIter[K, V](Iter[tuple[K, V]]):
     """A `for` over a `dict`, which follows `dictiter_iternextkey` of CPython 3.13."""
 
     d: Dict[K, V]

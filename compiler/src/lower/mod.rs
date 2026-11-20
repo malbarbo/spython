@@ -35,7 +35,7 @@ use ruff_db::source::{SourceText, source_text};
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use ty_python_semantic::types::lowering::{
-    DefId, Shape, declared_shape, expr_shape, function_info, named_shape, slot_shape,
+    DefId, Shape, class_info, declared_shape, expr_shape, function_info, named_shape, slot_shape,
 };
 use ty_python_semantic::{Db, SemanticModel};
 
@@ -67,6 +67,7 @@ pub(crate) fn lower(
         .iter()
         .map(|(name, loaded)| Unit::new(loaded, name, Some(name)))
         .collect();
+    let extended = extended(&prelude);
     let mut vars = Vars::default();
     let tests = tests.map(|(docstrings, copies, verbose)| Tests {
         docstrings,
@@ -80,6 +81,7 @@ pub(crate) fn lower(
         unit: Cell::new(&unit),
         tests,
         prelude: &prelude,
+        extended,
         intrinsics: prelude::intrinsics(db, file),
         sites: RefCell::new(Vec::new()),
         vars: RefCell::new(vars),
@@ -283,6 +285,9 @@ struct Lowering<'a, 'db> {
     tests: Option<Tests<'a>>,
     /// The modules of the prelude.
     prelude: &'a [Unit<'a, 'db>],
+    /// The generic classes of the prelude that another class of the
+    /// prelude extends, by file and name.
+    extended: HashSet<(File, String)>,
     /// The stub of the functions of the prelude that are instructions of
     /// the module.
     intrinsics: Option<File>,
@@ -416,6 +421,25 @@ impl Vars {
         names.sort_by_key(|(id, _)| id.index());
         names
     }
+}
+
+/// The generic classes of `prelude` that another class of `prelude`
+/// extends, by file and name.
+fn extended(prelude: &[Unit]) -> HashSet<(File, String)> {
+    prelude
+        .iter()
+        .flat_map(|unit| {
+            unit.classes
+                .values()
+                .filter_map(|def| class_info(unit.model, def)?.base)
+        })
+        .filter_map(|base| match base {
+            Shape::Instance(class, _) if prelude.iter().any(|unit| unit.file == class.file) => {
+                Some((class.file, class.name))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// A function of the prelude, by its file, its name and the rep of each of

@@ -16,6 +16,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("format.py", include_str!("../python/format.py")),
     ("int.py", include_str!("../python/int.py")),
     ("intrinsics.pyi", include_str!("../python/intrinsics.pyi")),
+    ("iterators.py", include_str!("../python/iterators.py")),
     ("list.py", include_str!("../python/list.py")),
     ("math.py", include_str!("../python/math.py")),
     ("number.py", include_str!("../python/number.py")),

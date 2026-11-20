@@ -260,7 +260,7 @@ pub(super) struct Declared<'a> {
     /// `true` when the program asks which globals got a value first.
     pub ordered: bool,
     pub kind: Kind,
-    /// The class of the program that the class extends.
+    /// The class that the class extends, of the program or of the prelude.
     pub base: Option<ClassId>,
     /// `true` when the `__init__` of a class of [`Kind::Plain`], its own
     /// or the one that it takes, lets `self` escape.
@@ -349,6 +349,17 @@ impl Declared<'_> {
             copy: None,
         }
     }
+}
+
+/// What a copy of a generic class of the prelude has, with the types of
+/// the copy: its base, its fields as the checker and the lowering give
+/// them, and its methods.
+struct CopyForm<'a> {
+    base: Option<ClassId>,
+    checked: Checked,
+    methods: Vec<Method<'a>>,
+    nodes: Vec<(&'a ast::StmtAnnAssign, Shape)>,
+    fields: Vec<(String, Rep)>,
 }
 
 /// A generic class of the prelude, in the file of its module, with what
@@ -559,12 +570,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let form = self.copy_form(def);
         self.types.replace(outer_types);
         self.unit.set(outer);
-        let (checked, methods, nodes, fields) = form;
+        let CopyForm {
+            base,
+            checked,
+            methods,
+            nodes,
+            fields,
+        } = form;
         let generic = self.generic_id(unit.file, name);
         let mut classes = self.classes.borrow_mut();
         let id = ClassId::new(classes.list.len());
         classes.list.push(Declared {
             statement: Some(def),
+            base,
             checked,
             nodes,
             methods,
@@ -616,37 +634,44 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.classes.borrow().get(class).kind == Kind::NamedTuple
     }
 
-    /// The fields and the methods of `def`, a generic class of the module
-    /// of the prelude that the lowering is in, with the types of the copy
-    /// that the lowering declares. Each field has the rep of its type,
-    /// which a list of a type variable always has.
-    #[expect(clippy::type_complexity)]
-    fn copy_form(
-        &self,
-        def: &'a ast::StmtClassDef,
-    ) -> (
-        Checked,
-        Vec<Method<'a>>,
-        Vec<(&'a ast::StmtAnnAssign, Shape)>,
-        Vec<(String, Rep)>,
-    ) {
+    /// The base, the fields and the methods of `def`, a generic class of
+    /// the module of the prelude that the lowering is in, with the types of
+    /// the copy that the lowering declares. Each field has the rep of its
+    /// type, which a list of a type variable always has.
+    fn copy_form(&self, def: &'a ast::StmtClassDef) -> CopyForm<'a> {
         let info = class_info(self.model(), def).expect("a class of the prelude");
+        // A class of the prelude extends another class of the prelude, or
+        // `object`.
+        let base = match self.rep_of(info.base.clone()) {
+            Some(Rep::Object(base)) if self.copy_file(base).is_some() => Some(base),
+            _ => None,
+        };
         let (checked, methods, _) = self
-            .plain_form(def, &info, None)
+            .plain_form(def, &info, base)
             .expect("a class of the prelude of the plain form");
         let nodes = dataclass_fields(def)
             .zip(checked.iter().map(|(_, shape)| shape.clone()))
             .collect();
-        let fields = checked
-            .iter()
-            .map(|(name, shape)| {
-                let rep = self
-                    .rep_of(Some(shape.clone()))
-                    .expect("a field of a class of the prelude with a rep");
-                (name.clone(), rep)
-            })
-            .collect();
-        (checked, methods, nodes, fields)
+        // The fields of the base come first.
+        let mut fields = base.map_or_else(Vec::new, |base| {
+            self.classes.borrow().get(base).fields.clone()
+        });
+        for (name, shape) in &checked {
+            if fields.iter().any(|(field, _)| field == name) {
+                continue;
+            }
+            let rep = self
+                .rep_of(Some(shape.clone()))
+                .expect("a field of a class of the prelude with a rep");
+            fields.push((name.clone(), rep));
+        }
+        CopyForm {
+            base,
+            checked,
+            methods,
+            nodes,
+            fields,
+        }
     }
 
     /// Gives each field of each class of the module with fields that the
@@ -1014,7 +1039,29 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn new_copy(&self, class: ClassId, args: Vec<Expr>, site: Site) -> Expr {
         self.classes.borrow_mut().instantiated.insert(class);
         let (_, init) = self.plain_init(class).expect("a copy with __init__");
+        let params = self.funcs.borrow().get(init).params.clone();
+        // An object of a class that descends from the class of a parameter
+        // goes as an object of that class.
+        let args = args
+            .into_iter()
+            .zip(params)
+            .map(|(arg, rep)| {
+                self.coerce(arg, rep)
+                    .expect("an argument of the rep of its parameter")
+            })
+            .collect();
         generated_call(init, args, Rep::Object(class), site)
+    }
+
+    /// Returns `true` if a class of the prelude extends the generic class
+    /// that `class` copies, `false` otherwise.
+    pub(super) fn is_extended(&self, class: ClassId) -> bool {
+        let classes = self.classes.borrow();
+        let declared = classes.get(class);
+        declared.copy.as_ref().is_some_and(|copy| {
+            self.extended
+                .contains(&(copy.file, declared.name().to_owned()))
+        })
     }
 
     /// The file of the generic class of the prelude that `class` copies,

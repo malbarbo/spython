@@ -22,6 +22,7 @@ from __spython_prelude__.intrinsics import (
     same,
     unset,
 )
+from __spython_prelude__.iterators import Iter
 
 
 class Set[T]:
@@ -461,7 +462,7 @@ class Set[T]:
             i += 1
 
 
-class SetIter[T]:
+class SetIter[T](Iter[T]):
     """A `for` over a `set`, which follows `setiter_iternext` of CPython 3.13."""
 
     s: Set[T]
