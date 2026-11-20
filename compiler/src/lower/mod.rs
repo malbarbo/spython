@@ -1451,7 +1451,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Some(Rep::Array(self.array_of(self.type_arg(item)?)))
             }
             Shape::Instance(class, args)
-                if let Some((module, name)) = self.builtin_iterator(&class) =>
+                if let Some((module, name, args)) = self.builtin_iterator(&class, args.clone()) =>
             {
                 let unit = self.prelude_unit(module)?;
                 self.prelude_class(unit, name, args).map(Rep::Object)

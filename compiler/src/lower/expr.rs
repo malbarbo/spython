@@ -336,6 +336,7 @@ impl<'a> Lowering<'a, '_> {
                 Some("sorted") => self.sorted(call),
                 Some("any") => self.any_all(call, Consume::Any),
                 Some("enumerate") => self.enumerate(call),
+                Some("zip") => self.zip(call),
                 Some("all") => self.any_all(call, Consume::All),
                 Some(name) if let Some(unit) = self.prelude_builtin(name) => {
                     self.bound_call(call, (unit, name), None)

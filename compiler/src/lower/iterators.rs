@@ -5,7 +5,7 @@
 
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
-use ty_python_semantic::types::lowering::{ClassId as CheckerClass, expr_shape};
+use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
 use super::call::is_builtins;
 use super::class::{generated_call, widen};
@@ -14,18 +14,26 @@ use crate::Error;
 use crate::ir::{ClassId, Expr, Rep, Site, Stmt};
 
 impl<'a> Lowering<'a, '_> {
-    /// The module of the prelude and the name of the class that stands for
-    /// `class`, a class of the stubs of the builtins, and `None` for
-    /// another class.
+    /// The module of the prelude, the name of the class and its type
+    /// arguments that stand for `class` with `args`, a class of the stubs
+    /// of the builtins, and `None` for another class. A `zip` of `n`
+    /// iterables has the class `Zip<n>`, with the types of the items of its
+    /// tuples.
     pub(super) fn builtin_iterator(
         &self,
         class: &CheckerClass,
-    ) -> Option<(&'static str, &'static str)> {
+        args: Vec<Shape>,
+    ) -> Option<(&'static str, &'static str, Vec<Shape>)> {
         if !is_builtins(self.model().db(), class.file) {
             return None;
         }
-        match class.name.as_str() {
-            "enumerate" => Some(("iterators", "Enumerate")),
+        match (class.name.as_str(), args.as_slice()) {
+            ("enumerate", _) => Some(("iterators", "Enumerate", args)),
+            ("zip", [Shape::Tuple(items)]) => {
+                let name =
+                    ["Zip1", "Zip2", "Zip3", "Zip4", "Zip5"].get(items.len().checked_sub(1)?)?;
+                Some(("iterators", name, items.clone()))
+            }
             _ => None,
         }
     }
@@ -183,6 +191,40 @@ impl<'a> Lowering<'a, '_> {
             None => Expr::Int(0),
         };
         self.new_iterator(call, class, vec![it, start])
+    }
+
+    /// `zip` of one to five iterables, and `strict`, an object of a class
+    /// `Zip<n>` of the prelude over an iterator of each iterable.
+    pub(super) fn zip(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let strict = match &*call.arguments.keywords {
+            [] => None,
+            [keyword]
+                if keyword
+                    .arg
+                    .as_ref()
+                    .is_some_and(|arg| arg.as_str() == "strict") =>
+            {
+                Some(&keyword.value)
+            }
+            _ => return Err(unsupported(call, "this call of zip")),
+        };
+        let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), call)) else {
+            return Err(unsupported(call, "this call of zip"));
+        };
+        let mut args = call
+            .arguments
+            .args
+            .iter()
+            .map(|arg| self.iter_of(arg))
+            .collect::<Result<Vec<_>, Error>>()?;
+        args.push(match strict {
+            Some(strict) => {
+                let value = self.expr(strict)?;
+                self.truth(value, strict, strict)?
+            }
+            None => Expr::Bool(false),
+        });
+        self.new_iterator(call, class, args)
     }
 
     /// A new object of `class`, an iterator of the prelude, from `args`,

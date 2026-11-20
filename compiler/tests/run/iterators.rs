@@ -87,3 +87,80 @@ fn enumerate_sees_a_change_of_its_iterable() {
         "},
     );
 }
+
+#[test]
+fn zip_pairs_the_items_of_its_iterables() {
+    same_as_cpython(
+        "zip_pairs_the_items_of_its_iterables",
+        indoc! {"
+            nomes = ['ana', 'bia', 'caio']
+            idades = (3, 5)
+            for nome, idade in zip(nomes, idades):
+                print(nome, idade)
+            for (a,) in zip('xy'):
+                print(a)
+            for a, b, c in zip('abc', [1, 2, 3], {'p': 1.5, 'q': 2.5}.values()):
+                print(a, b, c)
+            for a, b, c, d, e in zip('ab', 'cd', 'ef', 'gh', 'ij'):
+                print(a + b + c + d + e)
+            for i, (a, b) in enumerate(zip('ab', [None, 1])):
+                print(i, a, b)
+            print([a * b for a, b in zip([1, 2], [3, 4])])
+            z = zip([1, 2], 'ab')
+            for n, s in z:
+                print(n, s)
+            for n, s in z:
+                print('de novo', n, s)
+        "},
+    );
+}
+
+/// `zip` stops at the first iterable that ends, and the item that it
+/// took from the ones before is lost.
+#[test]
+fn zip_stops_at_the_first_iterable_that_ends() {
+    same_as_cpython(
+        "zip_stops_at_the_first_iterable_that_ends",
+        indoc! {"
+            e = enumerate('abc')
+            for x, (i, c) in zip([1, 2], e):
+                print(x, i, c)
+            for i, c in e:
+                print('resto', i, c)
+            e = enumerate('abc')
+            for (i, c), x in zip(e, [1]):
+                print(x, i, c)
+            for i, c in e:
+                print('resto', i, c)
+        "},
+    );
+}
+
+#[test]
+fn a_strict_zip_raises_at_an_argument_of_another_length() {
+    for (name, call) in [
+        ("zip_strict_same", "zip('ab', [1, 2], strict=True)"),
+        ("zip_strict_shorter", "zip('ab', [1], strict=True)"),
+        (
+            "zip_strict_shorter_third",
+            "zip('ab', 'cd', [1], strict=True)",
+        ),
+        ("zip_strict_longer", "zip('a', [1, 2], strict=True)"),
+        (
+            "zip_strict_longer_third",
+            "zip('a', 'b', [1, 2], strict=True)",
+        ),
+        ("zip_not_strict", "zip('a', [1, 2], strict=False)"),
+    ] {
+        same_as_cpython(
+            name,
+            &format!(
+                indoc! {"
+                    for t in {}:
+                        print(t)
+                "},
+                call
+            ),
+        );
+    }
+}

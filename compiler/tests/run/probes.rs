@@ -65,7 +65,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("del_name", Unsupported, "part 7h"),
     ("del_slice", Unsupported, "part 7h"),
     ("delitem", Unsupported, "part 7f"),
-    ("dict_comp_zip", Unsupported, "part 7d"),
     ("dict_get_key", Rejected, "the checker rejects it"),
     ("dict_items_value", Unsupported, "part 7d"),
     ("dict_iter_items_sorted", Unsupported, "part 7d"),
@@ -361,9 +360,7 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("yield_from_gen", Unsupported, "slice 11"),
     ("yield_from_list", Unsupported, "slice 11"),
     ("zero_div", Rejected, "the checker rejects it"),
-    ("zip", Unsupported, "part 7d"),
     ("zip_lambda_sort", Unsupported, "part 7d"),
-    ("zip_strict", Unsupported, "part 7d"),
 ];
 
 /// Each probe that the checker accepts at the last level prints what

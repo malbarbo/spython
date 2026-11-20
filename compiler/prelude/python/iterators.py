@@ -90,3 +90,203 @@ class Enumerate[T](Iter[tuple[int, T]]):
         n = self.n
         self.n = n + 1
         return True, (n, x)
+
+
+def has_next[T](it: Iter[T]) -> bool:
+    """Returns `True` if `it` gives one more item, `False` otherwise."""
+    found, _ = it.next()
+    return found
+
+
+def zip_error(i: int, what: str) -> None:
+    """Raises the error of a `zip` with `strict=True` whose argument at `i` is `what` than the
+    ones before it, as `zip_next` of CPython 3.13 does."""
+    plural = " "
+    if i > 1:
+        plural = "s 1-"
+    raise ValueError(
+        "zip() argument "
+        + str(i + 1)
+        + " is "
+        + what
+        + " than argument"
+        + plural
+        + str(i)
+    )
+
+
+class Zip1[A](Iter[tuple[A]]):
+    """The object of `zip` over iterators of each type of the items of its tuples. With
+    `strict`, an iterator that ends before or after the others raises `ValueError`, as in
+    `zip_next` of CPython 3.13."""
+
+    a: Iter[A]
+    strict: bool
+
+    def __init__(self, a: Iter[A], strict: bool) -> None:
+        self.a = a
+        self.strict = strict
+
+    def next(self) -> tuple[bool, tuple[A]]:
+        found, a = self.a.next()
+        if not found:
+            return False, unset()
+        return True, (a,)
+
+
+class Zip2[A, B](Iter[tuple[A, B]]):
+    a: Iter[A]
+    b: Iter[B]
+    strict: bool
+
+    def __init__(self, a: Iter[A], b: Iter[B], strict: bool) -> None:
+        self.a = a
+        self.b = b
+        self.strict = strict
+
+    def next(self) -> tuple[bool, tuple[A, B]]:
+        found, a = self.a.next()
+        if not found:
+            if self.strict:
+                if has_next(self.b):
+                    zip_error(1, "longer")
+            return False, unset()
+        found, b = self.b.next()
+        if not found:
+            if self.strict:
+                zip_error(1, "shorter")
+            return False, unset()
+        return True, (a, b)
+
+
+class Zip3[A, B, C](Iter[tuple[A, B, C]]):
+    a: Iter[A]
+    b: Iter[B]
+    c: Iter[C]
+    strict: bool
+
+    def __init__(self, a: Iter[A], b: Iter[B], c: Iter[C], strict: bool) -> None:
+        self.a = a
+        self.b = b
+        self.c = c
+        self.strict = strict
+
+    def next(self) -> tuple[bool, tuple[A, B, C]]:
+        found, a = self.a.next()
+        if not found:
+            if self.strict:
+                if has_next(self.b):
+                    zip_error(1, "longer")
+                if has_next(self.c):
+                    zip_error(2, "longer")
+            return False, unset()
+        found, b = self.b.next()
+        if not found:
+            if self.strict:
+                zip_error(1, "shorter")
+            return False, unset()
+        found, c = self.c.next()
+        if not found:
+            if self.strict:
+                zip_error(2, "shorter")
+            return False, unset()
+        return True, (a, b, c)
+
+
+class Zip4[A, B, C, D](Iter[tuple[A, B, C, D]]):
+    a: Iter[A]
+    b: Iter[B]
+    c: Iter[C]
+    d: Iter[D]
+    strict: bool
+
+    def __init__(
+        self, a: Iter[A], b: Iter[B], c: Iter[C], d: Iter[D], strict: bool
+    ) -> None:
+        self.a = a
+        self.b = b
+        self.c = c
+        self.d = d
+        self.strict = strict
+
+    def next(self) -> tuple[bool, tuple[A, B, C, D]]:
+        found, a = self.a.next()
+        if not found:
+            if self.strict:
+                if has_next(self.b):
+                    zip_error(1, "longer")
+                if has_next(self.c):
+                    zip_error(2, "longer")
+                if has_next(self.d):
+                    zip_error(3, "longer")
+            return False, unset()
+        found, b = self.b.next()
+        if not found:
+            if self.strict:
+                zip_error(1, "shorter")
+            return False, unset()
+        found, c = self.c.next()
+        if not found:
+            if self.strict:
+                zip_error(2, "shorter")
+            return False, unset()
+        found, d = self.d.next()
+        if not found:
+            if self.strict:
+                zip_error(3, "shorter")
+            return False, unset()
+        return True, (a, b, c, d)
+
+
+class Zip5[A, B, C, D, E](Iter[tuple[A, B, C, D, E]]):
+    a: Iter[A]
+    b: Iter[B]
+    c: Iter[C]
+    d: Iter[D]
+    e: Iter[E]
+    strict: bool
+
+    def __init__(
+        self, a: Iter[A], b: Iter[B], c: Iter[C], d: Iter[D], e: Iter[E], strict: bool
+    ) -> None:
+        self.a = a
+        self.b = b
+        self.c = c
+        self.d = d
+        self.e = e
+        self.strict = strict
+
+    def next(self) -> tuple[bool, tuple[A, B, C, D, E]]:
+        found, a = self.a.next()
+        if not found:
+            if self.strict:
+                if has_next(self.b):
+                    zip_error(1, "longer")
+                if has_next(self.c):
+                    zip_error(2, "longer")
+                if has_next(self.d):
+                    zip_error(3, "longer")
+                if has_next(self.e):
+                    zip_error(4, "longer")
+            return False, unset()
+        found, b = self.b.next()
+        if not found:
+            if self.strict:
+                zip_error(1, "shorter")
+            return False, unset()
+        found, c = self.c.next()
+        if not found:
+            if self.strict:
+                zip_error(2, "shorter")
+            return False, unset()
+        found, d = self.d.next()
+        if not found:
+            if self.strict:
+                zip_error(3, "shorter")
+            return False, unset()
+        found, e = self.e.next()
+        if not found:
+            if self.strict:
+                zip_error(4, "shorter")
+            return False, unset()
+        return True, (a, b, c, d, e)
