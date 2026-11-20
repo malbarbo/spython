@@ -457,13 +457,18 @@ impl<'a> Lowering<'a, '_> {
         if node.is_starred_expr() {
             return Err(unsupported(node, "a starred item"));
         }
-        let lowered = self.expr(node)?;
-        let lowered = match (lowered.rep(), rep) {
-            (Rep::Bool, Rep::Int) => Expr::BoolAsInt(Box::new(lowered)),
-            _ => lowered,
-        };
-        self.coerce(lowered, rep)
+        self.coerce_item(self.expr(node)?, rep)
             .ok_or_else(|| unsupported(node, "an item of this type"))
+    }
+
+    /// `value` as an item of `rep`, as [`Self::coerce`] gives it, where a
+    /// `bool` becomes an item of `int` too.
+    pub(super) fn coerce_item(&self, value: Expr, rep: Rep) -> Option<Expr> {
+        let value = match (value.rep(), rep) {
+            (Rep::Bool, Rep::Int) => Expr::BoolAsInt(Box::new(value)),
+            _ => value,
+        };
+        self.coerce(value, rep)
     }
 
     /// A literal of `dict`, an object of the copy of the class `Dict` of

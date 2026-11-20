@@ -416,38 +416,6 @@ impl Lowering<'_, '_> {
         Ok(self.new_tuple(class, fields))
     }
 
-    /// `node` as a value of `rep`, when `node` is a literal of a tuple and
-    /// `rep` holds a plain tuple of the same length, and `None` otherwise.
-    /// The literal becomes a new tuple of the class of `rep`, with each
-    /// item converted to the rep of its field, so the value is a new tuple
-    /// even where the literal has a narrower type, as `(False, None)` has
-    /// for a `tuple[bool, str | None]`.
-    pub(super) fn tuple_as(&self, node: &ast::Expr, rep: Rep) -> Option<Result<Expr, Error>> {
-        let ast::Expr::Tuple(tuple) = node else {
-            return None;
-        };
-        let class = rep
-            .class()
-            .filter(|class| self.is_tuple(*class) && !self.may_be_named(*class))?;
-        let reps = self.field_reps(class);
-        if reps.len() != tuple.elts.len() || tuple.elts.iter().any(ast::Expr::is_starred_expr) {
-            return None;
-        }
-        let fields = tuple
-            .elts
-            .iter()
-            .zip(reps)
-            .map(|(elt, rep)| {
-                self.tuple_as(elt, rep)
-                    .unwrap_or_else(|| self.literal_item(elt, rep))
-            })
-            .collect::<Result<_, _>>();
-        Some(fields.map(|fields| {
-            let value = self.new_tuple(class, fields);
-            self.coerce(value, rep).expect("a rep of the class")
-        }))
-    }
-
     /// A new tuple of `class` with the values of `fields`, which run in
     /// order.
     pub(super) fn new_tuple(&self, class: ClassId, fields: Vec<Expr>) -> Expr {
@@ -580,7 +548,9 @@ impl Lowering<'_, '_> {
     /// has no conversion. A tuple is covariant, so `(1, 2)` is a value of
     /// `tuple[int | str, int]`, whose class keeps a uniform value in its
     /// first field. The conversion makes a new tuple, so a tuple that may
-    /// be a `NamedTuple` has none.
+    /// be a `NamedTuple` has none. A new tuple becomes a new tuple of the
+    /// target class, with each field converted, so that the value stays a
+    /// new tuple, as `(False, None)` for a `tuple[bool, str | None]` does.
     pub(super) fn convert_tuple(&self, value: Expr, rep: Rep) -> Option<Expr> {
         let from = value.rep();
         let (Some(class), Some(target)) = (from.class(), rep.class()) else {
@@ -588,6 +558,20 @@ impl Lowering<'_, '_> {
         };
         if !self.is_tuple_like(class) || !self.is_tuple_like(target) || self.may_be_named(class) {
             return None;
+        }
+        if self.is_tuple(class)
+            && self.is_tuple(target)
+            && !self.may_be_named(target)
+            && let Expr::New { fields, .. } = value
+        {
+            let reps = self.field_reps(target);
+            if reps.len() != fields.len() {
+                return None;
+            }
+            let fields = (fields.into_iter().zip(reps))
+                .map(|(field, rep)| self.coerce_item(field, rep))
+                .collect::<Option<_>>()?;
+            return self.coerce(self.new_tuple(target, fields), rep);
         }
         let func = self.tuple_conversion(class, target)?;
         let converted = |value| quiet_call(func, vec![value], Rep::Object(target));
