@@ -2103,7 +2103,7 @@ fn explain_errors(
     diagnostics: &mut [Diagnostic],
     mention: &str,
     element: &str,
-    ranges: fn(&dyn Db, File) -> Vec<TextRange>,
+    ranges: fn(&SemanticModel, &[Stmt]) -> Vec<TextRange>,
     note: &str,
 ) {
     let mut found: HashMap<File, Vec<TextRange>> = HashMap::new();
@@ -2137,16 +2137,21 @@ fn explain_errors(
         if !explains {
             continue;
         }
-        let ranges = found.entry(file).or_insert_with(|| ranges(db, file));
+        let ranges = found.entry(file).or_insert_with(|| {
+            let program_file = db.program_file(file);
+            let parsed = parsed_module(db, program_file.python_file(db));
+            let model = SemanticModel::new(db, program_file);
+            ranges(&model, parsed.load(db).suite())
+        });
         if ranges.iter().any(|inner| range.contains_range(*inner)) {
             diag.info(note);
         }
     }
 }
 
-/// The ranges in `file` of the powers whose type is `int | float`, and of
+/// The ranges in `body` of the powers whose type is `int | float`, and of
 /// the target of every `**=`, where ty reports an error about the power.
-fn int_or_float_powers(db: &dyn Db, file: File) -> Vec<TextRange> {
+fn int_or_float_powers(model: &SemanticModel, body: &[Stmt]) -> Vec<TextRange> {
     struct Powers<'a> {
         model: &'a SemanticModel<'a>,
         ranges: Vec<TextRange>,
@@ -2218,21 +2223,17 @@ fn int_or_float_powers(db: &dyn Db, file: File) -> Vec<TextRange> {
         }
     }
 
-    let program_file = db.program_file(file);
-    let parsed = parsed_module(db, program_file.python_file(db));
-    let module = parsed.load(db);
-    let model = SemanticModel::new(db, program_file);
     let mut powers = Powers {
-        model: &model,
+        model,
         ranges: Vec::new(),
     };
-    powers.visit_body(module.suite());
+    powers.visit_body(body);
     powers.ranges
 }
 
-/// The ranges in `file` of the calls of `sum` without a start whose type is
+/// The ranges in `body` of the calls of `sum` without a start whose type is
 /// a union with the `int` 0, where ty reports an error about the sum.
-fn sums_from_zero(db: &dyn Db, file: File) -> Vec<TextRange> {
+fn sums_from_zero(model: &SemanticModel, body: &[Stmt]) -> Vec<TextRange> {
     struct Sums<'a> {
         model: &'a SemanticModel<'a>,
         ranges: Vec<TextRange>,
@@ -2255,15 +2256,11 @@ fn sums_from_zero(db: &dyn Db, file: File) -> Vec<TextRange> {
         }
     }
 
-    let program_file = db.program_file(file);
-    let parsed = parsed_module(db, program_file.python_file(db));
-    let module = parsed.load(db);
-    let model = SemanticModel::new(db, program_file);
     let mut sums = Sums {
-        model: &model,
+        model,
         ranges: Vec::new(),
     };
-    sums.visit_body(module.suite());
+    sums.visit_body(body);
     sums.ranges
 }
 
