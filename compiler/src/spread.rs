@@ -368,6 +368,9 @@ struct Split {
     form: Spread,
     /// The variable of each field, as [`Slot`] says.
     slots: Vec<Slot>,
+    /// The variable of each value of the form, in the order of
+    /// [`Spread::leaves`].
+    vars: Vec<VarId>,
 }
 
 /// Where a field of a tuple that [`Split`] holds goes.
@@ -376,18 +379,6 @@ enum Slot {
     Var(Option<VarId>),
     /// One slot for each field of the tuple of the field.
     Fields(Vec<Slot>),
-}
-
-impl Slot {
-    /// Adds the variable of each slot of `slots`, in order, to `vars`.
-    fn flatten(slots: &[Slot], vars: &mut Vec<VarId>) {
-        for slot in slots {
-            match slot {
-                Slot::Var(var) => vars.extend(var),
-                Slot::Fields(slots) => Slot::flatten(slots, vars),
-            }
-        }
-    }
 }
 
 /// Makes the variables of each field of each variable of `candidates`, by
@@ -411,22 +402,28 @@ fn split(
             continue;
         }
         let mut first = Some(VarId::new(i));
-        let mut ids = reps.into_iter().map(|rep| {
-            if let Some(id) = first.take() {
-                vars.get_mut(id.index()).expect("a variable").rep = rep;
-                return id;
-            }
-            vars.push(Var {
-                rep,
-                flagged: false,
-                ordered: false,
-                cell: false,
-                hidden: true,
-            });
-            VarId::new(vars.len() - 1)
-        });
-        let slots = slots(classes, &form, &mut ids);
-        splits.push(Some(Split { form, slots }));
+        let ids: Vec<VarId> = (reps.into_iter())
+            .map(|rep| {
+                if let Some(id) = first.take() {
+                    vars.get_mut(id.index()).expect("a variable").rep = rep;
+                    return id;
+                }
+                vars.push(Var {
+                    rep,
+                    flagged: false,
+                    ordered: false,
+                    cell: false,
+                    hidden: true,
+                });
+                VarId::new(vars.len() - 1)
+            })
+            .collect();
+        let slots = slots(classes, &form, &mut ids.iter().copied());
+        splits.push(Some(Split {
+            form,
+            slots,
+            vars: ids,
+        }));
     }
     splits
 }
@@ -619,12 +616,10 @@ impl Visit for Rewrite {
             && let [place] = targets.as_slice()
             && let Some(split) = self.split(*place)
         {
-            let mut vars = Vec::new();
-            Slot::flatten(&split.slots, &mut vars);
             *stmt = Stmt::Spread {
                 value: std::mem::replace(value, Expr::None),
                 form: split.form.clone(),
-                targets: vars.into_iter().map(|var| self.place(var)).collect(),
+                targets: split.vars.iter().map(|var| self.place(*var)).collect(),
             };
         }
         stmt.walk(self);
