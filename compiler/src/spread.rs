@@ -3,6 +3,8 @@
 //! values gives the same program, with the same `is`, and a call that
 //! only reads the fields makes no tuple.
 
+use std::collections::VecDeque;
+
 use crate::ir::{
     Captured, ClassId, Expr, Func, FuncId, Place, Program, Rep, Spread, Stmt, UserClass, Var,
     VarId, Visit,
@@ -33,28 +35,54 @@ pub(crate) fn spread(program: &mut Program) {
             (func.value.is_none() && func.alias.is_none()).then(|| widest(classes, class))
         })
         .collect();
-    loop {
-        let mut changed = false;
-        for (i, func) in program.funcs.iter_mut().enumerate() {
-            let Some(form) = forms.get(i).cloned().flatten() else {
-                continue;
-            };
-            let mut returns = Returns {
-                form: Some(form.clone()),
-                given: Given {
-                    classes,
-                    forms: &forms,
-                    targets: &targets,
-                },
-            };
-            returns.body(&mut func.body);
-            if returns.form.as_ref() != Some(&form) {
-                *forms.get_mut(i).expect("a function of the program") = returns.form;
-                changed = true;
+    let returns: Vec<Vec<Shape>> = (program.funcs.iter_mut().zip(&forms))
+        .map(|(func, form)| {
+            let mut returns = Returns(Vec::new());
+            if form.is_some() {
+                returns.body(&mut func.body);
             }
+            returns.0
+        })
+        .collect();
+    // The functions whose form may narrow when the form of each one does.
+    let mut callers = vec![Vec::new(); forms.len()];
+    for (i, shapes) in returns.iter().enumerate() {
+        let mut calls = Vec::new();
+        for shape in shapes {
+            shape.calls(&mut calls);
         }
-        if !changed {
-            break;
+        for func in calls {
+            let target = targets.get(func.index()).expect("a function");
+            callers.get_mut(target.index()).expect("a function").push(i);
+        }
+    }
+    let mut queued: Vec<bool> = forms.iter().map(Option::is_some).collect();
+    let mut queue: VecDeque<usize> = (queued.iter().enumerate())
+        .filter_map(|(i, queued)| queued.then_some(i))
+        .collect();
+    while let Some(i) = queue.pop_front() {
+        *queued.get_mut(i).expect("a function") = false;
+        let given = Given {
+            classes,
+            forms: &forms,
+            targets: &targets,
+        };
+        let form = forms.get(i).cloned().flatten();
+        let shapes = returns.get(i).expect("a function");
+        let narrowed = shapes.iter().fold(form.clone(), |form, shape| {
+            let form = form?;
+            let given = given.shape(shape)?;
+            (given.class == form.class).then(|| meet(&form, &given))
+        });
+        if narrowed != form {
+            *forms.get_mut(i).expect("a function") = narrowed;
+            for caller in callers.get(i).expect("a function") {
+                let queued = queued.get_mut(*caller).expect("a function");
+                if !*queued {
+                    *queued = true;
+                    queue.push_back(*caller);
+                }
+            }
         }
     }
     for (func, target) in program.funcs.iter_mut().zip(&targets) {
@@ -118,44 +146,76 @@ struct Given<'a> {
 
 impl Given<'_> {
     /// The form that `value` gives as a new tuple, and `None` when it is
-    /// no new tuple. A new tuple is an [`Expr::New`] of a tuple, a call of
-    /// a function that gives its tuple as values, or [`Expr::Unset`] of a
-    /// tuple, which gives any form.
+    /// no new tuple.
     fn of(&self, value: &Expr) -> Option<Spread> {
-        match value {
-            Expr::New { class, fields } => {
+        self.shape(&Shape::of(value))
+    }
+
+    /// The form that a value of `shape` gives as a new tuple, and `None`
+    /// when it is no new tuple. A new tuple is an [`Expr::New`] of a tuple,
+    /// a call of a function that gives its tuple as values, or
+    /// [`Expr::Unset`] of a tuple, which gives any form.
+    fn shape(&self, shape: &Shape) -> Option<Spread> {
+        match shape {
+            Shape::New(class, fields) => {
                 tuple_class(self.classes, Rep::Object(*class))?;
                 Some(Spread {
                     class: *class,
-                    fields: fields.iter().map(|field| self.of(field)).collect(),
+                    fields: fields.iter().map(|field| self.shape(field)).collect(),
                 })
             }
-            Expr::Call { func, .. } => {
+            Shape::Call(func) => {
                 let target = self.targets.get(func.index()).expect("a function");
                 self.forms.get(target.index()).cloned().flatten()
             }
-            Expr::Unset(rep) => tuple_class(self.classes, *rep).map(|c| widest(self.classes, c)),
-            _ => None,
+            Shape::Unset(rep) => tuple_class(self.classes, *rep).map(|c| widest(self.classes, c)),
+            Shape::Other => None,
         }
     }
 }
 
-/// Narrows `form` to the form that every `return` of a function gives,
-/// and to `None` when a `return` gives no new tuple.
-struct Returns<'a> {
-    form: Option<Spread>,
-    given: Given<'a>,
+/// The part of a value that decides the form that [`Given`] gives.
+enum Shape {
+    New(ClassId, Vec<Shape>),
+    Call(FuncId),
+    Unset(Rep),
+    Other,
 }
 
-impl Visit for Returns<'_> {
+impl Shape {
+    fn of(value: &Expr) -> Shape {
+        match value {
+            Expr::New { class, fields } => {
+                Shape::New(*class, fields.iter().map(Shape::of).collect())
+            }
+            Expr::Call { func, .. } => Shape::Call(*func),
+            Expr::Unset(rep) => Shape::Unset(*rep),
+            _ => Shape::Other,
+        }
+    }
+
+    /// Adds each function that a call of the shape calls to `funcs`.
+    fn calls(&self, funcs: &mut Vec<FuncId>) {
+        match self {
+            Shape::New(_, fields) => {
+                for field in fields {
+                    field.calls(funcs);
+                }
+            }
+            Shape::Call(func) => funcs.push(*func),
+            Shape::Unset(_) | Shape::Other => {}
+        }
+    }
+}
+
+/// The shape of the value of each `return` of a function, and
+/// [`Shape::Other`] for a `return` with no value.
+struct Returns(Vec<Shape>);
+
+impl Visit for Returns {
     fn stmt(&mut self, stmt: &mut Stmt) {
         if let Stmt::Return(value) = stmt {
-            self.form = match (self.form.take(), value) {
-                (Some(form), Some(value)) => (self.given.of(value))
-                    .filter(|given| given.class == form.class)
-                    .map(|given| meet(&form, &given)),
-                _ => None,
-            };
+            self.0.push(value.as_ref().map_or(Shape::Other, Shape::of));
         }
         stmt.walk(self);
     }
