@@ -448,7 +448,8 @@ como o iterador de lista do CPython. O iterador da lista serve a
 `enumerate`, a `zip` e a `iter`, e um `enumerate(xs)` chama direto o
 `next()` da classe `enumerate` do prelude. O `zip` para no primeiro argumento que
 termina, sem avançar os seguintes, e o item já tirado dos anteriores se
-perde. As views são vivas, e a mudança do `dict` durante a iteração por
+perde. Os iteradores herdam de uma base `Iter[T]`, como diz a seção "O
+item 23". As views são vivas, e a mudança do `dict` durante a iteração por
 uma view dá as mesmas mensagens do `DictIter`.
 
 ### Os tipos estruturais
@@ -1069,6 +1070,91 @@ par, e um despacho entre métodos de formas diferentes. O 5 testa um
 `for` até o fim sobre um `set[str]` e sobre o `.values()` de um
 `dict[str, str]`, os mesmos laços no nível do módulo, e a mudança do
 `dict` durante o laço.
+
+### O item 23
+
+O tipo que o checker dá a `enumerate(xs)` é `enumerate[int]`, e ele não
+diz de onde os itens vêm. Uma variável desse tipo guarda um `enumerate`
+sobre uma lista, sobre um `dict` ou sobre um `zip`. O `Iterator[T]`
+uniforme só chega com o item 24 e o despacho do item 32. Até lá, o
+objeto de `enumerate` precisa guardar o iterador da fonte com uma
+`Rep` só.
+
+#### A medida
+
+A medida de 20/nov/2026, no deno 2.9.6 com o V8 15.0, comparou as
+formas de guardar a fonte num laço `for i, x in enumerate(xs)` sobre
+1000 `int`, em nanossegundos por item. Cada forma rodou num módulo
+próprio de 73 KB, com o mesmo enchimento, e cada número é o menor de
+três processos. A primeira coluna tem o laço numa função pequena, e a
+segunda numa função grande.
+
+| forma | função pequena | função grande |
+|---|---:|---:|
+| o iterador da lista guardado direto | 6,3 | 6,3 |
+| uma base e a cadeia de `ref.test`, com 2 classes | 8,1 | 8,1 |
+| uma base e a cadeia com 8 classes, a certa na primeira posição | 8,1 | 8,1 |
+| uma base e a cadeia com 8 classes, a certa na última posição | 8,0 | 8,1 |
+| uma base e o id de classe com `br_table` | 8,0 | 6,3 |
+| uma base com a função `next` num campo, por `call_ref` | 6,3 | 6,3 |
+| um `Callable` que devolve um par novo | 6,3 | 8,1 |
+| a lista e a tupla alternadas, em qualquer forma com base | 8,0 a 8,1 | 8,0 a 8,3 |
+
+A diferença vem do que o V8 embute, e não do teste da classe. O
+orçamento de embutir cresce com o tamanho da função e do módulo. Num
+módulo pequeno, a forma direta deu 4,6 ns, e o `Callable` deu 2,8 ns,
+porque o V8 embutiu a chamada e eliminou o par. Nenhuma forma ganha em
+todos os casos, e com mais de uma classe todas custam o mesmo. O
+`Callable` varia mais, de 2,8 a 8,5 ns, e aloca o par quando o V8 não
+embute a chamada.
+
+#### O desenho
+
+Todo iterador do prelude herda de `Iter[T]`, uma classe de
+`iterators.py` com `next() -> tuple[bool, T]`. O `enumerate`, o `zip`, o
+`map` e o `filter` guardam um `Iter[T]` e chamam o `next()` dele pelo
+despacho por slot da fatia 6. Um programa que instancia um iterador só
+para um tipo de item chama direto, porque o slot de uma classe só vira a
+própria função. Uma cópia do prelude ganha a base que a classe declara,
+como `class ListIter[T](Iter[T])`, com os argumentos que o checker dá à
+base, e o fork passa a dar o tipo da base em `ClassInfo`. O item 32 pode
+trocar a cadeia pelo `br_table` sem mudar o prelude.
+
+Os tipos do typeshed viram classes do prelude:
+
+| tipo do checker | classe do prelude |
+|---|---|
+| `Iterator[T]`, que o `reversed` de lista, tupla, `range` e `dict` dá, e `reversed[T]`, que o de `str` dá | `Iter[T]` |
+| `enumerate[T]` | `Enumerate[T]` |
+| `zip[tuple[A, B]]`, de um a cinco argumentos | `Zip2[A, B]`, e as outras pelo número |
+| `map[R]` | `Map[R]`, a base de `Map1[A, R]` e das outras pelo número |
+| `filter[T]` | `Filter[T]` |
+| `range` | `Range` |
+| `dict_keys[K, V]`, `dict_values[K, V]` e `dict_items[K, V]` | `DictKeys[K, V]`, `DictValues[K, V]` e `DictItems[K, V]` |
+| `frozenset[T]` | `FrozenSet[T]` |
+
+O `map[R]` não diz o tipo dos argumentos, e por isso `Map[R]` é uma base.
+O mesmo vale para o `filter` com uma função e com `None`. O `for` sobre
+um objeto de uma classe que herda de `Iter[T]` chama o `next()`, e o
+`for` sobre `Range`, uma view ou `FrozenSet` chama antes o `iter()`. O
+`for` direto sobre um `str`, uma lista, uma tupla e uma chamada de
+`range` não muda.
+
+#### Os commits
+
+1. `compiler: let a class of the prelude extend another one`, com o
+   `Cargo.lock` do fork
+2. `compiler: give the iterators of the prelude the base Iter[T]`, com o
+   `for` sobre qualquer `Iter[T]`
+3. `compiler: add enumerate as a class of the prelude`, com o iterador
+   da lista, da tupla e do `str`
+4. `compiler: add zip as classes of the prelude`
+5. `compiler: add map as classes of the prelude`
+6. `compiler: add filter as classes of the prelude`
+7. `compiler: add reversed over the iterators of the prelude`
+8. `compiler: add range as a value`
+9. `compiler: add the views of a dict as values`
+10. `compiler: add frozenset as a copy of Set`
 
 ## Testes
 
