@@ -527,8 +527,8 @@ class DictRevItemIter[K, V](DictRevIterBase[K, V, tuple[K, V]]):
         return True, (array_get(self.d.keys, i), array_get(self.d.values, i))
 
 
-class DictKeys[K, V]:
-    """The view of the keys of a `dict`, which sees each change of the `dict`."""
+class DictView[K, V]:
+    """The base of the views of a `dict`, which see each change of the `dict`."""
 
     d: Dict[K, V]
 
@@ -537,6 +537,10 @@ class DictKeys[K, V]:
 
     def __len__(self) -> int:
         return self.d.used
+
+
+class DictKeys[K, V](DictView[K, V]):
+    """The view of the keys of a `dict`."""
 
     def __contains__(self, key: K) -> bool:
         return key in self.d
@@ -558,16 +562,8 @@ class DictKeys[K, V]:
         return DictRevKeyIter(self.d)
 
 
-class DictValues[K, V]:
-    """The view of the values of a `dict`, which sees each change of the `dict`."""
-
-    d: Dict[K, V]
-
-    def __init__(self, d: Dict[K, V]) -> None:
-        self.d = d
-
-    def __len__(self) -> int:
-        return self.d.used
+class DictValues[K, V](DictView[K, V]):
+    """The view of the values of a `dict`."""
 
     def __contains__(self, x: V) -> bool:
         it = DictValueIter(self.d)
@@ -594,16 +590,8 @@ class DictValues[K, V]:
         return DictRevValueIter(self.d)
 
 
-class DictItems[K, V]:
-    """The view of the pairs of a `dict`, which sees each change of the `dict`."""
-
-    d: Dict[K, V]
-
-    def __init__(self, d: Dict[K, V]) -> None:
-        self.d = d
-
-    def __len__(self) -> int:
-        return self.d.used
+class DictItems[K, V](DictView[K, V]):
+    """The view of the pairs of a `dict`."""
 
     def __contains__(self, item: tuple[K, V]) -> bool:
         """Returns `True` if the `dict` has the key of `item` with a value equal to the value of
