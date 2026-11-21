@@ -125,6 +125,15 @@ class Dict[K, V]:
     def __contains__(self, key: K) -> bool:
         return self.find(key, hash_of(key)) >= 0
 
+    def keys(self) -> DictKeys[K, V]:
+        return DictKeys(self)
+
+    def values(self) -> DictValues[K, V]:
+        return DictValues(self)
+
+    def items(self) -> DictItems[K, V]:
+        return DictItems(self)
+
     def get(self, key: K) -> V | None:
         ix = self.find(key, hash_of(key))
         if ix < 0:

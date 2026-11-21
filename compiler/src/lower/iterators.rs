@@ -243,29 +243,6 @@ impl<'a> Lowering<'a, '_> {
         self.method_func(class, "iter")
     }
 
-    /// `receiver.keys()`, `receiver.values()` or `receiver.items()` of
-    /// `call`, a view of `receiver`, a `dict`, and `None` for the call of
-    /// another method.
-    pub(super) fn dict_view(
-        &self,
-        call: &ast::ExprCall,
-        name: &str,
-        receiver: &Expr,
-    ) -> Option<ClassId> {
-        let class = receiver.rep().class()?;
-        if !self.is_copy(class, "dict", "Dict") || !call.arguments.is_empty() {
-            return None;
-        }
-        let view = match name {
-            "keys" => "DictKeys",
-            "values" => "DictValues",
-            "items" => "DictItems",
-            _ => return None,
-        };
-        let args = self.copy_args(class).expect("a copy of Dict");
-        Some(self.prelude_class_named("dict", view, args))
-    }
-
     /// Returns `true` if `class` is a view of the keys or of the items of a
     /// `dict`, `false` otherwise. CPython compares such a view as a `set`,
     /// which the compiler does not do yet.

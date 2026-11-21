@@ -133,11 +133,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         {
             return self.copy_call(call, attr, receiver, generic);
         }
-        if let Some(view) = self.dict_view(call, name, &receiver) {
-            let text = format!("'NoneType' object has no attribute '{name}'");
-            let receiver = self.not_none(receiver, text, attr);
-            return Ok(self.new_copy(view, vec![receiver], self.site(call.range())));
-        }
         // `sort` takes a key, and its items need an order, which a method
         // of `List` cannot ask of them.
         if name == "sort" && self.list_object(receiver.rep()).is_some() {
