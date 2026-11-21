@@ -99,55 +99,8 @@ impl<'a> Lowering<'a, '_> {
 
     /// A new iterator over the value of `node`, which runs.
     pub(super) fn iter_of(&self, node: &ast::Expr) -> Result<Expr, Error> {
-        let iterable = self.iterable_of(node)?;
-        self.iter_over(node, iterable)
-    }
-
-    /// The value of `node`, which runs, and the class of the iterator of
-    /// the prelude for a `dict`, a part of a `dict` or a `set`, which a
-    /// loop over the part makes without a view.
-    fn iterable_of(&self, node: &ast::Expr) -> Result<(Expr, Option<ClassId>), Error> {
-        let Some((value, part)) = self.dict_loop(node) else {
-            return Ok((self.iterable(node)?, None));
-        };
-        let value = self.iterable(value)?;
-        let class = self
-            .part_iter(&value, part, false)
-            .ok_or_else(|| unsupported(node, "an iterable of this type"))?;
-        Ok((value, Some(class)))
-    }
-
-    /// The class of the iterator of the prelude over `part` of `value`, the
-    /// keys, the values or the items of a `dict`, or the items of a `set`
-    /// for `None`. With `reverse`, the iterator starts at the last item,
-    /// and a `set` has no such iterator.
-    fn part_iter(&self, value: &Expr, part: Option<&str>, reverse: bool) -> Option<ClassId> {
-        let args = self.copy_args(value.rep().class()?)?;
-        let (module, name) = match (part, reverse) {
-            (None, false) => ("set", "SetIter"),
-            (None, true) => return None,
-            (Some("keys"), false) => ("dict", "DictKeyIter"),
-            (Some("values"), false) => ("dict", "DictValueIter"),
-            (Some(_), false) => ("dict", "DictItemIter"),
-            (Some("keys"), true) => ("dict", "DictRevKeyIter"),
-            (Some("values"), true) => ("dict", "DictRevValueIter"),
-            (Some(_), true) => ("dict", "DictRevItemIter"),
-        };
-        Some(self.prelude_class_named(module, name, args))
-    }
-
-    /// A new iterator over `value`, the value of `node` that
-    /// [`Self::iterable_of`] gives with `class`.
-    fn iter_over(
-        &self,
-        node: &ast::Expr,
-        (value, class): (Expr, Option<ClassId>),
-    ) -> Result<Expr, Error> {
-        let site = self.site(node.range());
-        match class {
-            Some(class) => Ok(self.new_copy(class, vec![value], site)),
-            None => self.iter_from(node, value, site),
-        }
+        let value = self.iterable(node)?;
+        self.iter_from(node, value, self.site(node.range()))
     }
 
     /// The arguments of a call of a builtin, with a new iterator over each
@@ -167,20 +120,20 @@ impl<'a> Lowering<'a, '_> {
         let wait = iterables > 1 || !matches!(args.last(), Some(IteratorArg::Iterable(_)));
         let mut held = Vec::new();
         for arg in args {
-            let (node, (value, class)) = match arg {
-                IteratorArg::Iterable(node) => (Some(node), self.iterable_of(node)?),
-                IteratorArg::Value(value) => (None, (value, None)),
+            let (node, value) = match arg {
+                IteratorArg::Iterable(node) => (Some(node), self.iterable(node)?),
+                IteratorArg::Value(value) => (None, value),
             };
             let value = match wait {
                 true => read(self.hold(stmts, value)),
                 false => value,
             };
-            held.push((node, (value, class)));
+            held.push((node, value));
         }
         held.into_iter()
             .map(|(node, value)| match node {
-                Some(node) => self.iter_over(node, value),
-                None => Ok(value.0),
+                Some(node) => self.iter_from(node, value, self.site(node.range())),
+                None => Ok(value),
             })
             .collect()
     }
@@ -477,13 +430,6 @@ impl<'a> Lowering<'a, '_> {
         let ([node], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return Err(unsupported(call, "this call of reversed"));
         };
-        if let Some((value, part)) = self.dict_loop(node) {
-            let value = self.iterable(value)?;
-            let class = self
-                .part_iter(&value, part, true)
-                .ok_or_else(|| unsupported(call, "this call of reversed"))?;
-            return self.new_iterator(call, class, Vec::new(), vec![value]);
-        }
         let value = self.iterable(node)?;
         if let Some(class) = value.rep().class()
             && self.copy_file(class).is_some()

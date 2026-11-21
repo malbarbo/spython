@@ -239,6 +239,12 @@ class Dict[K, V]:
     def clear(self) -> None:
         self.new_table(0, True)
 
+    def iter(self) -> DictKeyIter[K, V]:
+        return DictKeyIter(self)
+
+    def reversed(self) -> DictRevKeyIter[K, V]:
+        return DictRevKeyIter(self)
+
     def done(self, keys: Array[K], values: Array[V]) -> Dict[K, V]:
         """Puts in the `dict` the items of a literal, each key of `keys` with the value at the same
         index of `values`, in a table that CPython sizes for them, and gives the `dict`, as

@@ -276,6 +276,9 @@ class Set[T]:
         new.merge(self)
         return new
 
+    def iter(self) -> SetIter[T]:
+        return SetIter(self)
+
     def __repr__(self) -> str:
         """The `repr` of the `set`, which is also its `str`. A `set` inside its own `repr` is
         `set(...)`, as in CPython."""
