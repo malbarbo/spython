@@ -201,8 +201,8 @@ análise achou.
     as views `keys()`, `values()` e `items()`. O `frozenset`, uma cópia do `Set` sem os métodos que mudam o conjunto,
     com o `hash` do `frozenset` do CPython.
 24. `Iterable[T]` e `Iterator[T]` como tipo de parâmetro, de variável e de
-    resultado, e `Sequence[T]` e `Mapping[K, V]`, pelo nó `Implements` da
-    abstração de despacho.
+    resultado, e `Sequence[T]` e `Mapping[K, V]`, com a conversão do
+    item no braço da chamada, como diz a seção "O item 24".
 25. Os consumidores de qualquer iterável: `list()`, `tuple()`, `set()`,
     `frozenset()`, `dict()`, `sorted`, `sum`, `min` e `max` com
     `key` e `default`, `any`, `all`, `join`, `in`, os métodos de `dict` e
@@ -476,7 +476,8 @@ não serve aqui, porque a herança múltipla forma um grafo. Os valores sem
 id, que são o `str` e os números, passam por testes antes. A lista é uma
 cópia da classe `List` e tem o id como qualquer classe. Um tipo
 cujo item tem outra `Rep`, como uma `list[int]` num `Iterable[int |
-None]`, ganha uma adaptadora que alarga o item.
+None]`, guarda o próprio objeto, e o braço da chamada converte o item,
+como diz a seção "O item 24".
 
 Um passo sobre um `Iterator[T]` faz um despacho só, que devolve o `bool`
 e o item juntos.
@@ -1189,6 +1190,96 @@ ou de pares no programa, e os operadores entre um `set` e um
 `frozenset`, que ficam para o item 25. O prelude compara uma view por
 identidade, como numa lista de views.
 
+### O item 24
+
+Um valor de `Iterable[T]`, de `Sequence[T]` ou de `Mapping[K, V]` tem a
+forma uniforme e guarda o próprio objeto, sem adaptadora. Uma
+`list[int]` passada a um `Iterable[int | None]` continua uma
+`list[int]`, e `isinstance(xs, list)` e `type(xs)` respondem como no
+CPython. A adaptadora na fronteira daria `False` a `isinstance(xs,
+list)`.
+
+#### A chamada sobre um valor estrutural
+
+O `for`, o `len`, o `[]`, o `in` e os métodos sobre um valor desses tipos
+viram a chamada de uma função gerada, uma por tipo, por método e pelas
+`Rep` dos argumentos e do resultado. A lowering declara a função no
+primeiro uso e escreve o corpo no fim, no mesmo ponto fixo de
+`declare_copy_methods`, quando conhece todas as classes e cópias que o
+programa instancia. O corpo tem um braço por classe que satisfaz o tipo,
+com o teste exato da classe, e o braço é a chamada que o compilador faria
+sobre um valor da classe, com a conversão do resultado para a `Rep` da
+função. O `int` vira `i31ref`, o `bool` vira um dos dois `$Bool`, o
+`float` vira um `$Float` novo, e uma tupla de tamanho fixo vira uma tupla
+nova com os itens convertidos. Quando as `Rep` coincidem, a conversão não
+gera nada.
+
+As classes que satisfazem cada tipo são as do typeshed:
+
+| tipo | classes |
+|---|---|
+| `Iterable[T]` | as cópias de `List`, `Tuple`, `Dict`, `Set` e `FrozenSet`, `Range`, as views, os iteradores que herdam de `Iter[T]`, as tuplas de tamanho fixo e o `str` |
+| `Sequence[T]` | as cópias de `List` e de `Tuple`, `Range`, as tuplas de tamanho fixo e o `str` |
+| `Mapping[K, V]` | as cópias de `Dict` |
+
+Um braço só existe quando o item da classe alarga para o item do tipo,
+como `int` para `int | None`. Uma classe cujo item não alarga não chega
+ali, porque o checker recusa o programa, e o fim da cadeia é o
+`unreachable`. Uma classe do aluno com `__iter__` ou com `__getitem__`
+num desses tipos é recusada até o item 27, que traz o iterador do aluno.
+
+O braço de uma tupla de tamanho fixo copia os itens convertidos para uma
+cópia de `Tuple` e chama o método dela. O custo cresce com o tamanho da
+tupla, que o texto do programa fixa.
+
+O `in`, o `index` e o `count` recebem um `object` no typeshed, e o
+CPython compara pelo `==`, onde `1.0 in [1]` dá `True`. Quando o
+argumento cabe no item da classe, o braço o converte e chama o método.
+Quando não cabe, como um `int | None` numa `list[int]`, o braço percorre
+os itens como valores uniformes e compara cada um pelo `==` uniforme.
+
+A fatia de um `Sequence[T]` devolve um objeto da classe do valor, uma
+lista de uma lista e um `str` de um `str`, sem conversão. O `keys()`, o
+`values()` e o `items()` de um `Mapping[K, V]` têm os tipos
+`KeysView[K]`, `ValuesView[V]` e `ItemsView[K, V]`, que são estruturais
+também e guardam a view da cópia de `Dict`.
+
+O `isinstance` com um desses tipos fica para o nó `Implements` do item 32.
+
+#### O iterador
+
+Um `Iterator[T]` continua um `Iter[T]`, como diz a seção "O item 23".
+Um iterador cujo item tem outra `Rep`, como o `iter()` de uma
+`list[int]` dentro de um `Iterable[int | None]`, ou um `Iter[int]`
+passado a um `Iterator[int | None]`, ganha uma adaptadora, a classe
+`IterAs[S, T]` do prelude, que herda de `Iter[T]` e converte o item de
+cada `next()`. A conversão é a intrínseca `widen`, que a lowering troca
+pela coerção da `Rep` de `S` para a de `T` na cópia. Um iterador se
+consome uma vez, e ninguém pergunta a classe dele, por isso a
+adaptadora não muda o que o programa vê, a não ser o `repr`, que a
+adaptadora delega ao iterador de dentro.
+
+Um passo do `for` sobre um `Iterable[T]` faz o despacho do `iter()` uma
+vez e depois chama o `next()` do `Iter[T]`, pelo slot da fatia 6, como
+o `enumerate` da medida da seção "O item 23".
+
+#### Fora do item
+
+A atribuição de uma função a um `Callable` cujo resultado é mais largo,
+como `f: Callable[[int], int | None] = dobro`, passa no checker e o
+compilador a recusa com "a variable with values of two types". Ela pede
+a adaptadora que converte o resultado, e fica com o item 43, das funções
+como valores.
+
+#### Os commits
+
+1. `compiler: widen an Iter[S] to an Iter[T] by the class IterAs`
+2. `compiler: accept Iterable from typing as a uniform value`, com o
+   `for` e a função gerada por método
+3. `compiler: add the methods of Sequence over a uniform value`
+4. `compiler: add the methods of Mapping over a uniform value`, com as
+   views de `KeysView`, `ValuesView` e `ItemsView`
+
 ## Testes
 
 - Cada parte traz os testes do que compila, em `compiler/tests/run/`, com
@@ -1391,6 +1482,11 @@ Em 20/nov/2026, depois das medidas da seção "O item 22", o usuário
 decidiu que o `next()` interno devolve `tuple[bool, T]`, como o
 `Option<T>` do Rust, no lugar do `next() -> bool` da decisão 3, e que a
 tupla volta por valor. O `StopIteration` continua só nos mesmos lugares.
+
+Em 21/nov/2026, o usuário decidiu que um valor de `Iterable[T]`, de
+`Sequence[T]` ou de `Mapping[K, V]` guarda o próprio objeto, e que o
+braço da chamada converte o item, como diz a seção "O item 24". A
+representação do `int` e do `bool` fica para a fatia 8, com uma medida.
 
 ## O que a revisão mudou
 
