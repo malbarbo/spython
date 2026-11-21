@@ -111,17 +111,29 @@ impl<'a> Lowering<'a, '_> {
             return Ok((self.iterable(node)?, None));
         };
         let value = self.iterable(value)?;
-        let Some(class) = value.rep().class() else {
-            return Err(unsupported(node, "an iterable of this type"));
+        let class = self
+            .part_iter(&value, part, false)
+            .ok_or_else(|| unsupported(node, "an iterable of this type"))?;
+        Ok((value, Some(class)))
+    }
+
+    /// The class of the iterator of the prelude over `part` of `value`, the
+    /// keys, the values or the items of a `dict`, or the items of a `set`
+    /// for `None`. With `reverse`, the iterator starts at the last item,
+    /// and a `set` has no such iterator.
+    fn part_iter(&self, value: &Expr, part: Option<&str>, reverse: bool) -> Option<ClassId> {
+        let args = self.copy_args(value.rep().class()?)?;
+        let (module, name) = match (part, reverse) {
+            (None, false) => ("set", "SetIter"),
+            (None, true) => return None,
+            (Some("keys"), false) => ("dict", "DictKeyIter"),
+            (Some("values"), false) => ("dict", "DictValueIter"),
+            (Some(_), false) => ("dict", "DictItemIter"),
+            (Some("keys"), true) => ("dict", "DictRevKeyIter"),
+            (Some("values"), true) => ("dict", "DictRevValueIter"),
+            (Some(_), true) => ("dict", "DictRevItemIter"),
         };
-        let args = self.copy_args(class).expect("a copy of Dict or of Set");
-        let (module, name) = match part {
-            None => ("set", "SetIter"),
-            Some("keys") => ("dict", "DictKeyIter"),
-            Some("values") => ("dict", "DictValueIter"),
-            Some(_) => ("dict", "DictItemIter"),
-        };
-        Ok((value, Some(self.prelude_class_named(module, name, args))))
+        Some(self.prelude_class_named(module, name, args))
     }
 
     /// A new iterator over `value`, the value of `node` that
@@ -490,14 +502,9 @@ impl<'a> Lowering<'a, '_> {
         };
         if let Some((value, part)) = self.dict_loop(node) {
             let value = self.iterable(value)?;
-            let name = match part {
-                Some("keys") => "DictRevKeyIter",
-                Some("values") => "DictRevValueIter",
-                Some("items") => "DictRevItemIter",
-                _ => return Err(unsupported(call, "this call of reversed")),
-            };
-            let args = self.copy_args(value.rep().class().expect("a dict"));
-            let class = self.prelude_class_named("dict", name, args.expect("a copy of Dict"));
+            let class = self
+                .part_iter(&value, part, true)
+                .ok_or_else(|| unsupported(call, "this call of reversed"))?;
             return self.new_iterator(call, class, Vec::new(), vec![value]);
         }
         let value = self.iterable(node)?;
