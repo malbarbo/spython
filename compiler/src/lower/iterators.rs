@@ -523,23 +523,19 @@ impl<'a> Lowering<'a, '_> {
         stmts: Vec<Stmt>,
         args: Vec<Expr>,
     ) -> Result<Expr, Error> {
-        let (_, init) = self.plain_init(class).expect("an iterator with __init__");
-        let params = self.funcs.borrow().get(init).params.clone();
-        let args = args
-            .into_iter()
-            .zip(params)
-            .map(|(arg, rep)| {
-                let func = matches!(arg.rep(), Rep::Func(_));
-                self.coerce(arg, rep)
-                    .ok_or_else(|| match call.arguments.args.first() {
-                        Some(node) if func => {
-                            unsupported(node, "a function whose parameters differ from the items")
-                        }
-                        _ => unsupported(call, "an iterator of this type"),
-                    })
-            })
-            .collect::<Result<Vec<_>, Error>>()?;
-        let object = self.new_copy(class, args, self.site(call.range()));
+        let funcs: Vec<bool> = args
+            .iter()
+            .map(|arg| matches!(arg.rep(), Rep::Func(_)))
+            .collect();
+        let site = self.site(call.range());
+        let object = self.try_new_copy(class, args, site).map_err(|i| {
+            match call.arguments.args.first() {
+                Some(node) if funcs.get(i) == Some(&true) => {
+                    unsupported(node, "a function whose parameters differ from the items")
+                }
+                _ => unsupported(call, "an iterator of this type"),
+            }
+        })?;
         Ok(match stmts.is_empty() {
             true => object,
             false => Expr::Block {

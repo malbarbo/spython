@@ -1053,6 +1053,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// whose `__init__` takes `args`. The call may run out of memory at
     /// `site`.
     pub(super) fn new_copy(&self, class: ClassId, args: Vec<Expr>, site: Site) -> Expr {
+        self.try_new_copy(class, args, site)
+            .expect("an argument of the rep of its parameter")
+    }
+
+    /// [`Self::new_copy`], and the index of the first argument that the
+    /// parameter of `__init__` cannot hold, when there is one.
+    pub(super) fn try_new_copy(
+        &self,
+        class: ClassId,
+        args: Vec<Expr>,
+        site: Site,
+    ) -> Result<Expr, usize> {
         self.classes.borrow_mut().instantiated.insert(class);
         let (_, init) = self.plain_init(class).expect("a copy with __init__");
         let params = self.funcs.borrow().get(init).params.clone();
@@ -1061,12 +1073,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let args = args
             .into_iter()
             .zip(params)
-            .map(|(arg, rep)| {
-                self.coerce(arg, rep)
-                    .expect("an argument of the rep of its parameter")
-            })
-            .collect();
-        generated_call(init, args, Rep::Object(class), site)
+            .enumerate()
+            .map(|(i, (arg, rep))| self.coerce(arg, rep).ok_or(i))
+            .collect::<Result<Vec<_>, usize>>()?;
+        Ok(generated_call(init, args, Rep::Object(class), site))
     }
 
     /// Returns `true` if a class of the prelude extends the generic class
@@ -2390,7 +2400,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// with the function that makes an empty object, calls the `__init__`
     /// with it and the arguments, and returns it. The function has no
     /// frame, and `None` stands for a class without `__init__`.
-    pub(super) fn plain_init(&self, class: ClassId) -> Option<(&'a ast::StmtFunctionDef, FuncId)> {
+    fn plain_init(&self, class: ClassId) -> Option<(&'a ast::StmtFunctionDef, FuncId)> {
         let init = self.method(class, "__init__")?;
         let (def, method) = (init.def, init.func());
         if let Some(func) = self.classes.borrow().get(class).init {
