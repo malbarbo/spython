@@ -1043,6 +1043,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             "unset" => self
                 .rep_of(expr_shape(self.model(), call))
                 .map(|rep| self.unset(rep)),
+            "widen" => {
+                let value = arg().expect("widen has an argument");
+                let rep = self.rep_of(expr_shape(self.model(), call));
+                return rep
+                    .and_then(|rep| self.coerce(*value, rep))
+                    .ok_or_else(|| unsupported(call, "a value of this type"));
+            }
             "hash_tuple_add" => arg()
                 .zip(arg())
                 .map(|(hash, item)| Expr::HashTupleItem { hash, item }),

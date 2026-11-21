@@ -703,3 +703,67 @@ fn an_iterator_parameter_takes_any_iterator() {
         "},
     );
 }
+
+/// An iterator goes to an `Iterator[T]` whose items are wider than its
+/// own through an adapter that converts each item, and a variable of
+/// the wider type gives the converted items.
+#[test]
+fn an_iterator_converts_its_items_to_a_wider_type() {
+    same_as_cpython(
+        "an_iterator_converts_its_items_to_a_wider_type",
+        indoc! {"
+            from typing import Iterator
+
+
+            def mostra(it: Iterator[object]) -> None:
+                for x in it:
+                    print(x, isinstance(x, float), isinstance(x, bool))
+
+
+            def pares(it: Iterator[tuple[int | None, str]]) -> None:
+                for i, c in it:
+                    print(i, c)
+
+
+            mostra(reversed([1.5, 2.0]))
+            mostra(reversed([True]))
+            mostra(enumerate('ab'))
+            mostra(map(lambda s: len(s), ['abc']))
+            pares(enumerate('xy'))
+            pares(zip([1, 2], 'ab'))
+            e: Iterator[tuple[int | None, str]] = enumerate('q')
+            for i, c in e:
+                print(i + 1, c)
+            f: Iterator[float | None] = reversed([0.25])
+            for y in f:
+                print(y)
+
+
+            def g() -> None:
+                h: Iterator[tuple[int | None, str]] = enumerate('w')
+                for i, c in h:
+                    print(i, c)
+
+
+            g()
+        "},
+    );
+}
+
+/// The adapter of an iterator writes the `repr` of the iterator inside.
+#[test]
+fn a_converted_iterator_writes_the_name_of_its_builtin() {
+    let output = run(
+        "a_converted_iterator_writes_the_name_of_its_builtin",
+        indoc! {"
+            from typing import Iterator
+
+            e: Iterator[object] = enumerate('q')
+            print(e)
+        "},
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "<enumerate object>\n"
+    );
+}

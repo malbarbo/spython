@@ -9,7 +9,7 @@ use ty_module_resolver::KnownModule;
 use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape};
 
 use super::call::{is_builtins, is_module};
-use super::class::{generated_call, widen};
+use super::class::{generated_call, param, widen};
 use super::{Lowering, TypeArg, read, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
@@ -95,6 +95,35 @@ impl<'a> Lowering<'a, '_> {
         let iter = self.iter_base(class).expect("an iterator");
         let mut args = self.copy_args(iter).expect("a copy of Iter");
         args.remove(0)
+    }
+
+    /// The copy of `IterAs` that converts an iterator of `from` to an
+    /// iterator of `rep`, a copy of `Iter` whose items hold the items of
+    /// `from`, and `None` for another rep.
+    pub(super) fn iterator_adapter(&self, from: Rep, rep: Rep) -> Option<ClassId> {
+        let (Rep::Object(class), Some(target)) = (from, rep.class()) else {
+            return None;
+        };
+        if !self.is_iterator(class) || !self.is_copy(target, "iterators", "Iter") {
+            return None;
+        }
+        let item = self.copy_args(target)?.remove(0);
+        let source = self.iterator_arg(class);
+        self.coerce(param(0, source.rep), item.rep)?;
+        Some(self.prelude_class_named("iterators", "IterAs", vec![source, item]))
+    }
+
+    /// `value`, an iterator, as an iterator of `rep` through an object of
+    /// `adapter`, which [`Self::iterator_adapter`] gives.
+    pub(super) fn convert_iterator(&self, value: Expr, adapter: ClassId, rep: Rep) -> Option<Expr> {
+        let base = self.iter_base(value.rep().class()?)?;
+        let it = self.coerce(value, Rep::Object(base))?;
+        let mut adapted = self.new_copy(adapter, vec![it], Site::NONE);
+        // The `__init__` of `IterAs` raises nothing.
+        if let Expr::Call { site, .. } = &mut adapted {
+            *site = None;
+        }
+        self.coerce(adapted, rep)
     }
 
     /// A new iterator over the value of `node`, which runs.

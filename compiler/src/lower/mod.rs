@@ -1771,6 +1771,9 @@ impl Lowering<'_, '_> {
             return Some(value);
         }
         if !self.holds(rep, from) {
+            if let Some(adapter) = self.iterator_adapter(from, rep) {
+                return self.convert_iterator(value, adapter, rep);
+            }
             return self.convert_tuple(value, rep);
         }
         Some(Expr::Widen {

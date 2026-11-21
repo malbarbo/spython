@@ -41,6 +41,10 @@ def hash_eq(a: Hash, b: Hash) -> bool:
 def unset[T]() -> T:
     """A value that no read sees, as the item that `next` of an iterator gives past the last one."""
 
+def widen[T](x: object) -> T:
+    """`x` as a value of `T`, the type of the variable that the call assigns, which holds each value
+    of the type of `x`."""
+
 def hash_tuple_start() -> Hash:
     """The `hash` of a tuple before its first item, as `tuplehash` starts it."""
 
