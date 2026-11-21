@@ -584,7 +584,7 @@ def percent_dict[K, V](text: str, d: Dict[K, V]) -> str:
         if ix < 0:
             raise KeyError(p.key)
         p.keyed()
-        need = feed(p, array_get(d.values, ix))
+        need = feed(p, array_get(d.value_array, ix))
     return p.end()
 
 

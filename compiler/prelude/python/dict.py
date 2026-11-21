@@ -34,8 +34,8 @@ class Dict[K, V]:
     # which takes no entry.
     indices: Array[int]
     hashes: Array[Hash]
-    keys: Array[K]
-    values: Array[V]
+    key_array: Array[K]
+    value_array: Array[V]
     # Whether each entry is in the `dict`.
     live: Array[bool]
     # How many entries the arrays hold, with the removed ones.
@@ -55,8 +55,8 @@ class Dict[K, V]:
         live: Array[bool] = array_new(0)
         self.indices = indices
         self.hashes = hashes
-        self.keys = keys
-        self.values = values
+        self.key_array = keys
+        self.value_array = values
         self.live = live
         self.entries = 0
         self.used = 0
@@ -70,7 +70,7 @@ class Dict[K, V]:
         ix = self.find(key, hash_of(key))
         if ix < 0:
             raise KeyError(key)
-        return array_get(self.values, ix)
+        return array_get(self.value_array, ix)
 
     def __setitem__(self, key: K, value: V) -> None:
         self.insert(key, hash_of(key), value)
@@ -85,11 +85,11 @@ class Dict[K, V]:
             i = 0
             while i < self.entries:
                 if array_get(self.live, i):
-                    value = array_get(self.values, i)
-                    ix = o.find(array_get(self.keys, i), array_get(self.hashes, i))
+                    value = array_get(self.value_array, i)
+                    ix = o.find(array_get(self.key_array, i), array_get(self.hashes, i))
                     if ix < 0:
                         return False
-                    found = array_get(o.values, ix)
+                    found = array_get(o.value_array, ix)
                     if not (same(value, found) or value == found):
                         return False
                 i += 1
@@ -102,9 +102,9 @@ class Dict[K, V]:
         i = 0
         while i < self.entries:
             if array_get(self.live, i):
-                value = array_get(self.values, i)
+                value = array_get(self.value_array, i)
                 ix = other.find_object(
-                    array_get(self.keys, i), array_get(self.hashes, i)
+                    array_get(self.key_array, i), array_get(self.hashes, i)
                 )
                 if ix < 0:
                     return False
@@ -120,7 +120,7 @@ class Dict[K, V]:
 
     def value_object(self, ix: int) -> object:
         """The value of the entry at `ix`, for the `==` of a `dict` of other types."""
-        return array_get(self.values, ix)
+        return array_get(self.value_array, ix)
 
     def __contains__(self, key: K) -> bool:
         return self.find(key, hash_of(key)) >= 0
@@ -129,13 +129,13 @@ class Dict[K, V]:
         ix = self.find(key, hash_of(key))
         if ix < 0:
             return None
-        return array_get(self.values, ix)
+        return array_get(self.value_array, ix)
 
     def get_or[D](self, key: K, default: D) -> V | D:
         ix = self.find(key, hash_of(key))
         if ix < 0:
             return default
-        return array_get(self.values, ix)
+        return array_get(self.value_array, ix)
 
     def get_or_none(self, key: K) -> V | None:
         return self.get(key)
@@ -144,19 +144,19 @@ class Dict[K, V]:
         ix = self.remove(key)
         if ix < 0:
             raise KeyError(key)
-        return array_get(self.values, ix)
+        return array_get(self.value_array, ix)
 
     def pop_or[D](self, key: K, default: D) -> V | D:
         ix = self.remove(key)
         if ix < 0:
             return default
-        return array_get(self.values, ix)
+        return array_get(self.value_array, ix)
 
     def pop_or_none(self, key: K) -> V | None:
         ix = self.remove(key)
         if ix < 0:
             return None
-        return array_get(self.values, ix)
+        return array_get(self.value_array, ix)
 
     def popitem(self) -> tuple[K, V]:
         """Removes the last entry and gives its key and its value. The slot of the entry stays
@@ -170,7 +170,7 @@ class Dict[K, V]:
         array_set(self.live, i, False)
         self.entries = i
         self.used -= 1
-        return (array_get(self.keys, i), array_get(self.values, i))
+        return (array_get(self.key_array, i), array_get(self.value_array, i))
 
     def copy(self) -> Dict[K, V]:
         """A new `dict` with the items of this one. A table with few removed entries goes to
@@ -181,8 +181,8 @@ class Dict[K, V]:
         if self.used >= self.entries * 2 // 3:
             new.indices = copied(self.indices)
             new.hashes = copied(self.hashes)
-            new.keys = copied(self.keys)
-            new.values = copied(self.values)
+            new.key_array = copied(self.key_array)
+            new.value_array = copied(self.value_array)
             new.live = copied(self.live)
             new.entries = self.entries
             new.used = self.used
@@ -196,9 +196,9 @@ class Dict[K, V]:
         while i < self.entries:
             if array_get(self.live, i):
                 new.insert(
-                    array_get(self.keys, i),
+                    array_get(self.key_array, i),
                     array_get(self.hashes, i),
-                    array_get(self.values, i),
+                    array_get(self.value_array, i),
                 )
                 if n != self.used:
                     raise RuntimeError("dict mutated during update")
@@ -221,8 +221,8 @@ class Dict[K, V]:
         i = 0
         while i < self.entries:
             if array_get(self.live, i):
-                key = array_get(self.keys, i)
-                value = array_get(self.values, i)
+                key = array_get(self.key_array, i)
+                value = array_get(self.value_array, i)
                 parts.append(repr(key) + ": " + repr(value))
             i += 1
         return "{" + ", ".join(parts) + "}"
@@ -261,7 +261,7 @@ class Dict[K, V]:
         while True:
             ix = array_get(indices, i) - 1
             if ix >= 0:
-                k = array_get(self.keys, ix)
+                k = array_get(self.key_array, ix)
                 if same(k, key):
                     return ix
                 if hash_eq(array_get(self.hashes, ix), h):
@@ -319,7 +319,7 @@ class Dict[K, V]:
         else:
             ix = self.find(key, h)
             if ix >= 0:
-                array_set(self.values, ix, value)
+                array_set(self.value_array, ix, value)
                 return
             if self.unicode and not isinstance(key, str):
                 self.resize(self.used * 3, False)
@@ -328,8 +328,8 @@ class Dict[K, V]:
         n = self.entries
         array_set(self.indices, self.empty_slot(h), n + 1)
         array_set(self.hashes, n, h)
-        array_set(self.keys, n, key)
-        array_set(self.values, n, value)
+        array_set(self.key_array, n, key)
+        array_set(self.value_array, n, value)
         array_set(self.live, n, True)
         self.entries = n + 1
         self.usable -= 1
@@ -346,8 +346,8 @@ class Dict[K, V]:
         live: Array[bool] = array_new(room)
         self.indices = indices
         self.hashes = hashes
-        self.keys = keys
-        self.values = values
+        self.key_array = keys
+        self.value_array = values
         self.live = live
         self.entries = 0
         self.used = 0
@@ -361,16 +361,16 @@ class Dict[K, V]:
         while size < minsize:
             size *= 2
         old_hashes = self.hashes
-        old_keys = self.keys
-        old_values = self.values
+        old_keys = self.key_array
+        old_values = self.value_array
         old_live = self.live
         n = self.entries
         used = self.used
         self.new_table(size, unicode and self.unicode)
         indices = self.indices
         hashes = self.hashes
-        keys = self.keys
-        values = self.values
+        keys = self.key_array
+        values = self.value_array
         live = self.live
         j = 0
         for i in range(n):
@@ -433,7 +433,7 @@ class DictKeyIter[K, V](DictIterBase[K, V, K]):
         i = self.step()
         if i < 0:
             return False, unset()
-        return True, array_get(self.d.keys, i)
+        return True, array_get(self.d.key_array, i)
 
 
 class DictValueIter[K, V](DictIterBase[K, V, V]):
@@ -444,7 +444,7 @@ class DictValueIter[K, V](DictIterBase[K, V, V]):
         i = self.step()
         if i < 0:
             return False, unset()
-        return True, array_get(self.d.values, i)
+        return True, array_get(self.d.value_array, i)
 
 
 class DictItemIter[K, V](DictIterBase[K, V, tuple[K, V]]):
@@ -455,7 +455,7 @@ class DictItemIter[K, V](DictIterBase[K, V, tuple[K, V]]):
         i = self.step()
         if i < 0:
             return False, unset()
-        return True, (array_get(self.d.keys, i), array_get(self.d.values, i))
+        return True, (array_get(self.d.key_array, i), array_get(self.d.value_array, i))
 
 
 class DictRevIterBase[K, V, T](Iter[T]):
@@ -502,7 +502,7 @@ class DictRevKeyIter[K, V](DictRevIterBase[K, V, K]):
         i = self.step()
         if i < 0:
             return False, unset()
-        return True, array_get(self.d.keys, i)
+        return True, array_get(self.d.key_array, i)
 
 
 class DictRevValueIter[K, V](DictRevIterBase[K, V, V]):
@@ -513,7 +513,7 @@ class DictRevValueIter[K, V](DictRevIterBase[K, V, V]):
         i = self.step()
         if i < 0:
             return False, unset()
-        return True, array_get(self.d.values, i)
+        return True, array_get(self.d.value_array, i)
 
 
 class DictRevItemIter[K, V](DictRevIterBase[K, V, tuple[K, V]]):
@@ -524,7 +524,7 @@ class DictRevItemIter[K, V](DictRevIterBase[K, V, tuple[K, V]]):
         i = self.step()
         if i < 0:
             return False, unset()
-        return True, (array_get(self.d.keys, i), array_get(self.d.values, i))
+        return True, (array_get(self.d.key_array, i), array_get(self.d.value_array, i))
 
 
 class DictView[K, V]:
@@ -600,7 +600,7 @@ class DictItems[K, V](DictView[K, V]):
         ix = self.d.find(key, hash_of(key))
         if ix < 0:
             return False
-        value = array_get(self.d.values, ix)
+        value = array_get(self.d.value_array, ix)
         return same(value, x) or value == x
 
     def type_name(self) -> str:
