@@ -369,6 +369,8 @@ pub(super) struct ClassCopy {
     pub file: File,
     pub generic: GenericId,
     pub types: Vec<(String, TypeArg)>,
+    /// `true` when a class of the prelude extends the generic class.
+    pub extended: bool,
 }
 
 impl<'a> Declared<'a> {
@@ -590,6 +592,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 file: unit.file,
                 generic,
                 types,
+                extended: self.extended.contains(&(unit.file, name.to_owned())),
             }),
             ..Declared::new(Kind::Plain, fields)
         });
@@ -1057,11 +1060,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// that `class` copies, `false` otherwise.
     fn is_extended(&self, class: ClassId) -> bool {
         let classes = self.classes.borrow();
-        let declared = classes.get(class);
-        declared.copy.as_ref().is_some_and(|copy| {
-            self.extended
-                .contains(&(copy.file, declared.name().to_owned()))
-        })
+        classes.get(class).copy.as_ref().is_some_and(|copy| copy.extended)
     }
 
     /// The function that a call of `method`, a method of `class`, a copy,
