@@ -503,9 +503,13 @@ class FrozenSet[T]:
     `set` that nothing else holds."""
 
     s: Set[T]
+    h: Hash
+    hashed: bool
 
     def __init__(self, s: Set[T]) -> None:
         self.s = s
+        self.h = hash_set_start()
+        self.hashed = False
 
     def __len__(self) -> int:
         return self.s.used
@@ -537,7 +541,9 @@ class FrozenSet[T]:
 
     def hash(self) -> Hash:
         """The `hash` of the `frozenset`, from the `hash` of each item in any order, as
-        `frozenset_hash` gives it."""
+        `frozenset_hash` gives it. The first call keeps it, since the items never change."""
+        if self.hashed:
+            return self.h
         s = self.s
         h = hash_set_start()
         i = 0
@@ -545,7 +551,9 @@ class FrozenSet[T]:
             if array_get(s.states, i) == 1:
                 h = hash_set_add(h, array_get(s.hashes, i))
             i += 1
-        return hash_set_end(h, s.used)
+        self.h = hash_set_end(h, s.used)
+        self.hashed = True
+        return self.h
 
     def __le__(self, other: FrozenSet[T]) -> bool:
         return self.s.issubset(other.s)

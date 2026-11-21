@@ -656,3 +656,19 @@ fn a_for_that_unpacks_the_item_builds_no_tuple() {
         assert_eq!(struct_news(&twice), struct_news(&once), "{iterable}");
     }
 }
+
+#[test]
+fn a_frozenset_gives_the_same_hash_each_time() {
+    same_as_cpython(
+        "a_frozenset_gives_the_same_hash_each_time",
+        indoc! {"
+            k = frozenset(['a', 'b'])
+            d = {k: 1}
+            d[k] = 2
+            print(d[k], k in d, d[frozenset(['b', 'a'])], {(k, 1): 3}[(k, 1)])
+            vazio: frozenset[int] = frozenset()
+            e = {vazio: 'v'}
+            print(e[vazio], vazio in e, frozenset([1]) in e)
+        "},
+    );
+}
