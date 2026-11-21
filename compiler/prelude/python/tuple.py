@@ -19,7 +19,9 @@ from __spython_prelude__.intrinsics import (
     hash_tuple_start,
     in_repr,
     same,
+    unset,
 )
+from __spython_prelude__.iterators import Iter
 from __spython_prelude__.list import repeat_count, repeat_items
 from __spython_prelude__.slices import (
     slice_end,
@@ -40,6 +42,12 @@ class Tuple[T]:
 
     def __len__(self) -> int:
         return array_len(self.items)
+
+    def iter(self) -> TupleIter[T]:
+        return TupleIter(self)
+
+    def reversed(self) -> TupleRevIter[T]:
+        return TupleRevIter(self)
 
     def __getitem__(self, index: int) -> T:
         n = array_len(self.items)
@@ -273,3 +281,45 @@ def rest_of[T](xs: Tuple[T], start: int, stop: int) -> list[T]:
     for i in range(start, stop):
         ys.append(array_get(xs.items, i))
     return ys
+
+
+class TupleIter[T](Iter[T]):
+    """The iterator of a `tuple`."""
+
+    items: Array[T]
+    i: int
+
+    def __init__(self, xs: Tuple[T]) -> None:
+        self.items = xs.items
+        self.i = 0
+
+    def type_name(self) -> str:
+        return "tuple_iterator"
+
+    def next(self) -> tuple[bool, T]:
+        i = self.i
+        if i >= array_len(self.items):
+            return False, unset()
+        self.i = i + 1
+        return True, array_get(self.items, i)
+
+
+class TupleRevIter[T](Iter[T]):
+    """The iterator of `reversed` over a `tuple`."""
+
+    items: Array[T]
+    i: int
+
+    def __init__(self, xs: Tuple[T]) -> None:
+        self.items = xs.items
+        self.i = array_len(xs.items) - 1
+
+    def type_name(self) -> str:
+        return "reversed"
+
+    def next(self) -> tuple[bool, T]:
+        i = self.i
+        if i < 0:
+            return False, unset()
+        self.i = i - 1
+        return True, array_get(self.items, i)

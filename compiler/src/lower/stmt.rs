@@ -434,7 +434,11 @@ impl<'a> Lowering<'a, '_> {
             return self.for_iter(target, it, site, body, else_);
         }
         let mut seq = self.iterable(iter)?;
+        // A loop over a list or a tuple reads the items by an index, which
+        // costs less than the iterator of the class.
         if let Rep::Object(class) = seq.rep()
+            && self.list_object(seq.rep()).is_none()
+            && self.tuple_copy(seq.rep()).is_none()
             && (self.is_iterator(class) || self.own_iter(class).is_some())
         {
             let it = self.iter_from(iter, seq, site)?;

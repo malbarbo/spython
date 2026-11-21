@@ -4,9 +4,7 @@ next item, or `False` past the last one, without an exception."""
 # The checker of spython takes `Callable` from `typing` alone.
 from typing import Callable  # noqa: UP035
 
-from __spython_prelude__.intrinsics import Array, array_get, array_len, unset
-from __spython_prelude__.list import List
-from __spython_prelude__.tuple import Tuple
+from __spython_prelude__.intrinsics import unset
 
 
 class Iter[T]:
@@ -23,53 +21,6 @@ class Iter[T]:
     def __repr__(self) -> str:
         """The `repr` of `object`, without the address that changes from one run to the next."""
         return "<" + self.type_name() + " object>"
-
-
-class ListIter[T](Iter[T]):
-    """The iterator of a `list`, which follows `listiter_next` of CPython 3.13. It reads the
-    length at each item, so an item that the loop appends comes out too, and it ends for good at
-    the first `False`."""
-
-    xs: List[T]
-    # The index of the next item, and -1 once the iterator ended.
-    i: int
-
-    def __init__(self, xs: List[T]) -> None:
-        self.xs = xs
-        self.i = 0
-
-    def type_name(self) -> str:
-        return "list_iterator"
-
-    def next(self) -> tuple[bool, T]:
-        i = self.i
-        xs = self.xs
-        if i < 0 or i >= xs.length:
-            self.i = -1
-            return False, unset()
-        self.i = i + 1
-        return True, array_get(xs.items, i)
-
-
-class TupleIter[T](Iter[T]):
-    """The iterator of a `tuple`."""
-
-    items: Array[T]
-    i: int
-
-    def __init__(self, xs: Tuple[T]) -> None:
-        self.items = xs.items
-        self.i = 0
-
-    def type_name(self) -> str:
-        return "tuple_iterator"
-
-    def next(self) -> tuple[bool, T]:
-        i = self.i
-        if i >= array_len(self.items):
-            return False, unset()
-        self.i = i + 1
-        return True, array_get(self.items, i)
 
 
 class StrIter(Iter[str]):
@@ -93,52 +44,6 @@ class StrIter(Iter[str]):
             return False, ""
         self.i = i + 1
         return True, self.s[i]
-
-
-class ListRevIter[T](Iter[T]):
-    """The iterator of `reversed` over a `list`, which follows `listreviter_next` of CPython
-    3.13. An index past the end of a list that got shorter ends it for good."""
-
-    xs: List[T]
-    # The index of the next item, and -1 once the iterator ended.
-    i: int
-
-    def __init__(self, xs: List[T]) -> None:
-        self.xs = xs
-        self.i = xs.length - 1
-
-    def type_name(self) -> str:
-        return "list_reverseiterator"
-
-    def next(self) -> tuple[bool, T]:
-        i = self.i
-        xs = self.xs
-        if i < 0 or i >= xs.length:
-            self.i = -1
-            return False, unset()
-        self.i = i - 1
-        return True, array_get(xs.items, i)
-
-
-class TupleRevIter[T](Iter[T]):
-    """The iterator of `reversed` over a `tuple`."""
-
-    items: Array[T]
-    i: int
-
-    def __init__(self, xs: Tuple[T]) -> None:
-        self.items = xs.items
-        self.i = array_len(xs.items) - 1
-
-    def type_name(self) -> str:
-        return "reversed"
-
-    def next(self) -> tuple[bool, T]:
-        i = self.i
-        if i < 0:
-            return False, unset()
-        self.i = i - 1
-        return True, array_get(self.items, i)
 
 
 class StrRevIter(Iter[str]):

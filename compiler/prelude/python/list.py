@@ -15,7 +15,9 @@ from __spython_prelude__.intrinsics import (
     exact,
     in_repr,
     same,
+    unset,
 )
+from __spython_prelude__.iterators import Iter
 from __spython_prelude__.slices import (
     slice_end,
     slice_start,
@@ -45,6 +47,12 @@ class List[T]:
 
     def __len__(self) -> int:
         return self.length
+
+    def iter(self) -> ListIter[T]:
+        return ListIter(self)
+
+    def reversed(self) -> ListRevIter[T]:
+        return ListRevIter(self)
 
     def __getitem__(self, index: int) -> T:
         n = self.length
@@ -447,3 +455,54 @@ def ge[T: Comparable](xs: List[T], ys: List[T]) -> bool:
     if i >= xs.length or i >= ys.length:
         return xs.length >= ys.length
     return array_get(xs.items, i) >= array_get(ys.items, i)
+
+
+class ListIter[T](Iter[T]):
+    """The iterator of a `list`, which follows `listiter_next` of CPython 3.13. It reads the
+    length at each item, so an item that the loop appends comes out too, and it ends for good at
+    the first `False`."""
+
+    xs: List[T]
+    # The index of the next item, and -1 once the iterator ended.
+    i: int
+
+    def __init__(self, xs: List[T]) -> None:
+        self.xs = xs
+        self.i = 0
+
+    def type_name(self) -> str:
+        return "list_iterator"
+
+    def next(self) -> tuple[bool, T]:
+        i = self.i
+        xs = self.xs
+        if i < 0 or i >= xs.length:
+            self.i = -1
+            return False, unset()
+        self.i = i + 1
+        return True, array_get(xs.items, i)
+
+
+class ListRevIter[T](Iter[T]):
+    """The iterator of `reversed` over a `list`, which follows `listreviter_next` of CPython
+    3.13. An index past the end of a list that got shorter ends it for good."""
+
+    xs: List[T]
+    # The index of the next item, and -1 once the iterator ended.
+    i: int
+
+    def __init__(self, xs: List[T]) -> None:
+        self.xs = xs
+        self.i = xs.length - 1
+
+    def type_name(self) -> str:
+        return "list_reverseiterator"
+
+    def next(self) -> tuple[bool, T]:
+        i = self.i
+        xs = self.xs
+        if i < 0 or i >= xs.length:
+            self.i = -1
+            return False, unset()
+        self.i = i - 1
+        return True, array_get(xs.items, i)

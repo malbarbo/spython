@@ -146,25 +146,24 @@ impl<'a> Lowering<'a, '_> {
         value: Expr,
         site: Site,
     ) -> Result<Expr, Error> {
-        if let Rep::Object(class) = value.rep() {
-            if self.is_iterator(class) {
-                return Ok(value);
-            }
-            if let Some(iter) = self.own_iter(class) {
-                return Ok(self.call_own(iter, value, site));
-            }
+        if let Rep::Object(class) = value.rep()
+            && self.is_iterator(class)
+        {
+            return Ok(value);
         }
-        self.sequence_iter(node, value, ["ListIter", "TupleIter", "StrIter"], site)
+        self.method_iter(node, value, ("iter", "StrIter"), site)
     }
 
-    /// A new object of the class of `names` for a `list`, a `tuple` or a
-    /// `str` over `value`, the value of `node`. A value of another type is
-    /// unsupported.
-    fn sequence_iter(
+    /// The iterator over `value`, the value of `node`, that the method
+    /// `method` of its class gives, or an object of `str_iter`, a class of
+    /// the module `iterators`, for a `str`. A tuple of a fixed length goes
+    /// as a tuple of the copy of `Tuple` for the join of its items. A value
+    /// of another type is unsupported.
+    fn method_iter(
         &self,
         node: &ast::Expr,
         mut value: Expr,
-        [list, tuple, str]: [&str; 3],
+        (method, str_iter): (&str, &str),
         site: Site,
     ) -> Result<Expr, Error> {
         if let Some(class) = self.tuple_object(value.rep()) {
@@ -173,18 +172,19 @@ impl<'a> Lowering<'a, '_> {
             }
             value = self.as_copy(node, value)?.1;
         }
-        let rep = value.rep();
-        let (name, args) = if let Some(class) = self.list_object(rep) {
-            (list, self.copy_args(class).expect("a copy of List"))
-        } else if let Some(class) = self.tuple_copy(rep) {
-            (tuple, self.copy_args(class).expect("a copy of Tuple"))
-        } else if rep == Rep::Str {
-            (str, Vec::new())
-        } else {
+        if value.rep() == Rep::Str {
+            let class = self.prelude_class_named("iterators", str_iter, Vec::new());
+            return Ok(self.new_copy(class, vec![value], site));
+        }
+        let Rep::Object(class) = value.rep() else {
             return Err(unsupported(node, "an iterable of this type"));
         };
-        let class = self.prelude_class_named("iterators", name, args);
-        Ok(self.new_copy(class, vec![value], site))
+        let func = match self.copy_file(class) {
+            Some(_) => self.method_func(class, method),
+            None => None,
+        };
+        let func = func.ok_or_else(|| unsupported(node, "an iterable of this type"))?;
+        Ok(self.call_own(func, value, site))
     }
 
     /// The method `iter` of `class`, a class of the prelude that is no
@@ -431,14 +431,8 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(call, "this call of reversed"));
         };
         let value = self.iterable(node)?;
-        if let Some(class) = value.rep().class()
-            && self.copy_file(class).is_some()
-            && let Some(reversed) = self.method_func(class, "reversed")
-        {
-            return Ok(self.call_own(reversed, value, self.site(call.range())));
-        }
-        let names = ["ListRevIter", "TupleRevIter", "StrRevIter"];
-        self.sequence_iter(node, value, names, self.site(call.range()))
+        let site = self.site(call.range());
+        self.method_iter(node, value, ("reversed", "StrRevIter"), site)
     }
 
     /// A new object of `class`, an iterator of the prelude, from `args`,
