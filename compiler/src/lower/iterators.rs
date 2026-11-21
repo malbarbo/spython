@@ -312,13 +312,7 @@ impl<'a> Lowering<'a, '_> {
     fn next_call(&self, it: Expr, site: Site) -> Expr {
         let class = it.rep().class().expect("an iterator");
         let method = self.method(class, "next").expect("an iterator with next");
-        let func = if self.is_extended(class) {
-            self.method_slot(class, method)
-        } else {
-            method.func()
-        };
-        let rep = self.funcs.borrow().get(func).ret;
-        generated_call(func, vec![widen(it, self.self_rep(func))], rep, site)
+        self.call_own(self.dispatched(class, method), it, site)
     }
 
     /// `for target in ...` over `it`, an iterator, with the code that

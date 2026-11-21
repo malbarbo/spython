@@ -356,9 +356,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             given.push(self.expr(arg)?);
         }
         let func = match method.func {
-            // A class of the prelude may override the method.
-            Some(_) if self.is_extended(class) => self.method_slot(class, method),
-            Some(func) => func,
+            Some(_) => self.dispatched(class, method),
             None => {
                 let args = self.method_type_args(args, method.def)?;
                 self.generic_copy_method(class, method.def, args)

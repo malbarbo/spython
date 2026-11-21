@@ -1055,13 +1055,23 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Returns `true` if a class of the prelude extends the generic class
     /// that `class` copies, `false` otherwise.
-    pub(super) fn is_extended(&self, class: ClassId) -> bool {
+    fn is_extended(&self, class: ClassId) -> bool {
         let classes = self.classes.borrow();
         let declared = classes.get(class);
         declared.copy.as_ref().is_some_and(|copy| {
             self.extended
                 .contains(&(copy.file, declared.name().to_owned()))
         })
+    }
+
+    /// The function that a call of `method`, a method of `class`, a copy,
+    /// calls. A class of the prelude may override the method, and then
+    /// the call goes through the slot of the method.
+    pub(super) fn dispatched(&self, class: ClassId, method: Method<'a>) -> FuncId {
+        match self.is_extended(class) {
+            true => self.method_slot(class, method),
+            false => method.func(),
+        }
     }
 
     /// The file of the generic class of the prelude that `class` copies,
