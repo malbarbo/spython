@@ -406,9 +406,6 @@ class Map[R](Iter[R]):
     def type_name(self) -> str:
         return "map"
 
-    def next(self) -> tuple[bool, R]:
-        return False, unset()
-
 
 class Map1[A, R](Map[R]):
     f: Callable[[A], R]
@@ -563,9 +560,6 @@ class Filter[T](Iter[T]):
 
     def type_name(self) -> str:
         return "filter"
-
-    def next(self) -> tuple[bool, T]:
-        return False, unset()
 
 
 class FilterBy[T, R](Filter[T]):
