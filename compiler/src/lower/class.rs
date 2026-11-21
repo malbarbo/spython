@@ -2131,12 +2131,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The function that a call of `method` through an object of `class`
     /// calls, which finds the method of the exact class of the object.
     pub(super) fn method_slot(&self, class: ClassId, method: Method<'a>) -> FuncId {
-        let body = self.funcs.borrow().get(method.func()).clone();
-        let params = std::iter::once(Rep::Object(class))
-            .chain(body.params.iter().skip(1).copied())
-            .collect();
+        let (params, ret, defaults) = {
+            let funcs = self.funcs.borrow();
+            let func = funcs.get(method.func());
+            let params = std::iter::once(Rep::Object(class))
+                .chain(func.params.iter().skip(1).copied())
+                .collect();
+            (params, func.ret, func.defaults.clone())
+        };
         let key = Key::Method(method.def.name.to_string());
-        self.slot(class, key, params, body.ret, body.defaults.clone())
+        self.slot(class, key, params, ret, defaults)
     }
 
     /// The call `call` of `func`, a function with the parameters of
