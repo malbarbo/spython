@@ -707,9 +707,7 @@ impl<'a> Lowering<'a, '_> {
         (self.builtin_name(&call.func).as_deref() == Some("range")).then_some(call)
     }
 
-    /// `for target in range(...)`, with the arguments in the order of the
-    /// call. `range(stop)` starts at 0, and the step is 1 without a third
-    /// argument.
+    /// `for target in range(...)`.
     fn for_range(
         &self,
         target: &ast::Expr,
@@ -717,22 +715,7 @@ impl<'a> Lowering<'a, '_> {
         body: &mut dyn FnMut() -> Result<Vec<Stmt>, Error>,
         else_: &'a [ast::Stmt],
     ) -> Result<Stmt, Error> {
-        if !range.arguments.keywords.is_empty() {
-            return Err(unsupported(range, "a range with these arguments"));
-        }
-        let args = range
-            .arguments
-            .args
-            .iter()
-            .map(|arg| self.int_operand(arg))
-            .collect::<Result<Vec<_>, Error>>()?;
-        let mut args = args.into_iter();
-        let (start, stop, step) = match (args.next(), args.next(), args.next(), args.next()) {
-            (Some(stop), None, None, None) => (Expr::Int(0), stop, Expr::Int(1)),
-            (Some(start), Some(stop), None, None) => (start, stop, Expr::Int(1)),
-            (Some(start), Some(stop), Some(step), None) => (start, stop, step),
-            _ => return Err(unsupported(range, "a range with these arguments")),
-        };
+        let [start, stop, step] = self.range_args(range)?;
         let (var, _) = self.place(target, Rep::Int)?;
         Ok(Stmt::ForRange {
             var,

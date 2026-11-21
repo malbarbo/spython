@@ -276,26 +276,31 @@ impl<'a> Lowering<'a, '_> {
     /// `range(stop)`, `range(start, stop)` or `range(start, stop, step)`
     /// as a value, an object of `Range` of the prelude.
     pub(super) fn range_value(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let class = self.prelude_class_named("range", "Range", Vec::new());
+        let args = Vec::from(self.range_args(call)?);
+        Ok(self.new_copy(class, args, self.site(call.range())))
+    }
+
+    /// The start, the stop and the step of `call`, a call of `range`, in
+    /// the order of the call. `range(stop)` starts at 0, and the step is 1
+    /// without a third argument.
+    pub(super) fn range_args(&self, call: &ast::ExprCall) -> Result<[Expr; 3], Error> {
         if !call.arguments.keywords.is_empty() {
             return Err(unsupported(call, "a range with these arguments"));
         }
-        let mut args = call
+        let args = call
             .arguments
             .args
             .iter()
             .map(|arg| self.int_operand(arg))
             .collect::<Result<Vec<_>, Error>>()?;
-        match args.len() {
-            1 => {
-                args.insert(0, Expr::Int(0));
-                args.push(Expr::Int(1));
-            }
-            2 => args.push(Expr::Int(1)),
-            3 => {}
-            _ => return Err(unsupported(call, "a range with these arguments")),
+        let mut args = args.into_iter();
+        match (args.next(), args.next(), args.next(), args.next()) {
+            (Some(stop), None, None, None) => Ok([Expr::Int(0), stop, Expr::Int(1)]),
+            (Some(start), Some(stop), None, None) => Ok([start, stop, Expr::Int(1)]),
+            (Some(start), Some(stop), Some(step), None) => Ok([start, stop, step]),
+            _ => Err(unsupported(call, "a range with these arguments")),
         }
-        let class = self.prelude_class_named("range", "Range", Vec::new());
-        Ok(self.new_copy(class, args, self.site(call.range())))
     }
 
     /// The call of the method `next` of `it`, an iterator, which finds the
