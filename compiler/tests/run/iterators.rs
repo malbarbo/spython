@@ -672,3 +672,34 @@ fn a_frozenset_gives_the_same_hash_each_time() {
         "},
     );
 }
+
+/// A parameter of `Iterator[T]` takes an iterator of any class whose
+/// items are of `T`.
+#[test]
+fn an_iterator_parameter_takes_any_iterator() {
+    same_as_cpython(
+        "an_iterator_parameter_takes_any_iterator",
+        indoc! {"
+            from typing import Iterator
+
+
+            def soma(it: Iterator[int]) -> int:
+                s = 0
+                for x in it:
+                    s += x
+                return s
+
+
+            def pares(it: Iterator[tuple[int, str]]) -> None:
+                for i, c in it:
+                    print(i, c)
+
+
+            xs = [1, 2, 3]
+            print(soma(reversed(xs)), soma(map(lambda x: 2 * x, xs)))
+            print(soma(filter(lambda x: x > 1, xs)), soma(reversed(range(4))))
+            pares(enumerate('ab'))
+            pares(zip(xs, 'xyz'))
+        "},
+    );
+}
