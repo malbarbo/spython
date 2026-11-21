@@ -52,6 +52,9 @@ pub(super) struct Classes<'a> {
     /// The number of slots that [`Lowering::resolve_slots`] has defined,
     /// which are the first ones of `slots`.
     pub resolved: usize,
+    /// The number of classes in `instantiated` when
+    /// [`Lowering::resolve_slots`] defined the slots.
+    pub resolved_with: usize,
     /// The copy of each generic class of the prelude, by the file and the
     /// name of the class and what each of its type variables stands for.
     pub copies: HashMap<(File, String, Vec<TypeArg>), ClassId>,
@@ -1591,8 +1594,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// that each class that the program makes has for the call, and
     /// returns `true` if a slot waited. A slot without a class gives code
     /// that never runs, a slot of one function calls it in its place, and
-    /// a slot of more functions tests the exact class of the object.
+    /// a slot of more functions tests the exact class of the object. The
+    /// code of a function that a slot calls may make an object of a class
+    /// that the slots did not see, and then each slot waits again.
     pub(super) fn resolve_slots(&self) -> Result<bool, Error> {
+        {
+            let mut classes = self.classes.borrow_mut();
+            if classes.instantiated.len() > classes.resolved_with {
+                classes.resolved = 0;
+                classes.resolved_with = classes.instantiated.len();
+            }
+        }
         let start = self.classes.borrow().resolved;
         loop {
             let next = {
