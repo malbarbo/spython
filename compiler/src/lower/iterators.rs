@@ -59,10 +59,16 @@ impl<'a> Lowering<'a, '_> {
     /// Returns `true` if `class` is a copy of `Iter` of the prelude or
     /// descends from one, `false` otherwise.
     pub(super) fn is_iterator(&self, class: ClassId) -> bool {
-        let chain: Vec<ClassId> = self.classes.borrow().chain(class).collect();
-        chain
-            .into_iter()
-            .any(|class| self.is_copy(class, "iterators", "Iter"))
+        self.iter_base(class).is_some()
+    }
+
+    /// The copy of `Iter` of the prelude that `class` is or descends from,
+    /// and `None` for a class that is no iterator.
+    fn iter_base(&self, class: ClassId) -> Option<ClassId> {
+        self.classes
+            .borrow()
+            .chain(class)
+            .find(|class| self.is_copy(*class, "iterators", "Iter"))
     }
 
     /// The rep of the items of an iterator of `rep`, and `None` for a rep of
@@ -86,11 +92,7 @@ impl<'a> Lowering<'a, '_> {
     /// What the type variable of `Iter` stands for in the copy of `Iter`
     /// that `class`, an iterator, descends from.
     fn iterator_arg(&self, class: ClassId) -> TypeArg {
-        let chain: Vec<ClassId> = self.classes.borrow().chain(class).collect();
-        let iter = chain
-            .into_iter()
-            .find(|class| self.is_copy(*class, "iterators", "Iter"))
-            .expect("an iterator");
+        let iter = self.iter_base(class).expect("an iterator");
         let mut args = self.copy_args(iter).expect("a copy of Iter");
         args.remove(0)
     }
