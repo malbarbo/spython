@@ -143,7 +143,12 @@ def range_length(start: int, stop: int, step: int) -> int:
     return (hi - lo - 1) // step + 1
 
 
-def range_slice(
+def slice_of(r: Range, start: int | None, stop: int | None) -> Range:
+    """`r[start:stop]`."""
+    return slice_step(r, start, stop, None)
+
+
+def slice_step(
     r: Range, start: int | None, stop: int | None, step: int | None
 ) -> Range:
     """The `range` of the items of `r` in a slice, as `compute_slice` gives it."""

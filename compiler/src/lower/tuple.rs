@@ -51,24 +51,6 @@ impl Lowering<'_, '_> {
             .expect("a copy of Tuple")
     }
 
-    /// The slice `sub` of `value`, a `tuple[T, ...]`, as a new tuple, which
-    /// the module `tuple` of the prelude gives.
-    pub(super) fn tuple_slice(
-        &self,
-        sub: &ast::ExprSubscript,
-        value: Expr,
-        slice: &ast::ExprSlice,
-    ) -> Result<Expr, Error> {
-        let args = std::iter::once(value)
-            .chain(self.list_slice_bounds(slice)?)
-            .collect();
-        let name = match slice.step {
-            Some(_) => "slice_step",
-            None => "slice_of",
-        };
-        self.module_call_at("tuple", sub, name, args, self.site(sub.range()))
-    }
-
     /// `left op right` for an order `op` of the comparison `c` at `site`,
     /// where both are tuples of the same copy of `Tuple`.
     pub(super) fn copy_order(
@@ -202,7 +184,7 @@ impl Lowering<'_, '_> {
     ) -> Result<Expr, Error> {
         let Some(Shape::Tuple(_)) = expr_shape(self.model(), sub) else {
             let (_, value) = self.as_copy(&sub.value, value)?;
-            return self.tuple_slice(sub, value, slice);
+            return self.copy_slice(sub, value, slice);
         };
         let bound = |part: &Option<Box<ast::Expr>>| -> Result<Option<i64>, Error> {
             match part.as_deref() {

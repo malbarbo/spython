@@ -258,28 +258,16 @@ impl<'a> Lowering<'a, '_> {
                     return self.tuple_item(sub, value, class);
                 }
                 if let Some(class) = value.rep().class()
-                    && self.is_copy(class, "range", "Range")
+                    && self.copy_file(class).is_some()
                     && let ast::Expr::Slice(slice) = &*sub.slice
                 {
-                    let mut args = vec![value];
-                    args.extend(self.list_slice_bounds(slice)?);
-                    if slice.step.is_none() {
-                        args.push(Expr::None);
-                    }
-                    let site = self.site(sub.range());
-                    return self.module_call_at("range", sub, "range_slice", args, site);
+                    return self.copy_slice(sub, value, slice);
                 }
                 if self.tuple_copy(value.rep()).is_some() {
-                    if let ast::Expr::Slice(slice) = &*sub.slice {
-                        return self.tuple_slice(sub, value, slice);
-                    }
                     let index = self.int_operand(&sub.slice)?;
                     return self.special_getitem(sub, value, index);
                 }
                 if self.list_object(value.rep()).is_some() {
-                    if let ast::Expr::Slice(slice) = &*sub.slice {
-                        return self.list_slice(sub, value, slice);
-                    }
                     let index = self.int_operand(&sub.slice)?;
                     let item = self.special_getitem(sub, value, index)?;
                     return self.narrowed_place(expr, item, "the item", sub.range());
@@ -372,23 +360,28 @@ impl<'a> Lowering<'a, '_> {
         }
     }
 
-    /// The slice `sub` of `value`, a list, as a new list, which the module
-    /// `list` of the prelude gives. A bound that the slice leaves out, or
-    /// that is `None`, goes to the prelude as `None`.
-    fn list_slice(
+    /// The slice `sub` of `value`, an object of a copy of a class of the
+    /// prelude, which the function `slice_of` or `slice_step` of the module
+    /// of the class gives, as for a `list`, a `tuple` or a `range`.
+    pub(super) fn copy_slice(
         &self,
         sub: &ast::ExprSubscript,
         value: Expr,
         slice: &ast::ExprSlice,
     ) -> Result<Expr, Error> {
-        let args = std::iter::once(value)
-            .chain(self.list_slice_bounds(slice)?)
-            .collect();
+        let class = value.rep().class().expect("a copy");
+        let unit = self.prelude_unit_of(self.copy_file(class).expect("a copy"));
         let name = match slice.step {
             Some(_) => "slice_step",
             None => "slice_of",
         };
-        self.list_call(sub, name, args)
+        let Some(module) = unit.prelude.filter(|_| unit.defs.contains_key(name)) else {
+            return Err(unsupported(&*sub.value, "a subscript of this type"));
+        };
+        let args = std::iter::once(value)
+            .chain(self.list_slice_bounds(slice)?)
+            .collect();
+        self.module_call_at(module, sub, name, args, self.site(sub.range()))
     }
 
     /// `left + right` of `expr`, two lists of two types, as a new list of
