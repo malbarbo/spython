@@ -26,7 +26,7 @@ from __spython_prelude__.intrinsics import (
     same,
     unset,
 )
-from __spython_prelude__.iterators import Iter
+from __spython_prelude__.iterators import Iter, items_of
 
 
 class Dict[K, V]:
@@ -548,13 +548,8 @@ class DictKeys[K, V]:
         """The `repr` of a list of the keys, as `dictview_repr` gives it."""
         if in_repr(self):
             return "..."
-        keys: list[K] = []
-        it = DictKeyIter(self.d)
-        found, key = it.next()
-        while found:
-            keys.append(key)
-            found, key = it.next()
-        return during_repr(self, "dict_keys(" + repr(keys) + ")")
+        items = items_of(DictKeyIter(self.d))
+        return during_repr(self, "dict_keys(" + repr(items) + ")")
 
     def iter(self) -> DictKeyIter[K, V]:
         return DictKeyIter(self.d)
@@ -589,13 +584,8 @@ class DictValues[K, V]:
     def __repr__(self) -> str:
         if in_repr(self):
             return "..."
-        values: list[V] = []
-        it = DictValueIter(self.d)
-        found, value = it.next()
-        while found:
-            values.append(value)
-            found, value = it.next()
-        return during_repr(self, "dict_values(" + repr(values) + ")")
+        items = items_of(DictValueIter(self.d))
+        return during_repr(self, "dict_values(" + repr(items) + ")")
 
     def iter(self) -> DictValueIter[K, V]:
         return DictValueIter(self.d)
@@ -631,12 +621,7 @@ class DictItems[K, V]:
     def __repr__(self) -> str:
         if in_repr(self):
             return "..."
-        items: list[tuple[K, V]] = []
-        it = DictItemIter(self.d)
-        found, item = it.next()
-        while found:
-            items.append(item)
-            found, item = it.next()
+        items = items_of(DictItemIter(self.d))
         return during_repr(self, "dict_items(" + repr(items) + ")")
 
     def iter(self) -> DictItemIter[K, V]:

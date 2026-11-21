@@ -184,6 +184,16 @@ class Enumerate[T](Iter[tuple[int, T]]):
         return True, (n, x)
 
 
+def items_of[T](it: Iter[T]) -> list[T]:
+    """The items that `it` gives, in a list."""
+    xs: list[T] = []
+    found, x = it.next()
+    while found:
+        xs.append(x)
+        found, x = it.next()
+    return xs
+
+
 def has_next[T](it: Iter[T]) -> bool:
     """Returns `True` if `it` gives one more item, `False` otherwise."""
     found, _ = it.next()
