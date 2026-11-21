@@ -6,7 +6,9 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_module_resolver::{ImportingFile, ModuleName, resolve_module};
 use ty_python_semantic::Db;
-use ty_python_semantic::types::lowering::{DefId, Shape, call_bindings, expr_shape, function_info};
+use ty_python_semantic::types::lowering::{
+    ClassId as CheckerClass, DefId, Shape, call_bindings, expr_shape, function_info,
+};
 
 use std::rc::Rc;
 
@@ -842,7 +844,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             hints,
             |array| self.array_arg(array),
             |ty| self.func_type_of(ty),
-            |class| self.copy_args(class),
+            |class, of| self.copy_args(self.copy_as(class, of)),
         )
         .ok_or_else(|| unsupported(node, "a call of a generic function with these types"))?;
         let func = self
@@ -1213,7 +1215,7 @@ fn type_map(
     hints: &[Option<TypeArg>],
     item: impl Fn(ArrayId) -> TypeArg,
     func: impl Fn(FuncTypeId) -> FuncType,
-    copy: impl Fn(ClassId) -> Option<Vec<TypeArg>>,
+    copy: impl Fn(ClassId, Option<&CheckerClass>) -> Option<Vec<TypeArg>>,
 ) -> Option<Vec<(String, TypeArg)>> {
     let mut found: Vec<Option<TypeArg>> = names.iter().map(|_| None).collect();
     // A type of function gives a variable its rep alone, so a variable
@@ -1313,6 +1315,23 @@ fn type_map(
 }
 
 impl Lowering<'_, '_> {
+    /// The class among `class` and its bases that copies `of`, a class of
+    /// the prelude, so a parameter of `Iter[T]` finds `T` in an iterator
+    /// that extends `Iter`. `class` itself for `None`, or when no class of
+    /// the chain copies `of`.
+    fn copy_as(&self, class: ClassId, of: Option<&CheckerClass>) -> ClassId {
+        let Some(of) = of else {
+            return class;
+        };
+        let classes = self.classes.borrow();
+        classes
+            .chain(class)
+            .find(|base| {
+                self.copy_file(*base) == Some(of.file) && classes.get(*base).name() == of.name
+            })
+            .unwrap_or(class)
+    }
+
     /// `value` as an argument of a parameter of `rep` of a function of the
     /// prelude, whose declared type is `shape`, and `None` when the parameter
     /// does not take it. A parameter of `int`, or of a union with `int`, takes
@@ -1378,11 +1397,11 @@ fn type_args(
     shape: &Shape,
     rep: Rep,
     item: impl Fn(ArrayId) -> TypeArg,
-    copy: impl Fn(ClassId) -> Option<Vec<TypeArg>>,
+    copy: impl Fn(ClassId, Option<&CheckerClass>) -> Option<Vec<TypeArg>>,
 ) -> Vec<(&Shape, TypeArg)> {
     match (shape, rep) {
         (Shape::List(inner), Rep::Object(class) | Rep::ObjectOrNone(class)) => {
-            match copy(class).as_deref() {
+            match copy(class, None).as_deref() {
                 Some([arg]) => vec![(&**inner, arg.clone())],
                 _ => Vec::new(),
             }
@@ -1390,8 +1409,8 @@ fn type_args(
         (Shape::Instance(_, args), Rep::Array(array)) if args.len() == 1 => {
             args.iter().map(|inner| (inner, item(array))).collect()
         }
-        (Shape::Instance(_, shapes), Rep::Object(class) | Rep::ObjectOrNone(class)) => {
-            match copy(class) {
+        (Shape::Instance(of, shapes), Rep::Object(class) | Rep::ObjectOrNone(class)) => {
+            match copy(class, Some(of)) {
                 Some(args) if args.len() == shapes.len() => shapes.iter().zip(args).collect(),
                 _ => Vec::new(),
             }
@@ -1445,7 +1464,7 @@ mod tests {
             &[],
             |_| unreachable!("no array in the test"),
             |_| unreachable!("no function in the test"),
-            |class| {
+            |class, _| {
                 let rep = *items.get(class.index())?;
                 Some(vec![TypeArg {
                     rep,
