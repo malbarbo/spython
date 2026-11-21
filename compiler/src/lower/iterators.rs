@@ -97,14 +97,6 @@ impl<'a> Lowering<'a, '_> {
         args.remove(0)
     }
 
-    /// The copy of the class `name` of the module `module` of the prelude
-    /// for `args`.
-    fn iterator_class(&self, module: &str, name: &str, args: Vec<TypeArg>) -> ClassId {
-        let unit = self.prelude_unit(module).expect("a module of the prelude");
-        self.prelude_class_of(unit, name, args)
-            .expect("an iterator of the prelude")
-    }
-
     /// A new iterator over the value of `node`, which runs.
     pub(super) fn iter_of(&self, node: &ast::Expr) -> Result<Expr, Error> {
         let iterable = self.iterable_of(node)?;
@@ -129,7 +121,7 @@ impl<'a> Lowering<'a, '_> {
             Some("values") => ("dict", "DictValueIter"),
             Some(_) => ("dict", "DictItemIter"),
         };
-        Ok((value, Some(self.iterator_class(module, name, args))))
+        Ok((value, Some(self.prelude_class_named(module, name, args))))
     }
 
     /// A new iterator over `value`, the value of `node` that
@@ -226,7 +218,7 @@ impl<'a> Lowering<'a, '_> {
         } else {
             return Err(unsupported(node, "an iterable of this type"));
         };
-        let class = self.iterator_class("iterators", name, args);
+        let class = self.prelude_class_named("iterators", name, args);
         Ok(self.new_copy(class, vec![value], site))
     }
 
@@ -259,7 +251,7 @@ impl<'a> Lowering<'a, '_> {
             _ => return None,
         };
         let args = self.copy_args(class).expect("a copy of Dict");
-        Some(self.iterator_class("dict", view, args))
+        Some(self.prelude_class_named("dict", view, args))
     }
 
     /// Returns `true` if `class` is a view of the keys or of the items of a
@@ -302,7 +294,7 @@ impl<'a> Lowering<'a, '_> {
             3 => {}
             _ => return Err(unsupported(call, "a range with these arguments")),
         }
-        let class = self.iterator_class("range", "Range", Vec::new());
+        let class = self.prelude_class_named("range", "Range", Vec::new());
         Ok(self.new_copy(class, args, self.site(call.range())))
     }
 
@@ -438,7 +430,8 @@ impl<'a> Lowering<'a, '_> {
             .map(|it| self.iterator_arg(it.rep().class().expect("an iterator")))
             .collect();
         types.extend(self.copy_args(map).expect("a copy of Map"));
-        let class = self.iterator_class("iterators", &format!("Map{}", iterables.len()), types);
+        let class =
+            self.prelude_class_named("iterators", &format!("Map{}", iterables.len()), types);
         self.new_iterator(call, class, stmts, args)
     }
 
@@ -462,7 +455,7 @@ impl<'a> Lowering<'a, '_> {
             } else {
                 "FilterNotNone"
             };
-            let class = self.iterator_class("iterators", name, vec![item]);
+            let class = self.prelude_class_named("iterators", name, vec![item]);
             return self.new_iterator(call, class, Vec::new(), vec![it]);
         }
         let func = self.expr(func)?;
@@ -479,7 +472,7 @@ impl<'a> Lowering<'a, '_> {
             rep: ret,
             classes: Vec::new(),
         };
-        let class = self.iterator_class("iterators", "FilterBy", vec![item, result]);
+        let class = self.prelude_class_named("iterators", "FilterBy", vec![item, result]);
         self.new_iterator(call, class, Vec::new(), vec![func, it])
     }
 
@@ -499,7 +492,7 @@ impl<'a> Lowering<'a, '_> {
                 _ => return Err(unsupported(call, "this call of reversed")),
             };
             let args = self.copy_args(value.rep().class().expect("a dict"));
-            let class = self.iterator_class("dict", name, args.expect("a copy of Dict"));
+            let class = self.prelude_class_named("dict", name, args.expect("a copy of Dict"));
             return self.new_iterator(call, class, Vec::new(), vec![value]);
         }
         let value = self.iterable(node)?;

@@ -529,6 +529,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.prelude_class_of(unit, name, args)
     }
 
+    /// The copy of the class `name` of the module `module` of the prelude
+    /// for `args`. The prelude has to have the class.
+    pub(super) fn prelude_class_named(
+        &self,
+        module: &str,
+        name: &str,
+        args: Vec<TypeArg>,
+    ) -> ClassId {
+        let unit = self.prelude_unit(module).expect("a module of the prelude");
+        self.prelude_class_of(unit, name, args)
+            .expect("a class of the prelude")
+    }
+
     /// The id of the generic class `name` of the module of the prelude in
     /// `file`, which the first call for it creates.
     pub(super) fn generic_id(&self, file: File, name: &str) -> GenericId {
