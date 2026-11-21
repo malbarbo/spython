@@ -20,11 +20,11 @@ impl<'a> Lowering<'a, '_> {
     /// of the builtins or `Iterator` of `typing`, and `None` for another
     /// class. A `zip` of `n` iterables has the class `Zip<n>`, with the
     /// types of the items of its tuples.
-    pub(super) fn builtin_iterator(
+    pub(super) fn builtin_iterator<'s>(
         &self,
         class: &CheckerClass,
-        args: Vec<Shape>,
-    ) -> Option<(&'static str, &'static str, Vec<Shape>)> {
+        args: &'s [Shape],
+    ) -> Option<(&'static str, &'static str, &'s [Shape])> {
         let db = self.model().db();
         if is_module(db, class.file, KnownModule::Typing) && class.name == "Iterator" {
             return Some(("iterators", "Iter", args));
@@ -40,7 +40,7 @@ impl<'a> Lowering<'a, '_> {
         if !is_builtins(db, class.file) {
             return None;
         }
-        match (class.name.as_str(), args.as_slice()) {
+        match (class.name.as_str(), args) {
             ("reversed", _) => Some(("iterators", "Iter", args)),
             ("range", _) => Some(("range", "Range", args)),
             ("frozenset", _) => Some(("set", "FrozenSet", args)),
@@ -50,7 +50,7 @@ impl<'a> Lowering<'a, '_> {
             ("zip", [Shape::Tuple(items)]) => {
                 let name =
                     ["Zip1", "Zip2", "Zip3", "Zip4", "Zip5"].get(items.len().checked_sub(1)?)?;
-                Some(("iterators", name, items.clone()))
+                Some(("iterators", name, items.as_slice()))
             }
             _ => None,
         }
