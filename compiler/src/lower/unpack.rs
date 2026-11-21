@@ -111,10 +111,10 @@ impl Lowering<'_, '_> {
         };
         let elts = pattern_elts(target);
         let mut stmts = Vec::new();
-        let held = self.hold(&mut stmts, value);
+        let held = self.reread(&mut stmts, value);
         let items = match (fixed, sequence) {
-            (Some(class), _) => self.fields_of(target, class, held)?,
-            (None, Some(sequence)) => self.items_of(target, sequence, held, &mut stmts)?,
+            (Some(class), _) => self.fields_of(target, class, &held)?,
+            (None, Some(sequence)) => self.items_of(target, sequence, &held, &mut stmts)?,
             (None, None) => {
                 return Err(unsupported(target, "an unpacking of a value of this type"));
             }
@@ -135,6 +135,46 @@ impl Lowering<'_, '_> {
         Ok(stmts)
     }
 
+    /// `value` as the unpacking reads it, once for each item. A read of a
+    /// variable, with fields or not, reads the variable again, so a `for`
+    /// that unpacks the item of a step keeps the step apart in its fields.
+    /// Another value goes in a hidden variable at the end of `stmts`.
+    fn reread(&self, stmts: &mut Vec<Stmt>, value: Expr) -> Source {
+        if !is_read(&value) {
+            return Source {
+                var: self.hold(stmts, value),
+                path: Vec::new(),
+            };
+        }
+        let mut path = Vec::new();
+        let mut value = value;
+        loop {
+            match value {
+                Expr::Field {
+                    object,
+                    class,
+                    field,
+                    rep,
+                } => {
+                    path.push((class, field, rep));
+                    value = *object;
+                }
+                Expr::Load {
+                    place,
+                    rep,
+                    check: None,
+                } => {
+                    path.reverse();
+                    return Source {
+                        var: (place, rep),
+                        path,
+                    };
+                }
+                _ => unreachable!("a read of a variable"),
+            }
+        }
+    }
+
     /// The item of `held`, a tuple of `class` of a fixed length, for each
     /// target of `target`, and the list of the items that the `*` target
     /// takes. The checker rejects a tuple with a count of items that the
@@ -143,7 +183,7 @@ impl Lowering<'_, '_> {
         &self,
         target: &ast::Expr,
         class: ClassId,
-        held: (Place, Rep),
+        held: &Source,
     ) -> Result<Vec<Expr>, Error> {
         let elts = pattern_elts(target);
         let reps = self.field_reps(class);
@@ -159,7 +199,7 @@ impl Lowering<'_, '_> {
                 "an unpacking of a tuple of another length",
             ));
         }
-        let field = |i: usize| self.field_at(read(held), class, i);
+        let field = |i: usize| self.field_at(held.read(), class, i);
         let mut items: Vec<Expr> = (0..before).map(field).collect();
         if let Some(star) = star {
             let list = self
@@ -186,7 +226,7 @@ impl Lowering<'_, '_> {
         &self,
         target: &ast::Expr,
         sequence: Sequence,
-        held: (Place, Rep),
+        held: &Source,
         stmts: &mut Vec<Stmt>,
     ) -> Result<Vec<Expr>, Error> {
         let elts = pattern_elts(target);
@@ -194,10 +234,10 @@ impl Lowering<'_, '_> {
         let star = elts.iter().any(ast::Expr::is_starred_expr);
         let site = self.site(target.range());
         let len = match sequence {
-            Sequence::Tuple(class) => Expr::ArrayLen(Box::new(self.copy_items(read(held), class))),
-            Sequence::List(class) => self.list_field(read(held), class, "length"),
+            Sequence::Tuple(class) => Expr::ArrayLen(Box::new(self.copy_items(held.read(), class))),
+            Sequence::List(class) => self.list_field(held.read(), class, "length"),
             Sequence::Str => Expr::Len {
-                operand: Box::new(read(held)),
+                operand: Box::new(held.read()),
                 site,
             },
         };
@@ -224,17 +264,17 @@ impl Lowering<'_, '_> {
         };
         let item = |index: Expr| match sequence {
             Sequence::Tuple(class) => Expr::Item {
-                array: Box::new(self.copy_items(read(held), class)),
+                array: Box::new(self.copy_items(held.read(), class)),
                 index: Box::new(index),
                 rep: self.copy_item(class),
             },
             Sequence::List(class) => Expr::Item {
-                array: Box::new(self.list_field(read(held), class, "items")),
+                array: Box::new(self.list_field(held.read(), class, "items")),
                 index: Box::new(index),
                 rep: self.list_item_of(Rep::Object(class)).expect("a list"),
             },
             Sequence::Str => Expr::Index {
-                value: Box::new(read(held)),
+                value: Box::new(held.read()),
                 index: Box::new(index),
                 site,
             },
@@ -246,7 +286,7 @@ impl Lowering<'_, '_> {
                 Sequence::List(_) => ("list", "slice_of"),
                 Sequence::Str => ("str", "chars"),
             };
-            let args = vec![read(held), int(before), from_end(after)];
+            let args = vec![held.read(), int(before), from_end(after)];
             items.push(self.module_call_at(module, target, name, args, site)?);
         }
         items.extend((1..=after).rev().map(|n| item(from_end(n))));
@@ -282,5 +322,35 @@ fn counts(elts: &[ast::Expr]) -> (usize, usize) {
     match elts.iter().position(ast::Expr::is_starred_expr) {
         Some(star) => (star, elts.len() - star - 1),
         None => (elts.len(), 0),
+    }
+}
+
+/// A value that the unpacking can read more than once. The fields of
+/// `path` go from the variable to the value.
+struct Source {
+    var: (Place, Rep),
+    path: Vec<(ClassId, u32, Rep)>,
+}
+
+impl Source {
+    fn read(&self) -> Expr {
+        self.path
+            .iter()
+            .fold(read(self.var), |object, &(class, field, rep)| Expr::Field {
+                object: Box::new(object),
+                class,
+                field,
+                rep,
+            })
+    }
+}
+
+/// Returns `true` if `value` reads a variable that has a value, through
+/// fields or not, `false` otherwise. Such a read has no effect.
+fn is_read(value: &Expr) -> bool {
+    match value {
+        Expr::Field { object, .. } => is_read(object),
+        Expr::Load { check, .. } => check.is_none(),
+        _ => false,
     }
 }

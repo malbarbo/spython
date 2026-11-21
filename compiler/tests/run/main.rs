@@ -420,3 +420,22 @@ fn unsupported_at(source: &str) -> (String, &str) {
         Ok(_) => panic!("the program compiled"),
     }
 }
+
+/// The count of `struct.new` in the code of the module of `source`, one for
+/// each place in the code that builds an object.
+fn struct_news(source: &str) -> usize {
+    let module = compile(source, Path::new("struct_news.py")).expect("the program compiled");
+    let mut count = 0;
+    for payload in wasmparser::Parser::new(0).parse_all(&module.bytes) {
+        if let wasmparser::Payload::CodeSectionEntry(body) = payload.expect("a valid module") {
+            let mut operators = body.get_operators_reader().expect("a valid body");
+            while !operators.eof() {
+                let operator = operators.read().expect("a valid operator");
+                if matches!(operator, wasmparser::Operator::StructNew { .. }) {
+                    count += 1;
+                }
+            }
+        }
+    }
+    count
+}

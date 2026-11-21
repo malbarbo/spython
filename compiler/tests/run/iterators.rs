@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{run, same_as_cpython, unsupported, unsupported_at};
+use super::{run, same_as_cpython, struct_news, unsupported, unsupported_at};
 
 #[test]
 fn enumerate_counts_the_items_of_any_iterable() {
@@ -623,5 +623,36 @@ fn a_function_wider_than_the_items_is_unsupported() {
             (what.as_str(), node),
             ("a function whose parameters differ from the items", name)
         );
+    }
+}
+
+/// A second loop adds no `struct.new`, so a step builds no tuple for its
+/// item.
+#[test]
+fn a_for_that_unpacks_the_item_builds_no_tuple() {
+    for iterable in ["enumerate(xs)", "zip(xs, xs)", "d.items()"] {
+        let once = formatdoc! {"
+            def soma(xs: list[int], d: dict[int, int]) -> int:
+                t = 0
+                for i, x in {iterable}:
+                    t += i + x
+                return t
+
+
+            print(soma([1, 2], {{1: 2}}))
+        "};
+        let twice = formatdoc! {"
+            def soma(xs: list[int], d: dict[int, int]) -> int:
+                t = 0
+                for i, x in {iterable}:
+                    t += i + x
+                for i, x in {iterable}:
+                    t += i + x
+                return t
+
+
+            print(soma([1, 2], {{1: 2}}))
+        "};
+        assert_eq!(struct_news(&twice), struct_news(&once), "{iterable}");
     }
 }
