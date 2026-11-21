@@ -1060,7 +1060,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// that `class` copies, `false` otherwise.
     fn is_extended(&self, class: ClassId) -> bool {
         let classes = self.classes.borrow();
-        classes.get(class).copy.as_ref().is_some_and(|copy| copy.extended)
+        classes
+            .get(class)
+            .copy
+            .as_ref()
+            .is_some_and(|copy| copy.extended)
     }
 
     /// The function that a call of `method`, a method of `class`, a copy,

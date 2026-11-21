@@ -6,7 +6,7 @@
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_module_resolver::KnownModule;
-use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
+use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape};
 
 use super::call::{is_builtins, is_module};
 use super::class::{generated_call, widen};
@@ -364,9 +364,9 @@ impl<'a> Lowering<'a, '_> {
             }
             _ => return Err(unsupported(call, "this call of enumerate")),
         };
-        let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), call)) else {
-            return Err(unsupported(call, "this call of enumerate"));
-        };
+        let class = self
+            .copy_of(call)
+            .ok_or_else(|| unsupported(call, "this call of enumerate"))?;
         let mut args = vec![IteratorArg::Iterable(iterable)];
         if let Some(start) = start {
             args.push(IteratorArg::Value(self.int_operand(start)?));
@@ -394,9 +394,9 @@ impl<'a> Lowering<'a, '_> {
             }
             _ => return Err(unsupported(call, "this call of zip")),
         };
-        let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), call)) else {
-            return Err(unsupported(call, "this call of zip"));
-        };
+        let class = self
+            .copy_of(call)
+            .ok_or_else(|| unsupported(call, "this call of zip"))?;
         let mut args: Vec<IteratorArg> = call
             .arguments
             .args
@@ -423,9 +423,9 @@ impl<'a> Lowering<'a, '_> {
             ([func, iterables @ ..], []) if (1..=5).contains(&iterables.len()) => (func, iterables),
             _ => return Err(unsupported(call, "this call of map")),
         };
-        let Some(Rep::Object(map)) = self.rep_of(expr_shape(self.model(), call)) else {
-            return Err(unsupported(call, "this call of map"));
-        };
+        let map = self
+            .copy_of(call)
+            .ok_or_else(|| unsupported(call, "this call of map"))?;
         let func = IteratorArg::Value(self.expr(func)?);
         let args = std::iter::once(func)
             .chain(iterables.iter().map(IteratorArg::Iterable))
@@ -450,9 +450,9 @@ impl<'a> Lowering<'a, '_> {
         let ([func, iterable], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return Err(unsupported(call, "this call of filter"));
         };
-        let Some(Rep::Object(filter)) = self.rep_of(expr_shape(self.model(), call)) else {
-            return Err(unsupported(call, "this call of filter"));
-        };
+        let filter = self
+            .copy_of(call)
+            .ok_or_else(|| unsupported(call, "this call of filter"))?;
         let item = self.copy_args(filter).expect("a copy of Filter").remove(0);
         if func.is_none_literal_expr() {
             let it = self.iter_of(iterable)?;
