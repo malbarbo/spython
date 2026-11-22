@@ -785,7 +785,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Shape::List(item) | Shape::TupleOf(item) => Some(*item),
                 Shape::Tuple(items) => Some(Shape::Union(items)),
                 Shape::Str | Shape::StrLit(_) => Some(Shape::Str),
-                Shape::Instance(class, mut args) if self.is_structural(&class) => args.pop(),
+                Shape::Instance(class, args) => {
+                    structural::loop_item(self.structural_kind(&class)?, args)
+                }
                 _ => None,
             },
         }

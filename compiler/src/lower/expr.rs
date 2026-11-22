@@ -7,7 +7,7 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, widen};
 use super::generator::Consume;
-use super::structural::Method;
+use super::structural::{Kind, Method};
 use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -282,6 +282,18 @@ impl<'a> Lowering<'a, '_> {
                 {
                     return self.sequence_subscript(expr, sub, value, item.rep);
                 }
+                if value.rep() == Rep::Uniform
+                    && self
+                        .structure(&sub.value)
+                        .is_some_and(|structure| structure.kind == Kind::Mapping)
+                {
+                    let ret = self
+                        .rep_of(expr_shape(self.model(), expr))
+                        .ok_or_else(|| unsupported(expr, "a subscript of this type"))?;
+                    let call = (value, vec![self.expr(&sub.slice)?]);
+                    let site = self.site(sub.range());
+                    return Ok(self.structural_method(&sub.value, Method::Item, call, ret, site));
+                }
                 if value.rep() != Rep::Str {
                     return Err(unsupported(&*sub.value, "a subscript of this type"));
                 }
@@ -428,11 +440,12 @@ impl<'a> Lowering<'a, '_> {
                 .map(|bound| widen(bound, Rep::Uniform))
                 .collect();
             let call = (value, bounds);
-            return Ok(self.sequence_call(&sub.value, Method::Slice, call, Rep::Uniform, site));
+            let slice = Method::Slice;
+            return Ok(self.structural_method(&sub.value, slice, call, Rep::Uniform, site));
         }
         let index = self.int_operand(&sub.slice)?;
         let call = (value, vec![index]);
-        let item = self.sequence_call(&sub.value, Method::Item, call, item, site);
+        let item = self.structural_method(&sub.value, Method::Item, call, item, site);
         self.narrowed_place(expr, item, "the item", sub.range())
     }
 
@@ -955,9 +968,12 @@ impl<'a> Lowering<'a, '_> {
         // a `set`, which the compiler does not do yet. The prelude compares
         // such a view by identity, as in a list of views.
         let set_view = |node: &ast::Expr| {
-            self.rep_of(expr_shape(self.model(), node))
-                .and_then(|rep| rep.class())
-                .is_some_and(|class| self.is_set_view(class))
+            let structure = self.structure(node).map(|structure| structure.kind);
+            matches!(structure, Some(Kind::KeysView | Kind::ItemsView))
+                || self
+                    .rep_of(expr_shape(self.model(), node))
+                    .and_then(|rep| rep.class())
+                    .is_some_and(|class| self.is_set_view(class))
         };
         let compares = |op: &ast::CmpOp| {
             !matches!(
@@ -1018,10 +1034,16 @@ impl<'a> Lowering<'a, '_> {
                     _ => Expr::Not(Box::new(is_in)),
                 });
             }
-            if s.rep() == Rep::Uniform && self.sequence_item(right).is_some() {
+            if s.rep() == Rep::Uniform
+                && let Some(structure) = self.structure(right)
+                && structure.kind != Kind::Iterable
+            {
+                if structure.kind == Kind::ItemsView && !self.is_pair(sub.rep()) {
+                    return Err(unsupported(left, "an argument of this type"));
+                }
                 let site = self.site(c.range());
                 let call = (s, vec![sub]);
-                let is_in = self.sequence_call(right, Method::Contains, call, Rep::Bool, site);
+                let is_in = self.structural_method(right, Method::Contains, call, Rep::Bool, site);
                 return Ok(match op {
                     ast::CmpOp::In => is_in,
                     _ => Expr::Not(Box::new(is_in)),

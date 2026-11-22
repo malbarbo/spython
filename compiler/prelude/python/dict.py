@@ -131,6 +131,11 @@ class Dict[K, V]:
     def __contains__(self, key: K) -> bool:
         return self.find(key, hash_of(key)) >= 0
 
+    def contains_object(self, key: object) -> bool:
+        """`key in self` for a key of any type, for a `Mapping` whose keys this `dict` does not
+        hold."""
+        return self.find(key, hash_of(key)) >= 0
+
     def keys(self) -> DictKeys[K, V]:
         return DictKeys(self)
 
@@ -566,6 +571,9 @@ class DictKeys[K, V](DictView[K, V]):
     def __contains__(self, key: K) -> bool:
         return key in self.d
 
+    def contains_object(self, key: object) -> bool:
+        return self.d.contains_object(key)
+
     def type_name(self) -> str:
         return "dict_keys"
 
@@ -618,6 +626,15 @@ class DictItems[K, V](DictView[K, V]):
         """Returns `True` if the `dict` has the key of `item` with a value equal to the value of
         `item`, `False` otherwise, as `dictitems_contains` gives."""
         key, x = item
+        ix = self.d.find(key, hash_of(key))
+        if ix < 0:
+            return False
+        value = array_get(self.d.value_array, ix)
+        return same(value, x) or value == x
+
+    def contains_pair(self, key: object, x: object) -> bool:
+        """`(key, x) in self` for a pair of any types, for an `ItemsView` whose pairs this view does
+        not hold."""
         ix = self.d.find(key, hash_of(key))
         if ix < 0:
             return False

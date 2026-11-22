@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{run, same_as_cpython, stops_at_the_int_limit, unsupported};
+use super::{run, same_as_cpython, stops_at_the_int_limit, unsupported, unsupported_at};
 
 #[test]
 fn a_function_with_a_dict_and_a_set_runs() {
@@ -799,5 +799,235 @@ fn a_for_over_a_dict_runs_to_the_end() {
             for k in d:
                 d[k + k] = k
         "},
+    );
+}
+
+/// A value of `Mapping[K, V]` keeps the object of the `dict`, and a call on
+/// it converts the values of the `dict` to the values of the `Mapping`.
+#[test]
+fn a_mapping_takes_each_dict() {
+    same_as_cpython(
+        "a_mapping_takes_each_dict",
+        indoc! {"
+            from typing import Mapping
+
+
+            def mostra(m: Mapping[str, int | None]) -> None:
+                print(len(m), m['a'], 'a' in m, 'z' in m, 'z' not in m)
+                for k in m:
+                    print(k, m[k])
+                for k, v in m.items():
+                    print(k, v)
+                print(m.get('a'), m.get('z'), m.get('z', 7), m.get('a', 'x'), m.get('z', None))
+                print(m.get('z', 2.5), m.keys(), m.values(), m.items())
+                print(m, repr(m), f'{m}', m == {'a': 1, 'b': 2}, m != {'a': 1, 'b': 2})
+                if m:
+                    print('cheio', bool(m), not m)
+
+
+            mostra({'a': 1, 'b': 2})
+            mostra({'a': None, 'b': 3})
+            vazio: dict[str, int] = {}
+            mostra(vazio)
+            m: Mapping[str, int] = {'a': 1}
+            print(m, {k: v + 1 for k, v in m.items()}, [k for k in m])
+        "},
+    );
+}
+
+/// A view of the keys, of the values or of the pairs of a `Mapping` keeps
+/// the view of the `dict`.
+#[test]
+fn a_view_of_a_mapping_keeps_the_view_of_the_dict() {
+    same_as_cpython(
+        "a_view_of_a_mapping_keeps_the_view_of_the_dict",
+        indoc! {"
+            from typing import ItemsView, KeysView, Mapping, NamedTuple, ValuesView
+
+
+            class P(NamedTuple):
+                x: int
+                y: int
+
+
+            def views(m: Mapping[str, int | None]) -> None:
+                ks = m.keys()
+                vs = m.values()
+                its = m.items()
+                print(ks, vs, its, len(ks), len(vs), len(its), bool(ks), not vs)
+                print('a' in ks, None in vs, 2 in vs, ('a', 1) in its, ('a', None) in its)
+                for k in ks:
+                    print(k)
+                for v in vs:
+                    print(v)
+                for k, v in its:
+                    print(k, v)
+
+
+            def tipos(ks: KeysView[int | None], vs: ValuesView[str | None]) -> None:
+                print(ks, vs, 1 in ks, None in ks, 'a' in vs, None in vs)
+
+
+            def pares(its: ItemsView[int, int | None]) -> None:
+                print(its, P(1, 2) in its, (1, 2.0) in its, (1, None) in its, (3, 1) in its)
+                print((1.0, 2) in its, (True, 2) in its)
+
+
+            views({'a': 1, 'b': 2})
+            views({'a': None, 'b': 3})
+            d = {1: 'a', 2: 'b'}
+            tipos(d.keys(), d.values())
+            pares({1: 2}.items())
+            pares({1: None, 2: 3}.items())
+        "},
+    );
+}
+
+/// `in` on a `Mapping` or on its keys looks for a key of another type by
+/// its `hash`, as in CPython.
+#[test]
+fn a_mapping_looks_for_a_key_of_another_type() {
+    same_as_cpython(
+        "a_mapping_looks_for_a_key_of_another_type",
+        indoc! {"
+            from typing import KeysView, Mapping
+
+
+            def contem(m: Mapping[int, str], x: object) -> None:
+                print(x in m, x in m.keys())
+
+
+            def chaves(ks: KeysView[object], x: object) -> None:
+                print(x in ks)
+
+
+            d = {1: 'a', 2: 'b'}
+            contem(d, 1)
+            contem(d, 1.0)
+            contem(d, True)
+            contem(d, None)
+            contem(d, 'a')
+            contem(d, (1,))
+            chaves(d.keys(), 2)
+            chaves({'a': 1}.keys(), 'a')
+        "},
+    );
+}
+
+/// A `Mapping` of values of a structural type, as a `Mapping` of
+/// `Mapping`, passes each `dict` as it is, and a `Mapping` is an
+/// `Iterable` of its keys.
+#[test]
+fn a_mapping_of_mappings_keeps_each_dict() {
+    same_as_cpython(
+        "a_mapping_of_mappings_keeps_each_dict",
+        indoc! {"
+            from typing import Iterable, Mapping, NamedTuple
+
+
+            class P(NamedTuple):
+                x: int
+                y: int
+
+
+            def aninhado(m: Mapping[str, Mapping[str, int | None]]) -> None:
+                for k, v in m.items():
+                    print(k, v, len(v), v.get('a'))
+                print({k: len(v) for k, v in m.items()})
+
+
+            def junta(xs: Iterable[str]) -> str:
+                s = ''
+                for x in xs:
+                    s += x
+                return s
+
+
+            def pontos(m: Mapping[str, tuple[int, int]]) -> None:
+                print(m['a'], m.get('a'), ('a', (1, 2)) in m.items())
+
+
+            aninhado({'x': {'a': 1}, 'y': {'b': None, 'a': 2}})
+            print(junta({'a': 1, 'b': 2}), junta({'c': 1}.keys()), junta({1: 'd'}.values()))
+            pontos({'a': (1, 2)})
+            pontos({'a': P(1, 2)})
+        "},
+    );
+}
+
+#[test]
+fn a_mapping_raises_for_a_missing_key() {
+    same_as_cpython(
+        "a_mapping_raises_for_a_missing_key",
+        indoc! {"
+            from typing import Mapping
+
+
+            def falta(m: Mapping[str, int]) -> int:
+                return m['z']
+
+
+            print(falta({'a': 1}))
+        "},
+    );
+}
+
+#[test]
+fn a_mapping_raises_for_a_key_without_a_hash() {
+    same_as_cpython(
+        "a_mapping_raises_for_a_key_without_a_hash",
+        indoc! {"
+            from typing import Mapping
+
+
+            def contem(m: Mapping[int, str], x: object) -> None:
+                print(x in m)
+
+
+            contem({1: 'a'}, 1)
+            contem({1: 'a'}, [1])
+        "},
+    );
+}
+
+/// CPython compares a view of the keys or of the pairs as a `set`, which
+/// the compiler does not do yet.
+#[test]
+fn a_comparison_of_a_view_of_a_mapping_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            from typing import KeysView
+
+
+            def f(ks: KeysView[str]) -> None:
+                print(ks == {'a'})
+        "}),
+        "a comparison of a view of a dict"
+    );
+}
+
+/// The checker takes a `dict` of `NamedTuple` as a `Mapping` of tuples of
+/// other types, whose values the compiler does not convert.
+#[test]
+fn a_mapping_of_tuples_that_may_be_named_is_unsupported() {
+    let (what, at) = unsupported_at(indoc! {"
+        from typing import Mapping, NamedTuple
+
+
+        class P(NamedTuple):
+            x: int
+            y: int
+
+
+        def f(m: Mapping[str, tuple[int, int | None]]) -> None:
+            print(m['a'])
+
+
+        d: dict[str, tuple[int, int]] = {'a': P(1, 2)}
+        f(d)
+    "});
+    assert_eq!(
+        (what.as_str(), at),
+        ("an iterable whose items do not convert", "m")
     );
 }

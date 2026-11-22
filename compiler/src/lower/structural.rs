@@ -1,9 +1,9 @@
-//! The structural types of `typing`, as `Iterable[T]` and `Sequence[T]`,
-//! whose values keep their own objects in the uniform rep. A call on such
-//! a value is the call of a function that the compiler writes once it
-//! knows every class that the program makes. The function has an arm for
-//! each class whose objects the type takes, and the arm converts the
-//! result to the rep of the function.
+//! The structural types of `typing`, as `Iterable[T]`, `Sequence[T]` and
+//! `Mapping[K, V]`, whose values keep their own objects in the uniform rep.
+//! A call on such a value is the call of a function that the compiler
+//! writes once it knows every class that the program makes. The function
+//! has an arm for each class whose objects the type takes, and the arm
+//! converts the result to the rep of the function.
 
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
@@ -32,11 +32,74 @@ pub(super) struct Structural {
 #[derive(Clone, PartialEq, Eq)]
 struct Call {
     method: Method,
+    /// The type whose classes get an arm.
+    kind: Kind,
     /// The reps of the arguments after the value.
     args: Vec<Rep>,
     ret: Rep,
-    /// The type of the items, for a method whose result holds items.
-    item: Option<TypeArg>,
+    /// The types of the type, for a method whose arm converts a value of
+    /// them, and then the type of the default of `get`.
+    types: Vec<TypeArg>,
+}
+
+/// A structural type of `typing` that the compiler takes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    Iterable,
+    Sequence,
+    Mapping,
+    KeysView,
+    ValuesView,
+    ItemsView,
+}
+
+impl Kind {
+    fn named(name: &str) -> Option<Kind> {
+        Some(match name {
+            "Iterable" => Kind::Iterable,
+            "Sequence" => Kind::Sequence,
+            "Mapping" => Kind::Mapping,
+            "KeysView" => Kind::KeysView,
+            "ValuesView" => Kind::ValuesView,
+            "ItemsView" => Kind::ItemsView,
+            _ => return None,
+        })
+    }
+
+    /// The class of the module `dict` of the prelude whose copies the type
+    /// takes, and `None` for `Iterable` and `Sequence`.
+    fn dict_class(self) -> Option<&'static str> {
+        match self {
+            Kind::Iterable | Kind::Sequence => None,
+            Kind::Mapping => Some("Dict"),
+            Kind::KeysView => Some("DictKeys"),
+            Kind::ValuesView => Some("DictValues"),
+            Kind::ItemsView => Some("DictItems"),
+        }
+    }
+
+    /// Returns `true` if `len` takes a value of the type, `false`
+    /// otherwise.
+    pub(super) fn has_len(self) -> bool {
+        self != Kind::Iterable
+    }
+}
+
+/// The items of a value of a structural type, as the `for` gives them, from
+/// `args`, the types of the type.
+pub(super) fn loop_item(kind: Kind, mut args: Vec<Shape>) -> Option<Shape> {
+    match kind {
+        Kind::ItemsView => Some(Shape::Tuple(args)),
+        _ => (!args.is_empty()).then(|| args.swap_remove(0)),
+    }
+}
+
+/// The structural type of a value, with its types.
+pub(super) struct Structure {
+    pub(super) kind: Kind,
+    args: Vec<TypeArg>,
+    /// The type of the items that the `for` gives.
+    item: TypeArg,
 }
 
 /// The method of a [`Structural`].
@@ -47,7 +110,8 @@ pub(super) enum Method {
     /// `reversed`, which gives an iterator of the rep of the function.
     Reversed,
     Len,
-    /// `[]` with an `int`, which gives an item.
+    /// `[]` with an `int` on a sequence, which gives an item, or with a key
+    /// on a mapping, which gives its value.
     Item,
     /// `[]` with the start, the stop and the step of a slice, each an `int`
     /// or `None`, which gives a sequence of the class of the value.
@@ -57,16 +121,15 @@ pub(super) enum Method {
     /// `index`, with the start and the stop that the call gives.
     Index,
     Count,
+    /// `get` with a key, and with the default when the call gives one.
+    Get,
+    Keys,
+    Values,
+    Items,
 }
 
 impl Method {
-    /// Returns `true` if the method belongs to `Sequence` and not to
-    /// `Iterable`, `false` otherwise.
-    fn of_sequence(self) -> bool {
-        self != Method::Iter
-    }
-
-    /// Returns `true` if the result of the method holds items of the
+    /// Returns `true` if the result of the method holds items of a
     /// sequence, which a tuple of a fixed length converts, `false`
     /// otherwise.
     fn gives_items(self) -> bool {
@@ -78,42 +141,54 @@ impl Method {
 }
 
 impl Lowering<'_, '_> {
-    /// Returns `true` if `class` is a structural type of `typing` that the
-    /// compiler takes, `Iterable` or `Sequence`, `false` otherwise.
-    pub(super) fn is_structural(&self, class: &CheckerClass) -> bool {
-        is_module(self.model().db(), class.file, KnownModule::Typing)
-            && matches!(class.name.as_str(), "Iterable" | "Sequence")
+    /// The structural type of `typing` that `class` is, and `None` for a
+    /// class that is not one.
+    pub(super) fn structural_kind(&self, class: &CheckerClass) -> Option<Kind> {
+        if !is_module(self.model().db(), class.file, KnownModule::Typing) {
+            return None;
+        }
+        Kind::named(class.name.as_str())
     }
 
-    /// The type of the items of `node`, a value of a structural type, with
-    /// `true` for a `Sequence`, and `None` for a value of another type.
-    fn structural_item(&self, node: &ast::Expr) -> Option<(TypeArg, bool)> {
+    /// Returns `true` if `class` is a structural type of `typing` that the
+    /// compiler takes, `false` otherwise.
+    pub(super) fn is_structural(&self, class: &CheckerClass) -> bool {
+        self.structural_kind(class).is_some()
+    }
+
+    /// The structural type of `node`, and `None` for a value of another
+    /// type.
+    pub(super) fn structure(&self, node: &ast::Expr) -> Option<Structure> {
         let Shape::Instance(class, args) = expr_shape(self.model(), node)? else {
             return None;
         };
-        let ([item], true) = (&*args, self.is_structural(&class)) else {
-            return None;
-        };
-        Some((self.type_arg(item.clone())?, class.name == "Sequence"))
+        let kind = self.structural_kind(&class)?;
+        let item = self.type_arg(loop_item(kind, args.clone())?)?;
+        let args = (args.into_iter())
+            .map(|arg| self.type_arg(arg))
+            .collect::<Option<_>>()?;
+        Some(Structure { kind, args, item })
     }
 
     /// The type of the items of `node`, a `Sequence`, and `None` for a
     /// value of another type.
     pub(super) fn sequence_item(&self, node: &ast::Expr) -> Option<TypeArg> {
-        self.structural_item(node)
-            .and_then(|(item, sequence)| sequence.then_some(item))
+        self.structure(node)
+            .filter(|structure| structure.kind == Kind::Sequence)
+            .map(|structure| structure.item)
     }
 
-    /// The copy of `Iter[T]` of the prelude for `node`, an `Iterable[T]`,
-    /// and `None` for a value of another type.
+    /// The copy of `Iter[T]` of the prelude for `node`, a value of a
+    /// structural type whose `for` gives items of `T`, and `None` for a
+    /// value of another type.
     pub(super) fn structural_iterator(&self, node: &ast::Expr) -> Option<ClassId> {
-        let (item, _) = self.structural_item(node)?;
-        Some(self.prelude_class_named("iterators", "Iter", vec![item]))
+        let structure = self.structure(node)?;
+        Some(self.prelude_class_named("iterators", "Iter", vec![structure.item]))
     }
 
     /// The iterator of `iter`, a copy of `Iter[T]`, that `method`, `iter`
-    /// or `reversed`, gives for `value`, a uniform value of `node`, an
-    /// `Iterable[T]`.
+    /// or `reversed`, gives for `value`, a uniform value of `node`, whose
+    /// `for` gives items of `T`.
     pub(super) fn structural_iter(
         &self,
         node: &ast::Expr,
@@ -121,19 +196,13 @@ impl Lowering<'_, '_> {
         method: Method,
         site: Site,
     ) -> Expr {
-        let item = self.structural_item(node).map(|(item, _)| item);
-        let call = Call {
-            method,
-            args: Vec::new(),
-            ret: Rep::Object(iter),
-            item,
-        };
-        self.structural_call(node, call, vec![value], site)
+        self.structural_method(node, method, (value, Vec::new()), Rep::Object(iter), site)
     }
 
-    /// The call of `method` on `value`, a uniform value of `node`, a
-    /// `Sequence[T]`, with `args` after the value, as a value of `ret`.
-    pub(super) fn sequence_call(
+    /// The call of `method` on `value`, a uniform value of `node`, a value
+    /// of a structural type, with `args` after the value, as a value of
+    /// `ret`.
+    pub(super) fn structural_method(
         &self,
         node: &ast::Expr,
         method: Method,
@@ -141,6 +210,31 @@ impl Lowering<'_, '_> {
         ret: Rep,
         site: Site,
     ) -> Expr {
+        self.structural_method_with(node, method, (value, args), (ret, None), site)
+    }
+
+    /// [`Self::structural_method`], with the type of `default`, the
+    /// default of a `get`, when the call gives one.
+    fn structural_method_with(
+        &self,
+        node: &ast::Expr,
+        method: Method,
+        (value, args): (Expr, Vec<Expr>),
+        (ret, default): (Rep, Option<TypeArg>),
+        site: Site,
+    ) -> Expr {
+        let structure = self.structure(node).expect("a value of a structural type");
+        // `iter` takes the classes of an `Iterable`, which the functions of
+        // each structural type share.
+        let kind = match method {
+            Method::Iter => Kind::Iterable,
+            _ => structure.kind,
+        };
+        let types = match kind {
+            Kind::Iterable | Kind::Sequence if method.gives_items() => vec![structure.item],
+            Kind::Iterable | Kind::Sequence => Vec::new(),
+            _ => structure.args.into_iter().chain(default).collect(),
+        };
         // A parameter of a function holds no value of `None`.
         let args: Vec<Expr> = (args.into_iter())
             .map(|arg| match arg.rep() {
@@ -150,11 +244,10 @@ impl Lowering<'_, '_> {
             .collect();
         let call = Call {
             method,
+            kind,
             args: args.iter().map(Expr::rep).collect(),
             ret,
-            item: (method.gives_items())
-                .then(|| self.sequence_item(node))
-                .flatten(),
+            types,
         };
         let mut args = args;
         args.insert(0, value);
@@ -162,29 +255,56 @@ impl Lowering<'_, '_> {
     }
 
     /// `call`, the call of the method `attr` on `receiver`, a uniform value
-    /// of a `Sequence`, which is `index` or `count`. The arguments run in
-    /// order, after the value.
-    pub(super) fn sequence_method(
+    /// of a structural type, which is `index` or `count` of a `Sequence`,
+    /// or `get`, `keys`, `values` or `items` of a `Mapping`. The arguments
+    /// run in order, after the value.
+    pub(super) fn structural_attr_call(
         &self,
         call: &ast::ExprCall,
         attr: &ast::ExprAttribute,
         receiver: Expr,
     ) -> Result<Expr, Error> {
-        let (method, most) = match attr.attr.as_str() {
-            "index" => (Method::Index, 3),
-            "count" => (Method::Count, 1),
+        let kind = self.structure(&attr.value).map(|structure| structure.kind);
+        let (method, least, most) = match (kind, attr.attr.as_str()) {
+            (Some(Kind::Sequence), "index") => (Method::Index, 1, 3),
+            (Some(Kind::Sequence), "count") => (Method::Count, 1, 1),
+            (Some(Kind::Mapping), "get") => (Method::Get, 1, 2),
+            (Some(Kind::Mapping), "keys") => (Method::Keys, 0, 0),
+            (Some(Kind::Mapping), "values") => (Method::Values, 0, 0),
+            (Some(Kind::Mapping), "items") => (Method::Items, 0, 0),
             _ => return Err(unsupported(call, "a call of this method")),
         };
         let given = &call.arguments.args;
-        if !call.arguments.keywords.is_empty() || given.is_empty() || given.len() > most {
+        if !call.arguments.keywords.is_empty() || given.len() < least || given.len() > most {
             return Err(unsupported(call, "a call of this method"));
         }
-        let mut args = vec![self.expr(given.first().expect("an argument"))?];
-        for bound in given.get(1..).unwrap_or_default() {
-            args.push(self.int_operand(bound)?);
+        let mut args = Vec::new();
+        for (i, arg) in given.iter().enumerate() {
+            args.push(match (method, i) {
+                (Method::Index, 1..) => self.int_operand(arg)?,
+                _ => self.expr(arg)?,
+            });
         }
+        let ret = match method {
+            Method::Index | Method::Count => Rep::Int,
+            _ => self
+                .rep_of(expr_shape(self.model(), &ast::Expr::Call(call.clone())))
+                .ok_or_else(|| unsupported(call, "a call of this method"))?,
+        };
+        // The default of `get` gives its type to the method of the arm, and
+        // a default of `None` goes to the method without it.
+        let default = given.get(1).filter(|_| method == Method::Get);
+        let default = match default.map(|node| (node, expr_shape(self.model(), node))) {
+            None | Some((_, Some(Shape::None))) => None,
+            Some((node, shape)) => Some(
+                shape
+                    .and_then(|shape| self.type_arg(shape))
+                    .ok_or_else(|| unsupported(node, "an argument of this type"))?,
+            ),
+        };
         let site = self.site(call.range());
-        Ok(self.sequence_call(&attr.value, method, (receiver, args), Rep::Int, site))
+        let call = (receiver, args);
+        Ok(self.structural_method_with(&attr.value, method, call, (ret, default), site))
     }
 
     /// The call of the function of `call` with `args`, the value first.
@@ -267,7 +387,8 @@ impl Lowering<'_, '_> {
         let value = || param(0, Rep::Uniform);
         let mut body = Vec::new();
         let text = || self.as_rep(value(), Rep::Str);
-        if let Some(arm) = self.structural_arm(call, &text, node) {
+        let takes_str = matches!(call.kind, Kind::Iterable | Kind::Sequence);
+        if takes_str && let Some(arm) = self.structural_arm(call, &text, node) {
             body.push(Stmt::If {
                 cond: Expr::IsInstance {
                     value: Box::new(value()),
@@ -285,7 +406,7 @@ impl Lowering<'_, '_> {
                 .collect()
         };
         for class in made {
-            if call.method.of_sequence() && !self.is_sequence(class) {
+            if !self.takes(call.kind, class) {
                 continue;
             }
             let object = || Expr::AsExact {
@@ -304,12 +425,21 @@ impl Lowering<'_, '_> {
         Ok(body)
     }
 
-    /// Returns `true` if `class` is the class of a `list`, of a `tuple` or
-    /// of a `range`, which a `Sequence` takes, `false` otherwise.
-    fn is_sequence(&self, class: ClassId) -> bool {
-        self.is_tuple_like(class)
-            || self.list_object(Rep::Object(class)).is_some()
-            || self.is_copy(class, "range", "Range")
+    /// Returns `true` if a value of `kind` may be an object of `class`,
+    /// `false` otherwise. A `Sequence` takes a `list`, a `tuple` and a
+    /// `range`, and a `Mapping` takes a `dict`.
+    fn takes(&self, kind: Kind, class: ClassId) -> bool {
+        match kind {
+            Kind::Iterable => true,
+            Kind::Sequence => {
+                self.is_tuple_like(class)
+                    || self.list_object(Rep::Object(class)).is_some()
+                    || self.is_copy(class, "range", "Range")
+            }
+            _ => kind
+                .dict_class()
+                .is_some_and(|name| self.is_copy(class, "dict", name)),
+        }
     }
 
     /// The call of `call` on `object`, a `str` or an object of a class, as
@@ -322,9 +452,13 @@ impl Lowering<'_, '_> {
             Method::Len => self.len_arm(object()),
             Method::Item => self.item_arm(object(), call)?,
             Method::Slice => self.slice_arm(object(), call, node)?,
-            Method::Contains => self.contains_arm(object, call),
+            Method::Contains => self.contains_arm(object, call)?,
             Method::Index => self.index_arm(object, call),
             Method::Count => self.count_arm(object, call),
+            Method::Get => self.get_arm(object(), call)?,
+            Method::Keys => self.own_method(object, "keys", Vec::new())?,
+            Method::Values => self.own_method(object, "values", Vec::new())?,
+            Method::Items => self.own_method(object, "items", Vec::new())?,
         };
         self.coerce(value, call.ret)
     }
@@ -359,7 +493,7 @@ impl Lowering<'_, '_> {
         if !self.is_tuple(class) {
             return Some((class, object));
         }
-        let copy = self.prelude_class_named("tuple", "Tuple", vec![call.item.clone()?]);
+        let copy = self.prelude_class_named("tuple", "Tuple", vec![call.types.first()?.clone()]);
         Some((copy, self.items_as(object, copy)?))
     }
 
@@ -413,27 +547,66 @@ impl Lowering<'_, '_> {
     }
 
     /// `x in object`, with the `x` of `call`, where `object` is a `str` or an
-    /// object of a sequence. An `x` that the method of the class does not
-    /// take goes to `sequence.contains` of the prelude, which compares it
-    /// with each item.
-    fn contains_arm(&self, object: Object, call: &Call) -> Expr {
+    /// object of a class that the type of `call` takes. An `x` that the
+    /// method of the class does not take goes to a function that takes
+    /// values of any type.
+    fn contains_arm(&self, object: Object, call: &Call) -> Option<Expr> {
         let x = || arg(call, 0);
         if object().rep() == Rep::Str {
-            return match x().rep() {
+            return Some(match x().rep() {
                 Rep::Str => self.sequence_prelude("str", "is_in", vec![x(), object()]),
                 _ => {
                     self.sequence_prelude("sequence", "str_contains", vec![object(), uniform(x())])
                 }
-            };
+            });
         }
-        self.own_method(object, "__contains__", vec![x()])
-            .unwrap_or_else(|| {
-                self.sequence_prelude(
-                    "sequence",
-                    "contains",
-                    vec![uniform(object()), uniform(x())],
-                )
+        if let Some(own) = self.own_method(object, "__contains__", vec![x()]) {
+            return Some(own);
+        }
+        match call.kind {
+            // CPython looks for the key by its `hash`.
+            Kind::Mapping | Kind::KeysView => {
+                self.own_method(object, "contains_object", vec![uniform(x())])
+            }
+            Kind::ItemsView => self.pair_contains_arm(object, &x),
+            _ => Some(self.sequence_prelude(
+                "sequence",
+                "contains",
+                vec![uniform(object()), uniform(x())],
+            )),
+        }
+    }
+
+    /// `x in object`, where `object` is a view of the pairs of a `dict` and
+    /// `x` is a pair that the method of its class does not take. CPython
+    /// looks for the first item of the pair by its `hash`.
+    fn pair_contains_arm(&self, object: Object, x: Object) -> Option<Expr> {
+        let class = self.tuple_object(x().rep())?;
+        let fields = self.field_reps(class);
+        let [key, value] = fields.as_slice() else {
+            return None;
+        };
+        let field = |field: u32, rep: Rep| {
+            uniform(Expr::Field {
+                object: Box::new(x()),
+                class,
+                field,
+                rep,
             })
+        };
+        self.own_method(
+            object,
+            "contains_pair",
+            vec![field(0, *key), field(1, *value)],
+        )
+    }
+
+    /// Returns `true` if a value of `rep` is a tuple of two items, which
+    /// `in` on a view of the pairs of a `dict` takes, `false` otherwise.
+    /// The checker takes a tuple of two items alone there.
+    pub(super) fn is_pair(&self, rep: Rep) -> bool {
+        self.tuple_object(rep)
+            .is_some_and(|class| self.field_count(class) == 2)
     }
 
     /// `object.index(x)`, with the `x`, the start and the stop of `call`,
@@ -502,9 +675,25 @@ impl Lowering<'_, '_> {
             })
     }
 
+    /// `object.get(key)` or `object.get(key, default)`, with the arguments of
+    /// `call`, where `object` is an object of a `dict`. A default of `None`
+    /// goes to `get`, and another one to `get_or`, whose type variable
+    /// stands for the type of the default.
+    fn get_arm(&self, object: Expr, call: &Call) -> Option<Expr> {
+        let class = object.rep().class()?;
+        let key = arg(call, 0);
+        let default = call.args.get(1).and(call.types.get(2));
+        let Some(default) = default else {
+            return self.own_call(class, "get", object, vec![key]);
+        };
+        let def = self.method(class, "get_or")?.def;
+        let func = self.generic_copy_method(class, def, vec![default.clone()]);
+        self.arm_call(func, object, vec![key, arg(call, 1)])
+    }
+
     /// The call of the method `name` of the class of `object`, an object of
-    /// a list, of a tuple or of a range, with `args`, and `None` for a tuple
-    /// of a fixed length or when a parameter does not hold its argument.
+    /// a class of the prelude, with `args`, and `None` for a tuple of a
+    /// fixed length or when a parameter does not hold its argument.
     fn own_method(&self, object: Object, name: &str, args: Vec<Expr>) -> Option<Expr> {
         let class = object().rep().class()?;
         if self.is_tuple(class) {
@@ -525,7 +714,12 @@ impl Lowering<'_, '_> {
     /// or a parameter does not hold its argument.
     fn own_call(&self, class: ClassId, name: &str, object: Expr, args: Vec<Expr>) -> Option<Expr> {
         self.copy_file(class)?;
-        let func = self.method_func(class, name)?;
+        self.arm_call(self.method_func(class, name)?, object, args)
+    }
+
+    /// The call of `func`, a method of a class of the prelude, on `object`,
+    /// with `args`, and `None` when a parameter does not hold its argument.
+    fn arm_call(&self, func: FuncId, object: Expr, args: Vec<Expr>) -> Option<Expr> {
         let sig = self.funcs.borrow().get(func).clone();
         let args = args
             .into_iter()
@@ -544,7 +738,10 @@ impl Lowering<'_, '_> {
     /// Returns `true` if the checker may take an object of `class` as a
     /// value of the structural type of `call`, `false` otherwise.
     fn may_reach(&self, class: ClassId, call: &Call) -> bool {
-        let Some(item) = &call.item else {
+        if call.kind.dict_class().is_some() {
+            return self.may_reach_dict(class, call);
+        }
+        let Some(item) = call.types.first() else {
             return false;
         };
         let items = match self.is_tuple(class) {
@@ -555,6 +752,26 @@ impl Lowering<'_, '_> {
             },
         };
         items.into_iter().all(|from| self.may_widen(item.rep, from))
+    }
+
+    /// [`Self::may_reach`] for `class`, a copy of `Dict` or of a view of
+    /// it. The keys of a `Mapping` have the type of the `Mapping`, and the
+    /// other types may widen.
+    fn may_reach_dict(&self, class: ClassId, call: &Call) -> bool {
+        let Some(args) = self.copy_args(class) else {
+            return false;
+        };
+        let args = match call.kind {
+            Kind::ValuesView => args.get(1..),
+            Kind::KeysView => args.get(..1),
+            _ => Some(args.as_slice()),
+        };
+        (call.types.iter().zip(args.unwrap_or_default()))
+            .enumerate()
+            .all(|(i, (to, from))| match (call.kind, i) {
+                (Kind::Mapping, 0) => to.rep == from.rep,
+                _ => self.may_widen(to.rep, from.rep),
+            })
     }
 
     /// Returns `true` if the checker may take a value of `from` as a value
