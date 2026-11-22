@@ -303,16 +303,16 @@ impl Lowering<'_, '_> {
         let ret = call.ret;
         let contains = call.method == Method::Contains;
         let func = self.structural_func(node, call);
-        match contains {
-            true => Expr::Call {
-                func,
-                args: args.into_iter().rev().collect(),
-                order: Some(vec![1, 0]),
-                rep: ret,
-                site: Some(site),
-                check: None,
-            },
-            false => generated_call(func, args, ret, site),
+        if !contains {
+            return generated_call(func, args, ret, site);
+        }
+        Expr::Call {
+            func,
+            args: args.into_iter().rev().collect(),
+            order: Some(vec![1, 0]),
+            rep: ret,
+            site: Some(site),
+            check: None,
         }
     }
 
