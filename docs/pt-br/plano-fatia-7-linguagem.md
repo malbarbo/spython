@@ -1321,6 +1321,104 @@ precisaria de um braço para cada classe e consumiria um iterador, o
 `index` e o `count` com argumentos nomeados. O `sum`, o `sorted` e o
 `list` de um valor uniforme ficam com os builtins do item 25.
 
+#### Proposta: o iterador sem adaptadora
+
+Esta seção é uma proposta da revisão do item 24, em 22/nov/2026, que
+três revisores validaram, um do código, um da semântica do CPython e um
+do custo no V8. Ela espera o ok do usuário.
+
+O compilador pode recusar um programa, mas um programa que ele aceita
+tem que dar o resultado do CPython. A seção "O iterador" supôs que
+ninguém pergunta a identidade de um iterador, e a suposição é falsa. Um
+`IterAs` é um objeto novo, e o programa o vê:
+
+```python
+it = enumerate('q')
+e: Iterator[object] = it
+print(e is it, e == it)        # CPython: True True; hoje: False False
+```
+
+Duas conversões do mesmo iterador dão dois objetos, e um iterador
+convertido num campo de tupla ou num item de lista também perde a
+identidade. Mais tarde o `isinstance` do item 32 e o `type` do item 37
+veriam a classe `IterAs`. Desembrulhar o `IterAs` em cada um desses
+pontos espalharia um caso especial por todo o compilador.
+
+A proposta trata o `Iterator[T]` como o item 24 trata o `Iterable[T]`.
+Um valor do tipo `Iterator[T]` de `typing` tem a forma uniforme e
+guarda o próprio iterador, e o `Kind::Iterator` entra ao lado do
+`Kind::Iterable`, com as classes que herdam de `Iter[S]`, em que `S`
+alarga para `T`. O `in` sobre um `Iterator` continua recusado, como
+sobre um `Iterable`, e o `len` não existe.
+
+O `IterAs` fica, mas só por dentro. O `for` e os consumidores, como
+`enumerate`, `zip`, `map` e `filter`, pedem o iterador pelo
+`Method::Iter`, cujo braço embrulha num `IterAs` o iterador de um item
+de outra `Rep`. O construtor de um iterador do prelude também o
+embrulha, como em `e: enumerate[int | None] = enumerate([1, 2])`. Nos
+dois casos o objeto fica dentro do `for` ou num campo do iterador, e o
+programa nunca o vê. O protótipo do revisor do código confirmou que
+nenhuma conversão de `coerce` entrega um `IterAs` ao programa depois
+da mudança. O `IterAs` deixa de ser braço das funções estruturais,
+porque nenhum valor uniforme o guarda.
+
+O `is` hoje só aceita um objeto de uma classe, e passa a aceitar um
+valor uniforme cujo tipo garante um objeto, como `Iterator`,
+`Iterable`, `Sequence` e `Mapping`, com o `ref.eq`. Um valor uniforme
+que pode ser um `int`, um `float` ou um `str` continua recusado. Sem
+isso, `a is b` com dois `Iterator[int | None]` que o checker não
+estreita seria recusado.
+
+A leitura de uma variável de `Iterator[T]` que o checker estreita para
+a classe do iterador vira o `narrow` comum de um valor uniforme, porque
+o objeto é de fato dessa classe. Isso resolve o achado 4 da revisão. As
+três regras que o commit c486e31 pôs para o `IterAs`, o `Narrow` sem
+teste de `target()`, a leitura `converted` e o `converts` do iterador,
+viram código morto e saem. O `for` sobre uma variável que o checker
+estreita para uma união de classes, como depois de um `if` que atribui
+`enumerate` num ramo e `reversed` no outro, continua recusado, como já
+acontece com o `Iterable`.
+
+O `iter()` e o `next()` explícitos não existem hoje e ficam com o item
+27, que ganha três requisitos. O `iter()` de um valor uniforme devolve
+o próprio objeto quando ele já é um iterador, por um método próprio que
+não passa pelo `IterAs`. O `next(e)` sobre um `Iterator[T]` chama o
+`next()` da classe no braço e converte o item. O `next(e, d)` com um
+default de outro tipo leva o tipo do default na função, como o `get`.
+
+O custo foi medido no V8. Hoje o `next` sobre um `Iter[T]` já faz o
+despacho pelo slot, uma cadeia de `ref.test` sobre os descendentes da
+cópia, e um iterador convertido faz duas cadeias, a do `IterAs` e a do
+iterador de dentro. A proposta faz uma cadeia só. Até uns oito braços
+ela empata ou ganha, com cerca de 2,3 ns por item contra 3,0 de hoje no
+caso que converte. O teste de classe a partir de um valor uniforme
+custa cerca de 0,8 ns por braço, contra 0,3 a partir de um ref tipado,
+e com 47 braços, o caso de um `Iterator[object]` num programa grande, a
+proposta pura dá 37 ns contra 16 de hoje. Uma classe base vazia
+`IterBase` no prelude, de que `Iter[T]` herda, deixa a função fazer um
+único `ref.cast` para ela antes da cadeia, e a proposta fica abaixo de
+hoje em todos os tamanhos medidos, com 14 ns para 47 braços. O
+`Dispatch` do item 32 troca a cadeia longa pelo `br_table` de custo
+constante, para todas as funções estruturais. O `reversed` de uma
+lista, de uma tupla, de um `range` e de um `dict` tem o tipo
+`Iterator[T]` no typeshed, e por isso também passa a ser uniforme.
+
+A alternativa de manter o `Iter[T]` direto quando nenhuma outra `Rep`
+alarga para a de `T` ganharia só a diferença do teste a partir do ref
+tipado, com duas formas para o mesmo tipo, e fica descartada.
+
+Os commits seriam:
+
+1. `compiler: take Iterator from typing as a structural type`, com o
+   `Kind::Iterator`, as guardas de `in` e de `len`, e os testes de
+   identidade e da variável estreitada
+2. `compiler: accept is between uniform values that are objects`
+3. `compiler: drop the rules of IterAs from the reads of variables`
+4. `compiler: leave IterAs out of the arms of a structural function`
+5. `compiler: cast a uniform iterator to IterBase before its arms`
+6. `docs: record how the iterator of item 24 keeps its object`, que
+   corrige a seção "O iterador" e anota os requisitos do item 27
+
 ## Testes
 
 - Cada parte traz os testes do que compila, em `compiler/tests/run/`, com
