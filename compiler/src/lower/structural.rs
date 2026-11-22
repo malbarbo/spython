@@ -23,10 +23,9 @@ pub(super) struct Structural {
     /// The node of the first call. A refusal of the code points at it.
     node: TextRange,
     func: FuncId,
-    /// The number of classes that the program made when
-    /// [`Lowering::define_structural`] wrote the code of the function, and
-    /// `None` before it does.
-    with: Option<usize>,
+    /// The classes that the code of the function tests, and `None` until
+    /// [`Lowering::define_structural`] writes it.
+    made: Option<Vec<ClassId>>,
 }
 
 /// What a [`Structural`] does, which tells two functions apart.
@@ -340,46 +339,54 @@ impl Lowering<'_, '_> {
                 call,
                 node: node.range(),
                 func,
-                with: None,
+                made: None,
             });
             func
         })
     }
 
-    /// Writes the code of each function of [`Self::structural_func`] that
-    /// does not know every class that the program makes. Returns `true` if
-    /// it writes a function, `false` otherwise.
+    /// Writes the code of each function of [`Self::structural_func`] whose
+    /// classes changed. Returns `true` if it writes a function, `false`
+    /// otherwise.
     pub(super) fn define_structural(&self) -> Result<bool, Error> {
         let mut defined = false;
         let mut i = 0;
         loop {
-            let made = self.classes.borrow().instantiated.len();
-            let Some((call, node, func, with)) = (self.structurals.borrow().get(i))
-                .map(|known| (known.call.clone(), known.node, known.func, known.with))
-            else {
+            let Some(kind) = (self.structurals.borrow().get(i)).map(|known| known.call.kind) else {
                 break;
             };
-            if with != Some(made) {
-                // An arm may make a class, as an adapter of an iterator, and
-                // the function gets the arm of the class in the next round.
-                if let Some(known) = self.structurals.borrow_mut().get_mut(i) {
-                    known.with = Some(made);
-                }
-                let body = self.structural_body(&call, node)?;
+            // An arm may make a class, as an adapter of an iterator, and the
+            // function gets the arm of the class in the next round.
+            let made: Vec<ClassId> = (self.made_classes().into_iter())
+                .filter(|&class| self.takes(kind, class))
+                .collect();
+            let stale = (self.structurals.borrow_mut().get_mut(i)).and_then(|known| {
+                (known.made.as_ref() != Some(&made)).then(|| {
+                    known.made = Some(made.clone());
+                    (known.call.clone(), known.node, known.func)
+                })
+            });
+            i += 1;
+            if let Some((call, node, func)) = stale {
+                let body = self.structural_body(&call, node, made)?;
                 self.define(func, false, body);
                 defined = true;
             }
-            i += 1;
         }
         Ok(defined)
     }
 
     /// The code of the function of `call`, with an arm for a `str` and for
-    /// each class that the program makes whose objects the method takes.
+    /// each class of `made`, whose objects the method takes.
     /// The checker passes an object whose items the compiler does not
     /// convert, as a tuple that may be a `NamedTuple` or a function, and
     /// the code is unsupported at `node` when such a class has no arm.
-    fn structural_body(&self, call: &Call, node: TextRange) -> Result<Vec<Stmt>, Error> {
+    fn structural_body(
+        &self,
+        call: &Call,
+        node: TextRange,
+        made: Vec<ClassId>,
+    ) -> Result<Vec<Stmt>, Error> {
         let value = || param(0, Rep::Uniform);
         let mut body = Vec::new();
         let text = || self.as_rep(value(), Rep::Str);
@@ -396,16 +403,7 @@ impl Lowering<'_, '_> {
                 else_: Vec::new(),
             });
         }
-        let made: Vec<ClassId> = {
-            let classes = self.classes.borrow();
-            self.all_classes()
-                .filter(|class| classes.instantiated.contains(class))
-                .collect()
-        };
         for class in made {
-            if !self.takes(call.kind, class) {
-                continue;
-            }
             let object = || Expr::AsExact {
                 value: Box::new(value()),
                 class,
