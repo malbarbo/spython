@@ -20,10 +20,11 @@ const MODULES: [&str; 4] = ["math", "enum", "dataclasses", "typing"];
 const FROM_ONLY: [&str; 1] = ["typing"];
 
 /// The names of `typing` that the program reads in an annotation alone.
-const ANNOTATION_NAMES: [&str; 14] = [
+const ANNOTATION_NAMES: [&str; 15] = [
     "Callable",
     "Dict",
     "Final",
+    "Iterable",
     "Iterator",
     "List",
     "Literal",
@@ -437,11 +438,16 @@ impl<'a> Lowering<'a, '_> {
         let mut seq = self.iterable(iter)?;
         // A loop over a list or a tuple reads the items by an index, which
         // costs less than the iterator of the class.
-        if let Rep::Object(class) = seq.rep()
-            && self.list_object(seq.rep()).is_none()
-            && self.tuple_copy(seq.rep()).is_none()
-            && (self.is_iterator(class) || self.own_iter(class).is_some())
-        {
+        let by_iterator = match seq.rep() {
+            Rep::Object(class) => {
+                self.list_object(seq.rep()).is_none()
+                    && self.tuple_copy(seq.rep()).is_none()
+                    && (self.is_iterator(class) || self.own_iter(class).is_some())
+            }
+            Rep::Uniform => self.structural_iterator(iter).is_some(),
+            _ => false,
+        };
+        if by_iterator {
             let it = self.iter_from(iter, seq, site)?;
             return self.for_iter(target, it, site, body, else_);
         }

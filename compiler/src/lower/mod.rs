@@ -21,6 +21,7 @@ mod percent;
 mod prelude;
 mod special;
 mod stmt;
+mod structural;
 mod tuple;
 mod typing;
 mod unpack;
@@ -103,6 +104,7 @@ pub(crate) fn lower(
         lowered: RefCell::new(HashMap::new()),
         prelude_funcs: RefCell::new(HashMap::new()),
         dispatches: RefCell::new(HashMap::new()),
+        structurals: RefCell::default(),
         prelude_params: RefCell::new(HashMap::new()),
         types: RefCell::new(Vec::new()),
         raises: Cell::new(false),
@@ -153,6 +155,7 @@ pub(crate) fn lower(
         let eqs = lowering.declare_copy_eqs();
         let methods = lowering.declare_copy_methods()?;
         let tuple_eqs = lowering.declare_tuple_eqs()?;
+        let structurals = lowering.define_structural()?;
         let normalizers = lowering.define_normalizers();
         lowering.lower_queue(&mut funcs)?;
         if !resolved
@@ -160,6 +163,7 @@ pub(crate) fn lower(
             && !methods
             && !normalizers
             && !tuple_eqs
+            && !structurals
             && !pending(&str_repr, with_repr)
             && !pending_str(with_str)
         {
@@ -345,6 +349,8 @@ struct Lowering<'a, 'db> {
     /// operator, by the operator, the reps of the operands and the rep of
     /// the result.
     dispatches: RefCell<HashMap<DispatchKey, FuncId>>,
+    /// The functions that call a method on a value of a structural type.
+    structurals: RefCell<Vec<structural::Structural>>,
     /// The rep of each type variable of the copy of a generic function of
     /// the prelude whose signature or body the lowering is in.
     types: RefCell<Vec<(String, TypeArg)>>,
@@ -779,6 +785,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Shape::List(item) | Shape::TupleOf(item) => Some(*item),
                 Shape::Tuple(items) => Some(Shape::Union(items)),
                 Shape::Str | Shape::StrLit(_) => Some(Shape::Str),
+                Shape::Instance(class, mut args) if self.is_structural(&class) => args.pop(),
                 _ => None,
             },
         }
@@ -1458,6 +1465,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .map(Rep::Object)
             }
             shape @ Shape::Instance(..) if self.family_of(&shape).is_some() => Some(Rep::Uniform),
+            Shape::Instance(class, _) if self.is_structural(&class) => Some(Rep::Uniform),
             Shape::Instance(class, args)
                 if let Some(unit) = self.prelude.iter().find(|unit| unit.file == class.file) =>
             {

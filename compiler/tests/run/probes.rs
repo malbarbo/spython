@@ -149,7 +149,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("items_l4", Unsupported, "part 7d"),
     ("iter_next", Unsupported, "part 7d"),
     ("iterable_ann", Rejected, "slice 11"),
-    ("iterable_param", Unsupported, "part 7d"),
     ("key_len", Unsupported, "part 7g"),
     ("keyerror_str", Unsupported, "part 7h"),
     ("kwargs", Unsupported, "part 7g"),

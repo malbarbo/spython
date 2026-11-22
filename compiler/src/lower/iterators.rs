@@ -180,6 +180,11 @@ impl<'a> Lowering<'a, '_> {
         {
             return Ok(value);
         }
+        if value.rep() == Rep::Uniform
+            && let Some(class) = self.structural_iterator(node)
+        {
+            return Ok(self.structural_iter(node, value, class, site));
+        }
         self.method_iter(node, value, ("iter", "StrIter"), site)
     }
 

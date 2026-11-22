@@ -724,7 +724,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// `value`, which a test of the prelude found to be of `rep`. A value of
     /// a rep that never holds one of `rep` never gets past the test.
-    fn as_rep(&self, value: Expr, rep: Rep) -> Expr {
+    pub(super) fn as_rep(&self, value: Expr, rep: Rep) -> Expr {
         if value.rep() == rep {
             return value;
         }

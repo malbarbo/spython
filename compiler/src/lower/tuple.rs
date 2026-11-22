@@ -40,7 +40,7 @@ impl Lowering<'_, '_> {
 
     /// Returns `true` if `class` is the class of a tuple of a fixed length
     /// or a copy of the class `Tuple`, `false` otherwise.
-    fn is_tuple_like(&self, class: ClassId) -> bool {
+    pub(super) fn is_tuple_like(&self, class: ClassId) -> bool {
         self.is_tuple(class) || self.tuple_copy(Rep::Object(class)).is_some()
     }
 
@@ -95,7 +95,7 @@ impl Lowering<'_, '_> {
     /// `value`, a tuple, as a tuple of `target` that gives its items to an
     /// operation, and `None` when an item has no conversion. The program
     /// never sees the tuple, so a `NamedTuple` converts too.
-    fn items_as(&self, value: Expr, target: ClassId) -> Option<Expr> {
+    pub(super) fn items_as(&self, value: Expr, target: ClassId) -> Option<Expr> {
         let rep = Rep::Object(target);
         if self.holds(rep, value.rep()) {
             return self.coerce(value, rep);

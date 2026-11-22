@@ -767,3 +767,230 @@ fn a_converted_iterator_writes_the_name_of_its_builtin() {
         "<enumerate object>\n"
     );
 }
+
+/// A parameter of `Iterable[T]` takes each iterable of the prelude, and a
+/// `for` over it takes the iterator of the object.
+#[test]
+fn an_iterable_parameter_takes_each_iterable() {
+    same_as_cpython(
+        "an_iterable_parameter_takes_each_iterable",
+        indoc! {"
+            from typing import Iterable
+
+
+            def mostra(xs: Iterable[int | None]) -> None:
+                r = []
+                for x in xs:
+                    r.append(x)
+                print(r)
+
+
+            def textos(xs: Iterable[str]) -> str:
+                r = ''
+                for x in xs:
+                    r = r + x + ','
+                return r
+
+
+            def objetos(xs: Iterable[object]) -> None:
+                r: list[object] = []
+                for x in xs:
+                    r.append(x)
+                print(r)
+
+
+            d = {1: 'a', 2: 'b'}
+            mostra([1, None, 3])
+            mostra([4, 5])
+            mostra((6, None))
+            mostra(range(3))
+            mostra({7, 8})
+            mostra(frozenset([9]))
+            mostra(d)
+            mostra(d.keys())
+            mostra(reversed([12, 13]))
+            print(textos('abc'))
+            print(textos(d.values()))
+            print(textos(['x', 'y']))
+            objetos([1, 'a', None, 2.5])
+            objetos((1, 'a', 2.5))
+            objetos('ab')
+            objetos(d.items())
+            objetos(enumerate('ab'))
+            objetos(zip([1], ['z']))
+        "},
+    );
+}
+
+/// An `Iterable[T]` converts the items of a tuple of a fixed length, and an
+/// iterable inside an iterable keeps its own object.
+#[test]
+fn an_iterable_converts_the_items_of_a_tuple() {
+    same_as_cpython(
+        "an_iterable_converts_the_items_of_a_tuple",
+        indoc! {"
+            from typing import Iterable
+
+
+            def junta(xs: Iterable[int | str]) -> list[int | str]:
+                r: list[int | str] = []
+                for x in xs:
+                    r.append(x)
+                return r
+
+
+            def total(xss: Iterable[Iterable[int]]) -> int:
+                s = 0
+                for xs in xss:
+                    for x in xs:
+                        s += x
+                return s
+
+
+            def pares(xs: Iterable[tuple[int, int | None]]) -> None:
+                for a, b in xs:
+                    print(a, b)
+
+
+            print(junta((1, 'a', 2)))
+            print(junta(()))
+            print(total([[1, 2], [3]]))
+            print(total(([4], (5, 6), range(2))))
+            pares([(1, 2), (3, 4)])
+            pares(((5, None),))
+            pares(enumerate([7, 8]))
+        "},
+    );
+}
+
+/// A `NamedTuple` is an `Iterable[T]` of its fields.
+#[test]
+fn a_named_tuple_is_an_iterable() {
+    same_as_cpython(
+        "a_named_tuple_is_an_iterable",
+        indoc! {"
+            from typing import Iterable, NamedTuple
+
+
+            class P(NamedTuple):
+                x: int
+                y: int
+
+
+            def soma(xs: Iterable[int]) -> int:
+                s = 0
+                for x in xs:
+                    s += x
+                return s
+
+
+            print(soma(P(3, 4)), soma([P(1, 2)[0]]))
+        "},
+    );
+}
+
+/// A tuple that may be a `NamedTuple` does not convert to a tuple of
+/// another class, and an `Iterable[T]` of such tuples is unsupported at the
+/// first `for` over it.
+#[test]
+fn an_iterable_of_tuples_that_may_be_named_is_unsupported() {
+    let (what, at) = unsupported_at(indoc! {"
+        from typing import Iterable, NamedTuple
+
+
+        class P(NamedTuple):
+            x: int
+            y: int
+
+
+        def pares(ps: Iterable[tuple[int, int | None]]) -> None:
+            for a, b in ps:
+                print(a, b)
+
+
+        xs: list[tuple[int, int]] = [P(1, 2)]
+        pares(xs)
+    "});
+    assert_eq!(
+        (what.as_str(), at),
+        ("an iterable whose items do not convert", "ps")
+    );
+}
+
+/// A value of `Iterable[T]` keeps its object in a variable, in a field and
+/// in a result, and the program sees the object.
+#[test]
+fn an_iterable_keeps_its_object() {
+    same_as_cpython(
+        "an_iterable_keeps_its_object",
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import Iterable
+
+
+            @dataclass
+            class Caixa:
+                itens: Iterable[str]
+
+
+            def repassa(xs: Iterable[int]) -> Iterable[int | str]:
+                return xs
+
+
+            def primeiro(xs: Iterable[int]) -> int:
+                for x in xs:
+                    if x > 1:
+                        break
+                else:
+                    return -1
+                return x
+
+
+            def tipo(xs: Iterable[int] | None) -> str:
+                if xs is None:
+                    return 'None'
+                if isinstance(xs, list):
+                    return 'list ' + str(len(xs))
+                return 'outro'
+
+
+            c = Caixa(['a', 'b'])
+            for s in c.itens:
+                print(s)
+            c.itens = 'xyz'
+            print([s.upper() for s in c.itens])
+            print(c)
+            for i, (a, b) in enumerate(zip(repassa([1, 2]), 'xy')):
+                print(i, a, b)
+            print(primeiro([0, 1, 5, 7]), primeiro((0, 1)))
+            print(tipo([1, 2]), tipo((1,)), tipo(None))
+            ys: Iterable[int] = [1]
+            ys = (2, 3)
+            print(ys)
+            ys = range(5, 7)
+            print([y for y in ys if y > 5])
+        "},
+    );
+}
+
+/// The iterator of a `dict` inside an `Iterable[T]` raises when the `dict`
+/// grows, with the line of the `for` in the traceback.
+#[test]
+fn an_iterable_raises_as_its_object() {
+    same_as_cpython(
+        "an_iterable_raises_as_its_object",
+        indoc! {"
+            from typing import Iterable
+
+            d = {1: 2}
+
+
+            def cresce(xs: Iterable[int]) -> None:
+                for x in xs:
+                    d[x + 10] = x
+
+
+            cresce(d)
+        "},
+    );
+}
