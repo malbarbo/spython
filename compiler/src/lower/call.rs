@@ -11,6 +11,7 @@ use ty_python_semantic::types::lowering::{
 
 use super::class::{generated_call, param};
 use super::expr::float_value;
+use super::structural::Method;
 use super::{Lowering, Sig, params_of, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -404,6 +405,10 @@ impl<'a> Lowering<'a, '_> {
         }
         if operand.rep().class().is_some() {
             return self.special_len(call, operand);
+        }
+        if operand.rep() == Rep::Uniform && self.sequence_item(arg).is_some() {
+            let site = self.site(call.range());
+            return Ok(self.sequence_call(arg, Method::Len, (operand, Vec::new()), Rep::Int, site));
         }
         if operand.rep() != Rep::Str {
             return Err(unsupported(arg, "len of this type"));

@@ -1027,3 +1027,332 @@ fn an_iterable_compares_and_shows_its_object() {
         "},
     );
 }
+
+/// A value of `Sequence[T]` takes a list, a tuple of each kind, a range and a
+/// `str`, with `len`, `[]`, a slice, `in`, `index`, `count` and `reversed`.
+#[test]
+fn a_sequence_takes_each_sequence() {
+    same_as_cpython(
+        "a_sequence_takes_each_sequence",
+        indoc! {"
+            from typing import NamedTuple, Sequence
+
+
+            class P(NamedTuple):
+                x: int
+                y: int
+
+
+            def mostra(xs: Sequence[int]) -> None:
+                print(len(xs), xs[0], xs[-1], xs[1:], xs[::-1], xs[:1:2])
+                print(1 in xs, 5 in xs, 5 not in xs, xs.index(2), xs.count(1))
+                print([x for x in xs], [x for x in reversed(xs)])
+                if xs:
+                    print('cheio')
+
+
+            mostra([1, 2, 3])
+            mostra((1, 2, 1))
+            mostra(range(1, 4))
+            mostra(P(1, 2))
+            t: tuple[int, ...] = (1, 2, 2)
+            mostra(t)
+
+
+            def texto(s: Sequence[str]) -> None:
+                print(len(s), s[0], s[-1], s[1:], s[::-1], 'b' in s, 'bc' in s, s.index('b'), s.count('b'))
+                print([c for c in reversed(s)])
+
+
+            texto('abc')
+            texto(['a', 'b', 'c'])
+            texto(('a', 'b', 'bc'))
+        "},
+    );
+}
+
+/// An argument of `in`, `index` and `count` that the class of the sequence
+/// does not take goes over the items, as an `int | None` in a `list[int]`.
+#[test]
+fn a_sequence_compares_an_argument_of_another_type() {
+    same_as_cpython(
+        "a_sequence_compares_an_argument_of_another_type",
+        indoc! {"
+            from typing import Sequence
+
+
+            def opcional(xs: Sequence[int | None], x: int | None) -> None:
+                print(len(xs), xs[0], xs[1:], x in xs, xs.count(x), [y for y in reversed(xs)])
+                if x in xs:
+                    print(xs.index(x), xs.index(x, 0), xs.index(x, -3, 10))
+
+
+            def obj(xs: Sequence[object], x: object) -> None:
+                print(x in xs, xs.count(x))
+                if x in xs:
+                    print(xs.index(x))
+
+
+            def flutua(xs: Sequence[float]) -> None:
+                print(xs[0], 1 in xs, 1.0 in xs, xs.count(2), xs[::2])
+
+
+            a: list[int] = [1, 2, 3]
+            opcional(a, 2)
+            opcional(a, None)
+            opcional((1, None, 3), None)
+            b: list[int | None] = [None, 1]
+            opcional(b, None)
+            obj([1, 2], 2.0)
+            obj([1, 2], 'a')
+            obj((1, 'a'), 'a')
+            obj(range(3), 1.0)
+            obj(range(3), 5.0)
+            obj(range(3), 7)
+            obj(range(3), True)
+            obj(range(0), True)
+            obj('abc', 'b')
+            obj(b, None)
+            obj((), 1)
+            obj([[1], [2]], [2])
+            obj([(1, 2)], (1, 2))
+            flutua([1.0, 2.0])
+            flutua((1.5, 2.0, 3.0))
+        "},
+    );
+}
+
+/// A value of `Sequence[T]` keeps its object in a variable, in a field and in
+/// a result, and its arguments run in the order of CPython.
+#[test]
+fn a_sequence_keeps_its_object() {
+    same_as_cpython(
+        "a_sequence_keeps_its_object",
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import Sequence
+
+
+            @dataclass
+            class Caixa:
+                itens: Sequence[str]
+
+
+            def pares(ps: Sequence[tuple[int, int]]) -> int:
+                total = 0
+                for a, b in ps:
+                    total += a * b
+                return total + ps[0][1] + len(ps[1:])
+
+
+            def matriz(m: Sequence[Sequence[int]]) -> None:
+                print(len(m), m[0], m[1][0], [len(l) for l in m], m[-1][::-1])
+
+
+            def resto(xs: Sequence[int]) -> Sequence[int]:
+                return xs[1:]
+
+
+            def primeiro(xs: Sequence[int | None]) -> int:
+                if xs[0] is not None:
+                    return xs[0] + 1
+                return -1
+
+
+            def efeito(n: int) -> int:
+                print('efeito', n)
+                return n
+
+
+            def lista(n: int) -> Sequence[int]:
+                print('lista', n)
+                return [n]
+
+
+            def tipo(xs: Sequence[int]) -> str:
+                if isinstance(xs, list):
+                    return 'list'
+                return 'outro'
+
+
+            print(pares([(1, 2), (3, 4)]), pares(((1, 2), (3, 4), (5, 6))))
+            matriz([[1, 2], [3]])
+            matriz(((1,), [2, 3], range(4)))
+            r = resto([1, 2, 3])
+            print(r, len(r), resto(r), resto((1, 2, 3)), resto(range(3)), resto(resto('a' and [5, 6, 7])))
+            print(primeiro([None, 2]), primeiro([4]), primeiro((7, None)))
+            print(efeito(1) in lista(2), lista(3)[efeito(0)])
+            print(tipo([1]), tipo((1,)), tipo(range(1)), tipo((1, 2)))
+            c = Caixa('abc')
+            print(c.itens[1], len(c.itens), c, Caixa(['x']).itens == ['x'], c.itens == 'abc')
+            xs: Sequence[int] = [3, 4]
+            print(xs[True], xs[False], xs == [3, 4], xs != (3, 4))
+            xs = (5, 6, 7)
+            print(xs[-1], xs)
+        "},
+    );
+}
+
+/// The truth of a value of `Sequence[T]` is the truth of its object.
+#[test]
+fn a_sequence_takes_the_truth_of_its_object() {
+    same_as_cpython(
+        "a_sequence_takes_the_truth_of_its_object",
+        indoc! {"
+            from typing import Sequence
+
+
+            def vazio(xs: Sequence[int]) -> None:
+                print('cheio' if xs else 'vazio', not xs, bool(xs), len(xs), [x for x in xs], [x for x in reversed(xs)], xs[:], 1 in xs, xs.count(1))
+
+
+            a: list[int] = []
+            vazio(a)
+            vazio([1])
+            vazio(())
+            vazio((1,))
+            vazio(range(0))
+            vazio(range(2))
+
+
+            def texto(s: Sequence[str]) -> None:
+                print('cheio' if s else 'vazio', len(s), s[:])
+
+
+            texto('')
+            texto('a')
+        "},
+    );
+}
+
+/// `index` of a list raises with the `repr` of the argument.
+#[test]
+fn a_sequence_raises_as_a_list_in_index() {
+    same_as_cpython(
+        "a_sequence_raises_as_a_list_in_index",
+        indoc! {"
+            from typing import Sequence
+
+
+            def f(xs: Sequence[object], x: object) -> None:
+                print(xs.index(x))
+
+
+            f([1, 2], 'a')
+        "},
+    );
+}
+
+/// `index` of a range raises as CPython for an argument that is no `int`.
+#[test]
+fn a_sequence_raises_as_a_range_in_index() {
+    same_as_cpython(
+        "a_sequence_raises_as_a_range_in_index",
+        indoc! {"
+            from typing import Sequence
+
+
+            def f(xs: Sequence[object], x: object) -> None:
+                print(xs.index(x))
+
+
+            f(range(3), 5.0)
+        "},
+    );
+}
+
+/// `index` of a range takes no start.
+#[test]
+fn a_sequence_raises_as_a_range_with_a_start() {
+    same_as_cpython(
+        "a_sequence_raises_as_a_range_with_a_start",
+        indoc! {"
+            from typing import Sequence
+
+
+            def f(xs: Sequence[object], x: object) -> None:
+                print(xs.index(x, 1))
+
+
+            f(range(3), 1)
+        "},
+    );
+}
+
+/// `index` of a `str` takes a `str` alone.
+#[test]
+fn a_sequence_raises_as_a_str_in_index() {
+    same_as_cpython(
+        "a_sequence_raises_as_a_str_in_index",
+        indoc! {"
+            from typing import Sequence
+
+
+            def f(xs: Sequence[object], x: object) -> None:
+                print(xs.index(x))
+
+
+            f('abc', None)
+        "},
+    );
+}
+
+/// `in` of a `str` takes a `str` alone.
+#[test]
+fn a_sequence_raises_as_a_str_in_contains() {
+    same_as_cpython(
+        "a_sequence_raises_as_a_str_in_contains",
+        indoc! {"
+            from typing import Sequence
+
+
+            def f(xs: Sequence[object], x: object) -> None:
+                print(x in xs)
+
+
+            f('abc', 1)
+        "},
+    );
+}
+
+/// An item out of a tuple raises `IndexError` with the line of the item.
+#[test]
+fn a_sequence_raises_as_a_tuple_in_an_item() {
+    same_as_cpython(
+        "a_sequence_raises_as_a_tuple_in_an_item",
+        indoc! {"
+            from typing import Sequence
+
+
+            def f(xs: Sequence[object], x: object) -> None:
+                print(xs[5])
+
+
+            f((1, 2), 1)
+        "},
+    );
+}
+
+#[test]
+fn a_sequence_of_tuples_that_may_be_named_is_unsupported() {
+    let (what, at) = unsupported_at(indoc! {"
+        from typing import NamedTuple, Sequence
+
+
+        class P(NamedTuple):
+            x: int
+            y: int
+
+
+        def f(ps: Sequence[tuple[int, int | None]]) -> None:
+            print(ps[0])
+
+
+        xs: list[tuple[int, int]] = [P(1, 2)]
+        f(xs)
+    "});
+    assert_eq!(
+        (what.as_str(), at),
+        ("an iterable whose items do not convert", "ps")
+    );
+}

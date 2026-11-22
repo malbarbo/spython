@@ -153,6 +153,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         {
             return self.call_method(call, attr, receiver, method);
         }
+        if receiver.rep() == Rep::Uniform && self.sequence_item(&attr.value).is_some() {
+            return self.sequence_method(call, attr, receiver);
+        }
         let class = match receiver.rep() {
             Rep::Str => "str",
             Rep::Int | Rep::Bool => "int",

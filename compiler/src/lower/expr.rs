@@ -5,8 +5,9 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
-use super::class::generated_call;
+use super::class::{generated_call, widen};
 use super::generator::Consume;
+use super::structural::Method;
 use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -276,6 +277,11 @@ impl<'a> Lowering<'a, '_> {
                     let index = self.expr(&sub.slice)?;
                     return self.special_getitem(sub, value, index);
                 }
+                if value.rep() == Rep::Uniform
+                    && let Some(item) = self.sequence_item(&sub.value)
+                {
+                    return self.sequence_subscript(expr, sub, value, item.rep);
+                }
                 if value.rep() != Rep::Str {
                     return Err(unsupported(&*sub.value, "a subscript of this type"));
                 }
@@ -401,6 +407,33 @@ impl<'a> Lowering<'a, '_> {
             stmts,
             value: Box::new(read(zs)),
         })
+    }
+
+    /// `sub`, the subscript `expr` of `value`, a uniform value of a
+    /// `Sequence` whose items have the rep `item`. A slice gives a value of
+    /// the class of `value`.
+    fn sequence_subscript(
+        &self,
+        expr: &ast::Expr,
+        sub: &ast::ExprSubscript,
+        value: Expr,
+        item: Rep,
+    ) -> Result<Expr, Error> {
+        let site = self.site(sub.range());
+        if let ast::Expr::Slice(slice) = &*sub.slice {
+            let mut bounds = self.list_slice_bounds(slice)?;
+            bounds.resize_with(3, || Expr::None);
+            let bounds = bounds
+                .into_iter()
+                .map(|bound| widen(bound, Rep::Uniform))
+                .collect();
+            let call = (value, bounds);
+            return Ok(self.sequence_call(&sub.value, Method::Slice, call, Rep::Uniform, site));
+        }
+        let index = self.int_operand(&sub.slice)?;
+        let call = (value, vec![index]);
+        let item = self.sequence_call(&sub.value, Method::Item, call, item, site);
+        self.narrowed_place(expr, item, "the item", sub.range())
     }
 
     /// The bounds of `slice`, a slice of a list, with the step when the
@@ -980,6 +1013,15 @@ impl<'a> Lowering<'a, '_> {
             let s = self.container(right)?;
             if let Some(class) = self.tuple_object(s.rep()) {
                 let is_in = self.tuple_contains(sub, s, class)?;
+                return Ok(match op {
+                    ast::CmpOp::In => is_in,
+                    _ => Expr::Not(Box::new(is_in)),
+                });
+            }
+            if s.rep() == Rep::Uniform && self.sequence_item(right).is_some() {
+                let site = self.site(c.range());
+                let call = (s, vec![sub]);
+                let is_in = self.sequence_call(right, Method::Contains, call, Rep::Bool, site);
                 return Ok(match op {
                     ast::CmpOp::In => is_in,
                     _ => Expr::Not(Box::new(is_in)),
