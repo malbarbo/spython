@@ -883,6 +883,41 @@ fn a_view_of_a_mapping_keeps_the_view_of_the_dict() {
     );
 }
 
+/// The `[]` and the `get` of a `Mapping` take a key of `None` when the
+/// keys may be `None`.
+#[test]
+fn a_mapping_takes_a_key_of_none() {
+    same_as_cpython(
+        "a_mapping_takes_a_key_of_none",
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import Mapping
+
+
+            @dataclass(frozen=True)
+            class P:
+                x: int
+
+
+            def chaves(m: Mapping[str | None, int]) -> None:
+                print(m[None], m['a'], m.get(None), m.get(None, 0), m.get('z'), m.get('z', 5))
+
+
+            def objetos(m: Mapping[P | None, str], p: P) -> None:
+                print(m[None], m.get(None), m.get(p), m.get(None, 'x'), m[P(1)])
+
+
+            d: dict[str | None, int] = {None: 1, 'a': 2}
+            chaves(d)
+            p = P(1)
+            o: dict[P | None, str] = {None: 'n', p: 'p'}
+            objetos(o, p)
+            e: dict[str | None, int] = {'a': 3}
+            chaves(e)
+        "},
+    );
+}
+
 /// `in` on a `Mapping` or on its keys looks for a key of another type by
 /// its `hash`, as in CPython.
 #[test]

@@ -235,8 +235,18 @@ impl Lowering<'_, '_> {
             Kind::Iterable | Kind::Sequence => Vec::new(),
             _ => structure.args.into_iter().chain(default).collect(),
         };
+        // The key of `[]` and of `get` on a `Mapping` takes the rep of the
+        // keys when that rep holds it, as a `None` of `str | None` does.
+        let key = match (method, types.first()) {
+            (Method::Item | Method::Get, Some(key)) if kind.dict_class().is_some() => Some(key.rep),
+            _ => None,
+        };
         // A parameter of a function holds no value of `None`.
-        let args: Vec<Expr> = (args.into_iter())
+        let args: Vec<Expr> = (args.into_iter().enumerate())
+            .map(|(i, arg)| match key {
+                Some(key) if i == 0 && self.holds(key, arg.rep()) => widen(arg, key),
+                _ => arg,
+            })
             .map(|arg| match arg.rep() {
                 Rep::None => uniform(arg),
                 _ => arg,
