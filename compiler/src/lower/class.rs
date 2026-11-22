@@ -1604,27 +1604,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut changed = false;
         let mut index = 0;
         loop {
-            let next = {
-                let mut classes = self.classes.borrow_mut();
-                let Some(slot) = classes.slots.get(index) else {
-                    break;
-                };
-                let (class, key, func) = (slot.class, slot.key.clone(), slot.func);
-                let made: Vec<ClassId> = classes
-                    .descendants(class)
-                    .into_iter()
-                    .filter(|class| classes.instantiated.contains(class))
-                    .collect();
-                let slot = classes.slots.get_mut(index).expect("a slot");
-                index += 1;
-                if slot.made.as_ref() == Some(&made) {
-                    continue;
-                }
-                slot.made = Some(made.clone());
-                (class, key, func, made)
+            let Some(class) = (self.classes.borrow().slots.get(index)).map(|slot| slot.class)
+            else {
+                break;
+            };
+            let made: Vec<ClassId> = (self.made_classes().into_iter())
+                .filter(|&exact| self.descends(exact, class))
+                .collect();
+            let next = (self.classes.borrow_mut().slots.get_mut(index)).and_then(|slot| {
+                (slot.made.as_ref() != Some(&made)).then(|| {
+                    slot.made = Some(made.clone());
+                    (slot.key.clone(), slot.func)
+                })
+            });
+            index += 1;
+            let Some((key, func)) = next else {
+                continue;
             };
             changed = true;
-            let (class, key, func, made) = next;
             let arms = made
                 .into_iter()
                 .map(|exact| {
@@ -2577,6 +2574,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The classes of the program, in the order of their ids.
     pub(super) fn all_classes(&self) -> impl Iterator<Item = ClassId> + use<> {
         (0..self.classes.borrow().list.len()).map(ClassId::new)
+    }
+
+    /// The classes whose objects the program makes, in the order of their
+    /// ids. A function that tests the exact class of a value has an arm for
+    /// some of them, and the lowering writes it again when they change.
+    pub(super) fn made_classes(&self) -> Vec<ClassId> {
+        let classes = self.classes.borrow();
+        (self.all_classes())
+            .filter(|class| classes.instantiated.contains(class))
+            .collect()
     }
 
     /// The class of each object that a value of `shape` may be, for the
