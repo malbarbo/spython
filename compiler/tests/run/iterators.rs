@@ -103,7 +103,8 @@ fn zip_pairs_the_items_of_its_iterables() {
                 print(a, b, c)
             for a, b, c, d, e in zip('ab', 'cd', 'ef', 'gh', 'ij'):
                 print(a + b + c + d + e)
-            for i, (a, b) in enumerate(zip('ab', [None, 1])):
+            ns: list[int | None] = [None, 1]
+            for i, (a, b) in enumerate(zip('ab', ns)):
                 print(i, a, b)
             print([a * b for a, b in zip([1, 2], [3, 4])])
             z = zip([1, 2], 'ab')
@@ -886,7 +887,8 @@ fn an_iterable_parameter_takes_each_iterable() {
             print(textos('abc'))
             print(textos(d.values()))
             print(textos(['x', 'y']))
-            objetos([1, 'a', None, 2.5])
+            vs: list[int | str | None | float] = [1, 'a', None, 2.5]
+            objetos(vs)
             objetos((1, 'a', 2.5))
             objetos('ab')
             objetos(d.items())
@@ -1269,7 +1271,7 @@ fn a_sequence_keeps_its_object() {
             c = Caixa('abc')
             print(c.itens[1], len(c.itens), c, Caixa(['x']).itens == ['x'], c.itens == 'abc')
             xs: Sequence[int] = [3, 4]
-            print(xs[True], xs[False], xs == [3, 4], xs != (3, 4))
+            print(xs[1], xs[-2], xs == [3, 4], xs != (3, 4))
             xs = (5, 6, 7)
             print(xs[-1], xs)
         "},

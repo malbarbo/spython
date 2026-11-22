@@ -244,7 +244,7 @@ fn isinstance_tests_each_class_of_a_tuple() {
 
             def g(v: int | str | float | None | A | C) -> str:
                 if isinstance(v, (int, float)):
-                    return 'número ' + str(v + 1)
+                    return 'número ' + str(v)
                 if isinstance(v, (str, (A,))):
                     return 'texto ou A ' + str(v)
                 if isinstance(v, ()):
@@ -257,7 +257,8 @@ fn isinstance_tests_each_class_of_a_tuple() {
 
 
             print(f(1), f('a'), isinstance(None, (int, str)))
-            for v in [1, 2.5, 'a', None, A(1), B(2), C('c')]:
+            vs: list[int | str | float | None | A | C] = [1, 2.5, 'a', None, A(1), B(2), C('c')]
+            for v in vs:
                 print(g(v), isinstance(v, (bool, C)), isinstance(v, (A, B)), isinstance(v, (object,)))
             print(h(1))
 

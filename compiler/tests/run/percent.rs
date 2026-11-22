@@ -44,7 +44,8 @@ fn a_single_value_is_the_argument() {
 
             print('%d|%5.1f|%s|%r|%x' % 7, '%s' % 2.5, '%5s|%-4r' % 'ab', '%c' % 'x', '%s' % True)
             print('%s' % P(1), '%r' % P(2), '%s %r %a' % ((Q(), Q(), Q())), '%s' % None, '%r' % None)
-            print('%s' % [1, 'a'], '%s' % {1, 2}, '%s' % {'a': 2}, '%s %s' % {'a': 2, 'b': 3} if False else '')
+            ls: list[int | str] = [1, 'a']
+            print('%s' % ls, '%s' % {1, 2}, '%s' % {'a': 2}, '%s %s' % {'a': 2, 'b': 3} if False else '')
             xs: list[int] = []
             d: dict[str, int] = {}
             print('' % xs, '' % d, 'x' % {'a': 1}, '%s' % xs)
@@ -57,7 +58,7 @@ fn a_dict_gives_the_values_of_the_keys() {
     same_as_cpython(
         "a_dict_gives_the_values_of_the_keys",
         indoc! {"
-            d = {'a': 1, 'b': 'dois', 'c': 2.5, '': 0, 'x(y)': 4}
+            d: dict[str, int | str | float] = {'a': 1, 'b': 'dois', 'c': 2.5, '': 0, 'x(y)': 4}
             print('%(a)d %(b)s %(c).2f %(a)05d %()s %(x(y))s' % d)
             print('%(a)s %s' % {'a': 1}, '%s %(a)s' % {'a': 1}, '%s' % d)
             n: dict[int, str] = {1: 'um'}
@@ -83,7 +84,8 @@ fn a_template_may_come_from_a_variable() {
             print(s)
             u: int | str = 'x'
             v: int | tuple[int, str] | None = (1, 'a')
-            for w in [u, 3, 2.5, None]:
+            ws: list[int | str | float | None] = [u, 3, 2.5, None]
+            for w in ws:
                 print('<%s>' % w)
             print('%s %s' % v)
             v = None

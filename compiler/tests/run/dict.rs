@@ -350,7 +350,7 @@ fn a_dict_literal_with_len_and_subscripts_runs() {
             for i in range(100):
                 f[i * 7] = str(i)
             print(len(f), f[0], f[693], f[350])
-            g = {1: 'a', 1.0: 'b', True: 'c'}
+            g: dict[int | float | bool, str] = {1: 'a', 1.0: 'b', True: 'c'}
             print(len(g), g[1])
             h = {1: 2, 3: 4, 5: 6, 7: 8, 9: 10, 11: 12, 13: 14}
             print(len(h), h[13])
@@ -428,7 +428,8 @@ fn a_dict_writes_its_items_in_the_order_of_insertion() {
             d['b'] = 4
             print(d)
             print(repr(d), str(d), f'<{d}>')
-            print([d, {'x': [1.5, -0.0]}])
+            ds: list[dict[str, int] | dict[str, list[float]]] = [d, {'x': [1.5, -0.0]}]
+            print(ds)
             aninhado: dict[int, dict[float, str | None]] = {1: {2.5: None}, 3: {}}
             print(aninhado)
             pontos = {Ponto(1, 2): 'p', Ponto(-1, 0): 'q'}
@@ -742,7 +743,7 @@ fn an_operator_with_assignment_updates_a_value_of_a_dict() {
 
             print(count(['a', 'b', 'a']))
             totals = {'x': 1.5}
-            totals['x'] += 2
+            totals['x'] += 2.0
             names = {1: 'a'}
             names[1] += 'b'
             lists = {'k': [[1, 2]]}
@@ -916,7 +917,8 @@ fn a_view_of_a_mapping_keeps_the_view_of_the_dict() {
             d = {1: 'a', 2: 'b'}
             tipos(d.keys(), d.values())
             pares({1: 2}.items())
-            pares({1: None, 2: 3}.items())
+            e: dict[int, int | None] = {1: None, 2: 3}
+            pares(e.items())
         "},
     );
 }

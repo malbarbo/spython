@@ -15,7 +15,7 @@ fn not_negates_a_bool() {
             n = 0
             while not n == 3:
                 n += 1
-            print(n, not t + 1 == 2)
+            print(n, not n + 1 == 4)
         "},
     );
 }

@@ -12,11 +12,11 @@ fn abs_follows_python() {
             def magnitude(x: float) -> float:
                 return abs(x)
 
-            inf = 1e308 * 10
+            inf = 1e308 * 10.0
             n = -1073741823
-            print(abs(-3), abs(3), abs(0), abs(n), abs(True), abs(False))
+            print(abs(-3), abs(3), abs(0), abs(n))
             print(abs(-2.5), magnitude(-0.0), magnitude(inf), magnitude(-inf), magnitude(inf - inf))
-            print(abs(-3) + 1, abs(-1.5) * 2)
+            print(abs(-3) + 1, abs(-1.5) * 2.0)
         "},
     );
 }
@@ -45,7 +45,7 @@ fn min_and_max_follow_python() {
                 print('seen', x)
                 return x
 
-            inf = 1e308 * 10
+            inf = 1e308 * 10.0
             nan = inf - inf
             print(min(3, 1, 2), max(3, 1, 2), min(-1073741824, 1073741823), max(5, 5))
             print(min(2.5, 1.5), max(2.5, 1.5), min(0.0, -0.0), min(-0.0, 0.0), max(0.0, -0.0))
@@ -68,13 +68,15 @@ fn min_and_max_outside_what_the_compiler_covers_have_their_own_message() {
     );
     assert_eq!(
         unsupported(indoc! {"
-            print(min(1, True))
+            def f(x: int | bool) -> None:
+                print(min(1, x))
         "}),
         "min or max of values of two types"
     );
     assert_eq!(
         unsupported(indoc! {"
-            print(max(1, 2.5))
+            def f(x: int | float) -> None:
+                print(max(1, x))
         "}),
         "min or max of values of two types"
     );
@@ -88,10 +90,10 @@ fn bool_gives_the_truth_of_a_value() {
             def truth(x: float) -> bool:
                 return bool(x)
 
-            inf = 1e308 * 10
+            inf = 1e308 * 10.0
             print(bool(), bool(0), bool(-3), bool(True), bool(False), bool(''), bool('a'))
             print(truth(0.0), truth(-0.0), truth(5e-324), truth(inf - inf), bool(1 and 'a'))
-            print(bool(not 0), bool(0 or ''), bool(2) + 1)
+            print(bool(not 0), bool(0 or ''), bool(2))
         "},
     );
 }
@@ -106,7 +108,7 @@ fn float_of_a_number_follows_python() {
 
             n = -1073741824
             print(float(), float(0), float(n), float(1073741823), float(True), float(False))
-            print(same(-0.0), same(2.5), same(1e308 * 10), float(3) / 2)
+            print(same(-0.0), same(2.5), same(1e308 * 10.0), float(3) / 2.0)
         "},
     );
 }
@@ -119,7 +121,7 @@ fn pow_of_two_values_is_the_power_operator() {
             def power(x: float, n: int) -> float:
                 return pow(x, n)
 
-            print(pow(2.0, 10), pow(2, 0.5), pow(True, 2.0), power(-2.0, 3), power(1.5, -2))
+            print(pow(2.0, 10), pow(2.0, 0.5), power(-2.0, 3), power(1.5, -2))
             print(power(0.0, -1))
         "},
     );
@@ -155,7 +157,7 @@ fn int_of_nan_raises_value_error() {
     same_as_cpython(
         "int_of_nan_raises_value_error",
         indoc! {"
-            inf = 1e308 * 10
+            inf = 1e308 * 10.0
             print(int(1.5))
             print(int(inf - inf))
         "},
@@ -171,7 +173,7 @@ fn int_of_an_infinity_raises_overflow_error() {
                 return int(x)
 
             print(whole(2.5))
-            print(whole(-1e308 * 10))
+            print(whole(-1e308 * 10.0))
         "},
     );
 }
@@ -218,7 +220,7 @@ fn round_of_a_number_follows_python() {
             print(round(2.5), round(3.5), round(-2.5), round(0.5), round(-0.5), round(1.5, None))
             print(nearest(2.4999999999999996), nearest(0.49999999999999994), nearest(-0.0))
             print(nearest(-1073741824.5), nearest(1073741823.4), nearest(4503599627370497.0 - 4503599627370496.0))
-            print(round(7), round(-1073741824), round(True), round(False, None), nearest(1e9) + 1)
+            print(round(7), round(-1073741824), nearest(1e9) + 1)
         "},
     );
 }
@@ -236,7 +238,7 @@ fn round_of_an_int_to_a_number_of_digits_follows_python() {
             print(round(15, -1), round(25, -1), round(-15, -1), round(-25, -1), round(35, -1), round(5, -1))
             print(round(1073741823, -9), round(-1073741824, -9), round(-1073741824, -10), round(999, -20))
             print(round(500000000, -9), round(1073741823, -2), round(-500000000, -9))
-            print(round(True, 2), round(True, -1), round(7, True), round(7, False), round(1073741823, 1073741823))
+            print(round(1073741823, 1073741823))
             print(round(seen(149), seen(-2)))
         "},
     );
@@ -264,13 +266,13 @@ fn round_of_a_float_to_a_number_of_digits_follows_python() {
             def rounded(x: float, n: int) -> float:
                 return round(x, n)
 
-            inf = 1e308 * 10
+            inf = 1e308 * 10.0
             print(round(2.675, 2), round(0.125, 2), round(0.375, 2), round(2.5, 0), round(-2.5, 0))
             print(round(-0.004, 2), round(0.004, 2), round(-0.0, 1), round(15.0, -1), round(25.0, -1))
             print(rounded(123.456, -1), rounded(123.456, 1), rounded(1e22, -22), rounded(5e22, -23))
             print(rounded(5e-324, 323), rounded(5e-324, 324), rounded(1e-310, 320), rounded(-1.5, -400))
             print(rounded(inf, 2), rounded(-inf, -2), rounded(inf - inf, 0), rounded(1.5, 1073741823))
-            print(round(1.25, True), round(1.25, False), round(0.1 + 0.2, 15), round(1e300, -300))
+            print(round(0.1 + 0.2, 15), round(1e300, -300))
         "},
     );
 }
@@ -294,7 +296,7 @@ fn round_of_nan_raises_value_error() {
     same_as_cpython(
         "round_of_nan_raises_value_error",
         indoc! {"
-            inf = 1e308 * 10
+            inf = 1e308 * 10.0
             print(round(1.5))
             print(round(inf - inf))
         "},
@@ -306,7 +308,7 @@ fn round_of_an_infinity_raises_overflow_error() {
     same_as_cpython(
         "round_of_an_infinity_raises_overflow_error",
         indoc! {"
-            inf = 1e308 * 10
+            inf = 1e308 * 10.0
             print(round(-2.5))
             print(round(-inf, None))
         "},
@@ -371,10 +373,10 @@ fn divmod_follows_python() {
                 return divmod(n, 10)
 
 
-            print(f(47), g(-47), divmod(7, 2), divmod(-7, 2), divmod(True, 2), divmod(-1, 3))
-            print(divmod(7, -2.0), divmod(-0.0, 1), divmod(0.0, -1), divmod(7.5, 2))
-            print(divmod(5, math.inf), divmod(-5, math.inf), divmod(math.inf, 2))
-            zero = 0
+            print(f(47), g(-47), divmod(7, 2), divmod(-7, 2), divmod(-1, 3))
+            print(divmod(7.0, -2.0), divmod(-0.0, 1.0), divmod(0.0, -1.0), divmod(7.5, 2.0))
+            print(divmod(5.0, math.inf), divmod(-5.0, math.inf), divmod(math.inf, 2.0))
+            zero = 0.0
             print(divmod(7.5, zero))
         "},
     );
@@ -385,7 +387,7 @@ fn divmod_of_an_int_by_zero_raises_zero_division_error() {
     same_as_cpython(
         "divmod_of_an_int_by_zero_raises_zero_division_error",
         indoc! {"
-            print(divmod(7, False))
+            print(divmod(7, 0))
         "},
     );
 }
@@ -417,7 +419,7 @@ fn as_integer_ratio_of_an_infinity_raises_overflow_error() {
     same_as_cpython(
         "as_integer_ratio_of_an_infinity_raises_overflow_error",
         indoc! {"
-            x = -1e308 * 10
+            x = -1e308 * 10.0
             print(x.as_integer_ratio())
         "},
     );

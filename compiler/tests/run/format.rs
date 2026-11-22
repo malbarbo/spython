@@ -330,7 +330,7 @@ fn a_field_with_an_equals_sign_writes_its_text() {
         indoc! {"
             x = 2.5
             nome = 'Ana'
-            print(f'{x=}|{ x = }|{x=:>6}|{x=!s}|{nome=}|{nome = !s:>5}|{x + 1=}|{len(nome)=:03}')
+            print(f'{x=}|{ x = }|{x=:>6}|{x=!s}|{nome=}|{nome = !s:>5}|{x + 1.0=}|{len(nome)=:03}')
         "},
     );
 }

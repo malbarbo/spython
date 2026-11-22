@@ -69,7 +69,7 @@ fn a_class_with_fields_and_init_makes_objects() {
             a = Conta(f('ana'))
             b = Conta(saldo=2.5, titular=f('bia'))
             a.proxima = b
-            a.saldo += 10
+            a.saldo += 10.0
             print(a.titular, a.saldo, a.itens, b.saldo)
             p = a.proxima
             if p is not None:

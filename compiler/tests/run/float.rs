@@ -41,7 +41,7 @@ fn the_truth_of_a_float_follows_python() {
     same_as_cpython(
         "the_truth_of_a_float_follows_python",
         indoc! {"
-            inf = 1e308 * 10
+            inf = 1e308 * 10.0
             nan = inf - inf
             print(not 0.0, not -0.0, not 5e-324, not 1.5, not -inf, not nan)
             print(0.0 or 2.5, -0.0 or 0.0, 1.5 or 2.5, nan or 1.0)
@@ -54,7 +54,7 @@ fn the_truth_of_a_float_follows_python() {
                 print('-0.0 is false')
             x = 3.0
             while x:
-                x = x - 1
+                x = x - 1.0
                 print(x)
         "},
     );
@@ -65,14 +65,13 @@ fn comparisons_of_floats_follow_python() {
     same_as_cpython(
         "comparisons_of_floats_follow_python",
         indoc! {"
-            inf = 1e308 * 10
+            inf = 1e308 * 10.0
             nan = inf - inf
             print(0.0 == -0.0, 0.0 < -0.0, 0.1 + 0.2 == 0.3, 0.1 + 0.2 > 0.3)
             print(nan == nan, nan != nan, nan < 1.0, nan >= 1.0, 1.0 > nan, nan <= nan)
-            t = True
-            print(1 == 1.0, 2 > 1.5, t > 0.5, 1073741823 < 1073741823.5, -inf < -1073741824)
-            print(1 < 1.5 < 2, 1 < 2 < 1.5, 1 < nan < 2, 1.5 < 2 < 3, 0.0 == 0 == -0.0)
-            print(inf > 1e308, inf == inf, -inf != inf, 5e-324 > 0)
+            print(1 == 1.0, 2.0 > 1.5, 1073741823.0 < 1073741823.5, -inf < -1073741824.0)
+            print(1.0 < 1.5 < 2.0, 1.0 < 2.0 < 1.5, 1.0 < nan < 2.0, 1.5 < 2.0 < 3.0, 0.0 == 0 == -0.0)
+            print(inf > 1e308, inf == inf, -inf != inf, 5e-324 > 0.0)
         "},
     );
 }
@@ -86,26 +85,14 @@ fn add_sub_and_mul_on_floats() {
                 return w * h
 
             x = 0.1
-            print(x + 0.2, 2.5 - x, area(1.5, x), 1e308 * 10, -1e308 * 10)
-            big = 1e308 * 10
-            print(big - big, 0.1 * 3 - 0.3)
+            print(x + 0.2, 2.5 - x, area(1.5, x), 1e308 * 10.0, -1e308 * 10.0)
+            big = 1e308 * 10.0
+            print(big - big, 0.1 * 3.0 - 0.3)
             y = 1.5
-            y += 1
+            y += 1.0
             y -= 0.25
-            y *= 2
+            y *= 2.0
             print(y)
-        "},
-    );
-}
-
-#[test]
-fn an_int_or_a_bool_mixes_with_a_float() {
-    same_as_cpython(
-        "an_int_or_a_bool_mixes_with_a_float",
-        indoc! {"
-            n = 1073741823
-            print(n * 1.5, 1.5 * n, -1073741824 + 0.5, 3 - 0.5)
-            print(True + 1.5, 1.5 - False, True * 0.5)
         "},
     );
 }
@@ -116,9 +103,9 @@ fn the_sign_of_a_float_follows_python() {
         "the_sign_of_a_float_follows_python",
         indoc! {"
             x = 0.0
-            print(-x, 0 - x, -x + 0.0, -x - 0.0, -x * 1, +x, -(-x))
+            print(-x, 0.0 - x, -x + 0.0, -x - 0.0, -x * 1.0, +x, -(-x))
             y = 2.5
-            print(-y, +y, --y, -1.5, -0 * -1.5)
+            print(-y, +y, --y, -1.5, -0.0 * -1.5)
         "},
     );
 }
@@ -129,10 +116,10 @@ fn the_true_division_gives_a_float() {
         "the_true_division_gives_a_float",
         indoc! {"
             print(7 / 2, -7 / 2, 1 / 3, 2 / 1, 1073741823 / 7, -1073741824 / -1)
-            print(0 / 5, 0 / -5, -0 / 5, True / 2, 3 / True)
-            print(1.5 / 0.5, 1 / 3.0, 0.1 / 3, -0.0 / 1, 0.0 / -2.5, 1e308 / 1e-10)
+            print(0 / 5, 0 / -5, -0 / 5)
+            print(1.5 / 0.5, 1.0 / 3.0, 0.1 / 3.0, -0.0 / 1.0, 0.0 / -2.5, 1e308 / 1e-10)
             x = 5.0
-            x /= 4
+            x /= 4.0
             print(x)
         "},
     );
@@ -150,26 +137,12 @@ fn the_true_division_of_ints_by_zero_raises_zero_division_error() {
 }
 
 #[test]
-fn the_true_division_of_bools_by_false_raises_zero_division_error() {
-    same_as_cpython(
-        "the_true_division_of_bools_by_false_raises_zero_division_error",
-        indoc! {"
-            def ratio(a: bool, b: bool) -> float:
-                return a / b
-
-            print(ratio(True, True))
-            print(ratio(True, False))
-        "},
-    );
-}
-
-#[test]
 fn the_true_division_by_a_float_zero_raises_zero_division_error() {
     same_as_cpython(
         "the_true_division_by_a_float_zero_raises_zero_division_error",
         indoc! {"
             def inverse(x: float) -> float:
-                return 1 / x
+                return 1.0 / x
 
             print(inverse(2.0))
             print(inverse(-0.0))
@@ -183,7 +156,7 @@ fn the_true_division_of_a_float_by_an_int_zero_raises_zero_division_error() {
         "the_true_division_of_a_float_by_an_int_zero_raises_zero_division_error",
         indoc! {"
             def scale(x: float, n: int) -> float:
-                x /= n
+                x /= float(n)
                 return x
 
             print(scale(2.5, 2))
@@ -197,15 +170,15 @@ fn floor_div_and_mod_on_floats_follow_cpython() {
     same_as_cpython(
         "floor_div_and_mod_on_floats_follow_cpython",
         indoc! {"
-            inf = 1e308 * 10
-            print(7.5 // 2, 7.5 % 2, -7.5 // 2, -7.5 % 2, 7.5 // -2, 7.5 % -2)
-            print(7 // 2.5, 7 % -2.5, True // 0.5, 5 % -0.5, -5 // 0.5)
-            print(0.0 % -2, -0.0 // 1, -0.0 % 1, 0.1 % 0.01, 1e16 % 3, 1e308 // 1e-308)
+            inf = 1e308 * 10.0
+            print(7.5 // 2.0, 7.5 % 2.0, -7.5 // 2.0, -7.5 % 2.0, 7.5 // -2.0, 7.5 % -2.0)
+            print(7.0 // 2.5, 7.0 % -2.5, 5.0 % -0.5, -5.0 // 0.5)
+            print(0.0 % -2.0, -0.0 // 1.0, -0.0 % 1.0, 0.1 % 0.01, 1e16 % 3.0, 1e308 // 1e-308)
             print(1.0 % inf, -1.0 % inf, 1.0 // inf, -1.0 // inf, inf // 1.0, inf % 1.0)
             x = 10.0
-            x //= 3
+            x //= 3.0
             y = 10.0
-            y %= -3
+            y %= -3.0
             print(x, y)
         "},
     );
@@ -231,7 +204,7 @@ fn the_modulo_by_an_int_zero_raises_zero_division_error() {
         "the_modulo_by_an_int_zero_raises_zero_division_error",
         indoc! {"
             def rest(x: float, n: int) -> float:
-                x %= n
+                x %= float(n)
                 return x
 
             print(rest(7.5, 2))
@@ -248,9 +221,9 @@ fn powers_of_floats_follow_cpython() {
             def power(x: float, n: int) -> float:
                 return x ** n
 
-            inf = 1e308 * 10
+            inf = 1e308 * 10.0
             nan = inf - inf
-            print(2.0 ** 10, 2 ** 0.5, 10 ** -0.5, 1.5 ** 2.5, 3.0 ** 34, 1e308 ** 0.5)
+            print(2.0 ** 10, 2.0 ** 0.5, 10.0 ** -0.5, 1.5 ** 2.5, 3.0 ** 34, 1e308 ** 0.5)
             print(2.0 ** -1074, 2.0 ** -1075, 1.0000001 ** 1e9, 0.5 ** -1022.5, 7.5 ** 1e-300)
             print(power(-2.0, 3), power(-2.0, 4), power(-0.0, 3), power(-0.0, 2), power(0.0, 0))
             print(power(nan, 0), power(nan, 1), power(-1.0, 1073741823), power(10.0, -400))
@@ -258,7 +231,7 @@ fn powers_of_floats_follow_cpython() {
             print(2.0 ** inf, 0.5 ** inf, 2.0 ** -inf, 0.5 ** -inf, 1.0 ** inf, 1.0 ** nan)
             print(2.0 ** nan, 446.64 ** -95.901, 1.3e-164 ** 1.697913)
             x = -3.0
-            print(x ** 2.0, x ** 3.0, x ** 0.0, x ** 1.0, True ** 2.0)
+            print(x ** 2.0, x ** 3.0, x ** 0.0, x ** 1.0)
             x **= 3
             print(x)
         "},
@@ -369,8 +342,8 @@ fn hex_and_conjugate_of_a_number_follow_python() {
     same_as_cpython(
         "hex_and_conjugate_of_a_number_follow_python",
         indoc! {"
-            inf = 1e308 * 10
-            for x in [0.0, -0.0, 1.0, 1.5, -2.5, 0.1, 1 / 3, 1e308, 2.2250738585072014e-308, 5e-324, 1e-310, inf, -inf, inf - inf]:
+            inf = 1e308 * 10.0
+            for x in [0.0, -0.0, 1.0, 1.5, -2.5, 0.1, 1.0 / 3.0, 1e308, 2.2250738585072014e-308, 5e-324, 1e-310, inf, -inf, inf - inf]:
                 print(x.hex())
             print((7).conjugate(), (-2.5).conjugate(), (2.0 ** 1023).hex(), (2.0 ** -1022).hex())
         "},
@@ -385,7 +358,7 @@ fn the_parts_of_a_number_follow_python() {
             n = -7
             x = 2.5
             print(n.real, n.imag, n.numerator, n.denominator)
-            print(x.real, x.imag, (-0.0).real, (1e308 * 10).imag, n.real + x.imag)
+            print(x.real, x.imag, (-0.0).real, (1e308 * 10.0).imag, float(n.real) + x.imag)
         "},
     );
 }

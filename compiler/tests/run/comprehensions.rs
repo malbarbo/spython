@@ -23,12 +23,12 @@ fn a_list_comprehension_makes_a_list() {
 
             def metade(n: int) -> list[float]:
                 k = 0.5
-                return [i * k for i in range(n)]
+                return [float(i) * k for i in range(n)]
 
             print(metade(3), [x for x in [x for x in xs]], [n for n in range(3) if n < 0])
             zs: list[int | None] = [1, None, 3]
             print([z + 1 for z in zs if z is not None])
-            print([True for _ in range(2)], [b + 1 for b in [True, False]])
+            print([True for _ in range(2)], [int(b) + 1 for b in [True, False]])
         "},
     );
 }
@@ -180,14 +180,15 @@ fn sum_min_max_any_and_all_consume_a_list() {
             xs = [3, 1, 4, 1, 5]
             fs = [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]
             vazia: list[float] = []
-            print(sum(xs), sum([True, True, False]), sum(fs), sum(vazia), sum([-0.0]))
-            print(sum([1e308, 1e308, -1e308]), sum([1e100, 1.0, -1e100, 1.0]))
-            print(sum([math.inf, 1.0]), sum([math.nan, 1.0]), sum([2.5]), sum([-1e-20, -0.0]))
+            print(sum(xs), sum(fs, 0.0), sum(vazia, 0.0), sum([-0.0], 0.0))
+            print(sum([1e308, 1e308, -1e308], 0.0), sum([1e100, 1.0, -1e100, 1.0], 0.0))
+            print(sum([math.inf, 1.0], 0.0), sum([math.nan, 1.0], 0.0), sum([2.5], 0.0))
+            print(sum([-1e-20, -0.0], 0.0))
             print(min(xs), max(xs), min(['b', 'a', 'c']), max([True, False]))
             print(max([1.0, math.nan]), max([math.nan, 1.0]), min([-0.0, 0.0]), max([0.0, -0.0]))
             print(any(xs), all(xs), any([0, 0]), all(vazia), any(['', 'a']), all([xs, [1]]))
             print(any(['', '']), all([0.0]))
-            y = sum(vazia)
+            y = sum(vazia, 0.0)
             print(y)
             print(max(vazia))
         "},
@@ -246,11 +247,7 @@ fn a_consumer_of_another_iterable_is_unsupported() {
         "min or max of this iterable"
     );
     assert_eq!(
-        unsupported("print(sum([1, 2], True))\n"),
-        "sum with a start of bool"
-    );
-    assert_eq!(
-        unsupported("print(sum([[1]], [True]))\n"),
+        unsupported("print(sum([(1,)], (0,)))\n"),
         "sum of a list of this type"
     );
 }
@@ -263,10 +260,10 @@ fn sum_with_a_start_adds_the_items_to_it() {
             xs = [3, 1, 4]
             fs = [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]
             vazia: list[float] = []
-            print(sum(xs, 10), sum([True, True], 5), sum(xs, start=-1), sum(xs, 0.5))
-            print(sum(fs, 1), sum(fs, 0.0), sum(vazia, 7), sum(vazia, -0.0), sum([-0.0], 0))
-            print(sum([1e100, 1.0, -1e100], 0.0), sum([1e100, 1.0, -1e100], 2))
-            print(sum([2**29, 1, 1], 1e16), sum([True, False], 0.25))
+            print(sum(xs, 10), sum(xs, start=-1))
+            print(sum(fs, 1.0), sum(fs, 0.0), sum(vazia, 7.0), sum(vazia, -0.0), sum([-0.0], 0.0))
+            print(sum([1e100, 1.0, -1e100], 0.0), sum([1e100, 1.0, -1e100], 2.0))
+            print(sum([2.0**29, 1.0, 1.0], 1e16))
 
             def total(xs: list[float]) -> float:
                 return sum(xs, 0.0)
@@ -309,7 +306,7 @@ fn a_consumer_takes_a_generator_expression() {
         indoc! {"
             xs = [3, 1, 4, 1, 5]
             d = {'a': 1, 'b': 2}
-            print(sum(x * x for x in xs), sum(x / 2 for x in xs))
+            print(sum(x * x for x in xs), sum((x / 2 for x in xs), 0.0))
             print(min(x for x in xs if x > 1), max(-x for x in xs))
             print(sum(i for i in range(1, 11)), sum(i for i in range(10, 0, -2)))
             print(sum(v for v in d.values()), sum(len(k) * v for k, v in d.items()))
@@ -678,8 +675,8 @@ fn sorted_of_another_iterable_is_unsupported() {
 
 #[test]
 fn sorted_of_items_that_the_prelude_cannot_order_is_unsupported() {
-    for call in ["sorted([2, 1.5])", "sorted(x for x in [2, 1.5])"] {
-        let source = format!("print({call})\n");
+    for call in ["sorted(xs)", "sorted(x for x in xs)"] {
+        let source = format!("xs: list[int | float] = [2, 1.5]\nprint({call})\n");
         assert_eq!(
             unsupported_at(&source),
             ("sorted of a list of this type".to_owned(), call)

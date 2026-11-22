@@ -16,9 +16,9 @@ fn a_tuple_gives_its_items_and_its_length() {
                 return t[i]
 
             t = (1, 'a', True)
-            print(t, t[0], t[1], t[-1], t[True], len(t))
+            print(t, t[0], t[1], t[-1], len(t))
             p = ponto(3, 4.5)
-            print(p, p[0] + 1, p[1] * 2)
+            print(p, p[0] + 1, p[1] * 2.0)
             print(item(t, 1), item(t, -3), item(t, 2))
             um = (7,)
             vazio = ()
@@ -59,7 +59,8 @@ fn a_tuple_goes_to_a_wider_tuple() {
             pares: list[tuple[int, str]] = [(1, 'a'), (2, 'b')]
             print(pares, pares[1][1])
             o: object = (1, 'x', 2.5)
-            print(o, [o, (None,)])
+            os: list[object] = [o, (None,)]
+            print(o, os)
             talvez: tuple[int, int] | None = None
             print(talvez)
             talvez = (4, 5)
@@ -469,7 +470,7 @@ fn a_returned_tuple_converts_each_item_to_its_field() {
 
             def par(n: int) -> tuple[int | str, tuple[float, str | None]]:
                 if n > 0:
-                    return n, (n * 0.5, None)
+                    return n, (float(n) * 0.5, None)
                 return 'zero', (1.5, 'z')
 
 

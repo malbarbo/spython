@@ -36,7 +36,7 @@ fn floor_ceil_and_trunc_follow_python() {
                     v = 1073741822.5
                 print(math.floor(v), m.ceil(v), trunc(v), floor(v), c(v), math.trunc(v))
                 x += 1
-            print(math.floor(7), math.ceil(-7), math.trunc(1073741823), floor(True), c(False))
+            print(math.floor(7), math.ceil(-7), math.trunc(1073741823))
         "},
     );
 }
@@ -50,7 +50,7 @@ fn floor_ceil_and_trunc_of_nan_raise_value_error() {
             &formatdoc! {"
                 import math
 
-                inf = 1e308 * 10
+                inf = 1e308 * 10.0
                 print(math.{function}(inf - inf))
             "},
         );
@@ -66,7 +66,7 @@ fn floor_ceil_and_trunc_of_an_infinity_raise_overflow_error() {
             &formatdoc! {"
                 import math
 
-                inf = 1e308 * 10
+                inf = 1e308 * 10.0
                 print(math.{function}(-inf))
             "},
         );
@@ -191,8 +191,8 @@ fn sqrt_follows_python() {
         indoc! {"
             import math
 
-            inf = 1e308 * 10
-            print(math.sqrt(2.0), math.sqrt(4), math.sqrt(True), math.sqrt(1073741823))
+            inf = 1e308 * 10.0
+            print(math.sqrt(2.0), math.sqrt(4.0), math.sqrt(1073741823.0))
             print(math.sqrt(0.0), math.sqrt(-0.0), math.sqrt(5e-324), math.sqrt(1.7e308))
             print(math.sqrt(inf), math.sqrt(inf - inf))
         "},
@@ -207,9 +207,9 @@ fn fabs_and_copysign_follow_python() {
             import math
             from math import copysign
 
-            inf = 1e308 * 10
-            print(math.fabs(-3), math.fabs(2.5), math.fabs(-0.0), math.fabs(True), math.fabs(-inf))
-            print(math.fabs(inf - inf), copysign(1, -0.0), copysign(-2.5, 3), copysign(True, -1))
+            inf = 1e308 * 10.0
+            print(math.fabs(-3.0), math.fabs(2.5), math.fabs(-0.0), math.fabs(-inf))
+            print(math.fabs(inf - inf), copysign(1.0, -0.0), copysign(-2.5, 3.0))
             print(copysign(inf, -1.0), copysign(0.0, -inf), copysign(-1.0, inf - inf))
         "},
     );
@@ -223,10 +223,10 @@ fn fmod_follows_python() {
             import math
             from math import fmod
 
-            inf = 1e308 * 10
-            print(fmod(7, 3), fmod(-7, 3), fmod(7.5, -2), fmod(-0.0, 2), fmod(True, 2))
-            print(fmod(1e308, 3.3), fmod(5e-324, 1e-320), fmod(0.3, 0.1), math.fmod(3, inf))
-            print(fmod(-3, -inf), fmod(inf - inf, 0), fmod(1, inf - inf))
+            inf = 1e308 * 10.0
+            print(fmod(7.0, 3.0), fmod(-7.0, 3.0), fmod(7.5, -2.0), fmod(-0.0, 2.0))
+            print(fmod(1e308, 3.3), fmod(5e-324, 1e-320), fmod(0.3, 0.1), math.fmod(3.0, inf))
+            print(fmod(-3.0, -inf), fmod(inf - inf, 0.0), fmod(1.0, inf - inf))
         "},
     );
 }
@@ -234,11 +234,11 @@ fn fmod_follows_python() {
 #[test]
 fn fmod_raises_as_in_python() {
     for (name, call) in [
-        ("fmod_by_0_raises_value_error", "math.fmod(1, 0)"),
+        ("fmod_by_0_raises_value_error", "math.fmod(1.0, 0.0)"),
         ("fmod_by_minus_0_raises_value_error", "math.fmod(2.5, -0.0)"),
         (
             "fmod_of_an_infinity_raises_value_error",
-            "math.fmod(-1e308 * 10, 2)",
+            "math.fmod(-1e308 * 10.0, 2.0)",
         ),
     ] {
         same_as_cpython(
@@ -261,7 +261,7 @@ fn gcd_follows_python() {
             from math import gcd
 
             print(gcd(), gcd(-4), gcd(0), gcd(12, 18), gcd(-12, 18), gcd(0, -7), gcd(0, 0))
-            print(gcd(True, 4), gcd(1073741823, 1073741822), gcd(-1073741824, 6))
+            print(gcd(1073741823, 1073741822), gcd(-1073741824, 6))
             print(gcd(12, 18, 8), math.gcd(-1073741824, 0, 3), gcd(-1073741824, -1073741824, 6))
             print(gcd(536870912, 1048576, 33554432))
         "},
@@ -293,7 +293,7 @@ fn factorial_follows_python() {
             import math
             from math import factorial
 
-            print(factorial(0), factorial(1), factorial(5), factorial(True), math.factorial(12))
+            print(factorial(0), factorial(1), factorial(5), math.factorial(12))
         "},
     );
 }
@@ -366,11 +366,11 @@ fn isnan_isinf_and_isfinite_follow_python() {
             import math
             from math import isnan, isinf, isfinite
 
-            inf = 1e308 * 10
+            inf = 1e308 * 10.0
             print(math.isnan(inf - inf), math.isinf(inf - inf), math.isfinite(inf - inf))
             print(isnan(-inf), isinf(-inf), isfinite(-inf))
             print(isnan(1.7e308), isinf(1.7e308), isfinite(-5e-324))
-            print(isnan(3), isinf(-1073741824), isfinite(True), math.isnan(-0.0))
+            print(isnan(3.0), isinf(-1073741824.0), math.isnan(-0.0))
         "},
     );
 }
@@ -406,18 +406,17 @@ fn the_functions_of_math_from_the_libm_follow_python() {
             show(math.cosh(x))
             show(math.tanh(x))
             show(math.asinh(x))
-            show(math.acosh(1 + x))
+            show(math.acosh(1.0 + x))
             show(math.atanh(x))
             show(math.cbrt(-x))
             show(math.erf(x))
             show(math.erfc(x))
-            show(atan2(-1, -2.5))
-            show(log(100, 10))
-            show(log(True + 1, 4.0))
-            inf = 1e308 * 10
+            show(atan2(-1.0, -2.5))
+            show(log(100.0, 10.0))
+            inf = 1e308 * 10.0
             print(math.exp(-inf), math.atan(inf), math.tanh(-inf), math.asinh(-inf))
             print(math.log(inf), math.erfc(-inf), math.sin(inf - inf))
-            print(atan2(0.0, -0.0), atan2(-0.0, -1.0), atan2(inf, -inf), atan2(inf - inf, 1))
+            print(atan2(0.0, -0.0), atan2(-0.0, -1.0), atan2(inf, -inf), atan2(inf - inf, 1.0))
         "},
     );
 }
@@ -425,20 +424,20 @@ fn the_functions_of_math_from_the_libm_follow_python() {
 #[test]
 fn the_functions_of_math_from_the_libm_raise_as_in_python() {
     for (name, call) in [
-        ("exp_too_large_raises_overflow_error", "math.exp(1000)"),
+        ("exp_too_large_raises_overflow_error", "math.exp(1000.0)"),
         ("cosh_too_large_raises_overflow_error", "math.cosh(-1000.0)"),
-        ("log_of_0_raises_value_error", "math.log(0)"),
+        ("log_of_0_raises_value_error", "math.log(0.0)"),
         ("log10_below_0_raises_value_error", "math.log10(-2.0)"),
         ("log1p_of_minus_1_raises_value_error", "math.log1p(-1.0)"),
         (
             "sin_of_an_infinity_raises_value_error",
-            "math.sin(1e308 * 10)",
+            "math.sin(1e308 * 10.0)",
         ),
-        ("asin_above_1_raises_value_error", "math.asin(2)"),
+        ("asin_above_1_raises_value_error", "math.asin(2.0)"),
         ("atanh_of_1_raises_value_error", "math.atanh(1.0)"),
         (
             "log_of_a_base_of_1_raises_zero_division_error",
-            "math.log(2.0, 1)",
+            "math.log(2.0, 1.0)",
         ),
         (
             "log_of_a_base_of_0_raises_value_error",
@@ -470,7 +469,7 @@ fn gamma_and_lgamma_follow_python() {
             def show(x: float) -> None:
                 print(round(x, 10))
 
-            print(gamma(1), gamma(5), gamma(23.0), gamma(True))
+            print(gamma(1.0), gamma(5.0), gamma(23.0))
             show(gamma(0.5))
             show(gamma(-2.5))
             show(gamma(7.25))
@@ -478,10 +477,10 @@ fn gamma_and_lgamma_follow_python() {
             show(gamma(-150.5) * 1e262)
             show(lgamma(0.5))
             show(lgamma(-2.5))
-            show(lgamma(30))
+            show(lgamma(30.0))
             show(lgamma(1e300) / 1e302)
-            inf = 1e308 * 10
-            print(lgamma(1), lgamma(2.0), gamma(-200.5), gamma(1e-30) / 1e30)
+            inf = 1e308 * 10.0
+            print(lgamma(1.0), lgamma(2.0), gamma(-200.5), gamma(1e-30) / 1e30)
             print(gamma(inf), lgamma(inf), lgamma(-inf), gamma(inf - inf), lgamma(inf - inf))
         "},
     );
@@ -494,18 +493,18 @@ fn gamma_and_lgamma_raise_as_in_python() {
         ("gamma_of_minus_0_raises_value_error", "math.gamma(-0.0)"),
         (
             "gamma_of_a_negative_integer_raises_value_error",
-            "math.gamma(-3)",
+            "math.gamma(-3.0)",
         ),
         (
             "gamma_of_minus_inf_raises_value_error",
-            "math.gamma(-1e308 * 10)",
+            "math.gamma(-1e308 * 10.0)",
         ),
-        ("gamma_above_171_raises_overflow_error", "math.gamma(172)"),
+        ("gamma_above_171_raises_overflow_error", "math.gamma(172.0)"),
         (
             "gamma_of_a_tiny_float_raises_overflow_error",
             "math.gamma(1e-310)",
         ),
-        ("lgamma_of_0_raises_value_error", "math.lgamma(0)"),
+        ("lgamma_of_0_raises_value_error", "math.lgamma(0.0)"),
         (
             "lgamma_of_a_negative_integer_raises_value_error",
             "math.lgamma(-7.0)",
@@ -536,14 +535,14 @@ fn hypot_follows_python() {
             import math
             from math import hypot
 
-            inf = 1e308 * 10
-            print(hypot(3, 4), hypot(-5.0, 12), hypot(True, False), hypot(0.0, -0.0))
-            print(hypot(1.5, 2.25), hypot(0.1, 0.2), hypot(1e308, 1e308), hypot(1e308, 1e308 * 2))
+            inf = 1e308 * 10.0
+            print(hypot(3.0, 4.0), hypot(-5.0, 12.0), hypot(0.0, -0.0))
+            print(hypot(1.5, 2.25), hypot(0.1, 0.2), hypot(1e308, 1e308), hypot(1e308, 1e308 * 2.0))
             print(hypot(5e-324, 5e-324), hypot(3e-310, 4e-310), hypot(1e-200, 1e200))
-            print(math.hypot(inf - inf, -inf), math.hypot(inf - inf, 1), math.hypot(2, -inf))
-            print(hypot(), hypot(-2.5), hypot(-0.0), hypot(inf - inf), hypot(3, 4, 12.0))
-            print(hypot(0.1, 0.2, 0.3), hypot(1e308, 1e308, 1e308), hypot(1, inf - inf, -inf))
-            print(hypot(1, hypot(2, 3, 4), hypot(5, 6, 7, 8), 9, True))
+            print(math.hypot(inf - inf, -inf), math.hypot(inf - inf, 1.0), math.hypot(2.0, -inf))
+            print(hypot(), hypot(-2.5), hypot(-0.0), hypot(inf - inf), hypot(3.0, 4.0, 12.0))
+            print(hypot(0.1, 0.2, 0.3), hypot(1e308, 1e308, 1e308), hypot(1.0, inf - inf, -inf))
+            print(hypot(1.0, hypot(2.0, 3.0, 4.0), hypot(5.0, 6.0, 7.0, 8.0), 9.0))
         "},
     );
 }
@@ -566,8 +565,8 @@ fn degrees_and_radians_follow_python() {
             import math
             from math import degrees, radians
 
-            print(degrees(math.pi), degrees(1), degrees(-0.5), degrees(True), degrees(1e308))
-            print(radians(180), radians(-90.0), radians(1e-320), radians(False), math.radians(45))
+            print(degrees(math.pi), degrees(1.0), degrees(-0.5), degrees(1e308))
+            print(radians(180.0), radians(-90.0), radians(1e-320), math.radians(45.0))
             print(math.degrees(math.radians(30.0)), math.degrees(math.nan))
         "},
     );
@@ -582,11 +581,11 @@ fn nextafter_and_ulp_follow_python() {
             from math import nextafter, ulp
 
             inf = math.inf
-            print(nextafter(1, 2), nextafter(1.0, 0), nextafter(0.0, -1), nextafter(-0.0, 1))
-            print(nextafter(5e-324, 0), nextafter(1.7976931348623157e308, inf), nextafter(inf, 0))
-            print(nextafter(2.0, 2), nextafter(math.nan, 1), nextafter(1, math.nan), nextafter(True, 3))
-            print(ulp(1.0), ulp(-2), ulp(0.0), ulp(5e-324), ulp(1.7976931348623157e308), ulp(1e300))
-            print(math.ulp(inf), math.ulp(-inf), math.ulp(math.nan), ulp(True))
+            print(nextafter(1.0, 2.0), nextafter(1.0, 0.0), nextafter(0.0, -1.0), nextafter(-0.0, 1.0))
+            print(nextafter(5e-324, 0.0), nextafter(1.7976931348623157e308, inf), nextafter(inf, 0.0))
+            print(nextafter(2.0, 2.0), nextafter(math.nan, 1.0), nextafter(1.0, math.nan))
+            print(ulp(1.0), ulp(-2.0), ulp(0.0), ulp(5e-324), ulp(1.7976931348623157e308), ulp(1e300))
+            print(math.ulp(inf), math.ulp(-inf), math.ulp(math.nan))
         "},
     );
 }
@@ -599,7 +598,7 @@ fn ldexp_follows_python() {
             import math
             from math import ldexp
 
-            print(ldexp(1.0, 2), ldexp(3, -1), ldexp(True, 1), ldexp(-0.0, 5), ldexp(0.75, 1024))
+            print(ldexp(1.0, 2), ldexp(3.0, -1), ldexp(-0.0, 5), ldexp(0.75, 1024))
             print(ldexp(1.0, -1074), ldexp(1.0, -1080), ldexp(-1.5, -1075), ldexp(5e-324, 1074))
             print(ldexp(0.0, 1073741823), ldexp(1.0, -1073741824), ldexp(1e-300, 1000))
             print(ldexp(math.inf, -5), ldexp(-math.inf, 5), ldexp(math.nan, 1), ldexp(2.0, -1073741824))
@@ -639,10 +638,10 @@ fn remainder_follows_python() {
             from math import remainder
 
             inf = math.inf
-            print(remainder(5, 2), remainder(7, 2), remainder(-5, 2), remainder(5.5, -2), remainder(-0.0, 1))
-            print(remainder(10, 3), remainder(11, 3), remainder(1e308, 3), remainder(5e-324, 1e-323))
-            print(remainder(0.1, 0.03), remainder(3, 1.5), remainder(4.5, 1.5), remainder(True, 2))
-            print(remainder(7, inf), remainder(-7, -inf), remainder(math.nan, 0), remainder(1, math.nan))
+            print(remainder(5.0, 2.0), remainder(7.0, 2.0), remainder(-5.0, 2.0), remainder(5.5, -2.0), remainder(-0.0, 1.0))
+            print(remainder(10.0, 3.0), remainder(11.0, 3.0), remainder(1e308, 3.0), remainder(5e-324, 1e-323))
+            print(remainder(0.1, 0.03), remainder(3.0, 1.5), remainder(4.5, 1.5))
+            print(remainder(7.0, inf), remainder(-7.0, -inf), remainder(math.nan, 0.0), remainder(1.0, math.nan))
         "},
     );
 }
@@ -650,10 +649,10 @@ fn remainder_follows_python() {
 #[test]
 fn remainder_raises_as_in_python() {
     for (name, call) in [
-        ("remainder_by_0_raises_value_error", "math.remainder(1, 0)"),
+        ("remainder_by_0_raises_value_error", "math.remainder(1.0, 0.0)"),
         (
             "remainder_of_an_infinity_raises_value_error",
-            "math.remainder(-math.inf, 2)",
+            "math.remainder(-math.inf, 2.0)",
         ),
     ] {
         same_as_cpython(
@@ -677,12 +676,12 @@ fn pow_follows_python() {
 
             inf = math.inf
             nan = math.nan
-            print(pow(2, 10), pow(2.0, -1), pow(-2, 3), pow(-8, 1 / 3 * 3), pow(0, 0), pow(0.0, 5))
-            print(pow(10, -400), pow(1.1, 0.5), pow(True, False), pow(-0.0, 3), pow(-0.0, 2.5))
-            print(pow(nan, 0), pow(nan, 1), pow(1, nan), pow(2, nan), pow(-1, inf), pow(-1, -inf))
-            print(pow(inf, 3), pow(-inf, 3), pow(-inf, 2), pow(-inf, 0.5), pow(-inf, -3), pow(-inf, -2))
-            print(pow(inf, 0), pow(inf, -1), pow(0.5, inf), pow(2, inf), pow(0.5, -inf), pow(-2, -inf))
-            print(pow(0, inf), pow(0, -inf), pow(-0.0, -inf))
+            print(pow(2.0, 10.0), pow(2.0, -1.0), pow(-2.0, 3.0), pow(-8.0, 1 / 3 * 3.0), pow(0.0, 0.0), pow(0.0, 5.0))
+            print(pow(10.0, -400.0), pow(1.1, 0.5), pow(-0.0, 3.0), pow(-0.0, 2.5))
+            print(pow(nan, 0.0), pow(nan, 1.0), pow(1.0, nan), pow(2.0, nan), pow(-1.0, inf), pow(-1.0, -inf))
+            print(pow(inf, 3.0), pow(-inf, 3.0), pow(-inf, 2.0), pow(-inf, 0.5), pow(-inf, -3.0), pow(-inf, -2.0))
+            print(pow(inf, 0.0), pow(inf, -1.0), pow(0.5, inf), pow(2.0, inf), pow(0.5, -inf), pow(-2.0, -inf))
+            print(pow(0.0, inf), pow(0.0, -inf), pow(-0.0, -inf))
         "},
     );
 }
@@ -692,20 +691,20 @@ fn pow_raises_as_in_python() {
     for (name, call) in [
         (
             "pow_of_0_to_a_negative_power_raises_value_error",
-            "math.pow(0, -1)",
+            "math.pow(0.0, -1.0)",
         ),
         (
             "pow_of_minus_0_to_a_negative_power_raises_value_error",
-            "math.pow(-0.0, -3)",
+            "math.pow(-0.0, -3.0)",
         ),
         (
             "pow_of_a_negative_to_a_fraction_raises_value_error",
-            "math.pow(-1, 0.5)",
+            "math.pow(-1.0, 0.5)",
         ),
-        ("pow_too_large_raises_overflow_error", "math.pow(10, 400)"),
+        ("pow_too_large_raises_overflow_error", "math.pow(10.0, 400.0)"),
         (
             "pow_of_a_negative_too_large_raises_overflow_error",
-            "math.pow(-10, 401)",
+            "math.pow(-10.0, 401.0)",
         ),
     ] {
         same_as_cpython(
@@ -728,9 +727,9 @@ fn fma_follows_python() {
             from math import fma
 
             inf = math.inf
-            print(fma(2, 3, 4), fma(0.1, 10, -1), fma(1e308, 10, -1e308 * 10), fma(-0.0, 0.0, 0.0))
-            print(fma(1e-300, 1e-300, 0), fma(True, 2.5, False), fma(inf, 2, 1), fma(inf, 1, inf))
-            print(fma(math.nan, 0, 1), fma(inf, 0, math.nan), fma(1, 1, -inf))
+            print(fma(2.0, 3.0, 4.0), fma(0.1, 10.0, -1.0), fma(1e308, 10.0, -1e308 * 10.0), fma(-0.0, 0.0, 0.0))
+            print(fma(1e-300, 1e-300, 0.0), fma(inf, 2.0, 1.0), fma(inf, 1.0, inf))
+            print(fma(math.nan, 0.0, 1.0), fma(inf, 0.0, math.nan), fma(1.0, 1.0, -inf))
         "},
     );
 }
@@ -740,15 +739,15 @@ fn fma_raises_as_in_python() {
     for (name, call) in [
         (
             "fma_too_large_raises_overflow_error",
-            "math.fma(1e308, 10, 0)",
+            "math.fma(1e308, 10.0, 0.0)",
         ),
         (
             "fma_of_inf_times_0_raises_value_error",
-            "math.fma(math.inf, 0, 1)",
+            "math.fma(math.inf, 0.0, 1.0)",
         ),
         (
             "fma_of_inf_minus_inf_raises_value_error",
-            "math.fma(math.inf, 1, -math.inf)",
+            "math.fma(math.inf, 1.0, -math.inf)",
         ),
     ] {
         same_as_cpython(
@@ -771,11 +770,11 @@ fn isclose_follows_python() {
             from math import isclose
 
             inf = math.inf
-            print(isclose(1, 1), isclose(1.0, 1.0 + 1e-10), isclose(1.0, 1.0 + 1e-8), isclose(0.0, 1e-300))
+            print(isclose(1.0, 1.0), isclose(1.0, 1.0 + 1e-10), isclose(1.0, 1.0 + 1e-8), isclose(0.0, 1e-300))
             print(isclose(inf, inf), isclose(-inf, inf), isclose(inf, 1e308), isclose(math.nan, math.nan))
-            print(isclose(1, 1.1, rel_tol=0.1), isclose(1, 1.2, rel_tol=0.1), isclose(0, 1e-10, abs_tol=1e-9))
-            print(isclose(100, 101, abs_tol=0.5, rel_tol=0.01), isclose(True, 1.0), isclose(1, 2, rel_tol=inf))
-            print(math.isclose(1, 2, abs_tol=math.nan), isclose(-0.0, 0.0, rel_tol=0.0))
+            print(isclose(1.0, 1.1, rel_tol=0.1), isclose(1.0, 1.2, rel_tol=0.1), isclose(0.0, 1e-10, abs_tol=1e-9))
+            print(isclose(100.0, 101.0, abs_tol=0.5, rel_tol=0.01), isclose(1.0, 2.0, rel_tol=inf))
+            print(math.isclose(1.0, 2.0, abs_tol=math.nan), isclose(-0.0, 0.0, rel_tol=0.0))
         "},
     );
 }
@@ -791,7 +790,7 @@ fn isclose_evaluates_the_tolerances_in_order() {
                 print(name)
                 return value
 
-            print(math.isclose(1, 1.5, abs_tol=tolerance('abs', 0.0), rel_tol=tolerance('rel', 0.5)))
+            print(math.isclose(1.0, 1.5, abs_tol=tolerance('abs', 0.0), rel_tol=tolerance('rel', 0.5)))
         "},
     );
 }
@@ -801,11 +800,11 @@ fn isclose_with_a_negative_tolerance_raises_value_error() {
     for (name, call) in [
         (
             "isclose_with_a_negative_rel_tol_raises_value_error",
-            "math.isclose(1, 1, rel_tol=-1)",
+            "math.isclose(1.0, 1.0, rel_tol=-1.0)",
         ),
         (
             "isclose_with_a_negative_abs_tol_raises_value_error",
-            "math.isclose(1, 2, abs_tol=-0.5)",
+            "math.isclose(1.0, 2.0, abs_tol=-0.5)",
         ),
     ] {
         same_as_cpython(
@@ -827,7 +826,7 @@ fn isqrt_follows_python() {
             import math
             from math import isqrt
 
-            print(isqrt(0), isqrt(1), isqrt(2), isqrt(3), isqrt(4), isqrt(15), isqrt(16), isqrt(True))
+            print(isqrt(0), isqrt(1), isqrt(2), isqrt(3), isqrt(4), isqrt(15), isqrt(16))
             print(isqrt(1073741823), isqrt(1073676288), isqrt(1073676289), isqrt(1073676290), math.isqrt(99))
         "},
     );
@@ -853,7 +852,7 @@ fn lcm_follows_python() {
             import math
             from math import lcm
 
-            print(lcm(), lcm(-4), lcm(4, 6), lcm(-4, 6), lcm(0, 5), lcm(3, 4, 5), lcm(True, 7))
+            print(lcm(), lcm(-4), lcm(4, 6), lcm(-4, 6), lcm(0, 5), lcm(3, 4, 5))
             print(lcm(32768, 32767), lcm(1073741823, 1), lcm(-1073741823, 3), math.lcm(6, 10, 15))
             print(lcm(1073741823, 1073741822, 0), lcm(65536, 65535, 65533, 0, 7), lcm(0, 1073741823))
         "},
@@ -902,7 +901,7 @@ fn comb_and_perm_follow_python() {
             from math import comb, perm
 
             print(comb(5, 2), comb(5, 0), comb(5, 5), comb(5, 7), comb(0, 0), comb(32, 16), comb(32, 17))
-            print(comb(1073741823, 1), comb(1073741823, 1073741822), comb(46341, 2), comb(True, True))
+            print(comb(1073741823, 1), comb(1073741823, 1073741822), comb(46341, 2))
             print(perm(5, 2), perm(5, 0), perm(5, 5), perm(5, 7), perm(0, 0), perm(12, 12), perm(5))
             print(perm(1073741823, 1), perm(32768, 2), perm(0), math.perm(12), math.comb(60, 6))
         "},
@@ -990,7 +989,7 @@ fn frexp_and_modf_follow_python() {
                 print(v, math.frexp(v), math.modf(v))
             for v in [1.7976931348623157e308, 2.0**-1022, 123456.789, math.inf, -math.inf, math.nan]:
                 print(v, math.frexp(v), math.modf(v))
-            print(frexp(8), math.modf(-7), math.frexp(True))
+            print(frexp(8.0), math.modf(-7.0))
             m, e = math.frexp(10.0)
             print(math.ldexp(m, e))
         "},

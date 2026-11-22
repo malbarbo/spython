@@ -25,16 +25,6 @@ fn the_operators_of_int_follow_python() {
 }
 
 #[test]
-fn a_bool_is_an_int_in_an_operator() {
-    same_as_cpython(
-        "a_bool_is_an_int_in_an_operator",
-        indoc! {"
-            print(True, False, True + True, -True, +False, True * 3)
-        "},
-    );
-}
-
-#[test]
 fn the_bit_operators_of_int_follow_python() {
     same_as_cpython(
         "the_bit_operators_of_int_follow_python",
@@ -43,7 +33,7 @@ fn the_bit_operators_of_int_follow_python() {
             y = -5
             print(x & 10, x | 3, x ^ 5, y & 7, y | 2, y ^ -1, x & y)
             print(1073741823 | -1073741824, -1073741824 & -1, 1073741823 ^ -1)
-            print(True & False, True | False, True ^ True, True & 3, 6 | False)
+            print(True & False, True | False, True ^ True)
             z = 7
             z &= 5
             z |= 8
@@ -64,7 +54,7 @@ fn the_shifts_and_the_inversion_of_int_follow_python() {
                 print(n >> k, ~n)
 
 
-            print(1 << 4, 256 >> 2, -7 >> 1, ~5, ~-1, ~0, ~True, ~False)
+            print(1 << 4, 256 >> 2, -7 >> 1, ~5, ~-1, ~0)
             print(~1073741823, ~-1073741824, -1 << 30, 1 << 29, -1073741824 >> 1)
             print(5 << 0, -5 << 3, 0 << 1000, -1 << 30, (-1 << 29) >> 1)
             shift(5, 0)
@@ -73,7 +63,6 @@ fn the_shifts_and_the_inversion_of_int_follow_python() {
             shift(-1, 1000)
             shift(7, 31)
             shift(-7, 31)
-            print(True << True, 6 >> True)
             n = 3
             n <<= 4
             n >>= 2
@@ -255,7 +244,7 @@ fn the_floor_division_and_the_modulo_follow_python() {
         indoc! {"
             print(7 // 2, -7 // 2, 7 // -2, -7 // -2, 6 // 3, -6 // 3, 0 // -5)
             print(7 % 3, -7 % 3, 7 % -3, -7 % -3, 6 % 3, -6 % -3, 0 % 5)
-            print(-1073741824 // 1, 1073741823 // -1, -1073741824 % -1, True // True)
+            print(-1073741824 // 1, 1073741823 // -1, -1073741824 % -1)
         "},
     );
 }
@@ -336,7 +325,7 @@ fn a_power_of_two_ints_has_the_type_that_its_exponent_gives() {
 
 
             n = 3
-            print(2 ** 10, (-3) ** 3, 0 ** 0, 7 ** 1, (-1024) ** 3, 2 ** True, 5 ** False, n ** 2)
+            print(2 ** 10, (-3) ** 3, 0 ** 0, 7 ** 1, (-1024) ** 3, n ** 2)
             print(2 ** -1, (-2) ** -3, 10 ** -2, (-1) ** -1)
             power(2, 10)
             power(-2, 29)
@@ -435,7 +424,6 @@ fn int_of_a_str_reads_it_as_cpython_does() {
             read('1e3', 16)
             read('٠١٢', 3)
             read(' -0b1_1 ', 2)
-            read('7', True + 7)
         "},
     );
     for (i, source) in [

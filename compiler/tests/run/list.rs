@@ -377,11 +377,17 @@ fn equal_lists_have_equal_items_in_the_same_order() {
             print([Cor.AZUL] == [Cor.AZUL], [Cor.AZUL] == [Cor.VERDE])
             print([P(1, None)] == [P(1, None)], [P(1, 'a')] == [P(1, 'b')])
             ns: list[int | None] = [1, None]
-            print(ns == [1, None], ns == [None, 1])
+            ms: list[int | None] = [1, None]
+            rs: list[int | None] = [None, 1]
+            print(ns == ms, ns == rs)
             ss: list[str | None] = ['a', None]
-            print(ss == ['a', None], ss == [None, 'a'])
+            ts: list[str | None] = ['a', None]
+            us: list[str | None] = [None, 'a']
+            print(ss == ts, ss == us)
             ps: list[P | None] = [None, P(2, None)]
-            print(ps == [None, P(2, None)], ps == [P(2, None), None])
+            qs: list[P | None] = [None, P(2, None)]
+            os: list[P | None] = [P(2, None), None]
+            print(ps == qs, ps == os)
             print(pick(True) == [1, 2], pick(False) == [1, 2], [2, 1] != pick(True))
             print(pick(False) == pick(False), pick(True) == pick(True), [1, 2] == pick(True))
         "},
@@ -483,7 +489,7 @@ fn lists_of_two_types_compare_their_items() {
             empty: list[str] = []
             nothing: list[int] = []
             print([1] == [True], xs == [1], [1] == xs, [1, 2] != [1.0, 2.0])
-            print(empty == nothing, [[1], [2]] == [[1.0], [True + 1]], ['1'] == [1])
+            print(empty == nothing, [[1], [2]] == [[1.0], [2.0]], ['1'] == [1])
             print(same([1], [1.0]), same([1, 2], [1.0, 2.5]), same([1], [1, 2]))
             print(same([[1.5]], [[1.5]]), same(['a'], ['a']), same([1], 'a'))
         "},
@@ -771,7 +777,7 @@ fn a_slice_of_a_list_is_a_new_list() {
             xs = [0, 1, 2, 3, 4, 5]
             print(xs[1:3], xs[:2], xs[4:], xs[:], xs[:] is xs, xs[-2:], xs[:-2], xs[-10:10], xs[4:2])
             print(xs[::2], xs[1::2], xs[::-1], xs[4:1:-1], xs[-1:-4:-2], xs[::10], xs[10::-3])
-            print(xs[None:2], xs[1:None:None], xs[show(1):show(4):show(2)], xs[True:])
+            print(xs[None:2], xs[1:None:None], xs[show(1):show(4):show(2)])
             ys = xs[1:4]
             ys[0] = 9
             print(xs, ys)
@@ -813,11 +819,11 @@ fn an_operator_with_assignment_updates_an_item() {
                 xs = [1, 2, 3]
                 xs[0] += 10
                 xs[-1] *= 2
-                xs[True] -= 5
+                xs[1] -= 5
                 print(xs)
                 fs = [1.5, 2.0]
-                fs[0] += 1
-                fs[1] /= 4
+                fs[0] += 1.0
+                fs[1] /= 4.0
                 print(fs)
                 ss = ['a', 'b']
                 ss[1] += 'c'
@@ -934,7 +940,7 @@ fn an_operator_with_assignment_changes_a_list_in_place() {
                 zs += [4]
                 print(ys)
                 ws = ['a']
-                ws *= True
+                ws *= 1
                 print(ws)
                 ws *= -1
                 print(ws)
@@ -959,7 +965,7 @@ fn a_list_times_an_int_repeats_its_items() {
     same_as_cpython(
         "a_list_times_an_int_repeats_its_items",
         indoc! {"
-            print([0] * 3, 3 * [1, 2], [1, 2] * 0, [1] * -2, True * ['a'], [2.5] * False)
+            print([0] * 3, 3 * [1, 2], [1, 2] * 0, [1] * -2, [2.5] * 1)
             print([1, 2, 3] * 7)
             n = 4
             row = [[0] * 2 for _ in range(2)]
@@ -991,7 +997,8 @@ fn plus_of_lists_of_two_types_gives_a_list_of_both() {
             b = [True]
             c = a + b
             d = b + a
-            print(c, d, c == d, c == [1, 2, True], len(c))
+            e: list[int | bool] = [1, 2, True]
+            print(c, d, c == d, c == e, len(c))
             c.append(False)
             print(c, c[2], c.count(1), 1 in d)
             print([1.5] + [2], [1] + ['a'], [P()] + [Q(), Q()], [[1]] + [['a']])
@@ -1035,7 +1042,7 @@ fn an_assignment_to_a_slice_puts_the_items_in_place_of_the_slice() {
             print(xs)
             xs[::-1] = xs
             print(xs)
-            xs[True:None:1] = [4]
+            xs[1:None:1] = [4]
             print(xs)
             xs[at(0):at(1)] = items([6, 6])
             print(xs)

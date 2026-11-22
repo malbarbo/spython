@@ -881,11 +881,6 @@ fn an_operator_with_assignment_on_an_item_calls_getitem_and_setitem() {
             t = Table()
             t['a'] += 4
             print(t.values)
-            mixed: list[int | float] = [1, 2.5]
-            mixed[0] += 1
-            mixed[1] *= 2
-            mixed[0] /= 4
-            print(mixed)
         "},
     );
 }

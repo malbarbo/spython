@@ -10,7 +10,7 @@ fn the_product_of_a_str_and_an_int_repeats_the_str() {
         "the_product_of_a_str_and_an_int_repeats_the_str",
         indoc! {"
             n = 3
-            print('ab' * n, n * 'é', 'ab' * 0, 'ab' * -2, '' * 5, 'x' * True, False * 'x')
+            print('ab' * n, n * 'é', 'ab' * 0, 'ab' * -2, '' * 5)
             s = 'ab'
             s *= 5
             print(s)
@@ -225,8 +225,8 @@ fn str_of_a_number_follows_python() {
         indoc! {"
             n = -12
             x = 2.5
-            inf = 1e308 * 10
-            print(str(), str(0), str(n), str(1073741823), str(True), str(n < 0 and x < 0))
+            inf = 1e308 * 10.0
+            print(str(), str(0), str(n), str(1073741823), str(True), str(n < 0 and x < 0.0))
             print(str(x), str(1e16), str(-0.0), str(1 / 3), str(5e-324), str(inf), str(inf - inf))
             print(str('ab'), str(n) + '!' + str(x), len(str(1.0)), len(str(n)), str(str(7)))
             print(str(x) == '2.5', str(n) < str(x), str(2.50) * 2)
@@ -331,7 +331,7 @@ fn find_and_index_look_for_a_str_in_a_slice() {
             print(s.find('a', 1), s.find('a', -5), s.find('a', 1, 3), s.find('a', 1, 4))
             print(s.rfind('a', 0, 3), s.rfind('a', -100), s.rfind('c', 0, -3), s.rfind('a', 4, 100))
             print(s.find('', 8), s.find('', 9), s.rfind('', 2, 5), s.find('a', None, 1))
-            print(s.find('b', True), s.index('c'), s.rindex('c'), s.index('a', 2), s.rindex('b', 0, 4))
+            print(s.index('c'), s.rindex('c'), s.index('a', 2), s.rindex('b', 0, 4))
             print(''.find(''), ''.find('a'), ''.rfind(''), 'a'.find('aa'))
             print(s.index('z'))
         "},
@@ -634,7 +634,7 @@ fn chr_gives_the_str_of_a_code_point() {
                 return chr(i)
 
 
-            print(chr(97), chr(233), chr(128512), repr(chr(0)), char(1114111) == '\\U0010ffff', chr(True))
+            print(chr(97), chr(233), chr(128512), repr(chr(0)), char(1114111) == '\\U0010ffff')
             print(char(55295), char(57344))
             print(char(1114112))
         "},

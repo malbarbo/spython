@@ -238,8 +238,6 @@ fn for_over_a_range_counts_from_the_start_to_the_stop_by_the_step() {
                 print(i)
             for i in range(-5, 1073741823, 1073741823):
                 print(i)
-            for i in range(True, 3):
-                print(i)
         "},
     );
 }

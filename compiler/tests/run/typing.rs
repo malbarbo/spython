@@ -55,7 +55,7 @@ fn a_final_variable_takes_the_type_of_its_value() {
 
             def f() -> float:
                 limit: Final = 0.5
-                return N * RATE + limit
+                return float(N) * RATE + limit
 
 
             print(N, NAME, RATE, f())

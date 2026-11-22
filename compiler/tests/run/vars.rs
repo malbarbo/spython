@@ -221,7 +221,7 @@ fn a_variable_of_floats_and_lists_reads_each_value() {
         "a_variable_of_floats_and_lists_reads_each_value",
         indoc! {"
             v = 2.5
-            print(v * 2)
+            print(v * 2.0)
             v = [1, 2]
             v.append(3)
             print(v, len(v))

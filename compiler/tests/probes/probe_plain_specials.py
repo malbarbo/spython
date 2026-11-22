@@ -5,7 +5,7 @@ class V:
     def __add__(self, o: "V") -> "V":
         return V(self.x + o.x)
     def __getitem__(self, i: int) -> float:
-        return self.x * i
+        return self.x * float(i)
     def __len__(self) -> int:
         return 3
     def __contains__(self, v: float) -> bool:

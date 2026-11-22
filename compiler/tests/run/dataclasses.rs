@@ -296,7 +296,7 @@ fn a_program_reads_and_assigns_the_fields() {
             print(b.v, b.prox is a, b.cor == Cor.B, b.cor.name, b.nome, b.parte)
             b.v = 10
             b.v += 5
-            b.parte *= 3
+            b.parte *= 3.0
             b.nome = None
             print(b.v, b.nome is None, b.parte)
             if b.prox is not None:
@@ -1058,14 +1058,16 @@ fn eq_of_a_union_with_a_dataclass_compares_the_fields() {
             print(P(1) in ps, P(2) in ps, 2 in ps, Q(1) in qs)
             print(ps.count(P(1)), ps.index(P(3)), qs.index(Q(1)))
             ps.remove(P(3))
-            print(ps, ps == [P(1), 2, P(1)], ps != [P(1), 2, P(1)])
+            rs: list[P | int] = [P(1), 2, P(1)]
+            print(ps, ps == rs, ps != rs)
             ls: list[list[P | int]] = [[P(1)], [2]]
             ms: list[list[P | int]] = [[P(1)], [2]]
             ns: list[list[P | int]] = [[P(2)], [2]]
             one: list[P | int] = [P(1)]
             print(ls == ms, ls == ns, one in ls)
             us: list[P | Q | int] = [P(1), Q(1), 1]
-            print(us.count(Q(1)), us.index(1), us == [P(1), Q(1), 1])
+            vs: list[P | Q | int] = [P(1), Q(1), 1]
+            print(us.count(Q(1)), us.index(1), us == vs)
         "},
     );
 }
