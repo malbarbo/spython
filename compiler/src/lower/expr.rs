@@ -997,19 +997,25 @@ impl<'a> Lowering<'a, '_> {
                     Expr::IsNone(Box::new(self.expr(value)?))
                 }
                 _ => {
-                    let left = self.expr(left)?;
-                    let right = self.expr(right)?;
                     // A value that the checker narrows to `None` has no
                     // reference, and gets the null of the other class.
-                    let reference = |value: Expr, other: Rep| match (value.rep(), other) {
-                        (rep, _) if rep.class().is_some() || rep.func().is_some() => Some(value),
-                        (Rep::None, Rep::Object(class) | Rep::ObjectOrNone(class)) => {
-                            self.coerce(value, Rep::ObjectOrNone(class))
-                        }
-                        _ => None,
-                    };
-                    let (left_rep, right_rep) = (left.rep(), right.rep());
-                    match (reference(left, right_rep), reference(right, left_rep)) {
+                    let reference =
+                        |node: &ast::Expr, value: Expr, other: Rep| match (value.rep(), other) {
+                            (rep, _) if rep.class().is_some() || rep.func().is_some() => {
+                                Some(value)
+                            }
+                            (Rep::Uniform, _) if self.always_object(node) => Some(value),
+                            (Rep::None, Rep::Object(class) | Rep::ObjectOrNone(class)) => {
+                                self.coerce(value, Rep::ObjectOrNone(class))
+                            }
+                            _ => None,
+                        };
+                    let (left_value, right_value) = (self.expr(left)?, self.expr(right)?);
+                    let (left_rep, right_rep) = (left_value.rep(), right_value.rep());
+                    match (
+                        reference(left, left_value, right_rep),
+                        reference(right, right_value, left_rep),
+                    ) {
                         (Some(left), Some(right)) => Expr::Is(Box::new(left), Box::new(right)),
                         _ => {
                             return Err(unsupported(c, "is between values that are not objects"));

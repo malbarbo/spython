@@ -439,6 +439,14 @@ impl Lowering<'_, '_> {
         Ok(body)
     }
 
+    /// Returns `true` if `node` has a structural type whose values are all
+    /// objects with an identity, `false` otherwise. An `Iterable` and a
+    /// `Sequence` take a `str` and a tuple.
+    pub(super) fn always_object(&self, node: &ast::Expr) -> bool {
+        self.structure(node)
+            .is_some_and(|structure| !matches!(structure.kind, Kind::Iterable | Kind::Sequence))
+    }
+
     /// Returns `true` if a value of `kind` may be an object of `class`,
     /// `false` otherwise. A `Sequence` takes a `list`, a `tuple` and a
     /// `range`, and a `Mapping` takes a `dict`.

@@ -807,6 +807,41 @@ fn an_iterator_keeps_its_identity_in_a_wider_type() {
     );
 }
 
+/// `is` compares two uniform values of an `Iterator` or of a `Mapping` by
+/// their objects.
+#[test]
+fn is_compares_the_objects_of_uniform_values() {
+    same_as_cpython(
+        "is_compares_the_objects_of_uniform_values",
+        indoc! {"
+            from typing import Iterator, Mapping
+
+
+            def mesmo(a: Iterator[int | None], b: Iterator[int | None]) -> bool:
+                return a is b
+
+
+            def outro(a: Iterator[int | None], b: Iterator[int | None]) -> bool:
+                return a is not b
+
+
+            def mapa(a: Mapping[str, int], b: Mapping[str, int]) -> bool:
+                return a is b
+
+
+            r = reversed([1])
+            s = reversed([2])
+            print(mesmo(r, r), mesmo(r, s), outro(r, s), outro(s, s))
+            e: Iterator[int | None] = r
+            print(e is r, r is e, e is s, e is not s)
+            d = {'a': 1}
+            print(mapa(d, d), mapa(d, {'a': 1}))
+            m: Mapping[str, int] = d
+            print(m is d, d is m)
+        "},
+    );
+}
+
 /// A parameter of `Iterable[T]` takes each iterable of the prelude, and a
 /// `for` over it takes the iterator of the object.
 #[test]
