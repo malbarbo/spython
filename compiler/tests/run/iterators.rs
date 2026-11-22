@@ -1097,6 +1097,12 @@ fn a_sequence_compares_an_argument_of_another_type() {
                 print(xs[0], 1 in xs, 1.0 in xs, xs.count(2), xs[::2])
 
 
+            def nada(xs: Sequence[int | None]) -> None:
+                print(None in xs, xs.count(None))
+                if None in xs:
+                    print(xs.index(None))
+
+
             a: list[int] = [1, 2, 3]
             opcional(a, 2)
             opcional(a, None)
@@ -1118,6 +1124,9 @@ fn a_sequence_compares_an_argument_of_another_type() {
             obj([(1, 2)], (1, 2))
             flutua([1.0, 2.0])
             flutua((1.5, 2.0, 3.0))
+            nada(a)
+            nada(b)
+            nada((None, None))
         "},
     );
 }

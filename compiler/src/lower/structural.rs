@@ -141,6 +141,13 @@ impl Lowering<'_, '_> {
         ret: Rep,
         site: Site,
     ) -> Expr {
+        // A parameter of a function holds no value of `None`.
+        let args: Vec<Expr> = (args.into_iter())
+            .map(|arg| match arg.rep() {
+                Rep::None => uniform(arg),
+                _ => arg,
+            })
+            .collect();
         let call = Call {
             method,
             args: args.iter().map(Expr::rep).collect(),
