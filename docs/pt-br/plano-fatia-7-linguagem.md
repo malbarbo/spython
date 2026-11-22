@@ -357,6 +357,7 @@ A parte tem quatro etapas, cada uma com o seu portão.
 | um campo que a subclasse redeclara com outro tipo | um campo mutável não muda de tipo num subtipo |
 | `super(C, self)` com argumentos | `super()` cobre o caso comum |
 | `except*`, `ExceptionGroup`, `add_note` | sem uso para o aluno |
+| `__annotations__` e `annotationlib` | as anotações seguem a PEP 649, e o compilador não as avalia, como o CPython 3.14 e o interpretador do spython; um `map[float]` numa anotação do módulo roda, onde o 3.13 lança `TypeError` |
 | `e.args`, `StopIteration.value`, `asdict`, `astuple`, `fields` | o `ty` lhes dá um tipo com `Any`, e o `dynamic-type` os recusa |
 | a função com `yield`, `yield from` e a expressão geradora como valor | ficam para o fim do plano do backend, na seção "Geradores, para o fim" |
 | a herança múltipla com campos em mais de uma base | um struct do WasmGC tem um supertipo só |
