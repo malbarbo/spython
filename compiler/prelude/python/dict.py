@@ -442,6 +442,8 @@ class DictIterBase[K, V, T](Iter[T]):
             return -1
         d = self.d
         if self.used != d.used:
+            # CPython raises again at each later call, even after the size comes back.
+            self.used = -1
             raise RuntimeError("dictionary changed size during iteration")
         i = self.pos
         n = d.entries
@@ -518,6 +520,8 @@ class DictRevIterBase[K, V, T](Iter[T]):
             return -1
         d = self.d
         if self.used != d.used:
+            # CPython raises again at each later call, even after the size comes back.
+            self.used = -1
             raise RuntimeError("dictionary changed size during iteration")
         i = self.pos
         # A resize that keeps the size may leave fewer entries than `pos`, where CPython 3.13

@@ -495,6 +495,8 @@ class SetIter[T](Iter[T]):
             return False, unset()
         s = self.s
         if self.used != s.used:
+            # CPython raises again at each later call, even after the size comes back.
+            self.used = -1
             raise RuntimeError("Set changed size during iteration")
         i = self.pos
         mask = s.mask
