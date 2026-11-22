@@ -449,8 +449,12 @@ impl Lowering<'_, '_> {
 
     /// Returns `true` if a value of `kind` may be an object of `class`,
     /// `false` otherwise. A `Sequence` takes a `list`, a `tuple` and a
-    /// `range`, and a `Mapping` takes a `dict`.
+    /// `range`, and a `Mapping` takes a `dict`. An `IterAs` stays inside a
+    /// `for` or a field of an iterator, so no value of `kind` is one.
     fn takes(&self, kind: Kind, class: ClassId) -> bool {
+        if self.is_copy(class, "iterators", "IterAs") {
+            return false;
+        }
         match kind {
             Kind::Iterable => true,
             Kind::Iterator => self.is_iterator(class),

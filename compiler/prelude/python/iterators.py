@@ -25,7 +25,7 @@ class Iter[T]:
 
 class IterAs[S, T](Iter[T]):
     """An iterator over the items of `it` as values of `T`, a type that holds each value of `S`,
-    which an `Iterator[T]` of the program gets from an iterator over items of `S`."""
+    which a `for` or an iterator of the prelude makes from an iterator over items of `S`."""
 
     it: Iter[S]
 
