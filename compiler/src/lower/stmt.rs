@@ -73,7 +73,13 @@ impl<'a> Lowering<'a, '_> {
             }
             match stmt {
                 ast::Stmt::For(f) => lowered.extend(self.for_(f)?),
-                ast::Stmt::Assign(a) if a.targets.iter().any(is_pattern) => {
+                // Each target of `a = b = value` may need its own conversion
+                // of the value, and so its own assignment.
+                ast::Stmt::Assign(a)
+                    if a.targets.iter().any(is_pattern)
+                        || (a.targets.len() > 1
+                            && !self.holds_type(Declared::Targets, &a.value)) =>
+                {
                     lowered.extend(self.assign_all(a)?);
                 }
                 _ => lowered.extend(self.stmt(stmt)?),
@@ -195,15 +201,17 @@ impl<'a> Lowering<'a, '_> {
             }
             ast::Stmt::Assign(a) => {
                 let value = self.expr(&a.value)?;
-                if let [ast::Expr::Attribute(attr)] = &*a.targets {
+                let [target] = &*a.targets else {
+                    unreachable!("an assignment to one target");
+                };
+                if let ast::Expr::Attribute(attr) = target {
                     return self.assign_field(attr, value).map(Some);
                 }
-                let targets = a
-                    .targets
-                    .iter()
-                    .map(|target| Ok(self.place(target, value.rep())?.0))
-                    .collect::<Result<_, Error>>()?;
-                Ok(Some(Stmt::Assign { targets, value }))
+                let (place, value) = self.target(target, value)?;
+                Ok(Some(Stmt::Assign {
+                    targets: vec![place],
+                    value,
+                }))
             }
             // An annotation alone binds nothing.
             ast::Stmt::AnnAssign(ast::StmtAnnAssign { value: None, .. }) => Ok(None),

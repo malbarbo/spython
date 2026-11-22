@@ -610,3 +610,30 @@ fn a_new_tuple_inside_a_returned_tuple_spreads_too() {
         "},
     );
 }
+
+/// The checker narrows a variable of a tuple to the tuple of its value, and
+/// a copy of the variable, or a target among several, converts the tuple.
+#[test]
+fn an_assignment_converts_a_narrowed_tuple() {
+    same_as_cpython(
+        "an_assignment_converts_a_narrowed_tuple",
+        indoc! {"
+            def f() -> None:
+                a: tuple[int | None, ...] = (3, None)
+                b = a
+                print(b, len(b))
+
+
+            x: tuple[int | None, ...] = (1, 2)
+            y = x
+            z = w = x
+            print(y, z, w)
+            ys: list[tuple[int | None, ...]] = [(5,)]
+            xs = [0, 0]
+            ys[0] = t = x
+            xs[1] = n = 7
+            print(ys, t, xs, n)
+            f()
+        "},
+    );
+}

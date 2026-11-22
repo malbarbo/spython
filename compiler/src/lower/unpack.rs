@@ -21,8 +21,9 @@ enum Sequence {
 }
 
 impl Lowering<'_, '_> {
-    /// `a`, an assignment with a tuple or a list among its targets. The
-    /// value runs once, and the targets take it from left to right.
+    /// `a`, an assignment with several targets or with a tuple or a list
+    /// among them. The value runs once, and the targets take it from left
+    /// to right.
     pub(super) fn assign_all(&self, a: &ast::StmtAssign) -> Result<Vec<Stmt>, Error> {
         if let [target] = &a.targets[..]
             && let Some(stmts) = self.unpack_literal(target, &a.value)?
@@ -34,9 +35,9 @@ impl Lowering<'_, '_> {
             return self.assign_to(target, value);
         }
         let mut stmts = Vec::new();
-        let held = self.hold(&mut stmts, value);
+        let held = self.hold_value(&mut stmts, value);
         for target in &a.targets {
-            stmts.extend(self.assign_to(target, read(held))?);
+            stmts.extend(self.assign_to(target, read_held(held))?);
         }
         Ok(stmts)
     }
