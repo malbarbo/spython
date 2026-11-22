@@ -1,7 +1,7 @@
-"""The operations of a `Sequence` whose argument the class of the sequence does not take, as an
-`int | None` in a `list[int]` or an `int` in a `str`. The functions go over the items as values
-of `object`, and the comparison has the item on the left. An item that is `x` itself is equal
-to it without the comparison."""
+"""The operations of a `Sequence` for an argument outside the types of the method of its class,
+as an `int | None` in a `list[int]` or an `int` in a `str`. The functions go over the items as
+values of `object`, and the comparison has the item on the left. An item that is `x` itself is
+equal to it without the comparison."""
 
 # The checker of spython takes `Iterable` from `typing` alone.
 from typing import Iterable  # noqa: UP035
@@ -77,14 +77,15 @@ def range_index(xs: Iterable[object], x: object, n: int) -> int:
 
 
 def range_index_arguments(given: int) -> int:
-    """`index` of a `range` with a start or a stop, which it does not take."""
+    """`index` of a `range` with a start or a stop. The method of `range` takes neither."""
     raise TypeError(
         "range.index() takes exactly one argument (" + str(given) + " given)"
     )
 
 
 def str_contains(s: str, x: object) -> bool:
-    """`x in s`, which looks for a substring."""
+    """Returns `True` if `x` is a substring of `s`, `False` otherwise. An `x` that is not a `str`
+    raises the `TypeError` of CPython."""
     if kind_of(x) == 4:
         return is_in(as_str(x), s)
     raise TypeError(

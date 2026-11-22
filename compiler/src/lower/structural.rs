@@ -20,11 +20,12 @@ use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
 /// which [`Lowering::define_structural`] writes.
 pub(super) struct Structural {
     call: Call,
-    /// The node of the first call, where a refusal of the code points.
+    /// The node of the first call. A refusal of the code points at it.
     node: TextRange,
     func: FuncId,
-    /// The number of classes that the program made when the code of the
-    /// function was written, and `None` before.
+    /// The number of classes that the program made when
+    /// [`Lowering::define_structural`] wrote the code of the function, and
+    /// `None` before it does.
     with: Option<usize>,
 }
 
@@ -576,9 +577,9 @@ impl Lowering<'_, '_> {
     }
 
     /// `x in object`, with the `x` of `call`, where `object` is a `str` or an
-    /// object of a class that the type of `call` takes. An `x` that the
-    /// method of the class does not take goes to a function that takes
-    /// values of any type.
+    /// object of a class that the type of `call` takes. When the method of
+    /// the class does not take the type of `x`, the call goes to a function
+    /// that takes values of any type.
     fn contains_arm(&self, object: Object, call: &Call) -> Option<Expr> {
         let x = || arg(call, 0);
         if object().rep() == Rep::Str {
@@ -607,8 +608,8 @@ impl Lowering<'_, '_> {
     }
 
     /// `x in object`, where `object` is a view of the pairs of a `dict` and
-    /// `x` is a pair that the method of its class does not take. CPython
-    /// looks for the first item of the pair by its `hash`.
+    /// the method of its class does not take the type of the pair `x`.
+    /// CPython looks for the first item of the pair by its `hash`.
     fn pair_contains_arm(&self, object: Object, x: Object) -> Option<Expr> {
         let class = self.tuple_object(x().rep())?;
         let fields = self.field_reps(class);
@@ -639,9 +640,10 @@ impl Lowering<'_, '_> {
     }
 
     /// `object.index(x)`, with the `x`, the start and the stop of `call`,
-    /// where `object` is a `str` or an object of a sequence. An `x` that
-    /// the method of the class does not take goes to a function of the
-    /// module `sequence` of the prelude, which compares it with each item.
+    /// where `object` is a `str` or an object of a sequence. When the
+    /// method of the class does not take the type of `x`, the call goes to
+    /// a function of the module `sequence` of the prelude, which compares
+    /// `x` with each item.
     fn index_arm(&self, object: Object, call: &Call) -> Expr {
         let x = || arg(call, 0);
         let bound = |i: usize| match call.args.get(i) {

@@ -132,8 +132,8 @@ class Dict[K, V]:
         return self.find(key, hash_of(key)) >= 0
 
     def contains_object(self, key: object) -> bool:
-        """`key in self` for a key of any type, for a `Mapping` whose keys this `dict` does not
-        hold."""
+        """Returns `True` if the `dict` has `key`, a key of any type, `False` otherwise. A `Mapping`
+        calls it with a key outside the type of the keys of the `dict`."""
         return self.find(key, hash_of(key)) >= 0
 
     def keys(self) -> DictKeys[K, V]:
@@ -633,8 +633,8 @@ class DictItems[K, V](DictView[K, V]):
         return same(value, x) or value == x
 
     def contains_pair(self, key: object, x: object) -> bool:
-        """`(key, x) in self` for a pair of any types, for an `ItemsView` whose pairs this view does
-        not hold."""
+        """Returns `True` if the view has the pair `(key, x)`, of any types, `False` otherwise. An
+        `ItemsView` calls it with a pair outside the type of its pairs."""
         ix = self.d.find(key, hash_of(key))
         if ix < 0:
             return False
