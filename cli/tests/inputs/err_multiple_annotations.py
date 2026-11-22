@@ -18,7 +18,7 @@ class Point:
         self.y = y
 
     def distance(self):  # Missing self is OK, but missing return annotation
-        return (self.x**2 + self.y**2) ** 0.5
+        return float(self.x**2 + self.y**2) ** 0.5
 
 
 def good_function(a: int, b: str) -> None:  # All annotations present - should be OK
