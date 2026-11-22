@@ -1036,7 +1036,7 @@ impl<'a> Lowering<'a, '_> {
             }
             if s.rep() == Rep::Uniform
                 && let Some(structure) = self.structure(right)
-                && structure.kind != Kind::Iterable
+                && !matches!(structure.kind, Kind::Iterable | Kind::Iterator)
             {
                 if structure.kind == Kind::ItemsView && !self.is_pair(sub.rep()) {
                     return Err(unsupported(left, "an argument of this type"));

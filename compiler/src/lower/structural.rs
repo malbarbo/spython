@@ -46,6 +46,7 @@ struct Call {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
     Iterable,
+    Iterator,
     Sequence,
     Mapping,
     KeysView,
@@ -57,6 +58,7 @@ impl Kind {
     fn named(name: &str) -> Option<Kind> {
         Some(match name {
             "Iterable" => Kind::Iterable,
+            "Iterator" => Kind::Iterator,
             "Sequence" => Kind::Sequence,
             "Mapping" => Kind::Mapping,
             "KeysView" => Kind::KeysView,
@@ -67,10 +69,10 @@ impl Kind {
     }
 
     /// The class of the module `dict` of the prelude whose copies the type
-    /// takes, and `None` for `Iterable` and `Sequence`.
+    /// takes, and `None` for `Iterable`, `Iterator` and `Sequence`.
     fn dict_class(self) -> Option<&'static str> {
         match self {
-            Kind::Iterable | Kind::Sequence => None,
+            Kind::Iterable | Kind::Iterator | Kind::Sequence => None,
             Kind::Mapping => Some("Dict"),
             Kind::KeysView => Some("DictKeys"),
             Kind::ValuesView => Some("DictValues"),
@@ -81,7 +83,7 @@ impl Kind {
     /// Returns `true` if `len` takes a value of the type, `false`
     /// otherwise.
     pub(super) fn has_len(self) -> bool {
-        self != Kind::Iterable
+        !matches!(self, Kind::Iterable | Kind::Iterator)
     }
 }
 
@@ -231,8 +233,10 @@ impl Lowering<'_, '_> {
             _ => structure.kind,
         };
         let types = match kind {
-            Kind::Iterable | Kind::Sequence if method.gives_items() => vec![structure.item],
-            Kind::Iterable | Kind::Sequence => Vec::new(),
+            Kind::Iterable | Kind::Iterator | Kind::Sequence if method.gives_items() => {
+                vec![structure.item]
+            }
+            Kind::Iterable | Kind::Iterator | Kind::Sequence => Vec::new(),
             _ => structure.args.into_iter().chain(default).collect(),
         };
         // The key of `[]` and of `get` on a `Mapping` takes the rep of the
@@ -441,6 +445,7 @@ impl Lowering<'_, '_> {
     fn takes(&self, kind: Kind, class: ClassId) -> bool {
         match kind {
             Kind::Iterable => true,
+            Kind::Iterator => self.is_iterator(class),
             Kind::Sequence => {
                 self.is_tuple_like(class)
                     || self.list_object(Rep::Object(class)).is_some()

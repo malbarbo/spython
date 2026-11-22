@@ -705,8 +705,7 @@ fn an_iterator_parameter_takes_any_iterator() {
 }
 
 /// An iterator goes to an `Iterator[T]` whose items are wider than its
-/// own through an adapter that converts each item, and a variable of
-/// the wider type gives the converted items.
+/// own, and a variable of the wider type gives the converted items.
 #[test]
 fn an_iterator_converts_its_items_to_a_wider_type() {
     same_as_cpython(
@@ -750,7 +749,8 @@ fn an_iterator_converts_its_items_to_a_wider_type() {
     );
 }
 
-/// The adapter of an iterator writes the `repr` of the iterator inside.
+/// An iterator in a variable of `Iterator[T]` writes the name of its
+/// builtin.
 #[test]
 fn a_converted_iterator_writes_the_name_of_its_builtin() {
     let output = run(
@@ -765,6 +765,45 @@ fn a_converted_iterator_writes_the_name_of_its_builtin() {
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
         "<enumerate object>\n"
+    );
+}
+
+/// An iterator in a variable of a wider `Iterator[T]` is the same object,
+/// and a `for` over one name consumes the other.
+#[test]
+fn an_iterator_keeps_its_identity_in_a_wider_type() {
+    same_as_cpython(
+        "an_iterator_keeps_its_identity_in_a_wider_type",
+        indoc! {"
+            from typing import Iterator
+
+
+            def mostra(x: Iterator[tuple[int | None, str]]) -> None:
+                for p in x:
+                    print(p)
+
+
+            it = enumerate('abc')
+            e: Iterator[tuple[int | None, str]] = it
+            print(e is it, e == it, e != it)
+            for p in e:
+                print(p)
+                break
+            for p in it:
+                print(p)
+            for p in e:
+                print(p)
+            f: Iterator[tuple[int | None, str]] = enumerate('qr')
+            g = f
+            print(g is f)
+            mostra(g)
+            mostra(f)
+            h: Iterator[tuple[int | None, str]] = enumerate('s')
+            if len('a') == 1:
+                h = zip([7], 'z')
+            for p in h:
+                print(p)
+        "},
     );
 }
 
