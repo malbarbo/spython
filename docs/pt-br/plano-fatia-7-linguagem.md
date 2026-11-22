@@ -1431,6 +1431,40 @@ Os commits:
 5. `compiler: give iter over an Iterator a function of its own`
 6. `docs: record how the iterator of item 24 keeps its object`
 
+### O item 24a
+
+O usuário decidiu os pontos abertos em 22/nov/2026. Uma comparação de
+ordem entre dois `bool`, como `b < c`, `max(b, c)` e `sorted([b, c])`,
+continua, porque os dois lados têm o mesmo tipo. O `float(b)` continua,
+como conversão explícita, ao lado de `int(b)`. O `x ** 2` com `x` de
+`float` continua, porque o `__pow__` do `float` declara um expoente
+`int` e devolve `float`. O `n ** x` e o `pow(n, x)` com `n` de `int` e
+`x` de `float` saem, como `1.5 + 1`.
+
+Uma variável de tipo não junta tipos sem relação. Ela aceita os tipos
+dos argumentos só quando todos cabem no maior deles, e vira esse maior.
+`par(A(), B())`, com `B` derivada de `A`, dá `A`, e `par(1, 1.5)`,
+`par(1, "a")`, `par(1, None)`, `max(x, n)` e `max(1, "a")` são erros.
+A literal sem contexto segue a mesma regra, então `[1, "a"]` e `[n, x]`
+são erros, e `xs: list[int | str] = [1, "a"]` continua.
+
+O `sum` tem duas sobrecargas no typeshed do fork, `sum(Iterable[int])
+-> int` e `sum(Iterable[T], start: T) -> T`. O CPython começa a soma do
+`int` 0, então `sum(xs)` de uma lista de `float` soma um `int` a um
+`float`, e devolve o `int` 0 para a lista vazia. O aluno escreve
+`sum(xs, 0.0)`, e a nota do engine sugere o `0.0`.
+
+O fork faz o resto sob o `strict_numbers`. Os operadores binários, o
+unário e a ordem deixam de ler um `bool` como `int`, e o `bool` literal
+perde o caminho próprio de `True + 1`. O `&`, o `|` e o `^` do `bool`
+aceitam só outro `bool`. O `bool` não herda os membros do `int`, salvo
+`__bool__`, `__int__`, `__float__`, `__hash__`, a igualdade, a ordem e
+os de texto, então ele deixa de satisfazer `SupportsIndex` e
+`SupportsAbs`. O `float` de um parâmetro de stub deixa de aceitar `int`,
+e `SupportsFloat | SupportsIndex` num parâmetro de stub vale `float`,
+como no `math.sqrt`. O compilador perde o `BoolAsInt` e o `IntAsFloat`
+desses lugares, e os dois ficam só nas conversões explícitas.
+
 ## Testes
 
 - Cada parte traz os testes do que compila, em `compiler/tests/run/`, com
