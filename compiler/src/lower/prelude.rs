@@ -804,9 +804,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The function `name` of `unit`, a module of the prelude, for a call
     /// at `node` with arguments of `args`, with the declared type of each
-    /// parameter and the names of its type variables. A generic function gives the copy for the reps that the
-    /// arguments give to its type variables. `None` when the module has no
-    /// such function.
+    /// parameter and the names of its type variables. A generic function
+    /// gives the copy for the reps that the arguments give to its type
+    /// variables. `None` when the module has no such function.
     fn prelude_for(
         &self,
         node: &impl Ranged,

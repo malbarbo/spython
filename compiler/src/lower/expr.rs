@@ -118,8 +118,8 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// `left op right` at `b`, where `left` comes with its node, whose
-    /// result holds the left value and the right one. The left value that `or` gives is true, so it is not
-    /// `None`.
+    /// result holds the left value and the right one. The left value that
+    /// `or` gives is true, so it is not `None`.
     fn logic_value(
         &self,
         b: &ast::ExprBoolOp,
