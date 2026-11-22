@@ -49,12 +49,6 @@ pub(super) struct Classes<'a> {
     pub slots: Vec<Slot>,
     /// The place of each slot in `slots`.
     pub slot_ids: HashMap<(ClassId, Key), usize>,
-    /// The number of slots that [`Lowering::resolve_slots`] has defined,
-    /// which are the first ones of `slots`.
-    pub resolved: usize,
-    /// The number of classes in `instantiated` when
-    /// [`Lowering::resolve_slots`] defined the slots.
-    pub resolved_with: usize,
     /// The copy of each generic class of the prelude, by the file and the
     /// name of the class and what each of its type variables stands for.
     pub copies: HashMap<(File, String, Vec<TypeArg>), ClassId>,
@@ -133,6 +127,9 @@ pub(super) struct Slot {
     class: ClassId,
     key: Key,
     func: FuncId,
+    /// The classes that the function of the slot tests, and `None` until
+    /// [`Lowering::resolve_slots`] defines it.
+    made: Option<Vec<ClassId>>,
 }
 
 impl<'a> Classes<'a> {
@@ -1586,47 +1583,48 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut classes = self.classes.borrow_mut();
         let slot = classes.slots.len();
         classes.slot_ids.insert((class, key.clone()), slot);
-        classes.slots.push(Slot { class, key, func });
+        classes.slots.push(Slot {
+            class,
+            key,
+            func,
+            made: None,
+        });
         func
     }
 
-    /// Defines the function of each slot that waits, with the function
-    /// that each class that the program makes has for the call, and
-    /// returns `true` if a slot waited. A slot without a class gives code
-    /// that never runs, a slot of one function calls it in its place, and
-    /// a slot of more functions tests the exact class of the object. The
-    /// code of a function that a slot calls may make an object of a class
-    /// that the slots did not see, and then each slot waits again.
+    /// Defines the function of each slot whose classes changed, with the
+    /// function that each class that the program makes has for the call,
+    /// and returns `true` if a slot changed, `false` otherwise. A slot
+    /// without a class gives code that never runs, a slot of one function
+    /// calls it in its place, and a slot of more functions tests the exact
+    /// class of the object. The code of a function that a slot calls may
+    /// make an object of a class that the slots did not see, and then the
+    /// slots of its ancestors change again.
     pub(super) fn resolve_slots(&self) -> Result<bool, Error> {
-        {
-            let mut classes = self.classes.borrow_mut();
-            if classes.instantiated.len() > classes.resolved_with {
-                classes.resolved = 0;
-                classes.resolved_with = classes.instantiated.len();
-            }
-        }
-        let start = self.classes.borrow().resolved;
+        let mut changed = false;
+        let mut index = 0;
         loop {
             let next = {
                 let mut classes = self.classes.borrow_mut();
-                let next = classes
-                    .slots
-                    .get(classes.resolved)
-                    .map(|slot| (slot.class, slot.key.clone(), slot.func));
-                classes.resolved += usize::from(next.is_some());
-                next
-            };
-            let Some((class, key, func)) = next else {
-                break;
-            };
-            let made: Vec<ClassId> = {
-                let classes = self.classes.borrow();
-                classes
+                let Some(slot) = classes.slots.get(index) else {
+                    break;
+                };
+                let (class, key, func) = (slot.class, slot.key.clone(), slot.func);
+                let made: Vec<ClassId> = classes
                     .descendants(class)
                     .into_iter()
                     .filter(|class| classes.instantiated.contains(class))
-                    .collect()
+                    .collect();
+                let slot = classes.slots.get_mut(index).expect("a slot");
+                index += 1;
+                if slot.made.as_ref() == Some(&made) {
+                    continue;
+                }
+                slot.made = Some(made.clone());
+                (class, key, func, made)
             };
+            changed = true;
+            let (class, key, func, made) = next;
             let arms = made
                 .into_iter()
                 .map(|exact| {
@@ -1657,7 +1655,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 self.define(func, false, body);
             }
         }
-        Ok(self.classes.borrow().resolved > start)
+        Ok(changed)
     }
 
     /// The rep of the first parameter of `func`, a method.
