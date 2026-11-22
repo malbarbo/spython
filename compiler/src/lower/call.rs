@@ -407,13 +407,13 @@ impl<'a> Lowering<'a, '_> {
             return self.special_len(call, operand);
         }
         if operand.rep() == Rep::Uniform
-            && self
-                .structure(arg)
-                .is_some_and(|structure| structure.kind.has_len())
+            && let Some(structure) = self.structure(arg)
+            && structure.kind.has_len()
         {
             let site = self.site(call.range());
             let call = (operand, Vec::new());
-            return Ok(self.structural_method(arg, Method::Len, call, Rep::Int, site));
+            let len = (Rep::Int, None);
+            return Ok(self.structural_method((arg, structure), Method::Len, call, len, site));
         }
         if operand.rep() != Rep::Str {
             return Err(unsupported(arg, "len of this type"));

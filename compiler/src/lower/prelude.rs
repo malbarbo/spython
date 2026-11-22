@@ -153,8 +153,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         {
             return self.call_method(call, attr, receiver, method);
         }
-        if receiver.rep() == Rep::Uniform && self.structure(&attr.value).is_some() {
-            return self.structural_attr_call(call, attr, receiver);
+        if receiver.rep() == Rep::Uniform
+            && let Some(structure) = self.structure(&attr.value)
+        {
+            return self.structural_attr_call(call, attr, (receiver, structure));
         }
         let class = match receiver.rep() {
             Rep::Str => "str",

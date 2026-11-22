@@ -7,7 +7,7 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, widen};
 use super::generator::Consume;
-use super::structural::{Kind, Method};
+use super::structural::{Kind, Method, Structure};
 use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -277,22 +277,31 @@ impl<'a> Lowering<'a, '_> {
                     let index = self.expr(&sub.slice)?;
                     return self.special_getitem(sub, value, index);
                 }
-                if value.rep() == Rep::Uniform
-                    && let Some(item) = self.sequence_item(&sub.value)
-                {
-                    return self.sequence_subscript(expr, sub, value, item.rep);
-                }
-                if value.rep() == Rep::Uniform
-                    && self
-                        .structure(&sub.value)
-                        .is_some_and(|structure| structure.kind == Kind::Mapping)
-                {
-                    let ret = self
-                        .rep_of(expr_shape(self.model(), expr))
-                        .ok_or_else(|| unsupported(expr, "a subscript of this type"))?;
-                    let call = (value, vec![self.expr(&sub.slice)?]);
-                    let site = self.site(sub.range());
-                    return Ok(self.structural_method(&sub.value, Method::Item, call, ret, site));
+                let structure = match value.rep() {
+                    Rep::Uniform => self.structure(&sub.value),
+                    _ => None,
+                };
+                match structure {
+                    Some(structure) if structure.kind == Kind::Sequence => {
+                        return self.sequence_subscript(expr, sub, value, structure);
+                    }
+                    Some(structure) if structure.kind == Kind::Mapping => {
+                        let ret = self
+                            .rep_of(expr_shape(self.model(), expr))
+                            .ok_or_else(|| unsupported(expr, "a subscript of this type"))?;
+                        let call = (value, vec![self.expr(&sub.slice)?]);
+                        let site = self.site(sub.range());
+                        let structure = (&*sub.value, structure);
+                        let ret = (ret, None);
+                        return Ok(self.structural_method(
+                            structure,
+                            Method::Item,
+                            call,
+                            ret,
+                            site,
+                        ));
+                    }
+                    _ => {}
                 }
                 if value.rep() != Rep::Str {
                     return Err(unsupported(&*sub.value, "a subscript of this type"));
@@ -421,15 +430,15 @@ impl<'a> Lowering<'a, '_> {
         })
     }
 
-    /// `sub`, the subscript `expr` of `value`, a uniform value of a
-    /// `Sequence` whose items have the rep `item`. A slice gives a value of
-    /// the class of `value`.
+    /// `sub`, the subscript `expr` of `value`, a uniform value of the
+    /// `Sequence` of `structure`. A slice gives a value of the class of
+    /// `value`.
     fn sequence_subscript(
         &self,
         expr: &ast::Expr,
         sub: &ast::ExprSubscript,
         value: Expr,
-        item: Rep,
+        structure: Structure,
     ) -> Result<Expr, Error> {
         let site = self.site(sub.range());
         if let ast::Expr::Slice(slice) = &*sub.slice {
@@ -440,12 +449,15 @@ impl<'a> Lowering<'a, '_> {
                 .map(|bound| widen(bound, Rep::Uniform))
                 .collect();
             let call = (value, bounds);
-            let slice = Method::Slice;
-            return Ok(self.structural_method(&sub.value, slice, call, Rep::Uniform, site));
+            let ret = (Rep::Uniform, None);
+            let structure = (&*sub.value, structure);
+            return Ok(self.structural_method(structure, Method::Slice, call, ret, site));
         }
         let index = self.int_operand(&sub.slice)?;
         let call = (value, vec![index]);
-        let item = self.structural_method(&sub.value, Method::Item, call, item, site);
+        let ret = (structure.item.rep, None);
+        let structure = (&*sub.value, structure);
+        let item = self.structural_method(structure, Method::Item, call, ret, site);
         self.narrowed_place(expr, item, "the item", sub.range())
     }
 
@@ -1049,7 +1061,9 @@ impl<'a> Lowering<'a, '_> {
                 }
                 let site = self.site(c.range());
                 let call = (s, vec![sub]);
-                let is_in = self.structural_method(right, Method::Contains, call, Rep::Bool, site);
+                let ret = (Rep::Bool, None);
+                let structure = (right, structure);
+                let is_in = self.structural_method(structure, Method::Contains, call, ret, site);
                 return Ok(match op {
                     ast::CmpOp::In => is_in,
                     _ => Expr::Not(Box::new(is_in)),

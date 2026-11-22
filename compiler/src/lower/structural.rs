@@ -102,7 +102,7 @@ pub(super) struct Structure {
     pub(super) kind: Kind,
     args: Vec<TypeArg>,
     /// The type of the items that the `for` gives.
-    item: TypeArg,
+    pub(super) item: TypeArg,
 }
 
 /// The method of a [`Structural`].
@@ -173,60 +173,33 @@ impl Lowering<'_, '_> {
         Some(Structure { kind, args, item })
     }
 
-    /// The type of the items of `node`, a `Sequence`, and `None` for a
-    /// value of another type.
-    pub(super) fn sequence_item(&self, node: &ast::Expr) -> Option<TypeArg> {
-        self.structure(node)
-            .filter(|structure| structure.kind == Kind::Sequence)
-            .map(|structure| structure.item)
-    }
-
-    /// The copy of `Iter[T]` of the prelude for `node`, a value of a
-    /// structural type whose `for` gives items of `T`, and `None` for a
-    /// value of another type.
-    pub(super) fn structural_iterator(&self, node: &ast::Expr) -> Option<ClassId> {
-        let structure = self.structure(node)?;
-        Some(self.prelude_class_named("iterators", "Iter", vec![structure.item]))
-    }
-
-    /// The iterator of `iter`, a copy of `Iter[T]`, that `method`, `iter`
-    /// or `reversed`, gives for `value`, a uniform value of `node`, whose
+    /// The iterator, a copy of `Iter[T]`, that `method`, `iter` or
+    /// `reversed`, gives for `value`, a uniform value of `node`, whose
     /// `for` gives items of `T`.
     pub(super) fn structural_iter(
         &self,
-        node: &ast::Expr,
-        (value, iter): (Expr, ClassId),
+        (node, structure): (&ast::Expr, Structure),
+        value: Expr,
         method: Method,
         site: Site,
     ) -> Expr {
-        self.structural_method(node, method, (value, Vec::new()), Rep::Object(iter), site)
+        let iter = self.prelude_class_named("iterators", "Iter", vec![structure.item.clone()]);
+        let ret = (Rep::Object(iter), None);
+        self.structural_method((node, structure), method, (value, Vec::new()), ret, site)
     }
 
-    /// The call of `method` on `value`, a uniform value of `node`, a value
-    /// of a structural type, with `args` after the value, as a value of
-    /// `ret`.
+    /// The call of `method` on `value`, a uniform value of `node`, whose
+    /// structural type is `structure`, with `args` after the value, as a
+    /// value of `ret`. `default` is the type of the default of a `get`,
+    /// when the call gives one.
     pub(super) fn structural_method(
         &self,
-        node: &ast::Expr,
-        method: Method,
-        (value, args): (Expr, Vec<Expr>),
-        ret: Rep,
-        site: Site,
-    ) -> Expr {
-        self.structural_method_with(node, method, (value, args), (ret, None), site)
-    }
-
-    /// [`Self::structural_method`], with the type of `default`, the
-    /// default of a `get`, when the call gives one.
-    fn structural_method_with(
-        &self,
-        node: &ast::Expr,
+        (node, structure): (&ast::Expr, Structure),
         method: Method,
         (value, args): (Expr, Vec<Expr>),
         (ret, default): (Rep, Option<TypeArg>),
         site: Site,
     ) -> Expr {
-        let structure = self.structure(node).expect("a value of a structural type");
         // `iter` takes the classes of an `Iterable`, which the functions of
         // each structural type share, and of an `Iterator`, which has the
         // copies of `Iter` alone.
@@ -272,23 +245,22 @@ impl Lowering<'_, '_> {
     }
 
     /// `call`, the call of the method `attr` on `receiver`, a uniform value
-    /// of a structural type, which is `index` or `count` of a `Sequence`,
-    /// or `get`, `keys`, `values` or `items` of a `Mapping`. The arguments
-    /// run in order, after the value.
+    /// of the structural type `structure`. The method is `index` or `count`
+    /// of a `Sequence`, or `get`, `keys`, `values` or `items` of a
+    /// `Mapping`. The arguments run in order, after the value.
     pub(super) fn structural_attr_call(
         &self,
         call: &ast::ExprCall,
         attr: &ast::ExprAttribute,
-        receiver: Expr,
+        (receiver, structure): (Expr, Structure),
     ) -> Result<Expr, Error> {
-        let kind = self.structure(&attr.value).map(|structure| structure.kind);
-        let (method, least, most) = match (kind, attr.attr.as_str()) {
-            (Some(Kind::Sequence), "index") => (Method::Index, 1, 3),
-            (Some(Kind::Sequence), "count") => (Method::Count, 1, 1),
-            (Some(Kind::Mapping), "get") => (Method::Get, 1, 2),
-            (Some(Kind::Mapping), "keys") => (Method::Keys, 0, 0),
-            (Some(Kind::Mapping), "values") => (Method::Values, 0, 0),
-            (Some(Kind::Mapping), "items") => (Method::Items, 0, 0),
+        let (method, least, most) = match (structure.kind, attr.attr.as_str()) {
+            (Kind::Sequence, "index") => (Method::Index, 1, 3),
+            (Kind::Sequence, "count") => (Method::Count, 1, 1),
+            (Kind::Mapping, "get") => (Method::Get, 1, 2),
+            (Kind::Mapping, "keys") => (Method::Keys, 0, 0),
+            (Kind::Mapping, "values") => (Method::Values, 0, 0),
+            (Kind::Mapping, "items") => (Method::Items, 0, 0),
             _ => return Err(unsupported(call, "a call of this method")),
         };
         let given = &call.arguments.args;
@@ -321,7 +293,8 @@ impl Lowering<'_, '_> {
         };
         let site = self.site(call.range());
         let call = (receiver, args);
-        Ok(self.structural_method_with(&attr.value, method, call, (ret, default), site))
+        let value = (&*attr.value, structure);
+        Ok(self.structural_method(value, method, call, (ret, default), site))
     }
 
     /// The call of the function of `call` with `args`, the value first.

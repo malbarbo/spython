@@ -10,7 +10,7 @@ use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape};
 
 use super::call::{is_builtins, is_module};
 use super::class::{generated_call, param, widen};
-use super::structural::Method;
+use super::structural::{Kind, Method};
 use super::{Lowering, TypeArg, read, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
@@ -178,9 +178,9 @@ impl<'a> Lowering<'a, '_> {
             return Ok(value);
         }
         if value.rep() == Rep::Uniform
-            && let Some(class) = self.structural_iterator(node)
+            && let Some(structure) = self.structure(node)
         {
-            return Ok(self.structural_iter(node, (value, class), Method::Iter, site));
+            return Ok(self.structural_iter((node, structure), value, Method::Iter, site));
         }
         self.method_iter(node, value, ("iter", "StrIter"), site)
     }
@@ -464,10 +464,11 @@ impl<'a> Lowering<'a, '_> {
         let value = self.iterable(node)?;
         let site = self.site(call.range());
         if value.rep() == Rep::Uniform
-            && self.sequence_item(node).is_some()
-            && let Some(class) = self.structural_iterator(node)
+            && let Some(structure) = self.structure(node)
+            && structure.kind == Kind::Sequence
         {
-            return Ok(self.structural_iter(node, (value, class), Method::Reversed, site));
+            let value = self.structural_iter((node, structure), value, Method::Reversed, site);
+            return Ok(value);
         }
         self.method_iter(node, value, ("reversed", "StrRevIter"), site)
     }

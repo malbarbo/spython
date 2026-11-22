@@ -457,7 +457,7 @@ impl<'a> Lowering<'a, '_> {
                     && self.tuple_copy(seq.rep()).is_none()
                     && (self.is_iterator(class) || self.own_iter(class).is_some())
             }
-            Rep::Uniform => self.structural_iterator(iter).is_some(),
+            Rep::Uniform => self.structure(iter).is_some(),
             _ => false,
         };
         if by_iterator {
