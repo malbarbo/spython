@@ -821,7 +821,9 @@ impl<'a> Lowering<'a, '_> {
             }
             _ => None,
         };
-        let Some(class) = class else {
+        // CPython ends a loop over `map` or `filter` at a `StopIteration` of
+        // their function, and the `next` of the prelude has no exception.
+        let Some(class) = class.filter(|&class| class != Class::StopIteration) else {
             return Err(unsupported(exc, "a raise of this exception"));
         };
         let arg = match args {

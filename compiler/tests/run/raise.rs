@@ -47,7 +47,7 @@ fn a_raise_names_each_class_as_cpython_does() {
         "IOError",
         "EnvironmentError",
         "TimeoutError",
-        "StopIteration",
+        "StopAsyncIteration",
         "AttributeError",
         "NameError",
         "ImportError",
@@ -123,6 +123,9 @@ fn each_raise_outside_what_the_compiler_covers_has_its_own_message() {
         "}),
         "a class other than a dataclass or an Enum"
     );
+    for raise in ["raise StopIteration\n", "raise StopIteration('a')\n"] {
+        assert_eq!(unsupported(raise), "a raise of this exception");
+    }
     assert_eq!(
         unsupported("raise ValueError(1)\n"),
         "an exception with this argument"
