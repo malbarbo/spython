@@ -90,12 +90,12 @@ def hex(x: float) -> str:
             e -= step
         step //= 2
     lead = int(x)
-    rest = x - lead
+    rest = x - float(lead)
     digits = ""
     for _ in range(13):
         rest *= 16.0
         d = int(rest)
-        rest -= d
+        rest -= float(d)
         digits += chr(hex_digit(d))
     exponent = "+" + str(e)
     if e < 0:
@@ -209,7 +209,7 @@ def from_bits(digits: list[int], exp: int) -> float:
     for k in range(keep):
         mantissa *= 2.0
         if k < size:
-            mantissa += bit(digits, first, k)
+            mantissa += float(bit(digits, first, k))
     if keep < size and bit(digits, first, keep) == 1:
         if mantissa % 2.0 == 1.0 or any_bit_after(digits, first, keep):
             mantissa += 1.0
