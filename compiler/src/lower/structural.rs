@@ -728,19 +728,13 @@ impl Lowering<'_, '_> {
     /// The call of `func`, a method of a class of the prelude, on `object`,
     /// with `args`, and `None` when a parameter does not hold its argument.
     fn arm_call(&self, func: FuncId, object: Expr, args: Vec<Expr>) -> Option<Expr> {
-        let sig = self.funcs.borrow().get(func).clone();
+        let params = self.funcs.borrow().get(func).params.clone();
         let args = args
             .into_iter()
-            .zip(sig.params.get(1..)?)
+            .zip(params.get(1..)?)
             .map(|(arg, rep)| self.coerce(arg, *rep))
             .collect::<Option<Vec<_>>>()?;
-        let object = widen(object, self.self_rep(func));
-        Some(generated_call(
-            func,
-            std::iter::once(object).chain(args).collect(),
-            sig.ret,
-            Site::NONE,
-        ))
+        Some(self.call_own(func, object, args, Site::NONE))
     }
 
     /// Returns `true` if the checker may take an object of `class` as a

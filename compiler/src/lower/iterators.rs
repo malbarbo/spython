@@ -215,7 +215,7 @@ impl<'a> Lowering<'a, '_> {
             None => None,
         };
         let func = func.ok_or_else(|| unsupported(node, "an iterable of this type"))?;
-        Ok(self.call_own(func, value, site))
+        Ok(self.call_own(func, value, Vec::new(), site))
     }
 
     /// The method `iter` of `class`, a class of the prelude that is no
@@ -234,16 +234,18 @@ impl<'a> Lowering<'a, '_> {
         self.is_copy(class, "dict", "DictKeys") || self.is_copy(class, "dict", "DictItems")
     }
 
-    /// The call of `method`, a method without parameters other than `self`,
-    /// on `object`.
-    pub(super) fn call_own(&self, method: FuncId, object: Expr, site: Site) -> Expr {
+    /// The call of `method` on `object`, with `args` after it.
+    pub(super) fn call_own(
+        &self,
+        method: FuncId,
+        object: Expr,
+        args: Vec<Expr>,
+        site: Site,
+    ) -> Expr {
         let rep = self.funcs.borrow().get(method).ret;
-        generated_call(
-            method,
-            vec![widen(object, self.self_rep(method))],
-            rep,
-            site,
-        )
+        let object = widen(object, self.self_rep(method));
+        let args = std::iter::once(object).chain(args).collect();
+        generated_call(method, args, rep, site)
     }
 
     /// `range(stop)`, `range(start, stop)` or `range(start, stop, step)`
@@ -282,7 +284,7 @@ impl<'a> Lowering<'a, '_> {
     fn next_call(&self, it: Expr, site: Site) -> Expr {
         let class = it.rep().class().expect("an iterator");
         let method = self.method(class, "next").expect("an iterator with next");
-        self.call_own(self.dispatched(class, method), it, site)
+        self.call_own(self.dispatched(class, method), it, Vec::new(), site)
     }
 
     /// `for target in ...` over `it`, an iterator, with the code that

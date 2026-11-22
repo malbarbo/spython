@@ -1811,7 +1811,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let copy = self.copy_generic(class).is_some();
         if let Some(method) = self.method(class, "type_name").filter(|_| copy) {
             let func = method.func.expect("a method without type variables");
-            return self.call_own(func, object, Site::NONE);
+            return self.call_own(func, object, Vec::new(), Site::NONE);
         }
         let classes = self.classes.borrow();
         let declared = classes.get(class);
