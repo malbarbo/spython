@@ -1280,6 +1280,42 @@ como valores.
 4. `compiler: add the methods of Mapping over a uniform value`, com as
    views de `KeysView`, `ValuesView` e `ItemsView`
 
+#### O que a implementação mudou
+
+O plano dizia que uma classe cujo item não alarga não chega ao braço,
+porque o checker recusa o programa. O checker aceita uma tupla que pode
+ser uma `NamedTuple` numa tupla de outros tipos, e uma função numa
+função de outro tipo, e o compilador não converte esses itens. A função
+gerada recusa o programa com "an iterable whose items do not convert"
+quando uma classe que o programa faz pode chegar ali e não tem braço. A
+recusa é cautelosa: basta o programa declarar uma `NamedTuple` com
+campos que caibam.
+
+Um valor de `Iterable` pode ser um objeto de qualquer classe, como um
+valor de `object`, e o `==`, o `str` e a verdade dele têm um braço por
+classe do programa. O `in`, o `index` e o `count` com um argumento que o
+método da classe não aceita vão para o módulo `sequence` do prelude, que
+compara o argumento com cada item e lança as mensagens de cada classe
+do CPython. Um argumento `None` passa como valor uniforme, porque um
+parâmetro não guarda um valor `None`.
+
+As chaves de um `Mapping` têm o tipo do `Mapping`, porque o tipo é
+invariante nelas, e o braço chama o método do `dict` sem converter a
+chave. O `in` com uma chave de outro tipo vai para `contains_object` do
+`Dict`, que procura a chave pelo `hash`, como o CPython. O `hash` de um
+valor uniforme ganhou um braço que lança o `TypeError` do CPython para
+um objeto sem `hash`. O `in` de um par de outros tipos numa view de
+pares vai para `contains_pair`. O `get` com um default chama `get_or`
+com o tipo do default. As views do `typing` não têm `reversed`, e o
+compilador recusa a comparação de uma view de chaves ou de pares, como
+no `dict`.
+
+Ficam de fora o `in` sobre um `Iterable` que não é `Sequence`, que
+precisaria de um braço para cada classe e consumiria um iterador, o
+`isinstance` sobre um valor uniforme, que fica com o item 32, e o
+`index` e o `count` com argumentos nomeados. O `sum`, o `sorted` e o
+`list` de um valor uniforme ficam com os builtins do item 25.
+
 ## Testes
 
 - Cada parte traz os testes do que compila, em `compiler/tests/run/`, com
