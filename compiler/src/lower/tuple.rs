@@ -605,12 +605,9 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// Returns `true` if a tuple of `from`, which may be `None` too, or an
-    /// iterator of `from` converts to a value of `rep`, `false` otherwise.
+    /// Returns `true` if a tuple of `from`, which may be `None` too,
+    /// converts to a value of `rep`, `false` otherwise.
     pub(super) fn converts(&self, rep: Rep, from: Rep) -> bool {
-        if self.iterator_adapter(from, rep).is_some() {
-            return true;
-        }
         match (from, rep) {
             (Rep::Object(class), Rep::Object(target) | Rep::ObjectOrNone(target))
             | (Rep::ObjectOrNone(class), Rep::ObjectOrNone(target)) => {

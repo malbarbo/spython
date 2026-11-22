@@ -17,21 +17,6 @@ impl<'a> Lowering<'a, '_> {
     /// The variable that `target` names, with `value` as a value of its
     /// rep.
     pub(super) fn target(&self, target: &ast::Expr, value: Expr) -> Result<(Place, Expr), Error> {
-        // The checker narrows a variable of an iterator to the class of the
-        // iterator that an assignment converted, and so gives to the items
-        // a type narrower than the items of the converted iterator have.
-        let value = match target {
-            ast::Expr::Name(name) => match self.find_var(name.id.as_str()) {
-                Some((_, rep)) if !self.holds(rep, value.rep()) && self.holds(value.rep(), rep) => {
-                    Expr::Narrow {
-                        value: Box::new(value),
-                        rep,
-                    }
-                }
-                _ => value,
-            },
-            _ => value,
-        };
         let (place, rep) = self.place(target, value.rep())?;
         Ok((
             place,
@@ -293,11 +278,7 @@ impl<'a> Lowering<'a, '_> {
                 .rep_of(shape)
                 .ok_or_else(|| unsupported(node, "a variable of this type"))?,
         };
-        // A variable of an iterator holds an object of `IterAs` when the
-        // assignment converted the iterator, whose class the checker
-        // gives to the read.
-        let converted = narrowed.class().is_some() && !self.holds(rep, narrowed);
-        Ok(if narrowed == rep || converted {
+        Ok(if narrowed == rep {
             load
         } else {
             self.narrow(load, narrowed, self.site(node.range()))
