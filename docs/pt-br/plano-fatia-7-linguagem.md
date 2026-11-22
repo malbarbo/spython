@@ -309,7 +309,10 @@ A parte tem quatro etapas, cada uma com o seu portão.
 47. `try` com `except`, `except E as e`, `except (A, B)`, `except:` e
     `else`, `raise` de uma classe e de um objeto e o `raise` sozinho, a
     classe de exceção do aluno com campos, métodos e `__str__`, a
-    exceção como valor e o `RecursionError` capturável.
+    exceção como valor e o `RecursionError` capturável. Um teste
+    captura o `RuntimeError` de um `dict` e de um `set` que mudam de
+    tamanho num `for` e mostra que o erro se repete no iterador mesmo
+    depois que o tamanho volta ao de antes, como no CPython.
 48. `finally`, com `return`, `break` e `continue` dentro do `try` e do
     `finally`, `with` com várias expressões e entre parênteses, `del` de
     um nome, de um item e de uma fatia, e `exit()` e `quit()` com
