@@ -270,8 +270,9 @@ análise achou.
 38. `__call__`, `__abs__`, `__int__`, `__float__`, `__pos__`,
     `__invert__`, `__index__`, `__round__`, `__delitem__`, `__reversed__`,
     `__lshift__`, `__rshift__` e os refletidos, o `hash` e o `id` de
-    identidade para uma classe sem `__eq__`, e `NotImplemented` nos
-    métodos de operador.
+    identidade para uma classe sem `__eq__`, o endereço no `repr` padrão
+    das classes do aluno e dos iteradores do prelude, e `NotImplemented`
+    nos métodos de operador.
 39. A classe genérica do aluno, com `class C[T]`, `TypeVar` e `Generic`.
 40. A classe dentro de função e a classe dentro de classe.
 41. O `...` como corpo de um método, de um `Protocol`, de um `overload` e
@@ -625,7 +626,13 @@ campo.
 O `print` escreve o endereço como o CPython, em `<__main__.C object at
 0x7f0000000010>`, `<function f at 0x...>`, `<function f.<locals>.g at
 0x...>` e `<bound method C.m of <__main__.C object at 0x...>>`, e
-`hex(id(c))` dá o mesmo número que o `print(c)`. O número difere do
+`hex(id(c))` dá o mesmo número que o `print(c)`. Os iteradores do
+prelude seguem a mesma regra, porque o `__repr__` deles, escrito em
+Python, chama a intrínseca do `repr` padrão. Assim `print(enumerate(xs))`
+escreve `<enumerate object at 0x...>`, e o mesmo vale para `map`,
+`filter`, `zip`, `reversed` e os iteradores de lista, `range`, `dict` e
+`set`. Até esse item, o `repr` deles e o das classes do aluno saem sem
+endereço. O número difere do
 CPython, que também não o fixa entre duas execuções, e os testes trocam
 `0x[0-9a-f]+` por um marcador nas duas saídas. A ordem de um `set` de
 objetos com hash de identidade é a mesma em quase toda execução do
