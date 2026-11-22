@@ -312,7 +312,9 @@ A parte tem quatro etapas, cada uma com o seu portão.
     exceção como valor e o `RecursionError` capturável. Um teste
     captura o `RuntimeError` de um `dict` e de um `set` que mudam de
     tamanho num `for` e mostra que o erro se repete no iterador mesmo
-    depois que o tamanho volta ao de antes, como no CPython.
+    depois que o tamanho volta ao de antes, como no CPython. O
+    `raise StopIteration` deixa de ser recusado, e o `next()` de `map` e
+    de `filter` passa a capturar o `StopIteration` da função.
 48. `finally`, com `return`, `break` e `continue` dentro do `try` e do
     `finally`, `with` com várias expressões e entre parênteses, `del` de
     um nome, de um item e de uma fatia, e `exit()` e `quit()` com
@@ -448,8 +450,11 @@ escrito em Python sobre o `next()`, e lança `StopIteration` no fim.
 
 O `next()` de `map` e de `filter` chama código do aluno. Um
 `StopIteration` lançado pela função do aluno termina o laço em silêncio no
-CPython, e por isso esse `next()` o captura e devolve `False`. Até a parte
-7h, ninguém lança `StopIteration`.
+CPython, e por isso esse `next()` o captura e devolve `False`. O `map`
+não termina com isso, e o `for` seguinte continua do próximo item. O
+`next(m)` sem default relança o mesmo `StopIteration`, com a mensagem que
+a função lhe deu. Até a parte 7h, ninguém lança `StopIteration`, e o
+compilador recusa o `raise StopIteration` do aluno.
 
 O adaptador do iterador do aluno é um `try` com `except StopIteration`
 do prelude, que devolve `False` de dentro do `except`. Esse `return`
