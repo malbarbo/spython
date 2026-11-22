@@ -164,41 +164,47 @@ impl Lowering<'_, '_> {
     /// The function that gives the `hash` of a uniform value, which
     /// [`Self::define_uniform_hash`] writes.
     fn uniform_hash(&self) -> FuncId {
-        if let Some((func, _)) = self.uniform_hash.get() {
-            return func;
-        }
-        let func = self.reserve(vec![Rep::Uniform], Rep::Hash);
-        self.uniform_hash.set(Some((func, 0)));
-        func
+        let known = (self.uniform_hash.borrow().as_ref()).map(|(func, _)| *func);
+        known.unwrap_or_else(|| {
+            let func = self.reserve(vec![Rep::Uniform], Rep::Hash);
+            *self.uniform_hash.borrow_mut() = Some((func, None));
+            func
+        })
     }
 
-    /// Writes the code of [`Self::uniform_hash`] when the program has made
-    /// a class since the last time. The code tests the exact class of an
-    /// object against each class, and a value of another type has the
+    /// Returns `true` if the program made an object of a class that the
+    /// code of [`Self::uniform_hash`] does not test, `false` otherwise.
+    pub(super) fn uniform_hash_stale(&self) -> bool {
+        (self.uniform_hash.borrow().as_ref())
+            .is_some_and(|(_, made)| made.as_ref() != Some(&self.made_classes()))
+    }
+
+    /// Writes the code of [`Self::uniform_hash`] when its classes changed.
+    /// The code tests the exact class of an object against each class whose
+    /// objects the program makes, and a value of another type has the
     /// `hash` of its type. Returns `true` if it writes the code, `false`
     /// otherwise.
     pub(super) fn define_uniform_hash(&self) -> Result<bool, Error> {
-        let Some((func, with)) = self.uniform_hash.get() else {
-            return Ok(false);
-        };
-        let classes = self.classes.borrow().list.len();
-        if with == classes {
-            return Ok(false);
-        }
+        let made = self.made_classes();
         // An arm may make a class, and the code gets its arm in the next
         // round.
-        self.uniform_hash.set(Some((func, classes)));
+        let func = (self.uniform_hash.borrow_mut().as_mut()).and_then(|(func, known)| {
+            (known.as_ref() != Some(&made)).then(|| {
+                *known = Some(made.clone());
+                *func
+            })
+        });
+        let Some(func) = func else {
+            return Ok(false);
+        };
         let uniform = || param(0, Rep::Uniform);
         let mut body = Vec::new();
-        for class in (0..classes).map(ClassId::new) {
+        let mut unhashable = Vec::new();
+        for class in made {
             let hash = match self.hash_source(class) {
                 Source::Identity => continue,
                 Source::Unhashable => {
-                    let raise =
-                        self.prelude_call_at("dict", "unhashable", vec![uniform()], Site::NONE)?;
-                    body.push(if_exact(uniform, class, |_| {
-                        vec![Stmt::Return(Some(raise))]
-                    }));
+                    unhashable.push(class);
                     continue;
                 }
                 _ => self.exact_hash(class)?,
@@ -210,6 +216,14 @@ impl Lowering<'_, '_> {
                     Rep::Hash,
                     Site::NONE,
                 )))]
+            }));
+        }
+        // An object without a `hash` raises, so its test goes after the
+        // tests of the objects that have one.
+        for class in unhashable {
+            let raise = self.prelude_call_at("dict", "unhashable", vec![uniform()], Site::NONE)?;
+            body.push(if_exact(uniform, class, |_| {
+                vec![Stmt::Return(Some(raise))]
             }));
         }
         body.push(Stmt::Return(Some(Expr::Hash(Box::new(uniform())))));

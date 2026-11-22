@@ -112,7 +112,7 @@ pub(crate) fn lower(
         uniform_repr: Cell::new(false),
         object_str: Cell::new(false),
         annotation: Cell::new(None),
-        uniform_hash: Cell::new(None),
+        uniform_hash: RefCell::new(None),
     };
     let suite = main.module.suite().as_slice();
     lowering.declare_vars(&Bindings::of(suite))?;
@@ -138,9 +138,6 @@ pub(crate) fn lower(
         lowering.uniform_repr.get() && (str_repr.is_none() || with_repr < classes())
     };
     let pending_str = |with_str| lowering.object_str.get() && with_str < classes();
-    // The lowering of a function may ask for the `hash` of a uniform value
-    // after the round wrote its code.
-    let pending_hash = || (lowering.uniform_hash.get()).is_some_and(|(_, with)| with < classes());
     loop {
         if pending(&str_repr, with_repr) {
             let classes = classes();
@@ -169,7 +166,9 @@ pub(crate) fn lower(
             && !tuple_eqs
             && !structurals
             && !hash
-            && !pending_hash()
+            // The lowering of a function may ask for the `hash` of a
+            // uniform value after the round wrote its code.
+            && !lowering.uniform_hash_stale()
             && !pending(&str_repr, with_repr)
             && !pending_str(with_str)
         {
@@ -379,8 +378,9 @@ struct Lowering<'a, 'db> {
     /// when the call is the value.
     annotation: Cell<Option<(File, TextRange, Rep)>>,
     /// The function that gives the `hash` of a uniform value, once a table
-    /// needs it, with the number of classes that its code knows.
-    uniform_hash: Cell<Option<(FuncId, usize)>>,
+    /// needs it, with the classes that its code tests, and `None` until
+    /// [`Lowering::define_uniform_hash`] writes it.
+    uniform_hash: RefCell<Option<(FuncId, Option<Vec<ClassId>>)>>,
 }
 
 #[derive(Default)]
