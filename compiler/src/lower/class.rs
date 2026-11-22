@@ -2561,6 +2561,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         class.known == Some(KnownClass::Object)
     }
 
+    /// Returns `true` if a value of `class` may be an object of any class
+    /// of the program, as a value of `object` or of a structural type,
+    /// `false` otherwise.
+    pub(super) fn holds_any_class(&self, class: &CheckerClass) -> bool {
+        self.is_object(class) || self.is_structural(class)
+    }
+
     pub(super) fn is_enum(&self, class: ClassId) -> bool {
         self.classes.borrow().get(class).kind == Kind::Enum
     }
@@ -2589,7 +2596,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `false` otherwise.
     fn takes_any_class(&self, shape: Option<&Shape>) -> bool {
         match shape {
-            Some(Shape::Instance(class, _)) => self.is_object(class),
+            Some(Shape::Instance(class, _)) => self.holds_any_class(class),
             Some(Shape::Union(shapes)) => {
                 shapes.iter().any(|shape| self.takes_any_class(Some(shape)))
             }
@@ -2606,7 +2613,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     fn add_classes_in(&self, shape: Option<Shape>, found: &mut Vec<ClassId>) {
         match shape {
-            Some(Shape::Instance(class, _)) if self.is_object(&class) => {
+            Some(Shape::Instance(class, _)) if self.holds_any_class(&class) => {
                 found.extend(self.all_classes());
             }
             Some(Shape::Union(shapes)) => {

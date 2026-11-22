@@ -994,3 +994,36 @@ fn an_iterable_raises_as_its_object() {
         "},
     );
 }
+
+#[test]
+fn an_iterable_compares_and_shows_its_object() {
+    same_as_cpython(
+        "an_iterable_compares_and_shows_its_object",
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import Iterable
+
+
+            @dataclass
+            class P:
+                x: int
+
+
+            def mostra(xs: Iterable[object], ys: Iterable[object]) -> None:
+                print(xs == ys, xs != ys)
+                print(f'{xs}', str(xs), repr(xs))
+
+
+            vazia: list[int] = []
+            mostra(vazia, vazia)
+            mostra([1, 2], [1, 2])
+            mostra((1, 2), [1, 2])
+            mostra((), ())
+            mostra([P(1)], [P(1)])
+            mostra(range(0), range(0, 0))
+            mostra({1: 2}, {1: 2})
+            mostra('', '')
+            mostra('ab', 'ab')
+        "},
+    );
+}
