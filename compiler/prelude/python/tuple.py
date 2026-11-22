@@ -135,6 +135,29 @@ class Tuple[T]:
             i += 1
         return n
 
+    def contains_object(self, x: object) -> bool:
+        """`x in self`, for an `x` outside the type of the items, which a `Sequence` gives."""
+        return find_object(self, x, 0, array_len(self.items)) >= 0
+
+    def index_object(self, x: object, start: int | None, stop: int | None) -> int:
+        """`index`, for an `x` outside the type of the items, which a `Sequence` gives."""
+        n = array_len(self.items)
+        i = find_object(self, x, slice_start(start, n), slice_end(stop, n))
+        if i < 0:
+            raise ValueError("tuple.index(x): x not in tuple")
+        return i
+
+    def count_object(self, x: object) -> int:
+        """`count`, for an `x` outside the type of the items, which a `Sequence` gives."""
+        n = 0
+        i = 0
+        while i < array_len(self.items):
+            y: object = array_get(self.items, i)
+            if same(y, x) or y == x:
+                n += 1
+            i += 1
+        return n
+
 
 def items_repr[T](xs: Tuple[T]) -> str:
     """The `repr` of `xs`, a tuple with items."""
@@ -152,6 +175,17 @@ def find_item[T](xs: Tuple[T], x: T, start: int, last: int) -> int:
     i = start
     while i < last and i < array_len(xs.items):
         y = array_get(xs.items, i)
+        if same(y, x) or y == x:
+            return i
+        i += 1
+    return -1
+
+
+def find_object[T](xs: Tuple[T], x: object, start: int, last: int) -> int:
+    """`find_item`, for an `x` of any type."""
+    i = start
+    while i < last and i < array_len(xs.items):
+        y: object = array_get(xs.items, i)
         if same(y, x) or y == x:
             return i
         i += 1

@@ -554,9 +554,7 @@ impl Lowering<'_, '_> {
     }
 
     /// `x in object`, with the `x` of `call`, where `object` is a `str` or an
-    /// object of a class that the type of `call` takes. When the method of
-    /// the class does not take the type of `x`, the call goes to a function
-    /// that takes values of any type.
+    /// object of a class that the type of `call` takes.
     fn contains_arm(&self, object: Object, call: &Call) -> Option<Expr> {
         let x = || arg(call, 0);
         if object().rep() == Rep::Str {
@@ -567,21 +565,41 @@ impl Lowering<'_, '_> {
                 }
             });
         }
-        if let Some(own) = self.own_method(object, "__contains__", vec![x()]) {
-            return Some(own);
+        if call.kind == Kind::ItemsView {
+            return (self.own_method(object, "__contains__", vec![x()]))
+                .or_else(|| self.pair_contains_arm(object, &x));
         }
-        match call.kind {
-            // CPython looks for the key by its `hash`.
-            Kind::Mapping | Kind::KeysView => {
-                self.own_method(object, "contains_object", vec![uniform(x())])
-            }
-            Kind::ItemsView => self.pair_contains_arm(object, &x),
-            _ => Some(self.sequence_prelude(
-                "sequence",
-                "contains",
-                vec![uniform(object()), uniform(x())],
-            )),
+        let names = ("__contains__", "contains_object");
+        Some(self.object_method(object, call, names, Vec::new))
+    }
+
+    /// The call of the method `name` of the class of `object` with the `x`
+    /// of `call` and `rest`, or of `object_name`, which takes an `x` of any
+    /// type, when `name` does not take it. A tuple of a fixed length goes
+    /// to the function `object_name` of the module `sequence`, which goes
+    /// over its items.
+    fn object_method(
+        &self,
+        object: Object,
+        call: &Call,
+        (name, object_name): (&str, &str),
+        rest: impl Fn() -> Vec<Expr>,
+    ) -> Expr {
+        let x = || arg(call, 0);
+        let with = |x: Expr| std::iter::once(x).chain(rest()).collect();
+        if object()
+            .rep()
+            .class()
+            .is_some_and(|class| self.is_tuple(class))
+        {
+            let args = std::iter::once(uniform(object()))
+                .chain(with(uniform(x())))
+                .collect();
+            return self.sequence_prelude("sequence", object_name, args);
         }
+        (self.own_method(object, name, with(x())))
+            .or_else(|| self.own_method(object, object_name, with(uniform(x()))))
+            .expect("a sequence with the methods for an item of any type")
     }
 
     /// `x in object`, where `object` is a view of the pairs of a `dict` and
@@ -617,10 +635,7 @@ impl Lowering<'_, '_> {
     }
 
     /// `object.index(x)`, with the `x`, the start and the stop of `call`,
-    /// where `object` is a `str` or an object of a sequence. When the
-    /// method of the class does not take the type of `x`, the call goes to
-    /// a function of the module `sequence` of the prelude, which compares
-    /// `x` with each item.
+    /// where `object` is a `str` or an object of a sequence.
     fn index_arm(&self, object: Object, call: &Call) -> Expr {
         let x = || arg(call, 0);
         let bound = |i: usize| match call.args.get(i) {
@@ -636,34 +651,21 @@ impl Lowering<'_, '_> {
             return self.sequence_prelude(name.0, name.1, args);
         }
         let class = object().rep().class().expect("a sequence");
-        let len = || self.len_arm(object());
-        if self.is_copy(class, "range", "Range") {
-            let given = call.args.len();
-            if given > 1 {
-                let given = Expr::Int(i32::try_from(given).expect("few arguments"));
-                return self.sequence_prelude("sequence", "range_index_arguments", vec![given]);
-            }
-            return self
-                .own_method(object, "index", vec![x()])
-                .unwrap_or_else(|| {
-                    let args = vec![uniform(object()), uniform(x()), len()];
-                    self.sequence_prelude("sequence", "range_index", args)
-                });
+        let names = ("index", "index_object");
+        if !self.is_copy(class, "range", "Range") {
+            return self.object_method(object, call, names, || vec![bound(1), bound(2)]);
         }
-        if let Some(own) = self.own_method(object, "index", vec![x(), bound(1), bound(2)]) {
-            return own;
+        // The method of `range` takes neither a start nor a stop.
+        let given = call.args.len();
+        if given > 1 {
+            let given = Expr::Int(i32::try_from(given).expect("few arguments"));
+            return self.sequence_prelude("sequence", "range_index_arguments", vec![given]);
         }
-        let name = match self.list_object(Rep::Object(class)) {
-            Some(_) => "list_index",
-            None => "tuple_index",
-        };
-        let args = vec![uniform(object()), uniform(x()), bound(1), bound(2), len()];
-        self.sequence_prelude("sequence", name, args)
+        self.object_method(object, call, names, Vec::new)
     }
 
     /// `object.count(x)`, with the `x` of `call`, where `object` is a `str`
-    /// or an object of a sequence. An `x` that the method of the class does
-    /// not take goes to `sequence.count` of the prelude.
+    /// or an object of a sequence.
     fn count_arm(&self, object: Object, call: &Call) -> Expr {
         let x = || arg(call, 0);
         if object().rep() == Rep::Str {
@@ -677,10 +679,7 @@ impl Lowering<'_, '_> {
                 }
             };
         }
-        self.own_method(object, "count", vec![x()])
-            .unwrap_or_else(|| {
-                self.sequence_prelude("sequence", "count", vec![uniform(object()), uniform(x())])
-            })
+        self.object_method(object, call, ("count", "count_object"), Vec::new)
     }
 
     /// `object.get(key)` or `object.get(key, default)`, with the arguments of

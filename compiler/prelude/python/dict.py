@@ -620,6 +620,17 @@ class DictValues[K, V](DictView[K, V]):
             found, value = it.next()
         return False
 
+    def contains_object(self, x: object) -> bool:
+        """`x in self`, for an `x` outside the type of the values, which a `ValuesView` gives."""
+        it = DictValueIter(self.d)
+        found, value = it.next()
+        while found:
+            y: object = value
+            if same(y, x) or y == x:
+                return True
+            found, value = it.next()
+        return False
+
     def type_name(self) -> str:
         return "dict_values"
 

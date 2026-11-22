@@ -1346,6 +1346,56 @@ fn a_sequence_raises_as_a_list_in_index() {
     );
 }
 
+/// `index` of a tuple, of a fixed length or not, and of a range for a
+/// `bool`, raise as CPython for an argument outside the sequence.
+#[test]
+fn a_sequence_raises_as_a_tuple_and_a_range_in_index() {
+    for (name, call) in [
+        ("fixed", "f((1, 'a'), 2.5)"),
+        ("tuple", "t: tuple[int, ...] = (1, 2)\nf(t, 'b')"),
+        ("bool", "f(range(2, 5), True)"),
+    ] {
+        same_as_cpython(
+            &format!("a_sequence_raises_as_a_tuple_and_a_range_in_index_{name}"),
+            &format!(
+                "{}{call}\n",
+                indoc! {"
+                    from typing import Sequence
+
+
+                    def f(xs: Sequence[object], x: object) -> None:
+                        print(xs.count(x), x in xs)
+                        print(xs.index(x))
+
+
+                "}
+            ),
+        );
+    }
+}
+
+/// `in` on a `ValuesView` compares an argument of another type with each
+/// value.
+#[test]
+fn a_values_view_compares_an_argument_of_another_type() {
+    same_as_cpython(
+        "a_values_view_compares_an_argument_of_another_type",
+        indoc! {"
+            from typing import ValuesView
+
+
+            def f(vs: ValuesView[object], x: object) -> None:
+                print(x in vs)
+
+
+            d = {'a': 1, 'b': 2}
+            f(d.values(), 2.0)
+            f(d.values(), 'a')
+            f(d.values(), None)
+        "},
+    );
+}
+
 /// `index` of a range raises as CPython for an argument that is no `int`.
 #[test]
 fn a_sequence_raises_as_a_range_in_index() {

@@ -3,11 +3,14 @@ over a call of `range` takes no object of the class."""
 
 from __spython_prelude__.intrinsics import (
     Hash,
+    as_bool,
+    as_int,
     exact,
     hash_of,
     hash_tuple_add,
     hash_tuple_end,
     hash_tuple_start,
+    kind_of,
 )
 from __spython_prelude__.iterators import Iter
 from __spython_prelude__.slices import step_bound, step_of, step_start
@@ -54,6 +57,51 @@ class Range:
         if x in self:
             return 1
         return 0
+
+    def contains_object(self, x: object) -> bool:
+        """`x in self`, for an `x` that may not be an `int`, which a `Sequence` gives. CPython
+        looks for an `int` or a `bool` by its value, and for a value of another type by the
+        comparison with each item."""
+        k = kind_of(x)
+        if k == 1 or k == 2:
+            return int_of(x) in self
+        return self.find_object(x) >= 0
+
+    def index_object(self, x: object) -> int:
+        """`index`, for an `x` that may not be an `int`, which a `Sequence` gives."""
+        k = kind_of(x)
+        if k == 1 or k == 2:
+            if int_of(x) in self:
+                return (int_of(x) - self.start) // self.step
+            raise ValueError(repr(x) + " is not in range")
+        i = self.find_object(x)
+        if i < 0:
+            raise ValueError("sequence.index(x): x not in sequence")
+        return i
+
+    def count_object(self, x: object) -> int:
+        """`count`, for an `x` that may not be an `int`, which a `Sequence` gives."""
+        k = kind_of(x)
+        if k == 1 or k == 2:
+            return self.count(int_of(x))
+        n = 0
+        i = 0
+        while i < self.length:
+            y: object = self.start + i * self.step
+            if y == x:
+                n += 1
+            i += 1
+        return n
+
+    def find_object(self, x: object) -> int:
+        """The index of the first item equal to `x`, a value that is not an `int`, or -1."""
+        i = 0
+        while i < self.length:
+            y: object = self.start + i * self.step
+            if y == x:
+                return i
+            i += 1
+        return -1
 
     def __eq__(self, other: object) -> bool:
         """Returns `True` if `other` is a `range` with the same items, `False` otherwise, as
@@ -159,3 +207,10 @@ def slice_step(
     else:
         last = step_bound(stop, r.length, False, r.length)
     return Range(r.start + first * r.step, r.start + last * r.step, r.step * k)
+
+
+def int_of(x: object) -> int:
+    """The value of `x`, a `bool` or an `int`, which `kind_of` found."""
+    if kind_of(x) == 1:
+        return 1 if as_bool(x) else 0
+    return as_int(x)

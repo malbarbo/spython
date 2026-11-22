@@ -205,6 +205,29 @@ class List[T]:
             i += 1
         return n
 
+    def contains_object(self, x: object) -> bool:
+        """`x in self`, for an `x` outside the type of the items, which a `Sequence` gives."""
+        return find_object(self, x, 0, self.length) >= 0
+
+    def index_object(self, x: object, start: int | None, stop: int | None) -> int:
+        """`index`, for an `x` outside the type of the items, which a `Sequence` gives."""
+        n = self.length
+        i = find_object(self, x, slice_start(start, n), slice_end(stop, n))
+        if i < 0:
+            raise ValueError(repr(x) + " is not in list")
+        return i
+
+    def count_object(self, x: object) -> int:
+        """`count`, for an `x` outside the type of the items, which a `Sequence` gives."""
+        n = 0
+        i = 0
+        while i < self.length:
+            y: object = array_get(self.items, i)
+            if same(y, x) or y == x:
+                n += 1
+            i += 1
+        return n
+
     def remove(self, x: T) -> None:
         """Removes the first item equal to `x`."""
         i = find_item(self, x, 0, self.length)
@@ -249,6 +272,17 @@ def find_item[T](xs: List[T], x: T, start: int, last: int) -> int:
     i = start
     while i < last and i < xs.length:
         y = array_get(xs.items, i)
+        if same(y, x) or y == x:
+            return i
+        i += 1
+    return -1
+
+
+def find_object[T](xs: List[T], x: object, start: int, last: int) -> int:
+    """`find_item`, for an `x` of any type."""
+    i = start
+    while i < last and i < xs.length:
+        y: object = array_get(xs.items, i)
         if same(y, x) or y == x:
             return i
         i += 1

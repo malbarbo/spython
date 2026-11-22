@@ -1,10 +1,10 @@
 """The operations of a `Sequence` for an argument outside the types of the method of its class,
-as an `int | None` in a `list[int]` or an `int` in a `str`. The functions go over the items as
-values of `object`, and the comparison has the item on the left. An item that is `x` itself is
-equal to it without the comparison."""
+as an `int` in a `str`, or for a tuple of a fixed length, whose items the functions read as values
+of `object`. The comparison has the item on the left, and an item that is `x` itself is equal to
+it without the comparison. The classes of the prelude have such methods of their own, as
+`List.contains_object`."""
 
-# The checker of spython takes `Iterable` from `typing` alone.
-from typing import Iterable  # noqa: UP035
+from typing import Sequence
 
 from __spython_prelude__.intrinsics import as_str, kind_of, same, type_name
 from __spython_prelude__.slices import slice_end, slice_start
@@ -13,7 +13,7 @@ from __spython_prelude__.str import index as str_index
 from __spython_prelude__.str import is_in
 
 
-def contains(xs: Iterable[object], x: object) -> bool:
+def contains_object(xs: Sequence[object], x: object) -> bool:
     """Returns `True` if an item of `xs` is equal to `x`, `False` otherwise."""
     for y in xs:
         if same(y, x) or y == x:
@@ -21,7 +21,7 @@ def contains(xs: Iterable[object], x: object) -> bool:
     return False
 
 
-def count(xs: Iterable[object], x: object) -> int:
+def count_object(xs: Sequence[object], x: object) -> int:
     """The number of items of `xs` equal to `x`."""
     n = 0
     for y in xs:
@@ -30,50 +30,20 @@ def count(xs: Iterable[object], x: object) -> int:
     return n
 
 
-def find(
-    xs: Iterable[object], x: object, start: int | None, stop: int | None, n: int
+def index_object(
+    xs: Sequence[object], x: object, start: int | None, stop: int | None
 ) -> int:
-    """The index of the first item of `xs`, a sequence of length `n`, equal to `x` between `start`
-    and `stop`, which go from the end when they are negative, or -1."""
-    first = slice_start(start, n)
+    """`index` of a tuple, the index of the first item of `xs` equal to `x` between `start` and
+    `stop`, which go from the end when they are negative."""
+    n = len(xs)
+    i = slice_start(start, n)
     last = slice_end(stop, n)
-    for i, y in enumerate(xs):
-        if i >= last:
-            return -1
-        if i >= first and (same(y, x) or y == x):
+    while i < last:
+        y = xs[i]
+        if same(y, x) or y == x:
             return i
-    return -1
-
-
-def list_index(
-    xs: Iterable[object], x: object, start: int | None, stop: int | None, n: int
-) -> int:
-    """`index` of a `list` of length `n`."""
-    i = find(xs, x, start, stop, n)
-    if i < 0:
-        raise ValueError(repr(x) + " is not in list")
-    return i
-
-
-def tuple_index(
-    xs: Iterable[object], x: object, start: int | None, stop: int | None, n: int
-) -> int:
-    """`index` of a `tuple` of length `n`."""
-    i = find(xs, x, start, stop, n)
-    if i < 0:
-        raise ValueError("tuple.index(x): x not in tuple")
-    return i
-
-
-def range_index(xs: Iterable[object], x: object, n: int) -> int:
-    """`index` of a `range` of length `n`. CPython looks for an `int` by its value, and for a value
-    of another type by the comparison with each item."""
-    i = find(xs, x, None, None, n)
-    if i < 0:
-        if kind_of(x) in (1, 2):
-            raise ValueError(repr(x) + " is not in range")
-        raise ValueError("sequence.index(x): x not in sequence")
-    return i
+        i += 1
+    raise ValueError("tuple.index(x): x not in tuple")
 
 
 def range_index_arguments(given: int) -> int:
