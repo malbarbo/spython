@@ -81,6 +81,12 @@ impl Kind {
         }
     }
 
+    /// Returns `true` if a value of the type may be a `str` or a tuple,
+    /// `false` otherwise.
+    fn takes_str(self) -> bool {
+        matches!(self, Kind::Iterable | Kind::Sequence)
+    }
+
     /// Returns `true` if `len` takes a value of the type, `false`
     /// otherwise.
     pub(super) fn has_len(self) -> bool {
@@ -377,8 +383,9 @@ impl Lowering<'_, '_> {
         let value = || param(0, Rep::Uniform);
         let mut body = Vec::new();
         let text = || self.as_rep(value(), Rep::Str);
-        let takes_str = matches!(call.kind, Kind::Iterable | Kind::Sequence);
-        if takes_str && let Some(arm) = self.structural_arm(call, &text, node) {
+        if call.kind.takes_str()
+            && let Some(arm) = self.structural_arm(call, &text, node)
+        {
             body.push(Stmt::If {
                 cond: Expr::IsInstance {
                     value: Box::new(value()),
@@ -416,11 +423,10 @@ impl Lowering<'_, '_> {
     }
 
     /// Returns `true` if `node` has a structural type whose values are all
-    /// objects with an identity, `false` otherwise. An `Iterable` and a
-    /// `Sequence` take a `str` and a tuple.
+    /// objects with an identity, `false` otherwise.
     pub(super) fn always_object(&self, node: &ast::Expr) -> bool {
         self.structure(node)
-            .is_some_and(|structure| !matches!(structure.kind, Kind::Iterable | Kind::Sequence))
+            .is_some_and(|structure| !structure.kind.takes_str())
     }
 
     /// Returns `true` if a value of `kind` may be an object of `class`,
