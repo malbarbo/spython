@@ -476,11 +476,14 @@ class SetIter[T](Iter[T]):
     pos: int
     # The size of the `set` when the loop started.
     used: int
+    # Whether the loop ended, after which it sees no change of the `set`.
+    ended: bool
 
     def __init__(self, s: Set[T]) -> None:
         self.s = s
         self.pos = 0
         self.used = s.used
+        self.ended = False
 
     def type_name(self) -> str:
         return "set_iterator"
@@ -488,6 +491,8 @@ class SetIter[T](Iter[T]):
     def next(self) -> tuple[bool, T]:
         """Returns `True` and the next item of the `set`, or `False` past the last one. A change
         of the size of the `set` raises `RuntimeError`."""
+        if self.ended:
+            return False, unset()
         s = self.s
         if self.used != s.used:
             raise RuntimeError("Set changed size during iteration")
@@ -497,6 +502,7 @@ class SetIter[T](Iter[T]):
             i += 1
         self.pos = i + 1
         if i > mask:
+            self.ended = True
             return False, unset()
         return True, array_get(s.keys, i)
 

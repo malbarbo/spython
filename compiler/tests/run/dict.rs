@@ -579,6 +579,44 @@ fn a_for_over_a_dict_that_changes_raises_runtime_error() {
     }
 }
 
+/// An iterator over a `dict` or a `set` that reached its end stays at the
+/// end, as in CPython, and a second `for` sees no change of the container.
+#[test]
+fn an_ended_iterator_over_a_dict_or_a_set_stays_ended() {
+    same_as_cpython(
+        "an_ended_iterator_over_a_dict_or_a_set_stays_ended",
+        indoc! {"
+            d = {1: 'a'}
+            e = enumerate(d)
+            for i, k in e:
+                print(i, k)
+            d[2] = 'b'
+            for i, k in e:
+                print('de novo', i, k)
+            r = reversed(d)
+            for k in r:
+                print(k)
+            d[3] = 'c'
+            for k in r:
+                print('de novo', k)
+            itens = enumerate(d.items())
+            for i, kv in itens:
+                print(i, kv)
+            d.pop(1)
+            for i, kv in itens:
+                print('de novo', i, kv)
+            s = {1}
+            z = zip(s, 'xy')
+            for a, b in z:
+                print(a, b)
+            s.add(5)
+            for a, b in z:
+                print('de novo', a, b)
+            print('fim')
+        "},
+    );
+}
+
 #[test]
 fn a_for_over_the_items_of_a_dict_runs() {
     same_as_cpython(

@@ -425,16 +425,21 @@ class DictIterBase[K, V, T](Iter[T]):
     used: int
     # How many entries the loop has yet to see.
     left: int
+    # Whether the loop ended, after which it sees no change of the `dict`.
+    ended: bool
 
     def __init__(self, d: Dict[K, V]) -> None:
         self.d = d
         self.pos = 0
         self.used = d.used
         self.left = d.used
+        self.ended = False
 
     def step(self) -> int:
         """The index of the next entry of the `dict`, or -1 past the last one. A change of the
         size of the `dict`, or one more entry than the loop expects, raises `RuntimeError`."""
+        if self.ended:
+            return -1
         d = self.d
         if self.used != d.used:
             raise RuntimeError("dictionary changed size during iteration")
@@ -443,8 +448,10 @@ class DictIterBase[K, V, T](Iter[T]):
         while i < n and not array_get(d.live, i):
             i += 1
         if i >= n:
+            self.ended = True
             return -1
         if self.left == 0:
+            self.ended = True
             raise RuntimeError("dictionary keys changed during iteration")
         self.pos = i + 1
         self.left -= 1
@@ -494,16 +501,21 @@ class DictRevIterBase[K, V, T](Iter[T]):
     pos: int
     # The size of the `dict` when the loop started.
     used: int
+    # Whether the loop ended, after which it sees no change of the `dict`.
+    ended: bool
 
     def __init__(self, d: Dict[K, V]) -> None:
         self.d = d
         self.pos = d.entries - 1
         self.used = d.used
+        self.ended = False
 
     def step(self) -> int:
         """The index of the entry of the `dict` before the last one that the loop saw, or -1
         before the first one. A change of the size of the `dict`, or a resize that leaves fewer
         entries than `pos`, raises `RuntimeError`."""
+        if self.ended:
+            return -1
         d = self.d
         if self.used != d.used:
             raise RuntimeError("dictionary changed size during iteration")
@@ -515,6 +527,7 @@ class DictRevIterBase[K, V, T](Iter[T]):
         while i >= 0 and not array_get(d.live, i):
             i -= 1
         if i < 0:
+            self.ended = True
             return -1
         self.pos = i - 1
         return i
