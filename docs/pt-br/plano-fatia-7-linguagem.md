@@ -203,6 +203,11 @@ análise achou.
 24. `Iterable[T]` e `Iterator[T]` como tipo de parâmetro, de variável e de
     resultado, e `Sequence[T]` e `Mapping[K, V]`, com a conversão do
     item no braço da chamada, como diz a seção "O item 24".
+24a. Nenhuma conversão implícita de `bool` para `int` nem de `int` para
+    `float`, como diz a decisão de 22/nov/2026. O checker recusa o `bool`
+    num operador de `int`, num parâmetro `SupportsIndex` ou `SupportsFloat`
+    e num builtin numérico, e o `int` onde se espera um `float`, e o
+    compilador perde o `BoolAsInt` e o `IntAsFloat` desses lugares.
 25. Os consumidores de qualquer iterável: `list()`, `tuple()`, `set()`,
     `frozenset()`, `dict()`, `sorted`, `sum`, `min` e `max` com
     `key` e `default`, `any`, `all`, `join`, `in`, os métodos de `dict` e
@@ -1523,6 +1528,19 @@ Em 21/nov/2026, o usuário decidiu que um valor de `Iterable[T]`, de
 `Sequence[T]` ou de `Mapping[K, V]` guarda o próprio objeto, e que o
 braço da chamada converte o item, como diz a seção "O item 24". A
 representação do `int` e do `bool` fica para a fatia 8, com uma medida.
+
+Em 22/nov/2026, na revisão do item 24, o usuário decidiu que não há
+conversão implícita de `bool` para `int` nem de `int` para `float` em
+nenhum lugar, e o item 24a entra antes do item 25. O `strict_numbers` do
+fork recusava só a anotação e o parâmetro declarado, como `f(True)` com
+`x: int` e `x: float = 1`, e o checker ainda aceitava `True + 1`, `1 <
+True`, `[1, 2][True]`, `[0] * True`, `range(True)`, `abs(True)`,
+`sum([True])`, `math.sqrt(True)`, `1.5 + 1`, `math.sqrt(4)`, `max(1.5,
+2)` e `sum([0.5], 1)`. Ficam as conversões explícitas, `int(True)` e
+`float(1)`, e as operações de `int` que devolvem `float`, como `1 / 2` e
+`2 ** -1`. A igualdade e a busca entre tipos, como `1 == 1.0`, `True in
+{1: 'a'}` e `{1: 'a'}.get(True)`, não convertem um operando e esperam a
+decisão do item.
 
 ## O que a revisão mudou
 
