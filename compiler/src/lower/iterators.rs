@@ -18,8 +18,9 @@ use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
 impl<'a> Lowering<'a, '_> {
     /// The module of the prelude, the name of the class and its type
     /// arguments that stand for `class` with `args`, a class of the stubs
-    /// of the builtins, and `None` for another class. A `zip` of `n` iterables has the class `Zip<n>`, with the
-    /// types of the items of its tuples.
+    /// of the builtins, and `None` for another class. A `zip` of `n`
+    /// iterables has the class `Zip<n>`, with the types of the items of its
+    /// tuples.
     pub(super) fn builtin_iterator<'s>(
         &self,
         class: &CheckerClass,
