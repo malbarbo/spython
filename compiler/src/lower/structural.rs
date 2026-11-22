@@ -227,10 +227,12 @@ impl Lowering<'_, '_> {
     ) -> Expr {
         let structure = self.structure(node).expect("a value of a structural type");
         // `iter` takes the classes of an `Iterable`, which the functions of
-        // each structural type share.
-        let kind = match method {
-            Method::Iter => Kind::Iterable,
-            _ => structure.kind,
+        // each structural type share, and of an `Iterator`, which has the
+        // copies of `Iter` alone.
+        let kind = match (method, structure.kind) {
+            (Method::Iter, Kind::Iterator) => Kind::Iterator,
+            (Method::Iter, _) => Kind::Iterable,
+            (_, kind) => kind,
         };
         let types = match kind {
             Kind::Iterable | Kind::Iterator | Kind::Sequence if method.gives_items() => {
