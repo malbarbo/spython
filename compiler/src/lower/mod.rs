@@ -138,6 +138,9 @@ pub(crate) fn lower(
         lowering.uniform_repr.get() && (str_repr.is_none() || with_repr < classes())
     };
     let pending_str = |with_str| lowering.object_str.get() && with_str < classes();
+    // The lowering of a function may ask for the `hash` of a uniform value
+    // after the round wrote its code.
+    let pending_hash = || (lowering.uniform_hash.get()).is_some_and(|(_, with)| with < classes());
     loop {
         if pending(&str_repr, with_repr) {
             let classes = classes();
@@ -156,6 +159,7 @@ pub(crate) fn lower(
         let methods = lowering.declare_copy_methods()?;
         let tuple_eqs = lowering.declare_tuple_eqs()?;
         let structurals = lowering.define_structural()?;
+        let hash = lowering.define_uniform_hash()?;
         let normalizers = lowering.define_normalizers();
         lowering.lower_queue(&mut funcs)?;
         if !resolved
@@ -164,6 +168,8 @@ pub(crate) fn lower(
             && !normalizers
             && !tuple_eqs
             && !structurals
+            && !hash
+            && !pending_hash()
             && !pending(&str_repr, with_repr)
             && !pending_str(with_str)
         {
@@ -373,8 +379,8 @@ struct Lowering<'a, 'db> {
     /// when the call is the value.
     annotation: Cell<Option<(File, TextRange, Rep)>>,
     /// The function that gives the `hash` of a uniform value, once a table
-    /// needs it.
-    uniform_hash: Cell<Option<FuncId>>,
+    /// needs it, with the number of classes that its code knows.
+    uniform_hash: Cell<Option<(FuncId, usize)>>,
 }
 
 #[derive(Default)]

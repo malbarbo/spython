@@ -1234,6 +1234,26 @@ fn a_sequence_takes_the_truth_of_its_object() {
     );
 }
 
+/// The `hash` of a value of `Sequence[T]` is the `hash` of its object, a
+/// copy of a tuple that the slice of a fixed tuple makes.
+#[test]
+fn a_sequence_takes_the_hash_of_a_slice_of_a_tuple() {
+    same_as_cpython(
+        "a_sequence_takes_the_hash_of_a_slice_of_a_tuple",
+        indoc! {"
+            from typing import Sequence
+
+
+            def resto(xs: Sequence[int]) -> Sequence[int]:
+                return xs[0:2]
+
+
+            t = resto((1, 2, 3))
+            print({t})
+        "},
+    );
+}
+
 /// `index` of a list raises with the `repr` of the argument.
 #[test]
 fn a_sequence_raises_as_a_list_in_index() {

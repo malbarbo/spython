@@ -71,7 +71,7 @@ impl Lowering<'_, '_> {
                 Ok(generated_call(func, vec![value], Rep::Hash, site))
             }
             Rep::Uniform => Ok(generated_call(
-                self.uniform_hash()?,
+                self.uniform_hash(),
                 vec![value],
                 Rep::Hash,
                 site,
@@ -161,18 +161,36 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// The function that gives the `hash` of a uniform value. It tests
-    /// the exact class of an object against each class with a `hash`,
-    /// and the value of another type has the `hash` of its type.
-    fn uniform_hash(&self) -> Result<FuncId, Error> {
-        if let Some(func) = self.uniform_hash.get() {
-            return Ok(func);
+    /// The function that gives the `hash` of a uniform value, which
+    /// [`Self::define_uniform_hash`] writes.
+    fn uniform_hash(&self) -> FuncId {
+        if let Some((func, _)) = self.uniform_hash.get() {
+            return func;
         }
         let func = self.reserve(vec![Rep::Uniform], Rep::Hash);
-        self.uniform_hash.set(Some(func));
+        self.uniform_hash.set(Some((func, 0)));
+        func
+    }
+
+    /// Writes the code of [`Self::uniform_hash`] when the program has made
+    /// a class since the last time. The code tests the exact class of an
+    /// object against each class, and a value of another type has the
+    /// `hash` of its type. Returns `true` if it writes the code, `false`
+    /// otherwise.
+    pub(super) fn define_uniform_hash(&self) -> Result<bool, Error> {
+        let Some((func, with)) = self.uniform_hash.get() else {
+            return Ok(false);
+        };
+        let classes = self.classes.borrow().list.len();
+        if with == classes {
+            return Ok(false);
+        }
+        // An arm may make a class, and the code gets its arm in the next
+        // round.
+        self.uniform_hash.set(Some((func, classes)));
         let uniform = || param(0, Rep::Uniform);
         let mut body = Vec::new();
-        for class in self.all_classes() {
+        for class in (0..classes).map(ClassId::new) {
             let hash = match self.hash_source(class) {
                 Source::Identity => continue,
                 Source::Unhashable => {
@@ -196,7 +214,7 @@ impl Lowering<'_, '_> {
         }
         body.push(Stmt::Return(Some(Expr::Hash(Box::new(uniform())))));
         self.define(func, false, body);
-        Ok(func)
+        Ok(true)
     }
 
     /// Where the `hash` of an object of exactly `class` comes from, the
