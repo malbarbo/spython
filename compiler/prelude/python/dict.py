@@ -24,9 +24,15 @@ from __spython_prelude__.intrinsics import (
     hash_slot,
     in_repr,
     same,
+    type_name,
     unset,
 )
 from __spython_prelude__.iterators import Iter, items_of
+
+
+def unhashable(x: object) -> Hash:
+    """The `hash` of `x`, an object of a class without one, which raises as in CPython."""
+    raise TypeError("unhashable type: '" + type_name(x) + "'")
 
 
 class Dict[K, V]:

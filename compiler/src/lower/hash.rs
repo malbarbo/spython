@@ -173,13 +173,18 @@ impl Lowering<'_, '_> {
         let uniform = || param(0, Rep::Uniform);
         let mut body = Vec::new();
         for class in self.all_classes() {
-            if matches!(
-                self.hash_source(class),
-                Source::Unhashable | Source::Identity
-            ) {
-                continue;
-            }
-            let hash = self.exact_hash(class)?;
+            let hash = match self.hash_source(class) {
+                Source::Identity => continue,
+                Source::Unhashable => {
+                    let raise =
+                        self.prelude_call_at("dict", "unhashable", vec![uniform()], Site::NONE)?;
+                    body.push(if_exact(uniform, class, |_| {
+                        vec![Stmt::Return(Some(raise))]
+                    }));
+                    continue;
+                }
+                _ => self.exact_hash(class)?,
+            };
             body.push(if_exact(uniform, class, |object| {
                 vec![Stmt::Return(Some(generated_call(
                     hash,
