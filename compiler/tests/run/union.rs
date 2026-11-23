@@ -915,23 +915,83 @@ fn a_field_of_a_union_is_the_field_of_the_class_of_its_value() {
 }
 
 #[test]
-fn a_chain_of_orders_of_a_union_with_an_object_is_unsupported() {
+fn a_chain_of_orders_of_a_union_with_an_object_follows_the_types_of_its_values() {
+    same_as_cpython(
+        "a_chain_of_orders_of_a_union_with_an_object_follows_the_types_of_its_values",
+        indoc! {"
+            class A:
+                v: int
+
+                def __init__(self, v: int) -> None:
+                    self.v = v
+
+                def __lt__(self, other: 'A | B') -> bool:
+                    print('A <', self.v, other.v)
+                    return self.v < other.v
+
+
+            class B:
+                v: int
+
+                def __init__(self, v: int) -> None:
+                    self.v = v
+
+                def __lt__(self, other: 'A | B') -> bool:
+                    print('B <', self.v, other.v)
+                    return self.v < other.v
+
+                def __eq__(self, other: object) -> bool:
+                    print('B ==')
+                    return isinstance(other, B) and other.v == self.v
+
+
+            def log(x: A | B) -> A | B:
+                print('operand', x.v)
+                return x
+
+
+            def f(a: A | B, b: A | B, c: A | B) -> None:
+                print(log(a) < log(b) < log(c))
+                print(a < b == c, a == b < c)
+
+
+            def g(n: int | str, m: int | str, a: A | B) -> None:
+                print(n == m != m, a < a < a < a)
+
+
+            f(A(1), B(2), A(3))
+            f(B(3), A(2), A(3))
+            f(A(1), B(2), B(2))
+            g(1, 2, A(1))
+            g('a', 'a', B(2))
+        "},
+    );
+}
+
+#[test]
+fn a_chain_of_orders_of_a_union_with_an_object_and_none_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"
             class A:
-                def __lt__(self, other: 'A | B') -> bool:
+                def __lt__(self, other: 'A | B | None') -> bool:
+                    return True
+
+                def __gt__(self, other: 'A | B | None') -> bool:
                     return True
 
 
             class B:
-                def __lt__(self, other: 'A | B') -> bool:
+                def __lt__(self, other: 'A | B | None') -> bool:
+                    return False
+
+                def __gt__(self, other: 'A | B | None') -> bool:
                     return False
 
 
-            def f(a: A | B, b: A | B, c: A | B) -> bool:
+            def f(a: A | B, b: A | B | None, c: A | B) -> bool:
                 return a < b < c
         "}),
-        "an order of a union with an object"
+        "an order of objects of a union"
     );
 }
 

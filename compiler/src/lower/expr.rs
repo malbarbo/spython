@@ -1212,27 +1212,63 @@ impl<'a> Lowering<'a, '_> {
             .chain(c.comparators())
             .map(|operand| Ok((self.expr(operand)?, operand)))
             .collect::<Result<Vec<_>, Error>>()?;
-        if let [op] = *ops
-            && !matches!(op, CmpOp::Eq | CmpOp::Ne)
-        {
+        if ops.iter().any(|op| !matches!(op, CmpOp::Eq | CmpOp::Ne)) {
             let reps = (operands.iter())
                 .map(|(value, node)| self.union_reps(value, node))
                 .collect::<Result<Vec<_>, Error>>()?;
             if reps.iter().any(Option::is_some) {
-                let nodes: Vec<&ast::Expr> = operands.iter().map(|(_, node)| *node).collect();
-                let values = (operands.into_iter().zip(reps))
-                    .map(|((value, _), reps)| {
-                        let rep = value.rep();
-                        (value, reps.unwrap_or_else(|| vec![rep]))
-                    })
+                let reps = (operands.iter().zip(reps))
+                    .map(|((value, _), reps)| reps.unwrap_or_else(|| vec![value.rep()]))
                     .collect();
-                return self.by_reps(values, &|values| {
-                    let operands = values.into_iter().zip(nodes.iter().copied()).collect();
-                    self.compare_lowered(c, vec![op], operands)
-                });
+                if let [op] = *ops {
+                    let nodes: Vec<&ast::Expr> = operands.iter().map(|(_, node)| *node).collect();
+                    let values = operands.into_iter().map(|(value, _)| value).zip(reps);
+                    return self.by_reps(values.collect(), &|values| {
+                        let operands = values.into_iter().zip(nodes.iter().copied()).collect();
+                        self.compare_lowered(c, vec![op], operands)
+                    });
+                }
+                return self.union_chain(c, ops, operands, reps);
             }
         }
         self.compare_lowered(c, ops, operands)
+    }
+
+    /// The chain of comparisons `c`, with `ops` and the lowered `operands`,
+    /// each with its node and the reps of the types it may have. Each test
+    /// splits its two operands by type, and an operand runs only when the
+    /// tests before it hold, as in CPython.
+    fn union_chain(
+        &self,
+        c: &ast::ExprCompare,
+        ops: Vec<CmpOp>,
+        operands: Vec<(Expr, &ast::Expr)>,
+        reps: Vec<Vec<Rep>>,
+    ) -> Result<Expr, Error> {
+        let mut operands = operands.into_iter().zip(reps);
+        let ((first, mut left_node), mut left_reps) =
+            operands.next().expect("a comparison has a first operand");
+        let mut left_rep = first.rep();
+        let mut links = Vec::new();
+        for (op, ((operand, node), reps)) in ops.into_iter().zip(operands) {
+            let values = vec![
+                (Expr::ChainLeft(left_rep), left_reps),
+                (Expr::ChainRight(operand.rep()), reps.clone()),
+            ];
+            let test = self.by_reps(values, &|values| {
+                let operands = values.into_iter().zip([left_node, node]).collect();
+                self.compare_lowered(c, vec![op], operands)
+            })?;
+            if test.rep() != Rep::Bool {
+                return Err(unsupported(c, "a chain of comparisons of this type"));
+            }
+            (left_node, left_reps, left_rep) = (node, reps, operand.rep());
+            links.push((operand, test));
+        }
+        Ok(Expr::Chain {
+            first: Box::new(first),
+            links,
+        })
     }
 
     /// `sub in s` of the comparison `c`, with each operand lowered beside
