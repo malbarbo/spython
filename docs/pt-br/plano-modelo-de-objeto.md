@@ -145,6 +145,10 @@ entrar depois, pelo mesmo mecanismo. A stdlib vai pedir a herança
 múltipla com o MRO C3, `__new__` e os descritores, e eles entram depois
 do pygments, pelo mesmo despacho.
 
+O que fica de fora é recusado pelo compilador, com o `unsupported` que
+nomeia o recurso, como já acontece hoje. O checker só recusa o que é
+erro de tipo ou o que está em "A linguagem".
+
 ### Funções
 
 Uma função, um método ligado e um objeto com `__call__` são valores de
