@@ -264,89 +264,7 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::Tuple(tuple) => self.tuple(expr, tuple),
             ast::Expr::Subscript(sub) => {
                 let value = self.expr(&sub.value)?;
-                if let Some(class) = self.tuple_object(value.rep()) {
-                    return self.tuple_item(sub, value, class);
-                }
-                if let Some(class) = value.rep().class()
-                    && self.copy_file(class).is_some()
-                    && let ast::Expr::Slice(slice) = &*sub.slice
-                {
-                    return self.copy_slice(sub, value, slice);
-                }
-                if self.tuple_copy(value.rep()).is_some() {
-                    let index = self.int_operand(&sub.slice)?;
-                    return self.special_getitem(sub, value, index);
-                }
-                if self.list_object(value.rep()).is_some() {
-                    let index = self.int_operand(&sub.slice)?;
-                    let item = self.special_getitem(sub, value, index)?;
-                    return self.narrowed_place(expr, item, "the item", sub.range());
-                }
-                if value.rep().class().is_some() {
-                    let index = self.expr(&sub.slice)?;
-                    return self.special_getitem(sub, value, index);
-                }
-                let structure = match value.rep() {
-                    Rep::Uniform => self.structure(&sub.value),
-                    _ => None,
-                };
-                match structure {
-                    Some(structure) if structure.kind == Kind::Sequence => {
-                        return self.sequence_subscript(expr, sub, value, structure);
-                    }
-                    Some(structure) if structure.kind == Kind::Mapping => {
-                        let ret = self
-                            .rep_of(expr_shape(self.model(), expr))
-                            .ok_or_else(|| unsupported(expr, "a subscript of this type"))?;
-                        let call = (value, vec![self.expr(&sub.slice)?]);
-                        let site = self.site(sub.range());
-                        let structure = (&*sub.value, structure);
-                        let ret = (ret, None);
-                        return Ok(self.structural_method(
-                            structure,
-                            Method::Item,
-                            call,
-                            ret,
-                            site,
-                        ));
-                    }
-                    _ => {}
-                }
-                if value.rep() != Rep::Str {
-                    return Err(unsupported(&*sub.value, "a subscript of this type"));
-                }
-                if let ast::Expr::Slice(slice) = &*sub.slice {
-                    // `None` stands for a bound that the slice leaves out.
-                    let bound = |bound: &Option<Box<ast::Expr>>| match bound.as_deref() {
-                        None | Some(ast::Expr::NoneLiteral(_)) => Ok(None),
-                        Some(bound) => self.int_operand(bound).map(Box::new).map(Some),
-                    };
-                    if slice.step.is_some() {
-                        let args = [&slice.lower, &slice.upper, &slice.step]
-                            .into_iter()
-                            .map(|part| {
-                                let part = bound(part)?.map_or(Expr::None, |part| *part);
-                                Ok(self
-                                    .coerce(part, Rep::Uniform)
-                                    .expect("a uniform value holds any value"))
-                            })
-                            .collect::<Result<Vec<_>, Error>>()?;
-                        let args = std::iter::once(value).chain(args).collect();
-                        return self.prelude_call(sub, "str", "slice_step", args);
-                    }
-                    return Ok(Expr::Slice {
-                        value: Box::new(value),
-                        start: bound(&slice.lower)?,
-                        stop: bound(&slice.upper)?,
-                        site: self.site(sub.range()),
-                    });
-                }
-                let index = self.int_operand(&sub.slice)?;
-                Ok(Expr::Index {
-                    value: Box::new(value),
-                    index: Box::new(index),
-                    site: self.site(sub.range()),
-                })
+                self.subscript(expr, sub, value)
             }
             ast::Expr::Call(call) => match self.builtin_name(&call.func).as_deref() {
                 Some("print") => self.print(call),
@@ -935,6 +853,92 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         let what = format!("the field '{}'", attr.attr);
         self.narrowed_place(expr, field, &what, attr.range())
+    }
+
+    /// `expr`, the subscript `sub` of `value`, the lowered `sub.value`.
+    fn subscript(
+        &self,
+        expr: &ast::Expr,
+        sub: &ast::ExprSubscript,
+        value: Expr,
+    ) -> Result<Expr, Error> {
+        if let Some(class) = self.tuple_object(value.rep()) {
+            return self.tuple_item(sub, value, class);
+        }
+        if let Some(class) = value.rep().class()
+            && self.copy_file(class).is_some()
+            && let ast::Expr::Slice(slice) = &*sub.slice
+        {
+            return self.copy_slice(sub, value, slice);
+        }
+        if self.tuple_copy(value.rep()).is_some() {
+            let index = self.int_operand(&sub.slice)?;
+            return self.special_getitem(sub, value, index);
+        }
+        if self.list_object(value.rep()).is_some() {
+            let index = self.int_operand(&sub.slice)?;
+            let item = self.special_getitem(sub, value, index)?;
+            return self.narrowed_place(expr, item, "the item", sub.range());
+        }
+        if value.rep().class().is_some() {
+            let index = self.expr(&sub.slice)?;
+            return self.special_getitem(sub, value, index);
+        }
+        let structure = match value.rep() {
+            Rep::Uniform => self.structure(&sub.value),
+            _ => None,
+        };
+        match structure {
+            Some(structure) if structure.kind == Kind::Sequence => {
+                return self.sequence_subscript(expr, sub, value, structure);
+            }
+            Some(structure) if structure.kind == Kind::Mapping => {
+                let ret = self
+                    .rep_of(expr_shape(self.model(), expr))
+                    .ok_or_else(|| unsupported(expr, "a subscript of this type"))?;
+                let call = (value, vec![self.expr(&sub.slice)?]);
+                let site = self.site(sub.range());
+                let structure = (&*sub.value, structure);
+                let ret = (ret, None);
+                return Ok(self.structural_method(structure, Method::Item, call, ret, site));
+            }
+            _ => {}
+        }
+        if value.rep() != Rep::Str {
+            return Err(unsupported(&*sub.value, "a subscript of this type"));
+        }
+        if let ast::Expr::Slice(slice) = &*sub.slice {
+            // `None` stands for a bound that the slice leaves out.
+            let bound = |bound: &Option<Box<ast::Expr>>| match bound.as_deref() {
+                None | Some(ast::Expr::NoneLiteral(_)) => Ok(None),
+                Some(bound) => self.int_operand(bound).map(Box::new).map(Some),
+            };
+            if slice.step.is_some() {
+                let args = [&slice.lower, &slice.upper, &slice.step]
+                    .into_iter()
+                    .map(|part| {
+                        let part = bound(part)?.map_or(Expr::None, |part| *part);
+                        Ok(self
+                            .coerce(part, Rep::Uniform)
+                            .expect("a uniform value holds any value"))
+                    })
+                    .collect::<Result<Vec<_>, Error>>()?;
+                let args = std::iter::once(value).chain(args).collect();
+                return self.prelude_call(sub, "str", "slice_step", args);
+            }
+            return Ok(Expr::Slice {
+                value: Box::new(value),
+                start: bound(&slice.lower)?,
+                stop: bound(&slice.upper)?,
+                site: self.site(sub.range()),
+            });
+        }
+        let index = self.int_operand(&sub.slice)?;
+        Ok(Expr::Index {
+            value: Box::new(value),
+            index: Box::new(index),
+            site: self.site(sub.range()),
+        })
     }
 
     /// `expr`, the binary operator `b` on its lowered operands.
