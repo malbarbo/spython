@@ -400,10 +400,7 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(call, "this call of len"));
         };
         let operand = self.expr(arg)?;
-        let Some(reps) = self.union_reps(&operand, arg)? else {
-            return self.len_of(call, arg, operand);
-        };
-        self.by_reps([(operand, reps)], &|[operand]| {
+        self.split_operands(call, [(operand, arg)], &|[operand]| {
             self.len_of(call, arg, operand)
         })
     }

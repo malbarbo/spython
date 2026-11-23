@@ -39,7 +39,7 @@ use ruff_text_size::{Ranged, TextRange, TextSize};
 use ty_python_semantic::types::lowering::{
     DefId, Shape, class_info, declared_shape, expr_shape, function_info, named_shape, slot_shape,
 };
-use ty_python_semantic::{Db, SemanticModel};
+use ty_python_semantic::{Db, HasType, SemanticModel};
 
 use crate::cpython::traceback::{self, FileLines};
 use crate::ir::{
@@ -1382,6 +1382,50 @@ impl<'a, 'db> Lowering<'a, 'db> {
             stmts,
             value: Box::new(value),
         })
+    }
+
+    /// [`Self::by_reps`] where each arm gives a value of the type of
+    /// `node`, in the rep of that type.
+    fn by_reps_as<const N: usize>(
+        &self,
+        node: &(impl HasType + Ranged),
+        values: [(Expr, Vec<Rep>); N],
+        arm: &dyn Fn([Expr; N]) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
+        let ret = self
+            .value_rep(expr_shape(self.model(), node))
+            .ok_or_else(|| unsupported(node, "a value of this type"))?;
+        self.by_reps(values, &|values| {
+            let value = arm(values)?;
+            self.coerce(value, ret)
+                .ok_or_else(|| unsupported(node, "results of two types"))
+        })
+    }
+
+    /// The value that `arm` gives for `operands`, each lowered beside its
+    /// node, where `node` is the operation. An operand that
+    /// [`Self::union_reps`] takes apart gives an arm for each of its types,
+    /// as [`Self::by_reps_as`] says.
+    fn split_operands<const N: usize>(
+        &self,
+        node: &(impl HasType + Ranged),
+        operands: [(Expr, &ast::Expr); N],
+        arm: &dyn Fn([Expr; N]) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
+        let mut reps = Vec::with_capacity(N);
+        for (value, operand) in &operands {
+            reps.push(self.union_reps(value, operand)?);
+        }
+        let values = operands.map(|(value, _)| value);
+        if reps.iter().all(Option::is_none) {
+            return arm(values);
+        }
+        let mut reps = reps.into_iter();
+        let values = values.map(|value| {
+            let reps = reps.next().flatten().unwrap_or_else(|| vec![value.rep()]);
+            (value, reps)
+        });
+        self.by_reps_as(node, values, arm)
     }
 
     /// The code of [`Self::by_reps`] for the values of `held` after the

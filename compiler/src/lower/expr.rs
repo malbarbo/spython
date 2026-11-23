@@ -218,24 +218,9 @@ impl<'a> Lowering<'a, '_> {
                 if b.op == ast::Operator::Mod && left.rep() == Rep::Str {
                     return self.bin_op(expr, b, left, right);
                 }
-                let reps = [
-                    self.union_reps(&left, &b.left)?,
-                    self.union_reps(&right, &b.right)?,
-                ];
-                if reps.iter().all(Option::is_none) {
-                    return self.bin_op(expr, b, left, right);
-                }
-                let ret = self
-                    .value_rep(expr_shape(self.model(), expr))
-                    .ok_or_else(|| unsupported(expr, "an operator of this type"))?;
-                let [left_reps, right_reps] = reps;
-                let left_reps = left_reps.unwrap_or_else(|| vec![left.rep()]);
-                let right_reps = right_reps.unwrap_or_else(|| vec![right.rep()]);
-                let values = [(left, left_reps), (right, right_reps)];
-                self.by_reps(values, &|[left, right]| {
-                    let value = self.bin_op(expr, b, left, right)?;
-                    self.coerce(value, ret)
-                        .ok_or_else(|| unsupported(expr, "operators with results of two types"))
+                let operands = [(left, &*b.left), (right, &*b.right)];
+                self.split_operands(expr, operands, &|[left, right]| {
+                    self.bin_op(expr, b, left, right)
                 })
             }
             ast::Expr::BoolOp(b) => self.bool_value(expr, b),
@@ -266,16 +251,8 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::Tuple(tuple) => self.tuple(expr, tuple),
             ast::Expr::Subscript(sub) => {
                 let value = self.expr(&sub.value)?;
-                let Some(reps) = self.union_reps(&value, &sub.value)? else {
-                    return self.subscript(expr, sub, value);
-                };
-                let ret = self
-                    .value_rep(expr_shape(self.model(), expr))
-                    .ok_or_else(|| unsupported(expr, "a subscript of this type"))?;
-                self.by_reps([(value, reps)], &|[value]| {
-                    let item = self.subscript(expr, sub, value)?;
-                    self.coerce(item, ret)
-                        .ok_or_else(|| unsupported(expr, "items of two types"))
+                self.split_operands(expr, [(value, &sub.value)], &|[value]| {
+                    self.subscript(expr, sub, value)
                 })
             }
             ast::Expr::Call(call) => self.split_call(expr, call),
@@ -308,14 +285,9 @@ impl<'a> Lowering<'a, '_> {
             self.substitutes.borrow_mut().push((arg.range(), value));
             return self.call_expr(call);
         };
-        let ret = self
-            .value_rep(expr_shape(self.model(), expr))
-            .ok_or_else(|| unsupported(expr, "a call of this type"))?;
-        self.by_reps([(value, reps)], &|[value]| {
+        self.by_reps_as(expr, [(value, reps)], &|[value]| {
             self.substitutes.borrow_mut().push((arg.range(), value));
-            let value = self.call_expr(call)?;
-            self.coerce(value, ret)
-                .ok_or_else(|| unsupported(expr, "calls with results of two types"))
+            self.call_expr(call)
         })
     }
 
@@ -1086,15 +1058,10 @@ impl<'a> Lowering<'a, '_> {
         object: Expr,
         reps: Vec<Rep>,
     ) -> Result<Expr, Error> {
-        let ret = self
-            .value_rep(expr_shape(self.model(), expr))
-            .ok_or_else(|| unsupported(expr, "an attribute of this type"))?;
-        self.by_reps([(object, reps)], &|[object]| {
+        self.by_reps_as(expr, [(object, reps)], &|[object]| {
             let class = object.rep().class().expect("an object");
             let field = self.object_attribute(attr, object, class)?;
-            let field = self.narrowed_field(expr, attr, field)?;
-            self.coerce(field, ret)
-                .ok_or_else(|| unsupported(expr, "fields of two types"))
+            self.narrowed_field(expr, attr, field)
         })
     }
 
@@ -1727,16 +1694,8 @@ impl<'a> Lowering<'a, '_> {
             (ast::UnaryOp::Not, _) => Ok(Expr::Not(Box::new(self.value_truth(&u.operand, u)?))),
             _ => {
                 let lowered = self.expr(&u.operand)?;
-                let Some(reps) = self.union_reps(&lowered, &u.operand)? else {
-                    return self.unary_on(u, lowered);
-                };
-                let ret = self
-                    .value_rep(expr_shape(self.model(), u))
-                    .ok_or_else(|| unsupported(u, "an operator of this type"))?;
-                self.by_reps([(lowered, reps)], &|[value]| {
-                    let value = self.unary_on(u, value)?;
-                    self.coerce(value, ret)
-                        .ok_or_else(|| unsupported(u, "operators with results of two types"))
+                self.split_operands(u, [(lowered, &u.operand)], &|[value]| {
+                    self.unary_on(u, value)
                 })
             }
         }

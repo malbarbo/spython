@@ -420,24 +420,9 @@ impl Lowering<'_, '_> {
         (left, left_node): (Expr, &ast::Expr),
         (right, right_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
-        let reps = [
-            self.union_reps(&left, left_node)?,
-            self.union_reps(&right, right_node)?,
-        ];
-        if reps.iter().all(Option::is_none) {
-            return self.augmented_on(node, op, (left, left_node), (right, right_node));
-        }
-        let ret = self
-            .value_rep(expr_shape(self.model(), left_node))
-            .ok_or_else(|| unsupported(node, "an operator of this type"))?;
-        let [left_reps, right_reps] = reps;
-        let left_reps = left_reps.unwrap_or_else(|| vec![left.rep()]);
-        let right_reps = right_reps.unwrap_or_else(|| vec![right.rep()]);
-        let values = [(left, left_reps), (right, right_reps)];
-        self.by_reps(values, &|[left, right]| {
-            let value = self.augmented_on(node, op, (left, left_node), (right, right_node))?;
-            self.coerce(value, ret)
-                .ok_or_else(|| unsupported(node, "operators with results of two types"))
+        let operands = [(left, left_node), (right, right_node)];
+        self.split_operands(left_node, operands, &|[left, right]| {
+            self.augmented_on(node, op, (left, left_node), (right, right_node))
         })
     }
 

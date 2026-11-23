@@ -198,17 +198,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         receiver: Expr,
         types: Vec<Shape>,
     ) -> Result<Expr, Error> {
-        let ret = self
-            .value_rep(expr_shape(self.model(), call))
-            .ok_or_else(|| unsupported(call, "a call of this method"))?;
         let reps = self
             .member_reps(call, types)?
             .filter(|reps| !reps.contains(&Rep::None))
             .ok_or_else(|| unsupported(call, "a call of a method on this union"))?;
-        self.by_reps([(receiver, reps)], &|[object]| {
-            let value = self.method_call_on(call, attr, object)?;
-            self.coerce(value, ret)
-                .ok_or_else(|| unsupported(call, "methods with results of two types"))
+        self.by_reps_as(call, [(receiver, reps)], &|[object]| {
+            self.method_call_on(call, attr, object)
         })
     }
 
