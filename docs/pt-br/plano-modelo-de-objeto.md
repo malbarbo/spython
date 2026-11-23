@@ -315,7 +315,7 @@ nas funções `binary_op`, `inplace_op` e `richcompare`, que espelham o
 `abstract.c` e o `object.c` do CPython. A cópia por contexto especializa
 essas funções em cada ponto, e entre tipos exatos sobra a operação
 direta. O protocolo segue o CPython em cinco regras, e cada uma ganha um
-teste que compara com ele no passo 3. Numa operação aritmética,
+teste que compara com ele no passo 4. Numa operação aritmética,
 se o operando da direita é de uma subclasse do da esquerda e sobrescreve
 o método refletido, ele roda primeiro, e `V(1) + W(2)`, com `W(V)`
 definindo o próprio `__radd__`, chama `W.__radd__`. Um `__radd__` só
@@ -348,7 +348,7 @@ análise do programa, a cópia `f64` só serve quando nenhum `int` pode
 chegar a `T`. É o que o .NET faz, com uma cópia por tipo de valor e uma
 para todas as referências. Uma `List[int]` fica na cópia de referência,
 em que o `i31ref` não aloca, e um `True` guardado nela continua `True`.
-Uma cópia em que `T` é `i32` só entra se a medida do passo 4 no V8
+Uma cópia em que `T` é `i32` só entra se a medida do passo 5 no V8
 mostrar ganho, e então só onde nenhum `bool` pode chegar a `T`. Isto
 substitui a decisão de 21/nov da fatia 7 sobre `int` e `bool` nas
 coleções.
@@ -409,41 +409,41 @@ que comparam com o CPython. O alvo de cada passo é o pygments.
 
 1. No fork do ruff, saem as junções de variáveis de tipo, os itens de
    literal, a forma da literal e as mudanças numéricas dos stubs, e o
-   typeshed volta ao do upstream. No engine, as três regras numéricas
-   viram lints dos níveis, e as saídas do checker se fecham. O spython
-   passa a usar o novo commit do fork, e o trabalho do 24a sem commit
-   sai. Um programa que o checker passa a aceitar e o compilador ainda
-   recusa vira um probe pendente em `compiler/tests/run/probes.rs`, que
-   o passo 2 liga.
+   typeshed volta ao do upstream. O commit publicado do fork já está
+   assim, e o trabalho do 24a sem commit sai. No engine, as saídas do
+   checker se fecham.
 2. Os operadores, a ordem e as chamadas de método sobre um valor
    uniforme despacham pela classe, e saem as recusas `unsupported` de
    `expr.rs`, `special.rs`, `tuple.rs` e `mod.rs`. A análise do
    programa entra no lugar do RTA e decide a representação de um lugar
-   `int` ou `float`, e um parâmetro `float` aceita um `int`, pela cópia
-   por representação.
-3. O item 32 da fatia 7 junta o despacho em `emit/dispatch.rs`, sem
+   `int` ou `float`.
+3. Os números seguem o Python. O `strict_numbers` sai do engine e do
+   fork, no checker e no compilador ao mesmo tempo, e um parâmetro
+   `float` aceita um `int`, pela cópia por representação. As três regras
+   numéricas viram lints dos níveis.
+4. O item 32 da fatia 7 junta o despacho em `emit/dispatch.rs`, sem
    mudar a saída, e os operadores e os métodos especiais passam a
    despachar por ele.
-4. Os genéricos passam a ter uma cópia por representação, no lugar da
+5. Os genéricos passam a ter uma cópia por representação, no lugar da
    cópia por tipo de item, com uma medida no V8 que decide se a cópia
    `i32` entra.
-5. As funções, as classes genéricas e os protocolos do aluno compilam.
-6. As closures ganham `nonlocal`, o método ligado e o lambda lifting
+6. As funções, as classes genéricas e os protocolos do aluno compilam.
+7. As closures ganham `nonlocal`, o método ligado e o lambda lifting
    (itens 43 e 45 da fatia 7).
-7. As funções de ordem superior são especializadas pelo código do
+8. As funções de ordem superior são especializadas pelo código do
    argumento.
-8. Os geradores, antecipados da fatia 11.
-9. O `re` vira um builtin sobre um motor de regex compilado para wasm,
-   como `compiler/builtins`. O candidato é o `sre_engine` do RustPython,
-   com licença MIT e a semântica do `re` do CPython.
-10. O pygments roda até o `pygmentize` dar a saída do CPython.
+9. Os geradores, antecipados da fatia 11.
+10. O `re` vira um builtin sobre um motor de regex compilado para wasm,
+    como `compiler/builtins`. O candidato é o `sre_engine` do
+    RustPython, com licença MIT e a semântica do `re` do CPython.
+11. O pygments roda até o `pygmentize` dar a saída do CPython.
 
 Os itens pendentes da fatia 7 entram assim. O 32 e o 38 entram no passo
-3, o 39 e o 41 no passo 5, com os protocolos, o 43, o 44 e o 45 no passo
-6, e o 50 no passo 8, com os geradores. O 42 sai, substituído pela
+4, o 39 e o 41 no passo 6, com os protocolos, o 43, o 44 e o 45 no passo
+7, e o 50 no passo 9, com os geradores. O 42 sai, substituído pela
 herança múltipla, e o 24a sai, revogado por este plano. Os outros, de 24
 a 31, de 33 a 37, o 40, de 46 a 49 e de 51 a 56, entram entre os passos
-3 e 10, na ordem da fatia 7, porque o pygments usa quase todos.
+4 e 11, na ordem da fatia 7, porque o pygments usa quase todos.
 
 Depois do pygments vêm o inteiro de precisão arbitrária, a herança
 múltipla com o MRO C3, inclusive com campos em mais de uma base, o
