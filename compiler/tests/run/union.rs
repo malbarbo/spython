@@ -1536,3 +1536,34 @@ fn a_builtin_that_consumes_a_union_follows_the_type_of_its_value() {
         "},
     );
 }
+
+#[test]
+fn an_unpacking_of_a_union_follows_the_type_of_its_value() {
+    same_as_cpython(
+        "an_unpacking_of_a_union_follows_the_type_of_its_value",
+        indoc! {"
+            def f(x: list[int] | list[str]) -> None:
+                a, b = x
+                print(a, b)
+
+
+            def g(x: list[int] | str) -> None:
+                a, b, c = x
+                print(a, c)
+
+
+            def h(x: list[int] | list[bool]) -> None:
+                [a, b] = x
+                print(a, b)
+
+
+            f([1, 2])
+            f(['a', 'b'])
+            g([1, 2, 3])
+            g('xyz')
+            h([1, 2])
+            h([True, True])
+            f(['a'])
+        "},
+    );
+}

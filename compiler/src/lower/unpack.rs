@@ -3,7 +3,7 @@
 
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
-use ty_python_semantic::types::lowering::expr_shape;
+use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::flow::{is_pattern, pattern_elts};
 use super::{Lowering, read, read_held, unsupported};
@@ -32,6 +32,11 @@ impl Lowering<'_, '_> {
         }
         let value = self.expr(&a.value)?;
         if let [target] = &a.targets[..] {
+            if is_pattern(target)
+                && let Some(reps) = self.union_reps(&value, &a.value)?
+            {
+                return self.unpack_union(target, &a.value, value, reps);
+            }
             return self.assign_to(target, value);
         }
         let mut stmts = Vec::new();
@@ -110,6 +115,61 @@ impl Lowering<'_, '_> {
                 elt => elt,
             };
             stmts.extend(self.assign_to(elt, item)?);
+        }
+        Ok(stmts)
+    }
+
+    /// `target = value`, the unpacking of `value`, the lowered `node`, a
+    /// value of a union whose types have `reps`. The items of the type of
+    /// the value go to hidden variables of the type of the items of the
+    /// union, and then the targets take them.
+    fn unpack_union(
+        &self,
+        target: &ast::Expr,
+        node: &ast::Expr,
+        value: Expr,
+        reps: Vec<Rep>,
+    ) -> Result<Vec<Stmt>, Error> {
+        let unsupported_here = || unsupported(target, "an unpacking of a value of this type");
+        let item = expr_shape(self.model(), node)
+            .and_then(|shape| self.item_shape(shape))
+            .ok_or_else(unsupported_here)?;
+        let elts = pattern_elts(target);
+        let vars = elts
+            .iter()
+            .map(|elt| {
+                let shape = match elt {
+                    ast::Expr::Starred(_) => Shape::List(Box::new(item.clone())),
+                    _ => item.clone(),
+                };
+                let rep = self.rep_of(Some(shape)).ok_or_else(unsupported_here)?;
+                Ok((self.hidden_var(rep), rep))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        let split = self.by_reps(vec![(value, reps)], &|mut values| {
+            let value = values.pop().expect("the value");
+            let mut stmts = Vec::new();
+            for (var, item) in vars.iter().zip(self.unpacked(target, value, &mut stmts)?) {
+                let item = self
+                    .coerce(item, var.1)
+                    .ok_or_else(|| unsupported(target, "items of two types"))?;
+                stmts.push(Stmt::Assign {
+                    targets: vec![var.0],
+                    value: item,
+                });
+            }
+            Ok(Expr::Block {
+                stmts,
+                value: Box::new(Expr::None),
+            })
+        })?;
+        let mut stmts = vec![Stmt::Expr(split)];
+        for (elt, var) in elts.iter().zip(vars) {
+            let elt = match elt {
+                ast::Expr::Starred(starred) => &*starred.value,
+                elt => elt,
+            };
+            stmts.extend(self.assign_to(elt, read(var))?);
         }
         Ok(stmts)
     }
