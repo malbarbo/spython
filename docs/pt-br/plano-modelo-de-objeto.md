@@ -331,7 +331,11 @@ que comparam com o CPython. O alvo de cada passo é o pygments.
 1. No fork do ruff, saem as junções de variáveis de tipo, os itens de
    literal, a forma da literal e as mudanças numéricas dos stubs, e o
    typeshed volta ao do upstream. No engine, as três regras numéricas
-   viram lints dos níveis, e as saídas do checker se fecham.
+   viram lints dos níveis, e as saídas do checker se fecham. O spython
+   passa a usar o novo commit do fork, e o trabalho do 24a sem commit
+   sai. Um programa que o checker passa a aceitar e o compilador ainda
+   recusa vira um probe pendente em `compiler/tests/run/probes.rs`, que
+   o passo 2 liga.
 2. Os operadores, a ordem e as chamadas de método sobre um valor
    uniforme despacham pela classe, e saem as recusas `unsupported` de
    `expr.rs`, `special.rs`, `tuple.rs` e `mod.rs`. Um parâmetro `float`
