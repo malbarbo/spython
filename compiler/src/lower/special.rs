@@ -515,8 +515,8 @@ impl Lowering<'_, '_> {
             Some(value) => Stmt::Return(Some(coerce(value))),
             None => Stmt::Unreachable,
         });
-        let func = self.generated(reps.to_vec(), ret, body);
-        Ok(generated_call(func, vec![left, right], ret, site))
+        let func = self.operands_func(reps, ret, body);
+        Ok(self.operands_call(func, [left, right], ret, site))
     }
 
     /// `len(operand)` of `call`, an object, which calls `__len__` of its
@@ -845,7 +845,7 @@ impl Lowering<'_, '_> {
             .as_ref()
             .and_then(|key| self.dispatches.borrow().get(key).copied());
         if let Some(func) = cached {
-            return Ok(generated_call(func, vec![left.0, right.0], ret, site));
+            return Ok(self.operands_call(func, [left.0, right.0], ret, site));
         }
         let operand = |i| operand_param(reps, i);
         let is_exact = |i, class| Expr::IsExact {
@@ -901,11 +901,31 @@ impl Lowering<'_, '_> {
             }
         }
         body.extend(rest(operand(0), operand(1))?);
-        let func = self.generated(reps.to_vec(), ret, body);
+        let func = self.operands_func(reps, ret, body);
         if let Some(key) = key {
             self.dispatches.borrow_mut().insert(key, func);
         }
-        Ok(generated_call(func, vec![left.0, right.0], ret, site))
+        Ok(self.operands_call(func, [left.0, right.0], ret, site))
+    }
+
+    /// A generated function of two operands of `reps`, with `body`. A
+    /// value of `None` has no local of its own, so its parameter is
+    /// uniform.
+    fn operands_func(&self, reps: [Rep; 2], ret: Rep, body: Vec<Stmt>) -> FuncId {
+        let params = reps.map(|rep| if rep == Rep::None { Rep::Uniform } else { rep });
+        self.generated(params.to_vec(), ret, body)
+    }
+
+    /// The call at `site` of `func`, from [`Self::operands_func`], with
+    /// `left` and `right`.
+    fn operands_call(&self, func: FuncId, [left, right]: [Expr; 2], ret: Rep, site: Site) -> Expr {
+        let arg = |value: Expr| match value.rep() {
+            Rep::None => self
+                .coerce(value, Rep::Uniform)
+                .expect("a uniform value holds None"),
+            _ => value,
+        };
+        generated_call(func, vec![arg(left), arg(right)], ret, site)
     }
 
     /// The call of `method` of `special_eq` with `object` as `self` and
@@ -1047,9 +1067,14 @@ fn inplace_method(op: ast::Operator) -> Option<&'static str> {
     }
 }
 
-/// The parameter `i`, 0 or 1, of a function of two operands of `reps`.
+/// The parameter `i`, 0 or 1, of a function of two operands of `reps`,
+/// from [`Lowering::operands_func`]. An operand of `None` is the `None`
+/// itself.
 fn operand_param(reps: [Rep; 2], i: usize) -> Expr {
-    param(i, if i == 0 { reps[0] } else { reps[1] })
+    match if i == 0 { reps[0] } else { reps[1] } {
+        Rep::None => Expr::None,
+        rep => param(i, rep),
+    }
 }
 
 #[cfg(test)]

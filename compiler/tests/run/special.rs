@@ -918,3 +918,24 @@ fn a_container_takes_the_eq_of_the_other_object() {
         "},
     );
 }
+
+/// `None` has no method of an operator, so the operator calls the
+/// reflected method of the object on the right.
+#[test]
+fn an_operator_on_none_calls_the_reflected_method_of_the_object() {
+    same_as_cpython(
+        "an_operator_on_none_calls_the_reflected_method_of_the_object",
+        indoc! {"
+            class B:
+                def __radd__(self, other: 'B | None') -> int:
+                    return 7
+
+
+            def none() -> None:
+                print('none')
+
+
+            print(None + B(), none() + B())
+        "},
+    );
+}
