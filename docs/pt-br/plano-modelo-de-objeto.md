@@ -200,6 +200,14 @@ inteiro de precisão arbitrária, quando entrar, decide se a cópia de
 `int` continua `i32`. Isto substitui a decisão de 21/nov da fatia 7
 sobre `int` e `bool` nas coleções.
 
+Uma coleção de itens `i32` ou `f64` passa como ela mesma onde o tipo
+pede itens de referência, como `Sequence[float | str]`,
+`Iterable[object]` ou `object`, o que o ty aceita pela covariância. O
+valor é o mesmo objeto, e os métodos chegam pelo despacho da classe
+exata, como `List[float]`, que encaixota cada item lido. Assim a
+identidade e a mutação valem dos dois lados, e o custo fica no ponto que
+lê pela visão de referência.
+
 Um `T` com limite, como `def maior[T: Comparable](a: T, b: T)`, garante
 ao checker que o método existe. O despacho continua em tempo de
 execução, como um `dyn Trait` do Rust.
