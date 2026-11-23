@@ -263,7 +263,7 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
         Unsupported,
         "a diagnostic of the checker, in 7k",
     ),
-    ("o_new", Rejected, "the checker rejects it"),
+    ("o_new", Unsupported, "after pygments"),
     ("o_open", Rejected, "the checker rejects it"),
     ("o_redeclare_field", Rejected, "the checker rejects it"),
     (
