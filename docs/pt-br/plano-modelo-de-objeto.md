@@ -132,6 +132,12 @@ medem no V8 sem mexer na lowering.
 `bool` não é um `i31ref`. `x is None` é `ref.is_null`, e uma função
 `-> None` não devolve valor no wasm.
 
+Na referência, `==`, `hash` e `<` são numéricos entre `i31`, `$Float` e
+`$Bool`, como no CPython. `hash(True) == hash(1) == hash(1.0)`, e uma
+chave `True` acha a entrada da chave `1`. `isinstance(x, int)` e
+`case int()` aceitam um `$Bool`. A comparação entre números fica nos
+braços builtin do despacho, e não num método de classe.
+
 Um valor de tipo exato fica direto. `int` e `bool` são `i32`, e `float` é
 `f64`, nas variáveis locais, nos parâmetros e nos campos. O valor só vai
 para a referência quando entra numa união, numa coleção de itens de
