@@ -145,7 +145,8 @@ metaclasses, `__init_subclass__`, `__class_getitem__` e `__del__`.
 fatia 7 e entram no passo 3, quando os operadores passam a despachar pelo
 item 32. A stdlib vai pedir a herança
 múltipla com o MRO C3, `__new__` e os descritores, e eles entram depois
-do pygments, pelo mesmo despacho.
+do pygments, pelo mesmo despacho. A herança múltipla com o MRO C3,
+inclusive com campos em mais de uma base, substitui o item 42 da fatia 7.
 
 O que fica de fora é recusado pelo compilador, com o `unsupported` que
 nomeia o recurso, como já acontece hoje. O checker só recusa o que é

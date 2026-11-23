@@ -283,6 +283,7 @@ análise achou.
     módulos entram no `AVAILABLE_MODULES` de `engine/src/checker.rs`.
 42. A herança múltipla em que só uma base tem campos, pelo nó
     `Implements`, com a ordem C3 que o `ty` calcula.
+    Substituído pela herança múltipla do plano do modelo de objeto.
 
 **7g. Funções**
 
