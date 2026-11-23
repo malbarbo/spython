@@ -425,8 +425,8 @@ que comparam com o CPython. O alvo de cada passo é o pygments.
 Os itens pendentes da fatia 7 entram assim. O 32 e o 38 entram no passo
 3, o 39 e o 41 no passo 5, com os protocolos, o 43, o 44 e o 45 no passo
 6, e o 50 no passo 8, com os geradores. O 42 sai, substituído pela
-herança múltipla. Os outros, de 24 a 31, de 33 a 37, o 40, de 46 a 49 e
-de 51 a 56, entram entre os passos 3 e 10, na ordem da fatia 7, porque o
+herança múltipla, e o 24a sai, revogado por este plano. Os outros, de 24
+a 31, de 33 a 37, o 40, de 46 a 49 e de 51 a 56, entram entre os passos 3 e 10, na ordem da fatia 7, porque o
 pygments usa quase todos.
 
 Depois do pygments vêm o inteiro de precisão arbitrária, a herança
