@@ -935,3 +935,69 @@ fn an_order_of_a_union_with_an_object_is_unsupported() {
         "an order of a union with an object"
     );
 }
+
+#[test]
+fn an_operator_on_a_union_with_an_object_follows_the_types_of_its_values() {
+    same_as_cpython(
+        "an_operator_on_a_union_with_an_object_follows_the_types_of_its_values",
+        indoc! {"
+            class V:
+                x: int
+
+                def __init__(self, x: int) -> None:
+                    self.x = x
+
+                def __add__(self, other: 'V | int') -> 'V':
+                    return V(self.x + (other if isinstance(other, int) else other.x))
+
+                def __radd__(self, other: 'V | int') -> 'V':
+                    return V((other if isinstance(other, int) else other.x) * 10 + self.x)
+
+                def __str__(self) -> str:
+                    return 'V(' + str(self.x) + ')'
+
+
+            class W(V):
+                def __radd__(self, other: 'V | int') -> 'V':
+                    return V(-1 if isinstance(other, int) else -other.x)
+
+
+            def f(a: V | int, b: V | int) -> V | int:
+                return a + b
+
+
+            def g(a: V | float, b: int) -> V | float:
+                return a + b
+
+
+            for a in [V(1), 2, W(3)]:
+                for b in [V(4), 5, W(6)]:
+                    print(a, '+', b, '=', f(a, b))
+            print(g(V(1), 2), g(1.5, 2))
+        "},
+    );
+}
+
+#[test]
+fn an_operator_on_a_union_of_classes_calls_the_method_of_each_class() {
+    same_as_cpython(
+        "an_operator_on_a_union_of_classes_calls_the_method_of_each_class",
+        indoc! {"
+            class A:
+                def __add__(self, other: int) -> int:
+                    return 1 + other
+
+
+            class B:
+                def __add__(self, other: int) -> int:
+                    return 2 + other
+
+
+            def f(a: A | B) -> int:
+                return a + 10
+
+
+            print(f(A()), f(B()))
+        "},
+    );
+}

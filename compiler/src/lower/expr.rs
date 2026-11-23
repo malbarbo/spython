@@ -214,16 +214,27 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::BinOp(b) => {
                 let left = self.expr(&b.left)?;
                 let right = self.expr(&b.right)?;
-
-                if let (ast::Operator::Add, Some(xs), Some(ys)) = (
-                    b.op,
-                    self.list_class(left.rep()),
-                    self.list_class(right.rep()),
-                ) && xs != ys
-                {
-                    return self.mixed_concat(expr, left, right);
+                let reps = [(&left, &*b.left), (&right, &*b.right)]
+                    .map(|(value, node)| self.object_union_reps(value, node));
+                if reps.iter().all(Option::is_none) {
+                    return self.bin_op(expr, b, left, right);
                 }
-                self.binary(b, (b.op, false), (left, &*b.left), (right, &*b.right))
+                let ret = self
+                    .rep_of(expr_shape(self.model(), expr))
+                    .ok_or_else(|| unsupported(expr, "an operator of this type"))?;
+                let [left_reps, right_reps] = reps;
+                let left_reps = left_reps.unwrap_or_else(|| vec![left.rep()]);
+                let right_reps = right_reps.unwrap_or_else(|| vec![right.rep()]);
+                let values = vec![(left, left_reps), (right, right_reps)];
+                self.by_reps(values, &|values| {
+                    let mut values = values.into_iter();
+                    let (Some(left), Some(right)) = (values.next(), values.next()) else {
+                        unreachable!("two operands");
+                    };
+                    let value = self.bin_op(expr, b, left, right)?;
+                    self.coerce(value, ret)
+                        .ok_or_else(|| unsupported(expr, "operators with results of two types"))
+                })
             }
             ast::Expr::BoolOp(b) => self.bool_value(expr, b),
             ast::Expr::If(i) => {
@@ -924,6 +935,47 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         let what = format!("the field '{}'", attr.attr);
         self.narrowed_place(expr, field, &what, attr.range())
+    }
+
+    /// `expr`, the binary operator `b` on its lowered operands.
+    fn bin_op(
+        &self,
+        expr: &ast::Expr,
+        b: &ast::ExprBinOp,
+        left: Expr,
+        right: Expr,
+    ) -> Result<Expr, Error> {
+        if let (ast::Operator::Add, Some(xs), Some(ys)) = (
+            b.op,
+            self.list_class(left.rep()),
+            self.list_class(right.rep()),
+        ) && xs != ys
+        {
+            return self.mixed_concat(expr, left, right);
+        }
+        self.binary(b, (b.op, false), (left, &*b.left), (right, &*b.right))
+    }
+
+    /// The reps of the types of `value`, the lowered `node`, when it is a
+    /// uniform value of a union with an object of a class, and `None`
+    /// otherwise. An operator on such a value takes each type apart.
+    pub(super) fn object_union_reps(&self, value: &Expr, node: &ast::Expr) -> Option<Vec<Rep>> {
+        if value.rep() != Rep::Uniform {
+            return None;
+        }
+        let Some(Shape::Union(types)) = expr_shape(self.model(), node) else {
+            return None;
+        };
+        let mut reps = Vec::new();
+        for shape in types {
+            let rep = self
+                .rep_of(Some(shape))
+                .filter(|rep| !matches!(rep, Rep::Uniform | Rep::None))?;
+            if !reps.contains(&rep) {
+                reps.push(rep);
+            }
+        }
+        reps.iter().any(|rep| rep.class().is_some()).then_some(reps)
     }
 
     /// `expr`, the read of the field `attr` of a uniform value whose type is
