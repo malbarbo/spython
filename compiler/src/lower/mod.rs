@@ -1518,6 +1518,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Func::new(frame, sig.params.len(), vars, sig.ret, body)
     }
 
+    /// [`Self::rep_of`], with the rep [`Rep::None`] for the value `None`.
+    fn value_rep(&self, shape: Option<Shape>) -> Option<Rep> {
+        match shape {
+            Some(Shape::None) => Some(Rep::None),
+            shape => self.rep_of(shape),
+        }
+    }
+
     /// The rep of the values of `shape`, and `None` when the compiler has no
     /// rep for them.
     fn rep_of(&self, shape: Option<Shape>) -> Option<Rep> {
@@ -1587,10 +1595,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Shape::Tuple(items) => {
                 let items = items
                     .into_iter()
-                    .map(|item| match item {
-                        Shape::None => Some(Rep::None),
-                        item => self.rep_of(Some(item)),
-                    })
+                    .map(|item| self.value_rep(Some(item)))
                     .collect::<Option<Vec<_>>>()?;
                 Some(Rep::Object(self.tuple_class(items)))
             }
@@ -1634,10 +1639,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Shape::Union(shapes) => {
                 let reps = shapes
                     .into_iter()
-                    .map(|shape| match shape {
-                        Shape::None => Some(Rep::None),
-                        shape => self.rep_of(Some(shape)),
-                    })
+                    .map(|shape| self.value_rep(Some(shape)))
                     .collect::<Option<Vec<_>>>()?;
                 self.join_all(reps)
             }
