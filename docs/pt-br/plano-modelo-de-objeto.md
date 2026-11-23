@@ -341,20 +341,17 @@ uma sondagem no V8 a favorecer.
 ## Genéricos
 
 Uma função ou classe genérica tem uma cópia por representação de valor,
-e não uma por tipo. `int` tem uma cópia em que `T` é `i32`, `float` tem
-uma em que `T` é `f64`, e todos os outros tipos dividem uma cópia em que
-`T` é um `(ref null eq)` e as operações sobre `T` despacham. Assim,
-`List[int]` guarda `i32`, `List[float]` guarda `f64`, e `sum`, `max` e um
-laço numérico sobre elas não alocam nem despacham. Pela análise do
-programa, a cópia `i32` só serve quando nenhum `bool` pode
-chegar a `T`, e a cópia `f64` só quando nenhum `int` pode chegar. Uma
-lista em que algum ponto do programa pode guardar um `bool`, como
-`xs.append(True)`, usa a cópia de referência, e `print(xs)` mostra
-`True`, como no CPython. É o que o .NET faz,
-com uma cópia por tipo de valor e uma para todas as referências. O
-`bool` fica na cópia de referência, porque uma `list[bool]` é rara. O
-inteiro de precisão arbitrária, quando entrar, decide se a cópia de
-`int` continua `i32`. Isto substitui a decisão de 21/nov da fatia 7
+e não uma por tipo. `float` tem uma cópia em que `T` é `f64`, e todos os
+outros tipos dividem uma cópia em que `T` é um `(ref null eq)` e as
+operações sobre `T` despacham. Assim `List[float]` guarda `f64`, e
+`sum`, `max` e um laço numérico sobre ela não alocam nem despacham. Pela
+análise do programa, a cópia `f64` só serve quando nenhum `int` pode
+chegar a `T`. É o que o .NET faz, com uma cópia por tipo de valor e uma
+para todas as referências. Uma `List[int]` fica na cópia de referência,
+em que o `i31ref` não aloca, e um `True` guardado nela continua `True`.
+Uma cópia em que `T` é `i32` só entra se a medida do passo 4 no V8
+mostrar ganho, e então só onde nenhum `bool` pode chegar a `T`. O
+inteiro de precisão arbitrária também pesa nessa escolha. Isto substitui a decisão de 21/nov da fatia 7
 sobre `int` e `bool` nas coleções.
 
 Uma coleção de itens `i32` ou `f64` passa como ela mesma onde o tipo
@@ -429,7 +426,8 @@ que comparam com o CPython. O alvo de cada passo é o pygments.
    mudar a saída, e os operadores e os métodos especiais passam a
    despachar por ele.
 4. Os genéricos passam a ter uma cópia por representação, no lugar da
-   cópia por tipo de item, com uma medida no V8.
+   cópia por tipo de item, com uma medida no V8 que decide se a cópia
+   `i32` entra.
 5. As funções, as classes genéricas e os protocolos do aluno compilam.
 6. As closures ganham `nonlocal`, o método ligado e o lambda lifting
    (itens 43 e 45 da fatia 7).
