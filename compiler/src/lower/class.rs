@@ -22,8 +22,8 @@ use super::expr::int_literal;
 use super::flow::{imported_name, names_in};
 use super::init::{Base, check_init};
 use super::{
-    Comprehension, HashSet, Held, Lowering, Scope, Sig, TypeArg, Unit, Vars, params_of, read_held,
-    unsupported,
+    Comprehension, HashSet, Held, Lowering, Scope, Sig, TypeArg, Unit, Vars, params_of, read,
+    read_held, unsupported,
 };
 use crate::Error;
 use crate::cpython::dataclasses::{CLASS_NAMESPACE, mutable_default, mutable_default_frames};
@@ -1502,6 +1502,34 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let held = self.hold_value(&mut stmts, value);
         let object = self.expr(&attr.value)?;
         stmts.push(Stmt::Expr(self.set_union_field(attr, object, reps, held)?));
+        Ok(Stmt::Expr(Expr::Block {
+            stmts,
+            value: Box::new(Expr::None),
+        }))
+    }
+
+    /// `a`, the augmented assignment of the field `attr` of a uniform value
+    /// of one of `types`. The object runs once, then the read of the field,
+    /// the value, the operator and the store, as in CPython.
+    pub(super) fn augmented_union_field(
+        &self,
+        a: &ast::StmtAugAssign,
+        attr: &ast::ExprAttribute,
+        types: Vec<Shape>,
+    ) -> Result<Stmt, Error> {
+        let reps = self.assigned_reps(attr, types)?;
+        let mut stmts = Vec::new();
+        let object = self.hold(&mut stmts, self.expr(&attr.value)?);
+        let left = self.union_field(&a.target, attr, read(object), reps.clone())?;
+        let right = self.expr(&a.value)?;
+        let value = self.augmented(a, a.op, (left, &a.target), (right, &a.value))?;
+        let held = self.hold_value(&mut stmts, value);
+        stmts.push(Stmt::Expr(self.set_union_field(
+            attr,
+            read(object),
+            reps,
+            held,
+        )?));
         Ok(Stmt::Expr(Expr::Block {
             stmts,
             value: Box::new(Expr::None),

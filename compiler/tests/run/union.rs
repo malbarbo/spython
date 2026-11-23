@@ -1356,3 +1356,53 @@ fn an_assignment_to_a_field_of_a_union_sets_the_field_of_the_class_of_its_value(
         "},
     );
 }
+
+#[test]
+fn an_augmented_assignment_to_a_field_of_a_union_updates_the_field_of_its_class() {
+    same_as_cpython(
+        "an_augmented_assignment_to_a_field_of_a_union_updates_the_field_of_its_class",
+        indoc! {"
+            class A:
+                x: int
+                ys: list[int]
+
+                def __init__(self) -> None:
+                    self.x = 1
+                    self.ys = [1]
+
+
+            class B:
+                x: int
+                ys: list[int]
+
+                def __init__(self) -> None:
+                    self.x = 10
+                    self.ys = [0]
+
+
+            class C(A):
+                pass
+
+
+            def obj(a: A | B) -> A | B:
+                print('object')
+                return a
+
+
+            def log(n: int) -> int:
+                print('value', n)
+                return n
+
+
+            def f(a: A | B) -> None:
+                obj(a).x += log(5)
+                a.ys += [a.x]
+                print(a.x, a.ys)
+
+
+            f(A())
+            f(B())
+            f(C())
+        "},
+    );
+}
