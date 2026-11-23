@@ -1143,41 +1143,7 @@ impl<'a> Lowering<'a, '_> {
         {
             let sub = self.expr(left)?;
             let s = self.container(right)?;
-            if let Some(class) = self.tuple_object(s.rep()) {
-                let is_in = self.tuple_contains(sub, s, class)?;
-                return Ok(match op {
-                    ast::CmpOp::In => is_in,
-                    _ => Expr::Not(Box::new(is_in)),
-                });
-            }
-            if s.rep() == Rep::Uniform
-                && let Some(structure) = self.structure(right)
-                && !matches!(structure.kind, Kind::Iterable | Kind::Iterator)
-            {
-                if structure.kind == Kind::ItemsView && !self.is_pair(sub.rep()) {
-                    return Err(unsupported(left, "an argument of this type"));
-                }
-                let site = self.site(c.range());
-                let call = (s, vec![sub]);
-                let ret = (Rep::Bool, None);
-                let structure = (right, structure);
-                let is_in = self.structural_method(structure, Method::Contains, call, ret, site);
-                return Ok(match op {
-                    ast::CmpOp::In => is_in,
-                    _ => Expr::Not(Box::new(is_in)),
-                });
-            }
-            if s.rep().class().is_some() {
-                let is_in = self.special_contains(c, sub, s)?;
-                return Ok(match op {
-                    ast::CmpOp::In => is_in,
-                    _ => Expr::Not(Box::new(is_in)),
-                });
-            }
-            if sub.rep() != Rep::Str || s.rep() != Rep::Str {
-                return Err(unsupported(c, "in between values that are not strs"));
-            }
-            let is_in = self.prelude_call(c, "str", "is_in", vec![sub, s])?;
+            let is_in = self.contains(c, (sub, left), (s, right))?;
             return Ok(match op {
                 ast::CmpOp::In => is_in,
                 _ => Expr::Not(Box::new(is_in)),
@@ -1221,6 +1187,39 @@ impl<'a> Lowering<'a, '_> {
             }
         }
         self.compare_lowered(c, ops, operands)
+    }
+
+    /// `sub in s` of the comparison `c`, with each operand lowered beside
+    /// its node.
+    fn contains(
+        &self,
+        c: &ast::ExprCompare,
+        (sub, left): (Expr, &ast::Expr),
+        (s, right): (Expr, &ast::Expr),
+    ) -> Result<Expr, Error> {
+        if let Some(class) = self.tuple_object(s.rep()) {
+            return self.tuple_contains(sub, s, class);
+        }
+        if s.rep() == Rep::Uniform
+            && let Some(structure) = self.structure(right)
+            && !matches!(structure.kind, Kind::Iterable | Kind::Iterator)
+        {
+            if structure.kind == Kind::ItemsView && !self.is_pair(sub.rep()) {
+                return Err(unsupported(left, "an argument of this type"));
+            }
+            let site = self.site(c.range());
+            let call = (s, vec![sub]);
+            let ret = (Rep::Bool, None);
+            let structure = (right, structure);
+            return Ok(self.structural_method(structure, Method::Contains, call, ret, site));
+        }
+        if s.rep().class().is_some() {
+            return self.special_contains(c, sub, s);
+        }
+        if sub.rep() != Rep::Str || s.rep() != Rep::Str {
+            return Err(unsupported(c, "in between values that are not strs"));
+        }
+        self.prelude_call(c, "str", "is_in", vec![sub, s])
     }
 
     /// The comparison `c`, with `ops` and the lowered `operands`, each with
