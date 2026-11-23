@@ -114,26 +114,6 @@ fn a_call_of_a_function_of_never_ends_a_branch() {
 }
 
 #[test]
-fn a_name_after_a_return_under_type_checking_does_not_end_a_function() {
-    assert_eq!(
-        unsupported(indoc! {"
-            from typing import TYPE_CHECKING
-
-
-            def f(n: int) -> int:
-                y = n
-                if TYPE_CHECKING:
-                    return 1
-                y
-
-
-            print(f(2))
-        "}),
-        "a function that may end without a return"
-    );
-}
-
-#[test]
 fn a_method_of_never_ends_a_branch() {
     same_as_cpython(
         "a_method_of_never_ends_a_branch",
@@ -154,28 +134,6 @@ fn a_method_of_never_ends_a_branch() {
 
             print(g(1, Stop()))
             print(g(-1, Stop()))
-        "},
-    );
-}
-
-#[test]
-fn type_checking_is_false_when_the_program_runs() {
-    same_as_cpython(
-        "type_checking_is_false_when_the_program_runs",
-        indoc! {"
-            from typing import TYPE_CHECKING
-
-            if TYPE_CHECKING:
-                print('checked')
-            else:
-                print('run')
-
-
-            def f() -> bool:
-                return not TYPE_CHECKING
-
-
-            print(TYPE_CHECKING, f())
         "},
     );
 }
@@ -460,90 +418,6 @@ fn a_type_in_an_annotation_before_its_assignment_is_unsupported() {
             type Forma = int | str
         "}),
         "a type in an annotation before its assignment"
-    );
-}
-
-#[test]
-fn a_cast_gives_back_its_value() {
-    same_as_cpython(
-        "a_cast_gives_back_its_value",
-        indoc! {"
-            from dataclasses import dataclass
-            from typing import cast
-
-
-            @dataclass
-            class A:
-                x: int
-
-
-            def pick(flag: bool) -> int | str:
-                if flag:
-                    return 1
-                return 'a'
-
-
-            o: object = 'text'
-            n = cast(int, pick(True))
-            s = cast(str, o)
-            a = cast(A, cast(object, A(2)))
-            u = cast(int | str, 3)
-            print(n + 1, s.upper(), a.x, u)
-        "},
-    );
-}
-
-#[test]
-fn a_cast_to_a_type_that_the_value_does_not_have_stops_the_program() {
-    let name = "a_cast_to_a_type_that_the_value_does_not_have_stops_the_program";
-    let output = run(
-        name,
-        indoc! {"
-            from typing import cast
-
-            o: object = 'text'
-            print('before')
-            n = cast(int, o)
-            print(n + 1)
-        "},
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
-        "before\n",
-        "stdout"
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        format!(
-            "Traceback (most recent call last):\n  \
-             File \"{}\", line 5, in <module>\n    \
-             n = cast(int, o)\n\
-             spython: the value of the cast is not of the type int\n",
-            path(name, "py").display()
-        ),
-        "stderr"
-    );
-    assert_eq!(output.status.code(), Some(1), "exit code");
-}
-
-#[test]
-fn a_cast_that_changes_the_type_of_a_number_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
-            from typing import cast
-
-            o: object = True
-            n = cast(int, o)
-        "}),
-        "a cast that changes the type of a number"
-    );
-    assert_eq!(
-        unsupported(indoc! {"
-            from typing import cast
-
-            x = cast(float, 1)
-        "}),
-        "a cast that changes the type of a number"
     );
 }
 

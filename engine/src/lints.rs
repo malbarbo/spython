@@ -792,6 +792,37 @@ declare_lint! {
 
 declare_lint! {
     /// ## What it does
+    /// Rejects the ways to turn off a part of the check in the code:
+    /// `typing.cast`, `@typing.no_type_check` and the name `TYPE_CHECKING`.
+    ///
+    /// ## Why is this bad?
+    /// spython checks every operation before the program runs. Each of these
+    /// asks the checker to trust the code, or to read code that does not
+    /// run, and the error shows up only when the program runs.
+    ///
+    /// ## Example
+    /// ```python
+    /// from typing import cast
+    ///
+    /// def half(x: object) -> int:
+    ///     return cast(int, x) // 2   # error: `cast`
+    /// ```
+    ///
+    /// Use instead:
+    /// ```python
+    /// def half(x: object) -> int:
+    ///     assert isinstance(x, int)
+    ///     return x // 2
+    /// ```
+    pub(crate) static UNCHECKED_CODE = {
+        summary: "code that turns off a part of the check",
+        status: LintStatus::stable("0.0.0"),
+        default_level: Level::Error,
+    }
+}
+
+declare_lint! {
+    /// ## What it does
     /// Rejects `list` used as a type annotation without a parameter. Write
     /// `list[int]` (or whatever element type you mean) instead of bare `list`.
     ///

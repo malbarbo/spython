@@ -34,7 +34,7 @@ use crate::lints::{
     MISSING_TYPE_PARAMETER, NEEDLESS_BOOL, NON_BOOLEAN_CONDITION,
     NON_LOWERCASE_VARIABLE_IN_FUNCTION, NON_UPPERCASE_ENUM_MEMBER, NONE_COMPARISON, NOT_IN_TEST,
     NOT_IS_TEST, REDEFINED_FUNCTION_OR_CLASS, RESERVED_NAME, SHADOWED_MODULE,
-    TRUE_FALSE_COMPARISON, UNAVAILABLE_MODULE, UNNECESSARY_PASS, UNUSED_VARIABLE,
+    TRUE_FALSE_COMPARISON, UNAVAILABLE_MODULE, UNCHECKED_CODE, UNNECESSARY_PASS, UNUSED_VARIABLE,
 };
 
 /// The start of the names that spython gives to the code it generates.
@@ -118,6 +118,7 @@ pub fn check_file_annotations(
     let source = source_text(db, file);
     checker.check_reserved_names(module.tokens(), &source);
     checker.check_ignore_comments(module.tokens(), &source);
+    checker.check_type_checking_names(module.tokens(), &source);
     checker.diagnostics
 }
 
@@ -180,6 +181,50 @@ impl Checker<'_> {
                 );
             }
         }
+    }
+
+    /// Report every `TYPE_CHECKING` name in `tokens`. The checker reads the
+    /// code under a `TYPE_CHECKING` of the program too, so the name is
+    /// enough, wherever it comes from.
+    fn check_type_checking_names(&mut self, tokens: &Tokens, source: &str) {
+        for token in tokens {
+            if token.kind() == TokenKind::Identifier
+                && !self.repl_input.is_some_and(|start| token.start() < start)
+                && &source[token.range()] == "TYPE_CHECKING"
+            {
+                self.push(
+                    &UNCHECKED_CODE,
+                    token.range(),
+                    "`TYPE_CHECKING` makes the checker read code that does not run; spython \
+                     checks the code that runs"
+                        .to_owned(),
+                );
+            }
+        }
+    }
+
+    /// Report `expr` if it names `typing.cast` or `typing.no_type_check`.
+    /// The type finds the function under any name it gets.
+    fn check_unchecked_function(&mut self, expr: &Expr) {
+        if !matches!(expr, Expr::Name(_) | Expr::Attribute(_)) {
+            return;
+        }
+        let known = expr
+            .inferred_type(self.model)
+            .and_then(Type::as_function_literal)
+            .and_then(|function| function.known(self.model.db()));
+        let message = match known {
+            Some(KnownFunction::Cast) => {
+                "`cast` makes the checker trust a type it cannot check; use `isinstance` \
+                 to narrow the type"
+            }
+            Some(KnownFunction::NoTypeCheck) => {
+                "`no_type_check` turns off the check of a function; spython checks every \
+                 function"
+            }
+            _ => return,
+        };
+        self.push(&UNCHECKED_CODE, expr.range(), message.to_owned());
     }
 
     fn forbidden(&mut self, range: TextRange, label: &str, min_level: Level) {
@@ -1500,6 +1545,7 @@ impl Checker<'_> {
     /// `true`.
     fn visit_expr_at(&mut self, expr: &Expr, callee: bool) {
         self.check_dynamic_expr(expr, callee);
+        self.check_unchecked_function(expr);
         // In `dict[str, int]` the tuple holds the type arguments, and in
         // `Callable[[int], int]` the list holds the parameters. Neither one is
         // a literal.
@@ -2429,6 +2475,56 @@ mod tests {
         let diags = check(source, Level::Full);
         let lint = "invalid-first-argument-name-for-method";
         assert_eq!(count(&diags, lint), 2, "{diags:?}");
+    }
+
+    #[test]
+    fn cast_and_no_type_check_are_rejected_under_any_name() {
+        let source = indoc! {"
+            import typing
+            from typing import cast, no_type_check
+
+            c = typing.cast
+            x = cast(int, 1)
+            y = c(int, 1)
+
+
+            @no_type_check
+            def f() -> None:
+                pass
+
+
+            @typing.no_type_check
+            def g() -> None:
+                pass
+        "};
+        let diags = check(source, Level::Full);
+        assert_eq!(count(&diags, "unchecked-code"), 5, "{diags:?}");
+    }
+
+    #[test]
+    fn the_name_type_checking_is_rejected() {
+        let source = indoc! {"
+            import typing
+            from typing import TYPE_CHECKING
+
+            if TYPE_CHECKING:
+                pass
+            if typing.TYPE_CHECKING:
+                pass
+        "};
+        let diags = check(source, Level::Full);
+        assert_eq!(count(&diags, "unchecked-code"), 3, "{diags:?}");
+    }
+
+    #[test]
+    fn a_type_checking_of_the_program_is_rejected() {
+        let source = indoc! {"
+            TYPE_CHECKING = False
+            if TYPE_CHECKING:
+                pass
+        "};
+        let diags = check(source, Level::Full);
+        assert_eq!(count(&diags, "unchecked-code"), 2, "{diags:?}");
     }
 
     #[test]
