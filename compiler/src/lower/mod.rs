@@ -1369,7 +1369,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 // A test of an `int` finds a `bool` too, so the `bool` comes
                 // first.
                 reps.sort_by_key(|rep| *rep != Rep::Bool);
-                (self.hold(&mut stmts, value), reps)
+                (self.hold_value(&mut stmts, value), reps)
             })
             .collect();
         let value = self.split_reps(&held, Vec::new(), arm)?;
@@ -1383,21 +1383,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// ones of `done`, each with the rep that its arm narrows it to.
     fn split_reps(
         &self,
-        held: &[((Place, Rep), Vec<Rep>)],
-        done: Vec<((Place, Rep), Rep)>,
+        held: &[(Held, Vec<Rep>)],
+        done: Vec<(Held, Rep)>,
         arm: &dyn Fn(Vec<Expr>) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
         let Some(((value, reps), rest)) = held.split_first() else {
             let values = (done.into_iter())
-                .map(|(value, rep)| {
-                    if rep == value.1 {
-                        read(value)
-                    } else {
-                        Expr::Narrow {
-                            value: Box::new(read(value)),
-                            rep,
-                        }
-                    }
+                .map(|(value, rep)| match value {
+                    Some((_, held)) if held != rep => Expr::Narrow {
+                        value: Box::new(read_held(value)),
+                        rep,
+                    },
+                    _ => read_held(value),
                 })
                 .collect();
             return arm(values);
@@ -1412,7 +1409,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         for rep in others.iter().rev() {
             result = Expr::IfElse {
                 cond: Box::new(Expr::IsInstance {
-                    value: Box::new(read(*value)),
+                    value: Box::new(read_held(*value)),
                     rep: Some(*rep),
                     check: None,
                 }),

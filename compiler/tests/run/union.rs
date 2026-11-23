@@ -1567,3 +1567,54 @@ fn an_unpacking_of_a_union_follows_the_type_of_its_value() {
         "},
     );
 }
+
+#[test]
+fn a_none_operand_of_a_split_on_a_union_runs_once() {
+    same_as_cpython(
+        "a_none_operand_of_a_split_on_a_union_runs_once",
+        indoc! {"
+            class B:
+                v: int
+
+                def __init__(self, v: int) -> None:
+                    self.v = v
+
+                def __radd__(self, other: 'B | C | None') -> int:
+                    return self.v + 1
+
+                def __gt__(self, other: 'B | C | None') -> bool:
+                    return True
+
+
+            class C:
+                v: int
+
+                def __init__(self, v: int) -> None:
+                    self.v = v
+
+                def __radd__(self, other: 'B | C | None') -> int:
+                    return self.v + 2
+
+                def __gt__(self, other: 'B | C | None') -> bool:
+                    return False
+
+
+            def none() -> None:
+                print('none')
+
+
+            def f(x: B | C) -> None:
+                print(None + x, none() + x, None < x, none() < x)
+
+
+            def g(x: list[int | None] | set[int | None]) -> None:
+                print(None in x, none() in x)
+
+
+            f(B(1))
+            f(C(1))
+            g([1, None])
+            g({1})
+        "},
+    );
+}

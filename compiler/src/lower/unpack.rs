@@ -6,7 +6,7 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::flow::{is_pattern, pattern_elts};
-use super::{Lowering, read, read_held, unsupported};
+use super::{Held, Lowering, read, read_held, unsupported};
 use crate::Error;
 use crate::ir::{ArithOp, ClassId, Expr, Place, Rep, Stmt};
 
@@ -143,19 +143,23 @@ impl Lowering<'_, '_> {
                     _ => item.clone(),
                 };
                 let rep = self.rep_of(Some(shape)).ok_or_else(unsupported_here)?;
-                Ok((self.hidden_var(rep), rep))
+                Ok((rep != Rep::None).then(|| (self.hidden_var(rep), rep)))
             })
-            .collect::<Result<Vec<_>, Error>>()?;
+            .collect::<Result<Vec<Held>, Error>>()?;
         let split = self.by_reps(vec![(value, reps)], &|mut values| {
             let value = values.pop().expect("the value");
             let mut stmts = Vec::new();
             for (var, item) in vars.iter().zip(self.unpacked(target, value, &mut stmts)?) {
+                let rep = var.map_or(Rep::None, |(_, rep)| rep);
                 let item = self
-                    .coerce(item, var.1)
+                    .coerce(item, rep)
                     .ok_or_else(|| unsupported(target, "items of two types"))?;
-                stmts.push(Stmt::Assign {
-                    targets: vec![var.0],
-                    value: item,
+                stmts.push(match var {
+                    Some((var, _)) => Stmt::Assign {
+                        targets: vec![*var],
+                        value: item,
+                    },
+                    None => Stmt::Expr(item),
                 });
             }
             Ok(Expr::Block {
@@ -169,7 +173,7 @@ impl Lowering<'_, '_> {
                 ast::Expr::Starred(starred) => &*starred.value,
                 elt => elt,
             };
-            stmts.extend(self.assign_to(elt, read(var))?);
+            stmts.extend(self.assign_to(elt, read_held(var))?);
         }
         Ok(stmts)
     }
