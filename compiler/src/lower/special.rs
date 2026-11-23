@@ -428,7 +428,7 @@ impl Lowering<'_, '_> {
             return self.augmented_on(node, op, (left, left_node), (right, right_node));
         }
         let ret = self
-            .rep_of(expr_shape(self.model(), left_node))
+            .value_rep(expr_shape(self.model(), left_node))
             .ok_or_else(|| unsupported(node, "an operator of this type"))?;
         let [left_reps, right_reps] = reps;
         let left_reps = left_reps.unwrap_or_else(|| vec![left.rep()]);

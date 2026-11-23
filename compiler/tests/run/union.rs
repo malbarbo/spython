@@ -1661,3 +1661,39 @@ fn a_method_without_a_result_on_a_union_calls_the_method_of_its_type() {
         "},
     );
 }
+
+#[test]
+fn an_operator_without_a_result_on_a_union_calls_the_method_of_its_type() {
+    same_as_cpython(
+        "an_operator_without_a_result_on_a_union_calls_the_method_of_its_type",
+        indoc! {"
+            class A:
+                def __add__(self, other: int) -> None:
+                    print('A +', other)
+
+                def __neg__(self) -> None:
+                    print('-A')
+
+                def __getitem__(self, i: int) -> None:
+                    print('A[]', i)
+
+            class B:
+                def __add__(self, other: int) -> None:
+                    print('B +', other)
+
+                def __neg__(self) -> None:
+                    print('-B')
+
+                def __getitem__(self, i: int) -> None:
+                    print('B[]', i)
+
+            def f(x: A | B) -> None:
+                print(x + 1)
+                print(-x)
+                print(x[2])
+
+            f(A())
+            f(B())
+        "},
+    );
+}

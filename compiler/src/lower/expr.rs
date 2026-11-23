@@ -226,7 +226,7 @@ impl<'a> Lowering<'a, '_> {
                     return self.bin_op(expr, b, left, right);
                 }
                 let ret = self
-                    .rep_of(expr_shape(self.model(), expr))
+                    .value_rep(expr_shape(self.model(), expr))
                     .ok_or_else(|| unsupported(expr, "an operator of this type"))?;
                 let [left_reps, right_reps] = reps;
                 let left_reps = left_reps.unwrap_or_else(|| vec![left.rep()]);
@@ -270,7 +270,7 @@ impl<'a> Lowering<'a, '_> {
                     return self.subscript(expr, sub, value);
                 };
                 let ret = self
-                    .rep_of(expr_shape(self.model(), expr))
+                    .value_rep(expr_shape(self.model(), expr))
                     .ok_or_else(|| unsupported(expr, "a subscript of this type"))?;
                 self.by_reps([(value, reps)], &|[value]| {
                     let item = self.subscript(expr, sub, value)?;
@@ -948,7 +948,7 @@ impl<'a> Lowering<'a, '_> {
             }
             Some(structure) if structure.kind == Kind::Mapping => {
                 let ret = self
-                    .rep_of(expr_shape(self.model(), expr))
+                    .value_rep(expr_shape(self.model(), expr))
                     .ok_or_else(|| unsupported(expr, "a subscript of this type"))?;
                 let call = (value, vec![self.expr(&sub.slice)?]);
                 let site = self.site(sub.range());
@@ -1731,7 +1731,7 @@ impl<'a> Lowering<'a, '_> {
                     return self.unary_on(u, lowered);
                 };
                 let ret = self
-                    .rep_of(expr_shape(self.model(), u))
+                    .value_rep(expr_shape(self.model(), u))
                     .ok_or_else(|| unsupported(u, "an operator of this type"))?;
                 self.by_reps([(lowered, reps)], &|[value]| {
                     let value = self.unary_on(u, value)?;
