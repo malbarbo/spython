@@ -56,10 +56,11 @@ A base segue o Python nos números. Um `bool` é um `int`, um parâmetro
 typeshed fica sem modificações nessas partes. Três regras ficam como
 escolha dos níveis do aluno, em lints do engine: um `bool` não entra em
 aritmética, um `int` não vira `float` sem `float()`, nem num operador
-nem num parâmetro, e `int ** float` é recusado. Com os lints, um `float`
-do aluno é sempre um `f64`. Na base, um parâmetro `float` pode receber um
-`int`, que o CPython imprime como `1` e não `1.0`, e o compilador faz uma
-cópia da função por representação do argumento, como nos genéricos.
+nem num parâmetro, e `int ** float` é recusado. Na base, um `int`
+anotado pode guardar um `bool`, e um `float` anotado pode guardar um
+`int`, que o CPython imprime como `1` e não `1.0`. A representação de
+cada lugar segue os valores que chegam a ele, como diz a seção A
+representação.
 Um genérico que junta `int` e `float`, como `max(x, n)`, `sum([1.5], 0)`
 ou `[1, 2.5]`, segue o CPython. O resultado é `int | float`, no valor
 uniforme, com o `float` em caixa, e `max(2.5, 3)` dá `3`. A cópia com
@@ -209,7 +210,17 @@ mesmos bits, se acham dentro de um contêiner. O `is` direto entre
 `float` continua recusado pelo lint `is-comparison`.
 
 Um valor de tipo exato fica direto. `int` e `bool` são `i32`, e `float` é
-`f64`, nas variáveis locais, nos parâmetros e nos campos. O valor só vai
+`f64`, nas variáveis locais, nos parâmetros, nos retornos e nos campos. O
+tipo exato de um lugar vem dos valores que chegam a ele, e não da
+anotação, porque na base um `int` anotado aceita um `bool` e um `float`
+anotado aceita um `int`. Como o mundo é fechado, o compilador acha no
+programa inteiro, por um ponto fixo, os lugares a que pode chegar um
+`bool` onde se espera um `int`, ou um `int` onde se espera um `float`.
+Esses lugares ficam no valor uniforme, e `self.x: float = 1` seguido de
+`print(self.x)` imprime `1`. Um parâmetro ganha uma cópia da função por
+representação do argumento, como nos genéricos. Com os lints dos níveis,
+nenhum desses valores chega, e todo lugar fica direto sem que o
+compilador precise saber o nível. O valor só vai
 para a referência quando entra numa união, numa coleção de itens de
 referência ou num `T`. Uma operação entre tipos exatos sai direta, sem
 despacho.
@@ -302,7 +313,12 @@ e não uma por tipo. `int` tem uma cópia em que `T` é `i32`, `float` tem
 uma em que `T` é `f64`, e todos os outros tipos dividem uma cópia em que
 `T` é um `(ref null eq)` e as operações sobre `T` despacham. Assim,
 `List[int]` guarda `i32`, `List[float]` guarda `f64`, e `sum`, `max` e um
-laço numérico sobre elas não alocam nem despacham. É o que o .NET faz,
+laço numérico sobre elas não alocam nem despacham. Pela análise da
+seção A representação, a cópia `i32` só serve quando nenhum `bool` pode
+chegar a `T`, e a cópia `f64` só quando nenhum `int` pode chegar. Uma
+lista em que algum ponto do programa pode guardar um `bool`, como
+`xs.append(True)`, usa a cópia de referência, e `print(xs)` mostra
+`True`, como no CPython. É o que o .NET faz,
 com uma cópia por tipo de valor e uma para todas as referências. O
 `bool` fica na cópia de referência, porque uma `list[bool]` é rara. O
 inteiro de precisão arbitrária, quando entrar, decide se a cópia de
@@ -372,8 +388,9 @@ que comparam com o CPython. O alvo de cada passo é o pygments.
    o passo 2 liga.
 2. Os operadores, a ordem e as chamadas de método sobre um valor
    uniforme despacham pela classe, e saem as recusas `unsupported` de
-   `expr.rs`, `special.rs`, `tuple.rs` e `mod.rs`. Um parâmetro `float`
-   aceita um `int`, pela cópia por representação.
+   `expr.rs`, `special.rs`, `tuple.rs` e `mod.rs`. A análise que decide
+   a representação de um lugar `int` ou `float` entra, e um parâmetro
+   `float` aceita um `int`, pela cópia por representação.
 3. O item 32 da fatia 7 junta o despacho em `emit/dispatch.rs`, sem
    mudar a saída, e os operadores e os métodos especiais passam a
    despachar por ele.
