@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use engine::Level;
 use engine::check::check_source;
+use ruff_db::diagnostic::Severity;
 
 mod classes;
 mod closures;
@@ -51,13 +52,25 @@ mod vars;
 
 /// The module of `source`, which has to pass the checker at the last level.
 /// A traceback names the file by `path`.
+///
+/// A test may hide an error of the checker with an ignore comment, to reach
+/// an error that the program raises when it runs, as a `NameError`. The
+/// checker rejects the comment itself, and only that error is let through.
 fn compile(source: &str, path: &Path) -> Result<compiler::Module, compiler::Error> {
-    let checked = match check_source(source, Level::Full, false) {
-        Ok(checked) => checked,
-        Err(errors) => panic!("the checker rejects the program: {:?}", errors.diagnostics),
-    };
     let path = path.to_str().expect("a path in utf-8");
-    compiler::compile(&checked.db, checked.file, path)
+    match check_source(source, Level::Full, false) {
+        Ok(checked) => compiler::compile(&checked.db, checked.file, path),
+        Err(errors)
+            if errors
+                .diagnostics
+                .iter()
+                .filter(|d| d.severity() == Severity::Error)
+                .all(|d| d.id().is_lint_named("ignore-comment")) =>
+        {
+            compiler::compile(&errors.db, errors.file, path)
+        }
+        Err(errors) => panic!("the checker rejects the program: {:?}", errors.diagnostics),
+    }
 }
 
 /// The path of a file for the test `name`. Tests run at the same time, so
