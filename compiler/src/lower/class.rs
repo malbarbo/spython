@@ -1456,9 +1456,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         attr: &ast::ExprAttribute,
         value: Expr,
     ) -> Result<Stmt, Error> {
-        if let Some(Shape::Union(types)) = expr_shape(self.model(), &*attr.value)
-            && self.rep_of(Some(Shape::Union(types.clone()))) == Some(Rep::Uniform)
-        {
+        if let Some(types) = self.uniform_union(&attr.value) {
             return self.assign_union_field(attr, value, types);
         }
         let target = self.updated_field(attr)?;

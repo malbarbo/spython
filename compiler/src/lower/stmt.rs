@@ -239,8 +239,7 @@ impl<'a> Lowering<'a, '_> {
             }
             ast::Stmt::AugAssign(a)
                 if let ast::Expr::Attribute(attr) = &*a.target
-                    && let Some(Shape::Union(types)) = expr_shape(self.model(), &*attr.value)
-                    && self.rep_of(Some(Shape::Union(types.clone()))) == Some(Rep::Uniform) =>
+                    && let Some(types) = self.uniform_union(&attr.value) =>
             {
                 self.augmented_union_field(a, attr, types).map(Some)
             }

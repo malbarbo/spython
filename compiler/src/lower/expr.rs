@@ -194,6 +194,9 @@ impl<'a> Lowering<'a, '_> {
                         {
                             self.class_attribute(attr, name, class)
                         }
+                        value if let Some(types) = self.uniform_union(value) => {
+                            self.union_attribute(expr, attr, types)
+                        }
                         value => match self.rep_of(expr_shape(self.model(), value)) {
                             Some(Rep::Object(class)) => {
                                 let object = self.expr(value)?;
@@ -203,7 +206,6 @@ impl<'a> Lowering<'a, '_> {
                             Some(rep @ (Rep::Int | Rep::Float)) => {
                                 self.number_property(expr, attr, rep)
                             }
-                            Some(Rep::Uniform) => self.union_attribute(expr, attr),
                             _ => Err(unsupported(expr, "this expression")),
                         },
                     },
@@ -1020,6 +1022,19 @@ impl<'a> Lowering<'a, '_> {
             .filter(|reps| !reps.iter().all(number)))
     }
 
+    /// The types of the union of `node`, when the compiler holds its value
+    /// as a uniform value, and `None` otherwise.
+    pub(super) fn uniform_union(&self, node: &ast::Expr) -> Option<Vec<Shape>> {
+        match expr_shape(self.model(), node)? {
+            Shape::Union(types)
+                if self.rep_of(Some(Shape::Union(types.clone()))) == Some(Rep::Uniform) =>
+            {
+                Some(types)
+            }
+            _ => None,
+        }
+    }
+
     /// The rep of each type of `types`, the types of a union at `node`, and
     /// `None` when a type has no rep of its own. The test of a type cannot
     /// tell a tuple of one type from a tuple of another type that converts
@@ -1047,10 +1062,12 @@ impl<'a> Lowering<'a, '_> {
 
     /// `expr`, the read of the field `attr` of a uniform value whose type is
     /// a union of classes, from the object of the class of the value.
-    fn union_attribute(&self, expr: &ast::Expr, attr: &ast::ExprAttribute) -> Result<Expr, Error> {
-        let Some(Shape::Union(types)) = expr_shape(self.model(), &*attr.value) else {
-            return Err(unsupported(expr, "this expression"));
-        };
+    fn union_attribute(
+        &self,
+        expr: &ast::Expr,
+        attr: &ast::ExprAttribute,
+        types: Vec<Shape>,
+    ) -> Result<Expr, Error> {
         let reps = self
             .member_reps(expr, types)?
             .filter(|reps| reps.iter().all(|rep| rep.class().is_some()))
