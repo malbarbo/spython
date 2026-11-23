@@ -318,8 +318,12 @@ assinaturas coincidem, a adaptadora não existe e o braço chama o corpo.
 Assim `B().par()`, com `B` exato, devolve o `i32` do corpo, e o V8 põe
 em linha a adaptadora de um braço.
 
-O protocolo dos operadores segue o CPython em seis regras, e cada uma
-ganha um teste que compara com ele no passo 3. Numa operação aritmética,
+O protocolo dos operadores fica escrito uma vez no prelude, em Python,
+nas funções `binary_op`, `inplace_op` e `richcompare`, que espelham o
+`abstract.c` e o `object.c` do CPython. A cópia por contexto especializa
+essas funções em cada ponto, e entre tipos exatos sobra a operação
+direta. O protocolo segue o CPython em cinco regras, e cada uma ganha um
+teste que compara com ele no passo 3. Numa operação aritmética,
 se o operando da direita é de uma subclasse do da esquerda e sobrescreve
 o método refletido, ele roda primeiro, e `V(1) + W(2)`, com `W(V)`
 definindo o próprio `__radd__`, chama `W.__radd__`. Um `__radd__` só
@@ -332,8 +336,9 @@ herdado. Sem `__iadd__`, `t += x` vira `t = t + x`, e por isso
 `NotImplemented`. Um `==` com `NotImplemented` dos dois lados cai na
 identidade, e um `<` com `NotImplemented` dos dois lados lança
 `TypeError`. `<` reflete em `>`, `<=` em `>=`, e `==` e `!=` refletem em
-si mesmos. O `__eq__` de uma dataclass exige a mesma classe exata, e
-`A(1) == B(1)` dá `False` quando `B` herda de `A`.
+si mesmos. Fora do protocolo, o `__eq__` que o compilador gera para uma
+dataclass exige a mesma classe exata, e `A(1) == B(1)` dá `False` quando
+`B` herda de `A`.
 
 Uma tabela de seletores, com coloração em mundo fechado, fica como
 mecanismo possível do `emit/dispatch.rs` para um ponto com muitos
