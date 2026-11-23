@@ -221,7 +221,9 @@ CPython em dois casos, porque um `float` não tem identidade própria. No
 primeiro, dois `nan` criados separadamente, com os mesmos bits, se acham
 dentro de um contêiner. No segundo, o `hash` de um `nan` vem dos bits, e
 não da identidade como no CPython 3.10 em diante, e `hash(a) == hash(b)`
-dá `True` para dois `nan` separados. O `is` direto entre `float`
+dá `True` para dois `nan` separados. Isto substitui a decisão 8 da
+[fatia 6](plano-fatia-6-classes.md), em que o `hash` de `nan` era 0 e um
+`nan` nunca era igual num contêiner. O `is` direto entre `float`
 continua recusado pelo lint `is-comparison`.
 
 Um valor de tipo exato fica direto. `int` e `bool` são `i32`, e `float` é
