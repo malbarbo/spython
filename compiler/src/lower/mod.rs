@@ -1358,10 +1358,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// gets a test of each one but the last, and the last takes the value
     /// without a test, since the checker proves that the value has one of
     /// them.
-    fn by_reps(
+    fn by_reps<const N: usize>(
         &self,
-        values: Vec<(Expr, Vec<Rep>)>,
-        arm: &dyn Fn(Vec<Expr>) -> Result<Expr, Error>,
+        values: [(Expr, Vec<Rep>); N],
+        arm: &dyn Fn([Expr; N]) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
         let mut stmts = Vec::new();
         let held: Vec<_> = (values.into_iter())
@@ -1372,7 +1372,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 (self.hold_value(&mut stmts, value), reps)
             })
             .collect();
-        let value = self.split_reps(&held, Vec::new(), arm)?;
+        let value = self.split_reps(&held, Vec::new(), &|values| {
+            let Ok(values) = values.try_into() else {
+                unreachable!("an arm takes a value of each value");
+            };
+            arm(values)
+        })?;
         Ok(Expr::Block {
             stmts,
             value: Box::new(value),

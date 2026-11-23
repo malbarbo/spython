@@ -146,8 +146,7 @@ impl Lowering<'_, '_> {
                 Ok((rep != Rep::None).then(|| (self.hidden_var(rep), rep)))
             })
             .collect::<Result<Vec<Held>, Error>>()?;
-        let split = self.by_reps(vec![(value, reps)], &|mut values| {
-            let value = values.pop().expect("the value");
+        let split = self.by_reps([(value, reps)], &|[value]| {
             let mut stmts = Vec::new();
             for (var, item) in vars.iter().zip(self.unpacked(target, value, &mut stmts)?) {
                 let rep = var.map_or(Rep::None, |(_, rep)| rep);

@@ -403,8 +403,7 @@ impl<'a> Lowering<'a, '_> {
         let Some(reps) = self.union_reps(&operand, arg)? else {
             return self.len_of(call, arg, operand);
         };
-        self.by_reps(vec![(operand, reps)], &|mut values| {
-            let operand = values.pop().expect("the operand");
+        self.by_reps([(operand, reps)], &|[operand]| {
             self.len_of(call, arg, operand)
         })
     }

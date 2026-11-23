@@ -439,8 +439,7 @@ impl<'a> Lowering<'a, '_> {
             .and_then(|shape| self.type_arg(shape))
             .ok_or_else(|| unsupported(iter, "a for over this type"))?;
         let class = self.prelude_class_named("iterators", "Iter", vec![item]);
-        self.by_reps(vec![(seq, reps)], &|mut values| {
-            let seq = values.pop().expect("the iterable");
+        self.by_reps([(seq, reps)], &|[seq]| {
             let it = self.iter_from(iter, seq, site)?;
             self.coerce(it, Rep::Object(class))
                 .ok_or_else(|| unsupported(iter, "a for over this type"))

@@ -231,12 +231,8 @@ impl<'a> Lowering<'a, '_> {
                 let [left_reps, right_reps] = reps;
                 let left_reps = left_reps.unwrap_or_else(|| vec![left.rep()]);
                 let right_reps = right_reps.unwrap_or_else(|| vec![right.rep()]);
-                let values = vec![(left, left_reps), (right, right_reps)];
-                self.by_reps(values, &|values| {
-                    let mut values = values.into_iter();
-                    let (Some(left), Some(right)) = (values.next(), values.next()) else {
-                        unreachable!("two operands");
-                    };
+                let values = [(left, left_reps), (right, right_reps)];
+                self.by_reps(values, &|[left, right]| {
                     let value = self.bin_op(expr, b, left, right)?;
                     self.coerce(value, ret)
                         .ok_or_else(|| unsupported(expr, "operators with results of two types"))
@@ -276,8 +272,7 @@ impl<'a> Lowering<'a, '_> {
                 let ret = self
                     .rep_of(expr_shape(self.model(), expr))
                     .ok_or_else(|| unsupported(expr, "a subscript of this type"))?;
-                self.by_reps(vec![(value, reps)], &|mut values| {
-                    let value = values.pop().expect("the value");
+                self.by_reps([(value, reps)], &|[value]| {
                     let item = self.subscript(expr, sub, value)?;
                     self.coerce(item, ret)
                         .ok_or_else(|| unsupported(expr, "items of two types"))
@@ -316,8 +311,7 @@ impl<'a> Lowering<'a, '_> {
         let ret = self
             .value_rep(expr_shape(self.model(), expr))
             .ok_or_else(|| unsupported(expr, "a call of this type"))?;
-        self.by_reps(vec![(value, reps)], &|mut values| {
-            let value = values.pop().expect("the argument");
+        self.by_reps([(value, reps)], &|[value]| {
             self.substitutes.borrow_mut().push((arg.range(), value));
             let value = self.call_expr(call)?;
             self.coerce(value, ret)
@@ -1095,8 +1089,7 @@ impl<'a> Lowering<'a, '_> {
         let ret = self
             .value_rep(expr_shape(self.model(), expr))
             .ok_or_else(|| unsupported(expr, "an attribute of this type"))?;
-        self.by_reps(vec![(object, reps)], &|mut objects| {
-            let object = objects.pop().expect("the object");
+        self.by_reps([(object, reps)], &|[object]| {
             let class = object.rep().class().expect("an object");
             let field = self.object_attribute(attr, object, class)?;
             let field = self.narrowed_field(expr, attr, field)?;
@@ -1226,11 +1219,7 @@ impl<'a> Lowering<'a, '_> {
                 None => self.contains(c, (sub, left), (s, right))?,
                 Some(reps) => {
                     let sub_rep = sub.rep();
-                    self.by_reps(vec![(sub, vec![sub_rep]), (s, reps)], &|values| {
-                        let mut values = values.into_iter();
-                        let (Some(sub), Some(s)) = (values.next(), values.next()) else {
-                            unreachable!("two operands");
-                        };
+                    self.by_reps([(sub, vec![sub_rep]), (s, reps)], &|[sub, s]| {
                         self.contains(c, (sub, left), (s, right))
                     })?
                 }
@@ -1266,11 +1255,18 @@ impl<'a> Lowering<'a, '_> {
                     .map(|((value, _), reps)| reps.unwrap_or_else(|| vec![value.rep()]))
                     .collect();
                 if let [op] = *ops {
-                    let nodes: Vec<&ast::Expr> = operands.iter().map(|(_, node)| *node).collect();
-                    let values = operands.into_iter().map(|(value, _)| value).zip(reps);
-                    return self.by_reps(values.collect(), &|values| {
-                        let operands = values.into_iter().zip(nodes.iter().copied()).collect();
-                        self.compare_lowered(c, vec![op], operands)
+                    let pair: Vec<_> = operands.into_iter().zip(reps).collect();
+                    let Ok(
+                        [
+                            ((left, left_node), left_reps),
+                            ((right, right_node), right_reps),
+                        ],
+                    ) = <[_; 2]>::try_from(pair)
+                    else {
+                        unreachable!("a comparison has two operands");
+                    };
+                    return self.by_reps([(left, left_reps), (right, right_reps)], &|[l, r]| {
+                        self.compare_lowered(c, vec![op], vec![(l, left_node), (r, right_node)])
                     });
                 }
                 return self.union_chain(c, ops, operands, reps);
@@ -1296,13 +1292,12 @@ impl<'a> Lowering<'a, '_> {
         let mut left_rep = first.rep();
         let mut links = Vec::new();
         for (op, ((operand, node), reps)) in ops.into_iter().zip(operands) {
-            let values = vec![
+            let values = [
                 (Expr::ChainLeft(left_rep), left_reps),
                 (Expr::ChainRight(operand.rep()), reps.clone()),
             ];
-            let test = self.by_reps(values, &|values| {
-                let operands = values.into_iter().zip([left_node, node]).collect();
-                self.compare_lowered(c, vec![op], operands)
+            let test = self.by_reps(values, &|[left, right]| {
+                self.compare_lowered(c, vec![op], vec![(left, left_node), (right, node)])
             })?;
             if test.rep() != Rep::Bool {
                 return Err(unsupported(c, "a chain of comparisons of this type"));
@@ -1738,8 +1733,7 @@ impl<'a> Lowering<'a, '_> {
                 let ret = self
                     .rep_of(expr_shape(self.model(), u))
                     .ok_or_else(|| unsupported(u, "an operator of this type"))?;
-                self.by_reps(vec![(lowered, reps)], &|mut values| {
-                    let value = values.pop().expect("the operand");
+                self.by_reps([(lowered, reps)], &|[value]| {
                     let value = self.unary_on(u, value)?;
                     self.coerce(value, ret)
                         .ok_or_else(|| unsupported(u, "operators with results of two types"))

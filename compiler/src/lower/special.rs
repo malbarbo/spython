@@ -433,12 +433,8 @@ impl Lowering<'_, '_> {
         let [left_reps, right_reps] = reps;
         let left_reps = left_reps.unwrap_or_else(|| vec![left.rep()]);
         let right_reps = right_reps.unwrap_or_else(|| vec![right.rep()]);
-        let values = vec![(left, left_reps), (right, right_reps)];
-        self.by_reps(values, &|values| {
-            let mut values = values.into_iter();
-            let (Some(left), Some(right)) = (values.next(), values.next()) else {
-                unreachable!("two operands");
-            };
+        let values = [(left, left_reps), (right, right_reps)];
+        self.by_reps(values, &|[left, right]| {
             let value = self.augmented_on(node, op, (left, left_node), (right, right_node))?;
             self.coerce(value, ret)
                 .ok_or_else(|| unsupported(node, "operators with results of two types"))

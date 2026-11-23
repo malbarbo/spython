@@ -1563,8 +1563,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         reps: Vec<Rep>,
         held: Held,
     ) -> Result<Expr, Error> {
-        self.by_reps(vec![(object, reps)], &|mut objects| {
-            let object = objects.pop().expect("the object");
+        self.by_reps([(object, reps)], &|[object]| {
             let class = object.rep().class().expect("an object");
             let (field, rep) = self.field_of(attr, class)?;
             let set = self.set_field(attr, (object, class, field, rep), read_held(held))?;

@@ -205,8 +205,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .member_reps(call, types)?
             .filter(|reps| !reps.contains(&Rep::None))
             .ok_or_else(|| unsupported(call, "a call of a method on this union"))?;
-        self.by_reps(vec![(receiver, reps)], &|mut objects| {
-            let object = objects.pop().expect("the receiver");
+        self.by_reps([(receiver, reps)], &|[object]| {
             let value = self.method_call_on(call, attr, object)?;
             self.coerce(value, ret)
                 .ok_or_else(|| unsupported(call, "methods with results of two types"))
