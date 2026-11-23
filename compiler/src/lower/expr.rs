@@ -283,51 +283,57 @@ impl<'a> Lowering<'a, '_> {
                         .ok_or_else(|| unsupported(expr, "items of two types"))
                 })
             }
-            ast::Expr::Call(call) => match self.builtin_name(&call.func).as_deref() {
-                Some("print") => self.print(call),
-                Some("len") => self.len(call),
-                Some("abs") => self.abs(call),
-                Some("divmod") => self.divmod(call),
-                Some("hash") => self.hash(call),
-                Some("pow") => self.pow(call),
-                Some("round") => self.round(call),
-                Some("bool") => self.bool(call),
-                Some("isinstance") => self.isinstance(call),
-                Some("float") => self.float(call),
-                Some("int") => self.int(call),
-                Some("str") => self.str(call),
-                Some("repr") => self.repr(call),
-                Some("format") => self.format_call(call),
-                Some("ord") => self.ord(call),
-                Some("chr") => self.chr(call),
-                Some("set") => self.set_call(call),
-                Some("frozenset") => self.frozenset_call(call),
-                Some("min") => self.min_max(call, MinMaxOp::Min),
-                Some("max") => self.min_max(call, MinMaxOp::Max),
-                Some("sum") => self.sum(call),
-                Some("sorted") => self.sorted(call),
-                Some("any") => self.any_all(call, Consume::Any),
-                Some("enumerate") => self.enumerate(call),
-                Some("zip") => self.zip(call),
-                Some("map") => self.map(call),
-                Some("filter") => self.filter(call),
-                Some("reversed") => self.reversed(call),
-                Some("range") => self.range_value(call),
-                Some("all") => self.any_all(call, Consume::All),
-                Some(name) if let Some(unit) = self.prelude_builtin(name) => {
-                    self.bound_call(call, (unit, name), None)
-                }
-                _ => match self.imported_member(&call.func) {
-                    Some((imported, module, member)) if module == "math" => {
-                        self.math_call(call, imported, &member)
-                    }
-                    Some((imported, module, member)) if module == "typing" => {
-                        self.typing_call(call, imported, &member)
-                    }
-                    _ => self.call(call),
-                },
-            },
+            ast::Expr::Call(call) => self.call_expr(call),
             _ => Err(unsupported(expr, "this expression")),
+        }
+    }
+
+    /// The call `call`, of a builtin, of a member of `math` or `typing`, or
+    /// of another callable.
+    fn call_expr(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        match self.builtin_name(&call.func).as_deref() {
+            Some("print") => self.print(call),
+            Some("len") => self.len(call),
+            Some("abs") => self.abs(call),
+            Some("divmod") => self.divmod(call),
+            Some("hash") => self.hash(call),
+            Some("pow") => self.pow(call),
+            Some("round") => self.round(call),
+            Some("bool") => self.bool(call),
+            Some("isinstance") => self.isinstance(call),
+            Some("float") => self.float(call),
+            Some("int") => self.int(call),
+            Some("str") => self.str(call),
+            Some("repr") => self.repr(call),
+            Some("format") => self.format_call(call),
+            Some("ord") => self.ord(call),
+            Some("chr") => self.chr(call),
+            Some("set") => self.set_call(call),
+            Some("frozenset") => self.frozenset_call(call),
+            Some("min") => self.min_max(call, MinMaxOp::Min),
+            Some("max") => self.min_max(call, MinMaxOp::Max),
+            Some("sum") => self.sum(call),
+            Some("sorted") => self.sorted(call),
+            Some("any") => self.any_all(call, Consume::Any),
+            Some("enumerate") => self.enumerate(call),
+            Some("zip") => self.zip(call),
+            Some("map") => self.map(call),
+            Some("filter") => self.filter(call),
+            Some("reversed") => self.reversed(call),
+            Some("range") => self.range_value(call),
+            Some("all") => self.any_all(call, Consume::All),
+            Some(name) if let Some(unit) = self.prelude_builtin(name) => {
+                self.bound_call(call, (unit, name), None)
+            }
+            _ => match self.imported_member(&call.func) {
+                Some((imported, module, member)) if module == "math" => {
+                    self.math_call(call, imported, &member)
+                }
+                Some((imported, module, member)) if module == "typing" => {
+                    self.typing_call(call, imported, &member)
+                }
+                _ => self.call(call),
+            },
         }
     }
 
