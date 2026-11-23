@@ -1711,9 +1711,11 @@ fn is_builtin(model: &SemanticModel, call: &ExprCall, known: KnownFunction) -> b
 
 /// Returns `true` if `comment` holds a `type: ignore` or `ty: ignore`, as ty
 /// reads one, `false` otherwise. A comment can hold several, each after its
-/// own `#`, as in `# fmt: off # type: ignore`.
+/// own `#`, as in `# fmt: off # type: ignore`. After `ignore`, ty wants the
+/// end of the comment, a space, or a list of codes with its `]`.
 fn is_ignore_comment(comment: &str) -> bool {
-    comment.split('#').skip(1).any(|part| {
+    let parts: Vec<&str> = comment.split('#').skip(1).collect();
+    parts.iter().enumerate().any(|(i, part)| {
         let part = part.trim_start();
         let Some(rest) = part
             .strip_prefix("type")
@@ -1727,8 +1729,37 @@ fn is_ignore_comment(comment: &str) -> bool {
         let Some(rest) = rest.trim_start().strip_prefix("ignore") else {
             return false;
         };
-        rest.is_empty() || rest.starts_with(|c: char| c.is_whitespace() || c == '[')
+        let after = rest.trim_start();
+        let spaced = after.len() < rest.len();
+        match after.strip_prefix('[') {
+            Some(codes) => is_code_list(codes),
+            None => spaced || (rest.is_empty() && i + 1 == parts.len()),
+        }
     })
+}
+
+/// Returns `true` if `codes`, the text after the `[` of a `type: ignore`,
+/// starts with a list of codes and its `]`, as ty reads one, `false`
+/// otherwise. A code starts with a letter, and a comma may follow the last.
+fn is_code_list(codes: &str) -> bool {
+    let mut rest = codes;
+    loop {
+        rest = rest.trim_start();
+        if rest.starts_with(']') {
+            return true;
+        }
+        if !rest.starts_with(char::is_alphabetic) {
+            return false;
+        }
+        rest =
+            rest.trim_start_matches(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | ':'));
+        rest = rest.trim_start();
+        if let Some(next) = rest.strip_prefix(',') {
+            rest = next;
+        } else {
+            return rest.starts_with(']');
+        }
+    }
 }
 
 /// The value of `expr` when it is a `float` literal, with or without a unary
@@ -2537,9 +2568,15 @@ mod tests {
             d: int = 4  # typed: ignore
             e: int = 5  # type: ignored
             f: int = 6  # ty ignore
+            g: int = 7  # type: ignore#note
+            h: int = 8  # type: ignore[
+            i: int = 9  # type: ignore[a b]
+            j: int = 10  # type: ignore [a, b,]  # note
+            k: int = 11  # type: ignore# note # ty: ignore
+            l: int = 12  # type: ignorex
         "};
         let diags = check(source, Level::Full);
-        assert_eq!(count(&diags, "ignore-comment"), 4, "{diags:?}");
+        assert_eq!(count(&diags, "ignore-comment"), 6, "{diags:?}");
     }
 
     #[test]
