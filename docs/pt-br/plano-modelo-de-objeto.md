@@ -267,9 +267,11 @@ Uma função de topo usada como valor é uma closure singleton num global.
 Um método ligado é uma closure que captura `self`, com `==` e `hash`
 pelo par da função e de `self`, este comparado por identidade, como no
 CPython. Cada acesso `a.m` cria uma closure nova, e por isso
-`a.m == a.m` dá `True` e `a.m is a.m` dá `False`, como no CPython. Uma variável capturada
-e reatribuída vive numa célula, e uma variável capturada e nunca
-reatribuída é copiada, como `compiler/src/lower/capture.rs` já decide.
+`a.m == a.m` dá `True` e `a.m is a.m` dá `False`, como no CPython. Uma
+variável capturada vive numa célula, que a função e o código em volta
+dividem. Ela é copiada quando tem uma só ligação, fora de um laço, e um
+valor em cada captura, porque então o valor não muda depois da captura,
+como `compiler/src/lower/capture.rs` já decide.
 
 O Gleam monomorfiza por tipo, e o spython copia por representação. Por
 isso uma função passada onde o `Callable` tem outra assinatura no wasm
