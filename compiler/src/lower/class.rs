@@ -22,7 +22,7 @@ use super::expr::int_literal;
 use super::flow::{imported_name, names_in};
 use super::init::{Base, check_init};
 use super::{
-    Comprehension, HashSet, Lowering, Scope, Sig, TypeArg, Unit, Vars, params_of, read_held,
+    Comprehension, HashSet, Held, Lowering, Scope, Sig, TypeArg, Unit, Vars, params_of, read_held,
     unsupported,
 };
 use crate::Error;
@@ -1497,8 +1497,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
         value: Expr,
         types: Vec<Shape>,
     ) -> Result<Stmt, Error> {
-        let reps = self
-            .member_reps(attr, types)?
+        let reps = self.assigned_reps(attr, types)?;
+        let mut stmts = Vec::new();
+        let held = self.hold_value(&mut stmts, value);
+        let object = self.expr(&attr.value)?;
+        stmts.push(Stmt::Expr(self.set_union_field(attr, object, reps, held)?));
+        Ok(Stmt::Expr(Expr::Block {
+            stmts,
+            value: Box::new(Expr::None),
+        }))
+    }
+
+    /// The rep of each class of `types`, the types of a union, whose field
+    /// `attr` a statement assigns.
+    pub(super) fn assigned_reps(
+        &self,
+        attr: &ast::ExprAttribute,
+        types: Vec<Shape>,
+    ) -> Result<Vec<Rep>, Error> {
+        self.member_reps(attr, types)?
             .filter(|reps| {
                 let classes = self.classes.borrow();
                 reps.iter().all(|rep| {
@@ -1506,11 +1523,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         .is_some_and(|class| classes.get(class).kind.is_assignable())
                 })
             })
-            .ok_or_else(|| unsupported(attr, "this target"))?;
-        let mut stmts = Vec::new();
-        let held = self.hold_value(&mut stmts, value);
-        let object = self.expr(&attr.value)?;
-        let set = self.by_reps(vec![(object, reps)], &|mut objects| {
+            .ok_or_else(|| unsupported(attr, "this target"))
+    }
+
+    /// The assignment of the value of `held` to the field `attr` of
+    /// `object`, a uniform value whose class has one of `reps`.
+    pub(super) fn set_union_field(
+        &self,
+        attr: &ast::ExprAttribute,
+        object: Expr,
+        reps: Vec<Rep>,
+        held: Held,
+    ) -> Result<Expr, Error> {
+        self.by_reps(vec![(object, reps)], &|mut objects| {
             let object = objects.pop().expect("the object");
             let class = object.rep().class().expect("an object");
             let (field, rep) = self.field_of(attr, class)?;
@@ -1519,12 +1544,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 stmts: vec![set],
                 value: Box::new(Expr::None),
             })
-        })?;
-        stmts.push(Stmt::Expr(set));
-        Ok(Stmt::Expr(Expr::Block {
-            stmts,
-            value: Box::new(Expr::None),
-        }))
+        })
     }
 
     /// The object of `attr`, a field that a statement assigns, together
