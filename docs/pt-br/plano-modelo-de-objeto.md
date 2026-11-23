@@ -275,27 +275,22 @@ braços são as classes que o RTA encontra. `isinstance` com um protocol é
 recusado, como o Python já exige com `@runtime_checkable`. Quando uma
 classe implementa um método com uma assinatura compatível mas de outra
 representação, como `-> int` onde o protocol diz `-> int | str`, o braço
-converte o valor.
+chama uma adaptadora.
 
-Um método que sobrescreve outro é compilado com a assinatura wasm do
-método que ele sobrescreve, inclusive no retorno de tupla por valor do
-item 22. Assim todos os braços de um ponto de despacho numa hierarquia
-têm a mesma assinatura e chamam o corpo sem converter, e a conversão
-acontece no `return` do corpo, como em qualquer atribuição a um valor
-uniforme. A closure adaptadora de um `Callable` segue a mesma regra. Com
-isso, `B().par()`, com `B` exato, devolve um `int` em `i31ref`, e uma
-cópia por representação, como nos genéricos, pode resolver isso depois
-num laço quente.
-
-A sobrescrita pode mudar os parâmetros, e o ty aceita um parâmetro a
-mais com default ou um parâmetro de tipo mais largo. O próprio pygments
-faz isso, e `RegexLexer.get_tokens_unprocessed(self, text, stack=('root',))`
-sobrescreve `Lexer.get_tokens_unprocessed(self, text)`. Nesse caso o
-corpo tem a própria assinatura, e o método ganha uma entrada com a
-assinatura wasm do método de cima. A entrada converte cada argumento para
-a representação do corpo, completa os defaults, chama o corpo e converte
-o retorno. Os braços do despacho chamam a entrada, e uma chamada com a
-classe exata chama o corpo, com todos os argumentos.
+Todo corpo de função ou de método compila com a própria assinatura wasm,
+e uma chamada que conhece o corpo, como a de um método com a classe
+exata, chama o corpo direto. Onde um lugar espera outra assinatura, ele
+chama uma adaptadora gerada, que converte cada argumento para a
+representação do corpo, completa os defaults, chama o corpo e converte o
+retorno. Os lugares são o braço de despacho de uma sobrescrita, o braço
+de um protocol e a closure de um `Callable`. A sobrescrita pode estreitar
+o retorno, devolver a tupla por valor do item 22, ou ter um parâmetro a
+mais com default ou de tipo mais largo, que o ty aceita. O pygments faz
+isso, e `RegexLexer.get_tokens_unprocessed(self, text, stack=('root',))`
+sobrescreve `Lexer.get_tokens_unprocessed(self, text)`. Quando as duas
+assinaturas coincidem, a adaptadora não existe e o braço chama o corpo.
+Assim `B().par()`, com `B` exato, devolve o `i32` do corpo, e o V8 põe
+em linha a adaptadora de um braço.
 
 O protocolo dos operadores segue o CPython em seis regras, e cada uma
 ganha um teste que compara com ele no passo 3. Numa operação aritmética,
@@ -370,8 +365,8 @@ como `compiler/src/lower/capture.rs` já decide.
 
 O Gleam monomorfiza por tipo, e o spython copia por representação. Por
 isso uma função passada onde o `Callable` tem outra assinatura no wasm
-ganha uma closure adaptadora, que guarda a original e converte os
-argumentos e o resultado. Isso cobre uma outra representação, como
+ganha uma closure com a adaptadora da seção O despacho, que guarda a
+original e converte os argumentos e o resultado. Isso cobre uma outra representação, como
 `(i32) -> i32` na cópia de referência de `apply[T, R]`, uma função
 `-> None`, que não devolve valor no wasm, e a variância do `Callable`.
 `==`, `hash`, `is` e `repr` da adaptadora são os da original. Um objeto
