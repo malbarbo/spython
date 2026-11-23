@@ -199,7 +199,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         types: Vec<Shape>,
     ) -> Result<Expr, Error> {
         let ret = self
-            .rep_of(expr_shape(self.model(), &ast::Expr::Call(call.clone())))
+            .rep_of(expr_shape(self.model(), call))
             .ok_or_else(|| unsupported(call, "a call of this method"))?;
         let reps = self
             .member_reps(call, types)?
