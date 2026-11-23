@@ -56,6 +56,8 @@ const LIB_PARENT: &str = "/";
 /// Errors returned when type checking finds problems in source code.
 pub struct TypeErrors {
     pub db: ProjectDatabase,
+    /// The file that holds the checked source.
+    pub file: File,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -277,7 +279,11 @@ fn check_in_memory(
         .iter()
         .any(|d| d.severity() == ruff_db::diagnostic::Severity::Error);
     if has_errors {
-        Err(Box::new(TypeErrors { db, diagnostics }))
+        Err(Box::new(TypeErrors {
+            db,
+            file: user_file,
+            diagnostics,
+        }))
     } else {
         Ok(Warnings {
             db,

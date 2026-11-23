@@ -103,6 +103,7 @@ pub fn check_file_keeping_db(file: &Path, level: Level) -> Result<CheckedFile, S
     if diagnostics.iter().any(|d| d.severity() == Severity::Error) {
         return Err(SpythonError::TypeErrors(Box::new(TypeErrors {
             db,
+            file: main_file,
             diagnostics,
         })));
     }
