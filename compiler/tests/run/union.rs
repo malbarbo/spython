@@ -863,3 +863,54 @@ fn a_method_of_a_union_gives_a_result_of_the_union_of_its_results() {
         "},
     );
 }
+
+#[test]
+fn a_field_of_a_union_is_the_field_of_the_class_of_its_value() {
+    same_as_cpython(
+        "a_field_of_a_union_is_the_field_of_the_class_of_its_value",
+        indoc! {"
+            class A:
+                x: int
+                y: int | None
+
+                def __init__(self, x: int) -> None:
+                    self.x = x
+                    self.y = None if x > 1 else x
+
+
+            class B:
+                x: str
+                y: int | None
+
+                def __init__(self, x: str) -> None:
+                    self.x = x
+                    self.y = 7
+
+
+            class C(A):
+                z: int
+
+                def __init__(self) -> None:
+                    super().__init__(5)
+                    self.z = 0
+
+
+            def f(a: A | B) -> str:
+                return str(a.x)
+
+
+            def g(a: A | B) -> int:
+                if a.y is not None:
+                    return a.y + 1
+                return -1
+
+
+            def h(a: A | B) -> int | str:
+                return a.x
+
+
+            for v in [A(1), A(2), B('b'), C()]:
+                print(f(v), g(v), h(v))
+        "},
+    );
+}

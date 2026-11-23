@@ -203,6 +203,7 @@ impl<'a> Lowering<'a, '_> {
                             Some(rep @ (Rep::Int | Rep::Float)) => {
                                 self.number_property(expr, attr, rep)
                             }
+                            Some(Rep::Uniform) => self.union_attribute(expr, attr),
                             _ => Err(unsupported(expr, "this expression")),
                         },
                     },
@@ -923,6 +924,36 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         let what = format!("the field '{}'", attr.attr);
         self.narrowed_place(expr, field, &what, attr.range())
+    }
+
+    /// `expr`, the read of the field `attr` of a uniform value whose type is
+    /// a union of classes, from the object of the class of the value.
+    fn union_attribute(&self, expr: &ast::Expr, attr: &ast::ExprAttribute) -> Result<Expr, Error> {
+        let Some(Shape::Union(types)) = expr_shape(self.model(), &*attr.value) else {
+            return Err(unsupported(expr, "this expression"));
+        };
+        let ret = self
+            .rep_of(expr_shape(self.model(), expr))
+            .ok_or_else(|| unsupported(expr, "an attribute of this type"))?;
+        let mut reps = Vec::new();
+        for shape in types {
+            let rep @ Rep::Object(_) = self
+                .rep_of(Some(shape))
+                .ok_or_else(|| unsupported(expr, "an attribute of a value of this union"))?
+            else {
+                return Err(unsupported(expr, "an attribute of a value of this union"));
+            };
+            if !reps.contains(&rep) {
+                reps.push(rep);
+            }
+        }
+        self.by_rep(self.expr(&attr.value)?, reps, |object, rep| {
+            let class = rep.class().expect("an object");
+            let field = self.object_attribute(attr, object, class)?;
+            let field = self.narrowed_field(expr, attr, field)?;
+            self.coerce(field, ret)
+                .ok_or_else(|| unsupported(expr, "fields of two types"))
+        })
     }
 
     /// `value`, the read `expr` of `what`, a field or an item of a list, as
