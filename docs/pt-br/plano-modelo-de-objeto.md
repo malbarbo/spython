@@ -138,6 +138,14 @@ chave `True` acha a entrada da chave `1`. `isinstance(x, int)` e
 `case int()` aceitam um `$Bool`. A comparação entre números fica nos
 braços builtin do despacho, e não num método de classe.
 
+Um contêiner compara os itens com identidade antes de `==`, como o
+CPython. Para um `float`, sem caixa ou com uma caixa nova a cada entrada
+numa referência, a identidade é a igualdade dos bits do `f64`. Assim um
+`nan` acha a si mesmo em `x in [x]` e em `{x: 1}[x]`. Isso diverge do
+CPython num caso só, em que dois `nan` criados separadamente, com os
+mesmos bits, se acham dentro de um contêiner. O `is` direto entre
+`float` continua recusado pelo lint `is-comparison`.
+
 Um valor de tipo exato fica direto. `int` e `bool` são `i32`, e `float` é
 `f64`, nas variáveis locais, nos parâmetros e nos campos. O valor só vai
 para a referência quando entra numa união, numa coleção de itens de
