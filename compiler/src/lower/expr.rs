@@ -1031,14 +1031,26 @@ impl<'a> Lowering<'a, '_> {
         let Some(Shape::Union(types)) = expr_shape(self.model(), &*attr.value) else {
             return Err(unsupported(expr, "this expression"));
         };
-        let ret = self
-            .rep_of(expr_shape(self.model(), expr))
-            .ok_or_else(|| unsupported(expr, "an attribute of this type"))?;
         let reps = self
             .member_reps(expr, types)?
             .filter(|reps| reps.iter().all(|rep| rep.class().is_some()))
             .ok_or_else(|| unsupported(expr, "an attribute of a value of this union"))?;
-        self.by_reps(vec![(self.expr(&attr.value)?, reps)], &|mut objects| {
+        self.union_field(expr, attr, self.expr(&attr.value)?, reps)
+    }
+
+    /// `expr`, the read of the field `attr` of `object`, a uniform value
+    /// whose class has one of `reps`.
+    pub(super) fn union_field(
+        &self,
+        expr: &ast::Expr,
+        attr: &ast::ExprAttribute,
+        object: Expr,
+        reps: Vec<Rep>,
+    ) -> Result<Expr, Error> {
+        let ret = self
+            .rep_of(expr_shape(self.model(), expr))
+            .ok_or_else(|| unsupported(expr, "an attribute of this type"))?;
+        self.by_reps(vec![(object, reps)], &|mut objects| {
             let object = objects.pop().expect("the object");
             let class = object.rep().class().expect("an object");
             let field = self.object_attribute(attr, object, class)?;
