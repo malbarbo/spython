@@ -205,9 +205,12 @@ Um contêiner compara os itens com identidade antes de `==`, como o
 CPython. Para um `float`, sem caixa ou com uma caixa nova a cada entrada
 numa referência, a identidade é a igualdade dos bits do `f64`. Assim um
 `nan` acha a si mesmo em `x in [x]` e em `{x: 1}[x]`. Isso diverge do
-CPython num caso só, em que dois `nan` criados separadamente, com os
-mesmos bits, se acham dentro de um contêiner. O `is` direto entre
-`float` continua recusado pelo lint `is-comparison`.
+CPython em dois casos, porque um `float` não tem identidade própria. No
+primeiro, dois `nan` criados separadamente, com os mesmos bits, se acham
+dentro de um contêiner. No segundo, o `hash` de um `nan` vem dos bits, e
+não da identidade como no CPython 3.10 em diante, e `hash(a) == hash(b)`
+dá `True` para dois `nan` separados. O `is` direto entre `float`
+continua recusado pelo lint `is-comparison`.
 
 Um valor de tipo exato fica direto. `int` e `bool` são `i32`, e `float` é
 `f64`, nas variáveis locais, nos parâmetros, nos retornos e nos campos. O
