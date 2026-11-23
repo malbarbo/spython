@@ -117,8 +117,7 @@ pub fn check_file_annotations(
     checker.visit_body(module.suite());
     checker.check_type_checking_names(module.suite());
     let source = source_text(db, file);
-    checker.check_reserved_names(module.tokens(), &source);
-    checker.check_ignore_comments(module.tokens(), &source);
+    checker.check_tokens(module.tokens(), &source);
     checker.diagnostics
 }
 
@@ -188,41 +187,32 @@ impl Checker<'_> {
         self.repl_input.is_some_and(|start| offset < start)
     }
 
-    /// Report every name in `tokens` that starts with [`RESERVED_PREFIX`].
-    /// A token covers every place a name can be, the attribute after a dot
-    /// and the code inside an f-string included.
-    fn check_reserved_names(&mut self, tokens: &Tokens, source: &str) {
+    /// Report every name in `tokens` that starts with [`RESERVED_PREFIX`],
+    /// and every `# type: ignore` or `# ty: ignore` comment. A token covers
+    /// every place a name can be, the attribute after a dot and the code
+    /// inside an f-string included.
+    fn check_tokens(&mut self, tokens: &Tokens, source: &str) {
         for token in tokens {
-            if token.kind() != TokenKind::Identifier || self.is_earlier_input(token.start()) {
+            if self.is_earlier_input(token.start()) {
                 continue;
             }
-            let name = &source[token.range()];
-            if name.starts_with(RESERVED_PREFIX) {
-                self.push(
+            let text = &source[token.range()];
+            match token.kind() {
+                TokenKind::Identifier if text.starts_with(RESERVED_PREFIX) => self.push(
                     &RESERVED_NAME,
                     token.range(),
                     format!(
                         "Names that start with `{RESERVED_PREFIX}` are reserved for spython; \
-                         rename `{name}`"
+                         rename `{text}`"
                     ),
-                );
-            }
-        }
-    }
-
-    /// Report every `# type: ignore` or `# ty: ignore` comment in `tokens`.
-    fn check_ignore_comments(&mut self, tokens: &Tokens, source: &str) {
-        for token in tokens {
-            if token.kind() == TokenKind::Comment
-                && !self.is_earlier_input(token.start())
-                && is_ignore_comment(&source[token.range()])
-            {
-                self.push(
+                ),
+                TokenKind::Comment if is_ignore_comment(text) => self.push(
                     &IGNORE_COMMENT,
                     token.range(),
                     "This comment hides errors from the checker; spython checks every line"
                         .to_owned(),
-                );
+                ),
+                _ => {}
             }
         }
     }
