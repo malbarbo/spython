@@ -256,7 +256,10 @@ ao código, num rec group com o tipo da função do código. As capturas
 ficam numa struct que estende a closure. Uma função local que só é
 chamada não vira closure, e as capturas dela passam como parâmetros.
 Uma função de topo usada como valor é uma closure singleton num global.
-Um método ligado é uma closure que captura `self`. Uma variável capturada
+Um método ligado é uma closure que captura `self`, com `==` e `hash`
+pelo par da função e de `self`, este comparado por identidade, como no
+CPython. Cada acesso `a.m` cria uma closure nova, e por isso
+`a.m == a.m` dá `True` e `a.m is a.m` dá `False`, como no CPython. Uma variável capturada
 e reatribuída vive numa célula, e uma variável capturada e nunca
 reatribuída é copiada, como `compiler/src/lower/capture.rs` já decide.
 
