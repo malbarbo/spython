@@ -93,14 +93,17 @@ pai. `TypedDict` fica de fora até a stdlib pedir.
 Um campo é todo atributo que um método da classe atribui em `self`, e
 não só no `__init__`. Um campo pode ficar sem valor, e lê-lo assim
 lança o `AttributeError` do CPython, `'P' object has no attribute 'z'`.
-Um campo só fica direto e sem teste quando, em toda classe concreta que
-o tem, o `__init__` o atribui em todo caminho antes de qualquer leitura
-de `self`. A análise do programa decide isso pela cadeia de `__init__`
-de cada classe concreta pelas chamadas a `super().__init__()`, e uma chamada a um
+Um campo sempre tem valor quando, em toda classe concreta que o tem, o
+`__init__` o atribui em todo caminho antes de qualquer leitura de
+`self`. A análise do programa segue, para cada classe concreta, a cadeia
+de `__init__` pelas chamadas a `super().__init__()`, e uma chamada a um
 método de `self` antes da atribuição conta como leitura. Assim, com
 `class Q(P)` e um `__init__` de `Q` que não chama o de `P`, os campos de
-`P` podem ficar sem valor. Um campo que pode ficar sem valor fica numa
-referência anulável, e um `int` ou um `float` vai nele em caixa.
+`P` podem ficar sem valor. Todo campo fica direto, inclusive um `i32` ou
+um `f64`. Uma classe com campos que podem ficar sem valor ganha um campo
+`i32` de bits, um por campo desses. A escrita liga o bit, e a leitura o
+testa e lança o `AttributeError`. Assim um contador iniciado num
+`reset()` não aloca.
 
 `getattr` e `hasattr` com um nome literal olham a classe exata do
 objeto, como o CPython, pelo despacho. Em cada classe possível, o nome é
