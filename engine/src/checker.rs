@@ -1753,9 +1753,8 @@ fn is_builtin(model: &SemanticModel, call: &ExprCall, known: KnownFunction) -> b
 /// own `#`, as in `# fmt: off # type: ignore`. After `ignore`, ty wants the
 /// end of the comment, a space, or a list of codes with its `]`.
 fn is_ignore_comment(comment: &str) -> bool {
-    let parts: Vec<&str> = comment.split('#').skip(1).collect();
-    parts.iter().enumerate().any(|(i, part)| {
-        let part = part.trim_start();
+    comment.match_indices('#').any(|(i, _)| {
+        let part = comment[i + 1..].trim_start();
         let Some(rest) = part
             .strip_prefix("type")
             .or_else(|| part.strip_prefix("ty"))
@@ -1772,7 +1771,7 @@ fn is_ignore_comment(comment: &str) -> bool {
         let spaced = after.len() < rest.len();
         match after.strip_prefix('[') {
             Some(codes) => is_code_list(codes),
-            None => spaced || (rest.is_empty() && i + 1 == parts.len()),
+            None => spaced || rest.is_empty(),
         }
     })
 }
