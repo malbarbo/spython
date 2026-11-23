@@ -1340,6 +1340,48 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Some(self.hold(stmts, value))
     }
 
+    /// `value`, a uniform value of one of `reps`, as the value that `arm`
+    /// gives for its rep, with the value narrowed to it. Each rep but the
+    /// last gets a test, and the last arm takes the value without one,
+    /// since the checker proves that the value has one of the reps.
+    fn by_rep(
+        &self,
+        value: Expr,
+        mut reps: Vec<Rep>,
+        arm: impl Fn(Expr, Rep) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
+        // A test of an `int` finds a `bool` too, so the `bool` comes first.
+        reps.sort_by_key(|rep| *rep != Rep::Bool);
+        let mut stmts = Vec::new();
+        let (place, _) = self.hold(&mut stmts, value);
+        let narrowed = |rep| {
+            arm(
+                Expr::Narrow {
+                    value: Box::new(read((place, Rep::Uniform))),
+                    rep,
+                },
+                rep,
+            )
+        };
+        let (last, rest) = reps.split_last().expect("a union has a type");
+        let mut value = narrowed(*last)?;
+        for rep in rest.iter().rev() {
+            value = Expr::IfElse {
+                cond: Box::new(Expr::IsInstance {
+                    value: Box::new(read((place, Rep::Uniform))),
+                    rep: Some(*rep),
+                    check: None,
+                }),
+                then: Box::new(narrowed(*rep)?),
+                else_: Box::new(value),
+            };
+        }
+        Ok(Expr::Block {
+            stmts,
+            value: Box::new(value),
+        })
+    }
+
     /// A function that the compiler writes, without a frame in a
     /// traceback, with a parameter of each rep of `params` and the code of
     /// `body`, which reads the parameters as the first locals.

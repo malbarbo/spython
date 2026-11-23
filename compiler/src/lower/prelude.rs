@@ -13,7 +13,7 @@ use ty_python_semantic::types::lowering::{
 use std::rc::Rc;
 
 use super::class::{generated_call, if_exact, param};
-use super::{Loaded, Lowering, PreludeParams, Sig, TypeArg, Unit, params_of, read, unsupported};
+use super::{Loaded, Lowering, PreludeParams, Sig, TypeArg, Unit, params_of, unsupported};
 use crate::Error;
 use crate::cpython::names;
 use crate::ir::{
@@ -190,9 +190,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The call `call` of the method `attr` on `receiver`, a uniform value
-    /// of one of `types`. Each type gets an arm that narrows the value to
-    /// it and calls its method, and the last arm takes the value without a
-    /// test, since the checker finds the method in each type.
+    /// of one of `types`, as the method of the type of the value.
     fn union_method_call(
         &self,
         call: &ast::ExprCall,
@@ -213,35 +211,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 reps.push(rep);
             }
         }
-        // A test of an `int` finds a `bool` too, so the `bool` comes first.
-        reps.sort_by_key(|rep| *rep != Rep::Bool);
-        let mut stmts = Vec::new();
-        let (place, _) = self.hold(&mut stmts, receiver);
-        let arm = |rep| {
-            let object = Expr::Narrow {
-                value: Box::new(read((place, Rep::Uniform))),
-                rep,
-            };
+        self.by_rep(receiver, reps, |object, _| {
             let value = self.method_call_on(call, attr, object)?;
             self.coerce(value, ret)
                 .ok_or_else(|| unsupported(call, "methods with results of two types"))
-        };
-        let (last, rest) = reps.split_last().expect("a union has a type");
-        let mut value = arm(*last)?;
-        for rep in rest.iter().rev() {
-            value = Expr::IfElse {
-                cond: Box::new(Expr::IsInstance {
-                    value: Box::new(read((place, Rep::Uniform))),
-                    rep: Some(*rep),
-                    check: None,
-                }),
-                then: Box::new(arm(*rep)?),
-                else_: Box::new(value),
-            };
-        }
-        Ok(Expr::Block {
-            stmts,
-            value: Box::new(value),
         })
     }
 
