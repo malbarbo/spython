@@ -947,8 +947,9 @@ impl<'a> Lowering<'a, '_> {
                 reps.push(rep);
             }
         }
-        self.by_rep(self.expr(&attr.value)?, reps, |object, rep| {
-            let class = rep.class().expect("an object");
+        self.by_reps(vec![(self.expr(&attr.value)?, reps)], &|mut objects| {
+            let object = objects.pop().expect("the object");
+            let class = object.rep().class().expect("an object");
             let field = self.object_attribute(attr, object, class)?;
             let field = self.narrowed_field(expr, attr, field)?;
             self.coerce(field, ret)

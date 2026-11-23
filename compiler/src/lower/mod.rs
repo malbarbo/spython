@@ -1340,46 +1340,75 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Some(self.hold(stmts, value))
     }
 
-    /// `value`, a uniform value of one of `reps`, as the value that `arm`
-    /// gives for its rep, with the value narrowed to it. Each rep but the
-    /// last gets a test, and the last arm takes the value without one,
-    /// since the checker proves that the value has one of the reps.
-    fn by_rep(
+    /// The value that `arm` gives for `values`, each with the reps of the
+    /// types it may have, where `arm` takes each value narrowed to one of
+    /// its reps. The values run in order first. A value of several reps
+    /// gets a test of each one but the last, and the last takes the value
+    /// without a test, since the checker proves that the value has one of
+    /// them.
+    fn by_reps(
         &self,
-        value: Expr,
-        mut reps: Vec<Rep>,
-        arm: impl Fn(Expr, Rep) -> Result<Expr, Error>,
+        values: Vec<(Expr, Vec<Rep>)>,
+        arm: &dyn Fn(Vec<Expr>) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
-        // A test of an `int` finds a `bool` too, so the `bool` comes first.
-        reps.sort_by_key(|rep| *rep != Rep::Bool);
         let mut stmts = Vec::new();
-        let (place, _) = self.hold(&mut stmts, value);
-        let narrowed = |rep| {
-            arm(
-                Expr::Narrow {
-                    value: Box::new(read((place, Rep::Uniform))),
-                    rep,
-                },
-                rep,
-            )
-        };
-        let (last, rest) = reps.split_last().expect("a union has a type");
-        let mut value = narrowed(*last)?;
-        for rep in rest.iter().rev() {
-            value = Expr::IfElse {
-                cond: Box::new(Expr::IsInstance {
-                    value: Box::new(read((place, Rep::Uniform))),
-                    rep: Some(*rep),
-                    check: None,
-                }),
-                then: Box::new(narrowed(*rep)?),
-                else_: Box::new(value),
-            };
-        }
+        let held: Vec<_> = (values.into_iter())
+            .map(|(value, mut reps)| {
+                // A test of an `int` finds a `bool` too, so the `bool` comes
+                // first.
+                reps.sort_by_key(|rep| *rep != Rep::Bool);
+                (self.hold(&mut stmts, value), reps)
+            })
+            .collect();
+        let value = self.split_reps(&held, Vec::new(), arm)?;
         Ok(Expr::Block {
             stmts,
             value: Box::new(value),
         })
+    }
+
+    /// The code of [`Self::by_reps`] for the values of `held` after the
+    /// ones of `done`, each with the rep that its arm narrows it to.
+    fn split_reps(
+        &self,
+        held: &[((Place, Rep), Vec<Rep>)],
+        done: Vec<((Place, Rep), Rep)>,
+        arm: &dyn Fn(Vec<Expr>) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
+        let Some(((value, reps), rest)) = held.split_first() else {
+            let values = (done.into_iter())
+                .map(|(value, rep)| {
+                    if rep == value.1 {
+                        read(value)
+                    } else {
+                        Expr::Narrow {
+                            value: Box::new(read(value)),
+                            rep,
+                        }
+                    }
+                })
+                .collect();
+            return arm(values);
+        };
+        let narrowed = |rep| {
+            let mut done = done.clone();
+            done.push((*value, rep));
+            self.split_reps(rest, done, arm)
+        };
+        let (last, others) = reps.split_last().expect("a value has a rep");
+        let mut result = narrowed(*last)?;
+        for rep in others.iter().rev() {
+            result = Expr::IfElse {
+                cond: Box::new(Expr::IsInstance {
+                    value: Box::new(read(*value)),
+                    rep: Some(*rep),
+                    check: None,
+                }),
+                then: Box::new(narrowed(*rep)?),
+                else_: Box::new(result),
+            };
+        }
+        Ok(result)
     }
 
     /// A function that the compiler writes, without a frame in a

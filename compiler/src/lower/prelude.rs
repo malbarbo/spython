@@ -211,7 +211,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 reps.push(rep);
             }
         }
-        self.by_rep(receiver, reps, |object, _| {
+        self.by_reps(vec![(receiver, reps)], &|mut objects| {
+            let object = objects.pop().expect("the receiver");
             let value = self.method_call_on(call, attr, object)?;
             self.coerce(value, ret)
                 .ok_or_else(|| unsupported(call, "methods with results of two types"))
