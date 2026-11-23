@@ -7,9 +7,10 @@ usuário o decidiu em 22/nov/2026, no meio do item 24a da [fatia
 ## Por que mudar
 
 O backend nasceu especializado. Cada valor tinha a representação do seu
-tipo exato, e o objeto genérico entrou depois, como exceção. Um tipo que
-o backend não sabia representar, como `list[int | float]`, tinha que ser
-recusado pelo checker. O item 24a mostrou o custo disso. A regra "uma
+tipo exato, e o objeto genérico entrou depois, como exceção. O backend
+já representa uma união pelo valor uniforme, mas recusa os operadores, a
+ordem e os métodos sobre ela. Por isso um programa como `max(x, 1.5)`
+com `x: int` tinha que ser recusado pelo checker. O item 24a mostrou o custo disso. A regra "uma
 variável de tipo não junta tipos sem relação" teve que ser fechada nos
 argumentos, nas literais, nas literais aninhadas, nos operadores, nos
 stubs e nos retornos, e cada caminho fechado abria outro. O ty foi
@@ -297,8 +298,10 @@ que comparam com o CPython. O alvo de cada passo é o pygments.
    literal, a forma da literal e as mudanças numéricas dos stubs, e o
    typeshed volta ao do upstream. No engine, as três regras numéricas
    viram lints dos níveis, e as saídas do checker se fecham.
-2. O compilador deixa de recusar as operações sobre uniões, e um
-   parâmetro `float` aceita um `int`, pela cópia por representação.
+2. Os operadores, a ordem e as chamadas de método sobre um valor
+   uniforme despacham pela classe, e saem as recusas `unsupported` de
+   `expr.rs`, `special.rs`, `tuple.rs` e `mod.rs`. Um parâmetro `float`
+   aceita um `int`, pela cópia por representação.
 3. O item 32 da fatia 7 junta o despacho em `emit/dispatch.rs`, sem
    mudar a saída, e os operadores e os métodos especiais passam a
    despachar por ele.
