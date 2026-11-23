@@ -969,29 +969,62 @@ fn a_chain_of_orders_of_a_union_with_an_object_follows_the_types_of_its_values()
 }
 
 #[test]
-fn a_chain_of_orders_of_a_union_with_an_object_and_none_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
+fn an_operator_on_an_object_or_none_follows_the_type_of_its_value() {
+    same_as_cpython(
+        "an_operator_on_an_object_or_none_follows_the_type_of_its_value",
+        indoc! {"
             class A:
+                v: int
+
+                def __init__(self, v: int) -> None:
+                    self.v = v
+
                 def __lt__(self, other: 'A | B | None') -> bool:
-                    return True
+                    print('A <')
+                    return other is None or self.v < other.v
 
                 def __gt__(self, other: 'A | B | None') -> bool:
-                    return True
+                    print('A >')
+                    return other is not None and self.v > other.v
 
 
             class B:
+                v: int
+
+                def __init__(self, v: int) -> None:
+                    self.v = v
+
+                def __radd__(self, other: A | None) -> int:
+                    return -1 if other is None else other.v + self.v
+
                 def __lt__(self, other: 'A | B | None') -> bool:
-                    return False
+                    print('B <')
+                    return other is None or self.v < other.v
 
                 def __gt__(self, other: 'A | B | None') -> bool:
-                    return False
+                    print('B >')
+                    return other is not None and self.v > other.v
 
 
-            def f(a: A | B, b: A | B | None, c: A | B) -> bool:
-                return a < b < c
-        "}),
-        "an order of objects of a union"
+            def none() -> None:
+                print('none')
+
+
+            def f(a: A | None) -> None:
+                print(a + B(2), a < B(1), a > B(1))
+                print(none() + B(3), none() < B(3))
+
+
+            def g(a: A | B, b: A | B | None, c: A | B) -> None:
+                print(a < b < c, b < c, c > b)
+
+
+            f(A(3))
+            f(None)
+            g(A(1), B(2), A(3))
+            g(A(1), None, B(3))
+            g(B(5), None, B(3))
+        "},
     );
 }
 

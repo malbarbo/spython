@@ -203,6 +203,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .ok_or_else(|| unsupported(call, "a call of this method"))?;
         let reps = self
             .member_reps(call, types)?
+            .filter(|reps| !reps.contains(&Rep::None))
             .ok_or_else(|| unsupported(call, "a call of a method on this union"))?;
         self.by_reps(vec![(receiver, reps)], &|mut objects| {
             let object = objects.pop().expect("the receiver");

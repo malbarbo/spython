@@ -978,15 +978,16 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The reps of the types of `value`, the lowered `node`, when it is a
-    /// uniform value of a union with a type other than a number, and `None`
-    /// otherwise. An operator on such a value takes each type apart, and
-    /// the module `number` of the prelude takes a union of numbers.
+    /// uniform value of a union with a type other than a number, or an
+    /// object or `None`, and `None` otherwise. An operator on such a value
+    /// takes each type apart, and the module `number` of the prelude takes
+    /// a union of numbers.
     pub(super) fn union_reps(
         &self,
         value: &Expr,
         node: &ast::Expr,
     ) -> Result<Option<Vec<Rep>>, Error> {
-        if value.rep() != Rep::Uniform {
+        if !matches!(value.rep(), Rep::Uniform | Rep::ObjectOrNone(_)) {
             return Ok(None);
         }
         let Some(Shape::Union(types)) = expr_shape(self.model(), node) else {
@@ -1012,10 +1013,11 @@ impl<'a> Lowering<'a, '_> {
             if matches!(shape, Shape::Tuple(_) | Shape::TupleOf(_)) {
                 return Err(unsupported(node, "a union with a tuple"));
             }
-            let Some(rep) = self
-                .rep_of(Some(shape))
-                .filter(|rep| !matches!(rep, Rep::Uniform | Rep::None))
-            else {
+            let rep = match shape {
+                Shape::None => Some(Rep::None),
+                shape => self.rep_of(Some(shape)).filter(|rep| *rep != Rep::Uniform),
+            };
+            let Some(rep) = rep else {
                 return Ok(None);
             };
             if !reps.contains(&rep) {
