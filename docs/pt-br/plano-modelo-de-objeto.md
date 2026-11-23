@@ -24,9 +24,12 @@ linguagem.
 ## A linguagem
 
 O checker continua rígido. Um programa só roda se os tipos conferem, sem
-`Any` e sem `Unknown`, e sem as saídas que o ty deixa abertas, como
-`cast` e `# type: ignore`. Toda função tem assinatura, e todo campo de
-classe tem tipo. Uma classe não ganha campos novos em tempo de execução.
+`Any` e sem `Unknown`, e sem as saídas que o ty deixa abertas. O engine
+recusa `cast`, `@no_type_check`, `TYPE_CHECKING` e todo comentário
+`# type: ignore` ou `# ty: ignore`, inclusive o do topo do arquivo. Para
+os comentários, ele desliga `respect-type-ignore-comments` no ty, e um
+lint novo recusa os três primeiros. Toda função tem assinatura, e todo
+campo de classe tem tipo. Uma classe não ganha campos novos em tempo de execução.
 
 O que o ty resolve para uma união tem que funcionar em tempo de
 execução. `[1, "a"]` é uma `list[int | str]`, e `pair(1, "a")`, com
@@ -197,7 +200,7 @@ que comparam com o CPython.
 1. No fork do ruff, o checker volta a aceitar as uniões. Ficam os commits
    de `bool`, de `int` e `float` em operadores e parâmetros, de `**` e do
    stub do `sum`. Saem as junções de variáveis de tipo, os itens de
-   literal e a forma da literal.
+   literal e a forma da literal. O engine fecha as saídas do checker.
 2. No compilador, as uniões e os `T` usam a representação uniforme, e os
    programas como `[1, "a"]` e `list[int | str]` passam a rodar.
 3. O item 32 da fatia 7 junta o despacho em `emit/dispatch.rs`, sem
