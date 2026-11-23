@@ -1618,3 +1618,46 @@ fn a_none_operand_of_a_split_on_a_union_runs_once() {
         "},
     );
 }
+
+#[test]
+fn a_method_without_a_result_on_a_union_calls_the_method_of_its_type() {
+    same_as_cpython(
+        "a_method_without_a_result_on_a_union_calls_the_method_of_its_type",
+        indoc! {"
+            class A:
+                n: int
+
+                def __init__(self) -> None:
+                    self.n = 0
+
+                def bump(self) -> None:
+                    self.n += 1
+
+
+            class B:
+                n: int
+
+                def __init__(self) -> None:
+                    self.n = 10
+
+                def bump(self) -> None:
+                    self.n += 2
+
+
+            def f(x: A | B) -> None:
+                x.bump()
+                print(x.n)
+
+
+            def g(x: list[int] | list[str]) -> None:
+                x.clear()
+                print(x)
+
+
+            f(A())
+            f(B())
+            g([1])
+            g(['a'])
+        "},
+    );
+}

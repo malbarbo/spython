@@ -314,7 +314,7 @@ impl<'a> Lowering<'a, '_> {
             return self.call_expr(call);
         };
         let ret = self
-            .rep_of(expr_shape(self.model(), expr))
+            .value_rep(expr_shape(self.model(), expr))
             .ok_or_else(|| unsupported(expr, "a call of this type"))?;
         self.by_reps(vec![(value, reps)], &|mut values| {
             let value = values.pop().expect("the argument");
@@ -1093,7 +1093,7 @@ impl<'a> Lowering<'a, '_> {
         reps: Vec<Rep>,
     ) -> Result<Expr, Error> {
         let ret = self
-            .rep_of(expr_shape(self.model(), expr))
+            .value_rep(expr_shape(self.model(), expr))
             .ok_or_else(|| unsupported(expr, "an attribute of this type"))?;
         self.by_reps(vec![(object, reps)], &|mut objects| {
             let object = objects.pop().expect("the object");
