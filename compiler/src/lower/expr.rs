@@ -274,14 +274,14 @@ impl<'a> Lowering<'a, '_> {
         }
     }
 
-    /// `expr`, the call `call`, where a builtin that consumes an iterable
-    /// takes a value of a union as its one argument. The argument runs
+    /// `expr`, the call `call`, where a builtin that consumes an iterable,
+    /// or `len`, takes a value of a union as its one argument. The argument runs
     /// once, and the call takes the value of each type apart.
     fn split_call(&self, expr: &ast::Expr, call: &ast::ExprCall) -> Result<Expr, Error> {
         let consumer = matches!(
             self.builtin_name(&call.func).as_deref(),
             Some("sum" | "min" | "max" | "any" | "all" | "sorted" | "set" | "frozenset")
-                | Some("enumerate" | "reversed")
+                | Some("enumerate" | "reversed" | "len")
         );
         let ([arg], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return self.call_expr(call);

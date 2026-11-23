@@ -394,19 +394,12 @@ impl<'a> Lowering<'a, '_> {
         })
     }
 
-    /// `len` of one `str` or one object, or of a value of a union of them.
+    /// `len` of one `str` or one object.
     pub(super) fn len(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let ([arg], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return Err(unsupported(call, "this call of len"));
         };
         let operand = self.expr(arg)?;
-        self.split_operands(call, [(operand, arg)], &|[operand]| {
-            self.len_of(call, arg, operand)
-        })
-    }
-
-    /// `len` of `operand`, the lowered `arg` of `call`.
-    fn len_of(&self, call: &ast::ExprCall, arg: &ast::Expr, operand: Expr) -> Result<Expr, Error> {
         if let Some(class) = self.tuple_object(operand.rep()) {
             return Ok(self.tuple_len(operand, class));
         }
