@@ -1260,3 +1260,46 @@ fn a_use_of_a_union_with_a_tuple_is_unsupported() {
         "a union with a tuple"
     );
 }
+
+#[test]
+fn a_for_over_a_union_takes_the_items_of_the_type_of_its_value() {
+    same_as_cpython(
+        "a_for_over_a_union_takes_the_items_of_the_type_of_its_value",
+        indoc! {"
+            def f(x: str | list[str]) -> str:
+                r = ''
+                for c in x:
+                    r = r + c + '.'
+                return r
+
+
+            def g(x: list[int] | set[int]) -> int:
+                t = 0
+                for n in x:
+                    if n < 0:
+                        break
+                    t += n
+                else:
+                    t += 100
+                return t
+
+
+            def h(x: str | list[int]) -> list[int | str]:
+                out: list[int | str] = []
+                for v in x:
+                    out.append(v)
+                return out
+
+
+            def k(x: list[tuple[int, str]] | dict[int, str]) -> str:
+                r = ''
+                for p in x:
+                    r += str(p)
+                return r
+
+
+            print(f('ab'), f(['c', 'd']), g([1, 2]), g({4}), g([-1, 5]))
+            print(h('xy'), h([1, 2]), k([(1, 'a')]), k({2: 'b'}))
+        "},
+    );
+}

@@ -9,7 +9,7 @@ use super::flow::{Declared, imported_name, is_pattern};
 use super::{Lowering, dict_part, params_of, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{ArithOp, CmpOp, Expr, FuncId, Place, Rep, Stmt};
+use crate::ir::{ArithOp, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
 
 /// The modules that a program may import. No import runs code in the
 /// compiled program.
@@ -417,6 +417,29 @@ impl<'a> Lowering<'a, '_> {
         self.for_loop(&f.target, &f.iter, &mut || self.body(&f.body), &f.orelse)
     }
 
+    /// The iterator of a `for` with `target` over `seq`, the value of
+    /// `iter`, a uniform value of one of `reps`. Each type gives its own
+    /// iterator, as a copy of `Iter` for the items of the target.
+    fn union_iter(
+        &self,
+        target: &ast::Expr,
+        iter: &ast::Expr,
+        (seq, reps): (Expr, Vec<Rep>),
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let item = self
+            .loop_item_shape(target, iter)
+            .and_then(|shape| self.type_arg(shape))
+            .ok_or_else(|| unsupported(iter, "a for over this type"))?;
+        let class = self.prelude_class_named("iterators", "Iter", vec![item]);
+        self.by_reps(vec![(seq, reps)], &|mut values| {
+            let seq = values.pop().expect("the iterable");
+            let it = self.iter_from(iter, seq, site)?;
+            self.coerce(it, Rep::Object(class))
+                .ok_or_else(|| unsupported(iter, "a for over this type"))
+        })
+    }
+
     /// `for target in iter` with the code that `body` gives, which the
     /// lowering lowers once the target has its value, and the `else` of
     /// `else_`. A loop over a list or a `str` is a `while` over an index.
@@ -447,6 +470,10 @@ impl<'a> Lowering<'a, '_> {
             return self.for_iter(target, it, site, body, else_);
         }
         let mut seq = self.iterable(iter)?;
+        if let Some(reps) = self.union_reps(&seq, iter)? {
+            let it = self.union_iter(target, iter, (seq, reps), site)?;
+            return self.for_iter(target, it, site, body, else_);
+        }
         // A loop over a list or a tuple reads the items by an index, which
         // costs less than the iterator of the class.
         let by_iterator = match seq.rep() {

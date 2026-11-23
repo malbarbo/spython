@@ -791,15 +791,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
-    /// The type of the items that a `for` takes from a value of `shape`.
+    /// The type of the items that a `for` takes from a value of `shape`. A
+    /// value of a union takes the items of each type.
     fn item_shape(&self, shape: Shape) -> Option<Shape> {
         match shape {
-            Shape::List(item) | Shape::TupleOf(item) => Some(*item),
+            Shape::List(item) | Shape::TupleOf(item) | Shape::Set(item) | Shape::Dict(item, _) => {
+                Some(*item)
+            }
             Shape::Tuple(items) => Some(Shape::Union(items)),
             Shape::Str | Shape::StrLit(_) => Some(Shape::Str),
             Shape::Instance(class, args) => {
                 structural::loop_item(self.structural_kind(&class)?, args)
             }
+            Shape::Union(shapes) => (shapes.into_iter())
+                .map(|shape| self.item_shape(shape))
+                .collect::<Option<_>>()
+                .map(Shape::Union),
             _ => None,
         }
     }
