@@ -102,6 +102,27 @@ impl Lowering<'_, '_> {
     /// and checks the count, and then the targets take the items from left
     /// to right, as in CPython. So `i, xs[i] = 2, 9` writes in `xs[2]`.
     fn unpack(&self, target: &ast::Expr, value: Expr) -> Result<Vec<Stmt>, Error> {
+        let mut stmts = Vec::new();
+        let items = self.unpacked(target, value, &mut stmts)?;
+        for (elt, item) in pattern_elts(target).iter().zip(items) {
+            let elt = match elt {
+                ast::Expr::Starred(starred) => &*starred.value,
+                elt => elt,
+            };
+            stmts.extend(self.assign_to(elt, item)?);
+        }
+        Ok(stmts)
+    }
+
+    /// The item of `value` for each target of `target`, which the code at
+    /// the end of `stmts` reads and checks the count of, as [`Self::unpack`]
+    /// says.
+    fn unpacked(
+        &self,
+        target: &ast::Expr,
+        value: Expr,
+        stmts: &mut Vec<Stmt>,
+    ) -> Result<Vec<Expr>, Error> {
         let rep = value.rep();
         let fixed = self.tuple_object(rep);
         let sequence = match rep {
@@ -110,30 +131,20 @@ impl Lowering<'_, '_> {
             Rep::Object(class) if self.list_object(rep).is_some() => Some(Sequence::List(class)),
             _ => None,
         };
-        let elts = pattern_elts(target);
-        let mut stmts = Vec::new();
-        let held = self.reread(&mut stmts, value);
+        let held = self.reread(stmts, value);
         let items = match (fixed, sequence) {
             (Some(class), _) => self.fields_of(target, class, &held)?,
-            (None, Some(sequence)) => self.items_of(target, sequence, &held, &mut stmts)?,
+            (None, Some(sequence)) => self.items_of(target, sequence, &held, stmts)?,
             (None, None) => {
                 return Err(unsupported(target, "an unpacking of a value of this type"));
             }
         };
         // The items run before the first target takes its item, since a
         // target may change a list that the unpacking reads.
-        let items: Vec<Expr> = items
+        Ok(items
             .into_iter()
-            .map(|item| read_held(self.hold_value(&mut stmts, item)))
-            .collect();
-        for (elt, item) in elts.iter().zip(items) {
-            let elt = match elt {
-                ast::Expr::Starred(starred) => &*starred.value,
-                elt => elt,
-            };
-            stmts.extend(self.assign_to(elt, item)?);
-        }
-        Ok(stmts)
+            .map(|item| read_held(self.hold_value(stmts, item)))
+            .collect())
     }
 
     /// `value` as the unpacking reads it, once for each item. A read of a
