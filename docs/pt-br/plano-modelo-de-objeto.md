@@ -384,7 +384,7 @@ Uma função de ordem superior é especializada pelo código do argumento
 quando ele é conhecido no ponto da chamada, como uma lambda literal, o
 nome de uma função ou um método de classe exata. Em
 `sorted(xs, key=lambda p: p.idade)`, a cópia de `sorted` chama o `key`
-com um `call` direto, que o `wasm-opt` pode inlinar. O valor passado
+com um `call` direto, que o V8 pode pôr em linha. O valor passado
 continua sendo a mesma closure. Há um limite de cópias por função, como
 as 32 do Gleam.
 
