@@ -1183,6 +1183,37 @@ impl<'a> Lowering<'a, '_> {
             .chain(c.comparators())
             .map(|operand| Ok((self.expr(operand)?, operand)))
             .collect::<Result<Vec<_>, Error>>()?;
+        if let [op] = *ops
+            && !matches!(op, CmpOp::Eq | CmpOp::Ne)
+        {
+            let reps: Vec<_> = (operands.iter())
+                .map(|(value, node)| self.object_union_reps(value, node))
+                .collect();
+            if reps.iter().any(Option::is_some) {
+                let nodes: Vec<&ast::Expr> = operands.iter().map(|(_, node)| *node).collect();
+                let values = (operands.into_iter().zip(reps))
+                    .map(|((value, _), reps)| {
+                        let rep = value.rep();
+                        (value, reps.unwrap_or_else(|| vec![rep]))
+                    })
+                    .collect();
+                return self.by_reps(values, &|values| {
+                    let operands = values.into_iter().zip(nodes.iter().copied()).collect();
+                    self.compare_lowered(c, vec![op], operands)
+                });
+            }
+        }
+        self.compare_lowered(c, ops, operands)
+    }
+
+    /// The comparison `c`, with `ops` and the lowered `operands`, each with
+    /// its node.
+    fn compare_lowered(
+        &self,
+        c: &ast::ExprCompare,
+        ops: Vec<CmpOp>,
+        operands: Vec<(Expr, &ast::Expr)>,
+    ) -> Result<Expr, Error> {
         if operands
             .iter()
             .any(|(lowered, _)| self.holds_tuple(lowered.rep()))
@@ -1245,7 +1276,8 @@ impl<'a> Lowering<'a, '_> {
             matches!(lowered.rep(), Rep::None | Rep::StrOrNone | Rep::Uniform)
         };
         // The order of two uniform values knows no object, and calls no
-        // method of its class.
+        // method of its class, so a chain of orders with such a value has
+        // no code.
         let may_be_object = |(lowered, node): &(Expr, &ast::Expr)| {
             lowered.rep() == Rep::Uniform
                 && !self.classes_in(expr_shape(self.model(), *node)).is_empty()

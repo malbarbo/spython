@@ -916,7 +916,7 @@ fn a_field_of_a_union_is_the_field_of_the_class_of_its_value() {
 }
 
 #[test]
-fn an_order_of_a_union_with_an_object_is_unsupported() {
+fn a_chain_of_orders_of_a_union_with_an_object_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"
             class A:
@@ -929,8 +929,8 @@ fn an_order_of_a_union_with_an_object_is_unsupported() {
                     return False
 
 
-            def f(a: A | B, b: A | B) -> bool:
-                return a < b
+            def f(a: A | B, b: A | B, c: A | B) -> bool:
+                return a < b < c
         "}),
         "an order of a union with an object"
     );
@@ -998,6 +998,61 @@ fn an_operator_on_a_union_of_classes_calls_the_method_of_each_class() {
 
 
             print(f(A()), f(B()))
+        "},
+    );
+}
+
+#[test]
+fn an_order_of_a_union_with_an_object_calls_the_method_of_its_class() {
+    same_as_cpython(
+        "an_order_of_a_union_with_an_object_calls_the_method_of_its_class",
+        indoc! {"
+            class A:
+                x: int
+
+                def __init__(self, x: int) -> None:
+                    self.x = x
+
+                def __lt__(self, other: 'A | B | int') -> bool:
+                    print('A.lt')
+                    return self.x < (other if isinstance(other, int) else other.x)
+
+                def __gt__(self, other: 'A | B | int') -> bool:
+                    print('A.gt')
+                    return self.x > (other if isinstance(other, int) else other.x)
+
+
+            class B:
+                x: int
+
+                def __init__(self, x: int) -> None:
+                    self.x = x
+
+                def __lt__(self, other: 'A | B | int') -> bool:
+                    print('B.lt')
+                    return self.x > (other if isinstance(other, int) else other.x)
+
+                def __gt__(self, other: 'A | B | int') -> bool:
+                    print('B.gt')
+                    return False
+
+
+            class C(A):
+                def __gt__(self, other: 'A | B | int') -> bool:
+                    print('C.gt')
+                    return True
+
+
+            def f(a: A | B, b: A | B) -> bool:
+                return a < b
+
+
+            def g(a: A | int, b: A | int) -> bool:
+                return a < b
+
+
+            print(f(A(1), B(2)), f(B(1), A(2)), f(A(1), C(0)))
+            print(g(1, 2), g(A(1), 2), g(2, A(1)), g(A(3), C(1)))
         "},
     );
 }
