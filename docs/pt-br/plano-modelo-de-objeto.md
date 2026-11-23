@@ -89,6 +89,18 @@ closure. `isinstance` com um `Protocol` é recusado, mesmo com
 `@runtime_checkable`. `NamedTuple` continua como tupla e não aceita outro
 pai. `TypedDict` fica de fora até a stdlib pedir.
 
+Um campo é todo atributo que um método da classe atribui em `self`, e
+não só no `__init__`. Um campo que o `__init__` não atribui em todo
+caminho começa sem valor. Lê-lo antes de ter valor lança o
+`AttributeError` do CPython, `'P' object has no attribute 'z'`. Esse
+campo fica numa referência anulável, e um `int` ou um `float` vai nele
+em caixa. Os outros campos continuam diretos e sem teste. `getattr`,
+`setattr` e `hasattr` com um nome literal são o acesso ao campo, e
+`getattr` com default devolve o default quando o campo está sem valor.
+Com um nome que não é literal, como `getattr(ttype, ttype_)` em
+`lexers/rawtoken.py` do pygments, a chamada é recusada até o despacho
+por nome.
+
 Uma subclasse de `Exception` guarda os argumentos do construtor em
 `args` antes do `__init__`, como o `__new__` do `BaseException`, e
 `super().__init__(...)` os troca. `str`, `repr` e o traceback leem
