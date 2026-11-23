@@ -143,18 +143,14 @@ em `__getitem__` até um `IndexError`, `__contains__` cai na iteração,
 `reversed` cai em `__len__` com `__getitem__`, `__str__` cai em
 `__repr__`, e `format(x, "")` cai em `str(x)`.
 
-O `repr` padrão de um objeto e de uma função imprime o formato do
-CPython, como `<__main__.P object at 0x7f...>`, com um endereço que é um
-número único por objeto, dado na criação. O número cresce de 16 em 16,
-como um endereço alinhado, e `id(x)` devolve esse número. O `hash`
-padrão deriva dele como no CPython, com `id >> 4`, e assim objetos
-criados em seguida têm hashes diferentes. O hash de um método ligado
-combina o de `self` com o da função, como no CPython. O número custa um
-campo `i32` só nas classes em que o programa usa o `repr` padrão, o
-`id`, o `hash` padrão ou o hash de um método ligado, e o mundo fechado
-sabe quais são.
-`id` de um `int`, de um `float` ou de um `str` é recusado, pelo mesmo
-motivo do `is`.
+O `repr` padrão, o `id` e o `hash` padrão vêm do campo `i32` de
+identidade da [fatia 7](plano-fatia-7-linguagem.md), que recebe o número
+no primeiro uso. O número cresce de 16 em 16, como um endereço alinhado,
+e o `hash` padrão é `id >> 4`, como no CPython, e assim objetos
+numerados em seguida têm hashes diferentes. O hash de um método ligado
+também pede o campo, porque usa a identidade de `self`. `id` de um
+`int`, de um `float` ou de um `str` é recusado, pelo mesmo motivo do
+`is`.
 
 `@property` entra. Ficam de fora `__getattr__`, `__setattr__`,
 `__getattribute__` e `__delattr__`, os outros descritores, `__new__`, as
