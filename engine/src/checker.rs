@@ -248,11 +248,7 @@ impl Checker<'_> {
         if !matches!(expr, Expr::Name(_) | Expr::Attribute(_)) {
             return;
         }
-        let known = expr
-            .inferred_type(self.model)
-            .and_then(Type::as_function_literal)
-            .and_then(|function| function.known(self.model.db()));
-        let message = match known {
+        let message = match known_function(self.model, expr) {
             Some(KnownFunction::Cast) => {
                 "`cast` makes the checker trust a type it cannot check; use `isinstance` \
                  to narrow the type"
@@ -1742,10 +1738,15 @@ where
 /// Returns `true` if `call` calls the builtin function `known`, `false`
 /// otherwise.
 fn is_builtin(model: &SemanticModel, call: &ExprCall, known: KnownFunction) -> bool {
-    call.func
-        .inferred_type(model)
+    known_function(model, &call.func) == Some(known)
+}
+
+/// The function of the builtins or of `typing` that `expr` names, under any
+/// name it gets, and `None` for another value.
+fn known_function(model: &SemanticModel, expr: &Expr) -> Option<KnownFunction> {
+    expr.inferred_type(model)
         .and_then(Type::as_function_literal)
-        .is_some_and(|function| function.known(model.db()) == Some(known))
+        .and_then(|function| function.known(model.db()))
 }
 
 /// Returns `true` if `comment` holds a `type: ignore` or `ty: ignore`, as ty
