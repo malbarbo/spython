@@ -217,6 +217,16 @@ Um método ligado é uma closure que captura `self`. Uma variável capturada
 e reatribuída vive numa célula, e uma variável capturada e nunca
 reatribuída é copiada, como `compiler/src/lower/capture.rs` já decide.
 
+O Gleam monomorfiza por tipo, e o spython copia por representação. Por
+isso uma função passada onde o `Callable` tem outra assinatura no wasm
+ganha uma closure adaptadora, que guarda a original e converte os
+argumentos e o resultado. Isso cobre uma outra representação, como
+`(i32) -> i32` na cópia de referência de `apply[T, R]`, uma função
+`-> None`, que não devolve valor no wasm, e a variância do `Callable`.
+`==`, `hash`, `is` e `repr` da adaptadora são os da original. Um objeto
+com `__call__` passa como ele mesmo, e a chamada por um `Callable`
+despacha pelo `__call__` da classe.
+
 Uma função de ordem superior é especializada pelo código do argumento
 quando ele é conhecido no ponto da chamada, como uma lambda literal, o
 nome de uma função ou um método de classe exata. Em
