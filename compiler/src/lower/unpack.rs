@@ -109,6 +109,18 @@ impl Lowering<'_, '_> {
     fn unpack(&self, target: &ast::Expr, value: Expr) -> Result<Vec<Stmt>, Error> {
         let mut stmts = Vec::new();
         let items = self.unpacked(target, value, &mut stmts)?;
+        stmts.extend(self.assign_items(target, items)?);
+        Ok(stmts)
+    }
+
+    /// The assignment of each of `items` to its target of `target`, a tuple
+    /// or a list of targets, from left to right.
+    fn assign_items(
+        &self,
+        target: &ast::Expr,
+        items: impl IntoIterator<Item = Expr>,
+    ) -> Result<Vec<Stmt>, Error> {
+        let mut stmts = Vec::new();
         for (elt, item) in pattern_elts(target).iter().zip(items) {
             let elt = match elt {
                 ast::Expr::Starred(starred) => &*starred.value,
@@ -167,13 +179,7 @@ impl Lowering<'_, '_> {
             })
         })?;
         let mut stmts = vec![Stmt::Expr(split)];
-        for (elt, var) in elts.iter().zip(vars) {
-            let elt = match elt {
-                ast::Expr::Starred(starred) => &*starred.value,
-                elt => elt,
-            };
-            stmts.extend(self.assign_to(elt, read_held(var))?);
-        }
+        stmts.extend(self.assign_items(target, vars.into_iter().map(read_held))?);
         Ok(stmts)
     }
 
