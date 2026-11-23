@@ -258,6 +258,16 @@ isso, `B().par()`, com `B` exato, devolve um `int` em `i31ref`, e uma
 cópia por representação, como nos genéricos, pode resolver isso depois
 num laço quente.
 
+A sobrescrita pode mudar os parâmetros, e o ty aceita um parâmetro a
+mais com default ou um parâmetro de tipo mais largo. O próprio pygments
+faz isso, e `RegexLexer.get_tokens_unprocessed(self, text, stack=('root',))`
+sobrescreve `Lexer.get_tokens_unprocessed(self, text)`. Nesse caso o
+corpo tem a própria assinatura, e o método ganha uma entrada com a
+assinatura wasm do método de cima. A entrada converte cada argumento para
+a representação do corpo, completa os defaults, chama o corpo e converte
+o retorno. Os braços do despacho chamam a entrada, e uma chamada com a
+classe exata chama o corpo, com todos os argumentos.
+
 O protocolo dos operadores segue o CPython em cinco regras, e cada uma
 ganha um teste que compara com ele no passo 3. Se o operando da direita
 é de uma subclasse do da esquerda e define o método refletido, ele roda
