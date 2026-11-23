@@ -1214,3 +1214,31 @@ fn a_subscript_of_a_union_is_the_subscript_of_the_type_of_its_value() {
         "},
     );
 }
+
+#[test]
+fn in_a_union_is_in_the_type_of_its_value() {
+    same_as_cpython(
+        "in_a_union_is_in_the_type_of_its_value",
+        indoc! {"
+            class A:
+                def __contains__(self, x: str) -> bool:
+                    print('A.contains', x)
+                    return x == 'z'
+
+
+            def f(x: str | list[str]) -> bool:
+                return 'a' in x
+
+
+            def g(x: A | str, y: str) -> bool:
+                return y not in x
+
+
+            def h(x: dict[str, int] | set[str] | tuple[str, str]) -> bool:
+                return 'k' in x
+
+
+            print(f('ab'), f(['c']), g(A(), 'z'), g('xyz', 'q'), h({'k': 1}), h({'j'}), h(('a', 'k')))
+        "},
+    );
+}

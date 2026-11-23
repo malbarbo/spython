@@ -1143,7 +1143,19 @@ impl<'a> Lowering<'a, '_> {
         {
             let sub = self.expr(left)?;
             let s = self.container(right)?;
-            let is_in = self.contains(c, (sub, left), (s, right))?;
+            let is_in = match self.union_reps(&s, right) {
+                None => self.contains(c, (sub, left), (s, right))?,
+                Some(reps) => {
+                    let sub_rep = sub.rep();
+                    self.by_reps(vec![(sub, vec![sub_rep]), (s, reps)], &|values| {
+                        let mut values = values.into_iter();
+                        let (Some(sub), Some(s)) = (values.next(), values.next()) else {
+                            unreachable!("two operands");
+                        };
+                        self.contains(c, (sub, left), (s, right))
+                    })?
+                }
+            };
             return Ok(match op {
                 ast::CmpOp::In => is_in,
                 _ => Expr::Not(Box::new(is_in)),
