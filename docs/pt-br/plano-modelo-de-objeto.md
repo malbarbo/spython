@@ -269,10 +269,14 @@ o retorno. Os braços do despacho chamam a entrada, e uma chamada com a
 classe exata chama o corpo, com todos os argumentos.
 
 O protocolo dos operadores segue o CPython em cinco regras, e cada uma
-ganha um teste que compara com ele no passo 3. Se o operando da direita
-é de uma subclasse do da esquerda e define o método refletido, ele roda
-primeiro, e `V(1) + W(2)`, com `W(V)` definindo `__radd__`, chama
-`W.__radd__`. Sem `__iadd__`, `t += x` vira `t = t + x`, e por isso
+ganha um teste que compara com ele no passo 3. Numa operação aritmética,
+se o operando da direita é de uma subclasse do da esquerda e sobrescreve
+o método refletido, ele roda primeiro, e `V(1) + W(2)`, com `W(V)`
+definindo o próprio `__radd__`, chama `W.__radd__`. Um `__radd__` só
+herdado não conta, e com `class W(V): pass` a mesma soma chama
+`V.__add__`. Numa comparação, basta a direita ser de uma subclasse
+estrita, e `V(1) == W(2)` chama primeiro o `__eq__` de `W`, mesmo
+herdado. Sem `__iadd__`, `t += x` vira `t = t + x`, e por isso
 `ys = xs; xs += [2]` muda `ys` e `u = t; t += (2,)` não muda `u`.
 `__ne__` devolve `not __eq__`, a menos que `__eq__` devolva
 `NotImplemented`. Um `==` com `NotImplemented` dos dois lados cai na
