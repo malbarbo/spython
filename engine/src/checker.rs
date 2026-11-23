@@ -115,11 +115,51 @@ pub fn check_file_annotations(
         diagnostics: Vec::new(),
     };
     checker.visit_body(module.suite());
+    checker.check_type_checking_names(module.suite());
     let source = source_text(db, file);
     checker.check_reserved_names(module.tokens(), &source);
     checker.check_ignore_comments(module.tokens(), &source);
-    checker.check_type_checking_names(module.tokens(), &source);
     checker.diagnostics
+}
+
+/// The range of each `TYPE_CHECKING` that ty reads as true, for
+/// [`Checker::check_type_checking_names`].
+struct TypeCheckingNames<'a> {
+    model: &'a SemanticModel<'a>,
+    found: Vec<TextRange>,
+}
+
+impl<'a> Visitor<'a> for TypeCheckingNames<'_> {
+    fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        if let Stmt::ImportFrom(import) = stmt {
+            let names = import.names.iter().map(|alias| &alias.name);
+            self.found.extend(
+                names
+                    .filter(|name| name.as_str() == "TYPE_CHECKING")
+                    .map(Ranged::range),
+            );
+        }
+        walk_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        match expr {
+            Expr::Name(name) if name.id.as_str() == "TYPE_CHECKING" => {
+                self.found.push(name.range());
+            }
+            Expr::Attribute(attribute)
+                if attribute.attr.as_str() == "TYPE_CHECKING"
+                    && matches!(
+                        attribute.value.inferred_type(self.model),
+                        Some(Type::ModuleLiteral(_))
+                    ) =>
+            {
+                self.found.push(attribute.attr.range());
+            }
+            _ => {}
+        }
+        walk_expr(self, expr);
+    }
 }
 
 /// Walks the AST collecting diagnostics. Contextual flags (`in_class`,
@@ -183,23 +223,28 @@ impl Checker<'_> {
         }
     }
 
-    /// Report every `TYPE_CHECKING` name in `tokens`. The checker reads the
-    /// code under a `TYPE_CHECKING` of the program too, so the name is
-    /// enough, wherever it comes from.
-    fn check_type_checking_names(&mut self, tokens: &Tokens, source: &str) {
-        for token in tokens {
-            if token.kind() == TokenKind::Identifier
-                && !self.repl_input.is_some_and(|start| token.start() < start)
-                && &source[token.range()] == "TYPE_CHECKING"
-            {
-                self.push(
-                    &UNCHECKED_CODE,
-                    token.range(),
-                    "`TYPE_CHECKING` makes the checker read code that does not run; spython \
-                     checks the code that runs"
-                        .to_owned(),
-                );
+    /// Report every `TYPE_CHECKING` of `suite` that ty reads as true: the
+    /// name, an attribute of a module, and the name in a `from` import. ty
+    /// reads a `TYPE_CHECKING` of the program as true too, so the name is
+    /// enough, wherever it comes from. A parameter or a keyword with the
+    /// name stays, since ty reads it as any other name.
+    fn check_type_checking_names(&mut self, suite: &[Stmt]) {
+        let mut names = TypeCheckingNames {
+            model: self.model,
+            found: Vec::new(),
+        };
+        names.visit_body(suite);
+        for range in names.found {
+            if self.repl_input.is_some_and(|start| range.start() < start) {
+                continue;
             }
+            self.push(
+                &UNCHECKED_CODE,
+                range,
+                "`TYPE_CHECKING` makes the checker read code that does not run; spython \
+                 checks the code that runs"
+                    .to_owned(),
+            );
         }
     }
 
@@ -2556,6 +2601,28 @@ mod tests {
         "};
         let diags = check(source, Level::Full);
         assert_eq!(count(&diags, "unchecked-code"), 2, "{diags:?}");
+    }
+
+    #[test]
+    fn a_type_checking_that_ty_reads_as_any_name_is_accepted() {
+        let source = indoc! {"
+            class C:
+                def __init__(self) -> None:
+                    self.TYPE_CHECKING = 1
+
+
+            def f(TYPE_CHECKING: int) -> int:
+                return 0
+
+
+            def g(**kwargs: int) -> int:
+                return 0
+
+
+            print(C().TYPE_CHECKING, f(TYPE_CHECKING=1), g(TYPE_CHECKING=2))
+        "};
+        let diags = check(source, Level::Full);
+        assert_eq!(count(&diags, "unchecked-code"), 0, "{diags:?}");
     }
 
     #[test]
