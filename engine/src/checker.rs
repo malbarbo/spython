@@ -182,14 +182,18 @@ impl Checker<'_> {
             .push(make_lint_diagnostic(lint, self.file, range, message));
     }
 
+    /// Returns `true` if `offset` is in an earlier input of the REPL, `false`
+    /// otherwise.
+    fn is_earlier_input(&self, offset: TextSize) -> bool {
+        self.repl_input.is_some_and(|start| offset < start)
+    }
+
     /// Report every name in `tokens` that starts with [`RESERVED_PREFIX`].
     /// A token covers every place a name can be, the attribute after a dot
     /// and the code inside an f-string included.
     fn check_reserved_names(&mut self, tokens: &Tokens, source: &str) {
         for token in tokens {
-            if token.kind() != TokenKind::Identifier
-                || self.repl_input.is_some_and(|start| token.start() < start)
-            {
+            if token.kind() != TokenKind::Identifier || self.is_earlier_input(token.start()) {
                 continue;
             }
             let name = &source[token.range()];
@@ -210,7 +214,7 @@ impl Checker<'_> {
     fn check_ignore_comments(&mut self, tokens: &Tokens, source: &str) {
         for token in tokens {
             if token.kind() == TokenKind::Comment
-                && !self.repl_input.is_some_and(|start| token.start() < start)
+                && !self.is_earlier_input(token.start())
                 && is_ignore_comment(&source[token.range()])
             {
                 self.push(
@@ -235,7 +239,7 @@ impl Checker<'_> {
         };
         names.visit_body(suite);
         for range in names.found {
-            if self.repl_input.is_some_and(|start| range.start() < start) {
+            if self.is_earlier_input(range.start()) {
                 continue;
             }
             self.push(
@@ -1194,7 +1198,7 @@ impl Checker<'_> {
     fn check_redefinitions(&mut self, body: &[Stmt]) {
         let mut defined: HashMap<&str, &'static str> = HashMap::new();
         for stmt in body {
-            if self.repl_input.is_some_and(|start| stmt.start() < start) {
+            if self.is_earlier_input(stmt.start()) {
                 continue;
             }
             let (name, range, kind) = match stmt {
