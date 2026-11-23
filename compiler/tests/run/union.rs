@@ -1303,3 +1303,56 @@ fn a_for_over_a_union_takes_the_items_of_the_type_of_its_value() {
         "},
     );
 }
+
+#[test]
+fn an_assignment_to_a_field_of_a_union_sets_the_field_of_the_class_of_its_value() {
+    same_as_cpython(
+        "an_assignment_to_a_field_of_a_union_sets_the_field_of_the_class_of_its_value",
+        indoc! {"
+            class A:
+                x: int
+                y: int | None
+
+                def __init__(self) -> None:
+                    self.x = 0
+                    self.y = None
+
+
+            class B:
+                x: int
+                y: int | None
+
+                def __init__(self) -> None:
+                    self.x = 1
+                    self.y = 2
+
+
+            class C(A):
+                pass
+
+
+            def log(s: str) -> int:
+                print('value', s)
+                return len(s)
+
+
+            def obj(a: A | B) -> A | B:
+                print('object')
+                return a
+
+
+            def f(a: A | B) -> int:
+                obj(a).x = log('abc')
+                a.y = None
+                return a.x
+
+
+            def g(a: A | C) -> int:
+                a.x = 7
+                return a.x
+
+
+            print(f(A()), f(B()), f(C()), g(A()), g(C()))
+        "},
+    );
+}

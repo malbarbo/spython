@@ -22,7 +22,8 @@ use super::expr::int_literal;
 use super::flow::{imported_name, names_in};
 use super::init::{Base, check_init};
 use super::{
-    Comprehension, HashSet, Lowering, Scope, Sig, TypeArg, Unit, Vars, params_of, unsupported,
+    Comprehension, HashSet, Lowering, Scope, Sig, TypeArg, Unit, Vars, params_of, read_held,
+    unsupported,
 };
 use crate::Error;
 use crate::cpython::dataclasses::{CLASS_NAMESPACE, mutable_default, mutable_default_frames};
@@ -1455,6 +1456,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         attr: &ast::ExprAttribute,
         value: Expr,
     ) -> Result<Stmt, Error> {
+        if let Some(Shape::Union(types)) = expr_shape(self.model(), &*attr.value)
+            && self.rep_of(Some(Shape::Union(types.clone()))) == Some(Rep::Uniform)
+        {
+            return self.assign_union_field(attr, value, types);
+        }
         let target = self.updated_field(attr)?;
         self.set_field(attr, target, value)
     }
@@ -1480,6 +1486,45 @@ impl<'a, 'db> Lowering<'a, 'db> {
             field,
             value,
         })
+    }
+
+    /// The assignment of `value` to the field `attr` of a uniform value of
+    /// one of `types`, which sets the field of the class of the value. The
+    /// value runs before the object, as in CPython.
+    fn assign_union_field(
+        &self,
+        attr: &ast::ExprAttribute,
+        value: Expr,
+        types: Vec<Shape>,
+    ) -> Result<Stmt, Error> {
+        let reps = self
+            .member_reps(attr, types)?
+            .filter(|reps| {
+                let classes = self.classes.borrow();
+                reps.iter().all(|rep| {
+                    rep.class()
+                        .is_some_and(|class| classes.get(class).kind.is_assignable())
+                })
+            })
+            .ok_or_else(|| unsupported(attr, "this target"))?;
+        let mut stmts = Vec::new();
+        let held = self.hold_value(&mut stmts, value);
+        let object = self.expr(&attr.value)?;
+        let set = self.by_reps(vec![(object, reps)], &|mut objects| {
+            let object = objects.pop().expect("the object");
+            let class = object.rep().class().expect("an object");
+            let (field, rep) = self.field_of(attr, class)?;
+            let set = self.set_field(attr, (object, class, field, rep), read_held(held))?;
+            Ok(Expr::Block {
+                stmts: vec![set],
+                value: Box::new(Expr::None),
+            })
+        })?;
+        stmts.push(Stmt::Expr(set));
+        Ok(Stmt::Expr(Expr::Block {
+            stmts,
+            value: Box::new(Expr::None),
+        }))
     }
 
     /// The object of `attr`, a field that a statement assigns, together
