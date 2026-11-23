@@ -782,3 +782,84 @@ fn the_print_of_a_function_in_an_object_stops_the_program() {
     );
     assert_eq!(output.status.code(), Some(1));
 }
+
+#[test]
+fn a_method_of_a_union_calls_the_method_of_the_type_of_its_value() {
+    same_as_cpython(
+        "a_method_of_a_union_calls_the_method_of_the_type_of_its_value",
+        indoc! {"
+            class A:
+                def name(self, n: int, sep: str) -> str:
+                    return 'A' + sep + str(n)
+
+
+            class B:
+                def name(self, n: int, sep: str) -> str:
+                    return 'B' + sep + str(n * 2)
+
+
+            class C(B):
+                def name(self, n: int, sep: str) -> str:
+                    return 'C' + sep + str(n * 3)
+
+
+            def log(s: str) -> int:
+                print('arg', s)
+                return len(s)
+
+
+            def f(x: A | B) -> str:
+                return x.name(log('ab'), ':')
+
+
+            def g(x: A | B | str) -> str:
+                if isinstance(x, str):
+                    return x
+                return x.name(1, sep='/')
+
+
+            def h(x: str | A) -> str:
+                return x.upper() if isinstance(x, str) else x.name(0, '')
+
+
+            print(f(A()), f(B()), f(C()))
+            print(g(A()), g(C()), g('s'))
+            print(h('a'), h(A()))
+        "},
+    );
+}
+
+#[test]
+fn a_method_of_a_union_gives_a_result_of_the_union_of_its_results() {
+    same_as_cpython(
+        "a_method_of_a_union_gives_a_result_of_the_union_of_its_results",
+        indoc! {"
+            class A:
+                def v(self) -> int:
+                    return 1
+
+
+            class B:
+                def v(self) -> str:
+                    return 'b'
+
+
+            class D:
+                def v(self) -> float:
+                    return 2.5
+
+
+            def f(x: A | B | D) -> int | str | float:
+                return x.v()
+
+
+            def w(x: str | list[str]) -> int:
+                return x.index('a')
+
+
+            for x in [A(), B(), D()]:
+                print(f(x))
+            print(w('ba'), w(['b', 'a']))
+        "},
+    );
+}

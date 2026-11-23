@@ -13,7 +13,7 @@ use ty_python_semantic::types::lowering::{
 use std::rc::Rc;
 
 use super::class::{generated_call, if_exact, param};
-use super::{Loaded, Lowering, PreludeParams, Sig, TypeArg, Unit, params_of, unsupported};
+use super::{Loaded, Lowering, PreludeParams, Sig, TypeArg, Unit, params_of, read, unsupported};
 use crate::Error;
 use crate::cpython::names;
 use crate::ir::{
@@ -121,6 +121,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return self.bound_call(call, (unit, name), None);
         }
         let receiver = self.expr(&attr.value)?;
+        self.method_call_on(call, attr, receiver)
+    }
+
+    /// The call `call` of the method `attr` on `receiver`, the value of
+    /// `attr.value`.
+    fn method_call_on(
+        &self,
+        call: &ast::ExprCall,
+        attr: &ast::ExprAttribute,
+        receiver: Expr,
+    ) -> Result<Expr, Error> {
+        let name = attr.attr.as_str();
         // A method of a `NamedTuple` comes before the methods of `tuple`.
         if let Some(class) = self.tuple_object(receiver.rep())
             && self.method(class, name).is_none()
@@ -158,6 +170,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         {
             return self.structural_attr_call(call, attr, (receiver, structure));
         }
+        if receiver.rep() == Rep::Uniform
+            && let Some(Shape::Union(types)) = expr_shape(self.model(), &*attr.value)
+        {
+            return self.union_method_call(call, attr, receiver, types);
+        }
         let class = match receiver.rep() {
             Rep::Str => "str",
             Rep::Int | Rep::Bool => "int",
@@ -170,6 +187,62 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .prelude_unit(module)
             .ok_or_else(|| unsupported(call, "a call of this method"))?;
         self.bound_call(call, (unit, name), Some(receiver))
+    }
+
+    /// The call `call` of the method `attr` on `receiver`, a uniform value
+    /// of one of `types`. Each type gets an arm that narrows the value to
+    /// it and calls its method, and the last arm takes the value without a
+    /// test, since the checker finds the method in each type.
+    fn union_method_call(
+        &self,
+        call: &ast::ExprCall,
+        attr: &ast::ExprAttribute,
+        receiver: Expr,
+        types: Vec<Shape>,
+    ) -> Result<Expr, Error> {
+        let ret = self
+            .rep_of(expr_shape(self.model(), &ast::Expr::Call(call.clone())))
+            .ok_or_else(|| unsupported(call, "a call of this method"))?;
+        let mut reps = Vec::new();
+        for shape in types {
+            let rep = self
+                .rep_of(Some(shape))
+                .filter(|rep| !matches!(rep, Rep::Uniform | Rep::None))
+                .ok_or_else(|| unsupported(call, "a call of a method on this union"))?;
+            if !reps.contains(&rep) {
+                reps.push(rep);
+            }
+        }
+        // A test of an `int` finds a `bool` too, so the `bool` comes first.
+        reps.sort_by_key(|rep| *rep != Rep::Bool);
+        let mut stmts = Vec::new();
+        let (place, _) = self.hold(&mut stmts, receiver);
+        let arm = |rep| {
+            let object = Expr::Narrow {
+                value: Box::new(read((place, Rep::Uniform))),
+                rep,
+            };
+            let value = self.method_call_on(call, attr, object)?;
+            self.coerce(value, ret)
+                .ok_or_else(|| unsupported(call, "methods with results of two types"))
+        };
+        let (last, rest) = reps.split_last().expect("a union has a type");
+        let mut value = arm(*last)?;
+        for rep in rest.iter().rev() {
+            value = Expr::IfElse {
+                cond: Box::new(Expr::IsInstance {
+                    value: Box::new(read((place, Rep::Uniform))),
+                    rep: Some(*rep),
+                    check: None,
+                }),
+                then: Box::new(arm(*rep)?),
+                else_: Box::new(value),
+            };
+        }
+        Ok(Expr::Block {
+            stmts,
+            value: Box::new(value),
+        })
     }
 
     /// `attr`, a property of `expr`, a number of `rep`, as the call of the
