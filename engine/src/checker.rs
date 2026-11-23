@@ -446,8 +446,7 @@ impl Checker<'_> {
         for pwd in params.posonlyargs.iter().chain(params.args.iter()) {
             if skip_first {
                 skip_first = false;
-                // N804 and N805. The receiver is exempt from the annotation
-                // and default checks.
+                // The receiver is exempt from the annotation and default checks.
                 let (expected, kind) = if is_classmethod {
                     ("cls", "a class method")
                 } else {
