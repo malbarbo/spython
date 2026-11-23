@@ -100,9 +100,17 @@ concreta pelas chamadas a `super().__init__()`, e uma chamada a um
 método de `self` antes da atribuição conta como leitura. Assim, com
 `class Q(P)` e um `__init__` de `Q` que não chama o de `P`, os campos de
 `P` podem ficar sem valor. Um campo que pode ficar sem valor fica numa
-referência anulável, e um `int` ou um `float` vai nele em caixa. `getattr`,
-`setattr` e `hasattr` com um nome literal são o acesso ao campo, e
-`getattr` com default devolve o default quando o campo está sem valor.
+referência anulável, e um `int` ou um `float` vai nele em caixa.
+
+`getattr` e `hasattr` com um nome literal olham a classe exata do
+objeto, como o CPython, pelo despacho. Em cada classe possível, o nome é
+um campo, um método, que dá o método ligado, um atributo de classe ou
+nada. Assim, com `x: Base = Sub()` e `self.extra` só em `Sub`,
+`hasattr(x, 'extra')` dá `True`. Um nome que falta, ou um campo sem
+valor, dá `False` no `hasattr`, o default no `getattr` com default e o
+`AttributeError` do CPython no `getattr` sem default. `setattr` com um
+nome literal é a atribuição `x.nome = v`, e o checker a recusa quando o
+nome não é campo do tipo de `x`, porque os campos são fixos.
 Com um nome que não é literal, como `getattr(ttype, ttype_)` em
 `lexers/rawtoken.py` do pygments, a chamada é recusada até o despacho
 por nome.
