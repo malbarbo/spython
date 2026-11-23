@@ -75,6 +75,16 @@ builtins, exceto `Exception` e as suas subclasses. `Enum` e `@dataclass`
 continuam. Uma classe com dois pais é recusada com uma mensagem própria.
 O pygments não precisa de mais que isso.
 
+`Generic[T]` e `Protocol` não contam como pais, e `class C(Base,
+Generic[T])` tem um pai. Um `Protocol` do aluno é um tipo estrutural,
+como `Iterable[T]` em `compiler/src/lower/structural.rs`. O valor fica no
+valor uniforme, e a chamada de um método tem um braço para cada classe do
+programa que tem esse método. Um protocolo com `__call__`, como o
+`Callback` do pygments, também aceita uma função, e a chamada é a da
+closure. `isinstance` com um `Protocol` é recusado, mesmo com
+`@runtime_checkable`. `NamedTuple` continua como tupla e não aceita outro
+pai. `TypedDict` fica de fora até a stdlib pedir.
+
 Uma subclasse de `Exception` guarda os argumentos do construtor em
 `args` antes do `__init__`, como o `__new__` do `BaseException`, e
 `super().__init__(...)` os troca. `str`, `repr` e o traceback leem
@@ -309,7 +319,7 @@ que comparam com o CPython. O alvo de cada passo é o pygments.
    despachar por ele.
 4. Os genéricos passam a ter uma cópia por representação, no lugar da
    cópia por tipo de item, com uma medida no V8.
-5. As funções e as classes genéricas do aluno compilam.
+5. As funções, as classes genéricas e os protocolos do aluno compilam.
 6. As closures ganham `nonlocal`, o método ligado e o lambda lifting
    (itens 43 e 45 da fatia 7).
 7. As funções de ordem superior são especializadas pelo código do
