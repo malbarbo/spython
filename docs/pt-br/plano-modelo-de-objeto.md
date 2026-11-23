@@ -56,10 +56,8 @@ A base segue o Python nos números. Um `bool` é um `int`, um parâmetro
 typeshed fica sem modificações nessas partes. Três regras ficam como
 escolha dos níveis do aluno, em lints do engine: um `bool` não entra em
 aritmética, um `int` não vira `float` sem `float()`, nem num operador
-nem num parâmetro, e `int ** float` é recusado. Na base, um `int`
-anotado pode guardar um `bool`, e um `float` anotado pode guardar um
-`int`, que o CPython imprime como `1` e não `1.0`. A representação de
-cada lugar segue os valores que chegam a ele, como diz a seção A
+nem num parâmetro, e `int ** float` é recusado. A representação de cada
+lugar segue os valores que chegam a ele, como diz a seção A
 representação.
 Um genérico que junta `int` e `float`, como `max(x, n)`, `sum([1.5], 0)`
 ou `[1, 2.5]`, segue o CPython. O resultado é `int | float`, no valor
@@ -161,16 +159,9 @@ também pede o campo, porque usa a identidade de `self`. `id` de um
 `@property` entra. Ficam de fora `__getattr__`, `__setattr__`,
 `__getattribute__` e `__delattr__`, os outros descritores, o `__new__` do aluno, as
 metaclasses, `__init_subclass__`, `__class_getitem__` e `__del__`.
-`__lshift__`, `__rshift__`, `__invert__` e `__round__` são do item 38 da
-fatia 7 e entram no passo 3, quando os operadores passam a despachar pelo
-item 32. A stdlib vai pedir a herança
-múltipla com o MRO C3, `__new__` e os descritores, e eles entram depois
-do pygments, pelo mesmo despacho. A herança múltipla com o MRO C3,
-inclusive com campos em mais de uma base, substitui o item 42 da fatia 7.
 
 O que fica de fora é recusado pelo compilador, com o `unsupported` que
-nomeia o recurso, como já acontece hoje. O checker só recusa o que é
-erro de tipo ou o que está em "A linguagem".
+nomeia o recurso, como já acontece hoje.
 
 ### Funções
 
@@ -296,10 +287,8 @@ um teste contra um tipo sem `final` custou o dobro do teste `final`.
 
 Os operadores e os métodos especiais usam o mesmo `Dispatch`, e uma
 operação binária numa união segue o protocolo do Python, com `__add__`,
-`__radd__` e `NotImplemented`. Um protocol é estrutural, e o `Dispatch`
-serve a ele sem que as classes tenham uma hierarquia comum, porque os
-braços são as classes que a análise do programa encontra. `isinstance` com um protocol é
-recusado, como o Python já exige com `@runtime_checkable`. Quando uma
+`__radd__` e `NotImplemented`. O `Dispatch` também serve a um protocol,
+sem que as classes tenham uma hierarquia comum. Quando uma
 classe implementa um método com uma assinatura compatível mas de outra
 representação, como `-> int` onde o protocol diz `-> int | str`, o braço
 chama uma adaptadora.
@@ -358,8 +347,7 @@ chegar a `T`. É o que o .NET faz, com uma cópia por tipo de valor e uma
 para todas as referências. Uma `List[int]` fica na cópia de referência,
 em que o `i31ref` não aloca, e um `True` guardado nela continua `True`.
 Uma cópia em que `T` é `i32` só entra se a medida do passo 4 no V8
-mostrar ganho, e então só onde nenhum `bool` pode chegar a `T`. O
-inteiro de precisão arbitrária também pesa nessa escolha. Isto substitui a decisão de 21/nov da fatia 7
+mostrar ganho, e então só onde nenhum `bool` pode chegar a `T`. Isto substitui a decisão de 21/nov da fatia 7
 sobre `int` e `bool` nas coleções.
 
 Uma coleção de itens `i32` ou `f64` passa como ela mesma onde o tipo
@@ -455,4 +443,5 @@ a 31, de 33 a 37, o 40, de 46 a 49 e de 51 a 56, entram entre os passos 3 e 10, 
 pygments usa quase todos.
 
 Depois do pygments vêm o inteiro de precisão arbitrária, a herança
-múltipla, o `__new__` do aluno, os descritores e a stdlib.
+múltipla com o MRO C3, inclusive com campos em mais de uma base, o
+`__new__` do aluno, os descritores e a stdlib, pelo mesmo despacho.
