@@ -1455,7 +1455,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
         attr: &ast::ExprAttribute,
         value: Expr,
     ) -> Result<Stmt, Error> {
-        let (object, class, field, rep) = self.updated_field(attr)?;
+        let target = self.updated_field(attr)?;
+        self.set_field(attr, target, value)
+    }
+
+    /// The assignment of `value` to the field `attr` of `object`, the field
+    /// at `field` of an object of `class`, of `rep`.
+    fn set_field(
+        &self,
+        attr: &ast::ExprAttribute,
+        (object, class, field, rep): (Expr, ClassId, u32, Rep),
+        value: Expr,
+    ) -> Result<Stmt, Error> {
         let value = self
             .coerce(value, rep)
             .ok_or_else(|| unsupported(attr, "a field with values of two types"))?;
