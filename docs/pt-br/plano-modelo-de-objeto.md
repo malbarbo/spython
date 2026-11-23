@@ -246,6 +246,16 @@ classe implementa um método com uma assinatura compatível mas de outra
 representação, como `-> int` onde o protocol diz `-> int | str`, o braço
 converte o valor.
 
+Um método que sobrescreve outro é compilado com a assinatura wasm do
+método que ele sobrescreve, inclusive no retorno de tupla por valor do
+item 22. Assim todos os braços de um ponto de despacho numa hierarquia
+têm a mesma assinatura e chamam o corpo sem converter, e a conversão
+acontece no `return` do corpo, como em qualquer atribuição a um valor
+uniforme. A closure adaptadora de um `Callable` segue a mesma regra. Com
+isso, `B().par()`, com `B` exato, devolve um `int` em `i31ref`, e uma
+cópia por representação, como nos genéricos, pode resolver isso depois
+num laço quente.
+
 O protocolo dos operadores segue o CPython em cinco regras, e cada uma
 ganha um teste que compara com ele no passo 3. Se o operando da direita
 é de uma subclasse do da esquerda e define o método refletido, ele roda
