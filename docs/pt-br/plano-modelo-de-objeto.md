@@ -109,37 +109,35 @@ como antes.
 ## O despacho
 
 O mundo é fechado. O compilador vê o programa inteiro e o prelude, e
-nenhuma classe ou método aparece em tempo de execução. Por isso ele
-conhece todas as classes e todos os nomes de método.
+nenhuma classe ou método aparece em tempo de execução. Por isso a
+lowering conhece, em cada ponto de chamada, os corpos possíveis, pelo RTA
+e pela busca de métodos na hierarquia.
 
-Cada nome de método é um seletor, com um número global. O descritor de
-cada classe é uma struct imutável de `funcref`, construída como constante,
-com uma posição para cada seletor. Dois seletores que nunca aparecem na
-mesma classe dividem a mesma posição, pela coloração de seletores. Uma
-chamada `x.area()` com `x` de um tipo que não é exato lê `$vt`, lê a
-posição de `area`, faz `ref.cast` para a assinatura e chama com
-`call_ref`. Os operadores e os métodos especiais seguem o mesmo caminho,
-e uma operação binária numa união segue o protocolo do Python, com
-`__add__`, `__radd__` e `NotImplemented`.
+O mecanismo é o do item 32 da [fatia 7](plano-fatia-7-linguagem.md). A
+IR diz a intenção com os nós `Dispatch`, `IsInstance`, `Implements` e
+`ClassOf`, e o módulo `emit/dispatch.rs` escolhe como cada ponto vira
+wasm. Com um corpo possível, a chamada é direta. Com poucos, é uma cadeia
+de `ref.test` contra os tipos exatos `final`. Com muitos, é um id de
+classe com um `br_table` que leva a chamadas diretas. A [fatia
+6](plano-fatia-6-classes.md) mediu essas formas no V8, sem o `wasm-opt`,
+que o spython não roda. A vtable perdeu em todos os casos, de 15% a 50%,
+porque o V8 só põe em linha um `call_ref` num ponto quase monomórfico, e
+um teste contra um tipo sem `final` custou o dobro do teste `final`.
 
-Um protocol é estrutural, e o despacho por seletor serve a ele sem que as
-classes tenham uma hierarquia comum. `isinstance` com um protocol é
+Os operadores e os métodos especiais usam o mesmo `Dispatch`, e uma
+operação binária numa união segue o protocolo do Python, com `__add__`,
+`__radd__` e `NotImplemented`. Um protocol é estrutural, e o `Dispatch`
+serve a ele sem que as classes tenham uma hierarquia comum, porque os
+braços são as classes que o RTA encontra. `isinstance` com um protocol é
 recusado, como o Python já exige com `@runtime_checkable`. Quando uma
 classe implementa um método com uma assinatura compatível mas de outra
-representação, como `-> int` onde o protocol diz `-> int | str`, o
-compilador gera um adaptador que converte o valor. A contravariância do
-wasm também pede um adaptador quando uma subclasse sobrescreve um
-método, porque a posição tem o tipo da classe que introduziu o método.
+representação, como `-> int` onde o protocol diz `-> int | str`, o braço
+converte o valor.
 
-O jwonder (`../jwonder/docs/object-model.md` e
-`interface-proposals.md`) mediu essas escolhas no V8. Um `funcref` dentro
-de uma struct de GC é a forma mais rápida de despacho no V8, perto de
-2 ns numa chamada polimórfica. Com o `$vt` e as posições imutáveis, o
-`wasm-opt` desfaz o despacho com `--gsi` e `--directize`. O jwonder
-escolheu uma itable por classe porque as interfaces de Java são nominais
-e precisam de `instanceof` em tempo constante. Aqui os protocols são
-estruturais e não têm `isinstance`, e a coloração de seletores serve
-melhor.
+Uma tabela de seletores, com coloração em mundo fechado, fica como
+mecanismo possível do `emit/dispatch.rs` para um ponto com muitos
+implementadores sem relação, como um protocol ou um `T`. Ela só entra se
+uma sondagem no V8 a favorecer.
 
 ## Genéricos
 
@@ -188,8 +186,9 @@ que comparam com o CPython.
    literal e a forma da literal.
 2. No compilador, as uniões e os `T` usam a representação uniforme, e os
    programas como `[1, "a"]` e `list[int | str]` passam a rodar.
-3. As classes ganham o `$vt` com as posições dos seletores, e os
-   operadores e os métodos especiais despacham por elas.
+3. O item 32 da fatia 7 junta o despacho em `emit/dispatch.rs`, sem
+   mudar a saída, e os operadores e os métodos especiais passam a
+   despachar por ele.
 4. Os genéricos passam a ter uma cópia por representação, no lugar da
    cópia por tipo de item.
 5. As funções de ordem superior são especializadas pelo código do
