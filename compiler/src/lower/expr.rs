@@ -982,6 +982,14 @@ impl<'a> Lowering<'a, '_> {
         let Some(Shape::Union(types)) = expr_shape(self.model(), node) else {
             return None;
         };
+        let number = |rep: &Rep| matches!(rep, Rep::Int | Rep::Bool | Rep::Float);
+        self.member_reps(types)
+            .filter(|reps| !reps.iter().all(number))
+    }
+
+    /// The rep of each type of `types`, the types of a union, and `None`
+    /// when a type has no rep of its own.
+    pub(super) fn member_reps(&self, types: Vec<Shape>) -> Option<Vec<Rep>> {
         let mut reps = Vec::new();
         for shape in types {
             let rep = self
@@ -991,8 +999,7 @@ impl<'a> Lowering<'a, '_> {
                 reps.push(rep);
             }
         }
-        let number = |rep: &Rep| matches!(rep, Rep::Int | Rep::Bool | Rep::Float);
-        (!reps.iter().all(number)).then_some(reps)
+        Some(reps)
     }
 
     /// `expr`, the read of the field `attr` of a uniform value whose type is
@@ -1004,18 +1011,10 @@ impl<'a> Lowering<'a, '_> {
         let ret = self
             .rep_of(expr_shape(self.model(), expr))
             .ok_or_else(|| unsupported(expr, "an attribute of this type"))?;
-        let mut reps = Vec::new();
-        for shape in types {
-            let rep @ Rep::Object(_) = self
-                .rep_of(Some(shape))
-                .ok_or_else(|| unsupported(expr, "an attribute of a value of this union"))?
-            else {
-                return Err(unsupported(expr, "an attribute of a value of this union"));
-            };
-            if !reps.contains(&rep) {
-                reps.push(rep);
-            }
-        }
+        let reps = self
+            .member_reps(types)
+            .filter(|reps| reps.iter().all(|rep| rep.class().is_some()))
+            .ok_or_else(|| unsupported(expr, "an attribute of a value of this union"))?;
         self.by_reps(vec![(self.expr(&attr.value)?, reps)], &|mut objects| {
             let object = objects.pop().expect("the object");
             let class = object.rep().class().expect("an object");

@@ -201,16 +201,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let ret = self
             .rep_of(expr_shape(self.model(), &ast::Expr::Call(call.clone())))
             .ok_or_else(|| unsupported(call, "a call of this method"))?;
-        let mut reps = Vec::new();
-        for shape in types {
-            let rep = self
-                .rep_of(Some(shape))
-                .filter(|rep| !matches!(rep, Rep::Uniform | Rep::None))
-                .ok_or_else(|| unsupported(call, "a call of a method on this union"))?;
-            if !reps.contains(&rep) {
-                reps.push(rep);
-            }
-        }
+        let reps = self
+            .member_reps(types)
+            .ok_or_else(|| unsupported(call, "a call of a method on this union"))?;
         self.by_reps(vec![(receiver, reps)], &|mut objects| {
             let object = objects.pop().expect("the receiver");
             let value = self.method_call_on(call, attr, object)?;
