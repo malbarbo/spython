@@ -153,9 +153,11 @@ erro de tipo ou o que está em "A linguagem".
 
 Uma função, um método ligado e um objeto com `__call__` são valores de
 tipo `Callable`. A captura de uma closure segue o Python, por referência.
-Uma lambda só aparece onde o contexto dá um tipo `Callable`, como `key=`
-ou uma atribuição anotada. Sem contexto, os parâmetros dela ficariam
-`Unknown`, e a regra do `Unknown` já a recusa. Uma função aninhada tem
+Uma lambda com parâmetros só aparece onde o contexto dá um tipo
+`Callable`, como `key=` ou uma atribuição anotada. Sem contexto, os
+parâmetros dela ficariam `Unknown`, e a regra do `Unknown` já a recusa.
+Uma lambda sem parâmetros tem o tipo do corpo e não precisa de contexto.
+Uma função aninhada tem
 assinatura como as outras. `nonlocal` e `global` entram.
 
 ## A representação
