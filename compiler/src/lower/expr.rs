@@ -264,7 +264,18 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::Tuple(tuple) => self.tuple(expr, tuple),
             ast::Expr::Subscript(sub) => {
                 let value = self.expr(&sub.value)?;
-                self.subscript(expr, sub, value)
+                let Some(reps) = self.union_reps(&value, &sub.value) else {
+                    return self.subscript(expr, sub, value);
+                };
+                let ret = self
+                    .rep_of(expr_shape(self.model(), expr))
+                    .ok_or_else(|| unsupported(expr, "a subscript of this type"))?;
+                self.by_reps(vec![(value, reps)], &|mut values| {
+                    let value = values.pop().expect("the value");
+                    let item = self.subscript(expr, sub, value)?;
+                    self.coerce(item, ret)
+                        .ok_or_else(|| unsupported(expr, "items of two types"))
+                })
             }
             ast::Expr::Call(call) => match self.builtin_name(&call.func).as_deref() {
                 Some("print") => self.print(call),

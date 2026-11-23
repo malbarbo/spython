@@ -1173,3 +1173,44 @@ fn len_of_a_union_is_len_of_the_type_of_its_value() {
         "},
     );
 }
+
+#[test]
+fn a_subscript_of_a_union_is_the_subscript_of_the_type_of_its_value() {
+    same_as_cpython(
+        "a_subscript_of_a_union_is_the_subscript_of_the_type_of_its_value",
+        indoc! {"
+            class A:
+                def __getitem__(self, i: int) -> str:
+                    return 'a' * i
+
+
+            def f(x: str | list[str]) -> str:
+                return x[0]
+
+
+            def g(x: A | str) -> str:
+                return x[2]
+
+
+            def h(x: str | list[int]) -> int | str:
+                return x[-1]
+
+
+            def k(x: str | tuple[str, int]) -> str | int:
+                return x[1]
+
+
+            def m(x: list[int] | dict[int, str], i: int) -> int | str:
+                return x[i]
+
+
+            def n(x: str | list[str]) -> str | list[str]:
+                return x[1:]
+
+
+            print(f('ab'), f(['c']), g(A()), g('xyz'), h('pq'), h([1, 2]), k('ab'), k(('a', 3)))
+            print(m([5, 6], 1), m({1: 'one'}, 1), n('abc'), n(['a', 'b']))
+            print(f(''))
+        "},
+    );
+}
