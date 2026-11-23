@@ -67,6 +67,12 @@ against the tree on 2026-11-19, at the commit that edits this line.
 
 - `None` as a common `Rep` with one join per name, and `names_in` with
   `named_in` in one pass (the review of 7a items 7 and 8).
+- The emitter has no slot for a value of type `None`, so about 18
+  `local_type(..).expect` in `emit`, the function types, the cells and
+  the `Chain` treat it as a case of its own. A slot for it would also
+  accept a variable or parameter of type `None`, which the compiler
+  refuses today. The analysis of step 2b is the place to decide it (the
+  /simplify of step 2a, item 3).
 - The flexible representation of PEP 393 (i8/i16/i32) for `str`, once
   `str` has more operations (the compiler review of 2026-11-08, item 7).
 - `math.fsum`, `prod`, `sumprod` and `dist`.
