@@ -200,6 +200,15 @@ um campo que pode ficar sem valor é mais um fato da mesma análise. Ela
 substitui o RTA, e cada caminho novo, como um contêiner ou um `T`, entra
 nela uma vez só.
 
+A análise também guia a única forma de cópia de função. Uma função ganha
+uma cópia por contexto de chamada, e a chave da cópia é o que a análise
+sabe dos argumentos, como a representação de cada um, a classe exata
+quando há uma só e o código de uma closure conhecida. A cópia de um
+parâmetro `float` que recebe um `int`, a cópia de um genérico por
+representação e a cópia de uma função de ordem superior pelo código do
+argumento são casos dessa regra. Há um limite só de cópias por função,
+como as 32 do Gleam, e além dele a função usa a cópia de referência.
+
 ## A representação
 
 Uma referência a um valor qualquer é um `(ref null eq)`, que é a
@@ -253,7 +262,7 @@ anotado aceita um `int`. A análise do programa acha os lugares a que
 pode chegar um `bool` onde se espera um `int`, ou um `int` onde se
 espera um `float`. Esses lugares ficam no valor uniforme, e `self.x: float = 1` seguido de
 `print(self.x)` imprime `1`. Um parâmetro ganha uma cópia da função por
-representação do argumento, como nos genéricos. Com os lints dos níveis,
+representação do argumento. Com os lints dos níveis,
 nenhum desses valores chega, e todo lugar fica direto sem que o
 compilador precise saber o nível. O valor só vai
 para a referência quando entra numa união, numa coleção de itens de
@@ -353,8 +362,10 @@ pede itens de referência, como `Sequence[float | str]`,
 `Iterable[object]` ou `object`, o que o ty aceita pela covariância. O
 valor é o mesmo objeto, e os métodos chegam pelo despacho da classe
 exata, como `List[float]`, que encaixota cada item lido. Assim a
-identidade e a mutação valem dos dois lados, e o custo fica no ponto que
-lê pela visão de referência.
+identidade e a mutação valem dos dois lados. Quando a análise mostra que
+só uma `List[float]` chega ao parâmetro, a função ganha a cópia com
+itens `f64`, e a visão de referência fica para o parâmetro em que chegam
+representações misturadas.
 
 Um `T` com limite, como `def maior[T: Comparable](a: T, b: T)`, garante
 ao checker que o método existe. O despacho continua em tempo de
@@ -393,8 +404,7 @@ quando ele é conhecido no ponto da chamada, como uma lambda literal, o
 nome de uma função ou um método de classe exata. Em
 `sorted(xs, key=lambda p: p.idade)`, a cópia de `sorted` chama o `key`
 com um `call` direto, que o V8 pode pôr em linha. O valor passado
-continua sendo a mesma closure. Há um limite de cópias por função, como
-as 32 do Gleam.
+continua sendo a mesma closure.
 
 ## A ordem
 
