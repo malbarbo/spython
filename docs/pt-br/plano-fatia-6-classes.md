@@ -6,6 +6,9 @@ WasmGC](plano-backend-wasmgc.md): "Nível 4. Classes com herança, `dict`,
 os métodos especiais, a entrada implícita com site e o `==` de itens
 uniformes que podem ser dataclasses.
 
+Revisto pelo [plano do modelo de objeto](plano-modelo-de-objeto.md), de
+22/nov/2026, no despacho e na herança.
+
 A fatia é a maior do plano e se divide em três partes. A parte 6a traz
 as classes com métodos, a herança e os métodos especiais. A parte 6b
 traz `dict` e `set`, que precisam do `__eq__` e do `__hash__` das

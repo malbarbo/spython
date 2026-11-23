@@ -10,6 +10,10 @@ que o spython aceita no nível 5, com `try` e com o protocolo de iteração.
 A fatia 8, "Nível 5 por partes", fica contida nesta, e os inteiros
 grandes passam a ser a fatia 8.
 
+Revisto pelo [plano do modelo de objeto](plano-modelo-de-objeto.md), de
+22/nov/2026, no item 24a, na representação do `int` e do `bool` da
+decisão de 21/nov, no item 42 e na ordem dos itens pendentes.
+
 ## O subconjunto estático
 
 Um programa está no subconjunto quando o checker o aceita no nível 5. O
@@ -208,6 +212,9 @@ análise achou.
     num operador de `int`, num parâmetro `SupportsIndex` ou `SupportsFloat`
     e num builtin numérico, e o `int` onde se espera um `float`, e o
     compilador perde o `BoolAsInt` e o `IntAsFloat` desses lugares.
+    Revogado pelo [plano do modelo de
+    objeto](plano-modelo-de-objeto.md), que leva essas regras para os
+    lints dos níveis.
 25. Os consumidores de qualquer iterável: `list()`, `tuple()`, `set()`,
     `frozenset()`, `dict()`, `sorted`, `sum`, `min` e `max` com
     `key` e `default`, `any`, `all`, `join`, `in`, os métodos de `dict` e
@@ -1673,6 +1680,8 @@ Em 21/nov/2026, o usuário decidiu que um valor de `Iterable[T]`, de
 `Sequence[T]` ou de `Mapping[K, V]` guarda o próprio objeto, e que o
 braço da chamada converte o item, como diz a seção "O item 24". A
 representação do `int` e do `bool` fica para a fatia 8, com uma medida.
+O [plano do modelo de objeto](plano-modelo-de-objeto.md) revogou esse
+ponto e copia os genéricos por representação.
 
 Em 22/nov/2026, na revisão do item 24, o usuário decidiu que não há
 conversão implícita de `bool` para `int` nem de `int` para `float` em
@@ -1686,6 +1695,9 @@ True`, `[1, 2][True]`, `[0] * True`, `range(True)`, `abs(True)`,
 `2 ** -1`. A igualdade e a busca entre tipos, como `1 == 1.0`, `True in
 {1: 'a'}` e `{1: 'a'}.get(True)`, não convertem um operando e esperam a
 decisão do item.
+
+Revogado pelo [plano do modelo de objeto](plano-modelo-de-objeto.md),
+que leva essas regras para os lints dos níveis.
 
 ## O que a revisão mudou
 

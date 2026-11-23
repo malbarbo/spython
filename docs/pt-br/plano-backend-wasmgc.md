@@ -5,6 +5,9 @@ O caminho é compilar o Python do spython para WasmGC em vez de
 interpretá-lo no RustPython. O RustPython sai quando o compilador cobrir o
 corpus. Até lá os dois convivem, e o backend é escolhido por sessão.
 
+Revisto pelo [plano do modelo de objeto](plano-modelo-de-objeto.md), de
+22/nov/2026, no objetivo, na representação dos valores e no despacho.
+
 O compilador fica num crate novo, `compiler/`, no `main`. Ele entra atrás
 da opção `backend=wasmgc` (`--backend=wasmgc` na CLI, `backend=wasmgc` no
 `repl_new`), desligada por padrão. Os branches `origin/wasm-compiler` e
