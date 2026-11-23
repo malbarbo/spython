@@ -410,10 +410,43 @@ impl Lowering<'_, '_> {
     }
 
     /// `left op= right` of an augmented assignment `node`, the value that
-    /// goes to the target. An object on the left whose class has the
-    /// method of the assignment, as `__iadd__` for `+=`, calls it, and the
-    /// other values take the value of `left op right`.
+    /// goes to the target, a value of the type of the target. An operand of
+    /// a union takes each type apart.
     pub(super) fn augmented(
+        &self,
+        node: &impl Ranged,
+        op: ast::Operator,
+        (left, left_node): (Expr, &ast::Expr),
+        (right, right_node): (Expr, &ast::Expr),
+    ) -> Result<Expr, Error> {
+        let reps = [(&left, left_node), (&right, right_node)]
+            .map(|(value, node)| self.union_reps(value, node));
+        if reps.iter().all(Option::is_none) {
+            return self.augmented_on(node, op, (left, left_node), (right, right_node));
+        }
+        let ret = self
+            .rep_of(expr_shape(self.model(), left_node))
+            .ok_or_else(|| unsupported(node, "an operator of this type"))?;
+        let [left_reps, right_reps] = reps;
+        let left_reps = left_reps.unwrap_or_else(|| vec![left.rep()]);
+        let right_reps = right_reps.unwrap_or_else(|| vec![right.rep()]);
+        let values = vec![(left, left_reps), (right, right_reps)];
+        self.by_reps(values, &|values| {
+            let mut values = values.into_iter();
+            let (Some(left), Some(right)) = (values.next(), values.next()) else {
+                unreachable!("two operands");
+            };
+            let value = self.augmented_on(node, op, (left, left_node), (right, right_node))?;
+            self.coerce(value, ret)
+                .ok_or_else(|| unsupported(node, "operators with results of two types"))
+        })
+    }
+
+    /// [`Self::augmented`] of operands without a union to take apart. An
+    /// object on the left whose class has the method of the assignment, as
+    /// `__iadd__` for `+=`, calls it, and the other values take the value
+    /// of `left op right`.
+    fn augmented_on(
         &self,
         node: &impl Ranged,
         op: ast::Operator,

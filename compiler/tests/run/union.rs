@@ -1083,3 +1083,65 @@ fn a_unary_operator_on_a_union_with_an_object_follows_the_types_of_its_values() 
         "},
     );
 }
+
+#[test]
+fn an_augmented_assignment_on_a_union_follows_the_types_of_its_values() {
+    same_as_cpython(
+        "an_augmented_assignment_on_a_union_follows_the_types_of_its_values",
+        indoc! {"
+            class A:
+                x: int
+
+                def __init__(self, x: int) -> None:
+                    self.x = x
+
+                def __iadd__(self, o: 'A | int') -> 'A':
+                    self.x += o if isinstance(o, int) else o.x
+                    return self
+
+                def __add__(self, o: 'A | int') -> 'A':
+                    return A(self.x + (o if isinstance(o, int) else o.x))
+
+
+            class B:
+                x: int
+
+                def __init__(self, x: int) -> None:
+                    self.x = x
+
+                def __add__(self, o: int) -> 'B':
+                    return B(self.x + o)
+
+
+            class H:
+                v: A | B
+                n: int | str
+
+                def __init__(self, v: A | B, n: int | str) -> None:
+                    self.v = v
+                    self.n = n
+
+
+            def f(a: A | B) -> int:
+                a += 1
+                return a.x
+
+
+            def g(a: A, u: A | int) -> int:
+                a = a + u
+                a += u
+                return a.x
+
+
+            def h(x: int | str) -> int | str:
+                x *= 2
+                return x
+
+
+            k = H(B(1), 'ab')
+            k.v += 5
+            k.n *= 3
+            print(f(A(1)), f(B(1)), g(A(1), 2), g(A(1), A(10)), h(3), h('z'), k.v.x, k.n)
+        "},
+    );
+}
