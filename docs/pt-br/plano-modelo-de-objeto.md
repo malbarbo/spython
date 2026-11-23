@@ -111,14 +111,15 @@ item 46 da fatia 7, as exceções no prelude, implementa isso.
 Uma classe do aluno pode definir estes métodos especiais:
 
 - os aritméticos (`__add__`, `__sub__`, `__mul__`, `__truediv__`,
-  `__floordiv__`, `__mod__`, `__pow__`, `__neg__`, `__pos__` e
-  `__abs__`), com as versões refletidas e as in-place, pelo protocolo do
+  `__floordiv__`, `__mod__`, `__pow__`, `__neg__`, `__pos__`, `__abs__`,
+  `__and__`, `__or__`, `__xor__`, `__lshift__`, `__rshift__` e
+  `__invert__`), com as versões refletidas e as in-place, pelo protocolo do
   `NotImplemented`;
 - os de comparação (`__eq__`, `__ne__`, `__lt__`, `__le__`, `__gt__` e
   `__ge__`), com a reflexão do Python, e `__hash__` pela regra do Python,
   em que uma classe que define `__eq__` sem `__hash__` não tem hash;
 - os de conversão (`__bool__`, `__str__`, `__repr__`, `__format__`,
-  `__int__`, `__float__` e `__index__`);
+  `__int__`, `__float__`, `__index__` e `__round__`);
 - os de contêiner (`__len__`, `__iter__`, `__next__`, `__contains__`,
   `__getitem__`, `__setitem__`, `__delitem__` e `__reversed__`);
 - `__call__`.
@@ -139,9 +140,10 @@ motivo do `is`.
 
 `@property` entra. Ficam de fora `__getattr__`, `__setattr__`,
 `__getattribute__` e `__delattr__`, os outros descritores, `__new__`, as
-metaclasses, `__init_subclass__`, `__class_getitem__` e `__del__`. Os
-operadores de bits (`__and__`, `__or__`, `__lshift__` e os outros) podem
-entrar depois, pelo mesmo mecanismo. A stdlib vai pedir a herança
+metaclasses, `__init_subclass__`, `__class_getitem__` e `__del__`.
+`__lshift__`, `__rshift__`, `__invert__` e `__round__` são do item 38 da
+fatia 7 e entram no passo 3, quando os operadores passam a despachar pelo
+item 32. A stdlib vai pedir a herança
 múltipla com o MRO C3, `__new__` e os descritores, e eles entram depois
 do pygments, pelo mesmo despacho.
 
