@@ -223,7 +223,9 @@ escolha se mede no V8.
 O mundo é fechado. O compilador vê o programa inteiro e o prelude, e
 nenhuma classe ou método aparece em tempo de execução. Por isso a
 lowering conhece, em cada ponto de chamada, os corpos possíveis, pelo RTA
-e pela busca de métodos na hierarquia.
+e pela busca de métodos na hierarquia. Isso vale para um programa,
+compilado inteiro de uma vez. O REPL fica para o fim, com um projeto
+próprio.
 
 O mecanismo é o do item 32 da [fatia 7](plano-fatia-7-linguagem.md). A
 IR diz a intenção com os nós `Dispatch`, `IsInstance`, `Implements` e
