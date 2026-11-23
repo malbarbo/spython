@@ -60,6 +60,10 @@ nem num parâmetro, e `int ** float` é recusado. Com os lints, um `float`
 do aluno é sempre um `f64`. Na base, um parâmetro `float` pode receber um
 `int`, que o CPython imprime como `1` e não `1.0`, e o compilador faz uma
 cópia da função por representação do argumento, como nos genéricos.
+Um genérico que junta `int` e `float`, como `max(x, n)`, `sum([1.5], 0)`
+ou `[1, 2.5]`, segue o CPython. O resultado é `int | float`, no valor
+uniforme, com o `float` em caixa, e `max(2.5, 3)` dá `3`. A cópia com
+`f64` entra só onde o tipo é `float` exato.
 
 O checker não pega todo erro de tipo. O que ele deixa passar lança o
 `TypeError` do CPython, com a mesma mensagem, como a ordem entre tipos
