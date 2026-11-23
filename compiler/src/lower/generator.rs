@@ -146,9 +146,9 @@ impl Lowering<'_, '_> {
         };
         let ty = self.func_type(vec![first_rep], ret);
         let (scope, body) = self.in_scope(scope, || {
-            *self.substitutes.borrow_mut() = substitutes;
+            let outer = self.substitutes.replace(substitutes);
             let body = self.generator_body(generator, consume, ret);
-            self.substitutes.borrow_mut().clear();
+            self.substitutes.replace(outer);
             body
         });
         let code = self.define_code(ty, scope, body?);
