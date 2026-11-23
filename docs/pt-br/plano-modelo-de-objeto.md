@@ -89,6 +89,11 @@ Uma classe do aluno pode definir estes métodos especiais:
   `__getitem__`, `__setitem__`, `__delitem__` e `__reversed__`);
 - `__call__`.
 
+Valem as quedas do CPython. `__bool__` cai em `__len__`, `__iter__` cai
+em `__getitem__` até um `IndexError`, `__contains__` cai na iteração,
+`reversed` cai em `__len__` com `__getitem__`, `__str__` cai em
+`__repr__`, e `format(x, "")` cai em `str(x)`.
+
 `@property` entra. Ficam de fora `__getattr__`, `__setattr__`,
 `__getattribute__` e `__delattr__`, os outros descritores, `__new__`, as
 metaclasses, `__init_subclass__`, `__class_getitem__` e `__del__`. Os
