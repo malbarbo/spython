@@ -21,10 +21,24 @@ Python, e o compilador especializa onde o tipo é exato. O checker deixa
 de proteger o compilador e só recusa o que é erro ou escolha da
 linguagem.
 
+## O objetivo
+
+O objetivo do projeto também muda. A base compila Python de verdade, e
+os níveis do aluno são restrições sobre ela, como hoje. O primeiro alvo
+é o pygments (`../pygments`), que já foi portado para o `spython
+check` sem metaclasses, sem `__getattr__` e com os tokens numa árvore
+fechada. Ele roda compilado quando o `pygmentize` dá a mesma saída que
+no CPython. O teste final é a stdlib do Python, podada no que adiciona
+campos em tempo de execução, checada contra o typeshed sem modificações.
+Esse alvo pode não ser alcançável, e ele serve para guiar as escolhas da
+base.
+
 ## A linguagem
 
 O checker continua rígido. Um programa só roda se os tipos conferem, sem
-`Any` e sem `Unknown`, e sem as saídas que o ty deixa abertas. O engine
+`Any` e sem `Unknown`, e sem as saídas que o ty deixa abertas. `Any`
+pode entrar depois, com um despacho por nome em tempo de execução, mas
+fica de fora por enquanto. O engine
 recusa `cast`, `@no_type_check`, `TYPE_CHECKING` e todo comentário
 `# type: ignore` ou `# ty: ignore`, inclusive o do topo do arquivo. Para
 os comentários, ele desliga `respect-type-ignore-comments` no ty, e um
@@ -33,13 +47,18 @@ campo de classe tem tipo. Uma classe não ganha campos novos em tempo de execuç
 
 O que o ty resolve para uma união tem que funcionar em tempo de
 execução. `[1, "a"]` é uma `list[int | str]`, e `pair(1, "a")`, com
-`def pair(a: T, b: T)`, dá `list[int | str]`. A regra da junção sai.
+`def pair[T](a: T, b: T) -> list[T]`, dá `list[int | str]`. A regra da
+junção sai.
 
-Três regras numéricas ficam, como escolha da linguagem. Um `bool` não
-entra em aritmética. Um `int` não vira `float` sem `float()`, nem num
-operador nem num parâmetro. `int ** float` é recusado. São checagens
-locais, que não brigam com o ty. Uma `list[int | float]` só aparece
-quando o aluno a anota, e `xs[0] + 1.0` continua recusado sobre ela.
+A base segue o Python nos números. Um `bool` é um `int`, um parâmetro
+`float` aceita um `int`, como o PEP 484 diz, e `int ** float` vale. O
+typeshed fica sem modificações nessas partes. Três regras ficam como
+escolha dos níveis do aluno, em lints do engine: um `bool` não entra em
+aritmética, um `int` não vira `float` sem `float()`, nem num operador
+nem num parâmetro, e `int ** float` é recusado. Com os lints, um `float`
+do aluno é sempre um `f64`. Na base, um parâmetro `float` pode receber um
+`int`, que o CPython imprime como `1` e não `1.0`, e o compilador faz uma
+cópia da função por representação do argumento, como nos genéricos.
 
 O checker não pega todo erro de tipo. O que ele deixa passar lança o
 `TypeError` do CPython, com a mesma mensagem, como a ordem entre tipos
@@ -52,8 +71,8 @@ erros de tempo de execução também são os do Python, como
 
 A herança é simples. Uma classe do aluno não herda de uma classe dos
 builtins, exceto `Exception` e as suas subclasses. `Enum` e `@dataclass`
-continuam. Uma classe com dois pais é recusada com uma mensagem própria,
-e a herança múltipla pode entrar depois, com o MRO completo.
+continuam. Uma classe com dois pais é recusada com uma mensagem própria.
+O pygments não precisa de mais que isso.
 
 Uma classe do aluno pode definir estes métodos especiais:
 
@@ -74,7 +93,9 @@ Uma classe do aluno pode definir estes métodos especiais:
 `__getattribute__` e `__delattr__`, os outros descritores, `__new__`, as
 metaclasses, `__init_subclass__`, `__class_getitem__` e `__del__`. Os
 operadores de bits (`__and__`, `__or__`, `__lshift__` e os outros) podem
-entrar depois, pelo mesmo mecanismo.
+entrar depois, pelo mesmo mecanismo. A stdlib vai pedir a herança
+múltipla com o MRO C3, `__new__` e os descritores, e eles entram depois
+do pygments, pelo mesmo despacho.
 
 ### Funções
 
@@ -117,11 +138,14 @@ para a referência quando entra numa união, numa coleção de itens de
 referência ou num `T`. Uma operação entre tipos exatos sai direta, sem
 despacho.
 
-O `int` fica em 31 bits por enquanto, e a representação fica preparada
-para o inteiro de precisão arbitrária. Cada operação passa por um teste
-de estouro, que é o ponto onde um bignum entraria. Hoje esse ponto lança
-`OverflowError` onde o CPython lança, e para o programa nos outros casos,
-como antes.
+O `int` fica em 31 bits até o pygments rodar, que não precisa de mais.
+Cada operação passa por um teste de estouro, que lança `OverflowError`
+onde o CPython lança e para o programa nos outros casos. O inteiro de
+precisão arbitrária entra depois do pygments e antes da stdlib. Ele muda
+a representação exata do `int`, porque um `i32` num campo ou num array
+não tem onde guardar o valor grande. O `IntRepr` ganha uma variante,
+como um `(ref eq)` com `i31` e `$BigInt` ou um `i64` com escape, e a
+escolha se mede no V8.
 
 ## O despacho
 
@@ -195,20 +219,31 @@ as 32 do Gleam.
 ## A ordem
 
 O backend atual evolui em passos, e cada passo mantém verdes os testes
-que comparam com o CPython.
+que comparam com o CPython. O alvo de cada passo é o pygments.
 
-1. No fork do ruff, o checker volta a aceitar as uniões. Ficam os commits
-   de `bool`, de `int` e `float` em operadores e parâmetros, de `**` e do
-   stub do `sum`. Saem as junções de variáveis de tipo, os itens de
-   literal e a forma da literal. O engine fecha as saídas do checker.
-2. No compilador, as uniões e os `T` usam a representação uniforme, e os
-   programas como `[1, "a"]` e `list[int | str]` passam a rodar.
+1. No fork do ruff, saem as junções de variáveis de tipo, os itens de
+   literal, a forma da literal e as mudanças numéricas dos stubs, e o
+   typeshed volta ao do upstream. No engine, as três regras numéricas
+   viram lints dos níveis, e as saídas do checker se fecham.
+2. O compilador deixa de recusar as operações sobre uniões, e um
+   parâmetro `float` aceita um `int`, pela cópia por representação.
 3. O item 32 da fatia 7 junta o despacho em `emit/dispatch.rs`, sem
    mudar a saída, e os operadores e os métodos especiais passam a
    despachar por ele.
 4. Os genéricos passam a ter uma cópia por representação, no lugar da
-   cópia por tipo de item.
-5. As funções de ordem superior são especializadas pelo código do
+   cópia por tipo de item, com uma medida no V8.
+5. As funções e as classes genéricas do aluno compilam.
+6. As closures ganham `nonlocal`, o método ligado e o lambda lifting
+   (itens 43 e 45 da fatia 7).
+7. As funções de ordem superior são especializadas pelo código do
    argumento.
-6. As closures ganham o tipo por assinatura e o lambda lifting onde ainda
-   faltarem.
+8. Os geradores, antecipados da fatia 11.
+9. O `re` vira um builtin sobre um motor de regex compilado para wasm,
+   como `compiler/builtins`. O candidato é o `sre_engine` do RustPython,
+   com licença MIT e a semântica do `re` do CPython.
+10. O pygments roda até o `pygmentize` dar a saída do CPython. Os itens
+    restantes da fatia 7 entram quando ele os pede, como as exceções no
+    prelude.
+
+Depois do pygments vêm o inteiro de precisão arbitrária, a herança
+múltipla, `__new__`, os descritores e a stdlib.
