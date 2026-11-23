@@ -1145,3 +1145,31 @@ fn an_augmented_assignment_on_a_union_follows_the_types_of_its_values() {
         "},
     );
 }
+
+#[test]
+fn len_of_a_union_is_len_of_the_type_of_its_value() {
+    same_as_cpython(
+        "len_of_a_union_is_len_of_the_type_of_its_value",
+        indoc! {"
+            class A:
+                def __len__(self) -> int:
+                    return 3
+
+
+            class B(A):
+                def __len__(self) -> int:
+                    return 4
+
+
+            def f(x: A | str) -> int:
+                return len(x)
+
+
+            def g(x: str | list[int] | tuple[int, int] | dict[str, int]) -> int:
+                return len(x)
+
+
+            print(f(A()), f(B()), f('ab'), g('abc'), g([1]), g((1, 2)), g({'a': 1}))
+        "},
+    );
+}
