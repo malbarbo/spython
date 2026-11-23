@@ -649,7 +649,10 @@ fn remainder_follows_python() {
 #[test]
 fn remainder_raises_as_in_python() {
     for (name, call) in [
-        ("remainder_by_0_raises_value_error", "math.remainder(1.0, 0.0)"),
+        (
+            "remainder_by_0_raises_value_error",
+            "math.remainder(1.0, 0.0)",
+        ),
         (
             "remainder_of_an_infinity_raises_value_error",
             "math.remainder(-math.inf, 2.0)",
@@ -701,7 +704,10 @@ fn pow_raises_as_in_python() {
             "pow_of_a_negative_to_a_fraction_raises_value_error",
             "math.pow(-1.0, 0.5)",
         ),
-        ("pow_too_large_raises_overflow_error", "math.pow(10.0, 400.0)"),
+        (
+            "pow_too_large_raises_overflow_error",
+            "math.pow(10.0, 400.0)",
+        ),
         (
             "pow_of_a_negative_too_large_raises_overflow_error",
             "math.pow(-10.0, 401.0)",
