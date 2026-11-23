@@ -90,11 +90,16 @@ closure. `isinstance` com um `Protocol` é recusado, mesmo com
 pai. `TypedDict` fica de fora até a stdlib pedir.
 
 Um campo é todo atributo que um método da classe atribui em `self`, e
-não só no `__init__`. Um campo que o `__init__` não atribui em todo
-caminho começa sem valor. Lê-lo antes de ter valor lança o
-`AttributeError` do CPython, `'P' object has no attribute 'z'`. Esse
-campo fica numa referência anulável, e um `int` ou um `float` vai nele
-em caixa. Os outros campos continuam diretos e sem teste. `getattr`,
+não só no `__init__`. Um campo pode ficar sem valor, e lê-lo assim
+lança o `AttributeError` do CPython, `'P' object has no attribute 'z'`.
+Um campo só fica direto e sem teste quando, em toda classe concreta que
+o tem, o `__init__` o atribui em todo caminho antes de qualquer leitura
+de `self`. Essa análise segue a cadeia de `__init__` de cada classe
+concreta pelas chamadas a `super().__init__()`, e uma chamada a um
+método de `self` antes da atribuição conta como leitura. Assim, com
+`class Q(P)` e um `__init__` de `Q` que não chama o de `P`, os campos de
+`P` podem ficar sem valor. Um campo que pode ficar sem valor fica numa
+referência anulável, e um `int` ou um `float` vai nele em caixa. `getattr`,
 `setattr` e `hasattr` com um nome literal são o acesso ao campo, e
 `getattr` com default devolve o default quando o campo está sem valor.
 Com um nome que não é literal, como `getattr(ttype, ttype_)` em
