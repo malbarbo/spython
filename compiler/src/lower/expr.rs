@@ -278,13 +278,15 @@ impl<'a> Lowering<'a, '_> {
     /// or `len`, takes a value of a union as its one argument. The argument runs
     /// once, and the call takes the value of each type apart.
     fn split_call(&self, expr: &ast::Expr, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let name = self.builtin_name(&call.func);
+        let name = name.as_deref();
         let consumer = matches!(
-            self.builtin_name(&call.func).as_deref(),
+            name,
             Some("sum" | "min" | "max" | "any" | "all" | "sorted" | "set" | "frozenset")
                 | Some("enumerate" | "reversed" | "len")
         );
         let ([arg], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
-            return self.call_expr(call);
+            return self.call_expr(call, name);
         };
         if !consumer
             || !matches!(
@@ -292,23 +294,23 @@ impl<'a> Lowering<'a, '_> {
                 Some(Rep::Uniform | Rep::ObjectOrNone(_))
             )
         {
-            return self.call_expr(call);
+            return self.call_expr(call, name);
         }
         let value = self.expr(arg)?;
         let Some(reps) = self.union_reps(&value, arg)? else {
             self.substitutes.borrow_mut().push((arg.range(), value));
-            return self.call_expr(call);
+            return self.call_expr(call, name);
         };
         self.by_reps_as(expr, [(value, reps)], &|[value]| {
             self.substitutes.borrow_mut().push((arg.range(), value));
-            self.call_expr(call)
+            self.call_expr(call, name)
         })
     }
 
-    /// The call `call`, of a builtin, of a member of `math` or `typing`, or
-    /// of another callable.
-    fn call_expr(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
-        match self.builtin_name(&call.func).as_deref() {
+    /// The call `call`, of the builtin `name`, of a member of `math` or
+    /// `typing`, or of another callable.
+    fn call_expr(&self, call: &ast::ExprCall, name: Option<&str>) -> Result<Expr, Error> {
+        match name {
             Some("print") => self.print(call),
             Some("len") => self.len(call),
             Some("abs") => self.abs(call),
