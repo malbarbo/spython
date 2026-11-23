@@ -189,6 +189,19 @@ classe implementa um método com uma assinatura compatível mas de outra
 representação, como `-> int` onde o protocol diz `-> int | str`, o braço
 converte o valor.
 
+O protocolo dos operadores segue o CPython em cinco regras, e cada uma
+ganha um teste que compara com ele no passo 3. Se o operando da direita
+é de uma subclasse do da esquerda e define o método refletido, ele roda
+primeiro, e `V(1) + W(2)`, com `W(V)` definindo `__radd__`, chama
+`W.__radd__`. Sem `__iadd__`, `t += x` vira `t = t + x`, e por isso
+`ys = xs; xs += [2]` muda `ys` e `u = t; t += (2,)` não muda `u`.
+`__ne__` devolve `not __eq__`, a menos que `__eq__` devolva
+`NotImplemented`. Um `==` com `NotImplemented` dos dois lados cai na
+identidade, e um `<` com `NotImplemented` dos dois lados lança
+`TypeError`. `<` reflete em `>`, `<=` em `>=`, e `==` e `!=` refletem em
+si mesmos. O `__eq__` de uma dataclass exige a mesma classe exata, e
+`A(1) == B(1)` dá `False` quando `B` herda de `A`.
+
 Uma tabela de seletores, com coloração em mundo fechado, fica como
 mecanismo possível do `emit/dispatch.rs` para um ponto com muitos
 implementadores sem relação, como um protocol ou um `T`. Ela só entra se
