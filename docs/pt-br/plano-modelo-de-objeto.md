@@ -299,7 +299,7 @@ a representação do corpo, completa os defaults, chama o corpo e converte
 o retorno. Os braços do despacho chamam a entrada, e uma chamada com a
 classe exata chama o corpo, com todos os argumentos.
 
-O protocolo dos operadores segue o CPython em cinco regras, e cada uma
+O protocolo dos operadores segue o CPython em seis regras, e cada uma
 ganha um teste que compara com ele no passo 3. Numa operação aritmética,
 se o operando da direita é de uma subclasse do da esquerda e sobrescreve
 o método refletido, ele roda primeiro, e `V(1) + W(2)`, com `W(V)`
