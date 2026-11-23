@@ -137,10 +137,14 @@ em `__getitem__` até um `IndexError`, `__contains__` cai na iteração,
 
 O `repr` padrão de um objeto e de uma função imprime o formato do
 CPython, como `<__main__.P object at 0x7f...>`, com um endereço que é um
-número único por objeto, dado na criação. `id(x)` devolve esse número, e
-o `hash` padrão deriva dele como no CPython, com `id >> 4`. O número
-custa um campo `i32` só nas classes em que o programa usa o `repr`
-padrão, o `id` ou o `hash` padrão, e o mundo fechado sabe quais são.
+número único por objeto, dado na criação. O número cresce de 16 em 16,
+como um endereço alinhado, e `id(x)` devolve esse número. O `hash`
+padrão deriva dele como no CPython, com `id >> 4`, e assim objetos
+criados em seguida têm hashes diferentes. O hash de um método ligado
+combina o de `self` com o da função, como no CPython. O número custa um
+campo `i32` só nas classes em que o programa usa o `repr` padrão, o
+`id`, o `hash` padrão ou o hash de um método ligado, e o mundo fechado
+sabe quais são.
 `id` de um `int`, de um `float` ou de um `str` é recusado, pelo mesmo
 motivo do `is`.
 
