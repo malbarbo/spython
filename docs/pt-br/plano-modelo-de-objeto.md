@@ -38,9 +38,12 @@ operador nem num parâmetro. `int ** float` é recusado. São checagens
 locais, que não brigam com o ty. Uma `list[int | float]` só aparece
 quando o aluno a anota, e `xs[0] + 1.0` continua recusado sobre ela.
 
-Os erros de tempo de execução continuam os do Python, como
-`ZeroDivisionError`, `IndexError` e `KeyError`. Não há erro de tipo em
-tempo de execução, porque o checker já garantiu os tipos.
+O checker não pega todo erro de tipo. O que ele deixa passar lança o
+`TypeError` do CPython, com a mesma mensagem, como a ordem entre tipos
+sem relação em `sorted([1, "a"])`, uma chave sem hash, um formato sem
+`__format__` e `NotImplemented` dos dois lados de um operador. Os outros
+erros de tempo de execução também são os do Python, como
+`ZeroDivisionError`, `IndexError` e `KeyError`.
 
 ### Classes
 
