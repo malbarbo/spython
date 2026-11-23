@@ -1663,10 +1663,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .into_iter()
                     .map(|param| self.rep_of(Some(param)))
                     .collect::<Option<Vec<_>>>()?;
-                let ret = match *ret {
-                    Shape::None => Rep::None,
-                    ret => self.rep_of(Some(ret))?,
-                };
+                let ret = self.value_rep(Some(*ret))?;
                 Some(Rep::Func(self.func_type(params, ret)))
             }
             Shape::Function(def) if let Some(ty) = self.inner_defs.borrow().get(&def) => {

@@ -1022,11 +1022,8 @@ impl<'a> Lowering<'a, '_> {
             if matches!(shape, Shape::Tuple(_) | Shape::TupleOf(_)) {
                 return Err(unsupported(node, "a union with a tuple"));
             }
-            let rep = match shape {
-                Shape::None => Some(Rep::None),
-                shape => self.rep_of(Some(shape)).filter(|rep| *rep != Rep::Uniform),
-            };
-            let Some(rep) = rep else {
+            let rep = self.value_rep(Some(shape));
+            let Some(rep) = rep.filter(|rep| *rep != Rep::Uniform) else {
                 return Ok(None);
             };
             if !reps.contains(&rep) {
