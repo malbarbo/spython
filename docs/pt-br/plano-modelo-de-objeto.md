@@ -118,9 +118,11 @@ Com um nome que não é literal, como `getattr(ttype, ttype_)` em
 `lexers/rawtoken.py` do pygments, a chamada é recusada até o despacho
 por nome.
 
-Uma subclasse de `Exception` guarda os argumentos do construtor em
-`args` antes do `__init__`, como o `__new__` do `BaseException`, e
-`super().__init__(...)` os troca. `str`, `repr` e o traceback leem
+Construir um objeto segue o `type.__call__` do CPython, que chama
+`__new__` e depois `__init__`. O `object.__new__` do prelude aloca o
+objeto. O `BaseException.__new__` do prelude também guarda os argumentos
+do construtor em `args`, e `super().__init__(...)` os troca. Só o
+`__new__` do aluno fica de fora. `str`, `repr` e o traceback leem
 `args`, e por isso `str(E(5))` dá `'5'` e `repr(E(5))` dá `'E(5)'` mesmo
 quando o `__init__` de `E` não passa `5` adiante, como no CPython. O
 item 46 da fatia 7, as exceções no prelude, implementa isso.
@@ -156,7 +158,7 @@ também pede o campo, porque usa a identidade de `self`. `id` de um
 `is`.
 
 `@property` entra. Ficam de fora `__getattr__`, `__setattr__`,
-`__getattribute__` e `__delattr__`, os outros descritores, `__new__`, as
+`__getattribute__` e `__delattr__`, os outros descritores, o `__new__` do aluno, as
 metaclasses, `__init_subclass__`, `__class_getitem__` e `__del__`.
 `__lshift__`, `__rshift__`, `__invert__` e `__round__` são do item 38 da
 fatia 7 e entram no passo 3, quando os operadores passam a despachar pelo
@@ -447,4 +449,4 @@ a 31, de 33 a 37, o 40, de 46 a 49 e de 51 a 56, entram entre os passos 3 e 10, 
 pygments usa quase todos.
 
 Depois do pygments vêm o inteiro de precisão arbitrária, a herança
-múltipla, `__new__`, os descritores e a stdlib.
+múltipla, o `__new__` do aluno, os descritores e a stdlib.
