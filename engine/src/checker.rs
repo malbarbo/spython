@@ -427,7 +427,7 @@ impl Checker<'_> {
     }
 
     /// Check a function definition for missing parameter and return
-    /// annotations, plus N803/N805 naming and FORBIDDEN_DEFAULT_ARG.
+    /// annotations, plus N803/N804/N805 naming and FORBIDDEN_DEFAULT_ARG.
     fn check_function(&mut self, func: &StmtFunctionDef) {
         let params = &func.parameters;
         // Skip the first positional parameter in a method (the implicit
@@ -446,14 +446,18 @@ impl Checker<'_> {
         for pwd in params.posonlyargs.iter().chain(params.args.iter()) {
             if skip_first {
                 skip_first = false;
-                // N805: instance methods (not @staticmethod, not
-                // @classmethod) must name their first parameter `self`. The
-                // receiver is exempt from the annotation and default checks.
-                if !is_classmethod && pwd.parameter.name.as_str() != "self" {
+                // N804 and N805. The receiver is exempt from the annotation
+                // and default checks.
+                let (expected, kind) = if is_classmethod {
+                    ("cls", "a class method")
+                } else {
+                    ("self", "an instance method")
+                };
+                if pwd.parameter.name.as_str() != expected {
                     self.push(
                         &INVALID_FIRST_ARGUMENT_NAME_FOR_METHOD,
                         pwd.parameter.name.range(),
-                        "First argument of an instance method should be named `self`".to_owned(),
+                        format!("First argument of {kind} should be named `{expected}`"),
                     );
                 }
                 continue;
@@ -2369,6 +2373,22 @@ mod tests {
         let diags = check(source, Level::Full);
         let lint = "invalid-first-argument-name-for-method";
         assert_eq!(count(&diags, lint), 0, "{diags:?}");
+    }
+
+    #[test]
+    fn a_method_that_takes_the_class_must_name_it_cls() {
+        let source = indoc! {"
+            class C:
+                def __new__(self) -> C:
+                    return object.__new__(self)
+
+                @classmethod
+                def make(self) -> C:
+                    return self()
+        "};
+        let diags = check(source, Level::Full);
+        let lint = "invalid-first-argument-name-for-method";
+        assert_eq!(count(&diags, lint), 2, "{diags:?}");
     }
 
     #[test]
