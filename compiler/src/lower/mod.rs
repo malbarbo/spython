@@ -1260,9 +1260,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             None => self.body(&def.body)?,
         };
         // The checker gives `Never` to a name in code that it sees as
-        // unreachable, and the code after an `if TYPE_CHECKING:` that
-        // returns does run, so only a call of `assert_never` or of a `def` of
-        // `Never` counts.
+        // unreachable, which may still run, so only a call of `assert_never`
+        // or of a `def` of `Never` counts.
         let never = |expr: &ast::Expr| {
             let ast::Expr::Call(call) = expr else {
                 return false;

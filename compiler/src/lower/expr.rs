@@ -183,12 +183,9 @@ impl<'a> Lowering<'a, '_> {
                 Some((imported, module, member)) if module == "math" => {
                     self.math_constant(expr, imported, &member)
                 }
-                // The checker reads the code under `if TYPE_CHECKING:`, and
-                // the program never runs it.
-                Some((imported, module, member)) if module == "typing" => match member.as_str() {
-                    "TYPE_CHECKING" => self.after_import(imported, Expr::Bool(false)),
-                    _ => Err(unsupported(expr, "this name of typing")),
-                },
+                Some((_, module, _)) if module == "typing" => {
+                    Err(unsupported(expr, "this name of typing"))
+                }
                 _ => match expr {
                     ast::Expr::Name(name) => self.load(name),
                     ast::Expr::Attribute(attr) => match &*attr.value {

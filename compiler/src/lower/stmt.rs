@@ -357,9 +357,7 @@ impl<'a> Lowering<'a, '_> {
                             || [
                                 "NamedTuple",
                                 "NewType",
-                                "TYPE_CHECKING",
                                 "assert_never",
-                                "cast",
                                 "final",
                                 "overload",
                                 "override",
