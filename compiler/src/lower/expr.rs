@@ -215,7 +215,7 @@ impl<'a> Lowering<'a, '_> {
                 let left = self.expr(&b.left)?;
                 let right = self.expr(&b.right)?;
                 let reps = [(&left, &*b.left), (&right, &*b.right)]
-                    .map(|(value, node)| self.object_union_reps(value, node));
+                    .map(|(value, node)| self.union_reps(value, node));
                 if reps.iter().all(Option::is_none) {
                     return self.bin_op(expr, b, left, right);
                 }
@@ -957,9 +957,10 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The reps of the types of `value`, the lowered `node`, when it is a
-    /// uniform value of a union with an object of a class, and `None`
-    /// otherwise. An operator on such a value takes each type apart.
-    pub(super) fn object_union_reps(&self, value: &Expr, node: &ast::Expr) -> Option<Vec<Rep>> {
+    /// uniform value of a union with a type other than a number, and `None`
+    /// otherwise. An operator on such a value takes each type apart, and
+    /// the module `number` of the prelude takes a union of numbers.
+    pub(super) fn union_reps(&self, value: &Expr, node: &ast::Expr) -> Option<Vec<Rep>> {
         if value.rep() != Rep::Uniform {
             return None;
         }
@@ -975,7 +976,8 @@ impl<'a> Lowering<'a, '_> {
                 reps.push(rep);
             }
         }
-        reps.iter().any(|rep| rep.class().is_some()).then_some(reps)
+        let number = |rep: &Rep| matches!(rep, Rep::Int | Rep::Bool | Rep::Float);
+        (!reps.iter().all(number)).then_some(reps)
     }
 
     /// `expr`, the read of the field `attr` of a uniform value whose type is
@@ -1187,7 +1189,7 @@ impl<'a> Lowering<'a, '_> {
             && !matches!(op, CmpOp::Eq | CmpOp::Ne)
         {
             let reps: Vec<_> = (operands.iter())
-                .map(|(value, node)| self.object_union_reps(value, node))
+                .map(|(value, node)| self.union_reps(value, node))
                 .collect();
             if reps.iter().any(Option::is_some) {
                 let nodes: Vec<&ast::Expr> = operands.iter().map(|(_, node)| *node).collect();
@@ -1589,7 +1591,7 @@ impl<'a> Lowering<'a, '_> {
             (ast::UnaryOp::Not, _) => Ok(Expr::Not(Box::new(self.value_truth(&u.operand, u)?))),
             _ => {
                 let lowered = self.expr(&u.operand)?;
-                let Some(reps) = self.object_union_reps(&lowered, &u.operand) else {
+                let Some(reps) = self.union_reps(&lowered, &u.operand) else {
                     return self.unary_on(u, lowered);
                 };
                 let ret = self

@@ -599,13 +599,24 @@ fn a_division_by_zero_of_int_or_float_raises_as_python() {
 }
 
 #[test]
-fn an_operator_on_a_union_of_other_types_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
-            def f(x: int | str) -> None:
-                print(x * 2)
-        "}),
-        "this operator on a union"
+fn an_operator_on_a_union_of_a_str_and_a_number_follows_the_type_of_its_value() {
+    same_as_cpython(
+        "an_operator_on_a_union_of_a_str_and_a_number_follows_the_type_of_its_value",
+        indoc! {"
+            def f(x: int | str) -> int | str:
+                return x * 2
+
+
+            def g(x: int | str, y: int) -> int | str:
+                return y * x
+
+
+            def h(x: str | float) -> str | float:
+                return x * 2
+
+
+            print(f(3), f('ab'), g(2, 3), g('x', 3), h('a'), h(1.5))
+        "},
     );
 }
 
