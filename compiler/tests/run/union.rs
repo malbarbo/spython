@@ -1697,3 +1697,38 @@ fn an_operator_without_a_result_on_a_union_calls_the_method_of_its_type() {
         "},
     );
 }
+
+#[test]
+fn the_arguments_of_a_method_and_an_index_on_a_union_run_once() {
+    same_as_cpython(
+        "the_arguments_of_a_method_and_an_index_on_a_union_run_once",
+        indoc! {"
+            class A:
+                def f(self, n: int) -> int:
+                    return n + 1
+
+                def __getitem__(self, i: int) -> int:
+                    return i * 10
+
+            class B:
+                def f(self, n: int) -> int:
+                    return n + 2
+
+                def __getitem__(self, i: int) -> int:
+                    return i * 20
+
+            def show(n: int) -> int:
+                print('show', n)
+                return n
+
+            def g(x: A | B, y: A | B, s: str | list[str]) -> None:
+                print(x.f(y.f(show(1))))
+                print(x[y[show(2)]])
+                print(x.f(n=show(3)))
+                print(s[show(0) : show(2)])
+
+            g(A(), B(), 'abc')
+            g(B(), A(), ['a', 'b', 'c'])
+        "},
+    );
+}

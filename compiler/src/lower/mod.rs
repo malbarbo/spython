@@ -1428,6 +1428,59 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.by_reps_as(node, values, arm)
     }
 
+    /// The value that `split` gives for `value` and for the values of
+    /// `after`, nodes that run in order after `value`. A split by type
+    /// lowers the code of each node in each arm, so a node other than a
+    /// literal, a name or a `lambda` runs once, before the split, and
+    /// `split` gets it in a hidden variable, for [`Self::substituting`].
+    fn hold_after(
+        &self,
+        value: Expr,
+        after: &[&ast::Expr],
+        split: impl FnOnce(Expr, &[HeldNode]) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
+        let after: Vec<_> = (after.iter()).filter(|node| !is_plain(node)).collect();
+        if after.is_empty() {
+            return split(value, &[]);
+        }
+        let mut stmts = Vec::new();
+        let value = read_held(self.hold_value(&mut stmts, value));
+        let mut held = Vec::new();
+        for node in after {
+            let lowered = self.expr(node)?;
+            held.push((node.range(), self.hold_value(&mut stmts, lowered)));
+        }
+        let value = split(value, &held)?;
+        Ok(Expr::Block {
+            stmts,
+            value: Box::new(value),
+        })
+    }
+
+    /// The value that `lower` gives for `node`, where the lowering of each
+    /// node of `held` reads its hidden variable. A lowering that does not
+    /// read a node would run its code a second time, so it is unsupported.
+    fn substituting(
+        &self,
+        node: &impl Ranged,
+        held: &[HeldNode],
+        lower: impl FnOnce() -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
+        let reads = held.iter().map(|(range, held)| (*range, read_held(*held)));
+        self.substitutes.borrow_mut().extend(reads);
+        let value = lower();
+        let mut substitutes = self.substitutes.borrow_mut();
+        let count = substitutes.len();
+        substitutes.retain(|(range, _)| held.iter().all(|(held, _)| held != range));
+        let unread = substitutes.len() != count;
+        drop(substitutes);
+        let value = value?;
+        if unread {
+            return Err(unsupported(node, "this code on a value of a union"));
+        }
+        Ok(value)
+    }
+
     /// The code of [`Self::by_reps`] for the values of `held` after the
     /// ones of `done`, each with the rep that its arm narrows it to.
     fn split_reps(
@@ -2024,6 +2077,25 @@ fn read((place, rep): (Place, Rep)) -> Expr {
 /// A value that a hidden variable holds, and `None` for the value `None`,
 /// which needs no variable.
 type Held = Option<(Place, Rep)>;
+
+/// The value of the node at a range, which a hidden variable holds.
+type HeldNode = (TextRange, Held);
+
+/// Returns `true` if `node` is a literal, a name or a `lambda`, whose code
+/// costs nothing to lower again, `false` otherwise.
+fn is_plain(node: &ast::Expr) -> bool {
+    matches!(
+        node,
+        ast::Expr::Name(_)
+            | ast::Expr::Lambda(_)
+            | ast::Expr::NumberLiteral(_)
+            | ast::Expr::StringLiteral(_)
+            | ast::Expr::BytesLiteral(_)
+            | ast::Expr::BooleanLiteral(_)
+            | ast::Expr::NoneLiteral(_)
+            | ast::Expr::EllipsisLiteral(_)
+    )
+}
 
 /// The value of `held`.
 fn read_held(held: Held) -> Expr {

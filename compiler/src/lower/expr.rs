@@ -251,8 +251,20 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::Tuple(tuple) => self.tuple(expr, tuple),
             ast::Expr::Subscript(sub) => {
                 let value = self.expr(&sub.value)?;
-                self.split_operands(expr, [(value, &sub.value)], &|[value]| {
-                    self.subscript(expr, sub, value)
+                if self.union_reps(&value, &sub.value)?.is_none() {
+                    return self.subscript(expr, sub, value);
+                }
+                let index: Vec<&ast::Expr> = match &*sub.slice {
+                    ast::Expr::Slice(slice) => [&slice.lower, &slice.upper, &slice.step]
+                        .into_iter()
+                        .filter_map(|bound| bound.as_deref())
+                        .collect(),
+                    index => vec![index],
+                };
+                self.hold_after(value, &index, |value, held| {
+                    self.split_operands(expr, [(value, &sub.value)], &|[value]| {
+                        self.substituting(expr, held, || self.subscript(expr, sub, value))
+                    })
                 })
             }
             ast::Expr::Call(call) => self.split_call(expr, call),

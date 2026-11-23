@@ -202,8 +202,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .member_reps(call, types)?
             .filter(|reps| !reps.contains(&Rep::None))
             .ok_or_else(|| unsupported(call, "a call of a method on this union"))?;
-        self.by_reps_as(call, [(receiver, reps)], &|[object]| {
-            self.method_call_on(call, attr, object)
+        let args: Vec<_> = (call.arguments.iter_source_order())
+            .map(|arg| arg.value())
+            .collect();
+        self.hold_after(receiver, &args, |receiver, held| {
+            self.by_reps_as(call, [(receiver, reps.clone())], &|[object]| {
+                self.substituting(call, held, || self.method_call_on(call, attr, object))
+            })
         })
     }
 
