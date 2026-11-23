@@ -41,9 +41,10 @@ O checker continua rígido. Um programa só roda se os tipos conferem, sem
 pode entrar depois, com um despacho por nome em tempo de execução, mas
 fica de fora por enquanto. O engine recusa `cast`, `@no_type_check`,
 `TYPE_CHECKING` e todo comentário `# type: ignore` ou `# ty: ignore`,
-inclusive o do topo do arquivo. Para os comentários, ele desliga
-`respect-type-ignore-comments` no ty, e um lint novo recusa os três
-primeiros. Toda função tem assinatura, e todo campo de classe tem tipo.
+inclusive o do topo do arquivo. O lint `unchecked-code` recusa os três
+primeiros, e o `ignore-comment` recusa os comentários. A biblioteca do
+spython continua com os seus, porque o checker só lê os arquivos do
+aluno. Toda função tem assinatura, e todo campo de classe tem tipo.
 Uma classe não ganha campos novos em tempo de execução.
 
 O que o ty resolve para uma união tem que funcionar em tempo de
