@@ -10,12 +10,12 @@ O backend nasceu especializado. Cada valor tinha a representação do seu
 tipo exato, e o objeto genérico entrou depois, como exceção. O backend
 já representa uma união pelo valor uniforme, mas recusa os operadores, a
 ordem e os métodos sobre ela. Por isso um programa como `max(x, 1.5)`
-com `x: int` tinha que ser recusado pelo checker. O item 24a mostrou o custo disso. A regra "uma
-variável de tipo não junta tipos sem relação" teve que ser fechada nos
-argumentos, nas literais, nas literais aninhadas, nos operadores, nos
-stubs e nos retornos, e cada caminho fechado abria outro. O ty foi
-desenhado em torno de uniões, e a regra brigava com ele em cada caminho
-de inferência.
+com `x: int` tinha que ser recusado pelo checker. O item 24a mostrou o
+custo disso. A regra "uma variável de tipo não junta tipos sem relação"
+teve que ser fechada nos argumentos, nas literais, nas literais
+aninhadas, nos operadores, nos stubs e nos retornos, e cada caminho
+fechado abria outro. O ty foi desenhado em torno de uniões, e a regra
+brigava com ele em cada caminho de inferência.
 
 A mudança inverte a ordem. Todo valor é um objeto, com a semântica do
 Python, e o compilador especializa onde o tipo é exato. O checker deixa
@@ -39,12 +39,12 @@ base.
 O checker continua rígido. Um programa só roda se os tipos conferem, sem
 `Any` e sem `Unknown`, e sem as saídas que o ty deixa abertas. `Any`
 pode entrar depois, com um despacho por nome em tempo de execução, mas
-fica de fora por enquanto. O engine
-recusa `cast`, `@no_type_check`, `TYPE_CHECKING` e todo comentário
-`# type: ignore` ou `# ty: ignore`, inclusive o do topo do arquivo. Para
-os comentários, ele desliga `respect-type-ignore-comments` no ty, e um
-lint novo recusa os três primeiros. Toda função tem assinatura, e todo
-campo de classe tem tipo. Uma classe não ganha campos novos em tempo de execução.
+fica de fora por enquanto. O engine recusa `cast`, `@no_type_check`,
+`TYPE_CHECKING` e todo comentário `# type: ignore` ou `# ty: ignore`,
+inclusive o do topo do arquivo. Para os comentários, ele desliga
+`respect-type-ignore-comments` no ty, e um lint novo recusa os três
+primeiros. Toda função tem assinatura, e todo campo de classe tem tipo.
+Uma classe não ganha campos novos em tempo de execução.
 
 O que o ty resolve para uma união tem que funcionar em tempo de
 execução. `[1, "a"]` é uma `list[int | str]`, e `pair(1, "a")`, com
@@ -58,11 +58,11 @@ escolha dos níveis do aluno, em lints do engine: um `bool` não entra em
 aritmética, um `int` não vira `float` sem `float()`, nem num operador
 nem num parâmetro, e `int ** float` é recusado. A representação de cada
 lugar segue os valores que chegam a ele, como diz a seção A
-representação.
-Um genérico que junta `int` e `float`, como `max(x, n)`, `sum([1.5], 0)`
-ou `[1, 2.5]`, segue o CPython. O resultado é `int | float`, no valor
-uniforme, com o `float` em caixa, e `max(2.5, 3)` dá `3`. A cópia com
-`f64` entra só onde o tipo é `float` exato.
+representação. Um genérico que junta `int` e `float`, como `max(x, n)`,
+`sum([1.5], 0)` ou `[1, 2.5]`, segue o CPython. O resultado é
+`int | float`, no valor uniforme, com o `float` em caixa, e
+`max(2.5, 3)` dá `3`. A cópia com `f64` entra só onde o tipo é `float`
+exato.
 
 O checker não pega todo erro de tipo. O que ele deixa passar lança o
 `TypeError` do CPython, com a mesma mensagem, como a ordem entre tipos
@@ -78,15 +78,15 @@ builtins, exceto `Exception` e as suas subclasses. `Enum` e `@dataclass`
 continuam. Uma classe com dois pais é recusada com uma mensagem própria.
 O pygments não precisa de mais que isso.
 
-`Generic[T]` e `Protocol` não contam como pais, e `class C(Base,
-Generic[T])` tem um pai. Um `Protocol` do aluno é um tipo estrutural,
-como `Iterable[T]` em `compiler/src/lower/structural.rs`. O valor fica no
-valor uniforme, e a chamada de um método tem um braço para cada classe do
-programa que tem esse método. Um protocolo com `__call__`, como o
-`Callback` do pygments, também aceita uma função, e a chamada é a da
-closure. `isinstance` com um `Protocol` é recusado, mesmo com
-`@runtime_checkable`. `NamedTuple` continua como tupla e não aceita outro
-pai. `TypedDict` fica de fora até a stdlib pedir.
+`Generic[T]` e `Protocol` não contam como pais, e
+`class C(Base, Generic[T])` tem um pai. Um `Protocol` do aluno é um tipo
+estrutural, como `Iterable[T]` em `compiler/src/lower/structural.rs`. O
+valor fica no valor uniforme, e a chamada de um método tem um braço para
+cada classe do programa que tem esse método. Um protocolo com
+`__call__`, como o `Callback` do pygments, também aceita uma função, e a
+chamada é a da closure. `isinstance` com um `Protocol` é recusado, mesmo
+com `@runtime_checkable`. `NamedTuple` continua como tupla e não aceita
+outro pai. `TypedDict` fica de fora até a stdlib pedir.
 
 Um campo é todo atributo que um método da classe atribui em `self`, e
 não só no `__init__`. Um campo pode ficar sem valor, e lê-lo assim
@@ -107,15 +107,15 @@ testa e lança o `AttributeError`. Assim um contador iniciado num
 Cada classe ganha uma busca de atributo por nome, em que o nome é um
 campo, um método, que dá o método ligado, um atributo de classe ou nada.
 Com um nome literal, a busca se dobra na compilação, e sobra o despacho
-pela classe exata. Assim, com `x: Base = Sub()` e `self.extra` só em `Sub`,
-`hasattr(x, 'extra')` dá `True`. Um nome que falta, ou um campo sem
-valor, dá `False` no `hasattr`, o default no `getattr` com default e o
-`AttributeError` do CPython no `getattr` sem default. `setattr` com um
+pela classe exata. Assim, com `x: Base = Sub()` e `self.extra` só em
+`Sub`, `hasattr(x, 'extra')` dá `True`. Um nome que falta, ou um campo
+sem valor, dá `False` no `hasattr`, o default no `getattr` com default e
+o `AttributeError` do CPython no `getattr` sem default. `setattr` com um
 nome literal é a atribuição `x.nome = v`, e o checker a recusa quando o
-nome não é campo do tipo de `x`, porque os campos são fixos.
-Com um nome que não é literal, como `getattr(ttype, ttype_)` em
-`lexers/rawtoken.py` do pygments, a chamada é recusada até o despacho
-por nome, que usa a mesma busca.
+nome não é campo do tipo de `x`, porque os campos são fixos. Com um nome
+que não é literal, como `getattr(ttype, ttype_)` em `lexers/rawtoken.py`
+do pygments, a chamada é recusada até o despacho por nome, que usa a
+mesma busca.
 
 Construir um objeto segue o `type.__call__` do CPython, que chama
 `__new__` e depois `__init__`. O `object.__new__` do prelude aloca o
@@ -128,14 +128,15 @@ item 46 da fatia 7, as exceções no prelude, implementa isso.
 
 Uma classe do aluno pode definir estes métodos especiais:
 
-- os aritméticos (`__add__`, `__sub__`, `__mul__`, `__truediv__`,
+-  os aritméticos (`__add__`, `__sub__`, `__mul__`, `__truediv__`,
   `__floordiv__`, `__mod__`, `__pow__`, `__neg__`, `__pos__`, `__abs__`,
   `__and__`, `__or__`, `__xor__`, `__lshift__`, `__rshift__` e
-  `__invert__`), com as versões refletidas e as in-place, pelo protocolo do
-  `NotImplemented`;
-- os de comparação (`__eq__`, `__ne__`, `__lt__`, `__le__`, `__gt__` e
-  `__ge__`), com a reflexão do Python, e `__hash__` pela regra do Python,
-  em que uma classe que define `__eq__` sem `__hash__` não tem hash;
+  `__invert__`), com as versões refletidas e as in-place, pelo protocolo
+  do `NotImplemented`;
+-  os de comparação (`__eq__`, `__ne__`, `__lt__`, `__le__`, `__gt__` e
+  `__ge__`), com a reflexão do Python, e `__hash__` pela regra do
+  Python, em que uma classe que define `__eq__` sem `__hash__` não tem
+  hash;
 - os de conversão (`__bool__`, `__str__`, `__repr__`, `__format__`,
   `__int__`, `__float__`, `__index__` e `__round__`);
 - os de contêiner (`__len__`, `__iter__`, `__next__`, `__contains__`,
@@ -157,8 +158,9 @@ também pede o campo, porque usa a identidade de `self`. `id` de um
 `is`.
 
 `@property` entra. Ficam de fora `__getattr__`, `__setattr__`,
-`__getattribute__` e `__delattr__`, os outros descritores, o `__new__` do aluno, as
-metaclasses, `__init_subclass__`, `__class_getitem__` e `__del__`.
+`__getattribute__` e `__delattr__`, os outros descritores, o `__new__`
+do aluno, as metaclasses, `__init_subclass__`, `__class_getitem__` e
+`__del__`.
 
 O que fica de fora é recusado pelo compilador, com o `unsupported` que
 nomeia o recurso, como já acontece hoje.
@@ -166,13 +168,13 @@ nomeia o recurso, como já acontece hoje.
 ### Funções
 
 Uma função, um método ligado e um objeto com `__call__` são valores de
-tipo `Callable`. A captura de uma closure segue o Python, por referência.
-Uma lambda com parâmetros só aparece onde o contexto dá um tipo
-`Callable`, como `key=` ou uma atribuição anotada. Sem contexto, os
+tipo `Callable`. A captura de uma closure segue o Python, por
+referência. Uma lambda com parâmetros só aparece onde o contexto dá um
+tipo `Callable`, como `key=` ou uma atribuição anotada. Sem contexto, os
 parâmetros dela ficariam `Unknown`, e a regra do `Unknown` já a recusa.
 Uma lambda sem parâmetros tem o tipo do corpo e não precisa de contexto.
-Uma função aninhada tem
-assinatura como as outras. `nonlocal` e `global` entram.
+Uma função aninhada tem assinatura como as outras. `nonlocal` e `global`
+entram.
 
 ## A análise do programa
 
@@ -207,8 +209,8 @@ como as 32 do Gleam, e além dele a função usa a cópia de referência.
 
 Uma referência a um valor qualquer é um `(ref null eq)`, que é a
 representação uniforme que `compiler/src/emit/repr/uniform.rs` já tem.
-Nela, `None` é nulo, um `int` é um `i31ref`, um `float` é um `$Float`, um
-`bool` é um dos dois `$Bool` singleton e um `str` é o seu `$Str`.
+Nela, `None` é nulo, um `int` é um `i31ref`, um `float` é um `$Float`,
+um `bool` é um dos dois `$Bool` singleton e um `str` é o seu `$Str`.
 
 A representação uniforme é extensível como as de `int`, `float` e `str`,
 pela decisão 9 do [plano do backend](plano-backend-wasmgc.md). Ela vira
@@ -248,20 +250,19 @@ dá `True` para dois `nan` separados. Isto substitui a decisão 8 da
 `nan` nunca era igual num contêiner. O `is` direto entre `float`
 continua recusado pelo lint `is-comparison`.
 
-Um valor de tipo exato fica direto. `int` e `bool` são `i32`, e `float` é
-`f64`, nas variáveis locais, nos parâmetros, nos retornos e nos campos. O
-tipo exato de um lugar vem dos valores que chegam a ele, e não da
-anotação, porque na base um `int` anotado aceita um `bool` e um `float`
-anotado aceita um `int`. A análise do programa acha os lugares a que
-pode chegar um `bool` onde se espera um `int`, ou um `int` onde se
-espera um `float`. Esses lugares ficam no valor uniforme, e `self.x: float = 1` seguido de
-`print(self.x)` imprime `1`. Um parâmetro ganha uma cópia da função por
-representação do argumento. Com os lints dos níveis,
-nenhum desses valores chega, e todo lugar fica direto sem que o
-compilador precise saber o nível. O valor só vai
-para a referência quando entra numa união, numa coleção de itens de
-referência ou num `T`. Uma operação entre tipos exatos sai direta, sem
-despacho.
+Um valor de tipo exato fica direto. `int` e `bool` são `i32`, e `float`
+é `f64`, nas variáveis locais, nos parâmetros, nos retornos e nos
+campos. O tipo exato de um lugar vem dos valores que chegam a ele, e não
+da anotação, porque na base um `int` anotado aceita um `bool` e um
+`float` anotado aceita um `int`. A análise do programa acha os lugares a
+que pode chegar um `bool` onde se espera um `int`, ou um `int` onde se
+espera um `float`. Esses lugares ficam no valor uniforme, e
+`self.x: float = 1` seguido de `print(self.x)` imprime `1`. Um parâmetro
+ganha uma cópia da função por representação do argumento. Com os lints
+dos níveis, nenhum desses valores chega, e todo lugar fica direto sem
+que o compilador precise saber o nível. O valor só vai para a referência
+quando entra numa união, numa coleção de itens de referência ou num `T`.
+Uma operação entre tipos exatos sai direta, sem despacho.
 
 O `int` fica em 31 bits até o pygments rodar, que não precisa de mais.
 Cada operação passa por um teste de estouro, que lança `OverflowError`
@@ -277,9 +278,9 @@ escolha se mede no V8.
 O mecanismo é o do item 32 da [fatia 7](plano-fatia-7-linguagem.md). A
 IR diz a intenção com os nós `Dispatch`, `IsInstance`, `Implements` e
 `ClassOf`, e o módulo `emit/dispatch.rs` escolhe como cada ponto vira
-wasm. Com um corpo possível, a chamada é direta. Com poucos, é uma cadeia
-de `ref.test` contra os tipos exatos `final`. Com muitos, é um id de
-classe com um `br_table` que leva a chamadas diretas. A [fatia
+wasm. Com um corpo possível, a chamada é direta. Com poucos, é uma
+cadeia de `ref.test` contra os tipos exatos `final`. Com muitos, é um id
+de classe com um `br_table` que leva a chamadas diretas. A [fatia
 6](plano-fatia-6-classes.md) mediu essas formas no V8, sem o `wasm-opt`,
 que o spython não roda. A vtable perdeu em todos os casos, de 15% a 50%,
 porque o V8 só põe em linha um `call_ref` num ponto quase monomórfico, e
@@ -288,8 +289,8 @@ um teste contra um tipo sem `final` custou o dobro do teste `final`.
 Os operadores e os métodos especiais usam o mesmo `Dispatch`, e uma
 operação binária numa união segue o protocolo do Python, com `__add__`,
 `__radd__` e `NotImplemented`. O `Dispatch` também serve a um protocol,
-sem que as classes tenham uma hierarquia comum. Quando uma
-classe implementa um método com uma assinatura compatível mas de outra
+sem que as classes tenham uma hierarquia comum. Quando uma classe
+implementa um método com uma assinatura compatível mas de outra
 representação, como `-> int` onde o protocol diz `-> int | str`, o braço
 chama uma adaptadora.
 
@@ -299,10 +300,11 @@ exata, chama o corpo direto. Onde um lugar espera outra assinatura, ele
 chama uma adaptadora gerada, que converte cada argumento para a
 representação do corpo, completa os defaults, chama o corpo e converte o
 retorno. Os lugares são o braço de despacho de uma sobrescrita, o braço
-de um protocol e a closure de um `Callable`. A sobrescrita pode estreitar
-o retorno, devolver a tupla por valor do item 22, ou ter um parâmetro a
-mais com default ou de tipo mais largo, que o ty aceita. O pygments faz
-isso, e `RegexLexer.get_tokens_unprocessed(self, text, stack=('root',))`
+de um protocol e a closure de um `Callable`. A sobrescrita pode
+estreitar o retorno, devolver a tupla por valor do item 22, ou ter um
+parâmetro a mais com default ou de tipo mais largo, que o ty aceita. O
+pygments faz isso, e
+`RegexLexer.get_tokens_unprocessed(self, text, stack=('root',))`
 sobrescreve `Lexer.get_tokens_unprocessed(self, text)`. Quando as duas
 assinaturas coincidem, a adaptadora não existe e o braço chama o corpo.
 Assim `B().par()`, com `B` exato, devolve o `i32` do corpo, e o V8 põe
@@ -347,8 +349,9 @@ chegar a `T`. É o que o .NET faz, com uma cópia por tipo de valor e uma
 para todas as referências. Uma `List[int]` fica na cópia de referência,
 em que o `i31ref` não aloca, e um `True` guardado nela continua `True`.
 Uma cópia em que `T` é `i32` só entra se a medida do passo 4 no V8
-mostrar ganho, e então só onde nenhum `bool` pode chegar a `T`. Isto substitui a decisão de 21/nov da fatia 7
-sobre `int` e `bool` nas coleções.
+mostrar ganho, e então só onde nenhum `bool` pode chegar a `T`. Isto
+substitui a decisão de 21/nov da fatia 7 sobre `int` e `bool` nas
+coleções.
 
 Uma coleção de itens `i32` ou `f64` passa como ela mesma onde o tipo
 pede itens de referência, como `Sequence[float | str]`,
@@ -368,14 +371,14 @@ execução, como um `dyn Trait` do Rust.
 
 O modelo segue o backend wasm do Gleam
 (`../gleam/compiler-core/src/webassembly.rs`, no branch `wasm-array`).
-Cada assinatura tem um tipo de closure, que é uma struct com a referência
-ao código, num rec group com o tipo da função do código. As capturas
-ficam numa struct que estende a closure. Uma função local que só é
-chamada não vira closure, e as capturas dela passam como parâmetros.
-Uma função de topo usada como valor é uma closure singleton num global.
-Um método ligado é uma closure que captura `self`, com `==` e `hash`
-pelo par da função e de `self`, este comparado por identidade, como no
-CPython. Cada acesso `a.m` cria uma closure nova, e por isso
+Cada assinatura tem um tipo de closure, que é uma struct com a
+referência ao código, num rec group com o tipo da função do código. As
+capturas ficam numa struct que estende a closure. Uma função local que
+só é chamada não vira closure, e as capturas dela passam como
+parâmetros. Uma função de topo usada como valor é uma closure singleton
+num global. Um método ligado é uma closure que captura `self`, com `==`
+e `hash` pelo par da função e de `self`, este comparado por identidade,
+como no CPython. Cada acesso `a.m` cria uma closure nova, e por isso
 `a.m == a.m` dá `True` e `a.m is a.m` dá `False`, como no CPython. Uma
 variável capturada vive numa célula, que a função e o código em volta
 dividem. Ela é copiada quando tem uma só ligação, fora de um laço, e um
@@ -385,12 +388,12 @@ como `compiler/src/lower/capture.rs` já decide.
 O Gleam monomorfiza por tipo, e o spython copia por representação. Por
 isso uma função passada onde o `Callable` tem outra assinatura no wasm
 ganha uma closure com a adaptadora da seção O despacho, que guarda a
-original e converte os argumentos e o resultado. Isso cobre uma outra representação, como
-`(i32) -> i32` na cópia de referência de `apply[T, R]`, uma função
-`-> None`, que não devolve valor no wasm, e a variância do `Callable`.
-`==`, `hash`, `is` e `repr` da adaptadora são os da original. Um objeto
-com `__call__` passa como ele mesmo, e a chamada por um `Callable`
-despacha pelo `__call__` da classe.
+original e converte os argumentos e o resultado. Isso cobre uma outra
+representação, como `(i32) -> i32` na cópia de referência de
+`apply[T, R]`, uma função `-> None`, que não devolve valor no wasm, e a
+variância do `Callable`. `==`, `hash`, `is` e `repr` da adaptadora são
+os da original. Um objeto com `__call__` passa como ele mesmo, e a
+chamada por um `Callable` despacha pelo `__call__` da classe.
 
 Uma função de ordem superior é especializada pelo código do argumento
 quando ele é conhecido no ponto da chamada, como uma lambda literal, o
@@ -439,8 +442,8 @@ Os itens pendentes da fatia 7 entram assim. O 32 e o 38 entram no passo
 3, o 39 e o 41 no passo 5, com os protocolos, o 43, o 44 e o 45 no passo
 6, e o 50 no passo 8, com os geradores. O 42 sai, substituído pela
 herança múltipla, e o 24a sai, revogado por este plano. Os outros, de 24
-a 31, de 33 a 37, o 40, de 46 a 49 e de 51 a 56, entram entre os passos 3 e 10, na ordem da fatia 7, porque o
-pygments usa quase todos.
+a 31, de 33 a 37, o 40, de 46 a 49 e de 51 a 56, entram entre os passos
+3 e 10, na ordem da fatia 7, porque o pygments usa quase todos.
 
 Depois do pygments vêm o inteiro de precisão arbitrária, a herança
 múltipla com o MRO C3, inclusive com campos em mais de uma base, o
