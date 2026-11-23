@@ -202,7 +202,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .rep_of(expr_shape(self.model(), &ast::Expr::Call(call.clone())))
             .ok_or_else(|| unsupported(call, "a call of this method"))?;
         let reps = self
-            .member_reps(types)
+            .member_reps(call, types)?
             .ok_or_else(|| unsupported(call, "a call of a method on this union"))?;
         self.by_reps(vec![(receiver, reps)], &|mut objects| {
             let object = objects.pop().expect("the receiver");

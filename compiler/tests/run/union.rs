@@ -1165,11 +1165,11 @@ fn len_of_a_union_is_len_of_the_type_of_its_value() {
                 return len(x)
 
 
-            def g(x: str | list[int] | tuple[int, int] | dict[str, int]) -> int:
+            def g(x: str | list[int] | dict[str, int]) -> int:
                 return len(x)
 
 
-            print(f(A()), f(B()), f('ab'), g('abc'), g([1]), g((1, 2)), g({'a': 1}))
+            print(f(A()), f(B()), f('ab'), g('abc'), g([1]), g({'a': 1}))
         "},
     );
 }
@@ -1196,10 +1196,6 @@ fn a_subscript_of_a_union_is_the_subscript_of_the_type_of_its_value() {
                 return x[-1]
 
 
-            def k(x: str | tuple[str, int]) -> str | int:
-                return x[1]
-
-
             def m(x: list[int] | dict[int, str], i: int) -> int | str:
                 return x[i]
 
@@ -1208,7 +1204,7 @@ fn a_subscript_of_a_union_is_the_subscript_of_the_type_of_its_value() {
                 return x[1:]
 
 
-            print(f('ab'), f(['c']), g(A()), g('xyz'), h('pq'), h([1, 2]), k('ab'), k(('a', 3)))
+            print(f('ab'), f(['c']), g(A()), g('xyz'), h('pq'), h([1, 2]))
             print(m([5, 6], 1), m({1: 'one'}, 1), n('abc'), n(['a', 'b']))
             print(f(''))
         "},
@@ -1234,11 +1230,33 @@ fn in_a_union_is_in_the_type_of_its_value() {
                 return y not in x
 
 
-            def h(x: dict[str, int] | set[str] | tuple[str, str]) -> bool:
+            def h(x: dict[str, int] | set[str] | list[str]) -> bool:
                 return 'k' in x
 
 
-            print(f('ab'), f(['c']), g(A(), 'z'), g('xyz', 'q'), h({'k': 1}), h({'j'}), h(('a', 'k')))
+            print(f('ab'), f(['c']), g(A(), 'z'), g('xyz', 'q'), h({'k': 1}), h({'j'}), h(['a', 'k']))
         "},
+    );
+}
+
+#[test]
+fn a_use_of_a_union_with_a_tuple_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            from typing import NamedTuple
+
+
+            class P(NamedTuple):
+                a: int
+                b: int
+
+
+            def k(x: tuple[int, ...] | list[int]) -> int:
+                return len(x)
+
+
+            print(k((5, 6)), k(P(3, 4)))
+        "}),
+        "a union with a tuple"
     );
 }

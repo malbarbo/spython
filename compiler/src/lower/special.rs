@@ -419,8 +419,10 @@ impl Lowering<'_, '_> {
         (left, left_node): (Expr, &ast::Expr),
         (right, right_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
-        let reps = [(&left, left_node), (&right, right_node)]
-            .map(|(value, node)| self.union_reps(value, node));
+        let reps = [
+            self.union_reps(&left, left_node)?,
+            self.union_reps(&right, right_node)?,
+        ];
         if reps.iter().all(Option::is_none) {
             return self.augmented_on(node, op, (left, left_node), (right, right_node));
         }

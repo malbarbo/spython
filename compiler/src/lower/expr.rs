@@ -214,8 +214,14 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::BinOp(b) => {
                 let left = self.expr(&b.left)?;
                 let right = self.expr(&b.right)?;
-                let reps = [(&left, &*b.left), (&right, &*b.right)]
-                    .map(|(value, node)| self.union_reps(value, node));
+                // The `%` of a `str` takes a union of arguments itself.
+                if b.op == ast::Operator::Mod && left.rep() == Rep::Str {
+                    return self.bin_op(expr, b, left, right);
+                }
+                let reps = [
+                    self.union_reps(&left, &b.left)?,
+                    self.union_reps(&right, &b.right)?,
+                ];
                 if reps.iter().all(Option::is_none) {
                     return self.bin_op(expr, b, left, right);
                 }
@@ -264,7 +270,7 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::Tuple(tuple) => self.tuple(expr, tuple),
             ast::Expr::Subscript(sub) => {
                 let value = self.expr(&sub.value)?;
-                let Some(reps) = self.union_reps(&value, &sub.value) else {
+                let Some(reps) = self.union_reps(&value, &sub.value)? else {
                     return self.subscript(expr, sub, value);
                 };
                 let ret = self
@@ -975,31 +981,48 @@ impl<'a> Lowering<'a, '_> {
     /// uniform value of a union with a type other than a number, and `None`
     /// otherwise. An operator on such a value takes each type apart, and
     /// the module `number` of the prelude takes a union of numbers.
-    pub(super) fn union_reps(&self, value: &Expr, node: &ast::Expr) -> Option<Vec<Rep>> {
+    pub(super) fn union_reps(
+        &self,
+        value: &Expr,
+        node: &ast::Expr,
+    ) -> Result<Option<Vec<Rep>>, Error> {
         if value.rep() != Rep::Uniform {
-            return None;
+            return Ok(None);
         }
         let Some(Shape::Union(types)) = expr_shape(self.model(), node) else {
-            return None;
+            return Ok(None);
         };
         let number = |rep: &Rep| matches!(rep, Rep::Int | Rep::Bool | Rep::Float);
-        self.member_reps(types)
-            .filter(|reps| !reps.iter().all(number))
+        Ok(self
+            .member_reps(node, types)?
+            .filter(|reps| !reps.iter().all(number)))
     }
 
-    /// The rep of each type of `types`, the types of a union, and `None`
-    /// when a type has no rep of its own.
-    pub(super) fn member_reps(&self, types: Vec<Shape>) -> Option<Vec<Rep>> {
+    /// The rep of each type of `types`, the types of a union at `node`, and
+    /// `None` when a type has no rep of its own. The test of a type cannot
+    /// tell a tuple of one type from a tuple of another type that converts
+    /// to it, so a union with a tuple is unsupported.
+    pub(super) fn member_reps(
+        &self,
+        node: &impl Ranged,
+        types: Vec<Shape>,
+    ) -> Result<Option<Vec<Rep>>, Error> {
         let mut reps = Vec::new();
         for shape in types {
-            let rep = self
+            if matches!(shape, Shape::Tuple(_) | Shape::TupleOf(_)) {
+                return Err(unsupported(node, "a union with a tuple"));
+            }
+            let Some(rep) = self
                 .rep_of(Some(shape))
-                .filter(|rep| !matches!(rep, Rep::Uniform | Rep::None))?;
+                .filter(|rep| !matches!(rep, Rep::Uniform | Rep::None))
+            else {
+                return Ok(None);
+            };
             if !reps.contains(&rep) {
                 reps.push(rep);
             }
         }
-        Some(reps)
+        Ok(Some(reps))
     }
 
     /// `expr`, the read of the field `attr` of a uniform value whose type is
@@ -1012,7 +1035,7 @@ impl<'a> Lowering<'a, '_> {
             .rep_of(expr_shape(self.model(), expr))
             .ok_or_else(|| unsupported(expr, "an attribute of this type"))?;
         let reps = self
-            .member_reps(types)
+            .member_reps(expr, types)?
             .filter(|reps| reps.iter().all(|rep| rep.class().is_some()))
             .ok_or_else(|| unsupported(expr, "an attribute of a value of this union"))?;
         self.by_reps(vec![(self.expr(&attr.value)?, reps)], &|mut objects| {
@@ -1142,7 +1165,7 @@ impl<'a> Lowering<'a, '_> {
         {
             let sub = self.expr(left)?;
             let s = self.container(right)?;
-            let is_in = match self.union_reps(&s, right) {
+            let is_in = match self.union_reps(&s, right)? {
                 None => self.contains(c, (sub, left), (s, right))?,
                 Some(reps) => {
                     let sub_rep = sub.rep();
@@ -1180,9 +1203,9 @@ impl<'a> Lowering<'a, '_> {
         if let [op] = *ops
             && !matches!(op, CmpOp::Eq | CmpOp::Ne)
         {
-            let reps: Vec<_> = (operands.iter())
+            let reps = (operands.iter())
                 .map(|(value, node)| self.union_reps(value, node))
-                .collect();
+                .collect::<Result<Vec<_>, Error>>()?;
             if reps.iter().any(Option::is_some) {
                 let nodes: Vec<&ast::Expr> = operands.iter().map(|(_, node)| *node).collect();
                 let values = (operands.into_iter().zip(reps))
@@ -1616,7 +1639,7 @@ impl<'a> Lowering<'a, '_> {
             (ast::UnaryOp::Not, _) => Ok(Expr::Not(Box::new(self.value_truth(&u.operand, u)?))),
             _ => {
                 let lowered = self.expr(&u.operand)?;
-                let Some(reps) = self.union_reps(&lowered, &u.operand) else {
+                let Some(reps) = self.union_reps(&lowered, &u.operand)? else {
                     return self.unary_on(u, lowered);
                 };
                 let ret = self
