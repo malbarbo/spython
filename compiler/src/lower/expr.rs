@@ -1577,58 +1577,80 @@ impl<'a> Lowering<'a, '_> {
     }
 
     fn unary(&self, u: &ast::ExprUnaryOp) -> Result<Expr, Error> {
-        match u.op {
+        match (u.op, &*u.operand) {
             // The literal alone may not fit, as in `-1073741824`.
-            ast::UnaryOp::USub => match &*u.operand {
+            (
+                ast::UnaryOp::USub,
                 ast::Expr::NumberLiteral(ast::ExprNumberLiteral {
                     value: ast::Number::Int(i),
                     ..
-                }) => int_literal(u, i.as_i64().map(|i| -i)),
-                operand => {
-                    let lowered = self.expr(operand)?;
-                    if lowered.rep().class().is_some() {
-                        return self.special_neg(u, lowered);
-                    }
-                    if lowered.rep() == Rep::Uniform {
-                        if !self.is_number_union(operand) {
-                            return Err(unsupported(u, "this operator on a union"));
-                        }
-                        return self.prelude_call(u, "number", "neg", vec![lowered]);
-                    }
-                    if lowered.rep() == Rep::Float {
-                        return Ok(Expr::FloatNeg(Box::new(lowered)));
-                    }
-                    Ok(Expr::Arith {
-                        op: ArithOp::Sub,
-                        left: Box::new(Expr::Int(0)),
-                        right: Box::new(self.int_value(lowered, operand)?),
-                        site: self.site(u.range()),
-                    })
-                }
-            },
-            ast::UnaryOp::UAdd => {
+                }),
+            ) => int_literal(u, i.as_i64().map(|i| -i)),
+            (ast::UnaryOp::Not, _) => Ok(Expr::Not(Box::new(self.value_truth(&u.operand, u)?))),
+            _ => {
                 let lowered = self.expr(&u.operand)?;
+                let Some(reps) = self.object_union_reps(&lowered, &u.operand) else {
+                    return self.unary_on(u, lowered);
+                };
+                let ret = self
+                    .rep_of(expr_shape(self.model(), u))
+                    .ok_or_else(|| unsupported(u, "an operator of this type"))?;
+                self.by_reps(vec![(lowered, reps)], &|mut values| {
+                    let value = values.pop().expect("the operand");
+                    let value = self.unary_on(u, value)?;
+                    self.coerce(value, ret)
+                        .ok_or_else(|| unsupported(u, "operators with results of two types"))
+                })
+            }
+        }
+    }
+
+    /// `u`, a unary operator other than `not`, on `lowered`, its lowered
+    /// operand.
+    fn unary_on(&self, u: &ast::ExprUnaryOp, lowered: Expr) -> Result<Expr, Error> {
+        let operand = &*u.operand;
+        match u.op {
+            ast::UnaryOp::USub => {
+                if lowered.rep().class().is_some() {
+                    return self.special_neg(u, lowered);
+                }
+                if lowered.rep() == Rep::Uniform {
+                    if !self.is_number_union(operand) {
+                        return Err(unsupported(u, "this operator on a union"));
+                    }
+                    return self.prelude_call(u, "number", "neg", vec![lowered]);
+                }
+                if lowered.rep() == Rep::Float {
+                    return Ok(Expr::FloatNeg(Box::new(lowered)));
+                }
+                Ok(Expr::Arith {
+                    op: ArithOp::Sub,
+                    left: Box::new(Expr::Int(0)),
+                    right: Box::new(self.int_value(lowered, operand)?),
+                    site: self.site(u.range()),
+                })
+            }
+            ast::UnaryOp::UAdd => {
                 if lowered.rep() == Rep::Float {
                     return Ok(lowered);
                 }
                 if lowered.rep() == Rep::Uniform {
-                    if !self.is_number_union(&u.operand) {
+                    if !self.is_number_union(operand) {
                         return Err(unsupported(u, "this operator on a union"));
                     }
                     return Ok(lowered);
                 }
-                self.int_value(lowered, &*u.operand)
+                self.int_value(lowered, operand)
             }
-            ast::UnaryOp::Not => Ok(Expr::Not(Box::new(self.value_truth(&u.operand, u)?))),
+            ast::UnaryOp::Not => unreachable!("not takes the truth of its operand"),
             // `~n` is `-n - 1`, which fits in 31 bits for each `int`.
             ast::UnaryOp::Invert => {
-                let lowered = self.expr(&u.operand)?;
                 if lowered.rep().class().is_some() {
                     return Err(unsupported(u, "this operator on an object"));
                 }
                 Ok(Expr::Bits {
                     op: BitOp::Xor,
-                    left: Box::new(self.int_value(lowered, &*u.operand)?),
+                    left: Box::new(self.int_value(lowered, operand)?),
                     right: Box::new(Expr::Int(-1)),
                     rep: Rep::Int,
                 })

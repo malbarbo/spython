@@ -607,18 +607,6 @@ fn an_operator_on_a_union_of_other_types_is_unsupported() {
         "}),
         "this operator on a union"
     );
-    assert_eq!(
-        unsupported(indoc! {"
-            class P:
-                def __neg__(self) -> int:
-                    return 1
-
-
-            def f(x: P | int) -> None:
-                print(-x)
-        "}),
-        "this operator on a union"
-    );
 }
 
 #[test]
@@ -1053,6 +1041,34 @@ fn an_order_of_a_union_with_an_object_calls_the_method_of_its_class() {
 
             print(f(A(1), B(2)), f(B(1), A(2)), f(A(1), C(0)))
             print(g(1, 2), g(A(1), 2), g(2, A(1)), g(A(3), C(1)))
+        "},
+    );
+}
+
+#[test]
+fn a_unary_operator_on_a_union_with_an_object_follows_the_types_of_its_values() {
+    same_as_cpython(
+        "a_unary_operator_on_a_union_with_an_object_follows_the_types_of_its_values",
+        indoc! {"
+            class P:
+                def __neg__(self) -> int:
+                    return 1
+
+
+            class Q:
+                def __neg__(self) -> str:
+                    return 'q'
+
+
+            def f(x: P | int) -> int:
+                return -x
+
+
+            def g(x: P | Q | float) -> int | str | float:
+                return -x
+
+
+            print(f(P()), f(5), g(P()), g(Q()), g(2.5))
         "},
     );
 }
