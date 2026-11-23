@@ -105,10 +105,11 @@ um `f64`. Uma classe com campos que podem ficar sem valor ganha um campo
 testa e lança o `AttributeError`. Assim um contador iniciado num
 `reset()` não aloca.
 
-`getattr` e `hasattr` com um nome literal olham a classe exata do
-objeto, como o CPython, pelo despacho. Em cada classe possível, o nome é
-um campo, um método, que dá o método ligado, um atributo de classe ou
-nada. Assim, com `x: Base = Sub()` e `self.extra` só em `Sub`,
+`getattr` e `hasattr` olham a classe exata do objeto, como o CPython.
+Cada classe ganha uma busca de atributo por nome, em que o nome é um
+campo, um método, que dá o método ligado, um atributo de classe ou nada.
+Com um nome literal, a busca se dobra na compilação, e sobra o despacho
+pela classe exata. Assim, com `x: Base = Sub()` e `self.extra` só em `Sub`,
 `hasattr(x, 'extra')` dá `True`. Um nome que falta, ou um campo sem
 valor, dá `False` no `hasattr`, o default no `getattr` com default e o
 `AttributeError` do CPython no `getattr` sem default. `setattr` com um
@@ -116,7 +117,7 @@ nome literal é a atribuição `x.nome = v`, e o checker a recusa quando o
 nome não é campo do tipo de `x`, porque os campos são fixos.
 Com um nome que não é literal, como `getattr(ttype, ttype_)` em
 `lexers/rawtoken.py` do pygments, a chamada é recusada até o despacho
-por nome.
+por nome, que usa a mesma busca.
 
 Construir um objeto segue o `type.__call__` do CPython, que chama
 `__new__` e depois `__init__`. O `object.__new__` do prelude aloca o
