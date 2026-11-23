@@ -1499,3 +1499,40 @@ fn an_augmented_assignment_to_a_field_of_a_union_updates_the_field_of_its_class(
         "},
     );
 }
+
+#[test]
+fn a_builtin_that_consumes_a_union_follows_the_type_of_its_value() {
+    same_as_cpython(
+        "a_builtin_that_consumes_a_union_follows_the_type_of_its_value",
+        indoc! {"
+            def log(x: list[int] | list[float]) -> list[int] | list[float]:
+                print('argument')
+                return x
+
+
+            def f(x: list[int] | list[float]) -> None:
+                print(sum(log(x)), min(log(x)), max(x), any(x), all(x))
+
+
+            def g(x: list[str] | list[bool]) -> None:
+                print(min(x), max(x), any(x), all(x))
+                for i, v in enumerate(x):
+                    print(i, v)
+
+
+            def h(x: list[int] | set[int]) -> None:
+                s = set(x)
+                t = frozenset(x)
+                print(len(s), 3 in s, len(t), 1 in t)
+
+
+            f([3, 1, 2])
+            f([0.5, 2.5])
+            f([0.0])
+            g(['b', 'a'])
+            g([True, False])
+            h([3, 1, 3])
+            h({5})
+        "},
+    );
+}

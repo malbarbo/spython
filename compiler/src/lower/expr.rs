@@ -283,9 +283,46 @@ impl<'a> Lowering<'a, '_> {
                         .ok_or_else(|| unsupported(expr, "items of two types"))
                 })
             }
-            ast::Expr::Call(call) => self.call_expr(call),
+            ast::Expr::Call(call) => self.split_call(expr, call),
             _ => Err(unsupported(expr, "this expression")),
         }
+    }
+
+    /// `expr`, the call `call`, where a builtin that consumes an iterable
+    /// takes a value of a union as its one argument. The argument runs
+    /// once, and the call takes the value of each type apart.
+    fn split_call(&self, expr: &ast::Expr, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let consumer = matches!(
+            self.builtin_name(&call.func).as_deref(),
+            Some("sum" | "min" | "max" | "any" | "all" | "sorted" | "set" | "frozenset")
+                | Some("enumerate" | "reversed")
+        );
+        let ([arg], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
+            return self.call_expr(call);
+        };
+        if !consumer
+            || !matches!(
+                self.rep_of(expr_shape(self.model(), arg)),
+                Some(Rep::Uniform | Rep::ObjectOrNone(_))
+            )
+        {
+            return self.call_expr(call);
+        }
+        let value = self.expr(arg)?;
+        let Some(reps) = self.union_reps(&value, arg)? else {
+            self.substitutes.borrow_mut().push((arg.range(), value));
+            return self.call_expr(call);
+        };
+        let ret = self
+            .rep_of(expr_shape(self.model(), expr))
+            .ok_or_else(|| unsupported(expr, "a call of this type"))?;
+        self.by_reps(vec![(value, reps)], &|mut values| {
+            let value = values.pop().expect("the argument");
+            self.substitutes.borrow_mut().push((arg.range(), value));
+            let value = self.call_expr(call)?;
+            self.coerce(value, ret)
+                .ok_or_else(|| unsupported(expr, "calls with results of two types"))
+        })
     }
 
     /// The call `call`, of a builtin, of a member of `math` or `typing`, or
