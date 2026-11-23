@@ -1043,3 +1043,28 @@ declare_lint! {
         default_level: Level::Error,
     }
 }
+
+declare_lint! {
+    /// ## What it does
+    /// Rejects a `# type: ignore` or `# ty: ignore` comment, on a line or at
+    /// the top of the file.
+    ///
+    /// ## Why is this bad?
+    /// The comment hides the errors the checker finds, and they show up only
+    /// when the program runs.
+    ///
+    /// ## Example
+    /// ```python
+    /// x: int = "a"  # type: ignore   # error
+    /// ```
+    ///
+    /// Use instead:
+    /// ```python
+    /// x: str = "a"
+    /// ```
+    pub(crate) static IGNORE_COMMENT = {
+        summary: "comment that hides errors from the checker",
+        status: LintStatus::stable("0.0.0"),
+        default_level: Level::Error,
+    }
+}

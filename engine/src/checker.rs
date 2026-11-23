@@ -28,7 +28,7 @@ use crate::lints::{
     F_STRING_MISSING_PLACEHOLDERS, FLOAT_EXPONENT, FORBIDDEN_AUG_ASSIGN, FORBIDDEN_CLASS,
     FORBIDDEN_CLASS_METHOD, FORBIDDEN_COLLECTION_LITERAL, FORBIDDEN_COMPREHENSION,
     FORBIDDEN_CONSTRUCT, FORBIDDEN_DEFAULT_ARG, FORBIDDEN_LAMBDA, FORBIDDEN_LOOP, FORBIDDEN_MATCH,
-    FORBIDDEN_SELECTION, INVALID_ARGUMENT_NAME, INVALID_CLASS_NAME,
+    FORBIDDEN_SELECTION, IGNORE_COMMENT, INVALID_ARGUMENT_NAME, INVALID_CLASS_NAME,
     INVALID_FIRST_ARGUMENT_NAME_FOR_METHOD, INVALID_FUNCTION_NAME, IS_COMPARISON,
     MISSING_ATTRIBUTE_ANNOTATION, MISSING_PARAMETER_ANNOTATION, MISSING_RETURN_ANNOTATION,
     MISSING_TYPE_PARAMETER, NEEDLESS_BOOL, NON_BOOLEAN_CONDITION,
@@ -115,7 +115,9 @@ pub fn check_file_annotations(
         diagnostics: Vec::new(),
     };
     checker.visit_body(module.suite());
-    checker.check_reserved_names(module.tokens(), &source_text(db, file));
+    let source = source_text(db, file);
+    checker.check_reserved_names(module.tokens(), &source);
+    checker.check_ignore_comments(module.tokens(), &source);
     checker.diagnostics
 }
 
@@ -158,6 +160,23 @@ impl Checker<'_> {
                         "Names that start with `{RESERVED_PREFIX}` are reserved for spython; \
                          rename `{name}`"
                     ),
+                );
+            }
+        }
+    }
+
+    /// Report every `# type: ignore` or `# ty: ignore` comment in `tokens`.
+    fn check_ignore_comments(&mut self, tokens: &Tokens, source: &str) {
+        for token in tokens {
+            if token.kind() == TokenKind::Comment
+                && !self.repl_input.is_some_and(|start| token.start() < start)
+                && is_ignore_comment(&source[token.range()])
+            {
+                self.push(
+                    &IGNORE_COMMENT,
+                    token.range(),
+                    "This comment hides errors from the checker; spython checks every line"
+                        .to_owned(),
                 );
             }
         }
@@ -1644,6 +1663,28 @@ fn is_builtin(model: &SemanticModel, call: &ExprCall, known: KnownFunction) -> b
         .is_some_and(|function| function.known(model.db()) == Some(known))
 }
 
+/// Returns `true` if `comment` holds a `type: ignore` or `ty: ignore`, as ty
+/// reads one, `false` otherwise. A comment can hold several, each after its
+/// own `#`, as in `# fmt: off # type: ignore`.
+fn is_ignore_comment(comment: &str) -> bool {
+    comment.split('#').skip(1).any(|part| {
+        let part = part.trim_start();
+        let Some(rest) = part
+            .strip_prefix("type")
+            .or_else(|| part.strip_prefix("ty"))
+        else {
+            return false;
+        };
+        let Some(rest) = rest.trim_start().strip_prefix(':') else {
+            return false;
+        };
+        let Some(rest) = rest.trim_start().strip_prefix("ignore") else {
+            return false;
+        };
+        rest.is_empty() || rest.starts_with(|c: char| c.is_whitespace() || c == '[')
+    })
+}
+
 /// The value of `expr` when it is a `float` literal, with or without a unary
 /// `+` or `-`.
 fn float_literal(expr: &Expr) -> Option<f64> {
@@ -2388,6 +2429,21 @@ mod tests {
         let diags = check(source, Level::Full);
         let lint = "invalid-first-argument-name-for-method";
         assert_eq!(count(&diags, lint), 2, "{diags:?}");
+    }
+
+    #[test]
+    fn an_ignore_comment_is_rejected() {
+        let source = indoc! {"
+            # type: ignore
+            a: int = 1  # type: ignore
+            b: int = 2  # ty: ignore[invalid-assignment]
+            c: int = 3  # fmt: skip # type :ignore
+            d: int = 4  # typed: ignore
+            e: int = 5  # type: ignored
+            f: int = 6  # ty ignore
+        "};
+        let diags = check(source, Level::Full);
+        assert_eq!(count(&diags, "ignore-comment"), 4, "{diags:?}");
     }
 
     #[test]
