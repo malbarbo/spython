@@ -95,8 +95,8 @@ não só no `__init__`. Um campo pode ficar sem valor, e lê-lo assim
 lança o `AttributeError` do CPython, `'P' object has no attribute 'z'`.
 Um campo só fica direto e sem teste quando, em toda classe concreta que
 o tem, o `__init__` o atribui em todo caminho antes de qualquer leitura
-de `self`. Essa análise segue a cadeia de `__init__` de cada classe
-concreta pelas chamadas a `super().__init__()`, e uma chamada a um
+de `self`. A análise do programa decide isso pela cadeia de `__init__`
+de cada classe concreta pelas chamadas a `super().__init__()`, e uma chamada a um
 método de `self` antes da atribuição conta como leitura. Assim, com
 `class Q(P)` e um `__init__` de `Q` que não chama o de `P`, os campos de
 `P` podem ficar sem valor. Um campo que pode ficar sem valor fica numa
@@ -177,6 +177,26 @@ Uma lambda sem parâmetros tem o tipo do corpo e não precisa de contexto.
 Uma função aninhada tem
 assinatura como as outras. `nonlocal` e `global` entram.
 
+## A análise do programa
+
+O mundo é fechado. O compilador vê o programa inteiro e o prelude, e
+nenhuma classe ou método aparece em tempo de execução. Isso vale para um
+programa, compilado inteiro de uma vez. O REPL fica para o fim, com um
+projeto próprio.
+
+Por isso uma análise só, um ponto fixo sobre o programa inteiro, dá para
+cada lugar o conjunto das classes de tempo de execução que podem chegar
+a ele, como a análise de pontos-para do GraalVM Native Image. Um lugar é
+uma variável, um parâmetro, um retorno, um campo, os itens de uma
+coleção criada num ponto do programa ou o `T` de uma cópia. Os braços de
+um despacho são o conjunto no receptor, com a busca de métodos na
+hierarquia. A representação de um lugar sai do conjunto, e `{int}` fica
+em `i32` e `{int, bool}` no valor uniforme. O campo de identidade existe
+nas classes que chegam a `id`, ao `hash` padrão ou ao `repr` padrão, e
+um campo que pode ficar sem valor é mais um fato da mesma análise. Ela
+substitui o RTA, e cada caminho novo, como um contêiner ou um `T`, entra
+nela uma vez só.
+
 ## A representação
 
 Uma referência a um valor qualquer é um `(ref null eq)`, que é a
@@ -226,10 +246,9 @@ Um valor de tipo exato fica direto. `int` e `bool` são `i32`, e `float` é
 `f64`, nas variáveis locais, nos parâmetros, nos retornos e nos campos. O
 tipo exato de um lugar vem dos valores que chegam a ele, e não da
 anotação, porque na base um `int` anotado aceita um `bool` e um `float`
-anotado aceita um `int`. Como o mundo é fechado, o compilador acha no
-programa inteiro, por um ponto fixo, os lugares a que pode chegar um
-`bool` onde se espera um `int`, ou um `int` onde se espera um `float`.
-Esses lugares ficam no valor uniforme, e `self.x: float = 1` seguido de
+anotado aceita um `int`. A análise do programa acha os lugares a que
+pode chegar um `bool` onde se espera um `int`, ou um `int` onde se
+espera um `float`. Esses lugares ficam no valor uniforme, e `self.x: float = 1` seguido de
 `print(self.x)` imprime `1`. Um parâmetro ganha uma cópia da função por
 representação do argumento, como nos genéricos. Com os lints dos níveis,
 nenhum desses valores chega, e todo lugar fica direto sem que o
@@ -249,13 +268,6 @@ escolha se mede no V8.
 
 ## O despacho
 
-O mundo é fechado. O compilador vê o programa inteiro e o prelude, e
-nenhuma classe ou método aparece em tempo de execução. Por isso a
-lowering conhece, em cada ponto de chamada, os corpos possíveis, pelo RTA
-e pela busca de métodos na hierarquia. Isso vale para um programa,
-compilado inteiro de uma vez. O REPL fica para o fim, com um projeto
-próprio.
-
 O mecanismo é o do item 32 da [fatia 7](plano-fatia-7-linguagem.md). A
 IR diz a intenção com os nós `Dispatch`, `IsInstance`, `Implements` e
 `ClassOf`, e o módulo `emit/dispatch.rs` escolhe como cada ponto vira
@@ -271,7 +283,7 @@ Os operadores e os métodos especiais usam o mesmo `Dispatch`, e uma
 operação binária numa união segue o protocolo do Python, com `__add__`,
 `__radd__` e `NotImplemented`. Um protocol é estrutural, e o `Dispatch`
 serve a ele sem que as classes tenham uma hierarquia comum, porque os
-braços são as classes que o RTA encontra. `isinstance` com um protocol é
+braços são as classes que a análise do programa encontra. `isinstance` com um protocol é
 recusado, como o Python já exige com `@runtime_checkable`. Quando uma
 classe implementa um método com uma assinatura compatível mas de outra
 representação, como `-> int` onde o protocol diz `-> int | str`, o braço
@@ -321,8 +333,8 @@ e não uma por tipo. `int` tem uma cópia em que `T` é `i32`, `float` tem
 uma em que `T` é `f64`, e todos os outros tipos dividem uma cópia em que
 `T` é um `(ref null eq)` e as operações sobre `T` despacham. Assim,
 `List[int]` guarda `i32`, `List[float]` guarda `f64`, e `sum`, `max` e um
-laço numérico sobre elas não alocam nem despacham. Pela análise da
-seção A representação, a cópia `i32` só serve quando nenhum `bool` pode
+laço numérico sobre elas não alocam nem despacham. Pela análise do
+programa, a cópia `i32` só serve quando nenhum `bool` pode
 chegar a `T`, e a cópia `f64` só quando nenhum `int` pode chegar. Uma
 lista em que algum ponto do programa pode guardar um `bool`, como
 `xs.append(True)`, usa a cópia de referência, e `print(xs)` mostra
@@ -396,9 +408,10 @@ que comparam com o CPython. O alvo de cada passo é o pygments.
    o passo 2 liga.
 2. Os operadores, a ordem e as chamadas de método sobre um valor
    uniforme despacham pela classe, e saem as recusas `unsupported` de
-   `expr.rs`, `special.rs`, `tuple.rs` e `mod.rs`. A análise que decide
-   a representação de um lugar `int` ou `float` entra, e um parâmetro
-   `float` aceita um `int`, pela cópia por representação.
+   `expr.rs`, `special.rs`, `tuple.rs` e `mod.rs`. A análise do
+   programa entra no lugar do RTA e decide a representação de um lugar
+   `int` ou `float`, e um parâmetro `float` aceita um `int`, pela cópia
+   por representação.
 3. O item 32 da fatia 7 junta o despacho em `emit/dispatch.rs`, sem
    mudar a saída, e os operadores e os métodos especiais passam a
    despachar por ele.
