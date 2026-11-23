@@ -188,14 +188,17 @@ uma sondagem no V8 a favorecer.
 
 ## Genéricos
 
-Uma função ou classe genérica tem uma cópia por representação, e não uma
-por tipo. Todos os tipos de referência dividem uma cópia, em que `T` é um
-`(ref null eq)` e as operações sobre `T` despacham pelos seletores. O
-`float` tem uma cópia própria, em que `T` é `f64`. Assim, `List[float]`
-guarda `f64` sem caixa, e `sum`, `max` e um laço numérico sobre uma
-`list[float]` não alocam. Uma `list[int]` fica rápida na cópia de
-referência, porque o `i31ref` não aloca. É o que o .NET faz com os seus
-genéricos.
+Uma função ou classe genérica tem uma cópia por representação de valor,
+e não uma por tipo. `int` tem uma cópia em que `T` é `i32`, `float` tem
+uma em que `T` é `f64`, e todos os outros tipos dividem uma cópia em que
+`T` é um `(ref null eq)` e as operações sobre `T` despacham. Assim,
+`List[int]` guarda `i32`, `List[float]` guarda `f64`, e `sum`, `max` e um
+laço numérico sobre elas não alocam nem despacham. É o que o .NET faz,
+com uma cópia por tipo de valor e uma para todas as referências. O
+`bool` fica na cópia de referência, porque uma `list[bool]` é rara. O
+inteiro de precisão arbitrária, quando entrar, decide se a cópia de
+`int` continua `i32`. Isto substitui a decisão de 21/nov da fatia 7
+sobre `int` e `bool` nas coleções.
 
 Um `T` com limite, como `def maior[T: Comparable](a: T, b: T)`, garante
 ao checker que o método existe. O despacho continua em tempo de
