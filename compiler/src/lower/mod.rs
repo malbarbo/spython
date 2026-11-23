@@ -787,15 +787,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .into_iter()
                 .find(|(t, _)| std::ptr::eq(*t, target))
                 .map(|(_, shape)| shape),
-            None => match self.tuple_shape(iter)? {
-                Shape::List(item) | Shape::TupleOf(item) => Some(*item),
-                Shape::Tuple(items) => Some(Shape::Union(items)),
-                Shape::Str | Shape::StrLit(_) => Some(Shape::Str),
-                Shape::Instance(class, args) => {
-                    structural::loop_item(self.structural_kind(&class)?, args)
-                }
-                _ => None,
-            },
+            None => self.item_shape(self.tuple_shape(iter)?),
+        }
+    }
+
+    /// The type of the items that a `for` takes from a value of `shape`.
+    fn item_shape(&self, shape: Shape) -> Option<Shape> {
+        match shape {
+            Shape::List(item) | Shape::TupleOf(item) => Some(*item),
+            Shape::Tuple(items) => Some(Shape::Union(items)),
+            Shape::Str | Shape::StrLit(_) => Some(Shape::Str),
+            Shape::Instance(class, args) => {
+                structural::loop_item(self.structural_kind(&class)?, args)
+            }
+            _ => None,
         }
     }
 
