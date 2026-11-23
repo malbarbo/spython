@@ -84,10 +84,21 @@ assinatura como as outras. `nonlocal` e `global` entram.
 Uma referência a um valor qualquer é um `(ref null eq)`, que é a
 representação uniforme que `compiler/src/emit/repr/uniform.rs` já tem.
 Nela, `None` é nulo, um `int` é um `i31ref`, um `float` é um `$Float`, um
-`bool` é um dos dois `$Bool` singleton e um `str` é o seu `$Str`. Um
-objeto de classe é uma struct com `$vt` no cabeçalho. A classe de uma
-referência sai de três testes. Nulo é `None`, `i31` é `int`, e o resto lê
-`$vt`.
+`bool` é um dos dois `$Bool` singleton e um `str` é o seu `$Str`.
+
+A representação uniforme é extensível como as de `int`, `float` e `str`,
+pela decisão 9 do [plano do backend](plano-backend-wasmgc.md). Ela vira
+um enum `UniformRepr` em `emit/repr/uniform.rs`, escolhido por opção de
+compilação, com uma variante hoje. A variante decide as caixas de
+`float` e `bool`, a ordem dos testes que dão a classe de uma referência
+e se os builtins têm cabeçalho, e nenhum outro arquivo conhece essas
+escolhas. Na primeira variante, nulo é `None`, `i31` é `int`, e um
+`ref.test` contra os tipos `final` `$Float`, `$Bool` e `$Str` dá os
+builtins. As classes do aluno e as closures seguem o despacho do item
+32. As caixas ficam no rec group do programa, para que nenhum outro tipo
+tenha a mesma forma canônica. Um `$vt` comum, um `bool` em `i31` com
+outra marca ou um `float` com cabeçalho viram outras variantes, que se
+medem no V8 sem mexer na lowering.
 
 `True` e `1` precisam de representações diferentes na referência, porque
 `repr`, `type()` e `isinstance` os distinguem numa união. Por isso o
