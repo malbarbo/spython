@@ -74,6 +74,13 @@ builtins, exceto `Exception` e as suas subclasses. `Enum` e `@dataclass`
 continuam. Uma classe com dois pais é recusada com uma mensagem própria.
 O pygments não precisa de mais que isso.
 
+Uma subclasse de `Exception` guarda os argumentos do construtor em
+`args` antes do `__init__`, como o `__new__` do `BaseException`, e
+`super().__init__(...)` os troca. `str`, `repr` e o traceback leem
+`args`, e por isso `str(E(5))` dá `'5'` e `repr(E(5))` dá `'E(5)'` mesmo
+quando o `__init__` de `E` não passa `5` adiante, como no CPython. O
+item 46 da fatia 7, as exceções no prelude, implementa isso.
+
 Uma classe do aluno pode definir estes métodos especiais:
 
 - os aritméticos (`__add__`, `__sub__`, `__mul__`, `__truediv__`,
