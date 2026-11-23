@@ -930,12 +930,16 @@ fn an_operator_on_none_calls_the_reflected_method_of_the_object() {
                 def __radd__(self, other: 'B | None') -> int:
                     return 7
 
+                def __gt__(self, other: 'B | None') -> bool:
+                    return other is None
+
 
             def none() -> None:
                 print('none')
 
 
             print(None + B(), none() + B())
+            print(None < B(), none() < B())
         "},
     );
 }

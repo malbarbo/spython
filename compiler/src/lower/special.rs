@@ -94,12 +94,13 @@ impl Lowering<'_, '_> {
         operands: Vec<(Expr, &ast::Expr)>,
     ) -> Result<Expr, Error> {
         let site = self.site(c.range());
-        // A value of `None` has no local of its own.
+        // A value of `None` has no local of its own in a chain.
+        let chain = ops.len() > 1;
         let operands: Vec<Operand> = operands
             .into_iter()
             .map(|(lowered, node)| {
                 let lowered = match lowered.rep() {
-                    Rep::None => self
+                    Rep::None if chain => self
                         .coerce(lowered, Rep::Uniform)
                         .expect("a uniform value holds None"),
                     _ => lowered,
