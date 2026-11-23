@@ -914,3 +914,24 @@ fn a_field_of_a_union_is_the_field_of_the_class_of_its_value() {
         "},
     );
 }
+
+#[test]
+fn an_order_of_a_union_with_an_object_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class A:
+                def __lt__(self, other: 'A | B') -> bool:
+                    return True
+
+
+            class B:
+                def __lt__(self, other: 'A | B') -> bool:
+                    return False
+
+
+            def f(a: A | B, b: A | B) -> bool:
+                return a < b
+        "}),
+        "an order of a union with an object"
+    );
+}

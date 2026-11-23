@@ -1191,18 +1191,16 @@ impl<'a> Lowering<'a, '_> {
         let union = |(lowered, _): &(Expr, _)| {
             matches!(lowered.rep(), Rep::None | Rep::StrOrNone | Rep::Uniform)
         };
-        // The order of two uniform values knows no tuple.
-        let may_be_tuple = |(lowered, node): &(Expr, &ast::Expr)| {
+        // The order of two uniform values knows no object, and calls no
+        // method of its class.
+        let may_be_object = |(lowered, node): &(Expr, &ast::Expr)| {
             lowered.rep() == Rep::Uniform
-                && self
-                    .classes_in(expr_shape(self.model(), *node))
-                    .into_iter()
-                    .any(|class| self.is_tuple(class))
+                && !self.classes_in(expr_shape(self.model(), *node)).is_empty()
         };
         if ops.iter().any(|op| !matches!(op, CmpOp::Eq | CmpOp::Ne))
-            && operands.iter().any(may_be_tuple)
+            && operands.iter().any(may_be_object)
         {
-            return Err(unsupported(c, "an order of a union with a tuple"));
+            return Err(unsupported(c, "an order of a union with an object"));
         }
         if operands.iter().any(union) {
             let mut operands = operands.into_iter().map(|(lowered, _)| {
