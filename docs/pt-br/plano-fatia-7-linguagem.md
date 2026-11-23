@@ -11,8 +11,8 @@ A fatia 8, "Nível 5 por partes", fica contida nesta, e os inteiros
 grandes passam a ser a fatia 8.
 
 Revisto pelo [plano do modelo de objeto](plano-modelo-de-objeto.md), de
-22/nov/2026, no item 24a, na representação do `int` e do `bool` da
-decisão de 21/nov, no item 42 e na ordem dos itens pendentes.
+22/nov/2026, nos pontos marcados no texto e na ordem dos itens
+pendentes.
 
 ## O subconjunto estático
 
