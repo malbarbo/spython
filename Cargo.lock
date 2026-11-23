@@ -1160,6 +1160,7 @@ version = "0.3.0"
 dependencies = [
  "dirs-next",
  "dunce",
+ "indoc",
  "num-traits",
  "prelude",
  "ruff_db",

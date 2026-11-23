@@ -56,3 +56,6 @@ ruff_python_parser = { git = "https://github.com/malbarbo/ruff.git", branch = "s
 salsa = { version = "0.28.2", default-features = false }
 # The sign of a Python int, which RustPython keeps as a BigInt.
 num-traits = "0.2.19"
+
+[dev-dependencies]
+indoc = "2"

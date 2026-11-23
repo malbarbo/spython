@@ -433,7 +433,13 @@ impl Checker<'_> {
         // Skip the first positional parameter in a method (the implicit
         // receiver: self/cls), unless decorated with @staticmethod.
         let is_static = has_decorator_named(&func.decorator_list, &["staticmethod"]);
-        let is_classmethod = has_decorator_named(&func.decorator_list, &["classmethod"]);
+        // `__new__` takes the class, as `__init_subclass__` and
+        // `__class_getitem__` do, without a decorator.
+        let is_classmethod = has_decorator_named(&func.decorator_list, &["classmethod"])
+            || matches!(
+                func.name.as_str(),
+                "__new__" | "__init_subclass__" | "__class_getitem__"
+            );
         let mut skip_first = self.in_class && !is_static;
         let check_names = !has_decorator_named(&func.decorator_list, &["override"]);
 
@@ -2318,6 +2324,7 @@ pub(crate) fn make_lint_diagnostic(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use indoc::indoc;
     use ruff_db::files::system_path_to_file;
     use ruff_db::system::{
         InMemorySystem, MemoryFileSystem, SystemPath, SystemPathBuf, WritableSystem,
@@ -2344,6 +2351,24 @@ mod tests {
 
     fn count(diags: &[String], id: &str) -> usize {
         diags.iter().filter(|d| d.as_str() == id).count()
+    }
+
+    #[test]
+    fn the_methods_that_take_the_class_may_name_it_cls() {
+        let source = indoc! {"
+            class C:
+                def __new__(cls) -> C:
+                    return object.__new__(cls)
+
+                def __init_subclass__(cls) -> None:
+                    pass
+
+                def __class_getitem__(cls, item: int) -> int:
+                    return item
+        "};
+        let diags = check(source, Level::Full);
+        let lint = "invalid-first-argument-name-for-method";
+        assert_eq!(count(&diags, lint), 0, "{diags:?}");
     }
 
     #[test]
