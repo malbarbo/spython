@@ -110,6 +110,10 @@ pub(crate) struct Types<'p> {
     pub cells: &'p [Rep],
 }
 
+/// The text of the stop of a program that writes a function, which CPython
+/// writes with its address.
+const FUNCTION_REPR: &str = "a function has no str, because spython gives it no address";
+
 impl Reprs {
     /// The representations of a module with the types of `types`, which
     /// runs doctests when `tests` is `true`.
@@ -400,10 +404,16 @@ impl Reprs {
             Rep::Str => {
                 f.ins().call(reprs.str_repr.expect("the repr of a str"));
             }
-            Rep::Object(class) => {
-                let repr = reprs.class_reprs.get(class.index()).copied().flatten();
-                f.ins().call(repr.expect("the repr of each class"));
-            }
+            Rep::Object(class) => match reprs.class_reprs.get(class.index()).copied().flatten() {
+                Some(repr) => {
+                    f.ins().call(repr);
+                }
+                // The `repr` of the object needs the `repr` of a function.
+                None => {
+                    reprs.str.literal(m, f, FUNCTION_REPR);
+                    reprs.raise_text(m, f, Class::Limit);
+                }
+            },
             rep => reprs.str_of(m, f, rep),
         })
     }
@@ -456,11 +466,7 @@ impl Reprs {
                 .local_get(value)
                 .ref_test(self.func_value(FuncTypeId::new(i)).heap_type());
             f.if_(BlockType::Empty);
-            self.str.literal(
-                m,
-                &mut f,
-                "a function has no str, because spython gives it no address",
-            );
+            self.str.literal(m, &mut f, FUNCTION_REPR);
             self.raise_text(m, &mut f, Class::Limit);
             f.end();
         }

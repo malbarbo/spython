@@ -1960,6 +1960,64 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(Some(func))
     }
 
+    /// Returns `true` if the `repr` of an object of exactly `class` needs
+    /// no `repr` of a function, `false` otherwise. CPython writes a
+    /// function with its address, which spython does not give it.
+    pub(super) fn has_repr(&self, class: ClassId) -> bool {
+        self.has_repr_in(class, &mut HashSet::new())
+    }
+
+    /// [`Self::has_repr`], where `seen` holds the classes that the test
+    /// already takes, as the class of a field of an object of its own class.
+    fn has_repr_in(&self, class: ClassId, seen: &mut HashSet<ClassId>) -> bool {
+        if !seen.insert(class) {
+            return true;
+        }
+        if let Some(args) = self.copy_args(class) {
+            return args.iter().all(|arg| self.rep_has_repr(arg.rep, seen));
+        }
+        let (kind, own_repr) = {
+            let classes = self.classes.borrow();
+            (
+                classes.get(class).kind,
+                classes.own_method(class, "__repr__").is_some(),
+            )
+        };
+        // A `__repr__` of the program writes what it wants.
+        if own_repr || !kind.is_dataclass() && self.method(class, "__repr__").is_some() {
+            return true;
+        }
+        if kind == Kind::Plain {
+            return true;
+        }
+        let fields: Vec<Rep> = if kind == Kind::Tuple {
+            self.field_reps(class)
+        } else {
+            let classes = self.classes.borrow();
+            classes
+                .get(class)
+                .fields
+                .iter()
+                .map(|(_, rep)| *rep)
+                .collect()
+        };
+        fields.into_iter().all(|rep| self.rep_has_repr(rep, seen))
+    }
+
+    /// Returns `true` if the `repr` of a value of `rep` needs no `repr` of
+    /// a function, `false` otherwise. A uniform value finds the `repr` of
+    /// its class when the program runs.
+    fn rep_has_repr(&self, rep: Rep, seen: &mut HashSet<ClassId>) -> bool {
+        match rep {
+            Rep::Func(_) => false,
+            Rep::Object(class) | Rep::ObjectOrNone(class) => self
+                .descendants(class)
+                .into_iter()
+                .all(|class| self.has_repr_in(class, seen)),
+            _ => true,
+        }
+    }
+
     /// The function that gives the `repr` of an object of exactly `class`,
     /// which a member of an `Enum` writes as `<Cor.VERDE: 1>`, with the
     /// `repr` of its value.

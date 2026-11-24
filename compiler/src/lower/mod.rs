@@ -1895,10 +1895,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Makes the function that gives the `repr` of a `str` and of an object
     /// of each class in `classes`, which the `repr` of a uniform value
-    /// calls, and returns the one of the `str`.
+    /// calls, and returns the one of the `str`. A class whose `repr` needs
+    /// the `repr` of a function gets none, and the `repr` of a uniform
+    /// value stops the program for its object.
     fn uniform_reprs(&self, classes: std::ops::Range<usize>) -> Result<Option<FuncId>, Error> {
-        for i in classes {
-            self.class_conversion(ClassId::new(i), true);
+        for class in classes.map(ClassId::new) {
+            if self.has_repr(class) {
+                self.class_conversion(class, true);
+            }
         }
         self.prelude_named("str", "repr_of")
     }

@@ -4,7 +4,7 @@ use std::path::Path;
 
 use indoc::{formatdoc, indoc};
 
-use super::{compile, same_as_cpython, unsupported_at};
+use super::{compile, path, run, same_as_cpython, unsupported_at};
 
 #[test]
 fn repr_of_a_number_follows_python() {
@@ -174,4 +174,65 @@ fn the_repr_of_a_function_is_unsupported_where_the_code_asks_for_it() {
             ("the repr of a function".to_owned(), code)
         );
     }
+}
+
+/// The `repr` of a uniform value takes no class whose `repr` needs the
+/// `repr` of a function, so a program that has one writes the rest.
+#[test]
+fn the_repr_of_a_union_leaves_out_a_class_of_functions() {
+    same_as_cpython(
+        "the_repr_of_a_union_leaves_out_a_class_of_functions",
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import Callable
+
+
+            @dataclass
+            class Passo:
+                f: Callable[[int], int]
+
+
+            def dobro(x: int) -> int:
+                return 2 * x
+
+
+            fs = [dobro]
+            p = Passo(dobro)
+            xs: list[int | str] = [1, 'a']
+            print(xs, fs[0](2), len([p]))
+        "},
+    );
+}
+
+/// A uniform value that holds a list of functions stops the program at
+/// its `repr`.
+#[test]
+fn the_repr_of_a_union_stops_at_a_list_of_functions() {
+    let name = "the_repr_of_a_union_stops_at_a_list_of_functions";
+    let output = run(
+        name,
+        indoc! {"
+            def dobro(x: int) -> int:
+                return 2 * x
+
+
+            xs: list[object] = [1, [dobro]]
+            print(len(xs))
+            print(xs)
+        "},
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "2\n", "stdout");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!(
+            "Traceback (most recent call last):\n  \
+             File \"{file}\", line 7, in <module>\n    \
+             print(xs)\n    \
+             ~~~~~^^^^\n\
+             spython: a function has no str, because spython gives it no address\n",
+            file = path(name, "py").display()
+        ),
+        "stderr"
+    );
+    assert_eq!(output.status.code(), Some(1), "exit code");
 }
