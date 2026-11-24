@@ -715,9 +715,10 @@ impl Lowering<'_, '_> {
         (right, right_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
         let operands = [(left, left_node), (right, right_node)];
-        self.split_operands(left_node, operands, &|[left, right]| {
+        let value = self.split_operands(left_node, operands, &|[left, right]| {
             self.binary(node, (op, true), (left, left_node), (right, right_node))
-        })
+        });
+        self.at_node(node, value)
     }
 
     /// `len(operand)` of `call`, an object, which calls `__len__` of its

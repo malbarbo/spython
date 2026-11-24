@@ -3,7 +3,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{same_as_cpython, unsupported};
+use super::{same_as_cpython, unsupported, unsupported_at};
 
 /// `==` calls the `__eq__` of the left object, and `!=` its `__ne__`,
 /// which by default is the `not` of `__eq__`. A value without `__eq__` on
@@ -439,6 +439,31 @@ fn a_reflected_method_may_take_an_operand_of_another_type() {
             x += V(2)
             print(x.n)
         "},
+    );
+}
+
+/// An augmented assignment that the compiler refuses points at the
+/// assignment of the program.
+#[test]
+fn a_refused_augmented_assignment_points_at_the_assignment() {
+    let (what, at) = unsupported_at(indoc! {"
+        class V:
+            n: int
+
+            def __init__(self, n: int) -> None:
+                self.n = n
+
+            def __mul__(self, other: int) -> 'V':
+                return V(self.n * other)
+
+
+        v = V(2)
+        v *= True
+        print(v.n)
+    "});
+    assert_eq!(
+        (what.as_str(), at),
+        ("an operator with an operand of this type", "v *= True")
     );
 }
 

@@ -995,7 +995,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// `result`, the lowering of code of the prelude that the program asked
-    /// for. An error in it is marked for [`Self::at_expression`].
+    /// for. An error in it is marked for [`Self::at_node`].
     fn mark_prelude_error<T>(&self, mut result: Result<T, Error>) -> Result<T, Error> {
         if let Err(Error::Unsupported(error)) = &mut result
             && !self.in_prelude()
@@ -1005,12 +1005,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         result
     }
 
-    /// `result`, the lowering of `expr`, with an error of the prelude that
-    /// [`Self::mark_prelude_error`] marked at the range of `expr`, which is in
+    /// `result`, the lowering of `node`, with an error of the prelude that
+    /// [`Self::mark_prelude_error`] marked at the range of `node`, which is in
     /// the file of the program.
-    pub(super) fn at_expression<T>(
+    pub(super) fn at_node<T>(
         &self,
-        expr: &ast::Expr,
+        node: &impl Ranged,
         mut result: Result<T, Error>,
     ) -> Result<T, Error> {
         if let Err(Error::Unsupported(error)) = &mut result
@@ -1018,7 +1018,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             && !self.in_prelude()
         {
             error.in_prelude = false;
-            error.range = expr.range();
+            error.range = node.range();
         }
         result
     }

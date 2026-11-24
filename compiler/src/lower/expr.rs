@@ -158,7 +158,7 @@ impl<'a> Lowering<'a, '_> {
 
     pub(super) fn expr(&self, expr: &ast::Expr) -> Result<Expr, Error> {
         let lowered = self.lower_expr(expr);
-        self.at_expression(expr, lowered)
+        self.at_node(expr, lowered)
     }
 
     fn lower_expr(&self, expr: &ast::Expr) -> Result<Expr, Error> {
