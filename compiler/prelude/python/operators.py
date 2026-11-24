@@ -1,7 +1,6 @@
 """The protocol of the operators on an object of a class of the program, as
-`abstract.c` of CPython has it. The compiler calls these functions where an
-operand is such an object, and does the operation itself between two
-builtin values."""
+CPython has it. The compiler calls these functions where an operand is such
+an object, and does the operation itself between two builtin values."""
 
 from __spython_prelude__.intrinsics import (
     Op,
