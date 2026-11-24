@@ -242,6 +242,10 @@ def reflected_first[T, U](x: T, op: Op, y: U) -> bool:
     """Returns `True` if the class of `y` descends from the class of `x` and has a reflected
     method of `op` of its own, which CPython calls before the method of `x`, `False` otherwise."""
 
+def object_eq[T, U](x: T, op: Op, y: U) -> bool:
+    """`x == y`, or `x != y` for `!=`, without a method that gives a value, as the identity of two
+    objects, the fields of two objects of a dataclass or the values of two builtin values."""
+
 def same_class[T, U](x: T, y: U) -> bool:
     """Returns `True` if `x` and `y` are objects of the same class, `False` otherwise."""
 

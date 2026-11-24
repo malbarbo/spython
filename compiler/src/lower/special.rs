@@ -2,7 +2,7 @@
 //! the program.
 
 use ruff_python_ast as ast;
-use ruff_text_size::Ranged;
+use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, if_exact, param, try_if_exact, widen};
@@ -256,16 +256,14 @@ impl Lowering<'_, '_> {
             return self.call_operator(c, func, left, right, site);
         }
         let op = Op::Compare(op);
-        self.operator_call(c, ("richcompare", op), [left, right], (Rep::Bool, site))
+        let operands = [(left, None), (right, None)];
+        self.operator_call(c, ("richcompare", op), operands, (Rep::Bool, site))
     }
 
-    /// `left op right`, for `op` `==` or `!=`, at `site`, as CPython finds
-    /// it. The method of the right object comes first when its class
-    /// descends from the class of the left object. Then comes the method of
-    /// the left object, and the method of the right object when the left
-    /// one is the one of `object`. Without either, the objects are equal
-    /// when they are the same object, or objects of the same dataclass with
-    /// equal fields.
+    /// `left op right`, for `op` `==` or `!=`, at `site`, as `equal` of
+    /// the prelude finds it. Without a method that gives a value, the
+    /// objects are equal when they are the same object, or objects of the
+    /// same dataclass with equal fields.
     pub(super) fn special_eq(
         &self,
         op: CmpOp,
@@ -273,61 +271,12 @@ impl Lowering<'_, '_> {
         right: Operand,
         site: Site,
     ) -> Result<Expr, Error> {
-        self.eq_with(op, left, right, site, &|class| self.eq_method(class, op))
-    }
-
-    /// [`Self::special_eq`], where `method` gives the method of a class
-    /// that the comparison calls, and `None` for a class that compares as
-    /// a uniform value.
-    pub(super) fn eq_with(
-        &self,
-        op: CmpOp,
-        left: Operand,
-        right: Operand,
-        site: Site,
-        method: &dyn Fn(ClassId) -> Option<(FuncId, bool)>,
-    ) -> Result<Expr, Error> {
-        let (left_shape, right_shape) = (left.1.clone(), right.1.clone());
-        let fixed = [&left, &right]
-            .iter()
-            .flat_map(|(value, shape)| self.classes_of(value.rep(), || shape.clone()))
-            .any(|class| self.is_tuple(class));
-        self.dispatch_binary(
-            (format!("{op:?}"), left, right, Rep::Bool, site),
-            method,
-            (method, false),
-            // The `__eq__` of a container of the prelude gives
-            // `NotImplemented` to an object of a class of the program.
-            &|left, right| {
-                self.descends(right, left)
-                    || (self.copy_file(left).is_some() && self.copy_file(right).is_none())
-            },
-            // The `__eq__` of `Tuple` takes no tuple of a fixed length, which
-            // the `==` of two uniform values takes.
-            &|(func, not), object, other, site| {
-                if fixed && self.tuple_copy(Rep::Object(self.receiver(func))).is_some() {
-                    let uniform = |value| {
-                        Box::new(
-                            self.coerce(value, Rep::Uniform)
-                                .expect("a uniform value holds any value"),
-                        )
-                    };
-                    let eq = Expr::Compare(uniform(object), vec![(CmpOp::Eq, *uniform(other))]);
-                    return Ok(if not { Expr::Not(Box::new(eq)) } else { eq });
-                }
-                Ok(self.call_eq((func, not), object, other, site))
-            },
-            &|v, w| {
-                let eq = self.object_eq(
-                    (v, left_shape.clone()),
-                    (w, right_shape.clone()),
-                    Site::NONE,
-                )?;
-                Ok(vec![Stmt::Return(Some(match op {
-                    CmpOp::Ne => Expr::Not(Box::new(eq)),
-                    _ => eq,
-                }))])
-            },
+        let node = TextRange::default();
+        self.operator_call(
+            &node,
+            ("equal", Op::Compare(op)),
+            [left, right],
+            (Rep::Bool, site),
         )
     }
 
@@ -389,7 +338,8 @@ impl Lowering<'_, '_> {
             return Ok(self.coerce(call, ret).expect("the join holds every result"));
         }
         let function = if augmented { "inplace_op" } else { "binary_op" };
-        self.operator_call(node, (function, Op::Arith(op)), [left, right], (ret, site))
+        let operands = [(left, None), (right, None)];
+        self.operator_call(node, (function, Op::Arith(op)), operands, (ret, site))
     }
 
     /// The call at `site` of `function` of the module `operators` of the
@@ -399,29 +349,30 @@ impl Lowering<'_, '_> {
         &self,
         node: &impl Ranged,
         (function, op): (&str, Op),
-        operands: [Expr; 2],
+        operands: [Operand; 2],
         (ret, site): (Rep, Site),
     ) -> Result<Expr, Error> {
         // A type variable of the prelude takes no `None`, which is a
-        // uniform value with no class.
-        let operand = |value: Expr| match value.rep() {
-            Rep::None => self
-                .coerce(value, Rep::Uniform)
-                .expect("a uniform value holds None"),
-            _ => value,
-        };
-        let code = Expr::Int(op.code());
-        let args: Vec<Expr> = operands.into_iter().map(operand).chain([code]).collect();
-        // A uniform operand here is `None`, of no class.
-        let hints: Vec<_> = args
-            .iter()
-            .map(|arg| {
-                (arg.rep() == Rep::Uniform).then(|| TypeArg {
-                    rep: Rep::Uniform,
-                    classes: Vec::new(),
-                })
+        // uniform value with no class, and a uniform value takes the
+        // classes of its type.
+        let (args, hints): (Vec<Expr>, Vec<Option<TypeArg>>) = operands
+            .into_iter()
+            .map(|(value, shape)| match value.rep() {
+                Rep::None | Rep::Uniform => {
+                    let classes = match value.rep() {
+                        Rep::None => Vec::new(),
+                        _ => self.classes_in(shape),
+                    };
+                    let value = self
+                        .coerce(value, Rep::Uniform)
+                        .expect("a uniform value holds None");
+                    let rep = Rep::Uniform;
+                    (value, Some(TypeArg { rep, classes }))
+                }
+                _ => (value, None),
             })
-            .collect();
+            .chain([(Expr::Int(op.code()), None)])
+            .unzip();
         let call = self.module_call_hinted("operators", node, function, (args, &hints), site)?;
         Ok(self.as_rep(call, ret))
     }
@@ -436,60 +387,92 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// `x.name(y)`, with the method `name` of the class of the object `x`,
-    /// as a uniform value, or `NotImplemented` when the class has no such
-    /// method. The intrinsics `special`, `reflected` and `inplace` of the
-    /// prelude at `node`.
+    /// The method of `class` that `side` of `op` calls, with whether the
+    /// value is the `not` of its result. `!=` takes the `not` of `__eq__`
+    /// in a class without `__ne__`.
+    fn operator_method(&self, class: ClassId, (op, side): (Op, Side)) -> Option<(FuncId, bool)> {
+        let (direct, reflected) = op.methods();
+        let name = match (op, side) {
+            (Op::Compare(cmp @ (CmpOp::Eq | CmpOp::Ne)), Side::Direct | Side::Reflected) => {
+                return self.eq_method(class, cmp);
+            }
+            (_, Side::Direct) => direct,
+            (_, Side::Reflected) => reflected,
+            (_, Side::Inplace) => op.inplace()?,
+        };
+        self.method_func(class, name).map(|func| (func, false))
+    }
+
+    /// The classes that `value`, the argument `node` of an intrinsic of the
+    /// prelude, may be. A uniform value of a type variable has the classes
+    /// of the copy.
+    pub(super) fn arg_classes(&self, node: &ast::Expr, value: &Expr) -> Vec<ClassId> {
+        if value.rep() == Rep::Uniform
+            && let Some(Shape::TypeVar(name)) = expr_shape(self.model(), node)
+        {
+            let types = self.types.borrow();
+            let arg = types.iter().find(|(var, _)| *var == name);
+            return arg.map(|(_, arg)| arg.classes.clone()).unwrap_or_default();
+        }
+        self.classes_of(value.rep(), || expr_shape(self.model(), node))
+    }
+
+    /// `x.method(y)`, with the method of `side` of `op` of the class of the
+    /// object `x`, one of `classes`, as a uniform value, or
+    /// `NotImplemented` when the class has no such method. The intrinsics
+    /// `special`, `reflected` and `inplace` of the prelude at `node`.
     pub(super) fn special_of(
         &self,
         node: &impl Ranged,
-        name: &str,
-        x: Expr,
-        y: Expr,
+        method: (Op, Side),
+        (x, classes): (Expr, Vec<ClassId>),
+        (y, others): (Expr, Vec<ClassId>),
     ) -> Result<Expr, Error> {
-        let classes = self.classes_of(x.rep(), || None);
-        let with: Vec<(ClassId, FuncId)> = classes
+        // The `__eq__` of `Tuple` takes no tuple of a fixed length, which
+        // the `==` of two uniform values takes.
+        let fixed = matches!(method.0, Op::Compare(CmpOp::Eq | CmpOp::Ne))
+            && classes
+                .iter()
+                .chain(&others)
+                .any(|class| self.is_tuple(*class));
+        let with: Vec<(ClassId, (FuncId, bool))> = classes
             .iter()
-            .filter_map(|class| self.method_func(*class, name).map(|func| (*class, func)))
+            .filter_map(|class| {
+                self.operator_method(*class, method)
+                    .map(|found| (*class, found))
+            })
             .collect();
-        let call = |func: FuncId, object, other: Expr, site| {
-            // The checker proves that the method takes the operand of the
-            // program, which reaches the prelude as a uniform value when
-            // its rep has no type variable, as `None`.
-            let param = self.funcs.borrow().get(func).params.get(1).copied();
-            let other = match param {
-                Some(param) if other.rep() == Rep::Uniform && self.holds(Rep::Uniform, param) => {
-                    self.as_rep(other, param)
-                }
-                _ => other,
-            };
-            let call = self.call_operator(node, func, object, other, site)?;
-            Ok::<_, Error>(
-                self.coerce(call, Rep::Uniform)
-                    .expect("a uniform value holds any value"),
-            )
-        };
         let site = self.site(node.range());
-        match &*with {
-            [] => return Ok(Expr::after(x, Expr::after(y, Expr::NotImplemented))),
-            [(_, func), ..]
-                if matches!(x.rep(), Rep::Object(_))
-                    && with.len() == classes.len()
-                    && with.iter().all(|(_, other)| other == func) =>
-            {
-                return call(*func, x, y, site);
-            }
-            _ => {}
+        if with.is_empty() {
+            return Ok(Expr::after(x, Expr::after(y, Expr::NotImplemented)));
         }
         let reps = [x.rep(), y.rep()];
+        // The method of an object of a known class takes the operand
+        // directly, unless the operand needs a test of its class.
+        if let [(_, found), ..] = *with
+            && matches!(x.rep(), Rep::Object(_))
+            && with.len() == classes.len()
+            && with.iter().all(|(_, other)| *other == found)
+            && !self.tests_operand(found.0, y.rep())
+        {
+            let y = std::cell::Cell::new(Some(y));
+            let other = || y.take().expect("the operand, read once");
+            return self.operator_arm(node, (found, fixed), x, &other, site);
+        }
         let mut body = with
             .iter()
-            .map(|(class, func)| {
+            .map(|(class, found)| {
                 try_if_exact(
                     || operand_param(reps, 0),
                     *class,
                     |object| {
-                        let value = call(*func, object, operand_param(reps, 1), Site::NONE)?;
+                        let value = self.operator_arm(
+                            node,
+                            (*found, fixed),
+                            object,
+                            &|| operand_param(reps, 1),
+                            Site::NONE,
+                        )?;
                         Ok(vec![Stmt::Return(Some(value))])
                     },
                 )
@@ -499,29 +482,123 @@ impl Lowering<'_, '_> {
         let func = self.operands_func(reps, Rep::Uniform, body);
         Ok(self.operands_call(func, [x, y], Rep::Uniform, site))
     }
+    /// Returns `true` if the method `func` of an operator takes a uniform
+    /// operand of `rep` after a test of its class, `false` otherwise. The
+    /// method of a builtin type takes a value of its type alone, and gives
+    /// `NotImplemented` for any other.
+    fn tests_operand(&self, func: FuncId, rep: Rep) -> bool {
+        let param = self.funcs.borrow().get(func).params.get(1).copied();
+        rep == Rep::Uniform
+            && param != Some(Rep::Uniform)
+            && self.is_builtin(Rep::Object(self.receiver(func)))
+    }
 
-    /// Whether the class of `y` descends from the class of `x` and CPython
-    /// calls its reflected method of `op` before the method of `x`. An
-    /// arithmetic operator asks that the class of `y` has a reflected
-    /// method other than the one of the class of `x`, and a comparison
-    /// that it has one. The intrinsic `reflected_first` of the prelude.
-    pub(super) fn reflected_first(&self, op: Op, x: Expr, y: Expr) -> Expr {
-        let (_, reflected) = op.methods();
-        let method = |class| self.method_func(class, reflected);
-        let lefts = self.classes_of(x.rep(), || None);
-        let pairs: Vec<(ClassId, Vec<ClassId>)> = self
-            .classes_of(y.rep(), || None)
+    /// The call of `func`, the method of an operator, with `object` as
+    /// `self` and the value of `other` as the other operand, as a uniform
+    /// value, or its `not` when `not` holds. The method of a builtin type
+    /// gives `NotImplemented` for an operand of another type.
+    fn operator_arm(
+        &self,
+        node: &impl Ranged,
+        ((func, not), fixed): ((FuncId, bool), bool),
+        object: Expr,
+        other: &dyn Fn() -> Expr,
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let param = *self
+            .funcs
+            .borrow()
+            .get(func)
+            .params
+            .get(1)
+            .expect("a method of an operator has self and other");
+        let finish = |call: Expr| {
+            let value = if not { Expr::Not(Box::new(call)) } else { call };
+            self.coerce(value, Rep::Uniform)
+                .expect("a uniform value holds any value")
+        };
+        let receiver = self.receiver(func);
+        let builtin = self.is_builtin(Rep::Object(receiver));
+        let value = other();
+        if fixed && self.tuple_copy(Rep::Object(receiver)).is_some() {
+            let uniform = |value| {
+                Box::new(
+                    self.coerce(value, Rep::Uniform)
+                        .expect("a uniform value holds any value"),
+                )
+            };
+            let eq = Expr::Compare(uniform(object), vec![(CmpOp::Eq, *uniform(value))]);
+            return Ok(finish(eq));
+        }
+        if self.tests_operand(func, value.rep()) {
+            let Rep::Object(class) = param else {
+                return Err(unsupported(
+                    node,
+                    "an operator with an operand of this type",
+                ));
+            };
+            if self.descendants(class) != [class] {
+                return Err(unsupported(
+                    node,
+                    "an operator with an operand of this type",
+                ));
+            }
+            let exact = Expr::AsExact {
+                value: Box::new(value),
+                class,
+            };
+            let call = self.call_operator(node, func, object, exact, site)?;
+            return Ok(Expr::IfElse {
+                cond: Box::new(Expr::IsExact {
+                    value: Box::new(other()),
+                    class,
+                }),
+                then: Box::new(finish(call)),
+                else_: Box::new(Expr::NotImplemented),
+            });
+        }
+        // A uniform operand of a method of the program is `None`, since a
+        // union is taken apart before the operator and `__eq__` takes an
+        // `object`. The checker proves that the method takes it.
+        let value = match value.rep() {
+            Rep::Uniform
+                if !builtin
+                    && param != Rep::Uniform
+                    && self.holds(param, Rep::None)
+                    && self.holds(Rep::Uniform, param) =>
+            {
+                self.as_rep(value, param)
+            }
+            _ => value,
+        };
+        match self.call_operator(node, func, object, value, site) {
+            Ok(call) => Ok(finish(call)),
+            Err(_) if builtin => Ok(Expr::NotImplemented),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Whether the class of `y`, one of `rights`, descends from the class
+    /// of `x`, one of `lefts`, and CPython calls its reflected method of
+    /// `op` before the method of `x`. An arithmetic operator asks that the
+    /// class of `y` has a reflected method other than the one of the class
+    /// of `x`, and a comparison that it has one. The intrinsic
+    /// `reflected_first` of the prelude.
+    pub(super) fn reflected_first(
+        &self,
+        op: Op,
+        (x, lefts): (Expr, Vec<ClassId>),
+        (y, rights): (Expr, Vec<ClassId>),
+    ) -> Expr {
+        let method = |class| self.operator_method(class, (op, Side::Reflected));
+        let pairs: Vec<(ClassId, Vec<ClassId>)> = rights
             .into_iter()
             .filter(|right| method(*right).is_some())
             .map(|right| {
                 let ancestors = lefts
                     .iter()
                     .copied()
-                    .filter(|left| {
-                        *left != right
-                            && self.descends(right, *left)
-                            && (matches!(op, Op::Compare(_)) || method(right) != method(*left))
-                    })
+                    .filter(|left| *left != right && self.first(op, *left, right, &method))
                     .collect();
                 (right, ancestors)
             })
@@ -530,11 +607,36 @@ impl Lowering<'_, '_> {
         self.class_pairs(x, y, pairs)
     }
 
-    /// Whether `x` and `y` are objects of the same class. The intrinsic
-    /// `same_class` of the prelude.
-    pub(super) fn same_class(&self, x: Expr, y: Expr) -> Expr {
-        let rights = self.classes_of(y.rep(), || None);
-        let lefts = self.classes_of(x.rep(), || None);
+    /// Returns `true` if CPython calls the reflected method of `op` of an
+    /// object of `right` before the method of an object of `left`, two
+    /// classes that differ, `false` otherwise. `method` gives the
+    /// reflected method of a class.
+    fn first(
+        &self,
+        op: Op,
+        left: ClassId,
+        right: ClassId,
+        method: &dyn Fn(ClassId) -> Option<(FuncId, bool)>,
+    ) -> bool {
+        match op {
+            Op::Arith(_) => self.descends(right, left) && method(right) != method(left),
+            // The `__eq__` of a container of the prelude gives
+            // `NotImplemented` to an object of a class of the program.
+            Op::Compare(CmpOp::Eq | CmpOp::Ne) => {
+                self.descends(right, left)
+                    || (self.copy_file(left).is_some() && self.copy_file(right).is_none())
+            }
+            Op::Compare(_) => self.descends(right, left),
+        }
+    }
+
+    /// Whether `x`, one of `lefts`, and `y`, one of `rights`, are objects
+    /// of the same class. The intrinsic `same_class` of the prelude.
+    pub(super) fn same_class(
+        &self,
+        (x, lefts): (Expr, Vec<ClassId>),
+        (y, rights): (Expr, Vec<ClassId>),
+    ) -> Expr {
         if let ([left], [right]) = (&*lefts, &*rights)
             && left == right
             && matches!(x.rep(), Rep::Object(_))
@@ -865,127 +967,6 @@ impl Lowering<'_, '_> {
         ))
     }
 
-    /// The value of a binary operator on `left` and `right`, a value of
-    /// `ret` at `site`, that calls a special method as CPython finds it.
-    /// `direct` gives the method that the operator calls on an object of a
-    /// class on the left, and `reflected` the one on the right, each with
-    /// whether the value is the `not` of the result of the method. The
-    /// reflected method of the right object comes first when `first` takes
-    /// the class of the left object and its own, two classes that differ.
-    /// Then comes the method of the left object, and then
-    /// the reflected method of the right object, which `arith` skips when
-    /// the two objects have the same class, as CPython does for an
-    /// arithmetic operator. `call` calls a method with an object and the
-    /// other operand, and `rest` gives the code that runs when no object
-    /// has a method, with the two operands. `tag` names the operator, and
-    /// the operators of one tag on two objects of the same reps share the
-    /// function.
-    fn dispatch_binary(
-        &self,
-        (tag, left, right, ret, site): (String, Operand, Operand, Rep, Site),
-        direct: MethodOf,
-        (reflected, arith): (MethodOf, bool),
-        first: &dyn Fn(ClassId, ClassId) -> bool,
-        call: &dyn Fn((FuncId, bool), Expr, Expr, Site) -> Result<Expr, Error>,
-        rest: &dyn Fn(Expr, Expr) -> Result<Vec<Stmt>, Error>,
-    ) -> Result<Expr, Error> {
-        let lefts = self.classes_of(left.0.rep(), || left.1.clone());
-        let rights = self.classes_of(right.0.rep(), || right.1.clone());
-        // The classes on the left whose objects give the call to the
-        // reflected method of an object of each class on the right.
-        let firsts: Vec<(ClassId, Vec<ClassId>)> = rights
-            .iter()
-            .filter(|right| reflected(**right).is_some())
-            .map(|right| {
-                let ancestors = lefts
-                    .iter()
-                    .copied()
-                    .filter(|left| left != right && first(*left, *right))
-                    .collect();
-                (*right, ancestors)
-            })
-            .filter(|(_, ancestors): &(_, Vec<_>)| !ancestors.is_empty())
-            .collect();
-        // An object of the left class decides when every class that it may
-        // be has the same method.
-        if firsts.is_empty()
-            && let Rep::Object(class) = left.0.rep()
-            && let Some(method) = direct(class)
-            && lefts.iter().all(|left| direct(*left) == Some(method))
-        {
-            return call(method, left.0, right.0, site);
-        }
-        let reps = [left.0.rep(), right.0.rep()];
-        // The classes of a uniform operand come from its type, so its
-        // function is not shared.
-        let key = (!reps.contains(&Rep::Uniform)).then_some((tag, reps, ret));
-        let cached = key
-            .as_ref()
-            .and_then(|key| self.dispatches.borrow().get(key).copied());
-        if let Some(func) = cached {
-            return Ok(self.operands_call(func, [left.0, right.0], ret, site));
-        }
-        let operand = |i| operand_param(reps, i);
-        let is_exact = |i, class| Expr::IsExact {
-            value: Box::new(operand(i)),
-            class,
-        };
-        let exact = |i, class| Expr::AsExact {
-            value: Box::new(operand(i)),
-            class,
-        };
-        let mut body = Vec::new();
-        let arm = |cond, i, class, method| {
-            Ok::<_, Error>(Stmt::If {
-                cond,
-                then: vec![Stmt::Return(Some(call(
-                    method,
-                    exact(i, class),
-                    operand(1 - i),
-                    Site::NONE,
-                )?))],
-                else_: Vec::new(),
-            })
-        };
-        for (right, ancestors) in firsts {
-            let method = reflected(right).expect("a reflected method");
-            let left = ancestors
-                .into_iter()
-                .map(|left| is_exact(0, left))
-                .reduce(|a, b| Expr::logic(LogicOp::Or, a, b))
-                .expect("an ancestor on the left");
-            let cond = Expr::logic(LogicOp::And, is_exact(1, right), left);
-            body.push(arm(cond, 1, right, method)?);
-        }
-        for class in &lefts {
-            if let Some(method) = direct(*class) {
-                body.push(arm(is_exact(0, *class), 0, *class, method)?);
-            }
-        }
-        // The method of the left object decides when every object that the
-        // left operand may be has one.
-        let decided =
-            matches!(reps[0], Rep::Object(_)) && lefts.iter().all(|left| direct(*left).is_some());
-        if !decided {
-            for class in &rights {
-                if let Some(method) = reflected(*class) {
-                    let mut cond = is_exact(1, *class);
-                    if arith && lefts.contains(class) {
-                        let other = Expr::Not(Box::new(is_exact(0, *class)));
-                        cond = Expr::logic(LogicOp::And, cond, other);
-                    }
-                    body.push(arm(cond, 1, *class, method)?);
-                }
-            }
-        }
-        body.extend(rest(operand(0), operand(1))?);
-        let func = self.operands_func(reps, ret, body);
-        if let Some(key) = key {
-            self.dispatches.borrow_mut().insert(key, func);
-        }
-        Ok(self.operands_call(func, [left.0, right.0], ret, site))
-    }
-
     /// A generated function of two operands of `reps`, with `body`. A
     /// value of `None` has no local of its own, so its parameter is
     /// uniform.
@@ -1006,17 +987,6 @@ impl Lowering<'_, '_> {
         generated_call(func, vec![arg(left), arg(right)], ret, site)
     }
 
-    /// The call of `method` of `special_eq` with `object` as `self` and
-    /// `other` as the uniform value of the other operand.
-    fn call_eq(&self, (func, not): (FuncId, bool), object: Expr, other: Expr, site: Site) -> Expr {
-        let receiver = self.self_rep(func);
-        let other = self
-            .coerce(other, Rep::Uniform)
-            .expect("a uniform value holds any value");
-        let call = generated_call(func, vec![widen(object, receiver), other], Rep::Bool, site);
-        if not { Expr::Not(Box::new(call)) } else { call }
-    }
-
     /// `left == right` of two values that are not objects of a class with
     /// `__eq__`. Two objects are equal when they are the same object, or
     /// objects of the same dataclass with equal fields.
@@ -1024,16 +994,54 @@ impl Lowering<'_, '_> {
         let theirs = self.dataclasses_in(right.0.rep(), || right.1.clone());
         let mut shared = self.dataclasses_in(left.0.rep(), || left.1.clone());
         shared.retain(|class| theirs.contains(class));
+        self.equal_values(left.0, right.0, shared, site)
+    }
+
+    /// `x op y` for `op` `==` or `!=` without a method that gives a value,
+    /// where `x` is one of the classes of `lefts` and `y` one of `rights`.
+    /// The intrinsic `object_eq` of the prelude.
+    pub(super) fn object_eq_of(
+        &self,
+        op: Op,
+        (x, lefts): (Expr, Vec<ClassId>),
+        (y, rights): (Expr, Vec<ClassId>),
+    ) -> Result<Expr, Error> {
+        let dataclasses = |value: &Expr, classes: Vec<ClassId>| match value.rep() {
+            Rep::Uniform => classes
+                .into_iter()
+                .filter(|class| self.is_dataclass(*class))
+                .collect(),
+            rep => self.dataclasses_in(rep, || None),
+        };
+        let theirs = dataclasses(&y, rights);
+        let mut shared = dataclasses(&x, lefts);
+        shared.retain(|class| theirs.contains(class));
+        let eq = self.equal_values(x, y, shared, Site::NONE)?;
+        Ok(match op {
+            Op::Compare(CmpOp::Ne) => Expr::Not(Box::new(eq)),
+            _ => eq,
+        })
+    }
+
+    /// Whether `left` and `right` are equal without a method `__eq__`, as
+    /// two objects of a dataclass of `shared`, as the same object or as
+    /// equal builtin values.
+    fn equal_values(
+        &self,
+        left: Expr,
+        right: Expr,
+        shared: Vec<ClassId>,
+        site: Site,
+    ) -> Result<Expr, Error> {
         if !shared.is_empty() {
-            return self.dataclass_eq(left.0, right.0, shared, site);
+            return self.dataclass_eq(left, right, shared, site);
         }
-        let rep = self
-            .join(left.0.rep(), right.0.rep())
-            .expect("list_compare takes a comparison of a list");
+        // A list and a tuple of a fixed length compare as uniform values.
+        let rep = self.join(left.rep(), right.rep()).unwrap_or(Rep::Uniform);
         let coerce = |value| self.coerce(value, rep).expect("the join holds both values");
         Ok(Expr::Compare(
-            Box::new(coerce(left.0)),
-            vec![(CmpOp::Eq, coerce(right.0))],
+            Box::new(coerce(left)),
+            vec![(CmpOp::Eq, coerce(right))],
         ))
     }
 }
@@ -1057,6 +1065,17 @@ fn order_methods(op: CmpOp) -> Option<(&'static str, &'static str)> {
 pub(super) enum Op {
     Arith(ast::Operator),
     Compare(CmpOp),
+}
+
+/// The method of an operator that an intrinsic of the prelude calls, the
+/// method of the object on the left, as `__add__`, the reflected one of
+/// the object on the right, as `__radd__`, or the one of an augmented
+/// assignment, as `__iadd__`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Side {
+    Direct,
+    Reflected,
+    Inplace,
 }
 
 /// The arithmetic operators of [`Op`], in the order of their codes.
@@ -1169,10 +1188,6 @@ fn arith_methods(op: ast::Operator) -> Option<(&'static str, &'static str)> {
         _ => None,
     }
 }
-
-/// The method that a binary operator calls on an object of a class, with
-/// whether the value is the `not` of the result of the method.
-type MethodOf<'f> = &'f dyn Fn(ClassId) -> Option<(FuncId, bool)>;
 
 /// The symbol of the operator `op` in the message of its `TypeError`, of
 /// the augmented assignment when `augmented` is true.

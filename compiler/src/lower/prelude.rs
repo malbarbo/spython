@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use super::class::{generated_call, if_exact, param};
 use super::{
-    CopyArgs, Loaded, Lowering, Op, PreludeParams, Sig, TypeArg, Unit, params_of, unsupported,
+    CopyArgs, Loaded, Lowering, Op, PreludeParams, Side, Sig, TypeArg, Unit, params_of, unsupported,
 };
 use crate::Error;
 use crate::cpython::names;
@@ -1095,7 +1095,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 return Ok(self.type_name(*value, node));
             }
             "kind_of" => arg().map(|value| self.kind_of(*value)),
-            "special" | "reflected" | "inplace" | "reflected_first" => {
+            "special" | "reflected" | "inplace" | "reflected_first" | "object_eq" => {
                 let (x, op, y) = (arg(), arg(), arg());
                 let op = match op.as_deref() {
                     Some(Expr::Int(code)) => Op::of_code(*code),
@@ -1103,17 +1103,34 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 };
                 let op = op.expect("an operator of a copy");
                 let (x, y) = (*x.expect("an object"), *y.expect("an operand"));
-                let (direct, reflected) = op.methods();
-                let method = match name {
-                    "reflected_first" => return Ok(self.reflected_first(op, x, y)),
-                    "special" => direct,
-                    "reflected" => reflected,
-                    _ => op.inplace().expect("an arithmetic operator"),
+                let nodes = &call.arguments.args;
+                let classes = |at: usize, value: &Expr| {
+                    nodes
+                        .get(at)
+                        .map(|node| self.arg_classes(node, value))
+                        .unwrap_or_default()
                 };
-                return self.special_of(call, method, x, y);
+                let (xs, ys) = (classes(0, &x), classes(2, &y));
+                let side = match name {
+                    "reflected_first" => return Ok(self.reflected_first(op, (x, xs), (y, ys))),
+                    "object_eq" => return self.object_eq_of(op, (x, xs), (y, ys)),
+                    "special" => Side::Direct,
+                    "reflected" => Side::Reflected,
+                    _ => Side::Inplace,
+                };
+                return self.special_of(call, (op, side), (x, xs), (y, ys));
             }
             "same_class" => {
-                return Ok(self.same_class(*arg().expect("an object"), *arg().expect("an object")));
+                let (x, y) = (*arg().expect("an object"), *arg().expect("an object"));
+                let nodes = &call.arguments.args;
+                let classes = |at: usize, value: &Expr| {
+                    nodes
+                        .get(at)
+                        .map(|node| self.arg_classes(node, value))
+                        .unwrap_or_default()
+                };
+                let (xs, ys) = (classes(0, &x), classes(1, &y));
+                return Ok(self.same_class((x, xs), (y, ys)));
             }
             "op_symbol" | "inplace_symbol" => {
                 let op = match arg().as_deref() {
@@ -1651,7 +1668,9 @@ mod tests {
         // shares. Each later one brings its own constructor, `__init__`,
         // `done`, `append`, `grow` and `resized`, and the `__eq__` that a
         // `==` of two uniform values calls, with the functions that it
-        // calls to compare the list with a list of any type.
+        // calls to compare the list with a list of any type, among them
+        // the copies of `equal` and `richcompare1` of the prelude for the
+        // classes that a uniform value may be.
         let types = |n| {
             let items = ["1", "'a'", "1.5"];
             let source: String = items
@@ -1662,8 +1681,8 @@ mod tests {
                 .collect();
             funcs(&source)
         };
-        assert_eq!(types(2) - types(1), 13);
-        assert_eq!(types(3) - types(2), 13);
+        assert_eq!(types(2) - types(1), 16);
+        assert_eq!(types(3) - types(2), 16);
     }
 
     #[test]

@@ -7,6 +7,7 @@ from __spython_prelude__.intrinsics import (
     Op,
     inplace,
     inplace_symbol,
+    object_eq,
     op_symbol,
     reflected,
     reflected_first,
@@ -79,6 +80,15 @@ def richcompare[T, U](a: T, b: U, op: Op) -> object:
             + type_name(b)
             + "'"
         )
+    return r
+
+
+def equal[T, U](a: T, b: U, op: Op) -> object:
+    """`a op b` for `op` `==` or `!=`. Without a method that gives a value,
+    `==` is the identity, as `object.__eq__` of CPython has it."""
+    r = richcompare1(a, b, op)
+    if r is NotImplemented:
+        return object_eq(a, op, b)
     return r
 
 

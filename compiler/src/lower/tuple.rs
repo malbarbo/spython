@@ -959,7 +959,7 @@ impl Lowering<'_, '_> {
                 .flat_map(|(value, shape)| self.classes_of(value.rep(), || shape.clone()))
                 .any(|class| method(class).is_some());
         if calls {
-            return self.eq_with(op, left, right, site, &method);
+            return self.special_eq(op, left, right, site);
         }
         let ((left, _), (right, _)) = (left, right);
         if let (Some(ours), Some(theirs)) = (
