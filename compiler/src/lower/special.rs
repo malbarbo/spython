@@ -249,10 +249,7 @@ impl Lowering<'_, '_> {
             return Err(unsupported(c, "an order of lists of two types"));
         }
         let ((left, _), (right, _)) = (left, right);
-        if let Rep::Object(class) = left.rep()
-            && reps.iter().all(|rep| self.is_builtin(*rep))
-            && let Some(func) = self.method_func(class, name)
-        {
+        if let Some(func) = self.builtin_method(reps, |class| self.method_func(class, name)) {
             return self.call_operator(c, func, left, right, site);
         }
         let op = Op::Compare(op);
@@ -338,12 +335,10 @@ impl Lowering<'_, '_> {
             .join_all(rets)
             .ok_or_else(|| unsupported(node, "methods of an operator with results of two types"))?;
         let site = self.site(node.range());
-        if let Rep::Object(class) = left.rep()
-            && [left.rep(), right.rep()]
-                .iter()
-                .all(|rep| self.is_builtin(*rep))
-            && let Some(func) = assigned(class).or_else(|| method(class, name))
-        {
+        let reps = [left.rep(), right.rep()];
+        if let Some(func) = self.builtin_method(reps, |class| {
+            assigned(class).or_else(|| method(class, name))
+        }) {
             let call = self.call_operator(node, func, left, right, site)?;
             return Ok(self.coerce(call, ret).expect("the join holds every result"));
         }
@@ -383,6 +378,23 @@ impl Lowering<'_, '_> {
             .unzip();
         let call = self.module_call_hinted("operators", node, function, (args, &hints), site)?;
         Ok(self.as_rep(call, ret))
+    }
+
+    /// The method that `method` gives for the class of the left of two
+    /// operands of `reps`, and `None` unless both are builtin values. The
+    /// method of the left builtin value gives the value of the operator.
+    fn builtin_method(
+        &self,
+        reps: [Rep; 2],
+        method: impl Fn(ClassId) -> Option<FuncId>,
+    ) -> Option<FuncId> {
+        let Rep::Object(class) = reps[0] else {
+            return None;
+        };
+        reps.iter()
+            .all(|rep| self.is_builtin(*rep))
+            .then(|| method(class))
+            .flatten()
     }
 
     /// Returns `true` if a value of `rep` is a value of a builtin type, as
