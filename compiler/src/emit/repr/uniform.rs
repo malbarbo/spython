@@ -123,15 +123,7 @@ impl UniformRepr {
         let global = *self.not_implemented.get_or_insert_with(|| {
             // An `i8` tells the type apart from a `$Float` and a `$Bool`.
             let ty = m.struct_type(&[(StorageType::I8, false)]);
-            let global = m.global(
-                ty.ref_to(true),
-                &wasm_encoder::ConstExpr::ref_null(ty.heap_type()),
-            );
-            m.init_value()
-                .i32_const(0)
-                .struct_new(ty)
-                .global_set(global);
-            global
+            struct_global(m, ty, 0)
         });
         f.ins().global_get(global);
     }
@@ -145,22 +137,25 @@ impl UniformRepr {
             // The field tells the two apart from a `$Float` and from each
             // other.
             let ty = m.struct_type(&[(StorageType::Val(ValType::I32), false)]);
-            let mut global = |value| {
-                let global = m.global(
-                    ty.ref_to(true),
-                    &wasm_encoder::ConstExpr::ref_null(ty.heap_type()),
-                );
-                m.init_value()
-                    .i32_const(value)
-                    .struct_new(ty)
-                    .global_set(global);
-                global
-            };
             Bools {
                 ty,
-                false_: global(0),
-                true_: global(1),
+                false_: struct_global(m, ty, 0),
+                true_: struct_global(m, ty, 1),
             }
         })
     }
+}
+
+/// A global that holds the one object of the struct `ty`, whose field is
+/// `value`, built when the module starts.
+fn struct_global(m: &mut ModuleState, ty: TypeIdx, value: i32) -> GlobalIdx {
+    let global = m.global(
+        ty.ref_to(true),
+        &wasm_encoder::ConstExpr::ref_null(ty.heap_type()),
+    );
+    m.init_value()
+        .i32_const(value)
+        .struct_new(ty)
+        .global_set(global);
+    global
 }
