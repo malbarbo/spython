@@ -14,7 +14,7 @@ use ty_module_resolver::KnownModule;
 use ty_python_semantic::types::KnownClass;
 use ty_python_semantic::types::lowering::{
     ArgBinding, ClassId as CheckerClass, ClassInfo, Shape, call_bindings, class_info,
-    declared_shape, expr_shape,
+    declared_shape, expr_shape, function_info,
 };
 
 use super::call::is_module;
@@ -852,7 +852,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
             _ => None,
         };
         if let Some(ret) = unary {
-            if defaults || sig.params.len() != 1 || ret.is_some_and(|ret| sig.ret != ret) {
+            // An `int` of the program is a uniform value, which a call
+            // narrows to an `int`.
+            let gives = |ret: Rep| {
+                sig.ret == ret
+                    || ret == Rep::Int
+                        && sig.ret == Rep::Uniform
+                        && function_info(self.model(), method.def)
+                            .is_some_and(|info| info.ret == Shape::Int)
+            };
+            if defaults || sig.params.len() != 1 || ret.is_some_and(|ret| !gives(ret)) {
                 return Err(unsupported(
                     method.def,
                     "a __neg__, __len__, __bool__ or __hash__ other than (self)",

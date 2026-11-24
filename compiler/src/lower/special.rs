@@ -723,7 +723,7 @@ impl Lowering<'_, '_> {
     /// class. A negative result raises `ValueError`.
     pub(super) fn special_len(&self, call: &ast::ExprCall, operand: Expr) -> Result<Expr, Error> {
         let len = self.call_special(call, "__len__", vec![operand], &[0])?;
-        self.prelude_call(call, "int", "length", vec![len])
+        self.prelude_call(call, "int", "length", vec![as_int(len)])
     }
 
     /// The truth of `value`, an object, an object or `None` or a value of
@@ -841,7 +841,7 @@ impl Lowering<'_, '_> {
         let object = param(0, Rep::Object(owner));
         let truth = match method {
             Some((_, func)) => {
-                let len = generated_call(func, vec![object], Rep::Int, Site::NONE);
+                let len = self.int_call(func, vec![object]);
                 let len = self.prelude_call_at("int", "length", vec![len], Site::NONE)?;
                 Expr::Compare(Box::new(len), vec![(CmpOp::Ne, Expr::Int(0))])
             }
@@ -854,6 +854,13 @@ impl Lowering<'_, '_> {
         );
         self.classes.borrow_mut().get_mut(owner).own_truth = Some(func);
         Ok(func)
+    }
+
+    /// The call of `func`, a method that gives an `int`, with `args`, as an
+    /// `int`.
+    pub(super) fn int_call(&self, func: FuncId, args: Vec<Expr>) -> Expr {
+        let ret = self.funcs.borrow().get(func).ret;
+        as_int(generated_call(func, args, ret, Site::NONE))
     }
 
     /// The call at `node` of the method `name` of the class of an object,
@@ -1268,6 +1275,18 @@ fn operand_param(reps: [Rep; 2], i: usize) -> Expr {
     match if i == 0 { reps[0] } else { reps[1] } {
         Rep::None => Expr::None,
         rep => param(i, rep),
+    }
+}
+
+/// `value`, an `int` that may be a uniform value, as an `int`. A `bool`
+/// gives 0 or 1.
+fn as_int(value: Expr) -> Expr {
+    match value.rep() {
+        Rep::Uniform => Expr::Narrow {
+            value: Box::new(value),
+            rep: Rep::Int,
+        },
+        _ => value,
     }
 }
 

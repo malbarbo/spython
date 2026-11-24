@@ -284,12 +284,9 @@ impl Lowering<'_, '_> {
         };
         let hash = match self.hash_source(owner) {
             // `__hash__` gives an `int`, whose `hash` takes -1 to -2.
-            Source::Method(func) => Expr::Hash(Box::new(generated_call(
-                func,
-                vec![param(0, Rep::Object(owner))],
-                Rep::Int,
-                Site::NONE,
-            ))),
+            Source::Method(func) => Expr::Hash(Box::new(
+                self.int_call(func, vec![param(0, Rep::Object(owner))]),
+            )),
             Source::Copy(func) => generated_call(
                 func,
                 vec![param(0, Rep::Object(owner))],
