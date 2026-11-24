@@ -1003,10 +1003,8 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The reps of the types of `value`, the lowered `node`, when it is a
-    /// uniform value of a union with a type other than a number, or an
-    /// object or `None`, and `None` otherwise. An operator on such a value
-    /// takes each type apart, and the module `number` of the prelude takes
-    /// a union of numbers.
+    /// uniform value of a union, or an object or `None`, and `None`
+    /// otherwise. An operator on such a value takes each type apart.
     pub(super) fn union_reps(
         &self,
         value: &Expr,
@@ -1018,10 +1016,7 @@ impl<'a> Lowering<'a, '_> {
         let Some(Shape::Union(types)) = expr_shape(self.model(), node) else {
             return Ok(None);
         };
-        let number = |rep: &Rep| matches!(rep, Rep::Int | Rep::Bool | Rep::Float);
-        Ok(self
-            .member_reps(node, types)?
-            .filter(|reps| !reps.iter().all(number)))
+        self.member_reps(node, types)
     }
 
     /// The types of the union of `node`, when the compiler holds its value

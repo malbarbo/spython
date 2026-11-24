@@ -1764,3 +1764,20 @@ fn a_union_of_int_and_bool_is_an_index_and_a_count() {
         "},
     );
 }
+
+#[test]
+fn an_operator_on_a_union_of_numbers_runs_on_the_class_of_each_value() {
+    same_as_cpython(
+        "an_operator_on_a_union_of_numbers_runs_on_the_class_of_each_value",
+        indoc! {"
+            def show(a: int | bool, b: int | bool, x: int | float) -> None:
+                print(a & b, a | b, a ^ b, a + b, -a, 'ab' * a)
+                print(x + a, x * 2, x / 2, x // 2, x % 3, -x, x < a, x == a)
+
+
+            show(True, False, 3)
+            show(True, True, 2.5)
+            show(6, 3, -1.5)
+        "},
+    );
+}
