@@ -473,6 +473,20 @@ fn sorted_of_a_union_without_an_order_raises_type_error() {
 }
 
 #[test]
+fn lists_of_a_union_compare_their_items_by_class() {
+    same_as_cpython(
+        "lists_of_a_union_compare_their_items_by_class",
+        indoc! {"
+            xs: list[int | str] = [1, 'a']
+            ys: list[int | str] = [1, 'b']
+            zs: list[int | str] = [1, 2]
+            print(xs < ys, xs >= ys, zs < zs[:1], max([xs, ys]))
+            print(xs < zs)
+        "},
+    );
+}
+
+#[test]
 fn an_order_of_lists_of_items_without_the_order_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"

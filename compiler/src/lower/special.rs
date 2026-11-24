@@ -179,7 +179,9 @@ impl Lowering<'_, '_> {
     pub(super) fn orders(&self, item: Rep, op: CmpOp) -> bool {
         let (name, reflected) = order_methods(op).expect("an order");
         match item {
-            Rep::Int | Rep::Float | Rep::Bool | Rep::Str => true,
+            // A uniform item finds its order by its class when the program
+            // runs, and `richcompare` raises `TypeError` without one.
+            Rep::Int | Rep::Float | Rep::Bool | Rep::Str | Rep::Uniform => true,
             Rep::Object(class) if self.is_tuple(class) => self
                 .field_reps(class)
                 .into_iter()
