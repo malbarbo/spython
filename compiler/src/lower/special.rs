@@ -1279,8 +1279,7 @@ mod tests {
     use crate::ir::CmpOp;
     use crate::lower::class::COMPILED_SPECIAL;
 
-    /// A class may define each method that an operator calls, so the list
-    /// of the class has every name of the tables of the operators.
+    /// `Op::of_code` gives back each operator from its code.
     #[test]
     fn each_operator_has_its_code() {
         let ops = ARITH
@@ -1294,6 +1293,8 @@ mod tests {
         assert_eq!(Op::of_code(16), None);
     }
 
+    /// A class may define each method that an operator calls, so the list
+    /// of the class has every name of the tables of the operators.
     #[test]
     fn compiled_special_has_each_method_of_an_operator() {
         let operators = [
