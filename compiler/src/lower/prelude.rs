@@ -911,11 +911,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .enumerate()
             .filter(|(_, (_, shape))| self.is_op(shape))
             .map(|(i, (param, _))| {
-                let op = match given.get(i) {
-                    Some(Expr::Int(code)) => Op::of_code(*code),
-                    _ => None,
-                };
-                op.map(|op| (param.name().to_string(), op))
+                Op::of_expr(given.get(i))
+                    .map(|op| (param.name().to_string(), op))
                     .ok_or_else(|| unsupported(node, "an operator that is not known"))
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -1097,11 +1094,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             "kind_of" => arg().map(|value| self.kind_of(*value)),
             "special" | "reflected" | "inplace" | "reflected_first" | "object_eq" => {
                 let (x, op, y) = (arg(), arg(), arg());
-                let op = match op.as_deref() {
-                    Some(Expr::Int(code)) => Op::of_code(*code),
-                    _ => None,
-                };
-                let op = op.expect("an operator of a copy");
+                let op = Op::of_expr(op.as_deref()).expect("an operator of a copy");
                 let (x, y) = (*x.expect("an object"), *y.expect("an operand"));
                 let nodes = &call.arguments.args;
                 let classes = |at: usize, value: &Expr| {
@@ -1132,17 +1125,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let (xs, ys) = (classes(0, &x), classes(1, &y));
                 return Ok(self.same_class((x, xs), (y, ys)));
             }
-            "op_symbol" | "inplace_symbol" => {
-                let op = match arg().as_deref() {
-                    Some(Expr::Int(code)) => Op::of_code(*code),
-                    _ => None,
-                };
-                op.and_then(|op| match name {
+            "op_symbol" | "inplace_symbol" => Op::of_expr(arg().as_deref())
+                .and_then(|op| match name {
                     "op_symbol" => Some(op.symbol()),
                     _ => op.inplace_symbol(),
                 })
-                .map(Expr::Str)
-            }
+                .map(Expr::Str),
             "as_bool" => arg().map(|value| self.as_rep(*value, Rep::Bool)),
             "as_int" => arg().map(|value| self.as_rep(*value, Rep::Int)),
             "as_float" => arg().map(|value| self.as_rep(*value, Rep::Float)),

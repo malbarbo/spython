@@ -1197,6 +1197,15 @@ impl Op {
             Some(at) => COMPARE.get(at).copied().map(Op::Compare),
         }
     }
+
+    /// The operator whose code `value` holds, and `None` for any other
+    /// value.
+    pub(super) fn of_expr(value: Option<&Expr>) -> Option<Op> {
+        match value {
+            Some(Expr::Int(code)) => Op::of_code(*code),
+            _ => None,
+        }
+    }
 }
 
 /// The method that the arithmetic operator `op` calls on the left object
