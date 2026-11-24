@@ -487,10 +487,9 @@ impl Lowering<'_, '_> {
     /// which a builtin type alone gives as `NotImplemented`. A uniform value
     /// may be a value of a builtin type that `lefts` leaves out.
     fn reaches_reflected(&self, op: Op, (rep, lefts): (Rep, &[ClassId]), right: ClassId) -> bool {
-        let method = |class| self.operator_method(class, (op, Side::Reflected));
         !matches!(rep, Rep::Object(_))
             || lefts.iter().any(|left| {
-                (*left != right && self.first(op, *left, right, &method))
+                self.first(op, *left, right)
                     || self.operator_method(*left, (op, Side::Direct)).is_none()
                     || self.is_builtin(Rep::Object(*left))
             })
@@ -612,7 +611,7 @@ impl Lowering<'_, '_> {
                 let ancestors = lefts
                     .iter()
                     .copied()
-                    .filter(|left| *left != right && self.first(op, *left, right, &method))
+                    .filter(|left| self.first(op, *left, right))
                     .collect();
                 (right, ancestors)
             })
@@ -622,26 +621,22 @@ impl Lowering<'_, '_> {
     }
 
     /// Returns `true` if CPython calls the reflected method of `op` of an
-    /// object of `right` before the method of an object of `left`, two
-    /// classes that differ, `false` otherwise. `method` gives the
-    /// reflected method of a class.
-    fn first(
-        &self,
-        op: Op,
-        left: ClassId,
-        right: ClassId,
-        method: &dyn Fn(ClassId) -> Option<(FuncId, bool)>,
-    ) -> bool {
-        match op {
-            Op::Arith(_) => self.descends(right, left) && method(right) != method(left),
-            // The `__eq__` of a container of the prelude gives
-            // `NotImplemented` to an object of a class of the program.
-            Op::Compare(CmpOp::Eq | CmpOp::Ne) => {
-                self.descends(right, left)
-                    || (self.copy_file(left).is_some() && self.copy_file(right).is_none())
+    /// object of `right` before the method of an object of `left`, `false`
+    /// otherwise. It calls the method of `left` first for two objects of
+    /// the same class.
+    fn first(&self, op: Op, left: ClassId, right: ClassId) -> bool {
+        let method = |class| self.operator_method(class, (op, Side::Reflected));
+        left != right
+            && match op {
+                Op::Arith(_) => self.descends(right, left) && method(right) != method(left),
+                // The `__eq__` of a container of the prelude gives
+                // `NotImplemented` to an object of a class of the program.
+                Op::Compare(CmpOp::Eq | CmpOp::Ne) => {
+                    self.descends(right, left)
+                        || (self.copy_file(left).is_some() && self.copy_file(right).is_none())
+                }
+                Op::Compare(_) => self.descends(right, left),
             }
-            Op::Compare(_) => self.descends(right, left),
-        }
     }
 
     /// Whether `x`, one of `lefts`, and `y`, one of `rights`, are objects
