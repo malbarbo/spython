@@ -364,19 +364,17 @@ impl Lowering<'_, '_> {
         // classes of its type.
         let (args, hints): (Vec<Expr>, Vec<Option<TypeArg>>) = operands
             .into_iter()
-            .map(|(value, shape)| match value.rep() {
-                Rep::None | Rep::Uniform => {
-                    let classes = match value.rep() {
-                        Rep::None => Vec::new(),
-                        _ => self.classes_in(shape),
-                    };
-                    let value = self
-                        .coerce(value, Rep::Uniform)
-                        .expect("a uniform value holds None");
-                    let rep = Rep::Uniform;
-                    (value, Some(TypeArg { rep, classes }))
-                }
-                _ => (value, None),
+            .map(|(value, shape)| {
+                let classes = match value.rep() {
+                    Rep::None => Vec::new(),
+                    Rep::Uniform => self.classes_in(shape),
+                    _ => return (value, None),
+                };
+                let value = self
+                    .coerce(value, Rep::Uniform)
+                    .expect("a uniform value holds None");
+                let rep = Rep::Uniform;
+                (value, Some(TypeArg { rep, classes }))
             })
             .chain([(Expr::Int(op.code()), None)])
             .unzip();
