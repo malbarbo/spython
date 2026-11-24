@@ -1658,11 +1658,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             // The copy of the function knows the operator, and the argument
             // is its code.
-            Shape::Instance(class, _)
-                if Some(class.file) == self.intrinsics && class.name == "Op" =>
-            {
-                Some(Rep::Int)
-            }
+            shape if self.is_op(&shape) => Some(Rep::Int),
             Shape::Instance(class, args)
                 if Some(class.file) == self.intrinsics && class.name == "Array" =>
             {

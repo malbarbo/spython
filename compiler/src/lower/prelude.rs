@@ -802,7 +802,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Returns `true` if `shape` is the class `Op` of the intrinsics, whose
     /// value is an operator, `false` otherwise.
-    fn is_op(&self, shape: &Shape) -> bool {
+    pub(super) fn is_op(&self, shape: &Shape) -> bool {
         matches!(shape, Shape::Instance(class, _)
             if Some(class.file) == self.intrinsics && class.name == "Op")
     }
