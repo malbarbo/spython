@@ -797,7 +797,7 @@ impl Lowering<'_, '_> {
     /// `len(operand)` of `call`, an object, which calls `__len__` of its
     /// class. A negative result raises `ValueError`.
     pub(super) fn special_len(&self, call: &ast::ExprCall, operand: Expr) -> Result<Expr, Error> {
-        let len = self.call_special(call, "__len__", vec![operand], &[0])?;
+        let len = self.call_special(call, "__len__", vec![operand], (&[0], &[]))?;
         self.prelude_call(call, "int", "length", vec![as_int(len)])
     }
 
@@ -941,12 +941,14 @@ impl Lowering<'_, '_> {
     /// The call at `node` of the method `name` of the class of an object,
     /// with `args` in the order that they run. `params` has the parameter
     /// of each argument, and the object goes to the parameter 0, `self`.
+    /// `ints` says what [`Self::int_arg`] takes of each argument, and an
+    /// argument without an entry takes `false`.
     fn call_special(
         &self,
         node: &impl Ranged,
         name: &str,
         args: Vec<Expr>,
-        params: &[usize],
+        (params, ints): (&[usize], &[bool]),
     ) -> Result<Expr, Error> {
         let object = params
             .iter()
@@ -961,15 +963,14 @@ impl Lowering<'_, '_> {
             .ok_or_else(|| unsupported(node, "this operation on an object"))?;
         let func = self.method_slot(class, method);
         let sig = self.funcs.borrow().get(func).clone();
-        let args = args
-            .into_iter()
-            .zip(params)
-            .map(|(arg, param)| {
+        let args = (args.into_iter().zip(params).enumerate())
+            .map(|(i, (arg, param))| {
                 let rep = *sig
                     .params
                     .get(*param)
                     .expect("a parameter of each argument");
-                self.coerce(arg, rep)
+                let int_only = ints.get(i).copied().unwrap_or(false);
+                self.int_arg(arg, rep, int_only)
                     .ok_or_else(|| unsupported(node, "an argument of this type"))
             })
             .collect::<Result<Vec<_>, Error>>()?;
@@ -999,7 +1000,7 @@ impl Lowering<'_, '_> {
         x: Expr,
         container: Expr,
     ) -> Result<Expr, Error> {
-        self.call_special(c, "__contains__", vec![x, container], &[1, 0])
+        self.call_special(c, "__contains__", vec![x, container], (&[1, 0], &[]))
     }
 
     /// `object[index]` of `sub`, which calls `__getitem__` of the class of
@@ -1010,7 +1011,8 @@ impl Lowering<'_, '_> {
         object: Expr,
         index: Expr,
     ) -> Result<Expr, Error> {
-        self.call_special(sub, "__getitem__", vec![object, index], &[0, 1])
+        let ints = [false, self.is_int_only(&*sub.slice)];
+        self.call_special(sub, "__getitem__", vec![object, index], (&[0, 1], &ints))
     }
 
     /// `object[index] = value` of `target`, which calls `__setitem__` of the
@@ -1023,17 +1025,18 @@ impl Lowering<'_, '_> {
         object: Expr,
         index: Expr,
     ) -> Result<Expr, Error> {
+        let ints = [false, false, self.is_int_only(&*target.slice)];
         self.call_special(
             target,
             "__setitem__",
             vec![value, object, index],
-            &[2, 0, 1],
+            (&[2, 0, 1], &ints),
         )
     }
 
     /// `-operand` of `u`, an object, which calls `__neg__` of its class.
     pub(super) fn special_neg(&self, u: &ast::ExprUnaryOp, operand: Expr) -> Result<Expr, Error> {
-        self.call_special(u, "__neg__", vec![operand], &[0])
+        self.call_special(u, "__neg__", vec![operand], (&[0], &[]))
     }
 
     /// The call of `func`, the method of an operator at `node`, with

@@ -270,6 +270,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut slots: Vec<Option<u32>> = params.iter().map(|_| None).collect();
         let first = usize::from(receiver.is_some());
         let mut args: Vec<Expr> = receiver.into_iter().collect();
+        let mut ints = vec![false; args.len()];
         if let (1, Some(slot)) = (first, slots.first_mut()) {
             *slot = Some(0);
         }
@@ -303,6 +304,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 value @ ast::Expr::Generator(_) if join => self.consumed_list(call, value)?,
                 value => self.expr(value)?,
             });
+            ints.push(self.is_int_only(arg.value()));
         }
         for (slot, param) in slots.iter_mut().zip(&params) {
             if slot.is_none() {
@@ -311,6 +313,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 })?;
                 *slot = Some(u32::try_from(args.len()).expect("fewer than 2^32 arguments"));
                 args.push(default);
+                ints.push(false);
             }
         }
         let order: Vec<u32> = slots
@@ -332,14 +335,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 *slot = param;
             }
         }
-        let args = args
-            .into_iter()
+        let args = (args.into_iter().zip(ints))
             .zip(param_of)
-            .map(|(value, param)| {
+            .map(|((value, int_only), param)| {
                 sig.params
                     .get(param)
                     .zip(params.0.get(param))
-                    .and_then(|(rep, shape)| self.prelude_arg(value, *rep, shape))
+                    .and_then(|(rep, shape)| self.prelude_arg(value, *rep, shape, int_only))
                     .ok_or_else(|| unsupported(call, "an argument of this type"))
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -396,8 +398,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let text = format!("'NoneType' object has no attribute '{name}'");
         let mut given = vec![self.not_none(receiver, text, attr)];
+        let mut ints = vec![false];
         for arg in args {
             given.push(self.expr(arg)?);
+            ints.push(self.is_int_only(arg));
         }
         let func = match method.func {
             Some(_) => self.dispatched(class, method),
@@ -412,7 +416,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let args = self.prelude_args(
             call,
             (func, &shapes),
-            given,
+            (given, &ints),
             (true, "a call of this method with these arguments"),
         )?;
         let site = self.call_site(func, call);
@@ -597,7 +601,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         else {
             return Ok(None);
         };
-        let args = self.prelude_args(node, (func, &params.0), given, (defaults, count))?;
+        let args = self.prelude_args(node, (func, &params.0), (given, &[]), (defaults, count))?;
         Ok(Some((func, args)))
     }
 
@@ -606,11 +610,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// When `defaults` holds, a missing argument is `None`, which stands
     /// for the default of the parameter. A number of arguments that does
     /// not fit is `count`, a construct that the compiler does not support.
+    /// `ints` says what [`Self::int_arg`] takes of each argument, and an
+    /// argument without an entry takes `false`.
     fn prelude_args(
         &self,
         node: &impl Ranged,
         (func, shapes): (FuncId, &[Shape]),
-        given: Vec<Expr>,
+        (given, ints): (Vec<Expr>, &[bool]),
         (defaults, count): (bool, &str),
     ) -> Result<Vec<Expr>, Error> {
         let params = self.funcs.borrow().get(func).params.clone();
@@ -618,11 +624,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(node, count));
         }
         let mut given = given.into_iter();
-        params
-            .iter()
-            .zip(shapes)
-            .map(|(rep, shape)| {
-                self.prelude_arg(given.next().unwrap_or(Expr::None), *rep, shape)
+        (params.iter().zip(shapes).enumerate())
+            .map(|(i, (rep, shape))| {
+                let int_only = ints.get(i).copied().unwrap_or(false);
+                self.prelude_arg(given.next().unwrap_or(Expr::None), *rep, shape, int_only)
                     .ok_or_else(|| unsupported(node, "an argument of this type"))
             })
             .collect()
@@ -1450,14 +1455,15 @@ impl Lowering<'_, '_> {
     /// `int` after a test. A parameter of a type variable takes it as an `int`
     /// only when the variable is `int`, so a list of `bool`s keeps its items.
     /// Any other parameter keeps the `bool`.
-    fn prelude_arg(&self, value: Expr, rep: Rep, shape: &Shape) -> Option<Expr> {
+    /// `int_only` says what [`Self::int_arg`] takes.
+    fn prelude_arg(&self, value: Expr, rep: Rep, shape: &Shape, int_only: bool) -> Option<Expr> {
         let as_int = match shape {
             Shape::TypeVar(_) => rep == Rep::Int,
             _ => matches!(rep, Rep::Int | Rep::Uniform),
         };
         match value.rep() {
             Rep::Bool if as_int => self.coerce(Expr::BoolAsInt(Box::new(value)), rep),
-            _ => self.coerce(value, rep),
+            _ => self.int_arg(value, rep, int_only),
         }
     }
 }

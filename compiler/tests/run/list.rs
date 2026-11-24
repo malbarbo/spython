@@ -1184,3 +1184,20 @@ fn a_list_inside_its_own_repr_writes_dots() {
         "},
     );
 }
+
+#[test]
+fn a_union_of_int_and_bool_is_an_index_of_an_assignment() {
+    same_as_cpython(
+        "a_union_of_int_and_bool_is_an_index_of_an_assignment",
+        indoc! {"
+            def put(xs: list[str], i: int | bool) -> None:
+                xs[i] = 'x'
+                xs.insert(i, 'y')
+                print(xs, xs.pop(i))
+
+
+            put(['a', 'b', 'c'], True)
+            put(['a', 'b', 'c'], 2)
+        "},
+    );
+}

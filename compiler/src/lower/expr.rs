@@ -1809,23 +1809,43 @@ impl<'a> Lowering<'a, '_> {
         lowered: Expr,
         operand: &(impl HasType + Ranged),
     ) -> Result<Expr, Error> {
-        let int = |shape: &Shape| {
-            matches!(
-                shape,
-                Shape::Int | Shape::IntLit(_) | Shape::Bool | Shape::BoolLit(_)
-            )
-        };
-        let ints = match expr_shape(self.model(), operand) {
-            Some(Shape::Union(shapes)) => shapes.iter().all(int),
-            shape => shape.as_ref().is_some_and(int),
-        };
-        if lowered.rep() == Rep::Uniform && ints {
+        if lowered.rep() == Rep::Uniform && self.is_int_only(operand) {
             return Ok(Expr::Narrow {
                 value: Box::new(lowered),
                 rep: Rep::Int,
             });
         }
         int_of(lowered, operand)
+    }
+
+    /// Returns `true` if the checker gives `node` the type `int`, `bool` or
+    /// their union, whose value is an `int` to an operation that takes an
+    /// `int`, `false` otherwise.
+    pub(super) fn is_int_only(&self, node: &(impl HasType + Ranged)) -> bool {
+        let int = |shape: &Shape| {
+            matches!(
+                shape,
+                Shape::Int | Shape::IntLit(_) | Shape::Bool | Shape::BoolLit(_)
+            )
+        };
+        match expr_shape(self.model(), node) {
+            Some(Shape::Union(shapes)) => shapes.iter().all(int),
+            shape => shape.as_ref().is_some_and(int),
+        }
+    }
+
+    /// `value` as an argument of a parameter of `rep`, where `int_only`
+    /// says whether the checker gives the argument the type `int`, `bool`
+    /// or their union. A uniform value of them narrows to an `int`. `None`
+    /// when the parameter does not take the value.
+    pub(super) fn int_arg(&self, value: Expr, rep: Rep, int_only: bool) -> Option<Expr> {
+        if int_only && value.rep() == Rep::Uniform && rep == Rep::Int {
+            return Some(Expr::Narrow {
+                value: Box::new(value),
+                rep,
+            });
+        }
+        self.coerce(value, rep)
     }
 }
 
