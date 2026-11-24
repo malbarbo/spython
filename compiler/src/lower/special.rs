@@ -542,18 +542,15 @@ impl Lowering<'_, '_> {
             return Ok(finish(eq));
         }
         if self.tests_operand(func, value.rep()) {
-            let Rep::Object(class) = param else {
-                return Err(unsupported(
-                    node,
-                    "an operator with an operand of this type",
-                ));
+            let class = match param {
+                Rep::Object(class) if self.descendants(class) == [class] => class,
+                _ => {
+                    return Err(unsupported(
+                        node,
+                        "an operator with an operand of this type",
+                    ));
+                }
             };
-            if self.descendants(class) != [class] {
-                return Err(unsupported(
-                    node,
-                    "an operator with an operand of this type",
-                ));
-            }
             let exact = Expr::AsExact {
                 value: Box::new(value),
                 class,
