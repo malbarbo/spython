@@ -204,20 +204,31 @@ impl<'a> Lowering<'a, '_> {
             _ => return Ok(None),
         };
         let operand = self.math_number(arg)?;
-        if operand.rep() != Rep::Float {
-            return self.int_value(operand, arg).map(Some);
-        }
-        Ok(Some(Expr::FloatAsInt {
-            operand: Box::new(whole(Box::new(operand))),
-            site: self.site(call.range()),
-        }))
+        // A uniform number gives the `int` of its class, and a `float`
+        // drops the fraction.
+        let reps = match self.union_reps(&operand, arg)? {
+            Some(reps) => reps,
+            None => vec![operand.rep()],
+        };
+        let value = self.by_reps([(operand, reps)], &|[operand]| {
+            if operand.rep() != Rep::Float {
+                return self.int_value(operand, arg);
+            }
+            Ok(Expr::FloatAsInt {
+                operand: Box::new(whole(Box::new(operand))),
+                site: self.site(call.range()),
+            })
+        })?;
+        Ok(Some(value))
     }
 
-    /// The number of `arg`, an `int`, a `bool` or a `float`.
+    /// The number of `arg`, an `int`, a `bool`, a `float` or a uniform
+    /// value of them.
     fn math_number(&self, arg: &ast::Expr) -> Result<Expr, Error> {
         let operand = self.expr(arg)?;
         match operand.rep() {
             Rep::Int | Rep::Bool | Rep::Float => Ok(operand),
+            Rep::Uniform if self.is_number_union(arg) => Ok(operand),
             Rep::Str
             | Rep::None
             | Rep::StrOrNone
@@ -234,13 +245,11 @@ impl<'a> Lowering<'a, '_> {
     fn math_int(&self, arg: &ast::Expr) -> Result<Expr, Error> {
         let operand = self.expr(arg)?;
         match operand.rep() {
-            Rep::Int => Ok(operand),
-            Rep::Bool => Ok(Expr::BoolAsInt(Box::new(operand))),
+            Rep::Int | Rep::Bool | Rep::Uniform => self.int_value(operand, arg),
             Rep::Float
             | Rep::Str
             | Rep::None
             | Rep::StrOrNone
-            | Rep::Uniform
             | Rep::Object(_)
             | Rep::ObjectOrNone(_)
             | Rep::Array(_)
@@ -251,6 +260,10 @@ impl<'a> Lowering<'a, '_> {
 
     /// The number of `arg` as a `float`.
     fn math_float(&self, arg: &ast::Expr) -> Result<Expr, Error> {
-        float_value(self.math_number(arg)?, arg)
+        let operand = self.math_number(arg)?;
+        if operand.rep() == Rep::Uniform {
+            return self.prelude_call(arg, "number", "as_float", vec![operand]);
+        }
+        float_value(operand, arg)
     }
 }

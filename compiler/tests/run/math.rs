@@ -1001,3 +1001,23 @@ fn frexp_and_modf_follow_python() {
         "},
     );
 }
+
+#[test]
+fn a_function_of_math_takes_a_union_of_numbers() {
+    same_as_cpython(
+        "a_function_of_math_takes_a_union_of_numbers",
+        indoc! {"
+            import math
+
+
+            def show(x: int | float, n: int | bool) -> None:
+                print(math.floor(x), math.ceil(x), math.trunc(x), math.fabs(x))
+                print(math.factorial(n), math.floor(n), math.fabs(n))
+
+
+            show(2.5, True)
+            show(4, 3)
+            show(-1.5, False)
+        "},
+    );
+}
