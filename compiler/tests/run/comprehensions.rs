@@ -808,3 +808,23 @@ fn min_and_max_of_objects_and_of_lists_compare_them_in_the_prelude() {
         "},
     );
 }
+
+#[test]
+fn sum_of_a_list_of_numbers_follows_cpython() {
+    same_as_cpython(
+        "sum_of_a_list_of_numbers_follows_cpython",
+        indoc! {"
+            def show(xs: list[int | float]) -> None:
+                print(sum(xs), sum(xs, 10), sum(xs, 0.5), sum(xs, -0.0))
+
+
+            show([])
+            show([1, 2, 3])
+            show([1, 2.5, 3])
+            show([0.1, 0.2, 0.3, 1, 2])
+            show([1e308, 1e308, -1e308])
+            show([-0.0])
+            show([1e100, 1.0, -1e100, 1])
+        "},
+    );
+}

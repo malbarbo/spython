@@ -43,8 +43,12 @@ impl Lowering<'_, '_> {
             Some(start) => self.expr(start)?,
             None => Expr::Int(0),
         };
+        let numbers = || self.is_number_shape(expr_shape(self.model(), call));
         let name = match (self.list_item_of(list.rep()), start.rep()) {
             (_, Rep::Str) => "sum_str",
+            (Some(Rep::Uniform), Rep::Int | Rep::Float | Rep::Uniform) if numbers() => {
+                "sum_numbers"
+            }
             (_, Rep::Bool) => return Err(unsupported(call, "sum with a start of bool")),
             (Some(Rep::Int | Rep::Bool), Rep::Int) => "sum_int",
             (Some(Rep::Float), Rep::Int) => "sum_float",
@@ -53,6 +57,12 @@ impl Lowering<'_, '_> {
             (Some(item), start) if item == start && self.list_class(item).is_some() => "sum_lists",
             (Some(_), _) => return Err(unsupported(arg, "sum of a list of this type")),
             (None, _) => return Err(unsupported(arg, "sum of this iterable")),
+        };
+        let start = match name {
+            "sum_numbers" => self
+                .coerce(start, Rep::Uniform)
+                .expect("a number in a union"),
+            _ => start,
         };
         let args = if name == "sum_str" {
             // CPython refuses a `str` before it runs the generator.

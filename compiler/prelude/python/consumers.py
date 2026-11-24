@@ -30,6 +30,43 @@ def sum_float_start(xs: list[float], start: float) -> float:
     return compensated(start, xs, 0)
 
 
+def sum_numbers(xs: list[int | float], start: int | float) -> int | float:
+    """`sum(xs, start)` of a list of numbers, as in CPython 3.12. The sum stays an `int` while
+    the items are `int` or `bool`. The first `float` turns it into a `float`, and from there each
+    `float` goes in as in `compensated`, and each `int` goes in without the compensation."""
+    i = 0
+    total = 0.0
+    if isinstance(start, int):
+        n = start
+        while True:
+            if i == len(xs):
+                return n
+            x = xs[i]
+            i += 1
+            if isinstance(x, float):
+                total = n + x
+                break
+            n = n + x
+    else:
+        total = start
+    c = 0.0
+    while i < len(xs):
+        x = xs[i]
+        if isinstance(x, float):
+            t = total + x
+            if abs(total) >= abs(x):
+                c += (total - t) + x
+            else:
+                c += (x - t) + total
+            total = t
+        else:
+            total += x
+        i += 1
+    if c != 0.0 and isfinite(c):
+        total += c
+    return total
+
+
 def compensated(total: float, xs: list[float], i: int) -> float:
     """`total` plus the items of `xs` from the index `i` on, with the compensation of Neumaier,
     as in CPython 3.12."""

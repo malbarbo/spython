@@ -1661,13 +1661,19 @@ impl<'a> Lowering<'a, '_> {
     /// Returns `true` if the checker gives `operand` a type of numbers,
     /// as `int`, `float`, `bool` or a union of them, `false` otherwise.
     pub(super) fn is_number_union(&self, operand: &ast::Expr) -> bool {
+        self.is_number_shape(expr_shape(self.model(), operand))
+    }
+
+    /// Returns `true` if `shape` is a type of numbers, as `int`, `float`,
+    /// `bool` or a union of them, `false` otherwise.
+    pub(super) fn is_number_shape(&self, shape: Option<Shape>) -> bool {
         let number = |shape: &Shape| {
             matches!(
                 shape,
                 Shape::Int | Shape::IntLit(_) | Shape::Float | Shape::Bool | Shape::BoolLit(_)
             )
         };
-        match expr_shape(self.model(), operand) {
+        match shape {
             Some(Shape::Union(shapes)) => shapes.iter().all(number),
             shape => shape.as_ref().is_some_and(number),
         }
