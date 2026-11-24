@@ -283,13 +283,10 @@ impl<'a> Lowering<'a, '_> {
         }
         let narrowed = match expr_shape(self.model(), node) {
             Some(Shape::None) => Rep::None,
-            // The checker gives an intersection, as `object & ~bool`, after
-            // a test that fails, and the rep of the variable holds it.
-            // `Never` tells nothing of the value either.
-            Some(Shape::Other(_) | Shape::Never) => rep,
-            shape => self
-                .rep_of(shape)
-                .ok_or_else(|| unsupported(node, "a variable of this type"))?,
+            // A type without a rep, as the intersection `object & ~bool`
+            // after a test that fails, or `Never`, leaves the value in the
+            // rep of the variable, which holds it.
+            shape => self.rep_of(shape).unwrap_or(rep),
         };
         Ok(if narrowed == rep {
             load
