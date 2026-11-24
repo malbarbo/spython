@@ -267,13 +267,18 @@ impl Lowering<'_, '_> {
         items: Vec<Expr>,
         ordered: bool,
     ) -> Result<Expr, Error> {
-        let rep = items.first().map(Expr::rep).expect("two or more values");
+        // Values of two types go together in the uniform value.
+        let rep = self
+            .join_all(items.iter().map(Expr::rep))
+            .filter(|rep| items.iter().all(|item| item.rep() == *rep) || *rep == Rep::Uniform)
+            .ok_or_else(|| unsupported(call, "min or max of values of two types"))?;
         if ordered && !self.is_ordered(rep) {
             return Err(unsupported(call, "min or max of values of this type"));
         }
-        if items.iter().any(|item| item.rep() != rep) {
-            return Err(unsupported(call, "min or max of values of two types"));
-        }
+        let items = items
+            .into_iter()
+            .map(|item| self.coerce(item, rep).expect("the join holds each value"))
+            .collect();
         let classes = Vec::new();
         let Some(list) = self.list_class_for(TypeArg { rep, classes }) else {
             return Err(unsupported(call, "min or max of values of this type"));
@@ -347,9 +352,11 @@ impl Lowering<'_, '_> {
             // `<` and `>` each take `__lt__` or the reflected `__gt__`, so
             // one answer serves both.
             Some(item) => self.orders(item, CmpOp::Lt),
+            // A uniform value finds its order by its class when the program
+            // runs.
             None => matches!(
                 rep,
-                Rep::Int | Rep::Float | Rep::Bool | Rep::Str | Rep::Object(_)
+                Rep::Int | Rep::Float | Rep::Bool | Rep::Str | Rep::Object(_) | Rep::Uniform
             ),
         }
     }

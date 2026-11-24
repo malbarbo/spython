@@ -3,7 +3,7 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, stops_at_the_int_limit, unsupported, unsupported_at};
+use super::{same_as_cpython, stops_at_the_int_limit, unsupported};
 
 #[test]
 fn a_list_comprehension_makes_a_list() {
@@ -664,24 +664,6 @@ fn sorted_of_another_iterable_is_unsupported() {
         ),
         "sorted of this iterable"
     );
-    assert_eq!(
-        unsupported(
-            "print(sorted([2, 1], key=lambda x: x if x > 1 else 0.5))
-"
-        ),
-        "a key of this type"
-    );
-}
-
-#[test]
-fn sorted_of_items_that_the_prelude_cannot_order_is_unsupported() {
-    for call in ["sorted(xs)", "sorted(x for x in xs)"] {
-        let source = format!("xs: list[int | float] = [2, 1.5]\nprint({call})\n");
-        assert_eq!(
-            unsupported_at(&source),
-            ("sorted of a list of this type".to_owned(), call)
-        );
-    }
 }
 
 #[test]
@@ -825,6 +807,26 @@ fn sum_of_a_list_of_numbers_follows_cpython() {
             show([1e308, 1e308, -1e308])
             show([-0.0])
             show([1e100, 1.0, -1e100, 1])
+        "},
+    );
+}
+
+#[test]
+fn min_max_and_sorted_order_uniform_values_by_their_class() {
+    same_as_cpython(
+        "min_max_and_sorted_order_uniform_values_by_their_class",
+        indoc! {"
+            def show(xs: list[int | float], a: int | float, b: int | float) -> None:
+                print(min(xs), max(xs), sorted(xs), sorted(xs, reverse=True))
+                print(min(a, b), max(a, b), max(a, b, 0.5), min(b, a))
+                xs.sort()
+                print(xs)
+
+
+            show([3, 1.5, 2, -0.0, 0], 1, 1.0)
+            show([1, 2, 0.5], 2.5, -1)
+            print(sorted([2, 1], key=lambda x: x if x > 1 else 0.5))
+            print(sorted(x for x in [2.5, 1]))
         "},
     );
 }
