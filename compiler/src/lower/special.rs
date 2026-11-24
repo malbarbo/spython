@@ -8,6 +8,7 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 use super::class::{generated_call, if_exact, param, try_if_exact, widen};
 use super::{Lowering, TypeArg, unsupported};
 use crate::Error;
+use crate::cpython::Class;
 use crate::ir::{ClassId, CmpOp, Expr, FuncId, LogicOp, Rep, Site, Stmt};
 
 /// A lowered operand, with the type that the checker gives it.
@@ -667,17 +668,22 @@ impl Lowering<'_, '_> {
                 else_: Box::new(Expr::NotImplemented),
             });
         }
-        // A uniform operand of a method of the program is `None`, since a
-        // union is taken apart before the operator and `__eq__` takes an
-        // `object`. The checker proves that the method takes it.
+        // A uniform operand of a method of the program is `None` when the
+        // program takes a union apart before the operator. The prelude
+        // compares two values of a type variable, as the items of two
+        // lists, and CPython calls the method with the other value whatever
+        // its type, so a value of another type stops the program.
         let value = match value.rep() {
             Rep::Uniform
-                if !builtin
-                    && param != Rep::Uniform
-                    && self.holds(param, Rep::None)
-                    && self.holds(Rep::Uniform, param) =>
+                if !builtin && param != Rep::Uniform && self.holds(Rep::Uniform, param) =>
             {
-                self.as_rep(value, param)
+                Expr::Expect {
+                    value: Box::new(value),
+                    rep: param,
+                    class: Class::Limit,
+                    text: "the method takes an operand of another type".to_string(),
+                    site,
+                }
             }
             _ => value,
         };

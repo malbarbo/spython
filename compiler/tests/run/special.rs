@@ -3,7 +3,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{same_as_cpython, unsupported, unsupported_at};
+use super::{path, run, same_as_cpython, unsupported, unsupported_at};
 
 /// `==` calls the `__eq__` of the left object, and `!=` its `__ne__`,
 /// which by default is the `not` of `__eq__`. A value without `__eq__` on
@@ -226,6 +226,67 @@ fn an_exception_in_lt_has_the_frame_of_the_method() {
             print(Nota(1) < Nota(2) < Nota(0) < Nota(3))
         "},
     );
+}
+
+/// The prelude orders the items of a list of a union with `richcompare`,
+/// which may call `__lt__` of a class of the program.
+#[test]
+fn an_order_of_items_of_a_union_finds_the_method_of_the_class() {
+    same_as_cpython(
+        "an_order_of_items_of_a_union_finds_the_method_of_the_class",
+        indoc! {"
+            class P:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __lt__(self, other: 'P') -> bool:
+                    return self.n < other.n
+
+            xs: list[int | str] = [1, 'a']
+            ys: list[int | str] = [1, 'b']
+            print(xs < ys, sorted([P(2), P(1)])[0].n)
+            ps: list[P | int] = [P(1), 2]
+            print(sorted(ps))
+        "},
+    );
+}
+
+/// CPython calls `__lt__` of a class of the program with an operand of
+/// any type, which the method does not take, so the program stops.
+#[test]
+fn a_method_of_an_order_with_an_operand_of_another_type_stops_the_program() {
+    let name = "a_method_of_an_order_with_an_operand_of_another_type_stops_the_program";
+    let output = run(
+        name,
+        indoc! {"
+            class P:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __lt__(self, other: 'P') -> bool:
+                    return self.n < other.n
+
+            ps: list[P | int] = [2, P(1)]
+            print(sorted(ps))
+        "},
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!(
+            "Traceback (most recent call last):\n  \
+             File \"{file}\", line 11, in <module>\n    \
+             print(sorted(ps))\n          \
+             ~~~~~~^^^^\n\
+             spython: the method takes an operand of another type\n",
+            file = path(name, "py").display()
+        ),
+        "stderr"
+    );
+    assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
 /// CPython calls the reflected method of the right object first when its
