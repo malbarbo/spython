@@ -821,7 +821,7 @@ impl Reprs {
                     .ref_cast(self.str.type_index().heap_type(), to == Rep::StrOrNone);
             }
             (Rep::Uniform, Rep::Int) => {
-                self.uniform.unbox_int(f);
+                self.uniform.unbox_int(m, f);
                 self.int.small_as_int(f);
             }
             (Rep::Uniform, Rep::Float) => self.uniform.unbox_float(m, f),

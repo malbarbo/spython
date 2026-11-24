@@ -1732,3 +1732,19 @@ fn the_arguments_of_a_method_and_an_index_on_a_union_run_once() {
         "},
     );
 }
+
+#[test]
+fn a_bool_in_a_union_is_an_int_after_isinstance() {
+    same_as_cpython(
+        "a_bool_in_a_union_is_an_int_after_isinstance",
+        indoc! {"
+            def f(x: int | bool | str) -> int:
+                if isinstance(x, int):
+                    return x + 1
+                return 0
+
+
+            print(f(True), f(False), f(2), f('a'))
+        "},
+    );
+}

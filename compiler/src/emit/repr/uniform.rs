@@ -84,13 +84,22 @@ impl UniformRepr {
         }
     }
 
-    /// Pops a boxed `int` and pushes it as an `i32`.
-    pub fn unbox_int(&self, f: &mut FuncState) {
+    /// Pops a boxed `int` and pushes it as an `i32`. A `bool` is an `int`
+    /// too, as a test of `isinstance` says, and gives 0 or 1.
+    pub fn unbox_int(&mut self, m: &mut ModuleState, f: &mut FuncState) {
         let i31 = HeapType::Abstract {
             shared: false,
             ty: AbstractHeapType::I31,
         };
-        f.ins().ref_cast(i31, false).i31_get_s();
+        let value = f.temp(self.val_type());
+        f.ins().local_tee(value).ref_test(i31);
+        f.if_(BlockType::Result(ValType::I32));
+        f.ins().local_get(value).ref_cast(i31, false).i31_get_s();
+        f.else_();
+        f.ins().local_get(value);
+        self.unbox_bool(m, f);
+        f.end();
+        f.free(value);
     }
 
     /// Pops a boxed `float` and pushes it as an `f64`.
