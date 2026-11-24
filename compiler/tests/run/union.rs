@@ -1781,3 +1781,18 @@ fn an_operator_on_a_union_of_numbers_runs_on_the_class_of_each_value() {
         "},
     );
 }
+
+#[test]
+fn a_builtin_of_numbers_takes_a_union_of_int_and_bool() {
+    same_as_cpython(
+        "a_builtin_of_numbers_takes_a_union_of_int_and_bool",
+        indoc! {"
+            def show(n: int | bool) -> None:
+                print(abs(n), float(n), int(n), round(n))
+
+
+            show(True)
+            show(-3)
+        "},
+    );
+}

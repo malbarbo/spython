@@ -1658,10 +1658,15 @@ impl<'a> Lowering<'a, '_> {
         self.prelude_call(node, "number", name, vec![uniform(left, left_node)?, right])
     }
 
-    /// Returns `true` if the checker gives `operand` the type `int`,
-    /// `float` or `int | float`, `false` otherwise.
+    /// Returns `true` if the checker gives `operand` a type of numbers,
+    /// as `int`, `float`, `bool` or a union of them, `false` otherwise.
     pub(super) fn is_number_union(&self, operand: &ast::Expr) -> bool {
-        let number = |shape: &Shape| matches!(shape, Shape::Int | Shape::IntLit(_) | Shape::Float);
+        let number = |shape: &Shape| {
+            matches!(
+                shape,
+                Shape::Int | Shape::IntLit(_) | Shape::Float | Shape::Bool | Shape::BoolLit(_)
+            )
+        };
         match expr_shape(self.model(), operand) {
             Some(Shape::Union(shapes)) => shapes.iter().all(number),
             shape => shape.as_ref().is_some_and(number),
