@@ -248,15 +248,15 @@ impl Lowering<'_, '_> {
         {
             return Err(unsupported(c, "an order of lists of two types"));
         }
-        let method = |class, name| self.method_func(class, name).map(|func| (func, false));
-        self.dispatch_binary(
-            (name.to_owned(), left, right, Rep::Bool, site),
-            &|class| method(class, name),
-            (&|class| method(class, reflected), false),
-            &|left, right| self.descends(right, left),
-            &|(func, _), object, other, site| self.call_operator(c, func, object, other, site),
-            &|_, _| Ok(vec![Stmt::Unreachable]),
-        )
+        let ((left, _), (right, _)) = (left, right);
+        if let Rep::Object(class) = left.rep()
+            && reps.iter().all(|rep| self.is_builtin(*rep))
+            && let Some(func) = self.method_func(class, name)
+        {
+            return self.call_operator(c, func, left, right, site);
+        }
+        let op = Op::Compare(op);
+        self.operator_call(c, ("richcompare", op), [left, right], (Rep::Bool, site))
     }
 
     /// `left op right`, for `op` `==` or `!=`, at `site`, as CPython finds
@@ -388,6 +388,20 @@ impl Lowering<'_, '_> {
             let call = self.call_operator(node, func, left, right, site)?;
             return Ok(self.coerce(call, ret).expect("the join holds every result"));
         }
+        let function = if augmented { "inplace_op" } else { "binary_op" };
+        self.operator_call(node, (function, Op::Arith(op)), [left, right], (ret, site))
+    }
+
+    /// The call at `site` of `function` of the module `operators` of the
+    /// prelude for `op` on `operands`, at `node`, whose value has the rep
+    /// `ret`.
+    fn operator_call(
+        &self,
+        node: &impl Ranged,
+        (function, op): (&str, Op),
+        operands: [Expr; 2],
+        (ret, site): (Rep, Site),
+    ) -> Result<Expr, Error> {
         // A type variable of the prelude takes no `None`, which is a
         // uniform value with no class.
         let operand = |value: Expr| match value.rep() {
@@ -396,8 +410,8 @@ impl Lowering<'_, '_> {
                 .expect("a uniform value holds None"),
             _ => value,
         };
-        let code = Expr::Int(Op::Arith(op).code());
-        let args = vec![operand(left), operand(right), code];
+        let code = Expr::Int(op.code());
+        let args: Vec<Expr> = operands.into_iter().map(operand).chain([code]).collect();
         // A uniform operand here is `None`, of no class.
         let hints: Vec<_> = args
             .iter()
@@ -408,7 +422,6 @@ impl Lowering<'_, '_> {
                 })
             })
             .collect();
-        let function = if augmented { "inplace_op" } else { "binary_op" };
         let call = self.module_call_hinted("operators", node, function, (args, &hints), site)?;
         Ok(self.as_rep(call, ret))
     }

@@ -50,6 +50,38 @@ def inplace_op[T, U](a: T, b: U, op: Op) -> object:
     return r
 
 
+def richcompare1[T, U](a: T, b: U, op: Op) -> object:
+    """`a op b` for a comparison `op`, or `NotImplemented` when no method of
+    `a` or `b` gives a value, as `do_richcompare` of CPython. The reflected
+    method of an object of a subclass on the right comes first, and the
+    reflected method runs even for two objects of the same class."""
+    checked = reflected_first(a, op, b)
+    if checked:
+        r = reflected(b, op, a)
+        if r is not NotImplemented:
+            return r
+    r = special(a, op, b)
+    if r is not NotImplemented or checked:
+        return r
+    return reflected(b, op, a)
+
+
+def richcompare[T, U](a: T, b: U, op: Op) -> object:
+    """`a op b` for an order `op`, as `<`."""
+    r = richcompare1(a, b, op)
+    if r is NotImplemented:
+        raise TypeError(
+            "'"
+            + op_symbol(op)
+            + "' not supported between instances of '"
+            + type_name(a)
+            + "' and '"
+            + type_name(b)
+            + "'"
+        )
+    return r
+
+
 def unsupported[T, U](symbol: str, a: T, b: U) -> str:
     """The message of the `TypeError` of the operator of `symbol` on `a` and
     `b`."""
