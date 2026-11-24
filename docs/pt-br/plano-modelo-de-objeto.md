@@ -57,11 +57,10 @@ A base segue o Python nos números. Um `bool` é um `int`, um parâmetro
 typeshed fica sem modificações nessas partes. Três regras ficam como
 escolha dos níveis do aluno, em lints do engine: um `bool` não entra em
 aritmética, um `int` não vira `float` sem `float()`, nem num operador
-nem num parâmetro, e `int ** float` é recusado. A representação de cada
-lugar segue os valores que chegam a ele, como diz a seção A
-representação. Um genérico que junta `int` e `float`, como `max(x, n)`,
-`sum([1.5], 0)` ou `[1, 2.5]`, segue o CPython. O resultado é
-`int | float`, no valor uniforme, com o `float` em caixa, e
+nem num parâmetro, e `int ** float` é recusado. A seção A representação
+diz onde um valor fica direto. Um genérico que junta `int` e `float`,
+como `max(x, n)`, `sum([1.5], 0)` ou `[1, 2.5]`, segue o CPython. O
+resultado é `int | float`, no valor uniforme, com o `float` em caixa, e
 `max(2.5, 3)` dá `3`. A cópia com `f64` entra só onde o tipo é `float`
 exato.
 
@@ -94,7 +93,7 @@ não só no `__init__`. Um campo pode ficar sem valor, e lê-lo assim
 lança o `AttributeError` do CPython, `'P' object has no attribute 'z'`.
 Um campo sempre tem valor quando, em toda classe concreta que o tem, o
 `__init__` o atribui em todo caminho antes de qualquer leitura de
-`self`. A análise do programa segue, para cada classe concreta, a cadeia
+`self`. O compilador segue, para cada classe concreta, a cadeia
 de `__init__` pelas chamadas a `super().__init__()`, e uma chamada a um
 método de `self` antes da atribuição conta como leitura. Assim, com
 `class Q(P)` e um `__init__` de `Q` que não chama o de `P`, os campos de
@@ -177,34 +176,34 @@ Uma lambda sem parâmetros tem o tipo do corpo e não precisa de contexto.
 Uma função aninhada tem assinatura como as outras. `nonlocal` e `global`
 entram.
 
-## A análise do programa
+## O mundo fechado e o wasm-opt
 
 O mundo é fechado. O compilador vê o programa inteiro e o prelude, e
 nenhuma classe ou método aparece em tempo de execução. Isso vale para um
 programa, compilado inteiro de uma vez. O REPL fica para o fim, com um
 projeto próprio.
 
-Por isso uma análise só, um ponto fixo sobre o programa inteiro, dá para
-cada lugar o conjunto das classes de tempo de execução que podem chegar
-a ele, como a análise de pontos-para do GraalVM Native Image. Um lugar é
-uma variável, um parâmetro, um retorno, um campo, os itens de uma
-coleção criada num ponto do programa ou o `T` de uma cópia. Os braços de
-um despacho são o conjunto no receptor, com a busca de métodos na
-hierarquia. A representação de um lugar sai do conjunto, e `{int}` fica
-em `i32` e `{int, bool}` no valor uniforme. O campo de identidade existe
-nas classes que chegam a `id`, ao `hash` padrão ou ao `repr` padrão, e
-um campo que pode ficar sem valor é mais um fato da mesma análise. Ela
-substitui o RTA, e cada caminho novo, como um contêiner ou um `T`, entra
-nela uma vez só.
+O compilador não faz uma análise de fluxo do programa. Ele decide só o
+que o wasm não consegue mudar depois, que é se o programa é aceito e a
+representação de cada lugar, e a representação sai do tipo que o ty dá.
+Os braços de um despacho são as classes que o programa instancia, pelo
+RTA de `compiler/src/lower/class.rs`, com a busca de métodos na
+hierarquia. O que uma análise do programa ganharia a mais é desempenho,
+e o `wasm-opt`, do Binaryen, faz esse serviço. Com `--closed-world`, o
+`--gufa` calcula o conteúdo possível de cada local, campo e parâmetro e
+troca um `call_ref` ou uma cadeia de `ref.test` de resultado conhecido
+por uma chamada direta. O `--abstract-type-refining` e o
+`--type-refining` estreitam os tipos, e o inlining faz o resto. O
+`wasm-opt` entra no passo 8, como etapa opcional para um programa
+grande, como o pygments, pelo crate `wasm-opt`, com licença Apache-2.0,
+como no jwonder. Um programa do aluno é curto e não passa por ele.
 
-A análise também guia a única forma de cópia de função. Uma função ganha
-uma cópia por contexto de chamada, e a chave da cópia é o que a análise
-sabe dos argumentos, como a representação de cada um, a classe exata
-quando há uma só e o código de uma closure conhecida. A cópia de um
-parâmetro `float` que recebe um `int`, a cópia de um genérico por
-representação e a cópia de uma função de ordem superior pelo código do
-argumento são casos dessa regra. Há um limite só de cópias por função,
-como as 32 do Gleam, e além dele a função usa a cópia de referência.
+Por isso a função não ganha cópia por contexto de chamada. Uma função
+genérica tem uma cópia por representação, como diz a seção Genéricos, e
+nenhuma outra. Entre o código simples e o rápido, o compilador fica com
+o simples onde o `wasm-opt` pode fazer o resto. Isto substitui a
+análise de pontos-para e a cópia por contexto que este plano previa em
+22/nov/2026.
 
 ## A representação
 
@@ -253,15 +252,14 @@ continua recusado pelo lint `is-comparison`.
 
 Um valor de tipo exato fica direto. `int` e `bool` são `i32`, e `float`
 é `f64`, nas variáveis locais, nos parâmetros, nos retornos e nos
-campos. O tipo exato de um lugar vem dos valores que chegam a ele, e não
-da anotação, porque na base um `int` anotado aceita um `bool` e um
-`float` anotado aceita um `int`. A análise do programa acha os lugares a
-que pode chegar um `bool` onde se espera um `int`, ou um `int` onde se
-espera um `float`. Esses lugares ficam no valor uniforme, e
-`self.x: float = 1` seguido de `print(self.x)` imprime `1`. Um parâmetro
-ganha uma cópia da função por representação do argumento. Com os lints
-dos níveis, nenhum desses valores chega, e todo lugar fica direto sem
-que o compilador precise saber o nível. O valor só vai para a referência
+campos. A representação de um lugar sai do tipo que o ty dá a ele. Na
+base, porém, um `int` anotado aceita um `bool`, e um `float` anotado
+aceita um `int`, e um lugar direto perderia a classe do valor, como em
+`self.x: float = 1` seguido de `print(self.x)`, que imprime `1` no
+CPython. O passo 3 decide entre recusar a conversão que perde a classe e
+pôr o lugar no valor uniforme, sem análise do programa. Com os lints dos
+níveis, nenhum desses valores chega, e todo lugar fica direto sem que o
+compilador precise saber o nível. O valor só vai para a referência
 quando entra numa união, numa coleção de itens de referência ou num `T`.
 Uma operação entre tipos exatos sai direta, sem despacho.
 
@@ -282,8 +280,8 @@ IR diz a intenção com os nós `Dispatch`, `IsInstance`, `Implements` e
 wasm. Com um corpo possível, a chamada é direta. Com poucos, é uma
 cadeia de `ref.test` contra os tipos exatos `final`. Com muitos, é um id
 de classe com um `br_table` que leva a chamadas diretas. A [fatia
-6](plano-fatia-6-classes.md) mediu essas formas no V8, sem o `wasm-opt`,
-que o spython não roda. A vtable perdeu em todos os casos, de 15% a 50%,
+6](plano-fatia-6-classes.md) mediu essas formas no V8, sem o `wasm-opt`.
+A vtable perdeu em todos os casos, de 15% a 50%,
 porque o V8 só põe em linha um `call_ref` num ponto quase monomórfico, e
 um teste contra um tipo sem `final` custou o dobro do teste `final`.
 
@@ -313,9 +311,11 @@ em linha a adaptadora de um braço.
 
 O protocolo dos operadores fica escrito uma vez no prelude, em Python,
 nas funções `binary_op`, `inplace_op` e `richcompare`, que espelham o
-`abstract.c` e o `object.c` do CPython. A cópia por contexto especializa
-essas funções em cada ponto, e entre tipos exatos sobra a operação
-direta. O protocolo segue o CPython em cinco regras, e cada uma ganha um
+`abstract.c` e o `object.c` do CPython. Entre tipos builtin exatos, a
+lowering emite a operação direta, como hoje. Onde entra uma classe do
+aluno ou uma união, ela chama a função do prelude, e num programa grande
+o `wasm-opt` põe a chamada em linha e corta os testes que não podem
+passar. O protocolo segue o CPython em cinco regras, e cada uma ganha um
 teste que compara com ele no passo 4. Numa operação aritmética,
 se o operando da direita é de uma subclasse do da esquerda e sobrescreve
 o método refletido, ele roda primeiro, e `V(1) + W(2)`, com `W(V)`
@@ -344,13 +344,13 @@ Uma função ou classe genérica tem uma cópia por representação de valor,
 e não uma por tipo. `float` tem uma cópia em que `T` é `f64`, e todos os
 outros tipos dividem uma cópia em que `T` é um `(ref null eq)` e as
 operações sobre `T` despacham. Assim `List[float]` guarda `f64`, e
-`sum`, `max` e um laço numérico sobre ela não alocam nem despacham. Pela
-análise do programa, a cópia `f64` só serve quando nenhum `int` pode
-chegar a `T`. É o que o .NET faz, com uma cópia por tipo de valor e uma
-para todas as referências. Uma `List[int]` fica na cópia de referência,
-em que o `i31ref` não aloca, e um `True` guardado nela continua `True`.
-Uma cópia em que `T` é `i32` só entra se a medida do passo 5 no V8
-mostrar ganho, e então só onde nenhum `bool` pode chegar a `T`. Isto
+`sum`, `max` e um laço numérico sobre ela não alocam nem despacham. A
+cópia `f64` serve onde o ty dá `float` a `T`, com a escolha do passo 3
+para um `int` que chega a um lugar `float`. É o que o .NET faz, com uma
+cópia por tipo de valor e uma para todas as referências. Uma `List[int]`
+fica na cópia de referência, em que o `i31ref` não aloca, e um `True`
+guardado nela continua `True`. Uma cópia em que `T` é `i32` só entra se
+a medida do passo 5 no V8 mostrar ganho que o `wasm-opt` não dá. Isto
 substitui a decisão de 21/nov da fatia 7 sobre `int` e `bool` nas
 coleções.
 
@@ -359,10 +359,7 @@ pede itens de referência, como `Sequence[float | str]`,
 `Iterable[object]` ou `object`, o que o ty aceita pela covariância. O
 valor é o mesmo objeto, e os métodos chegam pelo despacho da classe
 exata, como `List[float]`, que encaixota cada item lido. Assim a
-identidade e a mutação valem dos dois lados. Quando a análise mostra que
-só uma `List[float]` chega ao parâmetro, a função ganha a cópia com
-itens `f64`, e a visão de referência fica para o parâmetro em que chegam
-representações misturadas.
+identidade e a mutação valem dos dois lados.
 
 Um `T` com limite, como `def maior[T: Comparable](a: T, b: T)`, garante
 ao checker que o método existe. O despacho continua em tempo de
@@ -396,12 +393,10 @@ variância do `Callable`. `==`, `hash`, `is` e `repr` da adaptadora são
 os da original. Um objeto com `__call__` passa como ele mesmo, e a
 chamada por um `Callable` despacha pelo `__call__` da classe.
 
-Uma função de ordem superior é especializada pelo código do argumento
-quando ele é conhecido no ponto da chamada, como uma lambda literal, o
-nome de uma função ou um método de classe exata. Em
-`sorted(xs, key=lambda p: p.idade)`, a cópia de `sorted` chama o `key`
-com um `call` direto, que o V8 pode pôr em linha. O valor passado
-continua sendo a mesma closure.
+Uma função de ordem superior não ganha cópia pelo código do argumento.
+Em `sorted(xs, key=lambda p: p.idade)`, `sorted` chama o `key` por um
+`call_ref`. Num programa grande, o `wasm-opt` troca essa chamada por uma
+direta quando só uma closure chega a ela.
 
 ## A ordem
 
@@ -415,13 +410,13 @@ que comparam com o CPython. O alvo de cada passo é o pygments.
    checker se fecham.
 2. Os operadores, a ordem e as chamadas de método sobre um valor
    uniforme despacham pela classe, e saem as recusas `unsupported` de
-   `expr.rs`, `special.rs`, `tuple.rs` e `mod.rs`. A análise do
-   programa entra no lugar do RTA e decide a representação de um lugar
-   `int` ou `float`.
+   `expr.rs`, `special.rs`, `tuple.rs` e `mod.rs`, com o protocolo em
+   Rust (2a). Depois, o protocolo passa para as funções do prelude da
+   seção O despacho (2b).
 3. Os números seguem o Python. O `strict_numbers` sai do engine e do
    fork, no checker e no compilador ao mesmo tempo, e um parâmetro
-   `float` aceita um `int`, pela cópia por representação. As três regras
-   numéricas viram lints dos níveis.
+   `float` aceita um `int`, pela escolha da seção A representação. As
+   três regras numéricas viram lints dos níveis.
 4. O item 32 da fatia 7 junta o despacho em `emit/dispatch.rs`, sem
    mudar a saída, e os operadores e os métodos especiais passam a
    despachar por ele.
@@ -431,8 +426,8 @@ que comparam com o CPython. O alvo de cada passo é o pygments.
 6. As funções, as classes genéricas e os protocolos do aluno compilam.
 7. As closures ganham `nonlocal`, o método ligado e o lambda lifting
    (itens 43 e 45 da fatia 7).
-8. As funções de ordem superior são especializadas pelo código do
-   argumento.
+8. O `wasm-opt` entra como etapa opcional da compilação, para um
+   programa grande.
 9. Os geradores, antecipados da fatia 11.
 10. O `re` vira um builtin sobre um motor de regex compilado para wasm,
     como `compiler/builtins`. O candidato é o `sre_engine` do
