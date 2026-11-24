@@ -1190,32 +1190,23 @@ impl<'a> Lowering<'a, '_> {
                     let (left_value, right_value) = (self.expr(left)?, self.expr(right)?);
                     // `NotImplemented` is no other value, so a uniform value
                     // is it when it is the same reference.
-                    if [&left_value, &right_value]
+                    let pair = if [&left_value, &right_value]
                         .iter()
                         .any(|value| matches!(value, Expr::NotImplemented))
                     {
                         let uniform = |value| self.coerce(value, Rep::Uniform);
-                        let (left, right) = uniform(left_value)
-                            .zip(uniform(right_value))
-                            .ok_or_else(|| {
-                                unsupported(c, "is between values that are not objects")
-                            })?;
-                        let is = Expr::Is(Box::new(left), Box::new(right));
-                        return Ok(match op {
-                            ast::CmpOp::Is => is,
-                            _ => Expr::Not(Box::new(is)),
-                        });
-                    }
-                    let (left_rep, right_rep) = (left_value.rep(), right_value.rep());
-                    match (
-                        reference(left, left_value, right_rep),
-                        reference(right, right_value, left_rep),
-                    ) {
-                        (Some(left), Some(right)) => Expr::Is(Box::new(left), Box::new(right)),
-                        _ => {
-                            return Err(unsupported(c, "is between values that are not objects"));
-                        }
-                    }
+                        uniform(left_value).zip(uniform(right_value))
+                    } else {
+                        let (left_rep, right_rep) = (left_value.rep(), right_value.rep());
+                        reference(left, left_value, right_rep).zip(reference(
+                            right,
+                            right_value,
+                            left_rep,
+                        ))
+                    };
+                    let (left, right) = pair
+                        .ok_or_else(|| unsupported(c, "is between values that are not objects"))?;
+                    Expr::Is(Box::new(left), Box::new(right))
                 }
             };
             return Ok(match op {
