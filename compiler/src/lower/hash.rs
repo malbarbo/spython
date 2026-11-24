@@ -270,8 +270,27 @@ impl Lowering<'_, '_> {
         let owner = match self.hash_source(class) {
             Source::Method(func) | Source::Copy(func) => self.receiver(func),
             Source::Fields(owner) | Source::Name(owner) => owner,
-            Source::Unhashable | Source::Identity => {
-                unreachable!("a table of a class without a hash")
+            // A field of a tuple in the `hash` of a uniform value may be an
+            // object without a `hash`, which raises, or with the `hash` of
+            // its identity.
+            source @ (Source::Unhashable | Source::Identity) => {
+                if let Some(func) = self.classes.borrow().get(class).own_hash {
+                    return Ok(func);
+                }
+                let object = widen(param(0, Rep::Object(class)), Rep::Uniform);
+                let hash = match source {
+                    Source::Unhashable => {
+                        self.prelude_call_at("dict", "unhashable", vec![object], Site::NONE)?
+                    }
+                    _ => Expr::Hash(Box::new(object)),
+                };
+                let func = self.generated(
+                    vec![Rep::Object(class)],
+                    Rep::Hash,
+                    vec![Stmt::Return(Some(hash))],
+                );
+                self.classes.borrow_mut().get_mut(class).own_hash = Some(func);
+                return Ok(func);
             }
         };
         if let Some(func) = self.classes.borrow().get(owner).own_hash {

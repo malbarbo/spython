@@ -1106,3 +1106,17 @@ fn a_mapping_of_tuples_that_may_be_named_is_unsupported() {
         ("an iterable whose items do not convert", "m")
     );
 }
+
+#[test]
+fn a_tuple_with_a_list_in_a_uniform_key_raises_unhashable() {
+    same_as_cpython(
+        "a_tuple_with_a_list_in_a_uniform_key_raises_unhashable",
+        indoc! {"
+            d: dict[int | str, int] = {1: 2}
+            t = (1, [2])
+            print(t, d)
+            k: object = t
+            print(k in d)
+        "},
+    );
+}
