@@ -59,6 +59,10 @@ against the tree on 2026-11-19, at the commit that edits this line.
 - A call in the prelude has to pass every argument, since the defaults of
   a function of the prelude are not globals; `find(s, sep)` fails with "a
   call with these arguments" at the call of the program.
+- A program that reads `NotImplemented`, as a `return NotImplemented` in
+  `__eq__`, is refused with "a name that the module does not assign".
+  Only the prelude reads it, since the compiler has no `repr` of it and a
+  method of the program gives no `NotImplemented` to the protocol.
 - A recursion that fills the stack becomes `RecursionError` under
   wasmtime only (`compiler/src/trap.rs`); deno and the browser do not
   translate the trap.
@@ -86,8 +90,10 @@ against the tree on 2026-11-19, at the commit that edits this line.
   of its own, so about 12 places of `lower/` test for it by hand, and
   `uniform_tuple_eq` copies both tuples to a `Tuple` of `object` to
   compare a tuple with one of another class. The general fix gives the
-  tuple those methods, and lets an `__eq__` of the prelude decline, as
-  `NotImplemented` does (the /simplify of 7b and 7c, S18, S20 and S21).
+  tuple those methods, and lets an `__eq__` of the prelude give the
+  `NotImplemented` that the prelude has now. `first` and `operator_arm`
+  in `lower/special.rs` then lose their rules for a container and for a
+  tuple of a fixed length (the /simplify of 7b and 7c, S18, S20 and S21).
 - CPython 3.13.15 deletes `__file__` and `__cached__` before the
   traceback, so the NameError candidates change; when Debian moves past
   3.13.5, the two tests of the 750 limit and the table of globals change.
