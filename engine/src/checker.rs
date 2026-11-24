@@ -21,7 +21,7 @@ use ty_module_resolver::{ImportingFile, ModuleName, resolve_module};
 use ty_project::Db;
 use ty_python_semantic::lint::LintMetadata;
 use ty_python_semantic::types::{KnownClass, KnownFunction, Type};
-use ty_python_semantic::{HasType, SemanticModel};
+use ty_python_semantic::{HasType, SemanticModel, is_suppression_comment};
 
 use crate::lints::{
     BARE_EXPRESSION, BOOL_IN_ARITHMETIC, CHAINED_COMPARISON, DYNAMIC_TYPE,
@@ -206,7 +206,7 @@ impl Checker<'_> {
                          rename `{text}`"
                     ),
                 ),
-                TokenKind::Comment if is_ignore_comment(text) => self.push(
+                TokenKind::Comment if is_suppression_comment(text) => self.push(
                     &IGNORE_COMMENT,
                     token.range(),
                     "This comment hides errors from the checker; spython checks every line"
@@ -1747,58 +1747,6 @@ fn known_function(model: &SemanticModel, expr: &Expr) -> Option<KnownFunction> {
     expr.inferred_type(model)
         .and_then(Type::as_function_literal)
         .and_then(|function| function.known(model.db()))
-}
-
-/// Returns `true` if `comment` holds a `type: ignore` or `ty: ignore`, as ty
-/// reads one, `false` otherwise. A comment can hold several, each after its
-/// own `#`, as in `# fmt: off # type: ignore`. After `ignore`, ty wants the
-/// end of the comment, a space, or a list of codes with its `]`.
-fn is_ignore_comment(comment: &str) -> bool {
-    comment.match_indices('#').any(|(i, _)| {
-        let part = comment[i + 1..].trim_start();
-        let Some(rest) = part
-            .strip_prefix("type")
-            .or_else(|| part.strip_prefix("ty"))
-        else {
-            return false;
-        };
-        let Some(rest) = rest.trim_start().strip_prefix(':') else {
-            return false;
-        };
-        let Some(rest) = rest.trim_start().strip_prefix("ignore") else {
-            return false;
-        };
-        let after = rest.trim_start();
-        let spaced = after.len() < rest.len();
-        match after.strip_prefix('[') {
-            Some(codes) => is_code_list(codes),
-            None => spaced || rest.is_empty(),
-        }
-    })
-}
-
-/// Returns `true` if `codes`, the text after the `[` of a `type: ignore`,
-/// starts with a list of codes and its `]`, as ty reads one, `false`
-/// otherwise. A code starts with a letter, and a comma may follow the last.
-fn is_code_list(codes: &str) -> bool {
-    let mut rest = codes;
-    loop {
-        rest = rest.trim_start();
-        if rest.starts_with(']') {
-            return true;
-        }
-        if !rest.starts_with(char::is_alphabetic) {
-            return false;
-        }
-        rest =
-            rest.trim_start_matches(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | ':'));
-        rest = rest.trim_start();
-        if let Some(next) = rest.strip_prefix(',') {
-            rest = next;
-        } else {
-            return rest.starts_with(']');
-        }
-    }
 }
 
 /// The value of `expr` when it is a `float` literal, with or without a unary
