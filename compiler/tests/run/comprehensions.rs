@@ -299,6 +299,19 @@ fn sum_with_a_str_start_raises_before_it_reads_the_items() {
     );
 }
 
+/// The truth of a value of a union without objects calls no method, so
+/// `any` and `all` take a generator of it.
+#[test]
+fn any_and_all_take_a_generator_of_a_union() {
+    same_as_cpython(
+        "any_and_all_take_a_generator_of_a_union",
+        indoc! {"
+            xs: list[int | str] = [1, '', 'a']
+            print(any(x for x in xs), all(x for x in xs), all(x for x in xs[2:]))
+        "},
+    );
+}
+
 #[test]
 fn a_consumer_takes_a_generator_expression() {
     same_as_cpython(

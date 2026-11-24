@@ -162,10 +162,13 @@ impl Lowering<'_, '_> {
         if let ast::Expr::Generator(generator) = arg {
             // CPython takes the truth in the frame of the code around the
             // generator, and the truth of an object may call a method.
-            if matches!(
-                self.rep_of(expr_shape(self.model(), &*generator.elt)),
-                Some(Rep::Object(_) | Rep::ObjectOrNone(_) | Rep::Uniform)
-            ) {
+            let shape = expr_shape(self.model(), &*generator.elt);
+            let objects = match self.rep_of(shape.clone()) {
+                Some(Rep::Object(_) | Rep::ObjectOrNone(_)) => true,
+                Some(Rep::Uniform) => !self.classes_in(shape).is_empty(),
+                _ => false,
+            };
+            if objects {
                 return Err(unsupported(arg, "any or all of a generator of objects"));
             }
             return self.generator(call, generator, consume);
