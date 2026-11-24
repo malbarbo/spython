@@ -66,19 +66,20 @@ fn min_and_max_outside_what_the_compiler_covers_have_their_own_message() {
         "}),
         "min or max of this iterable"
     );
-    assert_eq!(
-        unsupported(indoc! {"
-            def f(x: int | bool) -> None:
-                print(min(1, x))
-        "}),
-        "min or max of values of two types"
-    );
-    assert_eq!(
-        unsupported(indoc! {"
-            def f(x: int | float) -> None:
-                print(max(1, x))
-        "}),
-        "min or max of values of two types"
+}
+
+#[test]
+fn min_and_max_of_values_of_two_types_give_one_of_the_values() {
+    same_as_cpython(
+        "min_and_max_of_values_of_two_types_give_one_of_the_values",
+        indoc! {"
+            def f(x: int | bool, y: int | float) -> None:
+                print(min(1, x), max(1, x), max(1, y), min(y, 0.5, 2), max(True, 1), min(1, True))
+
+
+            f(True, 2.5)
+            f(0, 1)
+        "},
     );
 }
 

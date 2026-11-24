@@ -465,8 +465,9 @@ impl<'a> Lowering<'a, '_> {
         })
     }
 
-    /// `min` or `max` of two or more values of one type. An `int` and a
-    /// `bool` are two types here, because the result keeps its type.
+    /// `min` or `max` of two or more values. Values of two types, as an
+    /// `int` and a `bool`, go to the prelude in the uniform value, so the
+    /// result keeps its type.
     pub(super) fn min_max(&self, call: &ast::ExprCall, op: MinMaxOp) -> Result<Expr, Error> {
         if !call.arguments.keywords.is_empty() {
             return self.min_max_key(call, op);
@@ -483,12 +484,12 @@ impl<'a> Lowering<'a, '_> {
         for arg in rest {
             args.push(self.expr(arg)?);
         }
-        // The prelude compares the values that are not numbers or `str`s.
-        if !matches!(rep, Rep::Int | Rep::Bool | Rep::Float | Rep::Str) {
+        // The prelude compares the values that are not numbers or `str`s,
+        // and values of two types.
+        if !matches!(rep, Rep::Int | Rep::Bool | Rep::Float | Rep::Str)
+            || args.iter().any(|arg| arg.rep() != rep)
+        {
             return self.min_max_values(call, op, args);
-        }
-        if args.iter().any(|arg| arg.rep() != rep) {
-            return Err(unsupported(call, "min or max of values of two types"));
         }
         Ok(Expr::MinMax { op, args })
     }
