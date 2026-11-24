@@ -29,8 +29,8 @@ use crate::Error;
 use crate::cpython::dataclasses::{CLASS_NAMESPACE, mutable_default, mutable_default_frames};
 use crate::cpython::{Class, names};
 use crate::ir::{
-    Binding, ClassId, CmpOp, Expr, FuncId, GenericId, Literal, LogicOp, Place, Rep, Site, Stmt,
-    UserClass, VarId,
+    Binding, ClassId, CmpOp, Expr, Func, FuncId, GenericId, Literal, LogicOp, Place, Rep, Site,
+    Stmt, UserClass, VarId,
 };
 
 /// The classes of the module.
@@ -1223,12 +1223,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let body = self.class_statements(def, class, &fields, &defaults);
         let scope = self.scope.take().expect("the scope of the class");
         let (body, mutable) = body?;
-        // The body of a class reads no variable of its own.
-        debug_assert!(scope.vars.list.is_empty(), "a variable in a class");
         let mut stmts = Vec::new();
         if !body.is_empty() {
             let func = self.reserve(Vec::new(), Rep::None);
-            self.define(func, true, body);
+            // The variables of the body are the hidden ones that hold a
+            // value, as for a split of a union by type.
+            let code = Func::new(true, 0, scope.vars.list, Rep::None, body);
+            self.lowered.borrow_mut().insert(func.index(), code);
             // CPython shows the statement from the keyword on, without the
             // decorator.
             let start = self.source()[..usize::from(def.name.start())]

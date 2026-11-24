@@ -98,6 +98,31 @@ fn a_call_before_the_class_raises_name_error() {
 
 /// The `class` statement evaluates each default once, in the order of the
 /// text, and a call without the argument takes the default.
+/// A default with an operand of a union splits it by type, and holds it
+/// in a variable of the body of the class.
+#[test]
+fn a_default_splits_a_union_by_type() {
+    same_as_cpython(
+        "a_default_splits_a_union_by_type",
+        indoc! {"
+            from dataclasses import dataclass
+
+
+            def g(x: int) -> int | float:
+                return x
+
+
+            @dataclass
+            class P:
+                c: float = g(2) / 2
+                d: float = g(3) * 1.5
+
+
+            print(P())
+        "},
+    );
+}
+
 #[test]
 fn the_class_evaluates_the_defaults() {
     same_as_cpython(
