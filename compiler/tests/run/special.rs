@@ -355,6 +355,56 @@ fn the_arithmetic_operators_call_the_special_methods() {
     );
 }
 
+/// An arithmetic operator on two objects whose classes come when the
+/// program runs picks each method by the classes of the two objects.
+#[test]
+fn an_arithmetic_operator_picks_the_methods_by_the_classes_of_the_objects() {
+    same_as_cpython(
+        "an_arithmetic_operator_picks_the_methods_by_the_classes_of_the_objects",
+        indoc! {"
+            class V:
+                def tag(self) -> str:
+                    return 'V'
+
+                def __add__(self, other: 'V') -> str:
+                    return 'V.add ' + other.tag()
+
+                def __radd__(self, other: 'V') -> str:
+                    return 'V.radd ' + other.tag()
+
+
+            class W(V):
+                def tag(self) -> str:
+                    return 'W'
+
+                def __radd__(self, other: 'V') -> str:
+                    return 'W.radd ' + other.tag()
+
+
+            class U(V):
+                def tag(self) -> str:
+                    return 'U'
+
+                def __add__(self, other: 'V') -> str:
+                    return 'U.add ' + other.tag()
+
+
+            class R(V):
+                def tag(self) -> str:
+                    return 'R'
+
+
+            def add(x: V, y: V) -> str:
+                return x + y
+
+
+            for x in [V(), W(), U(), R()]:
+                for y in [V(), W(), U(), R()]:
+                    print(x.tag(), y.tag(), add(x, y))
+        "},
+    );
+}
+
 /// The traceback has the frame of the method after the frame of the line
 /// of the operator.
 #[test]

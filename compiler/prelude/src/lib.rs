@@ -20,6 +20,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("list.py", include_str!("../python/list.py")),
     ("math.py", include_str!("../python/math.py")),
     ("number.py", include_str!("../python/number.py")),
+    ("operators.py", include_str!("../python/operators.py")),
     ("percent.py", include_str!("../python/percent.py")),
     ("range.py", include_str!("../python/range.py")),
     ("sequence.py", include_str!("../python/sequence.py")),

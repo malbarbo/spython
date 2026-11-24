@@ -1095,6 +1095,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 return Ok(self.type_name(*value, node));
             }
             "kind_of" => arg().map(|value| self.kind_of(*value)),
+            "special" | "reflected" | "reflected_first" => {
+                let (x, op, y) = (arg(), arg(), arg());
+                let op = match op.as_deref() {
+                    Some(Expr::Int(code)) => Op::of_code(*code),
+                    _ => None,
+                };
+                let op = op.expect("an operator of a copy");
+                let (x, y) = (*x.expect("an object"), *y.expect("an operand"));
+                return match name {
+                    "reflected_first" => Ok(self.reflected_first(op, x, y)),
+                    _ => self.special_of(call, (op, name == "reflected"), x, y),
+                };
+            }
+            "same_class" => {
+                return Ok(self.same_class(*arg().expect("an object"), *arg().expect("an object")));
+            }
+            "op_symbol" => match arg().as_deref() {
+                Some(Expr::Int(code)) => Op::of_code(*code).map(|op| Expr::Str(op.symbol())),
+                _ => None,
+            },
             "as_bool" => arg().map(|value| self.as_rep(*value, Rep::Bool)),
             "as_int" => arg().map(|value| self.as_rep(*value, Rep::Int)),
             "as_float" => arg().map(|value| self.as_rep(*value, Rep::Float)),
