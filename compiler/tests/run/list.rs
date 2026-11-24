@@ -460,6 +460,19 @@ fn lists_compare_by_their_first_items_that_differ() {
 }
 
 #[test]
+fn sorted_of_a_union_without_an_order_raises_type_error() {
+    same_as_cpython(
+        "sorted_of_a_union_without_an_order_raises_type_error",
+        indoc! {"
+            ys: list[int | str] = [2, 1]
+            print(sorted(ys), max(ys))
+            xs: list[int | str] = [1, 'a']
+            print(sorted(xs))
+        "},
+    );
+}
+
+#[test]
 fn an_order_of_lists_of_items_without_the_order_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"
