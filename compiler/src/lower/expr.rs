@@ -1706,7 +1706,7 @@ impl<'a> Lowering<'a, '_> {
                 site: self.site(node.range()),
             });
         }
-        let base = self.int_value(left, left_node)?;
+        let base = int_of(left, left_node)?;
         let exp = self.int_value(right, right_node)?;
         if negative == Some(false) {
             return Ok(Expr::IntPow {
@@ -1796,25 +1796,51 @@ impl<'a> Lowering<'a, '_> {
         self.int_value(self.expr(operand)?, operand)
     }
 
-    /// `lowered`, the value of `operand`, as an `int`.
-    pub(super) fn int_value(&self, lowered: Expr, operand: &impl Ranged) -> Result<Expr, Error> {
-        match lowered.rep() {
-            Rep::Int => Ok(lowered),
-            Rep::Bool => Ok(Expr::BoolAsInt(Box::new(lowered))),
-            Rep::Float
-            | Rep::Str
-            | Rep::None
-            | Rep::StrOrNone
-            | Rep::Uniform
-            | Rep::Object(_)
-            | Rep::ObjectOrNone(_)
-            | Rep::Array(_)
-            | Rep::Hash
-            | Rep::Func(_) => Err(unsupported(
-                operand,
-                "an operator on a value that is not an int",
-            )),
+    /// `lowered`, the value of `operand`, as an `int`. A uniform value of
+    /// `int` or `bool` alone gives its `int`, which is 0 or 1 for a `bool`.
+    pub(super) fn int_value(
+        &self,
+        lowered: Expr,
+        operand: &(impl HasType + Ranged),
+    ) -> Result<Expr, Error> {
+        let int = |shape: &Shape| {
+            matches!(
+                shape,
+                Shape::Int | Shape::IntLit(_) | Shape::Bool | Shape::BoolLit(_)
+            )
+        };
+        let ints = match expr_shape(self.model(), operand) {
+            Some(Shape::Union(shapes)) => shapes.iter().all(int),
+            shape => shape.as_ref().is_some_and(int),
+        };
+        if lowered.rep() == Rep::Uniform && ints {
+            return Ok(Expr::Narrow {
+                value: Box::new(lowered),
+                rep: Rep::Int,
+            });
         }
+        int_of(lowered, operand)
+    }
+}
+
+/// `lowered`, the value of `operand`, an `int` or a `bool`, as an `int`.
+pub(super) fn int_of(lowered: Expr, operand: &impl Ranged) -> Result<Expr, Error> {
+    match lowered.rep() {
+        Rep::Int => Ok(lowered),
+        Rep::Bool => Ok(Expr::BoolAsInt(Box::new(lowered))),
+        Rep::Float
+        | Rep::Str
+        | Rep::None
+        | Rep::StrOrNone
+        | Rep::Uniform
+        | Rep::Object(_)
+        | Rep::ObjectOrNone(_)
+        | Rep::Array(_)
+        | Rep::Hash
+        | Rep::Func(_) => Err(unsupported(
+            operand,
+            "an operator on a value that is not an int",
+        )),
     }
 }
 

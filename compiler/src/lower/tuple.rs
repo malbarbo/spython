@@ -7,7 +7,7 @@ use ty_python_semantic::types::KnownClass;
 use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
 use super::class::{Kind, generated_call, if_exact, param};
-use super::expr::float_value;
+use super::expr::{float_value, int_of};
 use super::special::Operand;
 use super::{Lowering, read, unsupported};
 use crate::Error;
@@ -344,7 +344,7 @@ impl Lowering<'_, '_> {
                 let tuple = self
                     .items_as(read(tuple), copy)
                     .ok_or_else(|| unsupported(expr, "an operator on tuples"))?;
-                let count = self.int_value(read(count), expr)?;
+                let count = int_of(read(count), expr)?;
                 let mul = self.method_func(copy, name).expect("Tuple has __mul__");
                 generated_call(mul, vec![tuple, count], rep, site)
             }
@@ -1196,10 +1196,7 @@ impl Lowering<'_, '_> {
                 float_value(ours, &anywhere)?,
                 float_value(theirs, &anywhere)?,
             ),
-            _ => (
-                self.int_value(ours, &anywhere)?,
-                self.int_value(theirs, &anywhere)?,
-            ),
+            _ => (int_of(ours, &anywhere)?, int_of(theirs, &anywhere)?),
         };
         Ok(Expr::Compare(Box::new(ours), vec![(op, theirs)]))
     }

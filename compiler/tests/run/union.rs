@@ -1748,3 +1748,19 @@ fn a_bool_in_a_union_is_an_int_after_isinstance() {
         "},
     );
 }
+
+#[test]
+fn a_union_of_int_and_bool_is_an_index_and_a_count() {
+    same_as_cpython(
+        "a_union_of_int_and_bool_is_an_index_and_a_count",
+        indoc! {"
+            def show(xs: list[str], s: str, i: int | bool) -> None:
+                print(xs[i], s[i], s[i:], [k for k in range(i)])
+
+
+            show(['a', 'b', 'c'], 'xyz', True)
+            show(['a', 'b', 'c'], 'xyz', 2)
+            show(['a', 'b', 'c'], 'xyz', False)
+        "},
+    );
+}
