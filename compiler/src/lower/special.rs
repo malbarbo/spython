@@ -8,7 +8,6 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 use super::class::{generated_call, if_exact, param, try_if_exact, widen};
 use super::{Lowering, TypeArg, unsupported};
 use crate::Error;
-use crate::cpython::Class;
 use crate::ir::{ClassId, CmpOp, Expr, FuncId, LogicOp, Rep, Site, Stmt};
 
 /// A lowered operand, with the type that the checker gives it.
@@ -332,14 +331,12 @@ impl Lowering<'_, '_> {
         )
     }
 
-    /// `left op right` of an arithmetic operator at `node`, where an
-    /// operand is an object, as CPython finds it. The reflected method of
-    /// the right object, as `__radd__` for `+`, comes first when its class
-    /// descends from the class of the left object and has a reflected
-    /// method other than the one of the left class. Then comes the method
-    /// of the left object, as `__add__`, and then the reflected method of
-    /// the right object. The checker proves that one of them has the
-    /// method.
+    /// `left op right` of an arithmetic operator at `node`, or `left op=
+    /// right` when `augmented` holds, where an operand is an object. The
+    /// function `binary_op` or `inplace_op` of the prelude follows the
+    /// protocol of CPython, and its value has the join of the results of
+    /// the methods that it may call. Between two builtin values, as two
+    /// lists, the method of the left one gives the value.
     pub(super) fn special_arith(
         &self,
         node: &impl Ranged,
@@ -354,14 +351,26 @@ impl Lowering<'_, '_> {
         }) {
             return Err(unsupported(node, "an operator on an object of a union"));
         }
-        let method = |class, name| self.method_func(class, name).map(|func| (func, false));
+        let inplace = inplace_method(op).filter(|_| augmented);
+        let method = |class, name| self.method_func(class, name);
         let lefts = self.classes_of(left.rep(), || None);
         let rights = self.classes_of(right.rep(), || None);
+        // A method of the program gives no `NotImplemented`, so an object
+        // whose class has the method of the assignment, as `__iadd__`,
+        // never reaches the protocol of `left op right`.
+        let assigned = |class| inplace.and_then(|inplace| method(class, inplace));
+        let binary = lefts.is_empty() || lefts.iter().any(|class| assigned(*class).is_none());
         let rets = lefts
             .iter()
-            .filter_map(|class| method(*class, name))
-            .chain(rights.iter().filter_map(|class| method(*class, reflected)))
-            .map(|(func, _)| self.funcs.borrow().get(func).ret)
+            .map(|class| assigned(*class).or_else(|| method(*class, name)))
+            .chain(
+                rights
+                    .iter()
+                    .filter(|_| binary)
+                    .map(|class| method(*class, reflected)),
+            )
+            .flatten()
+            .map(|func| self.funcs.borrow().get(func).ret)
             .collect::<Vec<_>>();
         if rets.is_empty() {
             return Err(unsupported(node, "this operator on an object"));
@@ -369,82 +378,39 @@ impl Lowering<'_, '_> {
         let ret = self
             .join_all(rets)
             .ok_or_else(|| unsupported(node, "methods of an operator with results of two types"))?;
-        if !augmented {
-            let site = self.site(node.range());
-            // Between two builtin values, as two lists, the method of the
-            // left one gives the value.
-            if let Rep::Object(class) = left.rep()
-                && [left.rep(), right.rep()]
-                    .iter()
-                    .all(|rep| self.is_builtin(*rep))
-                && let Some((func, _)) = method(class, name)
-            {
-                let call = self.call_operator(node, func, left, right, site)?;
-                return Ok(self.coerce(call, ret).expect("the join holds every result"));
-            }
-            // A type variable of the prelude takes no `None`, which is a
-            // uniform value with no class.
-            let operand = |value: Expr| match value.rep() {
-                Rep::None => self
-                    .coerce(value, Rep::Uniform)
-                    .expect("a uniform value holds None"),
-                _ => value,
-            };
-            let code = Expr::Int(Op::Arith(op).code());
-            let args = vec![operand(left), operand(right), code];
-            // A uniform operand here is `None`, of no class.
-            let hints: Vec<_> = args
+        let site = self.site(node.range());
+        if let Rep::Object(class) = left.rep()
+            && [left.rep(), right.rep()]
                 .iter()
-                .map(|arg| {
-                    (arg.rep() == Rep::Uniform).then(|| TypeArg {
-                        rep: Rep::Uniform,
-                        classes: Vec::new(),
-                    })
-                })
-                .collect();
-            let call =
-                self.module_call_hinted("operators", node, "binary_op", (args, &hints), site)?;
-            return Ok(self.as_rep(call, ret));
+                .all(|rep| self.is_builtin(*rep))
+            && let Some(func) = assigned(class).or_else(|| method(class, name))
+        {
+            let call = self.call_operator(node, func, left, right, site)?;
+            return Ok(self.coerce(call, ret).expect("the join holds every result"));
         }
-        let message = |class: ClassId| {
-            let name = self.classes.borrow().get(class).name().to_owned();
-            format!(
-                "unsupported operand type(s) for {}: '{name}' and '{name}'",
-                operator_symbol(op, augmented)
-            )
+        // A type variable of the prelude takes no `None`, which is a
+        // uniform value with no class.
+        let operand = |value: Expr| match value.rep() {
+            Rep::None => self
+                .coerce(value, Rep::Uniform)
+                .expect("a uniform value holds None"),
+            _ => value,
         };
-        // CPython skips the reflected method of an object of the class of
-        // the left object, so an object of a class with the reflected
-        // method alone raises `TypeError` with an object of its class.
-        let same: Vec<_> = lefts
-            .into_iter()
-            .filter(|class| {
-                rights.contains(class)
-                    && method(*class, name).is_none()
-                    && method(*class, reflected).is_some()
+        let code = Expr::Int(Op::Arith(op).code());
+        let args = vec![operand(left), operand(right), code];
+        // A uniform operand here is `None`, of no class.
+        let hints: Vec<_> = args
+            .iter()
+            .map(|arg| {
+                (arg.rep() == Rep::Uniform).then(|| TypeArg {
+                    rep: Rep::Uniform,
+                    classes: Vec::new(),
+                })
             })
             .collect();
-        let reps = [left.rep(), right.rep()];
-        let site = self.site(node.range());
-        self.dispatch_binary(
-            (
-                operator_symbol(op, augmented),
-                (left, None),
-                (right, None),
-                ret,
-                site,
-            ),
-            &|class| method(class, name),
-            (&|class| method(class, reflected), true),
-            &|left, right| {
-                self.descends(right, left) && method(right, reflected) != method(left, reflected)
-            },
-            &|(func, _), object, other, site| {
-                let call = self.call_operator(node, func, object, other, site)?;
-                Ok(self.coerce(call, ret).expect("the join holds every result"))
-            },
-            &|_, _| Ok(same_class_error(&same, reps, message)),
-        )
+        let function = if augmented { "inplace_op" } else { "binary_op" };
+        let call = self.module_call_hinted("operators", node, function, (args, &hints), site)?;
+        Ok(self.as_rep(call, ret))
     }
 
     /// Returns `true` if a value of `rep` is a value of a builtin type, as
@@ -457,19 +423,17 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// `x.method(y)`, with the method of `op` of the class of the object
-    /// `x`, or its reflected method when `reflected` holds, as a uniform
-    /// value, or `NotImplemented` when the class has no such method. The
-    /// intrinsics `special` and `reflected` of the prelude at `node`.
+    /// `x.name(y)`, with the method `name` of the class of the object `x`,
+    /// as a uniform value, or `NotImplemented` when the class has no such
+    /// method. The intrinsics `special`, `reflected` and `inplace` of the
+    /// prelude at `node`.
     pub(super) fn special_of(
         &self,
         node: &impl Ranged,
-        (op, reflected): (Op, bool),
+        name: &str,
         x: Expr,
         y: Expr,
     ) -> Result<Expr, Error> {
-        let (direct, reflected_name) = op.methods();
-        let name = if reflected { reflected_name } else { direct };
         let classes = self.classes_of(x.rep(), || None);
         let with: Vec<(ClassId, FuncId)> = classes
             .iter()
@@ -616,83 +580,8 @@ impl Lowering<'_, '_> {
     ) -> Result<Expr, Error> {
         let operands = [(left, left_node), (right, right_node)];
         self.split_operands(left_node, operands, &|[left, right]| {
-            self.augmented_on(node, op, (left, left_node), (right, right_node))
+            self.binary(node, (op, true), (left, left_node), (right, right_node))
         })
-    }
-
-    /// [`Self::augmented`] of operands without a union to take apart. An
-    /// object on the left whose class has the method of the assignment, as
-    /// `__iadd__` for `+=`, calls it, and the other values take the value
-    /// of `left op right`.
-    fn augmented_on(
-        &self,
-        node: &impl Ranged,
-        op: ast::Operator,
-        (left, left_node): (Expr, &ast::Expr),
-        (right, right_node): (Expr, &ast::Expr),
-    ) -> Result<Expr, Error> {
-        let method = |class, name| self.method_func(class, name);
-        let name = inplace_method(op);
-        let lefts = self.classes_of(left.rep(), || None);
-        let inplace = |class| name.and_then(|name| method(class, name));
-        if !lefts.iter().any(|class| inplace(*class).is_some()) {
-            return self.binary(node, (op, true), (left, left_node), (right, right_node));
-        }
-        let Rep::Object(class) = left.rep() else {
-            return Err(unsupported(node, "an operator on an object of a union"));
-        };
-        let site = self.site(node.range());
-        if let Some(func) = inplace(class)
-            && lefts.iter().all(|left| inplace(*left) == Some(func))
-        {
-            return self.call_operator(node, func, left, right, site);
-        }
-        let reps = [left.rep(), right.rep()];
-        let operand = |i| operand_param(reps, i);
-        let mut arms = Vec::new();
-        for class in &lefts {
-            if let Some(func) = inplace(*class) {
-                let exact = Expr::AsExact {
-                    value: Box::new(operand(0)),
-                    class: *class,
-                };
-                let call = self.call_operator(node, func, exact, operand(1), Site::NONE)?;
-                arms.push((*class, call));
-            }
-        }
-        let rest = if lefts.iter().all(|left| inplace(*left).is_some()) {
-            None
-        } else {
-            Some(self.special_arith(node, (op, true), operand(0), operand(1))?)
-        };
-        let ret = self
-            .join_all(
-                arms.iter()
-                    .map(|(_, call)| call.rep())
-                    .chain(rest.as_ref().map(Expr::rep)),
-            )
-            .ok_or_else(|| unsupported(node, "methods of an operator with results of two types"))?;
-        let coerce = |value| {
-            self.coerce(value, ret)
-                .expect("the join holds every result")
-        };
-        let mut body: Vec<Stmt> = arms
-            .into_iter()
-            .map(|(class, call)| Stmt::If {
-                cond: Expr::IsExact {
-                    value: Box::new(operand(0)),
-                    class,
-                },
-                then: vec![Stmt::Return(Some(coerce(call)))],
-                else_: Vec::new(),
-            })
-            .collect();
-        body.push(match rest {
-            Some(value) => Stmt::Return(Some(coerce(value))),
-            None => Stmt::Unreachable,
-        });
-        let func = self.operands_func(reps, ret, body);
-        Ok(self.operands_call(func, [left, right], ret, site))
     }
 
     /// `len(operand)` of `call`, an object, which calls `__len__` of its
@@ -1185,7 +1074,7 @@ const COMPARE: [CmpOp; 6] = [
 impl Op {
     /// The method that `self` calls on the left object, and the reflected
     /// one that it calls on the right object.
-    fn methods(self) -> (&'static str, &'static str) {
+    pub(super) fn methods(self) -> (&'static str, &'static str) {
         let methods = match self {
             Op::Arith(op) => arith_methods(op),
             Op::Compare(CmpOp::Eq) => Some(("__eq__", "__eq__")),
@@ -1193,6 +1082,24 @@ impl Op {
             Op::Compare(op) => order_methods(op),
         };
         methods.expect("an operator of the prelude")
+    }
+
+    /// The method of the augmented assignment of `self`, as `__iadd__` for
+    /// `+`, and `None` for a comparison.
+    pub(super) fn inplace(self) -> Option<&'static str> {
+        match self {
+            Op::Arith(op) => inplace_method(op),
+            Op::Compare(_) => None,
+        }
+    }
+
+    /// The symbol of the augmented assignment of `self` in the message of
+    /// its `TypeError`.
+    pub(super) fn inplace_symbol(self) -> Option<String> {
+        match self {
+            Op::Arith(op) => Some(operator_symbol(op, true)),
+            Op::Compare(_) => None,
+        }
     }
 
     /// The symbol of `self` in the message of its `TypeError`.
@@ -1253,35 +1160,6 @@ fn arith_methods(op: ast::Operator) -> Option<(&'static str, &'static str)> {
 /// The method that a binary operator calls on an object of a class, with
 /// whether the value is the `not` of the result of the method.
 type MethodOf<'f> = &'f dyn Fn(ClassId) -> Option<(FuncId, bool)>;
-
-/// The code that raises the `TypeError` of an arithmetic operator on two
-/// objects of the same class among `classes`, the two parameters of
-/// `reps` of a generated function, where `message` gives the text for a
-/// class.
-fn same_class_error(
-    classes: &[ClassId],
-    reps: [Rep; 2],
-    message: impl Fn(ClassId) -> String,
-) -> Vec<Stmt> {
-    let is_exact = |i: usize, class| Expr::IsExact {
-        value: Box::new(operand_param(reps, i)),
-        class,
-    };
-    let mut body: Vec<Stmt> = classes
-        .iter()
-        .map(|class| Stmt::If {
-            cond: Expr::logic(LogicOp::And, is_exact(0, *class), is_exact(1, *class)),
-            then: vec![Stmt::Raise {
-                class: Class::TypeError,
-                arg: Some(Expr::Str(message(*class))),
-                site: Site::NONE,
-            }],
-            else_: Vec::new(),
-        })
-        .collect();
-    body.push(Stmt::Unreachable);
-    body
-}
 
 /// The symbol of the operator `op` in the message of its `TypeError`, of
 /// the augmented assignment when `augmented` is true.

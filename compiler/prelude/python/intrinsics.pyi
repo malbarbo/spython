@@ -234,6 +234,10 @@ def reflected[T, U](x: T, op: Op, y: U) -> object:
     """`x.__radd__(y)` for `+`, with the reflected method of `op` of the class of `x`, or
     `NotImplemented` when the class has no such method."""
 
+def inplace[T, U](x: T, op: Op, y: U) -> object:
+    """`x.__iadd__(y)` for `+`, with the method of the augmented assignment of `op` of the class of
+    `x`, or `NotImplemented` when the class has no such method."""
+
 def reflected_first[T, U](x: T, op: Op, y: U) -> bool:
     """Returns `True` if the class of `y` descends from the class of `x` and has a reflected
     method of `op` of its own, which CPython calls before the method of `x`, `False` otherwise."""
@@ -243,3 +247,7 @@ def same_class[T, U](x: T, y: U) -> bool:
 
 def op_symbol(op: Op) -> str:
     """The symbol of `op` in the message of its `TypeError`, as `+`."""
+
+def inplace_symbol(op: Op) -> str:
+    """The symbol of the augmented assignment of `op` in the message of its `TypeError`, as
+    `+=`."""
