@@ -525,6 +525,28 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(call, "this call of divmod"));
         };
         let (left, right) = (self.expr(a)?, self.expr(b)?);
+        // A uniform number gives an arm for each of its types.
+        let reps = [self.union_reps(&left, a)?, self.union_reps(&right, b)?];
+        if reps.iter().any(Option::is_some) {
+            let [left_reps, right_reps] = reps;
+            let left_reps = left_reps.unwrap_or_else(|| vec![left.rep()]);
+            let right_reps = right_reps.unwrap_or_else(|| vec![right.rep()]);
+            return self.by_reps_as(
+                call,
+                [(left, left_reps), (right, right_reps)],
+                &|[left, right]| self.divmod_of(call, (left, a), (right, b)),
+            );
+        }
+        self.divmod_of(call, (left, a), (right, b))
+    }
+
+    /// `divmod(left, right)` of `call` for two numbers of one type each.
+    fn divmod_of(
+        &self,
+        call: &ast::ExprCall,
+        (left, a): (Expr, &ast::Expr),
+        (right, b): (Expr, &ast::Expr),
+    ) -> Result<Expr, Error> {
         let int = |rep| matches!(rep, Rep::Int | Rep::Bool);
         let number = |rep| int(rep) || rep == Rep::Float;
         let (module, args) = match (left.rep(), right.rep()) {

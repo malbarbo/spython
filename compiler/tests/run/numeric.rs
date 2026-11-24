@@ -100,6 +100,22 @@ fn round_takes_a_number_of_digits_of_int_or_bool() {
 }
 
 #[test]
+fn divmod_of_a_union_of_numbers_follows_python() {
+    same_as_cpython(
+        "divmod_of_a_union_of_numbers_follows_python",
+        indoc! {"
+            def h(a: int | float, b: int | float) -> None:
+                print(divmod(a, b))
+
+
+            h(7, 2)
+            h(7.5, 2)
+            h(-7, 2.5)
+        "},
+    );
+}
+
+#[test]
 fn bool_gives_the_truth_of_a_value() {
     same_as_cpython(
         "bool_gives_the_truth_of_a_value",
