@@ -124,8 +124,7 @@ impl Lowering<'_, '_> {
         match self.hash_source(class) {
             Source::Method(_) | Source::Name(_) => true,
             // A copy of a class of the prelude has a `hash` when each of its
-            // type variables stands for values with a `hash`, and a uniform
-            // item may hold a value without one.
+            // type variables stands for values with a `hash`.
             Source::Copy(func) => self
                 .copy_args(self.receiver(func))
                 .unwrap_or_default()
@@ -149,15 +148,22 @@ impl Lowering<'_, '_> {
     }
 
     /// Returns `true` if each value of `rep` has a `hash`, `false`
-    /// otherwise. A uniform value may hold a value without a `hash`.
+    /// otherwise. The `hash` of a uniform value raises `TypeError` for a
+    /// value without one, as CPython does.
     fn rep_hashable(&self, rep: Rep, seen: &mut HashSet<ClassId>) -> bool {
         match rep {
-            Rep::Int | Rep::Bool | Rep::Float | Rep::None | Rep::Str | Rep::StrOrNone => true,
+            Rep::Int
+            | Rep::Bool
+            | Rep::Float
+            | Rep::None
+            | Rep::Str
+            | Rep::StrOrNone
+            | Rep::Uniform => true,
             Rep::Object(class) | Rep::ObjectOrNone(class) => self
                 .descendants(class)
                 .into_iter()
                 .all(|class| self.class_hashable(class, seen)),
-            Rep::Uniform | Rep::Array(_) | Rep::Hash | Rep::Func(_) => false,
+            Rep::Array(_) | Rep::Hash | Rep::Func(_) => false,
         }
     }
 

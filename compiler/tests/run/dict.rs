@@ -695,6 +695,19 @@ fn equal_and_not_equal_of_dicts_run() {
     );
 }
 
+/// A key may hold uniform values, whose `hash` comes from their class.
+#[test]
+fn a_key_of_uniform_items_has_a_hash() {
+    same_as_cpython(
+        "a_key_of_uniform_items_has_a_hash",
+        indoc! {"
+            k: frozenset[int | str] = frozenset([1, 'a'])
+            d = {k: 1}
+            print(d[k], k in d, {k})
+        "},
+    );
+}
+
 /// A `float` in a `dict` has no identity, so a `nan` there is never equal,
 /// even to itself. CPython takes the same object as equal and prints
 /// `True`.
