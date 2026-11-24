@@ -594,6 +594,7 @@ impl<'a> Lowering<'a, '_> {
         let lowered = self.expr(digits)?;
         match lowered.rep() {
             Rep::Int | Rep::Bool => self.int_value(lowered, digits),
+            Rep::Uniform if self.is_int_only(digits) => self.int_value(lowered, digits),
             Rep::Float
             | Rep::Str
             | Rep::None

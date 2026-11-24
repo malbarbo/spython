@@ -84,6 +84,22 @@ fn min_and_max_of_values_of_two_types_give_one_of_the_values() {
 }
 
 #[test]
+fn round_takes_a_number_of_digits_of_int_or_bool() {
+    same_as_cpython(
+        "round_takes_a_number_of_digits_of_int_or_bool",
+        indoc! {"
+            def g(x: float, n: int | bool) -> None:
+                print(round(x, n), round(1234, n))
+
+
+            g(2.675, True)
+            g(2.675, 2)
+            g(2.675, -1)
+        "},
+    );
+}
+
+#[test]
 fn bool_gives_the_truth_of_a_value() {
     same_as_cpython(
         "bool_gives_the_truth_of_a_value",
