@@ -414,6 +414,9 @@ pub(crate) enum Expr {
     Float(f64),
     Bool(bool),
     None,
+    /// The `NotImplemented` that a special method of the prelude gives, a
+    /// uniform value that no other value is.
+    NotImplemented,
     /// A value of a rep that a value of `rep` also holds, as a `str` is a
     /// `str` or `None`.
     Widen {
@@ -1652,6 +1655,7 @@ impl Expr {
             | Expr::UniformEq { .. }
             | Expr::InRepr(_) => Rep::Bool,
             Expr::None => Rep::None,
+            Expr::NotImplemented => Rep::Uniform,
             Expr::Load { rep, .. }
             | Expr::Call { rep, .. }
             | Expr::CopyCall { rep, .. }
@@ -1785,6 +1789,7 @@ impl Expr {
             | Expr::Float(_)
             | Expr::Bool(_)
             | Expr::None
+            | Expr::NotImplemented
             | Expr::Load { .. }
             | Expr::Capture { .. }
             | Expr::Empty(_)

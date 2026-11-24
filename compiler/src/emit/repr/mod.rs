@@ -963,6 +963,11 @@ impl Reprs {
         f.end();
     }
 
+    /// Pushes `NotImplemented`, a uniform value.
+    pub fn not_implemented(&mut self, m: &mut ModuleState, f: &mut FuncState) {
+        self.uniform.not_implemented(m, f);
+    }
+
     /// Pops a value of `rep` and pushes the `bool` of whether it is `None`.
     pub fn is_none(&self, f: &mut FuncState, rep: Rep) {
         match rep {

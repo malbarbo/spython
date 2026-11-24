@@ -1341,6 +1341,7 @@ impl<'a> Emitter<'a> {
             Expr::Float(value) => self.reprs.float_literal(f, *value),
             Expr::Bool(value) => self.reprs.bool_literal(f, *value),
             Expr::None => {}
+            Expr::NotImplemented => self.reprs.not_implemented(&mut self.m, f),
             Expr::Widen { value, rep } => {
                 self.expr(f, value);
                 self.reprs.widen(&mut self.m, f, value.rep(), *rep);

@@ -16,6 +16,7 @@ pub(super) const EQ: HeapType = HeapType::Abstract {
 pub(super) struct UniformRepr {
     float: Option<TypeIdx>,
     bool: Option<Bools>,
+    not_implemented: Option<GlobalIdx>,
 }
 
 /// `False` and `True`, which the module makes once.
@@ -30,6 +31,7 @@ impl UniformRepr {
         UniformRepr {
             float: None,
             bool: None,
+            not_implemented: None,
         }
     }
 
@@ -114,6 +116,24 @@ impl UniformRepr {
         f.else_();
         f.ins().global_get(false_);
         f.end();
+    }
+
+    /// Pushes `NotImplemented`, the one object of a type of its own.
+    pub fn not_implemented(&mut self, m: &mut ModuleState, f: &mut FuncState) {
+        let global = *self.not_implemented.get_or_insert_with(|| {
+            // An `i8` tells the type apart from a `$Float` and a `$Bool`.
+            let ty = m.struct_type(&[(StorageType::I8, false)]);
+            let global = m.global(
+                ty.ref_to(true),
+                &wasm_encoder::ConstExpr::ref_null(ty.heap_type()),
+            );
+            m.init_value()
+                .i32_const(0)
+                .struct_new(ty)
+                .global_set(global);
+            global
+        });
+        f.ins().global_get(global);
     }
 
     fn bool_type(&mut self, m: &mut ModuleState) -> TypeIdx {

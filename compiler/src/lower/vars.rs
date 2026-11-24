@@ -152,6 +152,15 @@ impl<'a> Lowering<'a, '_> {
     /// The value of the variable that `name` reads.
     pub(super) fn load(&self, name: &ast::ExprName) -> Result<Expr, Error> {
         let id = name.id.as_str();
+        // The program has no `repr` of `NotImplemented` yet, so only the
+        // prelude reads it.
+        if id == "NotImplemented"
+            && self.in_prelude()
+            && let Some(Shape::Instance(class, _)) = expr_shape(self.model(), name)
+            && class.name == "NotImplementedType"
+        {
+            return Ok(Expr::NotImplemented);
+        }
         if let Some((place, rep)) = self.comprehension_var(id) {
             let load = Expr::Load {
                 place,
