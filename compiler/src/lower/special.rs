@@ -304,14 +304,21 @@ impl Lowering<'_, '_> {
         let method = |class, name| self.method_func(class, name);
         let lefts = self.classes_of(left.rep(), || None);
         let rights = self.classes_of(right.rep(), || None);
-        // A method of the program gives no `NotImplemented`, so an object
-        // whose class has the method of the assignment, as `__iadd__`,
-        // never reaches the protocol of `left op right`.
         let assigned = |class| inplace.and_then(|inplace| method(class, inplace));
-        let binary = lefts.is_empty() || lefts.iter().any(|class| assigned(*class).is_none());
+        // A method of the program gives no `NotImplemented`, so an object
+        // of a class of the program with the method of the assignment, as
+        // `__iadd__`, never reaches the protocol of `left op right`. The
+        // method of a builtin type gives it for an operand of another type.
+        let skips = |class| assigned(class).is_some() && !self.is_builtin(Rep::Object(class));
+        let binary = lefts.is_empty() || lefts.iter().any(|class| !skips(*class));
         let rets = lefts
             .iter()
-            .map(|class| assigned(*class).or_else(|| method(*class, name)))
+            .flat_map(|class| {
+                [
+                    assigned(*class),
+                    method(*class, name).filter(|_| !skips(*class)),
+                ]
+            })
             .chain(
                 rights
                     .iter()
