@@ -1044,6 +1044,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .collect::<Result<Vec<_>, _>>()?
             .into_iter();
         let mut arg = || args.next().map(Box::new);
+        // The classes that the argument at `at`, lowered to `value`, may be.
+        let classes = |at: usize, value: &Expr| {
+            let node = call.arguments.args.get(at);
+            self.classes_of(value.rep(), || {
+                node.and_then(|node| expr_shape(self.model(), node))
+            })
+        };
         let lowered = match name {
             "builder_new" => arg().map(|len| Expr::StrNew {
                 len,
@@ -1096,13 +1103,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let (x, op, y) = (arg(), arg(), arg());
                 let op = Op::of_expr(op.as_deref()).expect("an operator of a copy");
                 let (x, y) = (*x.expect("an object"), *y.expect("an operand"));
-                let nodes = &call.arguments.args;
-                let classes = |at: usize, value: &Expr| {
-                    nodes
-                        .get(at)
-                        .map(|node| self.arg_classes(node, value))
-                        .unwrap_or_default()
-                };
                 let (xs, ys) = (classes(0, &x), classes(2, &y));
                 let side = match name {
                     "reflected_first" => return Ok(self.reflected_first(op, (x, xs), (y, ys))),
@@ -1115,13 +1115,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             "same_class" => {
                 let (x, y) = (*arg().expect("an object"), *arg().expect("an object"));
-                let nodes = &call.arguments.args;
-                let classes = |at: usize, value: &Expr| {
-                    nodes
-                        .get(at)
-                        .map(|node| self.arg_classes(node, value))
-                        .unwrap_or_default()
-                };
                 let (xs, ys) = (classes(0, &x), classes(1, &y));
                 return Ok(self.same_class((x, xs), (y, ys)));
             }

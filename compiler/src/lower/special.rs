@@ -410,20 +410,6 @@ impl Lowering<'_, '_> {
         self.method_func(class, name).map(|func| (func, false))
     }
 
-    /// The classes that `value`, the argument `node` of an intrinsic of the
-    /// prelude, may be. A uniform value of a type variable has the classes
-    /// of the copy.
-    pub(super) fn arg_classes(&self, node: &ast::Expr, value: &Expr) -> Vec<ClassId> {
-        if value.rep() == Rep::Uniform
-            && let Some(Shape::TypeVar(name)) = expr_shape(self.model(), node)
-        {
-            let types = self.types.borrow();
-            let arg = types.iter().find(|(var, _)| *var == name);
-            return arg.map(|(_, arg)| arg.classes.clone()).unwrap_or_default();
-        }
-        self.classes_of(value.rep(), || expr_shape(self.model(), node))
-    }
-
     /// `x.method(y)`, with the method of `side` of `op` of the class of the
     /// object `x`, one of `classes`, as a uniform value, or
     /// `NotImplemented` when the class has no such method. The intrinsics
