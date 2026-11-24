@@ -410,7 +410,7 @@ impl<'a> Lowering<'a, '_> {
             Rep::StrOrNone | Rep::ObjectOrNone(_) => true,
             Rep::Uniform => match expr_shape(self.model(), node) {
                 Some(Shape::Union(shapes)) => shapes.iter().any(|s| matches!(s, Shape::None)),
-                _ => true,
+                shape => !self.is_number_shape(shape),
             },
             _ => false,
         }
