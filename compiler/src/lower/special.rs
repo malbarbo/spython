@@ -437,6 +437,10 @@ impl Lowering<'_, '_> {
                 .any(|class| self.is_tuple(*class));
         let with: Vec<(ClassId, (FuncId, bool))> = classes
             .iter()
+            .filter(|class| {
+                method.1 != Side::Reflected
+                    || self.reaches_reflected(method.0, (y.rep(), &others), **class)
+            })
             .filter_map(|class| {
                 self.operator_method(*class, method)
                     .map(|found| (*class, found))
@@ -482,6 +486,23 @@ impl Lowering<'_, '_> {
         let func = self.operands_func(reps, Rep::Uniform, body);
         Ok(self.operands_call(func, [x, y], Rep::Uniform, site))
     }
+
+    /// Returns `true` if the protocol of `op` may call the reflected method
+    /// of an object of `right` with a left operand of `rep`, one of
+    /// `lefts`, `false` otherwise. It calls it first for a subclass, as
+    /// `reflected_first` says, or after the method of the left object,
+    /// which a builtin type alone gives as `NotImplemented`. A uniform value
+    /// may be a value of a builtin type that `lefts` leaves out.
+    fn reaches_reflected(&self, op: Op, (rep, lefts): (Rep, &[ClassId]), right: ClassId) -> bool {
+        let method = |class| self.operator_method(class, (op, Side::Reflected));
+        !matches!(rep, Rep::Object(_))
+            || lefts.iter().any(|left| {
+                (*left != right && self.first(op, *left, right, &method))
+                    || self.operator_method(*left, (op, Side::Direct)).is_none()
+                    || self.is_builtin(Rep::Object(*left))
+            })
+    }
+
     /// Returns `true` if the method `func` of an operator takes a uniform
     /// operand of `rep` after a test of its class, `false` otherwise. The
     /// method of a builtin type takes a value of its type alone, and gives

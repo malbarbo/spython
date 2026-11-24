@@ -405,6 +405,43 @@ fn an_arithmetic_operator_picks_the_methods_by_the_classes_of_the_objects() {
     );
 }
 
+/// The reflected method of a class may take an operand of another type,
+/// as `__radd__` with an `int` for `sum`, since the method of the left
+/// object of the class always gives a value.
+#[test]
+fn a_reflected_method_may_take_an_operand_of_another_type() {
+    same_as_cpython(
+        "a_reflected_method_may_take_an_operand_of_another_type",
+        indoc! {"
+            class V:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __add__(self, other: 'V') -> 'V':
+                    return V(self.n + other.n)
+
+                def __radd__(self, other: int) -> 'V':
+                    return V(self.n + other)
+
+                def __lt__(self, other: 'V') -> bool:
+                    return self.n < other.n
+
+                def __gt__(self, other: int) -> bool:
+                    return self.n > other
+
+
+            a = V(1)
+            b = V(2)
+            print((a + b).n, (3 + a).n, a < b, 0 < a)
+            x = V(1)
+            x += V(2)
+            print(x.n)
+        "},
+    );
+}
+
 /// The traceback has the frame of the method after the frame of the line
 /// of the operator.
 #[test]
