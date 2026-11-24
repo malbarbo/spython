@@ -161,6 +161,9 @@ impl<'a> Lowering<'a, '_> {
         {
             return Ok(Expr::NotImplemented);
         }
+        if let Some((_, op)) = self.ops.borrow().iter().find(|(param, _)| param == id) {
+            return Ok(Expr::Int(op.code()));
+        }
         if let Some((place, rep)) = self.comprehension_var(id) {
             let load = Expr::Load {
                 place,

@@ -936,6 +936,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 doctest: None,
                 ret,
                 types: Vec::new(),
+                ops: Vec::new(),
             },
         ))
     }
@@ -1012,6 +1013,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             params,
             ret,
             types,
+            ops: Vec::new(),
         };
         self.funcs.borrow_mut().add_generated(sig, true)
     }

@@ -13,7 +13,9 @@ use ty_python_semantic::types::lowering::{
 use std::rc::Rc;
 
 use super::class::{generated_call, if_exact, param};
-use super::{Loaded, Lowering, PreludeParams, Sig, TypeArg, Unit, params_of, unsupported};
+use super::{
+    CopyArgs, Loaded, Lowering, Op, PreludeParams, Sig, TypeArg, Unit, params_of, unsupported,
+};
 use crate::Error;
 use crate::cpython::names;
 use crate::ir::{
@@ -321,7 +323,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .map(Expr::rep)
             .collect();
         let (func, params) = self
-            .prelude_for(call, unit, name, (&reps, &[]))?
+            .prelude_for(call, unit, name, (&reps, &[]), &[])?
             .ok_or_else(|| unsupported(call, &format!("a call of this {what}")))?;
         let sig = self.funcs.borrow().get(func).clone();
         let mut param_of = vec![0; args.len()];
@@ -591,7 +593,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (defaults, count): (bool, &str),
     ) -> Result<Option<(FuncId, Vec<Expr>)>, Error> {
         let reps: Vec<Rep> = given.iter().map(Expr::rep).collect();
-        let Some((func, params)) = self.prelude_for(node, unit, name, (&reps, hints))? else {
+        let Some((func, params)) = self.prelude_for(node, unit, name, (&reps, hints), &given)?
+        else {
             return Ok(None);
         };
         let args = self.prelude_args(node, (func, &params.0), given, (defaults, count))?;
@@ -644,8 +647,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .prelude_unit("list")
             .expect("the module list of the prelude");
         let object = self.list_class(rep).map(Rep::Object).expect("a list");
-        self.prelude_for(&TextRange::default(), unit, "repr_of", (&[object], &[]))?
-            .expect("the repr of a list");
+        self.prelude_for(
+            &TextRange::default(),
+            unit,
+            "repr_of",
+            (&[object], &[]),
+            &[],
+        )?
+        .expect("the repr of a list");
         Ok(())
     }
 
@@ -791,6 +800,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
+    /// Returns `true` if `shape` is the class `Op` of the intrinsics, whose
+    /// value is an operator, `false` otherwise.
+    fn is_op(&self, shape: &Shape) -> bool {
+        matches!(shape, Shape::Instance(class, _)
+            if Some(class.file) == self.intrinsics && class.name == "Op")
+    }
+
     /// The module of the prelude in `file`.
     pub(super) fn prelude_unit_of(&self, file: File) -> &'a Unit<'a, 'db> {
         self.prelude
@@ -853,6 +869,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         unit: &'a Unit<'a, 'db>,
         name: &str,
         (args, hints): (&[Rep], &[Option<TypeArg>]),
+        given: &[Expr],
     ) -> Result<Option<(FuncId, Rc<PreludeParams>)>, Error> {
         let Some((name, def)) = unit.defs.get_key_value(name) else {
             return Ok(None);
@@ -887,8 +904,23 @@ impl<'a, 'db> Lowering<'a, 'db> {
             |class, of| self.copy_args(self.copy_as(class, of)),
         )
         .ok_or_else(|| unsupported(node, "a call of a generic function with these types"))?;
+        // An argument of the type `Op` is the code of an operator, which
+        // the copy of the function takes.
+        let ops = params_of(def)
+            .zip(shapes)
+            .enumerate()
+            .filter(|(_, (_, shape))| self.is_op(shape))
+            .map(|(i, (param, _))| {
+                let op = match given.get(i) {
+                    Some(Expr::Int(code)) => Op::of_code(*code),
+                    _ => None,
+                };
+                op.map(|op| (param.name().to_string(), op))
+                    .ok_or_else(|| unsupported(node, "an operator that is not known"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let func = self
-            .prelude_copy(unit.file, name, types)?
+            .prelude_copy(unit.file, name, (types, ops))?
             .expect("a function of the module");
         Ok(Some((func, params)))
     }
@@ -897,17 +929,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// the lowering lowers at the first call. `None` when `file` is not a
     /// module of the prelude, or has no such function.
     pub(super) fn prelude_func(&self, file: File, name: &str) -> Result<Option<FuncId>, Error> {
-        self.prelude_copy(file, name, Vec::new())
+        self.prelude_copy(file, name, (Vec::new(), Vec::new()))
     }
 
     /// The copy of the function `name` of the module of the prelude in
-    /// `file` whose type variables have the reps of `types`, as
+    /// `file` whose type variables have the reps of `types`, and whose
+    /// parameters of the type `Op` have the operators of `ops`, as
     /// [`Self::prelude_func`] gives it.
     fn prelude_copy(
         &self,
         file: File,
         name: &str,
-        types: Vec<(String, TypeArg)>,
+        (types, ops): CopyArgs,
     ) -> Result<Option<FuncId>, Error> {
         let Some(unit) = self.prelude.iter().find(|unit| unit.file == file) else {
             return Ok(None);
@@ -916,7 +949,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Ok(None);
         };
         let reps = types.iter().map(|(_, arg)| arg.clone()).collect();
-        let (key, def) = ((file, *name, reps), *def);
+        let codes = ops.iter().map(|(_, op)| *op).collect();
+        let (key, def) = ((file, *name, reps, codes), *def);
         if let Some(func) = self.prelude_funcs.borrow().get(&key) {
             return Ok(Some(*func));
         }
@@ -934,10 +968,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             params,
             ret,
             types,
+            ops,
         };
         // Each copy of a generic function is a function of its own, which
-        // no id of the checker names.
-        let func = if def.type_params.is_some() {
+        // no id of the checker names, and so is each copy for an operator.
+        let func = if def.type_params.is_some() || !sig.ops.is_empty() {
             self.funcs.borrow_mut().add_generated(sig, true)
         } else {
             self.funcs.borrow_mut().add(id, sig)

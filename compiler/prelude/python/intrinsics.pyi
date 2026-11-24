@@ -221,3 +221,7 @@ def float_digits(x: float, mode: int, n: int) -> str:
     gives the shortest digits that read back as `x`, mode 2 gives `n` significant digits, at least
     1, and mode 3 gives the digits up to the `n`-th after the point, for an `n` that is not
     negative. A value that rounds to nothing in mode 3 gives no digits and the place `-n`."""
+
+class Op:
+    """An operator, as `+` or `<`. A function with a parameter of `Op` has a copy for each operator
+    that a call passes, and the copy knows the operator."""

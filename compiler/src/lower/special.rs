@@ -954,6 +954,63 @@ fn order_methods(op: CmpOp) -> Option<(&'static str, &'static str)> {
     }
 }
 
+/// An operator, which a function of the prelude takes as a parameter of the
+/// type `Op`. Each copy of the function has one operator, and the
+/// parameter holds its code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Op {
+    Arith(ast::Operator),
+    Compare(CmpOp),
+}
+
+/// The arithmetic operators of [`Op`], in the order of their codes.
+const ARITH: [ast::Operator; 10] = [
+    ast::Operator::Add,
+    ast::Operator::Sub,
+    ast::Operator::Mult,
+    ast::Operator::Div,
+    ast::Operator::FloorDiv,
+    ast::Operator::Mod,
+    ast::Operator::Pow,
+    ast::Operator::BitOr,
+    ast::Operator::BitAnd,
+    ast::Operator::BitXor,
+];
+
+/// The comparisons of [`Op`], in the order of their codes after the
+/// arithmetic operators.
+const COMPARE: [CmpOp; 6] = [
+    CmpOp::Eq,
+    CmpOp::Ne,
+    CmpOp::Lt,
+    CmpOp::Le,
+    CmpOp::Gt,
+    CmpOp::Ge,
+];
+
+impl Op {
+    /// The value of a parameter of the type `Op` that holds `self`.
+    pub(super) fn code(self) -> i32 {
+        let at = match self {
+            Op::Arith(op) => ARITH.iter().position(|of| *of == op),
+            Op::Compare(op) => COMPARE
+                .iter()
+                .position(|of| *of == op)
+                .map(|at| at + ARITH.len()),
+        };
+        i32::try_from(at.expect("an operator of the prelude")).expect("a small code")
+    }
+
+    /// The operator whose code is `code`, and `None` for no operator.
+    pub(super) fn of_code(code: i32) -> Option<Op> {
+        let at = usize::try_from(code).ok()?;
+        match at.checked_sub(ARITH.len()) {
+            None => ARITH.get(at).copied().map(Op::Arith),
+            Some(at) => COMPARE.get(at).copied().map(Op::Compare),
+        }
+    }
+}
+
 /// The method that the arithmetic operator `op` calls on the left object
 /// and the reflected one that it calls on the right object, and `None`
 /// for an operator that the compiler does not call on an object.
@@ -1063,12 +1120,25 @@ fn operand_param(reps: [Rep; 2], i: usize) -> Expr {
 mod tests {
     use ruff_python_ast as ast;
 
-    use super::{arith_methods, inplace_method, order_methods};
+    use super::{ARITH, COMPARE, Op, arith_methods, inplace_method, order_methods};
     use crate::ir::CmpOp;
     use crate::lower::class::COMPILED_SPECIAL;
 
     /// A class may define each method that an operator calls, so the list
     /// of the class has every name of the tables of the operators.
+    #[test]
+    fn each_operator_has_its_code() {
+        let ops = ARITH
+            .iter()
+            .map(|op| Op::Arith(*op))
+            .chain(COMPARE.iter().map(|op| Op::Compare(*op)));
+        for op in ops {
+            assert_eq!(Op::of_code(op.code()), Some(op));
+        }
+        assert_eq!(Op::of_code(-1), None);
+        assert_eq!(Op::of_code(16), None);
+    }
+
     #[test]
     fn compiled_special_has_each_method_of_an_operator() {
         let operators = [

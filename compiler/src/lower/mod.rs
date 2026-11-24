@@ -52,6 +52,7 @@ use class::Classes;
 use doctest::{DoctestScope, Tests};
 use flow::{Assigned, Bindings, Declared, always_returns, is_pattern, pattern_elts};
 use name_error::unbound_local;
+use special::Op;
 
 /// The program of `file`. With `tests`, the docstrings of the file and
 /// whether the report shows every example, the program runs the doctests
@@ -107,6 +108,7 @@ pub(crate) fn lower(
         structurals: RefCell::default(),
         prelude_params: RefCell::new(HashMap::new()),
         types: RefCell::new(Vec::new()),
+        ops: RefCell::new(Vec::new()),
         raises: Cell::new(false),
         set_use: Cell::new(None),
         uniform_repr: Cell::new(false),
@@ -359,6 +361,9 @@ struct Lowering<'a, 'db> {
     /// The rep of each type variable of the copy of a generic function of
     /// the prelude whose signature or body the lowering is in.
     types: RefCell<Vec<(String, TypeArg)>>,
+    /// The operator of each parameter of the type `Op` of the copy of a
+    /// function of the prelude whose body the lowering is in.
+    ops: RefCell<Vec<(String, Op)>>,
     /// Whether the code of the function of the prelude that the lowering
     /// is in has an instruction that may raise.
     raises: Cell<bool>,
@@ -455,9 +460,14 @@ fn extended(prelude: &[Unit]) -> HashSet<(File, String)> {
         .collect()
 }
 
-/// A function of the prelude, by its file, its name and the rep of each of
-/// its type variables.
-type PreludeKey<'a> = (File, &'a str, Vec<TypeArg>);
+/// A function of the prelude, by its file, its name, the rep of each of
+/// its type variables and the operator of each parameter of the type `Op`.
+type PreludeKey<'a> = (File, &'a str, Vec<TypeArg>, Vec<Op>);
+
+/// What a copy of a function of the prelude stands for, the rep of each of
+/// its type variables and the operator of each parameter of the type `Op`,
+/// by their names.
+type CopyArgs = (Vec<(String, TypeArg)>, Vec<(String, Op)>);
 
 /// The declared type of each parameter of a function of the prelude, and
 /// the names of its type variables.
@@ -573,6 +583,9 @@ struct Sig<'a, 'db> {
     /// The rep of each type variable of a copy of a generic function of the
     /// prelude, in the order of the `def`.
     types: Vec<(String, TypeArg)>,
+    /// The operator of each parameter of the type `Op` of a copy of a
+    /// function of the prelude, by the name of the parameter.
+    ops: Vec<(String, Op)>,
 }
 
 struct Scope {
@@ -1025,6 +1038,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 doctest,
                 ret,
                 types: Vec::new(),
+                ops: Vec::new(),
             },
         );
         if let Some(first) = funcs.names.insert(name.to_owned(), func) {
@@ -1187,7 +1201,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let sig = self.funcs.borrow().get(id).clone();
         let outer = self.unit.replace(sig.unit);
         let types = self.types.replace(sig.types.clone());
+        let ops = self.ops.replace(sig.ops.clone());
         let func = self.func_of(&sig);
+        self.ops.replace(ops);
         self.types.replace(types);
         self.unit.set(outer);
         func
@@ -1563,6 +1579,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 params,
                 ret,
                 types: Vec::new(),
+                ops: Vec::new(),
             },
             raises,
         )
@@ -1647,6 +1664,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 if Some(class.file) == self.intrinsics && class.name == "Hash" =>
             {
                 Some(Rep::Hash)
+            }
+            // The copy of the function knows the operator, and the argument
+            // is its code.
+            Shape::Instance(class, _)
+                if Some(class.file) == self.intrinsics && class.name == "Op" =>
+            {
+                Some(Rep::Int)
             }
             Shape::Instance(class, args)
                 if Some(class.file) == self.intrinsics && class.name == "Array" =>
