@@ -322,7 +322,10 @@ impl Lowering<'_, '_> {
             .chain(
                 rights
                     .iter()
-                    .filter(|_| binary)
+                    .filter(|class| {
+                        binary
+                            && self.reaches_reflected(Op::Arith(op), (left.rep(), &lefts), **class)
+                    })
                     .map(|class| method(*class, reflected)),
             )
             .flatten()

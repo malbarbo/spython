@@ -442,6 +442,33 @@ fn a_reflected_method_may_take_an_operand_of_another_type() {
     );
 }
 
+/// A reflected method that `left op right` never calls between two
+/// objects of the class leaves its result out of the type of the value.
+#[test]
+fn a_reflected_method_of_another_result_type_joins_where_it_runs() {
+    same_as_cpython(
+        "a_reflected_method_of_another_result_type_joins_where_it_runs",
+        indoc! {"
+            class V:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __add__(self, other: 'V') -> 'V':
+                    return V(self.n + other.n)
+
+                def __radd__(self, other: int) -> int:
+                    return self.n + other
+
+
+            a = V(1)
+            b = V(2)
+            print((a + b).n, 3 + a)
+        "},
+    );
+}
+
 /// An augmented assignment that the compiler refuses points at the
 /// assignment of the program.
 #[test]
