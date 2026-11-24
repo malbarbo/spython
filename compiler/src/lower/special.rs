@@ -2,7 +2,7 @@
 //! the program.
 
 use ruff_python_ast as ast;
-use ruff_text_size::{Ranged, TextRange};
+use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, if_exact, param, try_if_exact, widen};
@@ -147,7 +147,7 @@ impl Lowering<'_, '_> {
             (right.0.rep(), || right.1.clone()),
             op,
         ) {
-            return self.special_eq(op, left, right, site);
+            return self.special_eq(c, op, left, right, site);
         }
         if order_methods(op).is_some() || !object {
             return Err(unsupported(
@@ -260,20 +260,20 @@ impl Lowering<'_, '_> {
         self.operator_call(c, ("richcompare", op), operands, (Rep::Bool, site))
     }
 
-    /// `left op right`, for `op` `==` or `!=`, at `site`, as `equal` of
-    /// the prelude finds it. Without a method that gives a value, the
-    /// objects are equal when they are the same object, or objects of the
-    /// same dataclass with equal fields.
+    /// `left op right` at `node`, for `op` `==` or `!=`, at `site`, as
+    /// `equal` of the prelude finds it. Without a method that gives a
+    /// value, the objects are equal when they are the same object, or
+    /// objects of the same dataclass with equal fields.
     pub(super) fn special_eq(
         &self,
+        node: &impl Ranged,
         op: CmpOp,
         left: Operand,
         right: Operand,
         site: Site,
     ) -> Result<Expr, Error> {
-        let node = TextRange::default();
         self.operator_call(
-            &node,
+            node,
             ("equal", Op::Compare(op)),
             [left, right],
             (Rep::Bool, site),

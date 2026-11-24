@@ -959,7 +959,7 @@ impl Lowering<'_, '_> {
                 .flat_map(|(value, shape)| self.classes_of(value.rep(), || shape.clone()))
                 .any(|class| method(class).is_some());
         if calls {
-            return self.special_eq(op, left, right, site);
+            return self.special_eq(c, op, left, right, site);
         }
         let ((left, _), (right, _)) = (left, right);
         if let (Some(ours), Some(theirs)) = (
@@ -1110,6 +1110,7 @@ impl Lowering<'_, '_> {
         let shape = |rep| (rep == Rep::Uniform).then(|| self.object_shape());
         let eq = if self.calls_eq((a, || shape(a)), (b, || shape(b)), CmpOp::Eq) {
             self.special_eq(
+                &TextRange::default(),
                 CmpOp::Eq,
                 (ours(), shape(a)),
                 (theirs(), shape(b)),

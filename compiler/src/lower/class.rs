@@ -3059,6 +3059,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             CmpOp::Eq,
         ) {
             return self.special_eq(
+                &TextRange::default(),
                 CmpOp::Eq,
                 (ours, Some(shape.clone())),
                 (theirs, Some(shape)),
