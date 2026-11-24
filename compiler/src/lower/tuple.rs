@@ -1180,7 +1180,8 @@ impl Lowering<'_, '_> {
         if primitive_pair(a, b) {
             return self.primitive_compare(op, ours, theirs);
         }
-        if a.class().is_some() || b.class().is_some() {
+        // A uniform item finds its order by its class when the program runs.
+        if a.class().is_some() || b.class().is_some() || a == Rep::Uniform || b == Rep::Uniform {
             return self.special_order(c, op, (ours, None), (theirs, None), Site::NONE);
         }
         Err(unsupported(c, "an order of tuples with items of this type"))
@@ -1188,7 +1189,12 @@ impl Lowering<'_, '_> {
 
     /// `ours op theirs` for two numbers or two `str`, which
     /// `primitive_pair` tells apart.
-    fn primitive_compare(&self, op: CmpOp, ours: Expr, theirs: Expr) -> Result<Expr, Error> {
+    pub(super) fn primitive_compare(
+        &self,
+        op: CmpOp,
+        ours: Expr,
+        theirs: Expr,
+    ) -> Result<Expr, Error> {
         let anywhere = TextRange::default();
         let (ours, theirs) = match (ours.rep(), theirs.rep()) {
             (Rep::Str, Rep::Str) => (ours, theirs),
@@ -1295,7 +1301,7 @@ impl Lowering<'_, '_> {
 
     /// The type `object`. The lowering knows a class of the checker by its
     /// known class, so the file and the range of this one are any.
-    fn object_shape(&self) -> Shape {
+    pub(super) fn object_shape(&self) -> Shape {
         let object = CheckerClass {
             file: self.unit.get().file,
             range: TextRange::default(),

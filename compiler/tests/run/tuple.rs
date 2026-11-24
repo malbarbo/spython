@@ -638,3 +638,20 @@ fn an_assignment_converts_a_narrowed_tuple() {
         "},
     );
 }
+
+#[test]
+fn an_order_of_tuples_compares_uniform_items_by_their_class() {
+    same_as_cpython(
+        "an_order_of_tuples_compares_uniform_items_by_their_class",
+        indoc! {"
+            def show(a: tuple[int | float, int | float], b: tuple[int | float, int | float]) -> None:
+                print(a < b, a <= b, a > b, a >= b)
+
+
+            show((1, 2.5), (1, 3))
+            show((0.5, 2), (0.5, 2))
+            show((2, 1), (1, 5.5))
+            show((float('nan'), 1), (1, 2))
+        "},
+    );
+}

@@ -209,10 +209,7 @@ impl Lowering<'_, '_> {
     ) -> Result<Expr, Error> {
         let (name, reflected) = order_methods(op).expect("an order");
         let reps = [left.0.rep(), right.0.rep()];
-        if reps
-            .iter()
-            .any(|rep| matches!(rep, Rep::Uniform | Rep::ObjectOrNone(_)))
-        {
+        if reps.iter().any(|rep| matches!(rep, Rep::ObjectOrNone(_))) {
             return Err(unsupported(c, "an order of objects of a union"));
         }
         // The module `list` of the prelude orders two lists of the same
@@ -365,7 +362,9 @@ impl Lowering<'_, '_> {
             .map(|(value, shape)| {
                 let classes = match value.rep() {
                     Rep::None => Vec::new(),
-                    Rep::Uniform => self.classes_in(shape),
+                    // A uniform value without a type may be an object of
+                    // any class.
+                    Rep::Uniform => self.classes_in(shape.or_else(|| Some(self.object_shape()))),
                     _ => return (value, None),
                 };
                 let value = self
@@ -453,10 +452,11 @@ impl Lowering<'_, '_> {
             })
             .collect();
         let site = self.site(node.range());
-        if with.is_empty() {
+        let reps = [x.rep(), y.rep()];
+        let builtins = self.builtin_order(method, reps)?;
+        if with.is_empty() && builtins.is_empty() {
             return Ok(Expr::after(x, Expr::after(y, Expr::NotImplemented)));
         }
-        let reps = [x.rep(), y.rep()];
         // The method of an object of a known class takes the operand
         // directly, unless the operand needs a test of its class.
         if let [(_, found), ..] = *with
@@ -469,28 +469,103 @@ impl Lowering<'_, '_> {
             let other = || y.take().expect("the operand, read once");
             return self.operator_arm(node, (found, fixed), x, &other, site);
         }
-        let mut body = with
-            .iter()
-            .map(|(class, found)| {
-                try_if_exact(
-                    || operand_param(reps, 0),
-                    *class,
-                    |object| {
-                        let value = self.operator_arm(
-                            node,
-                            (*found, fixed),
-                            object,
-                            &|| operand_param(reps, 1),
-                            Site::NONE,
-                        )?;
-                        Ok(vec![Stmt::Return(Some(value))])
-                    },
-                )
-            })
-            .collect::<Result<Vec<_>, Error>>()?;
+        let mut body = builtins;
+        body.extend(
+            with.iter()
+                .map(|(class, found)| {
+                    try_if_exact(
+                        || operand_param(reps, 0),
+                        *class,
+                        |object| {
+                            let value = self.operator_arm(
+                                node,
+                                (*found, fixed),
+                                object,
+                                &|| operand_param(reps, 1),
+                                Site::NONE,
+                            )?;
+                            Ok(vec![Stmt::Return(Some(value))])
+                        },
+                    )
+                })
+                .collect::<Result<Vec<_>, Error>>()?,
+        );
         body.push(Stmt::Return(Some(Expr::NotImplemented)));
         let func = self.operands_func(reps, Rep::Uniform, body);
         Ok(self.operands_call(func, [x, y], Rep::Uniform, site))
+    }
+
+    /// The arms of an order `x.method(y)` where `x`, of the first of
+    /// `reps`, may be an `int`, a `bool`, a `float` or a `str`, in a
+    /// function of two operands. The method of an `int` or a `bool` takes
+    /// an `int` or a `bool`, the one of a `float` takes any of the numbers,
+    /// and the one of a `str` takes a `str`. Another operand falls through
+    /// the arms, to `NotImplemented`. The reflected method of `x`, as
+    /// `__gt__` for `<`, gives `x > y`.
+    fn builtin_order(&self, (op, side): (Op, Side), reps: [Rep; 2]) -> Result<Vec<Stmt>, Error> {
+        let Op::Compare(cmp) = op else {
+            return Ok(Vec::new());
+        };
+        let cmp = match (cmp, side) {
+            (CmpOp::Eq | CmpOp::Ne, _) | (_, Side::Inplace) => return Ok(Vec::new()),
+            (cmp, Side::Direct) => cmp,
+            (CmpOp::Lt, Side::Reflected) => CmpOp::Gt,
+            (CmpOp::Le, Side::Reflected) => CmpOp::Ge,
+            (CmpOp::Gt, Side::Reflected) => CmpOp::Lt,
+            (CmpOp::Ge, Side::Reflected) => CmpOp::Le,
+        };
+        let kinds = |rep: Rep| match rep {
+            Rep::Uniform => vec![Rep::Int, Rep::Float, Rep::Str],
+            Rep::Int | Rep::Bool => vec![Rep::Int],
+            Rep::Float | Rep::Str => vec![rep],
+            _ => Vec::new(),
+        };
+        // An operand of a kind, which a uniform value has after a test of it.
+        let operand = |i: usize, kind: Rep| {
+            let value = operand_param(reps, i);
+            match value.rep() {
+                Rep::Uniform => Expr::Narrow {
+                    value: Box::new(value),
+                    rep: kind,
+                },
+                _ => value,
+            }
+        };
+        let test = |i: usize, kind: Rep, then: Vec<Stmt>| match reps.get(i) {
+            Some(Rep::Uniform) => vec![Stmt::If {
+                cond: Expr::IsInstance {
+                    value: Box::new(operand_param(reps, i)),
+                    rep: Some(kind),
+                    check: None,
+                },
+                then,
+                else_: Vec::new(),
+            }],
+            _ => then,
+        };
+        let mut arms = Vec::new();
+        for kind in kinds(reps[0]) {
+            let takes: &[Rep] = match kind {
+                Rep::Int => &[Rep::Int],
+                Rep::Float => &[Rep::Int, Rep::Float],
+                _ => &[Rep::Str],
+            };
+            let mut then = Vec::new();
+            for other in kinds(reps[1])
+                .into_iter()
+                .filter(|other| takes.contains(other))
+            {
+                let value = self.primitive_compare(cmp, operand(0, kind), operand(1, other))?;
+                let value = self
+                    .coerce(value, Rep::Uniform)
+                    .expect("a uniform value holds a bool");
+                then.extend(test(1, other, vec![Stmt::Return(Some(value))]));
+            }
+            if !then.is_empty() {
+                arms.extend(test(0, kind, then));
+            }
+        }
+        Ok(arms)
     }
 
     /// Returns `true` if the protocol of `op` may call the reflected method
