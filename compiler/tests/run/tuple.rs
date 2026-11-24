@@ -192,6 +192,28 @@ fn a_tuple_of_fixed_length_has_the_operations_of_cpython() {
     );
 }
 
+/// `in` on a tuple of a fixed length calls `__eq__` of an object for an
+/// item of a union, and an exception there has the site of the `in`.
+#[test]
+fn in_calls_eq_for_an_item_of_a_union() {
+    same_as_cpython(
+        "in_calls_eq_for_an_item_of_a_union",
+        indoc! {"
+            class C:
+                def __eq__(self, o: object) -> bool:
+                    if o == 'b':
+                        raise ValueError('b')
+                    return o == 1
+
+            t: tuple[int | C, str] = (2, 'a')
+            u: tuple[int | C, str] = (1, 'b')
+            print(C() in t, C() in u, 'a' in t, 3 in u)
+            v: tuple[int | C, str] = (2, 'b')
+            print(C() in v)
+        "},
+    );
+}
+
 /// An item of a tuple that is a list, a `tuple[T, ...]` or an object of a
 /// class with `__lt__` gives the order of the tuple, as in CPython.
 #[test]

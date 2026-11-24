@@ -135,15 +135,21 @@ impl Lowering<'_, '_> {
 
     /// `sub in s`, where `s` is a tuple of `class` of a fixed length. Each
     /// item compares with `sub` in order, with the item on the left, up to
-    /// the first one that is equal, as `tuplecontains` does.
-    pub(super) fn tuple_contains(&self, sub: Expr, s: Expr, class: ClassId) -> Result<Expr, Error> {
+    /// the first one that is equal, as `tuplecontains` does. A method
+    /// `__eq__` raises at `site`.
+    pub(super) fn tuple_contains(
+        &self,
+        sub: Expr,
+        s: Expr,
+        (class, site): (ClassId, Site),
+    ) -> Result<Expr, Error> {
         let mut stmts = Vec::new();
         let sub = self.hold(&mut stmts, sub);
         let s = self.hold(&mut stmts, s);
         let mut found = Expr::Bool(false);
         for field in (0..self.field_count(class)).rev() {
             let item = || self.field_at(read(s), class, field);
-            let eq = self.item_eq(&item, &|| read(sub))?;
+            let eq = self.item_eq(&item, &|| read(sub), site)?;
             found = match found {
                 Expr::Bool(false) => eq,
                 found => Expr::logic(LogicOp::Or, eq, found),
@@ -1023,9 +1029,11 @@ impl Lowering<'_, '_> {
         let (ours, theirs) = (self.field_reps(class), self.field_reps(other));
         let mut same = Expr::Bool(true);
         for field in (0..ours.len().min(theirs.len())).rev() {
-            let eq = self.item_eq(&|| self.param_field(0, class, field), &|| {
-                self.param_field(1, other, field)
-            })?;
+            let eq = self.item_eq(
+                &|| self.param_field(0, class, field),
+                &|| self.param_field(1, other, field),
+                Site::NONE,
+            )?;
             same = match same {
                 Expr::Bool(true) => eq,
                 same => Expr::logic(LogicOp::And, eq, same),
@@ -1067,7 +1075,7 @@ impl Lowering<'_, '_> {
             let right = || self.param_field(1, other, field);
             let order = self.item_order(c, left(), right(), op)?;
             body.push(Stmt::If {
-                cond: Expr::Not(Box::new(self.item_eq(&left, &right)?)),
+                cond: Expr::Not(Box::new(self.item_eq(&left, &right, Site::NONE)?)),
                 then: vec![Stmt::Return(Some(order))],
                 else_: Vec::new(),
             });
@@ -1091,8 +1099,8 @@ impl Lowering<'_, '_> {
     /// Whether the items that `ours` and `theirs` read, at the same index
     /// of two tuples, are equal, as a `bool`. Two items that are the same
     /// object are equal without the comparison, as in
-    /// `PyObject_RichCompareBool`.
-    fn item_eq(&self, ours: Read, theirs: Read) -> Result<Expr, Error> {
+    /// `PyObject_RichCompareBool`. A method `__eq__` raises at `site`.
+    fn item_eq(&self, ours: Read, theirs: Read, site: Site) -> Result<Expr, Error> {
         let (a, b) = (ours().rep(), theirs().rep());
         if let (Some(class), Some(other)) = (self.tuple_object(a), self.tuple_object(b)) {
             let func = self.tuple_eq(class, other)?;
@@ -1100,7 +1108,7 @@ impl Lowering<'_, '_> {
                 func,
                 vec![ours(), theirs()],
                 Rep::Bool,
-                Site::NONE,
+                site,
             ));
         }
         if primitive_pair(a, b) {
@@ -1114,7 +1122,7 @@ impl Lowering<'_, '_> {
                 CmpOp::Eq,
                 (ours(), shape(a)),
                 (theirs(), shape(b)),
-                Site::NONE,
+                site,
             )?
         } else {
             let shared: Vec<ClassId> = {
@@ -1124,7 +1132,7 @@ impl Lowering<'_, '_> {
                 shared
             };
             if !shared.is_empty() {
-                self.dataclass_eq(ours(), theirs(), shared, Site::NONE)?
+                self.dataclass_eq(ours(), theirs(), shared, site)?
             } else {
                 // Two objects of classes without `__eq__` compare their
                 // identity, and the rest compare as uniform values.

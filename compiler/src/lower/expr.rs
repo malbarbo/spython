@@ -1319,7 +1319,7 @@ impl<'a> Lowering<'a, '_> {
         (s, right): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
         if let Some(class) = self.tuple_object(s.rep()) {
-            return self.tuple_contains(sub, s, class);
+            return self.tuple_contains(sub, s, (class, self.site(c.range())));
         }
         if s.rep() == Rep::Uniform
             && let Some(structure) = self.structure(right)
