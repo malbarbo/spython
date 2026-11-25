@@ -1698,9 +1698,11 @@ impl<'a> Visitor<'a> for Checker<'_> {
             }
             Stmt::Return(ret) => {
                 if let Some(value) = &ret.value {
-                    if let Some(place) = self.return_type.clone() {
-                        self.reject_number_in_place(&place, value);
+                    let place = self.return_type.take();
+                    if let Some(place) = &place {
+                        self.reject_number_in_place(place, value);
                     }
+                    self.return_type = place;
                     self.visit_expr(value);
                 }
             }
