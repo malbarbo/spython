@@ -1143,6 +1143,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The classes that are `class` or descend from it.
     pub(super) fn descendants(&self, class: ClassId) -> Vec<ClassId> {
+        // A later function may make a copy that extends a class of the
+        // prelude, as `map` of two lists extends `map`.
+        if self.is_extended(class) {
+            self.reads_classes.set(true);
+        }
         self.classes.borrow().descendants(class)
     }
 

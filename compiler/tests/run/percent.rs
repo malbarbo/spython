@@ -41,6 +41,31 @@ fn an_object_may_be_of_a_class_that_a_later_function_makes() {
     );
 }
 
+/// A `map` may be of a class of the prelude that a later function makes,
+/// as the `map` of two lists.
+#[test]
+fn a_map_may_be_of_a_class_that_a_later_function_makes() {
+    same_as_cpython(
+        "a_map_may_be_of_a_class_that_a_later_function_makes",
+        indoc! {"
+            def neg(x: int) -> int:
+                return -x
+
+            def add(x: int, y: int) -> int:
+                return x + y
+
+            def text(it: 'map[int]', go: bool) -> str:
+                return '%d' % it if go else 'no'
+
+            def later() -> None:
+                print(text(map(add, [1], [2]), True))
+
+            print(text(map(neg, [1, -2]), False))
+            later()
+        "},
+    );
+}
+
 #[test]
 fn a_tuple_that_a_later_function_makes_gives_the_arguments() {
     same_as_cpython(
