@@ -835,8 +835,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     && !self.holds(rep, from)
                     && (from == Rep::Uniform || tuples(rep)) =>
             {
-                self.convert(item, rep, self.site(iter.range()))
-                    .ok_or_else(|| unsupported(target, "items of this type"))
+                let site = self.site(iter.range());
+                match from {
+                    // The names of the pattern take the items, and the
+                    // program never sees the tuple.
+                    Rep::Uniform if flat && self.narrows_to(rep) => {
+                        Ok(self.narrow_seen(item, rep, site, false))
+                    }
+                    _ => (self.convert(item, rep, site))
+                        .ok_or_else(|| unsupported(target, "items of this type")),
+                }
             }
             _ => Ok(item),
         }

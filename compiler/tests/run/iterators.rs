@@ -1002,10 +1002,13 @@ fn a_named_tuple_is_an_iterable() {
     );
 }
 
+/// The names of a pattern take the items of a `NamedTuple` that the
+/// checker takes for a tuple of another type, and a tuple that the program
+/// sees stops the program.
 #[test]
-fn an_iterable_of_tuples_that_may_be_named_stops_the_program() {
+fn an_iterable_of_tuples_that_may_be_named_stops_where_the_program_sees_one() {
     stops_at_the_named_tuple_limit(
-        "an_iterable_of_tuples_that_may_be_named_stops_the_program",
+        "an_iterable_of_tuples_that_may_be_named_stops_where_the_program_sees_one",
         indoc! {"
             from typing import Iterable, NamedTuple
 
@@ -1025,12 +1028,12 @@ fn an_iterable_of_tuples_that_may_be_named_stops_the_program() {
             xs: list[tuple[str, str]] = [P('a', 'b')]
             pares(xs)
         "},
-        "",
+        "a b\n",
         "  File \"{file}\", line 17, in <module>\n    \
              pares(xs)\n    \
              ~~~~~^^^^\n  \
-             File \"{file}\", line 10, in pares\n    \
-             for a, b in ps:\n                \
+             File \"{file}\", line 12, in pares\n    \
+             for t in ps:\n             \
              ^^\n",
     );
 }

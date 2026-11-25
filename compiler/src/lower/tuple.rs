@@ -808,10 +808,17 @@ impl Lowering<'_, '_> {
     /// checker takes for the type of `rep` becomes a tuple of the class of
     /// `rep` first, which may stop the program at `site`.
     pub(super) fn narrow(&self, value: Expr, rep: Rep, site: Site) -> Expr {
+        self.narrow_seen(value, rep, site, true)
+    }
+
+    /// [`Self::narrow`], where `seen` is `false` when the program reads
+    /// only the items of the tuple, so a `NamedTuple` may become a tuple
+    /// of the class of `rep`.
+    pub(super) fn narrow_seen(&self, value: Expr, rep: Rep, site: Site, seen: bool) -> Expr {
         let value = match rep.class() {
             Some(target) if value.rep() == Rep::Uniform && self.is_tuple_like(target) => {
                 generated_call(
-                    self.normalizer(target, true),
+                    self.normalizer(target, seen),
                     vec![value],
                     Rep::Uniform,
                     site,
