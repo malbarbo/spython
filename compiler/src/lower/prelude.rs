@@ -789,6 +789,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Ok(self.type_name_of(*class, value));
         }
         self.late_call(
+            node,
             (vec![value], Rep::Str, Site::NONE),
             found,
             classes,
@@ -1075,7 +1076,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// `result`, the lowering of code of the prelude that the program asked
     /// for. An error in it is marked for [`Self::at_node`].
-    fn mark_prelude_error<T>(&self, mut result: Result<T, Error>) -> Result<T, Error> {
+    pub(super) fn mark_prelude_error<T>(&self, mut result: Result<T, Error>) -> Result<T, Error> {
         if let Err(Error::Unsupported(error)) = &mut result
             && !self.in_prelude()
         {
@@ -1212,6 +1213,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let site = self.site(range);
                 let reps = reps.map(arg_rep);
                 return self.late_call(
+                    &range,
                     (vec![x, y], ret, site),
                     found,
                     classes,

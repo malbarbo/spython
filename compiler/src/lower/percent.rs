@@ -34,6 +34,7 @@ impl Lowering<'_, '_> {
         if any {
             let range = node.range();
             return self.late_call(
+                node,
                 (vec![template, right], Rep::Str, site),
                 (self.percent_owns(classes), any),
                 move |this| this.percent_owns(this.classes_of(rep, || shape.clone())),

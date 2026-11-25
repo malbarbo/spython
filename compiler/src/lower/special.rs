@@ -892,6 +892,7 @@ impl Lowering<'_, '_> {
         }
         let site = self.site(node.range());
         let truth = self.late_call(
+            node,
             (vec![value], Rep::Bool, site),
             found,
             classes,

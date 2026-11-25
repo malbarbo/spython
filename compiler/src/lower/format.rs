@@ -64,6 +64,7 @@ impl Lowering<'_, '_> {
                 let (found, any) = self.reading_classes(|| classes(self));
                 if any {
                     return self.late_call(
+                        &range,
                         (vec![lowered, spec], Rep::Str, site),
                         (found, any),
                         classes,
