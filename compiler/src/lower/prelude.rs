@@ -13,6 +13,7 @@ use ty_python_semantic::types::lowering::{
 use std::rc::Rc;
 
 use super::class::{generated_call, if_exact, param, switch};
+use super::special::{class_pairs_body, same_pairs};
 use super::{
     CopyArgs, Loaded, Lowering, Op, PreludeParams, Side, Sig, TypeArg, Unit, is_plain, params_of,
     unsupported,
@@ -720,6 +721,53 @@ impl<'a, 'db> Lowering<'a, 'db> {
         generated_call(func, vec![other], rep, Site::NONE)
     }
 
+    /// `intrinsic` at `range` of `x`, one of the classes `xs`, and `y`,
+    /// one of `ys`.
+    fn operator_intrinsic(
+        &self,
+        intrinsic: OperatorIntrinsic,
+        range: TextRange,
+        x: (Expr, Vec<ClassId>),
+        y: (Expr, Vec<ClassId>),
+    ) -> Result<Expr, Error> {
+        match intrinsic {
+            OperatorIntrinsic::Special(op, side) => self.special_of(&range, (op, side), x, y),
+            OperatorIntrinsic::ReflectedFirst(op) => Ok(self.reflected_first(op, x, y)),
+            OperatorIntrinsic::ObjectEq(op) => self.object_eq_of(op, x, y),
+            OperatorIntrinsic::SameClass => Ok(self.same_class(x, y)),
+        }
+    }
+
+    /// The code of a function of two operands, `params`, that gives
+    /// [`Self::operator_intrinsic`] of them.
+    fn operator_code(
+        &self,
+        intrinsic: OperatorIntrinsic,
+        range: TextRange,
+        params: Vec<Expr>,
+        (xs, ys): (Vec<ClassId>, Vec<ClassId>),
+    ) -> Result<Vec<Stmt>, Error> {
+        let mut params = params.into_iter();
+        let (x, y) = params.next().zip(params.next()).expect("two operands");
+        let reps = [x.rep(), y.rep()];
+        Ok(match intrinsic {
+            OperatorIntrinsic::Special(op, side) => {
+                return self.special_code(&range, (op, side), reps, (&xs, &ys));
+            }
+            OperatorIntrinsic::ReflectedFirst(op) => {
+                class_pairs_body(reps, self.reflected_pairs(op, &xs, &ys))
+            }
+            OperatorIntrinsic::ObjectEq(op) => {
+                vec![Stmt::Return(Some(self.object_eq_of(
+                    op,
+                    (x, xs),
+                    (y, ys),
+                )?))]
+            }
+            OperatorIntrinsic::SameClass => class_pairs_body(reps, same_pairs(&xs, &ys)),
+        })
+    }
+
     /// The name of the class of `value`, the argument at `node`, as
     /// `type(x).__name__` gives it.
     fn type_name(&self, value: Expr, node: &ast::Expr) -> Result<Expr, Error> {
@@ -1082,13 +1130,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .collect::<Result<Vec<_>, _>>()?
             .into_iter();
         let mut arg = || args.next().map(Box::new);
-        // The classes that the argument at `at`, lowered to `value`, may be.
-        let classes = |at: usize, value: &Expr| {
-            let node = call.arguments.args.get(at);
-            self.classes_of(value.rep(), || {
-                node.and_then(|node| expr_shape(self.model(), node))
-            })
-        };
         let lowered = match name {
             "builder_new" => arg().map(|len| Expr::StrNew {
                 len,
@@ -1137,24 +1178,43 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 return self.type_name(*value, node);
             }
             "kind_of" => arg().map(|value| self.kind_of(*value)),
-            "special" | "reflected" | "inplace" | "reflected_first" | "object_eq" => {
-                let (x, op, y) = (arg(), arg(), arg());
-                let op = Op::of_expr(op.as_deref()).expect("an operator of a copy");
-                let (x, y) = (*x.expect("an object"), *y.expect("an operand"));
-                let (xs, ys) = (classes(0, &x), classes(2, &y));
-                let side = match name {
-                    "reflected_first" => return Ok(self.reflected_first(op, (x, xs), (y, ys))),
-                    "object_eq" => return self.object_eq_of(op, (x, xs), (y, ys)),
-                    "special" => Side::Direct,
-                    "reflected" => Side::Reflected,
-                    _ => Side::Inplace,
+            "special" | "reflected" | "inplace" | "reflected_first" | "object_eq"
+            | "same_class" => {
+                let x = *arg().expect("an object");
+                let op = (name != "same_class")
+                    .then(|| Op::of_expr(arg().as_deref()).expect("an operator of a copy"));
+                let y = *arg().expect("an operand");
+                let intrinsic = match (name, op) {
+                    ("special", Some(op)) => OperatorIntrinsic::Special(op, Side::Direct),
+                    ("reflected", Some(op)) => OperatorIntrinsic::Special(op, Side::Reflected),
+                    ("inplace", Some(op)) => OperatorIntrinsic::Special(op, Side::Inplace),
+                    ("reflected_first", Some(op)) => OperatorIntrinsic::ReflectedFirst(op),
+                    ("object_eq", Some(op)) => OperatorIntrinsic::ObjectEq(op),
+                    _ => OperatorIntrinsic::SameClass,
                 };
-                return self.special_of(call, (op, side), (x, xs), (y, ys));
-            }
-            "same_class" => {
-                let (x, y) = (*arg().expect("an object"), *arg().expect("an object"));
-                let (xs, ys) = (classes(0, &x), classes(1, &y));
-                return Ok(self.same_class((x, xs), (y, ys)));
+                let shape = |at: usize| {
+                    let node = call.arguments.args.get(at);
+                    node.and_then(|node| expr_shape(self.model(), node))
+                };
+                let shapes = [shape(0), shape(call.arguments.args.len() - 1)];
+                let reps = [x.rep(), y.rep()];
+                let classes = move |this: &Self| {
+                    let [left, right] = shapes.clone();
+                    let lefts = this.classes_of(reps[0], || left);
+                    (lefts, this.classes_of(reps[1], || right))
+                };
+                let ((xs, ys), any) = self.reading_classes(|| classes(self));
+                let range = call.range();
+                if !any {
+                    return self.operator_intrinsic(intrinsic, range, (x, xs), (y, ys));
+                }
+                let ret = match intrinsic {
+                    OperatorIntrinsic::Special(..) => Rep::Uniform,
+                    _ => Rep::Bool,
+                };
+                return self.late_call(vec![x, y], ret, Site::NONE, move |this, params| {
+                    this.operator_code(intrinsic, range, params, classes(this))
+                });
             }
             "op_symbol" | "inplace_symbol" => Op::of_expr(arg().as_deref())
                 .and_then(|op| match name {
@@ -1564,6 +1624,18 @@ fn type_args(
     }
 }
 
+/// An intrinsic of the prelude that takes two operands and looks at their
+/// classes.
+#[derive(Clone, Copy)]
+enum OperatorIntrinsic {
+    /// `special`, `reflected` and `inplace`, the method of the operator of
+    /// a side.
+    Special(Op, Side),
+    ReflectedFirst(Op),
+    ObjectEq(Op),
+    SameClass,
+}
+
 #[cfg(test)]
 mod tests {
     use engine::Level;
@@ -1684,7 +1756,8 @@ mod tests {
         // `==` of two uniform values calls, with the functions that it
         // calls to compare the list with a list of any type, among them
         // the copies of `equal` and `richcompare1` of the prelude for the
-        // classes that a uniform value may be.
+        // classes that a uniform value may be, with a function for each of
+        // their intrinsics that tests the classes of the program.
         let types = |n| {
             let items = ["1", "'a'", "True"];
             let source: String = items
@@ -1695,8 +1768,8 @@ mod tests {
                 .collect();
             funcs(&source)
         };
-        assert_eq!(types(2) - types(1), 16);
-        assert_eq!(types(3) - types(2), 16);
+        assert_eq!(types(2) - types(1), 19);
+        assert_eq!(types(3) - types(2), 19);
     }
 
     #[test]

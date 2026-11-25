@@ -461,6 +461,21 @@ impl Lowering<'_, '_> {
         Ok(self.operands_call(func, [x, y], Rep::Uniform, site))
     }
 
+    /// The code of a function of two operands of `reps` that gives
+    /// [`Self::special_of`] of them, the first one of `classes` and the
+    /// second one of `others`.
+    pub(super) fn special_code(
+        &self,
+        node: &impl Ranged,
+        method: (Op, Side),
+        reps: [Rep; 2],
+        (classes, others): (&[ClassId], &[ClassId]),
+    ) -> Result<Vec<Stmt>, Error> {
+        let (fixed, with) = self.special_methods(method, reps[1], classes, others);
+        let builtins = self.builtin_order(method, reps)?;
+        self.special_body(node, reps, fixed, with, builtins)
+    }
+
     /// The method of `method` of each class of `classes` that has one, for
     /// an operand of `rep` that is one of `others`, together with `true`
     /// if a tuple of a fixed length takes the place of a `Tuple`.
@@ -492,9 +507,8 @@ impl Lowering<'_, '_> {
         (fixed, with)
     }
 
-    /// The code of the function of [`Self::special_of`], with the arms
-    /// `builtins` of the builtin values and the method of each class of
-    /// `with`.
+    /// The code of [`Self::special_code`], with the arms `builtins` of the
+    /// builtin values and the method of each class of `with`.
     fn special_body(
         &self,
         node: &impl Ranged,
@@ -724,7 +738,7 @@ impl Lowering<'_, '_> {
     }
 
     /// The pairs of [`Self::class_pairs`] of [`Self::reflected_first`].
-    fn reflected_pairs(
+    pub(super) fn reflected_pairs(
         &self,
         op: Op,
         lefts: &[ClassId],
@@ -1392,7 +1406,7 @@ fn as_int(value: Expr) -> Expr {
 
 /// The pairs of [`Lowering::class_pairs`] of [`Lowering::same_class`], each
 /// class of both `lefts` and `rights` with itself.
-fn same_pairs(lefts: &[ClassId], rights: &[ClassId]) -> Vec<(ClassId, Vec<ClassId>)> {
+pub(super) fn same_pairs(lefts: &[ClassId], rights: &[ClassId]) -> Vec<(ClassId, Vec<ClassId>)> {
     (lefts.iter())
         .filter(|left| rights.contains(left))
         .map(|class| (*class, vec![*class]))
@@ -1402,7 +1416,7 @@ fn same_pairs(lefts: &[ClassId], rights: &[ClassId]) -> Vec<(ClassId, Vec<ClassI
 /// The code of a function of two operands of `reps` that gives whether the
 /// class of the second one is one of `pairs` and the class of the first
 /// one is one that the pair gives with it.
-fn class_pairs_body(reps: [Rep; 2], pairs: Vec<(ClassId, Vec<ClassId>)>) -> Vec<Stmt> {
+pub(super) fn class_pairs_body(reps: [Rep; 2], pairs: Vec<(ClassId, Vec<ClassId>)>) -> Vec<Stmt> {
     let is_exact = |i, class| Expr::IsExact {
         value: Box::new(operand_param(reps, i)),
         class,
