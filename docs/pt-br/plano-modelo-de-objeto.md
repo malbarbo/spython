@@ -275,9 +275,9 @@ escolha se mede no V8.
 ## O despacho
 
 O mecanismo é o do item 32 da [fatia 7](plano-fatia-7-linguagem.md). A
-IR diz a intenção com os nós `Dispatch`, `IsInstance`, `Implements` e
-`ClassOf`, e o módulo `emit/dispatch.rs` escolhe como cada ponto vira
-wasm. Com um corpo possível, a chamada é direta. Com poucos, é uma
+IR diz a intenção com o `Stmt::Switch`, que roda o braço da classe
+exata de um valor, e com os nós `IsInstance`, `Implements` e `ClassOf`.
+O módulo `emit/dispatch.rs` escolhe como cada ponto vira wasm. Com um corpo possível, a chamada é direta. Com poucos, é uma
 cadeia de `ref.test` contra os tipos exatos `final`. Com muitos, é um id
 de classe com um `br_table` que leva a chamadas diretas. A [fatia
 6](plano-fatia-6-classes.md) mediu essas formas no V8, sem o `wasm-opt`.
@@ -285,13 +285,21 @@ A vtable perdeu em todos os casos, de 15% a 50%,
 porque o V8 só põe em linha um `call_ref` num ponto quase monomórfico, e
 um teste contra um tipo sem `final` custou o dobro do teste `final`.
 
-Os operadores e os métodos especiais usam o mesmo `Dispatch`, e uma
+Os operadores e os métodos especiais usam o mesmo `Switch`, e uma
 operação binária numa união segue o protocolo do Python, com `__add__`,
-`__radd__` e `NotImplemented`. O `Dispatch` também serve a um protocol,
+`__radd__` e `NotImplemented`. O `Switch` também serve a um protocol,
 sem que as classes tenham uma hierarquia comum. Quando uma classe
 implementa um método com uma assinatura compatível mas de outra
 representação, como `-> int` onde o protocol diz `-> int | str`, o braço
 chama uma adaptadora.
+
+Três pontos testam a classe fora do `Switch`, cada um com seu motivo. O
+`Expr::CopyCall` escolhe o método de uma cópia de um genérico no
+emissor, porque a classe de cada cópia só existe depois da lowering. O
+`class_pairs` de `lower/special.rs` testa a classe dos dois operandos ao
+mesmo tempo. O operando de um método de builtin, em `lower/special.rs`,
+testa uma classe só numa expressão, com `NotImplemented` no lugar dos
+outros casos.
 
 Todo corpo de função ou de método compila com a própria assinatura wasm,
 e uma chamada que conhece o corpo, como a de um método com a classe
