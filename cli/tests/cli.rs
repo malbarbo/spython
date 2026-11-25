@@ -2280,6 +2280,21 @@ fn level3_rejects_a_union_with_a_bool_where_an_int_goes() {
 }
 
 #[test]
+fn level3_allows_an_int_beside_a_power_of_ints() {
+    let (out, err, success) = run_level(
+        3,
+        indoc! {"
+        def g(n: int, i: int) -> None:
+            print(2 ** n - 1, i * 2 ** n, 1 + (2 ** n))
+
+        g(3, 2)
+    "},
+    );
+    assert!(success, "stderr: {err}");
+    assert_eq!(out, "7 16 9\n");
+}
+
+#[test]
 fn level3_allows_an_int_in_a_function_of_a_library() {
     let (out, err, success) = run_level(
         3,

@@ -399,11 +399,23 @@ impl Checker<'_> {
         let numbers = [left, right].map(|operand| {
             expr_shape(self.model, operand).and_then(|shape| number_of_value(&shape))
         });
-        let int = match numbers {
-            [Some(NumberClass::Int), Some(NumberClass::Float)] => left,
-            [Some(NumberClass::Float), Some(NumberClass::Int)] => right,
+        let (int, float) = match numbers {
+            [Some(NumberClass::Int), Some(NumberClass::Float)] => (left, right),
+            [Some(NumberClass::Float), Some(NumberClass::Int)] => (right, left),
             _ => return,
         };
+        // ty gives a power of two `int`s the type `int | float`, which it
+        // shows as `float`, and the power is an `int` when the exponent is
+        // not negative.
+        if let Expr::BinOp(power) = float
+            && power.op == Operator::Pow
+            && [&power.left, &power.right].into_iter().all(|operand| {
+                expr_shape(self.model, &**operand).and_then(|shape| number_of_value(&shape))
+                    == Some(NumberClass::Int)
+            })
+        {
+            return;
+        }
         self.push(
             &INT_AS_FLOAT,
             int.range(),
