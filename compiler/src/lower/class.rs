@@ -3970,14 +3970,7 @@ pub(super) fn if_exact(
     class: ClassId,
     then: impl FnOnce(Expr) -> Vec<Stmt>,
 ) -> Stmt {
-    let object = Expr::AsExact {
-        value: Box::new(value()),
-        class,
-    };
-    Stmt::Switch {
-        value: value(),
-        arms: vec![(class, then(object))],
-    }
+    switch(value, [(class, then)], |then, object| then(object))
 }
 
 /// The [`Stmt::Switch`] on `value()` with an arm for each class of
