@@ -12,23 +12,25 @@ use std::collections::{HashMap, HashSet};
 use ruff_python_ast::token::{TokenKind, Tokens};
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_pattern, walk_stmt};
 use ruff_python_ast::{
-    CmpOp, Comprehension, Decorator, Expr, ExprCall, ExprContext, Number, Operator, Parameter,
-    Parameters, Pattern, Stmt, StmtAssign, StmtClassDef, StmtFunctionDef, TypeParams, UnaryOp,
+    ArgOrKeyword, CmpOp, Comprehension, Decorator, Expr, ExprCall, ExprContext, Keyword, Number,
+    Operator, Parameter, Parameters, Pattern, Stmt, StmtAssign, StmtClassDef, StmtFunctionDef,
+    TypeParams, UnaryOp,
 };
 use ruff_python_stdlib::str as stdlib_str;
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use ty_module_resolver::{ImportingFile, ModuleName, resolve_module};
 use ty_project::Db;
 use ty_python_semantic::lint::LintMetadata;
+use ty_python_semantic::types::ide_support::call_signature_details;
 use ty_python_semantic::types::{KnownClass, KnownFunction, Type};
 use ty_python_semantic::{HasType, SemanticModel, is_suppression_comment};
 
 use crate::lints::{
-    BARE_EXPRESSION, BOOL_IN_ARITHMETIC, CHAINED_COMPARISON, DYNAMIC_TYPE,
+    BARE_EXPRESSION, BOOL_AS_NUMBER, BOOL_IN_ARITHMETIC, CHAINED_COMPARISON, DYNAMIC_TYPE,
     F_STRING_MISSING_PLACEHOLDERS, FLOAT_EXPONENT, FORBIDDEN_AUG_ASSIGN, FORBIDDEN_CLASS,
     FORBIDDEN_CLASS_METHOD, FORBIDDEN_COLLECTION_LITERAL, FORBIDDEN_COMPREHENSION,
     FORBIDDEN_CONSTRUCT, FORBIDDEN_DEFAULT_ARG, FORBIDDEN_LAMBDA, FORBIDDEN_LOOP, FORBIDDEN_MATCH,
-    FORBIDDEN_SELECTION, IGNORE_COMMENT, INVALID_ARGUMENT_NAME, INVALID_CLASS_NAME,
+    FORBIDDEN_SELECTION, IGNORE_COMMENT, INT_AS_FLOAT, INVALID_ARGUMENT_NAME, INVALID_CLASS_NAME,
     INVALID_FIRST_ARGUMENT_NAME_FOR_METHOD, INVALID_FUNCTION_NAME, IS_COMPARISON,
     MISSING_ATTRIBUTE_ANNOTATION, MISSING_PARAMETER_ANNOTATION, MISSING_RETURN_ANNOTATION,
     MISSING_TYPE_PARAMETER, NEEDLESS_BOOL, NON_BOOLEAN_CONDITION,
@@ -112,6 +114,7 @@ pub fn check_file_annotations(
         in_class: false,
         in_function: false,
         in_doctest: false,
+        return_type: None,
         diagnostics: Vec::new(),
     };
     checker.visit_body(module.suite());
@@ -172,6 +175,9 @@ struct Checker<'a> {
     in_class: bool,
     in_function: bool,
     in_doctest: bool,
+    /// The type of the return annotation of the function that the checker
+    /// is in, and `None` outside a function or without the annotation.
+    return_type: Option<Type<'a>>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -379,6 +385,155 @@ impl Checker<'_> {
                     ty.display(db, &env)
                 ),
             );
+        }
+    }
+
+    /// The widest number of the members of `ty`, and `None` when a member
+    /// is not a number.
+    fn number_of_value(&self, ty: Type) -> Option<NumberClass> {
+        let db = self.model.db();
+        let env = self.model.program_environment();
+        let str_ty = KnownClass::Str.to_instance(db, &env);
+        // A gradual type is assignable to every type, `str` included.
+        let is = |member: &Type, class: KnownClass| {
+            member.is_assignable_to(db, &env, class.to_instance(db, &env))
+                && !member.is_assignable_to(db, &env, str_ty)
+        };
+        union_members(db, &ty)
+            .iter()
+            .map(|member| {
+                if is(member, KnownClass::Bool) {
+                    Some(NumberClass::Bool)
+                } else if is(member, KnownClass::Int) {
+                    Some(NumberClass::Int)
+                } else if is(member, KnownClass::Float) {
+                    Some(NumberClass::Float)
+                } else {
+                    None
+                }
+            })
+            .collect::<Option<Vec<_>>>()?
+            .into_iter()
+            .max()
+    }
+
+    /// The number that a place of type `ty` takes, and `None` when the
+    /// place takes a `bool`, takes no number or has a dynamic type.
+    fn number_of_place(&self, ty: Type) -> Option<NumberClass> {
+        let db = self.model.db();
+        let env = self.model.program_environment();
+        if self.is_dynamic(ty) {
+            return None;
+        }
+        let members = union_members(db, &ty);
+        let has = |class: KnownClass| members.contains(&class.to_instance(db, &env));
+        if has(KnownClass::Bool) {
+            None
+        } else if has(KnownClass::Float) {
+            Some(NumberClass::Float)
+        } else if has(KnownClass::Int) {
+            Some(NumberClass::Int)
+        } else {
+            None
+        }
+    }
+
+    /// Reject an `int` on one side of an arithmetic operator and a `float`
+    /// on the other. Only applies at teaching levels 0–3.
+    fn reject_int_with_float(&mut self, left: &Expr, right: &Expr) {
+        if self.level >= Level::Classes {
+            return;
+        }
+        let numbers = [left, right].map(|operand| {
+            operand
+                .inferred_type(self.model)
+                .and_then(|ty| self.number_of_value(ty))
+        });
+        let int = match numbers {
+            [Some(NumberClass::Int), Some(NumberClass::Float)] => left,
+            [Some(NumberClass::Float), Some(NumberClass::Int)] => right,
+            _ => return,
+        };
+        self.push(
+            &INT_AS_FLOAT,
+            int.range(),
+            "Operand is an `int` and the other operand a `float`; \
+             write a `float` literal such as `2.0` or use `float(...)`"
+                .to_owned(),
+        );
+    }
+
+    /// Reject an `int` in a place of type `float`, and a `bool` in a place of
+    /// type `int` or `float`. Only applies at teaching levels 0–3.
+    ///
+    /// ty joins `bool | int` into `int` and `int | float` into `float`, so
+    /// the check looks at each branch of a conditional expression on its own.
+    fn reject_number_in_place(&mut self, place: Type, value: &Expr) {
+        if self.level >= Level::Classes {
+            return;
+        }
+        if let Expr::If(e) = value {
+            self.reject_number_in_place(place, &e.body);
+            self.reject_number_in_place(place, &e.orelse);
+            return;
+        }
+        let Some(place_number) = self.number_of_place(place) else {
+            return;
+        };
+        let Some(value_number) = value
+            .inferred_type(self.model)
+            .and_then(|ty| self.number_of_value(ty))
+        else {
+            return;
+        };
+        let (number, conversion) = if place_number == NumberClass::Float {
+            ("a `float`", "float(...)")
+        } else {
+            ("an `int`", "int(...)")
+        };
+        match value_number {
+            NumberClass::Bool => self.push(
+                &BOOL_AS_NUMBER,
+                value.range(),
+                format!("Value is a `bool` where {number} goes; use `{conversion}`"),
+            ),
+            NumberClass::Int if place_number == NumberClass::Float => self.push(
+                &INT_AS_FLOAT,
+                value.range(),
+                "Value is an `int` where a `float` goes; \
+                 write a `float` literal such as `2.0` or use `float(...)`"
+                    .to_owned(),
+            ),
+            _ => {}
+        }
+    }
+
+    /// Check each argument of `call` that goes to a parameter of a function
+    /// of the program with [`Self::reject_number_in_place`]. A parameter of
+    /// a stub stays out, so `math.sqrt(2)` is fine.
+    fn check_number_arguments(&mut self, call: &ExprCall) {
+        if self.level >= Level::Classes {
+            return;
+        }
+        let db = self.model.db();
+        let Ok([signature]) = <[_; 1]>::try_from(call_signature_details(self.model, call)) else {
+            return;
+        };
+        let arguments = call.arguments.iter_source_order();
+        for (argument, index) in arguments.zip(&signature.argument_to_displayed_parameter_mapping) {
+            let (ArgOrKeyword::Arg(value) | ArgOrKeyword::Keyword(Keyword { value, .. })) =
+                argument;
+            let Some(parameter) = index.and_then(|index| signature.parameters.get(index)) else {
+                continue;
+            };
+            // A field of a dataclass is the definition of its parameter.
+            let in_program = parameter
+                .definition
+                .or(signature.definition)
+                .is_some_and(|definition| !definition.file(db).is_stub(db));
+            if in_program && !value.is_starred_expr() {
+                self.reject_number_in_place(parameter.ty, value);
+            }
         }
     }
 
@@ -1293,12 +1448,26 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 if self.level <= Level::Repetition && !synthetic {
                     check_unused_variables(&func.body, self.file, &mut self.diagnostics);
                 }
-                let prev = (self.in_class, self.in_function, self.in_doctest);
+                let prev = (
+                    self.in_class,
+                    self.in_function,
+                    self.in_doctest,
+                    self.return_type,
+                );
                 self.in_class = false;
                 self.in_function = true;
                 self.in_doctest = self.in_doctest || synthetic;
+                self.return_type = func
+                    .returns
+                    .as_ref()
+                    .and_then(|returns| returns.inferred_type(self.model));
                 self.visit_body(&func.body);
-                (self.in_class, self.in_function, self.in_doctest) = prev;
+                (
+                    self.in_class,
+                    self.in_function,
+                    self.in_doctest,
+                    self.return_type,
+                ) = prev;
                 for d in &func.decorator_list {
                     self.visit_decorator(d);
                 }
@@ -1469,6 +1638,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 if is_arithmetic_op(aug.op) {
                     self.reject_bool_arith_operand(&aug.target);
                     self.reject_bool_arith_operand(&aug.value);
+                    self.reject_int_with_float(&aug.target, &aug.value);
                 }
                 if aug.op == Operator::Pow {
                     self.check_float_exponent(aug.range(), &aug.target, &aug.value);
@@ -1478,6 +1648,9 @@ impl<'a> Visitor<'a> for Checker<'_> {
             }
             Stmt::Return(ret) => {
                 if let Some(value) = &ret.value {
+                    if let Some(place) = self.return_type {
+                        self.reject_number_in_place(place, value);
+                    }
                     self.visit_expr(value);
                 }
             }
@@ -1500,6 +1673,9 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 self.check_annotation(&ann.annotation);
                 self.check_dynamic_annotation(&ann.annotation);
                 if let Some(value) = &ann.value {
+                    if let Some(place) = ann.annotation.inferred_type(self.model) {
+                        self.reject_number_in_place(place, value);
+                    }
                     self.visit_expr(value);
                 }
             }
@@ -1690,11 +1866,15 @@ impl Checker<'_> {
             Expr::BinOp(e) if is_arithmetic_op(e.op) => {
                 self.reject_bool_arith_operand(&e.left);
                 self.reject_bool_arith_operand(&e.right);
+                self.reject_int_with_float(&e.left, &e.right);
                 if e.op == Operator::Pow {
                     self.check_float_exponent(e.range(), &e.left, &e.right);
                 }
             }
-            Expr::Call(call) => self.check_pow_call(call),
+            Expr::Call(call) => {
+                self.check_pow_call(call);
+                self.check_number_arguments(call);
+            }
             Expr::UnaryOp(u) => match u.op {
                 UnaryOp::Not => self.check_bool_ctx(&u.operand),
                 UnaryOp::UAdd | UnaryOp::USub => self.reject_bool_arith_operand(&u.operand),
@@ -1712,6 +1892,14 @@ impl Checker<'_> {
             walk_expr(self, expr);
         }
     }
+}
+
+/// A class of number, from the narrowest to the widest.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum NumberClass {
+    Bool,
+    Int,
+    Float,
 }
 
 /// Returns `true` if `op` is an arithmetic operator (`+`, `-`, `*`, `/`,

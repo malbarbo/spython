@@ -2166,6 +2166,89 @@ fn level3_reports_only_the_lint_for_a_bool_in_arithmetic() {
 }
 
 #[test]
+fn level3_rejects_an_int_where_a_float_goes() {
+    let (_, err, success) = run_level(
+        3,
+        indoc! {"
+        from dataclasses import dataclass
+
+        @dataclass
+        class Point:
+            x: float
+            y: float
+
+        def area(r: float) -> float:
+            return 3 * r * r
+
+        def half(n: int) -> float:
+            return n
+
+        def f(c: bool, x: float) -> Point:
+            y: float = 2.5 if c else 1
+            x += 1
+            return Point(area(2), y)
+    "},
+    );
+    assert!(!success);
+    assert_eq!(
+        err.matches("error[int-as-float]").count(),
+        5,
+        "stderr: {err}"
+    );
+}
+
+#[test]
+fn level3_allows_an_int_in_a_function_of_a_stub() {
+    let (out, err, success) = run_level(
+        3,
+        indoc! {"
+        import math
+
+        def f(n: int, x: float) -> float:
+            return math.sqrt(4) * x + float(n) / 2.0
+        print(f(3, 1.5))
+    "},
+    );
+    assert!(success, "stderr: {err}");
+    assert_eq!(out, "4.5\n");
+}
+
+#[test]
+fn level4_allows_an_int_where_a_float_goes() {
+    let (out, err, success) = run_level(
+        4,
+        indoc! {"
+        def area(r: float) -> float:
+            return 3 * r * r
+        print(area(2))
+    "},
+    );
+    assert!(success, "stderr: {err}");
+    assert_eq!(out, "12\n");
+}
+
+#[test]
+fn level3_rejects_a_bool_where_a_number_goes() {
+    let (_, err, success) = run_level(
+        3,
+        indoc! {"
+        def positive(x: int) -> int:
+            return x > 0
+
+        def f(c: bool) -> float:
+            n: int = c
+            return positive(True if c else 2)
+    "},
+    );
+    assert!(!success);
+    assert_eq!(
+        err.matches("error[bool-as-number]").count(),
+        3,
+        "stderr: {err}"
+    );
+}
+
+#[test]
 fn level5_rejects_a_bool_where_the_annotation_says_int() {
     let (_, err, success) = run_level(
         5,

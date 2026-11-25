@@ -303,6 +303,59 @@ declare_lint! {
 
 declare_lint! {
     /// ## What it does
+    /// Rejects an `int` where a `float` goes at teaching levels 0–3. That is
+    /// an arithmetic operator with an `int` on one side and a `float` on the
+    /// other, and an `int` assigned to a variable, returned from a function
+    /// or passed to a parameter of the program whose type is `float`.
+    ///
+    /// ## Why is this bad?
+    /// Python turns the `int` into a `float` without a word, so a student
+    /// does not see where a number stops being exact. ty reads an annotation
+    /// `int | float` as `float`, so the lint rejects an `int` there too.
+    ///
+    /// ## Example
+    /// ```python
+    /// def area(r: float) -> float:
+    ///     return 3 * r * r   # error: int operand with a float
+    /// ```
+    ///
+    /// Use instead:
+    /// ```python
+    /// def area(r: float) -> float:
+    ///     return 3.0 * r * r
+    /// ```
+    pub(crate) static INT_AS_FLOAT = {
+        summary: "int used as a float",
+        status: LintStatus::stable("0.0.0"),
+        default_level: Level::Error,
+    }
+}
+
+declare_lint! {
+    /// ## What it does
+    /// Rejects a `bool` assigned to a variable, returned from a function or
+    /// passed to a parameter of the program whose type is `int` or `float`,
+    /// at teaching levels 0–3.
+    ///
+    /// ## Why is this bad?
+    /// Python treats `bool` as a subclass of `int`, so `x: int = True` gives
+    /// `x` the value `1`. This hides bugs where a student used a comparison
+    /// where they meant a number.
+    ///
+    /// ## Example
+    /// ```python
+    /// def count(x: int) -> int:
+    ///     return x > 0   # error: bool where an int goes
+    /// ```
+    pub(crate) static BOOL_AS_NUMBER = {
+        summary: "bool used as a number",
+        status: LintStatus::stable("0.0.0"),
+        default_level: Level::Error,
+    }
+}
+
+declare_lint! {
+    /// ## What it does
     /// Rejects `**`, `**=` and `pow` with a `float` exponent and an `int` or
     /// `float` base that can be negative, at every level. A base that is a
     /// positive literal and an exponent that is a whole `float` literal, such
