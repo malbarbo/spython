@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, stops_at_the_int_limit, unsupported, unsupported_at};
+use super::{same_as_cpython, stops_at_the_int_limit, stops_at_the_named_tuple_limit, unsupported};
 
 #[test]
 fn a_function_with_a_dict_and_a_set_runs() {
@@ -1095,28 +1095,34 @@ fn a_comparison_of_a_view_of_a_mapping_is_unsupported() {
 }
 
 /// The checker takes a `dict` of `NamedTuple` as a `Mapping` of tuples of
-/// other types, whose values the compiler does not convert.
+/// other types, and a value that the program sees stops the program.
 #[test]
-fn a_mapping_of_tuples_that_may_be_named_is_unsupported() {
-    let (what, at) = unsupported_at(indoc! {"
-        from typing import Mapping, NamedTuple
+fn a_mapping_of_tuples_that_may_be_named_stops_the_program() {
+    stops_at_the_named_tuple_limit(
+        "a_mapping_of_tuples_that_may_be_named_stops_the_program",
+        indoc! {"
+            from typing import Mapping, NamedTuple
 
 
-        class P(NamedTuple):
-            x: str
-            y: str
+            class P(NamedTuple):
+                x: str
+                y: str
 
 
-        def f(m: Mapping[str, tuple[str, str | None]]) -> None:
-            print(m['a'])
+            def f(m: Mapping[str, tuple[str, str | None]]) -> None:
+                print(m['a'])
 
 
-        d: dict[str, tuple[str, str]] = {'a': P('a', 'b')}
-        f(d)
-    "});
-    assert_eq!(
-        (what.as_str(), at),
-        ("an iterable whose items do not convert", "m")
+            d: dict[str, tuple[str, str]] = {'a': P('a', 'b')}
+            f(d)
+        "},
+        "",
+        "  File \"{file}\", line 14, in <module>\n    \
+             f(d)\n    \
+             ~^^^\n  \
+             File \"{file}\", line 10, in f\n    \
+             print(m['a'])\n          \
+             ~^^^^^\n",
     );
 }
 

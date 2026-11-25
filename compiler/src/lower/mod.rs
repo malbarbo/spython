@@ -95,6 +95,7 @@ pub(crate) fn lower(
         arrays: RefCell::new(Arrays::default()),
         func_types: RefCell::new(FuncTypes::default()),
         values: RefCell::new(HashMap::new()),
+        func_adapters: RefCell::new(HashMap::new()),
         inner_defs: RefCell::new(HashMap::new()),
         never_returns: RefCell::new(HashSet::new()),
         assigned_globals: RefCell::new(HashSet::new()),
@@ -308,6 +309,9 @@ struct Lowering<'a, 'db> {
     /// The function that gives the value of each function of the module
     /// whose name the program reads as a value.
     values: RefCell<HashMap<FuncId, FuncId>>,
+    /// The code of a value of the second type of function that calls a
+    /// value of the first, for each pair that [`Self::adapt_func`] made.
+    func_adapters: RefCell<HashMap<(FuncTypeId, FuncTypeId), FuncId>>,
     /// The type of function of each `def` inside a function.
     inner_defs: RefCell<HashMap<DefId, FuncTypeId>>,
     /// The `def`s that declare a result of `Never` or `NoReturn`.
@@ -794,11 +798,47 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `iter` or a part of one, takes.
     fn loop_item_shape(&self, target: &ast::Expr, iter: &ast::Expr) -> Option<Shape> {
         match dict_loop(self.model(), target, iter) {
-            Some(targets) => targets
-                .into_iter()
-                .find(|(t, _)| std::ptr::eq(*t, target))
-                .map(|(_, shape)| shape),
+            // The targets of `items` are the key and the value, and the
+            // item is the pair of them.
+            Some(targets) => match targets.iter().find(|(t, _)| std::ptr::eq(*t, target)) {
+                Some((_, shape)) => Some(shape.clone()),
+                None => Some(Shape::Tuple(
+                    targets.into_iter().map(|(_, shape)| shape).collect(),
+                )),
+            },
             None => self.item_shape(self.tuple_shape(iter)?),
+        }
+    }
+
+    /// `item`, an item of `iter` that a `for` gives `target`, as a value of
+    /// the type that the checker gives the items. A generic of the prelude
+    /// gives a uniform value for each item.
+    pub(super) fn loop_value(
+        &self,
+        target: &ast::Expr,
+        iter: &ast::Expr,
+        item: Expr,
+    ) -> Result<Expr, Error> {
+        let from = item.rep();
+        // Each name of a pattern without a pattern inside takes its item as
+        // it is, with no tuple in between.
+        let flat = is_pattern(target) && !pattern_elts(target).iter().any(is_pattern);
+        let tuples = |rep: Rep| {
+            !flat
+                && [rep, from]
+                    .iter()
+                    .all(|rep| rep.class().is_some_and(|class| self.is_tuple_like(class)))
+        };
+        match self.rep_of(self.loop_item_shape(target, iter)) {
+            Some(rep)
+                if rep != from
+                    && !self.holds(rep, from)
+                    && (from == Rep::Uniform || tuples(rep)) =>
+            {
+                self.convert(item, rep, self.site(iter.range()))
+                    .ok_or_else(|| unsupported(target, "items of this type"))
+            }
+            _ => Ok(item),
         }
     }
 
@@ -811,9 +851,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             Shape::Tuple(items) => Some(Shape::Union(items)),
             Shape::Str | Shape::StrLit(_) => Some(Shape::Str),
-            Shape::Instance(class, args) => {
-                structural::loop_item(self.structural_kind(&class)?, args)
-            }
+            Shape::Instance(class, args) => match self.structural_kind(&class) {
+                Some(kind) => structural::loop_item(kind, args),
+                None => self.iterator_item_shape(&class, args),
+            },
             Shape::Union(shapes) => (shapes.into_iter())
                 .map(|shape| self.item_shape(shape))
                 .collect::<Option<_>>()
@@ -2012,6 +2053,9 @@ impl Lowering<'_, '_> {
             return Some(value);
         }
         if !self.holds(rep, from) {
+            if let (Rep::Func(from), Rep::Func(to)) = (from, rep) {
+                return self.adapt_func(value, from, to);
+            }
             if let Some(adapter) = self.iterator_adapter(from, rep) {
                 return self.convert_iterator(value, adapter, rep);
             }
@@ -2021,6 +2065,23 @@ impl Lowering<'_, '_> {
             value: Box::new(value),
             rep,
         })
+    }
+
+    /// `value` as a value of `rep`, and `None` when no conversion gives
+    /// it. A uniform value narrows to `rep`, a type that the checker gives
+    /// the value, which may stop the program at `site`.
+    pub(super) fn convert(&self, value: Expr, rep: Rep, site: Site) -> Option<Expr> {
+        match value.rep() {
+            Rep::Uniform if self.narrows_to(rep) => Some(self.narrow(value, rep, site)),
+            _ => self.coerce(value, rep),
+        }
+    }
+
+    /// Returns `true` if a uniform value of a type that the checker gives
+    /// `rep` narrows to `rep`, `false` otherwise. A value of `float` may be
+    /// an `int`, which stays a uniform value.
+    pub(super) fn narrows_to(&self, rep: Rep) -> bool {
+        !matches!(rep, Rep::Uniform | Rep::Float) && self.holds(Rep::Uniform, rep)
     }
 
     /// Returns `true` if a variable of `rep` holds the values of `value`,

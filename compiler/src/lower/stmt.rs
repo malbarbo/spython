@@ -154,7 +154,7 @@ impl<'a> Lowering<'a, '_> {
                     if self.may_be_none(value.rep(), &e.value) {
                         return Err(unsupported(&*e.value, "an example whose value may be None"));
                     }
-                    let text = self.repr_of(value, e.range())?;
+                    let text = self.repr_of(value, &e.value, e.range())?;
                     return Ok(Some(Stmt::Expr(Expr::Print {
                         args: vec![text],
                         site: self.site(e.range()),
@@ -472,12 +472,12 @@ impl<'a> Lowering<'a, '_> {
                 return Err(unsupported(target, "this target"));
             }
             let it = self.iter_of(iter)?;
-            return self.for_iter(target, it, site, body, else_);
+            return self.for_iter((target, iter), it, site, body, else_);
         }
         let mut seq = self.iterable(iter)?;
         if let Some(reps) = self.union_reps(&seq, iter)? {
             let it = self.union_iter(target, iter, (seq, reps), site)?;
-            return self.for_iter(target, it, site, body, else_);
+            return self.for_iter((target, iter), it, site, body, else_);
         }
         // A loop over a list or a tuple reads the items by an index, which
         // costs less than the iterator of the class.
@@ -492,7 +492,7 @@ impl<'a> Lowering<'a, '_> {
         };
         if by_iterator {
             let it = self.iter_from(iter, seq, site)?;
-            return self.for_iter(target, it, site, body, else_);
+            return self.for_iter((target, iter), it, site, body, else_);
         }
         // A tuple of a fixed length becomes a tuple of the copy of `Tuple`
         // for the join of the types of its items, as the target takes.
@@ -562,7 +562,7 @@ impl<'a> Lowering<'a, '_> {
                 (item, len)
             }
         };
-        let mut lowered = self.assign_to(target, item)?;
+        let mut lowered = self.assign_to(target, self.loop_value(target, iter, item)?)?;
         lowered.push(Stmt::Assign {
             targets: vec![index],
             value: Expr::Arith {
@@ -675,7 +675,7 @@ impl<'a> Lowering<'a, '_> {
         let item = self.special_getitem(target, read(container), read(index))?;
         let left = match list {
             true => self.narrowed_place(&a.target, item, "the item", target.range())?,
-            false => item,
+            false => self.read_as_checked(&a.target, item),
         };
         let right = self.expr(&a.value)?;
         let value = self.augmented(a, a.op, (left, &a.target), (right, &a.value))?;
@@ -860,7 +860,7 @@ impl<'a> Lowering<'a, '_> {
             [] => None,
             [arg] if class == Class::KeyError => {
                 let value = self.expr(arg)?;
-                Some(self.repr_of(value, arg.range())?)
+                Some(self.repr_of(value, arg, arg.range())?)
             }
             [arg] => Some(self.exception_arg(arg)?),
             _ => return Err(unsupported(exc, "a raise with these arguments")),

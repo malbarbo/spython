@@ -18,11 +18,15 @@ impl<'a> Lowering<'a, '_> {
     /// rep.
     pub(super) fn target(&self, target: &ast::Expr, value: Expr) -> Result<(Place, Expr), Error> {
         let (place, rep) = self.place(target, value.rep())?;
-        Ok((
-            place,
-            self.coerce(value, rep)
+        let value = match value.rep() {
+            Rep::Uniform if self.narrows_to(rep) => {
+                self.narrow(value, rep, self.site(target.range()))
+            }
+            _ => self
+                .coerce(value, rep)
                 .expect("a variable that holds the value"),
-        ))
+        };
+        Ok((place, value))
     }
 
     /// The variable that `target` names, which holds the values of `value`,
@@ -48,7 +52,10 @@ impl<'a> Lowering<'a, '_> {
         let name = target.id.as_str();
         match self.find_var(name) {
             Some((place, rep))
-                if rep == value || self.holds(rep, value) || self.converts(rep, value) =>
+                if rep == value
+                    || self.holds(rep, value)
+                    || self.converts(rep, value)
+                    || (value == Rep::Uniform && self.narrows_to(rep)) =>
             {
                 Ok((place, rep))
             }

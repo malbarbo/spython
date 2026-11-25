@@ -71,24 +71,10 @@ fn a_literal_of_many_items_sets_each_item() {
 
 #[test]
 fn what_a_list_lacks_yet_is_unsupported() {
-    for (source, what) in [
-        (
-            indoc! {"
-            xs: list[None] = [None]
-        "},
-            "a list of this type",
-        ),
-        (
-            indoc! {"
-                xs = [1]
-                ys = [True]
-                xs.extend(ys)
-            "},
-            "an argument of this type",
-        ),
-    ] {
-        assert_eq!(unsupported(source), what, "{source}");
-    }
+    assert_eq!(
+        unsupported("xs: list[None] = [None]\n"),
+        "a list of this type"
+    );
 }
 
 #[test]
@@ -487,17 +473,34 @@ fn lists_of_a_union_compare_their_items_by_class() {
 }
 
 #[test]
-fn an_order_of_lists_of_items_without_the_order_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
+fn an_order_of_lists_of_items_without_the_order_raises() {
+    same_as_cpython(
+        "an_order_of_lists_of_items_without_the_order_raises",
+        indoc! {"
             class P:
                 def __lt__(self, other: 'P') -> bool:
                     return True
 
 
+            p = P()
+            print([p] <= [p], [p] < [p, p])
             b = [P()] <= [P()]
-        "}),
-        "an order of lists of items of this type"
+        "},
+    );
+}
+
+#[test]
+fn a_list_of_int_takes_items_of_bool() {
+    same_as_cpython(
+        "a_list_of_int_takes_items_of_bool",
+        indoc! {"
+            xs = [1, 2]
+            xs[0:] = [True]
+            print(xs, xs[0] + 1)
+            ys = [1]
+            ys.extend([True, False])
+            print(ys, sum(ys))
+        "},
     );
 }
 
@@ -1109,22 +1112,13 @@ fn an_assignment_to_a_slice_with_a_step_of_zero_raises_value_error() {
 
 #[test]
 fn an_assignment_to_a_slice_of_another_type_is_unsupported() {
-    for source in [
-        indoc! {"
-            xs = [1, 2]
-            xs[0:] = [True]
-        "},
-        indoc! {"
+    assert_eq!(
+        unsupported(indoc! {"
             xs = ['a']
             xs[0:] = 'bc'
-        "},
-    ] {
-        assert_eq!(
-            unsupported(source),
-            "an assignment to a slice of a value of this type",
-            "{source}"
-        );
-    }
+        "}),
+        "an assignment to a slice of a value of this type"
+    );
 }
 
 #[test]

@@ -54,7 +54,13 @@ impl Lowering<'_, '_> {
             (Some(Rep::Float), Rep::Int) => "sum_float",
             (Some(Rep::Int | Rep::Bool), Rep::Float) => "sum_int_float",
             (Some(Rep::Float), Rep::Float) => "sum_float_start",
-            (Some(item), start) if item == start && self.list_class(item).is_some() => "sum_lists",
+            // A list of lists of a type variable of the prelude has uniform
+            // items, which the checker says are lists.
+            (Some(item), start)
+                if (item == start || item == Rep::Uniform) && self.list_class(start).is_some() =>
+            {
+                "sum_lists"
+            }
             (Some(_), _) => return Err(unsupported(arg, "sum of a list of this type")),
             (None, _) => return Err(unsupported(arg, "sum of this iterable")),
         };

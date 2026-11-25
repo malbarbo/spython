@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{run, same_as_cpython, struct_news, unsupported, unsupported_at};
+use super::{run, same_as_cpython, stops_at_the_named_tuple_limit, struct_news, unsupported};
 
 #[test]
 fn enumerate_counts_the_items_of_any_iterable() {
@@ -643,39 +643,25 @@ fn items_of_int_go_where_a_wider_type_goes() {
 /// A function of `map` or `filter` whose parameters take more than the
 /// items is unsupported, and the error names the function.
 #[test]
-fn a_function_wider_than_the_items_is_unsupported() {
-    for (source, name) in [
-        (
-            indoc! {"
+fn a_function_wider_than_the_items_takes_them() {
+    same_as_cpython(
+        "a_function_wider_than_the_items_takes_them",
+        indoc! {"
             def tamanho(x: str | None) -> int:
                 return 0 if x is None else len(x)
 
 
-            xs = ['a', 'bc']
-            for y in map(tamanho, xs):
-                print(y)
-        "},
-            "tamanho",
-        ),
-        (
-            indoc! {"
             def vazio(x: str | None) -> bool:
                 return x is not None and x == ''
 
 
-            xs = ['a', '']
-            for y in filter(vazio, xs):
+            xs = ['a', 'bc', '']
+            for y in map(tamanho, xs):
                 print(y)
+            for z in filter(vazio, xs):
+                print(repr(z))
         "},
-            "vazio",
-        ),
-    ] {
-        let (what, node) = unsupported_at(source);
-        assert_eq!(
-            (what.as_str(), node),
-            ("a function whose parameters differ from the items", name)
-        );
-    }
+    );
 }
 
 /// A second loop adds no `struct.new`, so a step builds no tuple for its
@@ -1016,31 +1002,36 @@ fn a_named_tuple_is_an_iterable() {
     );
 }
 
-/// A tuple that may be a `NamedTuple` does not convert to a tuple of
-/// another class, and an `Iterable[T]` of such tuples is unsupported at the
-/// first `for` over it.
 #[test]
-fn an_iterable_of_tuples_that_may_be_named_is_unsupported() {
-    let (what, at) = unsupported_at(indoc! {"
-        from typing import Iterable, NamedTuple
+fn an_iterable_of_tuples_that_may_be_named_stops_the_program() {
+    stops_at_the_named_tuple_limit(
+        "an_iterable_of_tuples_that_may_be_named_stops_the_program",
+        indoc! {"
+            from typing import Iterable, NamedTuple
 
 
-        class P(NamedTuple):
-            x: str
-            y: str
+            class P(NamedTuple):
+                x: str
+                y: str
 
 
-        def pares(ps: Iterable[tuple[str, str | None]]) -> None:
-            for a, b in ps:
-                print(a, b)
+            def pares(ps: Iterable[tuple[str, str | None]]) -> None:
+                for a, b in ps:
+                    print(a, b)
+                for t in ps:
+                    print(t)
 
 
-        xs: list[tuple[str, str]] = [P('a', 'b')]
-        pares(xs)
-    "});
-    assert_eq!(
-        (what.as_str(), at),
-        ("an iterable whose items do not convert", "ps")
+            xs: list[tuple[str, str]] = [P('a', 'b')]
+            pares(xs)
+        "},
+        "",
+        "  File \"{file}\", line 17, in <module>\n    \
+             pares(xs)\n    \
+             ~~~~~^^^^\n  \
+             File \"{file}\", line 10, in pares\n    \
+             for a, b in ps:\n                \
+             ^^\n",
     );
 }
 
@@ -1540,25 +1531,31 @@ fn a_sequence_raises_as_a_tuple_in_an_item() {
 }
 
 #[test]
-fn a_sequence_of_tuples_that_may_be_named_is_unsupported() {
-    let (what, at) = unsupported_at(indoc! {"
-        from typing import NamedTuple, Sequence
+fn a_sequence_of_tuples_that_may_be_named_stops_the_program() {
+    stops_at_the_named_tuple_limit(
+        "a_sequence_of_tuples_that_may_be_named_stops_the_program",
+        indoc! {"
+            from typing import NamedTuple, Sequence
 
 
-        class P(NamedTuple):
-            x: str
-            y: str
+            class P(NamedTuple):
+                x: str
+                y: str
 
 
-        def f(ps: Sequence[tuple[str, str | None]]) -> None:
-            print(ps[0])
+            def f(ps: Sequence[tuple[str, str | None]]) -> None:
+                print(ps[0])
 
 
-        xs: list[tuple[str, str]] = [P('a', 'b')]
-        f(xs)
-    "});
-    assert_eq!(
-        (what.as_str(), at),
-        ("an iterable whose items do not convert", "ps")
+            xs: list[tuple[str, str]] = [P('a', 'b')]
+            f(xs)
+        "},
+        "",
+        "  File \"{file}\", line 14, in <module>\n    \
+             f(xs)\n    \
+             ~^^^^\n  \
+             File \"{file}\", line 10, in f\n    \
+             print(ps[0])\n          \
+             ~~^^^\n",
     );
 }

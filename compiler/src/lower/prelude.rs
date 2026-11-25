@@ -20,9 +20,7 @@ use super::{
 };
 use crate::Error;
 use crate::cpython::{Class, names};
-use crate::ir::{
-    ArrayId, Case, ClassId, CodePointSet, Expr, FuncId, FuncType, FuncTypeId, Rep, Site, Stmt,
-};
+use crate::ir::{ArrayId, Case, ClassId, CodePointSet, Expr, FuncId, Rep, Site, Stmt};
 
 /// Each module of the prelude that the database of `file` has, by name.
 pub(super) fn load(db: &dyn Db, file: File) -> Vec<(&'static str, Loaded<'_>)> {
@@ -985,7 +983,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             shapes,
             args,
             |array| self.array_arg(array),
-            |ty| self.func_type_of(ty),
             |class, of| self.copy_args(self.copy_as(class, of)),
         )
         .ok_or_else(|| unsupported(node, "a call of a generic function with these types"))?;
@@ -1428,7 +1425,6 @@ fn type_map(
     params: &[Shape],
     args: &[Rep],
     item: impl Fn(ArrayId) -> TypeArg,
-    func: impl Fn(FuncTypeId) -> FuncType,
     copy: impl Fn(ClassId, Option<&CheckerClass>) -> Option<Vec<TypeArg>>,
 ) -> Option<Vec<(String, TypeArg)>> {
     let mut found: Vec<Option<TypeArg>> = names.iter().map(|_| None).collect();
@@ -1460,16 +1456,12 @@ fn type_map(
         {
             (shape, rep) = (member, Rep::Object(class));
         }
-        // A parameter and the result of a function take the reps of the
-        // type of the function.
-        if let (Shape::Callable(shapes, ret), Rep::Func(ty)) = (shape, rep) {
-            let FuncType {
-                params,
-                ret: ret_rep,
-            } = func(ty);
-            for (shape, rep) in shapes.iter().zip(params).chain([(&**ret, ret_rep)]) {
+        // A parameter and the result of a function are uniform values, and
+        // the function converts to the type of the copy.
+        if let (Shape::Callable(shapes, ret), Rep::Func(_)) = (shape, rep) {
+            for shape in shapes.iter().chain([&**ret]) {
                 if let Shape::TypeVar(name) = shape {
-                    bind(name, TypeArg { rep })?;
+                    bind(name, TypeArg { rep: Rep::Uniform })?;
                 }
             }
             continue;
@@ -1487,28 +1479,15 @@ fn type_map(
             }
         }
     }
-    let bound: Vec<bool> = found.iter().map(Option::is_some).collect();
-    for (shape, rep) in params.iter().zip(args) {
-        let Shape::TypeVar(name) = shape else {
-            continue;
-        };
-        let Some(i) = names.iter().position(|var| var == name) else {
-            continue;
-        };
-        if bound.get(i) == Some(&true) {
-            continue;
-        }
-        match found.get_mut(i) {
-            Some(slot @ None) if *rep != Rep::None => *slot = Some(TypeArg { rep: *rep }),
-            Some(Some(arg)) if arg.rep == *rep => {}
-            _ => return None,
-        }
-    }
-    names
-        .iter()
-        .zip(found)
-        .map(|(name, arg)| Some((name.clone(), arg?)))
-        .collect()
+    // A type variable that no array binds stands for a uniform value.
+    let uniform = TypeArg { rep: Rep::Uniform };
+    Some(
+        names
+            .iter()
+            .zip(found)
+            .map(|(name, arg)| (name.clone(), arg.unwrap_or_else(|| uniform.clone())))
+            .collect(),
+    )
 }
 
 impl Lowering<'_, '_> {
@@ -1695,7 +1674,6 @@ mod tests {
             params,
             args,
             |_| unreachable!("no array in the test"),
-            |_| unreachable!("no function in the test"),
             |class, _| {
                 let rep = *items.get(class.index())?;
                 Some(vec![TypeArg { rep }])
@@ -1732,21 +1710,17 @@ mod tests {
             types_of(&[list_of(t()), list_of(t())], &[list(0), list(1)]),
             None
         );
-        assert_eq!(types_of(&[Shape::Int], &[Rep::Int]), None);
     }
 
     #[test]
-    fn a_type_variable_that_no_list_has_takes_the_rep_of_its_argument() {
+    fn a_type_variable_that_no_list_has_is_uniform() {
         let t = || Shape::TypeVar("T".to_owned());
-        let int = Some(vec![("T".to_owned(), Rep::Int)]);
-        assert_eq!(types_of(&[t()], &[Rep::Int]), int);
-        assert_eq!(types_of(&[t(), t()], &[Rep::Int, Rep::Int]), int);
-        assert_eq!(types_of(&[t(), t()], &[Rep::Int, Rep::Str]), None);
-        assert_eq!(
-            types_of(&[t()], &[Rep::Uniform]),
-            Some(vec![("T".to_owned(), Rep::Uniform)])
-        );
-        assert_eq!(types_of(&[t()], &[Rep::None]), None);
+        let uniform = Some(vec![("T".to_owned(), Rep::Uniform)]);
+        assert_eq!(types_of(&[Shape::Int], &[Rep::Int]), uniform);
+        assert_eq!(types_of(&[t()], &[Rep::Int]), uniform);
+        assert_eq!(types_of(&[t(), t()], &[Rep::Int, Rep::Str]), uniform);
+        assert_eq!(types_of(&[t()], &[Rep::Uniform]), uniform);
+        assert_eq!(types_of(&[t()], &[Rep::None]), uniform);
     }
 
     #[test]
@@ -1759,21 +1733,7 @@ mod tests {
     }
 
     #[test]
-    fn a_generic_function_of_the_prelude_has_a_copy_for_each_type_of_list() {
-        let one = funcs("xs = [1]\nxs.append(2)\n");
-        assert_eq!(funcs("xs = [1]\nxs.append(2)\nxs.append(3)\n"), one);
-        assert_eq!(
-            funcs("xs = [1]\nys = [2]\nxs.append(2)\nys.append(3)\n"),
-            one
-        );
-        // The first type of list brings the functions that every type
-        // shares. Each later one brings its own constructor, `__init__`,
-        // `done`, `append`, `grow` and `resized`, and the `__eq__` that a
-        // `==` of two uniform values calls, with the functions that it
-        // calls to compare the list with a list of any type, among them
-        // the copies of `equal` and `richcompare1` of the prelude for the
-        // classes that a uniform value may be, with a function for each of
-        // their intrinsics that tests the classes of the program.
+    fn a_generic_function_of_the_prelude_has_one_copy_for_every_type_of_list() {
         let types = |n| {
             let items = ["1", "'a'", "True"];
             let source: String = items
@@ -1784,25 +1744,25 @@ mod tests {
                 .collect();
             funcs(&source)
         };
-        assert_eq!(types(2) - types(1), 19);
-        assert_eq!(types(3) - types(2), 19);
+        assert_eq!(types(2), types(1));
+        assert_eq!(types(3), types(1));
     }
 
     #[test]
-    fn a_generic_class_of_the_prelude_has_a_copy_for_each_type() {
+    fn a_generic_class_of_the_prelude_has_one_copy_for_every_type() {
         assert_eq!(
             classes(indoc! {"
                 def f(a: dict[str, int], b: dict[str, int], c: dict[str, str], d: set[int]) -> None:
                     pass
             "}),
-            3
+            2
         );
         assert_eq!(
             classes(indoc! {"
                 def f(a: dict[str, dict[str, int]], b: dict[str, int]) -> None:
                     pass
             "}),
-            2
+            1
         );
     }
 
@@ -1843,12 +1803,12 @@ mod tests {
             "a: dict[str, int], b: dict[int, int], c: dict[bool, int]",
             "len(a) + len(b) + len(c)",
         );
-        // The first `len` brings `length` of `int.py`, which every type
-        // shares. Each type of dict brings the `__len__` of its copy and the
-        // slot that calls it, and nothing else.
+        // The first `len` brings `length` of `int.py`, the `__len__` of the
+        // copy of `Dict` and the slot that calls it, which every type of
+        // dict shares.
         assert_eq!(one, 4);
-        assert_eq!(two, 6);
-        assert_eq!(three, 8);
+        assert_eq!(two, one);
+        assert_eq!(three, one);
     }
 
     #[test]

@@ -694,7 +694,7 @@ impl Lowering<'_, '_> {
         }
         let fields = (0..from.len())
             .zip(&to)
-            .map(|(field, to)| self.coerce(self.param_field(0, class, field), *to))
+            .map(|(field, to)| self.convert(self.param_field(0, class, field), *to, Site::NONE))
             .collect::<Option<Vec<_>>>()?;
         Some(vec![Stmt::Return(Some(self.new_tuple(target, fields)))])
     }

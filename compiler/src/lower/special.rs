@@ -6,7 +6,7 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, param, switch, try_switch, widen};
-use super::{Lowering, arg_rep, unsupported};
+use super::{Lowering, TypeArg, arg_rep, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ClassId, CmpOp, Expr, FuncId, LogicOp, Rep, Site, Stmt};
@@ -440,7 +440,7 @@ impl Lowering<'_, '_> {
         let reps = [x.rep(), y.rep()];
         let (fixed, with) = self.special_methods(method, reps[1], &classes, &others);
         let site = self.site(node.range());
-        let builtins = self.builtin_order(method, reps)?;
+        let builtins = self.builtin_arms(node, method, reps, (&classes, &others))?;
         if with.is_empty() && builtins.is_empty() {
             return Ok(Expr::after(x, Expr::after(y, Expr::NotImplemented)));
         }
@@ -472,8 +472,23 @@ impl Lowering<'_, '_> {
         (classes, others): (&[ClassId], &[ClassId]),
     ) -> Result<Vec<Stmt>, Error> {
         let (fixed, with) = self.special_methods(method, reps[1], classes, others);
-        let builtins = self.builtin_order(method, reps)?;
+        let builtins = self.builtin_arms(node, method, reps, (classes, others))?;
         self.special_body(node, reps, fixed, with, builtins)
+    }
+
+    /// The arms of `method` for the operands of `reps` that are values of
+    /// builtin types, as [`Self::builtin_order`] and
+    /// [`Self::sequence_order`] give them.
+    fn builtin_arms(
+        &self,
+        node: &impl Ranged,
+        method: (Op, Side),
+        reps: [Rep; 2],
+        classes: (&[ClassId], &[ClassId]),
+    ) -> Result<Vec<Stmt>, Error> {
+        let mut arms = self.builtin_order(method, reps)?;
+        arms.extend(self.sequence_order(node, method, reps, classes)?);
+        Ok(arms)
     }
 
     /// The method of `method` of each class of `classes` that has one, for
@@ -608,6 +623,81 @@ impl Lowering<'_, '_> {
         Ok(arms)
     }
 
+    /// The arms of an order `x.method(y)` where `x`, of the first of
+    /// `reps`, may be an object of `classes`, and `y` an object of
+    /// `others`, in a function of two operands. Two lists compare by their
+    /// items, and so do two tuples, each as a tuple of variable length.
+    /// Another pair falls through the arms.
+    fn sequence_order(
+        &self,
+        node: &impl Ranged,
+        (op, side): (Op, Side),
+        reps: [Rep; 2],
+        (classes, others): (&[ClassId], &[ClassId]),
+    ) -> Result<Vec<Stmt>, Error> {
+        let Op::Compare(cmp) = op else {
+            return Ok(Vec::new());
+        };
+        let cmp = match (cmp, side) {
+            (CmpOp::Eq | CmpOp::Ne, _) | (_, Side::Inplace) => return Ok(Vec::new()),
+            (cmp, Side::Direct) => cmp,
+            (CmpOp::Lt, Side::Reflected) => CmpOp::Gt,
+            (CmpOp::Le, Side::Reflected) => CmpOp::Ge,
+            (CmpOp::Gt, Side::Reflected) => CmpOp::Lt,
+            (CmpOp::Ge, Side::Reflected) => CmpOp::Le,
+        };
+        let name = match cmp {
+            CmpOp::Lt => "lt",
+            CmpOp::Le => "le",
+            CmpOp::Gt => "gt",
+            _ => "ge",
+        };
+        let exact = |i: usize, class: ClassId| Expr::AsExact {
+            value: Box::new(operand_param(reps, i)),
+            class,
+        };
+        let test = |i: usize, class: ClassId, then: Vec<Stmt>| Stmt::If {
+            cond: Expr::IsExact {
+                value: Box::new(operand_param(reps, i)),
+                class,
+            },
+            then,
+            else_: Vec::new(),
+        };
+        let uniform = |value: Expr| {
+            self.coerce(value, Rep::Uniform)
+                .expect("a uniform value holds a bool")
+        };
+        let mut arms = Vec::new();
+        for &class in classes {
+            if self.list_object(Rep::Object(class)).is_some() && others.contains(&class) {
+                let args = vec![exact(0, class), exact(1, class)];
+                let value = self.module_call_at("list", node, name, args, Site::NONE)?;
+                let then = vec![Stmt::Return(Some(uniform(value)))];
+                arms.push(test(0, class, vec![test(1, class, then)]));
+            }
+            if !self.is_tuple_like(class) {
+                continue;
+            }
+            let copy =
+                self.prelude_class_named("tuple", "Tuple", vec![TypeArg { rep: Rep::Uniform }]);
+            let mut then = Vec::new();
+            for &other in others.iter().filter(|other| self.is_tuple_like(**other)) {
+                let items = |i, class| {
+                    self.items_as(exact(i, class), copy)
+                        .expect("a tuple converts to a tuple of uniform items")
+                };
+                let args = vec![items(0, class), items(1, other)];
+                let value = self.module_call_at("tuple", node, name, args, Site::NONE)?;
+                then.push(test(1, other, vec![Stmt::Return(Some(uniform(value)))]));
+            }
+            if !then.is_empty() {
+                arms.push(test(0, class, then));
+            }
+        }
+        Ok(arms)
+    }
+
     /// Returns `true` if the protocol of `op` may call the reflected method
     /// of an object of `right` with a left operand of `rep`, one of
     /// `lefts`, `false` otherwise. It calls it first for a subclass, as
@@ -670,6 +760,18 @@ impl Lowering<'_, '_> {
             };
             let eq = Expr::Compare(uniform(object), vec![(CmpOp::Eq, *uniform(value))]);
             return Ok(finish(eq));
+        }
+        if self.tests_operand(func, value.rep()) && param == Rep::Int {
+            let call = self.call_operator(node, func, object, as_int(value), site)?;
+            return Ok(Expr::IfElse {
+                cond: Box::new(Expr::IsInstance {
+                    value: Box::new(other()),
+                    rep: Some(Rep::Int),
+                    check: None,
+                }),
+                then: Box::new(finish(call)),
+                else_: Box::new(Expr::NotImplemented),
+            });
         }
         if self.tests_operand(func, value.rep()) {
             let class = match param {

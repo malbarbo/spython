@@ -14,7 +14,7 @@ use super::{
 use crate::Error;
 use crate::ir::{
     Binding, Capture, Captured, Check, CmpOp, Expr, Func, FuncId, FuncType, FuncTypeId, Place, Rep,
-    Stmt, Undefined,
+    Site, Stmt, Undefined,
 };
 
 impl<'a> Lowering<'a, '_> {
@@ -328,6 +328,58 @@ impl<'a> Lowering<'a, '_> {
                 value: Box::new(value),
             },
             None => value,
+        })
+    }
+
+    /// `value`, a function of the type `from`, as a function of the type
+    /// `to`, which holds `value` and converts the arguments and the result
+    /// of each call. A generic function of the prelude takes a function
+    /// of uniform values, as `key` of `sorted` does. `None` when a type of
+    /// `to` does not convert to the type of `from`, or the other way for
+    /// the result.
+    pub(super) fn adapt_func(&self, value: Expr, from: FuncTypeId, to: FuncTypeId) -> Option<Expr> {
+        let known = self.func_adapters.borrow().get(&(from, to)).copied();
+        let code = match known {
+            Some(code) => code,
+            None => {
+                let (inner, outer) = (self.func_type_of(from), self.func_type_of(to));
+                if inner.params.len() != outer.params.len() {
+                    return None;
+                }
+                let args = (outer.params.iter().zip(&inner.params).enumerate())
+                    .map(|(i, (outer, inner))| self.convert(param(i, *outer), *inner, Site::NONE))
+                    .collect::<Option<Vec<_>>>()?;
+                let call = Expr::CallValue {
+                    callee: Box::new(Expr::Capture {
+                        index: 0,
+                        rep: Rep::Func(from),
+                        check: None,
+                    }),
+                    args,
+                    rep: inner.ret,
+                    site: Site::NONE,
+                    limit: Site::NONE,
+                };
+                let body = match outer.ret {
+                    Rep::None => vec![Stmt::Expr(call), Stmt::Return(None)],
+                    ret => vec![Stmt::Return(Some(self.convert(call, ret, Site::NONE)?))],
+                };
+                let code = self.reserve(outer.params.clone(), outer.ret);
+                self.define_value(code, to, body);
+                if let Some(func) = self.lowered.borrow_mut().get_mut(&code.index()) {
+                    func.captures = vec![Capture {
+                        rep: Rep::Func(from),
+                        cell: false,
+                    }];
+                }
+                self.func_adapters.borrow_mut().insert((from, to), code);
+                code
+            }
+        };
+        Some(Expr::Closure {
+            func: code,
+            ty: to,
+            captures: Some(vec![Captured::Value(value)]),
         })
     }
 

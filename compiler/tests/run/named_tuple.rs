@@ -3,7 +3,7 @@
 
 use indoc::indoc;
 
-use super::{path, run, same_as_cpython, unsupported};
+use super::{same_as_cpython, stops_at_the_named_tuple_limit, unsupported};
 
 #[test]
 fn a_named_tuple_is_a_tuple_with_names() {
@@ -183,9 +183,8 @@ fn a_named_tuple_of_int_is_a_tuple_of_a_union() {
 
 #[test]
 fn a_named_tuple_as_a_tuple_of_another_type_stops_the_program() {
-    let name = "a_named_tuple_as_a_tuple_of_another_type_stops_the_program";
-    let output = run(
-        name,
+    stops_at_the_named_tuple_limit(
+        "a_named_tuple_as_a_tuple_of_another_type_stops_the_program",
         indoc! {"
             from typing import NamedTuple
 
@@ -200,24 +199,14 @@ fn a_named_tuple_as_a_tuple_of_another_type_stops_the_program() {
             mostra(('a', 'b'))
             mostra(P('c', 'd'))
         "},
+        "a\n",
+        "  File \"{file}\", line 12, in <module>\n    \
+         mostra(P('c', 'd'))\n    \
+         ~~~~~~^^^^^^^^^^^^^\n  \
+         File \"{file}\", line 9, in mostra\n    \
+         print(t[0])\n          \
+         ^\n",
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "a\n", "stdout");
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        format!(
-            "Traceback (most recent call last):\n  \
-             File \"{file}\", line 12, in <module>\n    \
-             mostra(P('c', 'd'))\n    \
-             ~~~~~~^^^^^^^^^^^^^\n  \
-             File \"{file}\", line 9, in mostra\n    \
-             print(t[0])\n          \
-             ^\n\
-             spython: the NamedTuple cannot become a tuple of another type\n",
-            file = path(name, "py").display()
-        ),
-        "stderr"
-    );
-    assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
 /// A field of `int` keeps its value in the uniform value, so a

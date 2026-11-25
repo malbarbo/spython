@@ -851,6 +851,9 @@ impl Reprs {
             (Rep::Uniform, Rep::StrOrNone) => {
                 f.ins().ref_test_nullable(str);
             }
+            (Rep::Uniform, Rep::Func(ty)) => {
+                f.ins().ref_test(self.func_value(ty).heap_type());
+            }
             // An object may be null.
             (Rep::Uniform, Rep::Object(class) | Rep::ObjectOrNone(class)) => {
                 dispatch::test_class(f, &self.layout, class, true);

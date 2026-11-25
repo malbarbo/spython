@@ -389,12 +389,14 @@ impl<'a> Lowering<'a, '_> {
                 // The write of an object calls the `str` of its class.
                 match value.rep() {
                     Rep::Object(class) | Rep::ObjectOrNone(class) => {
+                        self.refuse_function_repr(arg, call.range())?;
                         if self.list_class(value.rep()).is_some() {
                             self.list_repr_func(value.rep())?;
                         }
                         self.class_conversion(class, false);
                     }
                     Rep::Uniform => {
+                        self.refuse_function_repr(arg, call.range())?;
                         for class in self.str_classes_in(expr_shape(self.model(), arg)) {
                             self.class_conversion(class, false);
                         }
@@ -826,13 +828,36 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn repr(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let arg = one_arg(call, "this call of repr")?;
         let lowered = self.expr(arg)?;
-        self.repr_of(lowered, call.range())
+        self.repr_of(lowered, arg, call.range())
     }
 
-    /// The `repr` of `lowered`. The conversion covers `range`.
-    pub(super) fn repr_of(&self, lowered: Expr, range: TextRange) -> Result<Expr, Error> {
+    /// The `repr` of `lowered`, the value of `node`. The conversion covers
+    /// `range`.
+    pub(super) fn repr_of(
+        &self,
+        lowered: Expr,
+        node: &ast::Expr,
+        range: TextRange,
+    ) -> Result<Expr, Error> {
+        self.refuse_function_repr(node, range)?;
         let site = self.site(range);
         self.repr_at(lowered, site, range)
+    }
+
+    /// Refuses the `repr` at `range` of `node` when the type that the
+    /// checker gives `node` holds a function. A uniform value does not say
+    /// that it holds one, and CPython writes the address of the function.
+    pub(super) fn refuse_function_repr(
+        &self,
+        node: &ast::Expr,
+        range: TextRange,
+    ) -> Result<(), Error> {
+        match expr_shape(self.model(), node) {
+            Some(shape) if holds_function(&shape) => {
+                Err(unsupported(&range, "the repr of a function"))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// The `repr` of `value` at `site`, for the code at `range`.
@@ -1000,4 +1025,19 @@ pub(super) fn is_builtins(db: &dyn Db, file: File) -> bool {
 pub(super) fn is_module(db: &dyn Db, file: File, known: KnownModule) -> bool {
     let resolver_file = db.program_file(file).resolver_file(db);
     file_to_module(db, resolver_file).is_some_and(|m| m.is_known(db, known))
+}
+
+/// Returns `true` if a value of `shape` is a function or holds one in a
+/// list, a `dict`, a `set`, a tuple or a copy of a generic class, `false`
+/// otherwise.
+fn holds_function(shape: &Shape) -> bool {
+    match shape {
+        Shape::Function(_) | Shape::BoundMethod(..) | Shape::Callable(..) => true,
+        Shape::List(item) | Shape::Set(item) | Shape::TupleOf(item) => holds_function(item),
+        Shape::Dict(key, value) => holds_function(key) || holds_function(value),
+        Shape::Tuple(items) | Shape::Instance(_, items) | Shape::Union(items) => {
+            items.iter().any(holds_function)
+        }
+        _ => false,
+    }
 }

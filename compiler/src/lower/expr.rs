@@ -162,7 +162,21 @@ impl<'a> Lowering<'a, '_> {
         if let Some(outer) = outer {
             self.program_node.set(outer);
         }
-        self.at_node(expr, lowered)
+        let value = self.at_node(expr, lowered)?;
+        Ok(self.read_as_checked(expr, value))
+    }
+
+    /// `value`, the value of `expr`, as a value of the rep of the type that
+    /// the checker gives `expr`. A generic of the prelude gives a uniform
+    /// value for each value of a type variable.
+    pub(super) fn read_as_checked(&self, expr: &ast::Expr, value: Expr) -> Expr {
+        if value.rep() != Rep::Uniform {
+            return value;
+        }
+        match self.rep_of(expr_shape(self.model(), expr)) {
+            Some(rep) if self.narrows_to(rep) => self.narrow(value, rep, self.site(expr.range())),
+            _ => value,
+        }
     }
 
     fn lower_expr(&self, expr: &ast::Expr) -> Result<Expr, Error> {
@@ -831,9 +845,11 @@ impl<'a> Lowering<'a, '_> {
             ast::ConversionFlag::Str => {
                 value = self.str_of(value, &field.expression, field.range())?;
             }
-            ast::ConversionFlag::Repr => value = self.repr_of(value, field.range())?,
+            ast::ConversionFlag::Repr => {
+                value = self.repr_of(value, &field.expression, field.range())?;
+            }
             ast::ConversionFlag::Ascii => {
-                let repr = self.repr_of(value, field.range())?;
+                let repr = self.repr_of(value, &field.expression, field.range())?;
                 value = self.prelude_call_at(
                     "builtins",
                     "ascii_of",
@@ -874,6 +890,7 @@ impl<'a> Lowering<'a, '_> {
             Rep::Hash | Rep::Array(_) => Err(unsupported(node, "str of this type")),
             Rep::Func(_) => Err(unsupported(node, "str of a function")),
             Rep::Uniform => {
+                self.refuse_function_repr(node, range)?;
                 for class in self.str_classes_in(expr_shape(self.model(), node)) {
                     self.class_conversion(class, false);
                 }
@@ -883,7 +900,7 @@ impl<'a> Lowering<'a, '_> {
                 })
             }
             // The `str` of a list is its `repr`.
-            rep if self.list_class(rep).is_some() => self.repr_of(lowered, range),
+            rep if self.list_class(rep).is_some() => self.repr_of(lowered, node, range),
             Rep::Object(_) | Rep::ObjectOrNone(_) => {
                 let func = self
                     .object_str(lowered.rep())?

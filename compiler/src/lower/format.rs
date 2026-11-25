@@ -431,9 +431,9 @@ impl<'n> Lowering<'_, '_> {
         let value = match conversion {
             None => value,
             Some('s') => self.str_of(value, node, range)?,
-            Some('r') => self.repr_of(value, range)?,
+            Some('r') => self.repr_of(value, node, range)?,
             Some('a') => {
-                let repr = self.repr_of(value, range)?;
+                let repr = self.repr_of(value, node, range)?;
                 self.prelude_call_at("builtins", "ascii_of", vec![repr], site)?
             }
             Some(c) => {

@@ -555,9 +555,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Some(self.classes.borrow().get(class).copy.as_ref()?.generic)
     }
 
-    /// The copy of the generic class `name` of the module of `unit` for
-    /// what each of its type variables stands for in `args`, which the
-    /// first call for it creates.
+    /// The copy of the generic class `name` of the module of `unit`, which
+    /// the first call for it creates. Each type variable of the prelude
+    /// stands for a uniform value, whatever `args` gives.
     pub(super) fn prelude_class_of(
         &self,
         unit: &'a Unit<'a, 'db>,
@@ -565,6 +565,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         args: Vec<TypeArg>,
     ) -> Option<ClassId> {
         let def = *unit.classes.get(name)?;
+        let args: Vec<TypeArg> = args
+            .into_iter()
+            .map(|_| TypeArg { rep: Rep::Uniform })
+            .collect();
         let key = (unit.file, name.to_owned(), args.clone());
         if let Some(&class) = self.classes.borrow().copies.get(&key) {
             return Some(class);
@@ -1791,11 +1795,31 @@ impl<'a, 'db> Lowering<'a, 'db> {
         params: &[Rep],
         ret: Rep,
     ) -> Vec<Stmt> {
+        // A method of a class of the prelude whose base is a generic class
+        // with a type for its type variable, as `Enumerate[T]` is
+        // `Iter[tuple[int, T]]`, takes and gives values of other reps than
+        // the method of the base.
         let call = |func: FuncId, object: Expr| {
+            let (own, own_ret) = {
+                let funcs = self.funcs.borrow();
+                let sig = funcs.get(func);
+                (sig.params.clone(), sig.ret)
+            };
             let args = std::iter::once(widen(object, self.self_rep(func)))
-                .chain((params.iter().enumerate().skip(1)).map(|(i, rep)| param(i, *rep)))
+                .chain(
+                    (params.iter().zip(&own).enumerate().skip(1)).map(|(i, (rep, own))| {
+                        self.convert(param(i, *rep), *own, Site::NONE)
+                            .expect("a parameter that takes the argument of the base")
+                    }),
+                )
                 .collect();
-            let value = generated_call(func, args, ret, Site::NONE);
+            let value = self
+                .convert(
+                    generated_call(func, args, own_ret, Site::NONE),
+                    ret,
+                    Site::NONE,
+                )
+                .expect("a result that the base gives");
             if ret == Rep::None {
                 vec![Stmt::Expr(value), Stmt::Return(None)]
             } else {

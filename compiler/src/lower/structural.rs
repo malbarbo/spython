@@ -444,7 +444,7 @@ impl Lowering<'_, '_> {
             Method::Values => self.own_method(object, "values", Vec::new())?,
             Method::Items => self.own_method(object, "items", Vec::new())?,
         };
-        self.coerce(value, call.ret)
+        self.convert(value, call.ret, Site::NONE)
     }
 
     /// The iterator that `method` gives for `object`, a `str` or an object

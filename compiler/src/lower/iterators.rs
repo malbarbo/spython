@@ -69,6 +69,24 @@ impl<'a> Lowering<'a, '_> {
             .find(|class| self.is_copy(*class, "iterators", "Iter"))
     }
 
+    /// The type of the items of a builtin iterator of `class` with the
+    /// types `args`, as the `__next__` of its stub gives them.
+    pub(super) fn iterator_item_shape(
+        &self,
+        class: &CheckerClass,
+        mut args: Vec<Shape>,
+    ) -> Option<Shape> {
+        let (module, name, _) = self.builtin_iterator(class, &args)?;
+        match (module, name) {
+            ("range", _) => Some(Shape::Int),
+            ("iterators", "Enumerate") => Some(Shape::Tuple(vec![Shape::Int, args.pop()?])),
+            ("iterators", name) if name.starts_with("Zip") => args.pop(),
+            ("dict", "DictValues") => args.pop(),
+            ("dict", "DictItems") => Some(Shape::Tuple(args)),
+            _ => (!args.is_empty()).then(|| args.swap_remove(0)),
+        }
+    }
+
     /// The rep of the items of an iterator of `rep`, and `None` for a rep of
     /// another type.
     pub(super) fn iterator_item(&self, rep: Rep) -> Option<Rep> {
@@ -288,12 +306,12 @@ impl<'a> Lowering<'a, '_> {
         self.call_own(self.dispatched(class, method), it, Vec::new(), site)
     }
 
-    /// `for target in ...` over `it`, an iterator, with the code that
+    /// `for target in iter` over `it`, an iterator of `iter`, with the code that
     /// `body` gives and the `else` of `else_`. A hidden variable holds what
     /// `next` gives, and the body reads its fields.
     pub(super) fn for_iter(
         &self,
-        target: &ast::Expr,
+        (target, iter): (&ast::Expr, &ast::Expr),
         it: Expr,
         site: Site,
         body: &mut dyn FnMut() -> Result<Vec<Stmt>, Error>,
@@ -308,7 +326,7 @@ impl<'a> Lowering<'a, '_> {
             let class = object.rep().class().expect("a tuple");
             self.field_at(object, class, i)
         };
-        let mut lowered = self.assign_to(target, field(1))?;
+        let mut lowered = self.assign_to(target, self.loop_value(target, iter, field(1))?)?;
         lowered.extend(body()?);
         stmts.push(Stmt::While {
             cond: Expr::Block {

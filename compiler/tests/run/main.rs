@@ -396,6 +396,26 @@ fn stops_at_the_int_limit(
     assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
+/// Asserts that the compiled `source` prints `stdout`, then stops with the
+/// limit that a `NamedTuple` cannot become a tuple of another type, with a
+/// traceback of `frames`, where `{file}` stands for the path of the
+/// program.
+fn stops_at_the_named_tuple_limit(name: &str, source: &str, stdout: &str, frames: &str) {
+    let output = run(name, source);
+    assert_eq!(String::from_utf8_lossy(&output.stdout), stdout, "stdout");
+    let file = path(name, "py");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!(
+            "Traceback (most recent call last):\n{}\
+             spython: the NamedTuple cannot become a tuple of another type\n",
+            frames.replace("{file}", &file.display().to_string())
+        ),
+        "stderr"
+    );
+    assert_eq!(output.status.code(), Some(1), "exit code");
+}
+
 /// Asserts that the compiled `source`, with a GC heap of 64 MiB, stops
 /// with a `MemoryError` whose traceback has `frames`, where `{file}` stands
 /// for the path of the program. CPython writes the same traceback when it
