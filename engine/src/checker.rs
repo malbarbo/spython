@@ -2396,10 +2396,11 @@ struct Explanation {
 
 const EXPLANATIONS: [Explanation; 2] = [
     // The type of `2 ** n` is `int | float`, because a negative `n` gives
-    // a `float`.
+    // a `float`. ty shows the union as `float`, and its `float` element as
+    // `float*`.
     Explanation {
-        mention: "int | float",
-        element: "float",
+        mention: "`float`",
+        element: "float*",
         ranges: int_or_float_powers,
         note: "The exponent can be negative, and then the result is a `float`; \
                use `int(...)` or `float(...)` if you know the sign",

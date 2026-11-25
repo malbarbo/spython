@@ -2251,18 +2251,18 @@ fn level3_rejects_a_bool_where_a_number_goes() {
 }
 
 #[test]
-fn level5_rejects_a_bool_where_the_annotation_says_int() {
-    let (_, err, success) = run_level(
+fn level5_allows_a_bool_where_the_annotation_says_int() {
+    let (out, err, success) = run_level(
         5,
         indoc! {"
         x: int = True
         def f() -> int:
             return 3 > 2
+        print(x + f())
     "},
     );
-    assert!(!success);
-    assert!(err.contains("invalid-assignment"), "stderr: {err}");
-    assert!(err.contains("invalid-explicit-return"), "stderr: {err}");
+    assert!(success, "stderr: {err}");
+    assert_eq!(out, "2\n");
 }
 
 #[test]
@@ -2276,7 +2276,7 @@ fn level0_rejects_a_power_of_ints_where_the_annotation_says_int() {
     );
     assert!(!success);
     assert!(
-        err.contains("expected `int`, found `int | float`"),
+        err.contains("expected `int`, found `float`"),
         "stderr: {err}"
     );
     assert!(
@@ -2297,7 +2297,7 @@ fn level5_does_not_blame_the_exponent_of_a_float_base() {
     "},
     );
     assert!(!success);
-    assert!(err.contains("found `int | float`"), "stderr: {err}");
+    assert!(err.contains("found `float`"), "stderr: {err}");
     assert!(
         !err.contains("The exponent can be negative"),
         "stderr: {err}"
@@ -2314,7 +2314,7 @@ fn level5_does_not_explain_a_power_where_the_int_does_not_fit() {
     "},
     );
     assert!(!success);
-    assert!(err.contains("found `int | float`"), "stderr: {err}");
+    assert!(err.contains("found `float`"), "stderr: {err}");
     assert!(
         !err.contains("The exponent can be negative"),
         "stderr: {err}"
@@ -2336,83 +2336,6 @@ fn level3_explains_why_a_power_assignment_is_not_an_int() {
     assert_eq!(
         err.matches("The exponent can be negative").count(),
         2,
-        "stderr: {err}"
-    );
-}
-
-#[test]
-fn level5_explains_why_a_sum_of_floats_is_not_a_float() {
-    let (_, err, success) = run_level(
-        5,
-        indoc! {"
-        def total(xs: list[float]) -> float:
-            t: float = sum(xs)
-            return sum(xs)
-    "},
-    );
-    assert!(!success);
-    assert_eq!(
-        err.matches("The sum of an empty iterable is the `int` 0")
-            .count(),
-        2,
-        "stderr: {err}"
-    );
-}
-
-#[test]
-fn level5_explains_a_sum_of_floats_joined_with_other_ints() {
-    let (_, err, success) = run_level(
-        5,
-        indoc! {"
-        def total(xs: list[float], c: bool) -> float:
-            return sum(xs) if c else 1
-    "},
-    );
-    assert!(!success);
-    assert!(
-        err.contains("found `float | Literal[0, 1]`"),
-        "stderr: {err}"
-    );
-    assert!(
-        err.contains("The sum of an empty iterable is the `int` 0"),
-        "stderr: {err}"
-    );
-}
-
-#[test]
-fn level5_does_not_explain_a_sum_where_the_float_does_not_fit() {
-    let (_, err, success) = run_level(
-        5,
-        indoc! {"
-        def total(xs: list[float]) -> int:
-            return sum(xs)
-
-        def name(xs: list[float]) -> str:
-            return sum(xs)
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("found `float | Literal[0]`"), "stderr: {err}");
-    assert!(
-        !err.contains("The sum of an empty iterable"),
-        "stderr: {err}"
-    );
-}
-
-#[test]
-fn level5_does_not_explain_a_sum_whose_zero_became_another_int() {
-    // ty folds the 0 into the literal, so the error no longer names the 0.
-    let (_, err, success) = run_level(
-        5,
-        indoc! {"
-        def total(xs: list[float]) -> float:
-            return sum(xs) + 1
-    "},
-    );
-    assert!(!success);
-    assert!(err.contains("found `float | Literal[1]`"), "stderr: {err}");
-    assert!(
-        !err.contains("The sum of an empty iterable"),
         "stderr: {err}"
     );
 }

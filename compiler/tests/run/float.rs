@@ -344,8 +344,8 @@ fn hex_and_conjugate_of_a_number_follow_python() {
         indoc! {"
             inf = 1e308 * 10.0
             for x in [0.0, -0.0, 1.0, 1.5, -2.5, 0.1, 1.0 / 3.0, 1e308, 2.2250738585072014e-308, 5e-324, 1e-310, inf, -inf, inf - inf]:
-                print(x.hex())
-            print((7).conjugate(), (-2.5).conjugate(), (2.0 ** 1023).hex(), (2.0 ** -1022).hex())
+                print(float(x).hex())
+            print((7).conjugate(), (-2.5).conjugate(), float(2.0 ** 1023).hex(), float(2.0 ** -1022).hex())
         "},
     );
 }
@@ -359,6 +359,25 @@ fn the_parts_of_a_number_follow_python() {
             x = 2.5
             print(n.real, n.imag, n.numerator, n.denominator)
             print(x.real, x.imag, (-0.0).real, (1e308 * 10.0).imag, float(n.real) + x.imag)
+        "},
+    );
+}
+
+/// An `int` may be where the program asks for a `float`, and a method of
+/// `float` that `int` lacks raises `AttributeError`, as in CPython.
+#[test]
+fn a_method_of_float_on_an_int_raises_attribute_error() {
+    same_as_cpython(
+        "a_method_of_float_on_an_int_raises_attribute_error",
+        indoc! {"
+            def h(x: float) -> str:
+                return x.hex()  # ty: ignore[missing-union-attribute]
+
+            def parts(x: float) -> tuple[float, float]:
+                return x.real, x.imag
+
+            print(h(1.5), parts(2), parts(True), parts(2.5), (3).conjugate())
+            print(h(2))
         "},
     );
 }

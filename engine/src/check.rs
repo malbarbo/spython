@@ -145,9 +145,6 @@ where
     .map_err(|err| err.to_string())?;
     let mut settings = db.project().program_settings(&db).clone();
     settings.search_paths = search_paths;
-    // A `float` is a float, so `x: float = 1` is an error. The compiler keeps
-    // a `float` in an f64, and an `int` there would change what it prints.
-    settings.strict_numbers = true;
     // `name = "a"` in a class body declares `name: str`, so a subclass is
     // checked against it as against an annotation.
     settings.literal_declarations = true;
@@ -1014,7 +1011,7 @@ mod repl_check_tests {
         for (expr, expected) in [
             ("1", "int"),
             ("1 if b else \"a\"", "int | str"),
-            ("True if b else 1", "bool | int"),
+            ("True if b else 1", "int"),
             ("\"a\" if b else None", "str | None"),
             ("(1, \"a\")", "tuple[int, str]"),
             ("b\"x\"", "bytes"),
