@@ -10,6 +10,7 @@ use std::collections::HashMap;
 
 use wasm_encoder::{BlockType, ConstExpr, HeapType, StorageType, ValType};
 
+use super::dispatch;
 use super::layout::Layout;
 use super::module::{
     Composite, FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TypeIdx,
@@ -19,8 +20,8 @@ use super::runtime::host::{Capture, Host};
 use crate::cpython::{Class, MATH_DOMAIN_ERROR, MEMORY_ERROR, Message, STR_INDEX_OUT_OF_RANGE};
 use crate::ir::{
     ArithOp, ArrayId, ArrayType, BitOp, Capture as CaptureOf, Case, Choice, ClassId, CmpOp,
-    CodePointSet, DivOp, FloatFunc2, FloatOp, FuncType, FuncTypeId, GenericId, Literal, MathFunc,
-    MathFunc2, Rep, SiteFrame, UserClass,
+    CodePointSet, DivOp, FloatFunc2, FloatOp, FuncType, FuncTypeId, Literal, MathFunc, MathFunc2,
+    Rep, SiteFrame, UserClass,
 };
 use array::ArrayRepr;
 use float::FloatRepr;
@@ -87,8 +88,6 @@ pub(crate) struct Reprs {
     tuple_eqs: Vec<(ClassId, FuncIdx)>,
     /// The rep of the items of each type of array.
     array_items: Vec<Rep>,
-    /// The generic class of the prelude that each class copies.
-    generics: Vec<Option<GenericId>>,
     /// The struct of a node of the stack of the objects whose `repr` runs,
     /// with the object and the node under it, and the global of the top of
     /// the stack, when a class guards its `repr`.
@@ -162,7 +161,6 @@ impl Reprs {
             copy_eqs: Vec::new(),
             tuple_eqs: Vec::new(),
             array_items: arrays.iter().map(|array| array.item).collect(),
-            generics: classes.iter().map(|class| class.generic).collect(),
             repr_stack: None,
             cells: cells.to_vec(),
         };
@@ -499,17 +497,9 @@ impl Reprs {
         f.ins().struct_new_default(self.layout.exact(class));
     }
 
-    /// Pops an object and pushes the `bool` of whether its class is
-    /// exactly `class`.
-    pub fn is_exact(&self, f: &mut FuncState, class: ClassId) {
-        f.ins().ref_test(self.layout.exact(class).heap_type());
-    }
-
-    /// Pops an object whose class is exactly `class` and pushes it as a
-    /// reference to the exact type of the class.
-    pub fn as_exact(&self, f: &mut FuncState, class: ClassId) {
-        f.ins()
-            .ref_cast(self.layout.exact(class).heap_type(), false);
+    /// The types of the classes of the program.
+    pub fn layout(&self) -> &Layout {
+        &self.layout
     }
 
     /// Pops an object of `class` and a value of the field at `field`, and
@@ -817,10 +807,10 @@ impl Reprs {
             (Rep::Object(a) | Rep::ObjectOrNone(a), Rep::Object(b) | Rep::ObjectOrNone(b))
                 if self.layout.descends(b, a) =>
             {
-                self.cast_class(f, b);
+                dispatch::cast_class(f, &self.layout, b);
             }
             (Rep::Uniform, Rep::Object(class) | Rep::ObjectOrNone(class)) => {
-                self.cast_class(f, class);
+                dispatch::cast_class(f, &self.layout, class);
             }
             (Rep::Uniform, Rep::Str | Rep::StrOrNone) => {
                 f.ins()
@@ -862,17 +852,17 @@ impl Reprs {
             }
             // An object may be null.
             (Rep::Uniform, Rep::Object(class) | Rep::ObjectOrNone(class)) => {
-                self.test_class(f, class, true);
+                dispatch::test_class(f, &self.layout, class, true);
             }
             // Each object of `from` is an object of `to`.
             (Rep::ObjectOrNone(from), Rep::Object(to)) if self.layout.descends(from, to) => {
                 f.ins().ref_is_null().i32_eqz();
             }
             (Rep::Object(_) | Rep::ObjectOrNone(_), Rep::Object(class)) => {
-                self.test_class(f, class, false);
+                dispatch::test_class(f, &self.layout, class, false);
             }
             (Rep::Object(_) | Rep::ObjectOrNone(_), Rep::ObjectOrNone(class)) => {
-                self.test_class(f, class, true);
+                dispatch::test_class(f, &self.layout, class, true);
             }
             _ => unreachable!("a test of {from:?} for {to:?}"),
         }
@@ -891,82 +881,11 @@ impl Reprs {
                 f.ins().local_get(value).ref_test(bool).i32_or();
                 f.free(value);
             }
-            (Rep::Uniform, Rep::Object(class)) => self.test_class(f, class, false),
+            (Rep::Uniform, Rep::Object(class)) => {
+                dispatch::test_class(f, &self.layout, class, false)
+            }
             _ => self.has(m, f, from, to),
         }
-    }
-
-    /// The classes that are `class` or descend from it.
-    fn descendants(&self, class: ClassId) -> Vec<ClassId> {
-        (0..self.layout.classes())
-            .map(ClassId::new)
-            .filter(|other| self.layout.descends(*other, class))
-            .collect()
-    }
-
-    /// Pops a uniform value and pushes the `bool` of whether it is an
-    /// object of a copy of `generic`.
-    pub fn is_copy(&self, f: &mut FuncState, generic: GenericId) {
-        let classes = (0..self.layout.classes())
-            .filter(|&i| self.generics.get(i).copied().flatten() == Some(generic))
-            .map(ClassId::new)
-            .collect();
-        self.test_classes(f, classes, false);
-    }
-
-    /// Pops a reference and pushes the `bool` of whether it is an object
-    /// of `class` or of a class that descends from it, or null when
-    /// `nullable` is `true`. Each test names an exact type.
-    fn test_class(&self, f: &mut FuncState, class: ClassId, nullable: bool) {
-        self.test_classes(f, self.descendants(class), nullable);
-    }
-
-    /// Pops a reference and pushes the `bool` of whether it is an object
-    /// of a class of `classes`, or null when `nullable` is `true`.
-    fn test_classes(&self, f: &mut FuncState, classes: Vec<ClassId>, nullable: bool) {
-        if let [only] = *classes {
-            let exact = self.layout.exact(only).heap_type();
-            if nullable {
-                f.ins().ref_test_nullable(exact);
-            } else {
-                f.ins().ref_test(exact);
-            }
-            return;
-        }
-        let value = f.temp(self.uniform.val_type());
-        f.ins().local_tee(value);
-        if nullable {
-            f.ins().ref_is_null();
-        } else {
-            f.ins().drop().i32_const(0);
-        }
-        for class in classes {
-            f.ins()
-                .local_get(value)
-                .ref_test(self.layout.exact(class).heap_type())
-                .i32_or();
-        }
-        f.free(value);
-    }
-
-    /// Pops a reference that is null or an object of `class` or of a class
-    /// that descends from it, and pushes it as a reference to the struct of
-    /// `class`. Each cast names an exact type.
-    fn cast_class(&self, f: &mut FuncState, class: ClassId) {
-        if !self.layout.is_open(class) {
-            f.ins().ref_cast(self.layout.exact(class).heap_type(), true);
-            return;
-        }
-        let value = f.temp(self.uniform.val_type());
-        f.ins().local_set(value);
-        let done = f.block(BlockType::Result(self.class(class).ref_to(true)));
-        f.ins().local_get(value);
-        f.free(value);
-        for class in self.descendants(class) {
-            f.br_on_cast(done, self.layout.exact(class));
-        }
-        f.ins().unreachable();
-        f.end();
     }
 
     /// Pushes `NotImplemented`, a uniform value.

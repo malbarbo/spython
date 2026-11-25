@@ -1891,7 +1891,7 @@ impl<'a> Emitter<'a> {
             Expr::Unset(rep) => self.reprs.unset(&mut self.m, f, *rep),
             Expr::IsExact { value, class } => {
                 self.expr(f, value);
-                self.reprs.is_exact(f, *class);
+                dispatch::is_exact(f, self.reprs.layout(), *class);
             }
             Expr::CopyCall {
                 generic,
@@ -1914,7 +1914,7 @@ impl<'a> Emitter<'a> {
             } => self.dispatch(f, object, (arms, *default), args, *rep, *site, None),
             Expr::IsCopy { value, generic } => {
                 self.expr(f, value);
-                self.reprs.is_copy(f, *generic);
+                self.is_copy(f, *generic);
             }
             Expr::IsInstance { value, rep, check } => {
                 self.expr(f, value);
@@ -1937,7 +1937,7 @@ impl<'a> Emitter<'a> {
             }
             Expr::AsExact { value, class } => {
                 self.expr(f, value);
-                self.reprs.as_exact(f, *class);
+                dispatch::as_exact(f, self.reprs.layout(), *class);
             }
             Expr::Array { array, items } => {
                 let local = self.reprs.begin_literal(f, *array, items.len());

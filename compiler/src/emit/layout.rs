@@ -162,6 +162,14 @@ impl Layout {
         std::iter::successors(Some(class), |class| self.base(*class)).any(|c| c == ancestor)
     }
 
+    /// The classes that are `class` or descend from it.
+    pub fn descendants(&self, class: ClassId) -> Vec<ClassId> {
+        (0..self.classes())
+            .map(ClassId::new)
+            .filter(|other| self.descends(*other, class))
+            .collect()
+    }
+
     /// The struct of an object of `class`, the static type of a value of
     /// the class.
     pub fn class(&self, class: ClassId) -> TypeIdx {
