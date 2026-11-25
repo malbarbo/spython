@@ -1789,8 +1789,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// object in `arms`, which has a class for each class that is `class`
     /// or descends from it. The function that serves `class` takes any
     /// object without a cast, and serves the classes that the tests leave
-    /// out. Without one, the last function serves the last class without a
-    /// test.
+    /// out. When no function serves `class`, the last function serves the
+    /// last class without a test.
     fn dispatch_body(
         &self,
         class: ClassId,
