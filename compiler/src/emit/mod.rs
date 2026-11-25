@@ -1,5 +1,6 @@
 //! From the IR to the bytes of the module.
 
+mod dispatch;
 mod layout;
 pub(crate) mod module;
 mod repr;
@@ -1056,6 +1057,14 @@ impl<'a> Emitter<'a> {
                     self.reshape(f, from, Some(form));
                 }
             }
+            Expr::Dispatch {
+                object,
+                arms,
+                default,
+                args,
+                rep,
+                site,
+            } => self.dispatch(f, object, (arms, *default), args, *rep, *site, Some(form)),
             _ => unreachable!("a new tuple"),
         }
     }
@@ -1940,6 +1949,14 @@ impl<'a> Emitter<'a> {
                 rep,
                 site,
             } => self.copy_call(f, (*generic, method), object, args, (*rep, *site)),
+            Expr::Dispatch {
+                object,
+                arms,
+                default,
+                args,
+                rep,
+                site,
+            } => self.dispatch(f, object, (arms, *default), args, *rep, *site, None),
             Expr::IsCopy { value, generic } => {
                 self.expr(f, value);
                 self.reprs.is_copy(f, *generic);

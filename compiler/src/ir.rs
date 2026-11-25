@@ -607,6 +607,19 @@ pub(crate) enum Expr {
         rep: Rep,
         site: Option<Site>,
     },
+    /// The call of the function beside the exact class of `object` in
+    /// `arms`, with `object` and then `args`, which gives a value of `rep`
+    /// and may raise at `site`. `default` serves the classes outside `arms`
+    /// with `object` as it is. Without it, the last arm serves its class
+    /// without a test, since `object` has the class of an arm.
+    Dispatch {
+        object: Box<Expr>,
+        arms: Vec<(ClassId, FuncId)>,
+        default: Option<FuncId>,
+        args: Vec<Expr>,
+        rep: Rep,
+        site: Option<Site>,
+    },
     /// An object that [`Expr::IsExact`] finds of `class`, as a value of the
     /// class.
     AsExact {
@@ -1659,6 +1672,7 @@ impl Expr {
             Expr::Load { rep, .. }
             | Expr::Call { rep, .. }
             | Expr::CopyCall { rep, .. }
+            | Expr::Dispatch { rep, .. }
             | Expr::CallValue { rep, .. }
             | Expr::Capture { rep, .. }
             | Expr::Widen { rep, .. }
@@ -1971,6 +1985,11 @@ impl Expr {
             }
             Expr::CallValue { callee, args, .. }
             | Expr::CopyCall {
+                object: callee,
+                args,
+                ..
+            }
+            | Expr::Dispatch {
                 object: callee,
                 args,
                 ..

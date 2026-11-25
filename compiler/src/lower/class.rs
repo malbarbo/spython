@@ -1787,10 +1787,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The code of a function with `params`, the first an object of
     /// `class`, that calls the function beside the exact class of the
     /// object in `arms`, which has a class for each class that is `class`
-    /// or descends from it. Each test names an exact type. The function
-    /// that serves `class` takes any object without a cast, and serves the
-    /// classes that the tests leave out. Without one, the last function
-    /// serves the last class without a test.
+    /// or descends from it. The function that serves `class` takes any
+    /// object without a cast, and serves the classes that the tests leave
+    /// out.
     fn dispatch_body(
         &self,
         class: ClassId,
@@ -1798,51 +1797,28 @@ impl<'a, 'db> Lowering<'a, 'db> {
         params: &[Rep],
         ret: Rep,
     ) -> Vec<Stmt> {
-        let call = |func: FuncId, object: Expr| {
-            let args = std::iter::once(widen(object, self.self_rep(func)))
-                .chain(
-                    params
-                        .iter()
-                        .enumerate()
-                        .skip(1)
-                        .map(|(i, rep)| param(i, *rep)),
-                )
-                .collect();
-            let value = generated_call(func, args, ret, Site::NONE);
-            if ret == Rep::None {
-                vec![Stmt::Expr(value), Stmt::Return(None)]
-            } else {
-                vec![Stmt::Return(Some(value))]
-            }
-        };
-        let serves_all = |func: FuncId| self.descends(class, self.receiver(func));
-        let shared = arms
-            .iter()
+        let default = (arms.iter())
             .map(|(_, func)| *func)
-            .find(|func| serves_all(*func));
-        if let Some(shared) = shared {
-            arms.retain(|(_, func)| *func != shared);
+            .find(|func| self.descends(class, self.receiver(*func)));
+        if let Some(default) = default {
+            arms.retain(|(_, func)| *func != default);
         }
-        let last = match shared {
-            Some(func) => call(func, own(class)),
-            None => {
-                let (exact, func) = arms.pop().expect("an arm for the last class");
-                call(func, as_exact(exact, class))
-            }
-        };
-        let mut body: Vec<Stmt> = arms
-            .into_iter()
-            .map(|(exact, func)| Stmt::If {
-                cond: Expr::IsExact {
-                    value: Box::new(own(class)),
-                    class: exact,
-                },
-                then: call(func, as_exact(exact, class)),
-                else_: Vec::new(),
-            })
+        let args = (params.iter().enumerate().skip(1))
+            .map(|(i, rep)| param(i, *rep))
             .collect();
-        body.extend(last);
-        body
+        let value = Expr::Dispatch {
+            object: Box::new(own(class)),
+            arms,
+            default,
+            args,
+            rep: ret,
+            site: Some(Site::NONE),
+        };
+        if ret == Rep::None {
+            vec![Stmt::Expr(value), Stmt::Return(None)]
+        } else {
+            vec![Stmt::Return(Some(value))]
+        }
     }
 
     /// The function that gives the `str` of an object of exactly `class`,
@@ -3951,15 +3927,6 @@ pub(super) fn widen(object: Expr, rep: Rep) -> Expr {
     Expr::Widen {
         value: Box::new(object),
         rep,
-    }
-}
-
-/// The object in the first parameter of a function of the compiler for an
-/// object of `class`, as an object of exactly `exact`.
-fn as_exact(exact: ClassId, class: ClassId) -> Expr {
-    Expr::AsExact {
-        value: Box::new(own(class)),
-        class: exact,
     }
 }
 
