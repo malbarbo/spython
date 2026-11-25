@@ -1212,7 +1212,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     OperatorIntrinsic::Special(..) => Rep::Uniform,
                     _ => Rep::Bool,
                 };
-                return self.late_call(vec![x, y], ret, Site::NONE, move |this, params| {
+                let site = self.site(range);
+                return self.late_call(vec![x, y], ret, site, move |this, params| {
                     this.operator_code(intrinsic, range, params, classes(this))
                 });
             }

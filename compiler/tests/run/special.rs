@@ -859,6 +859,26 @@ fn bool_and_not_take_the_truth_of_the_value_of_and_or() {
     );
 }
 
+/// An error in the `__eq__` of an object of type `object` points at the
+/// comparison, after a comparison of two `int` that returns.
+#[test]
+fn an_error_in_the_eq_of_an_object_raises_at_the_comparison() {
+    same_as_cpython(
+        "an_error_in_the_eq_of_an_object_raises_at_the_comparison",
+        indoc! {"
+            class A:
+                def __eq__(self, other: object) -> bool:
+                    raise ValueError('boom')
+
+            def eq(a: object, b: object) -> bool:
+                return a == b
+
+            print(eq(1, 2))
+            print(eq(A(), A()))
+        "},
+    );
+}
+
 /// The `ValueError` of a `__len__` in `bool(x)` and `not x` points at the
 /// call or at the `not`, and the one of the left operand of `and` points
 /// at the `and`.
