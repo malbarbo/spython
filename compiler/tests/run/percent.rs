@@ -42,6 +42,24 @@ fn an_object_may_be_of_a_class_that_a_later_function_makes() {
 }
 
 #[test]
+fn a_tuple_that_a_later_function_makes_gives_the_arguments() {
+    same_as_cpython(
+        "a_tuple_that_a_later_function_makes_gives_the_arguments",
+        indoc! {"
+            def text(template: str, o: object) -> str:
+                return template % o
+
+            def later() -> None:
+                print(text('%s', (7,)), text('%s-%r', (1, 'a')), text('%s', [1]))
+                print(text('%(a)s', {'a': 2}), text('%s', {'a': 2}))
+
+            print(text('%s', 1))
+            later()
+        "},
+    );
+}
+
+#[test]
 fn a_single_value_is_the_argument() {
     same_as_cpython(
         "a_single_value_is_the_argument",

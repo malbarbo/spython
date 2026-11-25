@@ -22,7 +22,8 @@ impl Lowering<'_, '_> {
     ) -> Result<Expr, Error> {
         let site = self.site(node.range());
         let rep = right.rep();
-        let classes = self.classes_of(rep, || expr_shape(self.model(), right_node));
+        let shape = expr_shape(self.model(), right_node);
+        let (classes, any) = self.reading_classes(|| self.classes_of(rep, || shape.clone()));
         // An object with `__getitem__` takes a key of `str`, which a
         // method of the program does not take.
         if classes.iter().any(|class| {
@@ -30,10 +31,14 @@ impl Lowering<'_, '_> {
         }) {
             return Err(unsupported(node, "% with an object that has __getitem__"));
         }
-        let own: Vec<ClassId> = classes
-            .into_iter()
-            .filter(|class| self.percent_own(*class))
-            .collect();
+        if any {
+            let range = node.range();
+            return self.late_call(vec![template, right], Rep::Str, site, move |this, _| {
+                let own = this.percent_owns(this.classes_of(rep, || shape.clone()));
+                this.percent_union_body(&range, rep, &own)
+            });
+        }
+        let own = self.percent_owns(classes);
         match rep {
             Rep::Object(class) => self.percent_object(node, template, right, class, site),
             Rep::ObjectOrNone(_) | Rep::Uniform if !own.is_empty() => {
@@ -69,8 +74,22 @@ impl Lowering<'_, '_> {
         }
         // The call gives the site, so each `%` of the same union shares
         // the function.
+        let body = self.percent_union_body(node, rep, &key.1)?;
+        let func = self.generated(vec![Rep::Str, rep], Rep::Str, body);
+        self.classes.borrow_mut().percent_unions.insert(key, func);
+        Ok(func)
+    }
+
+    /// The code of [`Self::percent_union`], with the template and `right`
+    /// as the parameters. A call of the function gives the site.
+    fn percent_union_body(
+        &self,
+        node: &impl Ranged,
+        rep: Rep,
+        own: &[ClassId],
+    ) -> Result<Vec<Stmt>, Error> {
         let site = Site::NONE;
-        let body = match rep {
+        Ok(match rep {
             Rep::ObjectOrNone(class) => {
                 let object = Expr::Narrow {
                     value: Box::new(param(1, rep)),
@@ -97,7 +116,7 @@ impl Lowering<'_, '_> {
                 ]
             }
             _ => {
-                let arms = (key.1.iter()).map(|&class| (class, class));
+                let arms = (own.iter()).map(|&class| (class, class));
                 let mut body = vec![try_switch(
                     || param(1, rep),
                     arms,
@@ -111,10 +130,14 @@ impl Lowering<'_, '_> {
                 body.push(Stmt::Return(Some(text)));
                 body
             }
-        };
-        let func = self.generated(vec![Rep::Str, rep], Rep::Str, body);
-        self.classes.borrow_mut().percent_unions.insert(key, func);
-        Ok(func)
+        })
+    }
+
+    /// The classes of `classes` that [`Self::percent_own`] accepts.
+    fn percent_owns(&self, classes: Vec<ClassId>) -> Vec<ClassId> {
+        (classes.into_iter())
+            .filter(|class| self.percent_own(*class))
+            .collect()
     }
 
     /// Returns `true` if an object of `class` gives the arguments of `%` in
