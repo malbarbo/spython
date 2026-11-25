@@ -615,7 +615,8 @@ pub(crate) enum Expr {
         rep: Rep,
         site: Option<Site>,
     },
-    /// An object that [`Expr::IsExact`] finds of `class`, as a value of the
+    /// An object of exactly `class`, as an [`Expr::IsExact`] or the arm of a
+    /// [`Stmt::Switch`] finds, or as the caller knows, as a value of the
     /// class.
     AsExact {
         value: Box<Expr>,

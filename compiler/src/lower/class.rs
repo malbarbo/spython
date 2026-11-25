@@ -3962,8 +3962,9 @@ pub(super) fn generated_call(func: FuncId, args: Vec<Expr>, rep: Rep, site: Site
     }
 }
 
-/// The `if` that runs `then` when the class of `value()` is exactly
-/// `class`. `then` takes the value as an object of `class`.
+/// The [`Stmt::Switch`] of one arm that runs `then` when the class of
+/// `value()` is exactly `class`. `then` takes the value as an object of
+/// `class`.
 pub(super) fn if_exact(
     value: impl Fn() -> Expr,
     class: ClassId,
