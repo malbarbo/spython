@@ -63,29 +63,26 @@ Além de controlar quais construções estão disponíveis, os níveis 0 a 3
 aplicam restrições extras pensadas para evitar erros comuns de iniciantes.
 Todas elas são liberadas no nível 4.
 
-- **Condições booleanas** — o teste de `if`/`elif`/`while`/ternário/`assert`,
-  o guard de um `case` e os operandos de `and`/`or`/`not` precisam ter tipo
-  `bool`. "Truthiness" implícita (`if x:` com `x: int`) é rejeitada.
-- **Sem `bool` em aritmética** — valores `bool` não são aceitos como
-  operandos de `+`, `-`, `*`, `/`, `//`, `%`, `**`, `<<`, `>>`, atribuição
-  aumentada ou unário `+`/`-`. Isso evita bugs de aluno como `x + True`,
-  que o Python roda lendo `True` como `1`.
-- **Sem `int` como `float`** — um `int` ao lado de um `float` num operador
-  aritmético é rejeitado, assim como um `int` atribuído, devolvido ou
-  passado como `float`. `3 * r` com `r: float` se escreve `3.0 * r`, e
-  `float(n)` transforma um `int` em `float`.
-- **Sem `bool` como número** — um `bool` atribuído, devolvido ou passado
-  como `int` ou `float` é rejeitado, então `x: int = True` e uma função
-  anotada com `-> int` que devolve `3 > 2` são erros.
-- **Sem comparações encadeadas** — `a < b < c` e `a == b != c` precisam ser
-  desmembradas com `and`, já que a semântica de comparação encadeada do
-  Python é confusa para iniciantes.
-- **Sem expressão como statement** — uma expressão cujo resultado é
-  descartado (qualquer coisa que não seja uma chamada de função, uma
-  docstring ou `...`) é rejeitada, capturando casos como `x + 1` onde o
-  aluno esqueceu de atribuir ou imprimir.
-- **Sem valores padrão em parâmetros** — parâmetros de função não podem ter
-  valores padrão; todo argumento deve ser passado explicitamente.
+- O teste de `if`/`elif`/`while`/ternário/`assert`, o guard de um `case` e
+  os operandos de `and`/`or`/`not` precisam ter tipo `bool`. "Truthiness"
+  implícita (`if x:` com `x: int`) é rejeitada.
+- Valores `bool` não são aceitos como operandos de `+`, `-`, `*`, `/`, `//`,
+  `%`, `**`, `<<`, `>>`, atribuição aumentada ou unário `+`/`-`. Isso evita
+  bugs de aluno como `x + True`, que o Python roda lendo `True` como `1`.
+- Um `int` ao lado de um `float` num operador aritmético é rejeitado, assim
+  como um `int` atribuído, devolvido ou passado como `float`. `3 * r` com
+  `r: float` se escreve `3.0 * r`, e `float(n)` transforma um `int` em
+  `float`.
+- Um `bool` atribuído, devolvido ou passado como `int` ou `float` é
+  rejeitado, então `x: int = True` e uma função anotada com `-> int` que
+  devolve `3 > 2` são erros.
+- `a < b < c` e `a == b != c` precisam ser desmembradas com `and`, já que a
+  semântica de comparação encadeada do Python é confusa para iniciantes.
+- Uma expressão cujo resultado é descartado (qualquer coisa que não seja uma
+  chamada de função, uma docstring ou `...`) é rejeitada, capturando casos
+  como `x + 1` onde o aluno esqueceu de atribuir ou imprimir.
+- Parâmetros de função não podem ter valores padrão; todo argumento deve ser
+  passado explicitamente.
 
 A partir do nível 4, os números seguem o Python. Um `bool` numa conta vale
 `0` ou `1`, como em `total += x > 0`, e um `int` vai onde vai um `float`.

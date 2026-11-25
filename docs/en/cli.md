@@ -63,29 +63,27 @@ Beyond controlling which constructs are available, levels 0 through 3 apply
 extra restrictions designed to catch common beginner mistakes. All of these
 are lifted at level 4.
 
-- **Boolean conditions** — the test of `if`/`elif`/`while`/ternary/`assert`,
-  the guard of a `case`, and the operands of `and`/`or`/`not` must have type
-  `bool`. Implicit truthiness (`if x:` with `x: int`) is rejected.
-- **No `bool` in arithmetic** — `bool` values are not allowed as operands of
-  `+`, `-`, `*`, `/`, `//`, `%`, `**`, `<<`, `>>`, augmented assignment, or
-  unary `+`/`-`.
-  This catches student bugs like `x + True`, which Python runs by reading
-  `True` as `1`.
-- **No `int` as a `float`** — an `int` beside a `float` in an arithmetic
-  operator is rejected, and so is an `int` assigned to, returned as, or
-  passed as a `float`. `3 * r` with `r: float` is written `3.0 * r`, and
-  `float(n)` turns an `int` into a `float`.
-- **No `bool` as a number** — a `bool` assigned to, returned as, or passed
-  as an `int` or a `float` is rejected, so `x: int = True` and a function
-  annotated `-> int` that returns `3 > 2` are errors.
-- **No chained comparisons** — `a < b < c` and `a == b != c` must be split
-  with `and`, since Python's chained-comparison semantics are surprising for
-  beginners.
-- **No bare expression statements** — an expression whose result is discarded
-  (anything other than a function call, a docstring, or `...`) is rejected,
-  catching cases like `x + 1` where the student forgot to assign or print.
-- **No default argument values** — function parameters cannot have default
-  values; every argument must be passed explicitly.
+- The test of `if`/`elif`/`while`/ternary/`assert`, the guard of a `case`,
+  and the operands of `and`/`or`/`not` must have type `bool`. Implicit
+  truthiness (`if x:` with `x: int`) is rejected.
+- `bool` values are not allowed as operands of `+`, `-`, `*`, `/`, `//`,
+  `%`, `**`, `<<`, `>>`, augmented assignment, or unary `+`/`-`. This
+  catches student bugs like `x + True`, which Python runs by reading `True`
+  as `1`.
+- An `int` beside a `float` in an arithmetic operator is rejected, and so is
+  an `int` assigned to, returned as, or passed as a `float`. `3 * r` with
+  `r: float` is written `3.0 * r`, and `float(n)` turns an `int` into a
+  `float`.
+- A `bool` assigned to, returned as, or passed as an `int` or a `float` is
+  rejected, so `x: int = True` and a function annotated `-> int` that
+  returns `3 > 2` are errors.
+- `a < b < c` and `a == b != c` must be split with `and`, since Python's
+  chained-comparison semantics are surprising for beginners.
+- An expression whose result is discarded (anything other than a function
+  call, a docstring, or `...`) is rejected, catching cases like `x + 1`
+  where the student forgot to assign or print.
+- Function parameters cannot have default values; every argument must be
+  passed explicitly.
 
 From level 4 on, numbers follow Python. A `bool` in arithmetic counts as
 `0` or `1`, as in `total += x > 0`, and an `int` goes where a `float` goes.
