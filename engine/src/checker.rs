@@ -445,7 +445,10 @@ impl Checker<'_> {
             | Expr::Set(ExprSet { elts, .. })
             | Expr::Tuple(ExprTuple { elts, .. }) => {
                 if let Some(item) = item_shape(members, value) {
-                    self.reject_number_in_items(item, elts);
+                    // A starred item holds many items, not one.
+                    for elt in elts.iter().filter(|elt| !elt.is_starred_expr()) {
+                        self.reject_number_in_place(item, elt);
+                    }
                 }
                 return;
             }
@@ -505,14 +508,6 @@ impl Checker<'_> {
                     .to_owned(),
             ),
             _ => {}
-        }
-    }
-
-    /// Check each item of a display against the shape `item`. A starred
-    /// item stays out.
-    fn reject_number_in_items(&mut self, item: &Shape, items: &[Expr]) {
-        for value in items.iter().filter(|value| !value.is_starred_expr()) {
-            self.reject_number_in_place(item, value);
         }
     }
 
