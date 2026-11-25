@@ -485,7 +485,7 @@ impl Checker<'_> {
             return;
         };
         let Some(value_number) =
-            expr_shape(self.model, value).and_then(|shape| number_of_value(&shape))
+            expr_shape(self.model, value).and_then(|shape| narrowest_number(&shape))
         else {
             return;
         };
@@ -1999,6 +1999,21 @@ fn number_of_value(shape: &Shape) -> Option<NumberClass> {
         .collect::<Option<Vec<_>>>()?
         .into_iter()
         .max()
+}
+
+/// The narrowest number that a value of shape `shape` can be, and `None`
+/// when a member is not a number. ty reads `float` as `int | float`, so an
+/// `int` member beside a `float` member counts as part of the `float`.
+fn narrowest_number(shape: &Shape) -> Option<NumberClass> {
+    let numbers = shape_members(shape)
+        .iter()
+        .map(number_of_member)
+        .collect::<Option<Vec<_>>>()?;
+    let has_float = numbers.contains(&NumberClass::Float);
+    numbers
+        .into_iter()
+        .filter(|number| !(has_float && *number == NumberClass::Int))
+        .min()
 }
 
 /// The number that a place of shape `shape` takes, and `None` when the

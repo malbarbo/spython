@@ -2257,6 +2257,29 @@ fn level3_rejects_a_number_in_the_items_of_a_display() {
 }
 
 #[test]
+fn level3_rejects_a_union_with_a_bool_where_an_int_goes() {
+    let (_, err, success) = run_level(
+        3,
+        indoc! {"
+        def k(n: int) -> int:
+            return n
+
+        def f(c: bool) -> int:
+            y = True if c else 1
+            m: int = y
+            print(m, k(y))
+            return y
+    "},
+    );
+    assert!(!success);
+    assert_eq!(
+        err.matches("error[bool-as-number]").count(),
+        3,
+        "stderr: {err}"
+    );
+}
+
+#[test]
 fn level3_allows_an_int_in_a_function_of_a_library() {
     let (out, err, success) = run_level(
         3,
