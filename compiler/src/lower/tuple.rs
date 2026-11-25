@@ -6,7 +6,7 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::KnownClass;
 use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
-use super::class::{Kind, generated_call, if_exact, param};
+use super::class::{Kind, generated_call, if_exact, param, switch};
 use super::expr::{float_value, int_of};
 use super::special::Operand;
 use super::{Lowering, read, unsupported};
@@ -19,6 +19,17 @@ use crate::ir::{
 /// A lowered value that generated code reads more than once, as a field
 /// of a parameter.
 type Read<'r> = &'r dyn Fn() -> Expr;
+
+/// What a normalizer does with a tuple of a class.
+enum Normalize {
+    /// Returns the tuple, whose class is the target or descends from it.
+    Keep,
+    /// Raises the limit that a `NamedTuple` cannot become a tuple of
+    /// another type.
+    Refuse,
+    /// Returns the tuple that the function makes from it.
+    Convert(FuncId),
+}
 
 impl Lowering<'_, '_> {
     /// The class of the tuple that `rep` holds, and `None` for a rep of
@@ -853,47 +864,44 @@ impl Lowering<'_, '_> {
                 continue;
             }
             let uniform = || param(0, Rep::Uniform);
-            let mut arms = vec![(target, vec![Stmt::Return(Some(uniform()))])];
+            let mut arms = vec![(target, Normalize::Keep)];
             for class in (0..count).map(ClassId::new) {
                 if class == target || !self.is_tuple_like(class) {
                     continue;
                 }
-                let then = if self.descends(class, target) {
-                    vec![Stmt::Return(Some(uniform()))]
+                let arm = if self.descends(class, target) {
+                    Normalize::Keep
                 } else if seen && self.is_named_tuple_class(class) {
                     if self.tuple_conversion(class, target).is_none() {
                         continue;
                     }
-                    vec![Stmt::Raise {
-                        class: Class::Limit,
-                        arg: Some(Expr::Str(
-                            "the NamedTuple cannot become a tuple of another type".to_owned(),
-                        )),
-                        site: Site::NONE,
-                    }]
+                    Normalize::Refuse
                 } else {
                     let Some(convert) = self.tuple_conversion(class, target) else {
                         continue;
                     };
-                    let object = Expr::AsExact {
-                        value: Box::new(uniform()),
-                        class,
-                    };
+                    Normalize::Convert(convert)
+                };
+                arms.push((class, arm));
+            }
+            let switch = switch(uniform, arms, |arm, object| match arm {
+                Normalize::Keep => vec![Stmt::Return(Some(uniform()))],
+                Normalize::Refuse => vec![Stmt::Raise {
+                    class: Class::Limit,
+                    arg: Some(Expr::Str(
+                        "the NamedTuple cannot become a tuple of another type".to_owned(),
+                    )),
+                    site: Site::NONE,
+                }],
+                Normalize::Convert(convert) => {
                     let converted = quiet_call(convert, vec![object], Rep::Object(target));
                     vec![Stmt::Return(Some(Expr::Widen {
                         value: Box::new(converted),
                         rep: Rep::Uniform,
                     }))]
-                };
-                arms.push((class, then));
-            }
-            let body = vec![
-                Stmt::Switch {
-                    value: uniform(),
-                    arms,
-                },
-                Stmt::Return(Some(uniform())),
-            ];
+                }
+            });
+            let body = vec![switch, Stmt::Return(Some(uniform()))];
             self.define(func, false, body);
             let mut classes = self.classes.borrow_mut();
             let entry = classes.normalizers.get_mut(i - 1).expect("a normalizer");
