@@ -25,6 +25,23 @@ fn a_tuple_gives_the_arguments() {
 }
 
 #[test]
+fn an_object_may_be_of_a_class_that_a_later_function_makes() {
+    same_as_cpython(
+        "an_object_may_be_of_a_class_that_a_later_function_makes",
+        indoc! {"
+            def text(o: object) -> str:
+                return '%s %r' % (o, o)
+
+            def later() -> None:
+                print(text({'a': 1}), text((1, 'b')), text([2.5]))
+
+            print(text(1))
+            later()
+        "},
+    );
+}
+
+#[test]
 fn a_single_value_is_the_argument() {
     same_as_cpython(
         "a_single_value_is_the_argument",

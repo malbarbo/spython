@@ -15,6 +15,7 @@ mod hash;
 mod imported;
 mod init;
 mod iterators;
+mod late;
 mod math;
 mod name_error;
 mod percent;
@@ -114,6 +115,8 @@ pub(crate) fn lower(
         object_str: Cell::new(false),
         annotation: Cell::new(None),
         uniform_hash: RefCell::new(None),
+        late: RefCell::new(Vec::new()),
+        reads_classes: Cell::new(false),
     };
     let suite = main.module.suite().as_slice();
     lowering.declare_vars(&Bindings::of(suite))?;
@@ -158,6 +161,7 @@ pub(crate) fn lower(
         let tuple_eqs = lowering.declare_tuple_eqs()?;
         let structurals = lowering.define_structural()?;
         let hash = lowering.define_uniform_hash()?;
+        let late = lowering.define_late()?;
         let normalizers = lowering.define_normalizers();
         lowering.lower_queue(&mut funcs)?;
         if !resolved
@@ -167,9 +171,11 @@ pub(crate) fn lower(
             && !tuple_eqs
             && !structurals
             && !hash
+            && !late
             // The lowering of a function may ask for the `hash` of a
             // uniform value after the round wrote its code.
             && !lowering.uniform_hash_stale()
+            && !lowering.late_stale()
             && !pending(&str_repr, with_repr)
             && !pending_str(with_str)
         {
@@ -377,6 +383,12 @@ struct Lowering<'a, 'db> {
     /// needs it, with the classes that its code tests, and `None` until
     /// [`Lowering::define_uniform_hash`] writes it.
     uniform_hash: RefCell<Option<(FuncId, Option<Vec<ClassId>>)>>,
+    /// The functions whose code tests a value against each class of the
+    /// program.
+    late: RefCell<Vec<late::Late<'a, 'db>>>,
+    /// Whether the lowering read the list of all the classes, which
+    /// [`Lowering::reading_classes`] tells.
+    reads_classes: Cell<bool>,
 }
 
 #[derive(Default)]

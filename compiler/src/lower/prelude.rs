@@ -722,7 +722,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The name of the class of `value`, the argument at `node`, as
     /// `type(x).__name__` gives it.
-    fn type_name(&self, value: Expr, node: &ast::Expr) -> Expr {
+    fn type_name(&self, value: Expr, node: &ast::Expr) -> Result<Expr, Error> {
         let rep = value.rep();
         let fixed = match rep {
             Rep::Int => Some("int"),
@@ -733,13 +733,27 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Rep::Func(_) => Some("function"),
             _ => None,
         };
-        let classes = self.classes_of(rep, || expr_shape(self.model(), node));
         if let Some(name) = fixed {
-            return Expr::after(value, Expr::Str(name.to_owned()));
+            return Ok(Expr::after(value, Expr::Str(name.to_owned())));
         }
+        let shape = expr_shape(self.model(), node);
+        let (classes, any) = self.reading_classes(|| self.classes_of(rep, || shape.clone()));
         if let (Rep::Object(_), [class]) = (rep, &*classes) {
-            return self.type_name_of(*class, value);
+            return Ok(self.type_name_of(*class, value));
         }
+        if any {
+            return self.late_call(vec![value], Rep::Str, Site::NONE, move |this, _| {
+                Ok(this.type_name_body(rep, this.classes_of(rep, || shape.clone())))
+            });
+        }
+        let func = self.generated(vec![rep], Rep::Str, self.type_name_body(rep, classes));
+        Ok(generated_call(func, vec![value], Rep::Str, Site::NONE))
+    }
+
+    /// The code of a function that gives the name of the class of its
+    /// parameter, a value of `rep` that may be an object of each class of
+    /// `classes`.
+    fn type_name_body(&self, rep: Rep, classes: Vec<ClassId>) -> Vec<Stmt> {
         let name = |text: &str| Stmt::Return(Some(Expr::Str(text.to_owned())));
         let mut body = Vec::new();
         if matches!(rep, Rep::StrOrNone | Rep::ObjectOrNone(_) | Rep::Uniform) {
@@ -770,8 +784,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ));
         }
         body.push(Stmt::Unreachable);
-        let func = self.generated(vec![rep], Rep::Str, body);
-        generated_call(func, vec![value], Rep::Str, Site::NONE)
+        body
     }
 
     /// The kind of `value` that `kind_of` of the intrinsics gives.
@@ -1121,7 +1134,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .first()
                     .expect("type_name has an argument");
                 let value = arg().expect("type_name has an argument");
-                return Ok(self.type_name(*value, node));
+                return self.type_name(*value, node);
             }
             "kind_of" => arg().map(|value| self.kind_of(*value)),
             "special" | "reflected" | "inplace" | "reflected_first" | "object_eq" => {

@@ -2782,6 +2782,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn add_classes_in(&self, shape: Option<Shape>, found: &mut Vec<ClassId>) {
         match shape {
             Some(Shape::Instance(class, _)) if self.holds_any_class(&class) => {
+                self.reads_classes.set(true);
                 found.extend(self.all_classes());
             }
             Some(Shape::Union(shapes)) => {
@@ -2790,6 +2791,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
             }
             Some(Shape::TypeVar(name)) if self.any_type_var(&name) => {
+                self.reads_classes.set(true);
                 found.extend(self.all_classes());
             }
             // A value of a class may be an object of a subclass. A `list`,
