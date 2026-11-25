@@ -58,17 +58,7 @@ impl Lowering<'_, '_> {
         rep: Rep,
         own: Vec<ClassId>,
     ) -> Result<FuncId, Error> {
-        // A tuple with a uniform item has a function for each count of
-        // classes, as `percent_object` makes it.
-        let uniform_item = own
-            .iter()
-            .any(|class| self.is_tuple(*class) && self.field_reps(*class).contains(&Rep::Uniform));
-        let count = if uniform_item {
-            self.all_classes().count()
-        } else {
-            0
-        };
-        let key = (rep, own, count);
+        let key = (rep, own);
         if let Some(&func) = self.classes.borrow().percent_unions.get(&key) {
             return Ok(func);
         }
@@ -180,14 +170,9 @@ impl Lowering<'_, '_> {
         // Each item of a tuple of a fixed length goes to the template in
         // its own call, with its own type. The function has the template,
         // the tuple and then the template that it reads, and each `%` of a
-        // tuple of the class shares it while the classes stay the same.
+        // tuple of the class shares it.
         let reps = self.field_reps(class);
-        let classes = if reps.contains(&Rep::Uniform) {
-            self.all_classes().count()
-        } else {
-            0
-        };
-        if let Some(&func) = self.classes.borrow().percents.get(&(class, classes)) {
+        if let Some(&func) = self.classes.borrow().percents.get(&class) {
             return Ok(generated_call(func, vec![template, object], Rep::Str, site));
         }
         let count = Expr::Int(i32::try_from(reps.len()).expect("a tuple of fewer items"));
@@ -219,10 +204,7 @@ impl Lowering<'_, '_> {
         let text = self.module_call_at("percent", node, "finish", vec![p()], Site::NONE)?;
         body.push(Stmt::Return(Some(text)));
         let func = self.reserve(vec![Rep::Str, Rep::Object(class)], Rep::Str);
-        self.classes
-            .borrow_mut()
-            .percents
-            .insert((class, classes), func);
+        self.classes.borrow_mut().percents.insert(class, func);
         self.define_with(func, false, &[p_rep], body);
         Ok(generated_call(func, vec![template, object], Rep::Str, site))
     }
