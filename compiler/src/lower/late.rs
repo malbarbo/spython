@@ -5,6 +5,8 @@
 
 use std::rc::Rc;
 
+use ruff_text_size::TextRange;
+
 use super::class::{generated_call, param};
 use super::{Error, Lowering, Op, TypeArg, Unit};
 use crate::ir::{Expr, FuncId, Rep, Site, Stmt};
@@ -21,6 +23,9 @@ pub(super) struct Late<'a, 'db> {
     unit: &'a Unit<'a, 'db>,
     types: Vec<(String, TypeArg)>,
     ops: Vec<(String, Op)>,
+    /// The expression of the program that asked for the function, where an
+    /// error of a later round points.
+    origin: Option<TextRange>,
     /// The count of classes when the lowering wrote the code.
     classes: usize,
     body: Body<'a, 'db>,
@@ -70,6 +75,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             unit: self.unit.get(),
             types: self.types.borrow().clone(),
             ops: self.ops.borrow().clone(),
+            origin: self.program_node.get(),
             classes,
             body,
         });
@@ -99,24 +105,31 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         late.unit,
                         late.types.clone(),
                         late.ops.clone(),
+                        late.origin,
                         late.body.clone(),
                     )
                 })
             };
-            let Some((func, unit, types, ops, body)) = late else {
+            let Some((func, unit, types, ops, origin, body)) = late else {
                 continue;
             };
             let classes = self.class_count();
             let outer = self.unit.replace(unit);
             let types = self.types.replace(types);
             let ops = self.ops.replace(ops);
+            let node = self.program_node.replace(origin);
             let raises = self.raises.get();
             let code = body(self);
             self.raises.set(raises);
+            self.program_node.set(node);
             self.ops.replace(ops);
             self.types.replace(types);
             self.unit.set(outer);
-            self.define(func, false, code?);
+            self.define(
+                func,
+                false,
+                at_origin(origin, unit.prelude.is_some(), code)?,
+            );
             if let Some(late) = self.late.borrow_mut().get_mut(i) {
                 late.classes = classes;
             }
@@ -127,5 +140,70 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     fn class_count(&self) -> usize {
         self.classes.borrow().list.len()
+    }
+}
+
+/// `result`, the code of a late function, with an error of the prelude at
+/// `origin`. No lowering of the program is under the rewrite of a late
+/// function, so the error takes the expression that asked for the function.
+/// `prelude` tells that the code of the function is in the prelude.
+fn at_origin<T>(
+    origin: Option<TextRange>,
+    prelude: bool,
+    mut result: Result<T, Error>,
+) -> Result<T, Error> {
+    if let (Err(Error::Unsupported(error)), Some(origin)) = (&mut result, origin)
+        && (prelude || error.in_prelude)
+    {
+        error.in_prelude = false;
+        error.range = origin;
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use ruff_text_size::{TextRange, TextSize};
+
+    use super::at_origin;
+    use crate::{Error, Unsupported};
+
+    fn error(at: u32, in_prelude: bool) -> Result<(), Error> {
+        Err(Error::Unsupported(Unsupported {
+            range: TextRange::empty(TextSize::new(at)),
+            what: String::new(),
+            in_prelude,
+        }))
+    }
+
+    fn range(result: Result<(), Error>) -> Option<(TextRange, bool)> {
+        match result {
+            Err(Error::Unsupported(error)) => Some((error.range, error.in_prelude)),
+            _ => None,
+        }
+    }
+
+    /// An error of the prelude in a rewrite points at the expression of the
+    /// program that asked for the function, and one of the program stays.
+    #[test]
+    fn an_error_of_the_prelude_points_at_the_origin() {
+        let origin = TextRange::empty(TextSize::new(7));
+        let at = |at| TextRange::empty(TextSize::new(at));
+        assert_eq!(
+            range(at_origin(Some(origin), true, error(3, false))),
+            Some((origin, false))
+        );
+        assert_eq!(
+            range(at_origin(Some(origin), false, error(3, true))),
+            Some((origin, false))
+        );
+        assert_eq!(
+            range(at_origin(Some(origin), false, error(3, false))),
+            Some((at(3), false))
+        );
+        assert_eq!(
+            range(at_origin(None, true, error(3, true))),
+            Some((at(3), true))
+        );
     }
 }

@@ -117,6 +117,7 @@ pub(crate) fn lower(
         uniform_hash: RefCell::new(None),
         late: RefCell::new(Vec::new()),
         reads_classes: Cell::new(false),
+        program_node: Cell::new(None),
     };
     let suite = main.module.suite().as_slice();
     lowering.declare_vars(&Bindings::of(suite))?;
@@ -389,6 +390,9 @@ struct Lowering<'a, 'db> {
     /// Whether the lowering read the list of all the classes, which
     /// [`Lowering::reading_classes`] tells.
     reads_classes: Cell<bool>,
+    /// The innermost expression of the program that the lowering is at,
+    /// where an error of the prelude points.
+    program_node: Cell<Option<TextRange>>,
 }
 
 #[derive(Default)]
