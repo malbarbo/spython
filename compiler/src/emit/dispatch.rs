@@ -13,14 +13,25 @@ use crate::ir::{ClassId, Expr, FuncId, GenericId, Rep, Site, Stmt, UserClass};
 
 impl Emitter<'_> {
     /// The arms of [`Stmt::Switch`], as a chain of tests where each arm
-    /// runs in the `else` of the test before it.
+    /// runs in the `else` of the test before it. A `complete` switch runs
+    /// its last arm in the `else` of the last test.
     pub(super) fn switch(
         &mut self,
         f: &mut FuncState,
         value: &Expr,
         arms: &[(ClassId, Vec<Stmt>)],
+        complete: bool,
     ) {
-        for (i, (class, arm)) in arms.iter().enumerate() {
+        let (tested, last) = match arms.split_last() {
+            Some((last, tested)) if complete => (tested, Some(last)),
+            // No class of the program has an arm, so no object comes.
+            None if complete => {
+                f.ins().unreachable();
+                return;
+            }
+            _ => (arms, None),
+        };
+        for (i, (class, arm)) in tested.iter().enumerate() {
             if i > 0 {
                 f.else_();
             }
@@ -29,7 +40,13 @@ impl Emitter<'_> {
             f.if_(BlockType::Empty);
             self.body(f, arm);
         }
-        for _ in arms {
+        if let Some((_, arm)) = last {
+            if !tested.is_empty() {
+                f.else_();
+            }
+            self.body(f, arm);
+        }
+        for _ in tested {
             f.end();
         }
     }

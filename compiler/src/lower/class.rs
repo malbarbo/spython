@@ -1789,8 +1789,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// object in `arms`, which has a class for each class that is `class`
     /// or descends from it. The function that serves `class` takes any
     /// object without a cast, and serves the classes that the tests leave
-    /// out. When no function serves `class`, the last function serves the
-    /// last class without a test.
+    /// out. When no function serves `class`, the switch is complete.
     fn dispatch_body(
         &self,
         class: ClassId,
@@ -1812,22 +1811,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let default = (arms.iter())
             .map(|(_, func)| *func)
             .find(|func| self.descends(class, self.receiver(*func)));
-        let last = match default {
-            Some(default) => {
-                arms.retain(|(_, func)| *func != default);
-                call(default, own(class))
-            }
-            None => {
-                let (exact, func) = arms.pop().expect("an arm for the last class");
-                let object = Expr::AsExact {
-                    value: Box::new(own(class)),
-                    class: exact,
-                };
-                call(func, object)
-            }
-        };
+        if let Some(default) = default {
+            arms.retain(|(_, func)| *func != default);
+        }
         let mut body = vec![switch(|| own(class), arms, call)];
-        body.extend(last);
+        match default {
+            Some(default) => body.extend(call(default, own(class))),
+            None => {
+                if let Some(Stmt::Switch { complete, .. }) = body.first_mut() {
+                    *complete = true;
+                }
+            }
+        }
         body
     }
 
@@ -4005,6 +4000,7 @@ pub(super) fn try_switch<T, E>(
     Ok(Stmt::Switch {
         value: value(),
         arms,
+        complete: false,
     })
 }
 

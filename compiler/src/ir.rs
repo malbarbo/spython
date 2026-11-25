@@ -334,10 +334,13 @@ pub(crate) enum Stmt {
     /// Runs the arm of the exact class of `value`, and goes on after the
     /// switch when no arm has the class or the arm ends. `value` is a read,
     /// and each test and each arm reads it again. An arm reads the object as
-    /// an [`Expr::AsExact`] of `value`.
+    /// an [`Expr::AsExact`] of `value`. When `complete` is `true`, the class
+    /// of `value` is the class of an arm, and the last arm runs without a
+    /// test.
     Switch {
         value: Expr,
         arms: Vec<(ClassId, Vec<Stmt>)>,
+        complete: bool,
     },
     /// The condition is a `bool`.
     If {
@@ -1734,7 +1737,7 @@ impl Stmt {
                     v.expr(value);
                 }
             }
-            Stmt::Switch { value, arms } => {
+            Stmt::Switch { value, arms, .. } => {
                 v.expr(value);
                 for (_, arm) in arms {
                     v.body(arm);

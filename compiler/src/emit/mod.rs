@@ -484,7 +484,11 @@ impl<'a> Emitter<'a> {
                 }
                 f.ins().return_();
             }
-            Stmt::Switch { value, arms } => self.switch(f, value, arms),
+            Stmt::Switch {
+                value,
+                arms,
+                complete,
+            } => self.switch(f, value, arms, *complete),
             Stmt::If { cond, then, else_ } => {
                 self.expr(f, cond);
                 f.if_(BlockType::Empty);
