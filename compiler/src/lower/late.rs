@@ -114,17 +114,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 continue;
             };
             let classes = self.class_count();
-            let outer = self.unit.replace(unit);
-            let types = self.types.replace(types);
-            let ops = self.ops.replace(ops);
             let node = self.program_node.replace(origin);
             let raises = self.raises.get();
-            let code = body(self);
+            let code = self.in_context(unit, types, ops, || body(self));
             self.raises.set(raises);
             self.program_node.set(node);
-            self.ops.replace(ops);
-            self.types.replace(types);
-            self.unit.set(outer);
             self.define(
                 func,
                 false,

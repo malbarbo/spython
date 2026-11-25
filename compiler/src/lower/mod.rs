@@ -1204,14 +1204,27 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// with the reps of its type variables.
     fn func(&self, id: FuncId) -> Result<Func, Error> {
         let sig = self.funcs.borrow().get(id).clone();
-        let outer = self.unit.replace(sig.unit);
-        let types = self.types.replace(sig.types.clone());
-        let ops = self.ops.replace(sig.ops.clone());
-        let func = self.func_of(&sig);
+        let (types, ops) = (sig.types.clone(), sig.ops.clone());
+        self.in_context(sig.unit, types, ops, || self.func_of(&sig))
+    }
+
+    /// Runs `f` in the file `unit`, with the reps of the type variables
+    /// `types` and the operators `ops`.
+    fn in_context<T>(
+        &self,
+        unit: &'a Unit<'a, 'db>,
+        types: Vec<(String, TypeArg)>,
+        ops: Vec<(String, Op)>,
+        f: impl FnOnce() -> T,
+    ) -> T {
+        let outer = self.unit.replace(unit);
+        let types = self.types.replace(types);
+        let ops = self.ops.replace(ops);
+        let value = f();
         self.ops.replace(ops);
         self.types.replace(types);
         self.unit.set(outer);
-        func
+        value
     }
 
     fn func_of(&self, sig: &Sig<'a, 'db>) -> Result<Func, Error> {

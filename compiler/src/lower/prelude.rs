@@ -1037,11 +1037,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(func) = self.prelude_funcs.borrow().get(&key) {
             return Ok(Some(*func));
         }
-        let outer = self.unit.replace(unit);
-        let outer_types = self.types.replace(types.clone());
-        let signature = self.signature(def, None);
-        self.types.replace(outer_types);
-        self.unit.set(outer);
+        let signature = self.in_context(unit, types.clone(), ops.clone(), || {
+            self.signature(def, None)
+        });
         let (id, params, ret) = self.mark_prelude_error(signature)?;
         let sig = Sig {
             unit,

@@ -576,11 +576,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .map(|param| param.name().to_string())
             .zip(args)
             .collect();
-        let outer = self.unit.replace(unit);
-        let outer_types = self.types.replace(types.clone());
-        let form = self.copy_form(def);
-        self.types.replace(outer_types);
-        self.unit.set(outer);
+        let form = self.in_context(unit, types.clone(), Vec::new(), || self.copy_form(def));
         let CopyForm {
             base,
             checked,
@@ -1001,11 +997,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         def: &'a ast::StmtFunctionDef,
     ) -> FuncId {
         let unit = self.prelude_unit_of(file);
-        let outer = self.unit.replace(unit);
-        let outer_types = self.types.replace(types.clone());
-        let signature = self.signature(def, Some(class));
-        self.types.replace(outer_types);
-        self.unit.set(outer);
+        let signature = self.in_context(unit, types.clone(), Vec::new(), || {
+            self.signature(def, Some(class))
+        });
         // The prelude joins a type variable only with `None`, which every
         // rep joins, or with another type variable.
         let (_, params, ret) = signature.expect("a method of the prelude with a signature");
