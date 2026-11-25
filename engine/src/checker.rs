@@ -1510,6 +1510,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 self.return_type = func
                     .returns
                     .as_ref()
+                    .filter(|_| self.level < Level::Classes)
                     .and_then(|returns| expr_shape(self.model, &**returns));
                 self.visit_body(&func.body);
                 (
@@ -1726,7 +1727,9 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 self.check_annotation(&ann.annotation);
                 self.check_dynamic_annotation(&ann.annotation);
                 if let Some(value) = &ann.value {
-                    if let Some(place) = expr_shape(self.model, &*ann.annotation) {
+                    if self.level < Level::Classes
+                        && let Some(place) = expr_shape(self.model, &*ann.annotation)
+                    {
                         self.reject_number_in_place(&place, value);
                     }
                     self.visit_expr(value);
