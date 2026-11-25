@@ -2737,23 +2737,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// that the lowering makes later, and the end of the lowering makes
     /// the `str` of each one.
     pub(super) fn str_classes_in(&self, shape: Option<Shape>) -> Vec<ClassId> {
-        if self.takes_any_class(shape.as_ref()) {
+        let (classes, any) = self.reading_classes(|| self.classes_in(shape));
+        if any {
             self.object_str.set(true);
         }
-        self.classes_in(shape)
-    }
-
-    /// Returns `true` if a value of `shape` may be an object of any class,
-    /// `false` otherwise.
-    fn takes_any_class(&self, shape: Option<&Shape>) -> bool {
-        match shape {
-            Some(Shape::Instance(class, _)) => self.holds_any_class(class),
-            Some(Shape::Union(shapes)) => {
-                shapes.iter().any(|shape| self.takes_any_class(Some(shape)))
-            }
-            Some(Shape::TypeVar(name)) => self.any_type_var(name),
-            _ => false,
-        }
+        classes
     }
 
     /// Returns `true` if the type variable `name` of the copy that the
