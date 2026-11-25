@@ -17,7 +17,7 @@ def sum_int[T: int](xs: list[T], start: int) -> int:
     return total
 
 
-def sum_float(xs: list[float], start: int) -> float | int:
+def sum_float(xs: list[float], start: int) -> Number:
     """`sum(xs, start)` of a list of `float` with an `int` start, which CPython adds to the first
     item, and gives back alone for an empty list. The sum goes on as in `compensated`."""
     if len(xs) == 0:
