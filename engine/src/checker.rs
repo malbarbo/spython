@@ -455,14 +455,8 @@ impl Checker<'_> {
                 }
                 return;
             }
-            Expr::Dict(_) | Expr::DictComp(_) => {
-                let Some((key, item)) = members.iter().find_map(|member| match member {
-                    Shape::Dict(key, item) => Some((&**key, &**item)),
-                    _ => None,
-                }) else {
-                    return;
-                };
-                if let Expr::Dict(dict) = value {
+            Expr::Dict(dict) => {
+                if let Some((key, item)) = dict_shapes(members) {
                     // An entry without a key is a `**mapping`.
                     for entry in &dict.items {
                         if let Some(k) = &entry.key {
@@ -470,7 +464,11 @@ impl Checker<'_> {
                             self.reject_number_in_place(item, &entry.value);
                         }
                     }
-                } else if let Expr::DictComp(comp) = value {
+                }
+                return;
+            }
+            Expr::DictComp(comp) => {
+                if let Some((key, item)) = dict_shapes(members) {
                     if let Some(k) = &comp.key {
                         self.reject_number_in_place(key, k);
                     }
@@ -1976,6 +1974,15 @@ fn item_shape<'s>(members: &'s [Shape], value: &Expr) -> Option<&'s Shape> {
         (Shape::List(item), Expr::List(_) | Expr::ListComp(_))
         | (Shape::Set(item), Expr::Set(_) | Expr::SetComp(_))
         | (Shape::TupleOf(item), Expr::Tuple(_)) => Some(&**item),
+        _ => None,
+    })
+}
+
+/// The shapes of the keys and of the values of the first `dict` of
+/// `members`.
+fn dict_shapes(members: &[Shape]) -> Option<(&Shape, &Shape)> {
+    members.iter().find_map(|member| match member {
+        Shape::Dict(key, item) => Some((&**key, &**item)),
         _ => None,
     })
 }
