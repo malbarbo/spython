@@ -2515,40 +2515,20 @@ fn forbidden_msg(construct: &str, level: Level, min_level: Level) -> String {
     format!("{construct} is not allowed at level {level}, requires level {min_level}")
 }
 
-/// A note that spython adds to the errors of ty about a type that the
-/// message of ty does not explain.
-struct Explanation {
-    /// The type that the message of an error mentions.
-    mention: &'static str,
-    /// The element of a union that the note explains.
-    element: &'static str,
-    /// The ranges in a module of the expressions that the note is about.
-    ranges: fn(&SemanticModel, &[Stmt]) -> Vec<TextRange>,
-    note: &'static str,
-}
+/// The note for an error of ty about a power of two `int`s. The type of
+/// `2 ** n` is `int | float`, because a negative `n` gives a `float`. ty
+/// shows the union as `float`, and its `float` element as `float*`.
+const POWER_NOTE: &str = "The exponent can be negative, and then the result is a `float`; \
+                          use `int(...)` or `float(...)` if you know the sign";
 
-const EXPLANATIONS: [Explanation; 1] = [
-    // The type of `2 ** n` is `int | float`, because a negative `n` gives
-    // a `float`. ty shows the union as `float`, and its `float` element as
-    // `float*`.
-    Explanation {
-        mention: "`float`",
-        element: "float*",
-        ranges: int_or_float_powers,
-        note: "The exponent can be negative, and then the result is a `float`; \
-               use `int(...)` or `float(...)` if you know the sign",
-    },
-];
-
-/// Add the note of each of `EXPLANATIONS` to each error of ty that is
-/// about its element, and whose primary range contains one of the ranges
-/// that the explanation finds in the file of the error. When ty names the
-/// elements of a union that do not fit, the element of the explanation has
-/// to be one of them, because the note explains only that element.
-/// Otherwise the message of the error or of its primary annotation has to
-/// mention the type of the explanation.
+/// Add [`POWER_NOTE`] to each error of ty that is about the `float` of a
+/// power of two `int`s, and whose primary range contains such a power in
+/// the file of the error. When ty names the elements of a union that do not
+/// fit, `float*` has to be one of them, because the note explains only that
+/// element. Otherwise the message of the error or of its primary annotation
+/// has to mention `float`.
 pub(crate) fn explain_errors(db: &dyn Db, diagnostics: &mut [Diagnostic]) {
-    let mut found: HashMap<File, Vec<Vec<TextRange>>> = HashMap::new();
+    let mut found: HashMap<File, Vec<TextRange>> = HashMap::new();
     for diag in diagnostics.iter_mut() {
         if diag.severity() != Severity::Error {
             continue;
@@ -2567,43 +2547,27 @@ pub(crate) fn explain_errors(db: &dyn Db, diagnostics: &mut [Diagnostic]) {
             .map(|sub| sub.concise_message().to_string())
             .filter(|message| message.starts_with("element `"))
             .collect();
-        let about: Vec<bool> = if elements.is_empty() {
-            let mut messages = vec![diag.concise_message().to_string()];
-            messages.extend(annotation.get_message().map(str::to_string));
-            EXPLANATIONS
-                .iter()
-                .map(|explanation| {
-                    messages
-                        .iter()
-                        .any(|message| message.contains(explanation.mention))
-                })
-                .collect()
+        let about = if elements.is_empty() {
+            diag.concise_message().to_string().contains("`float`")
+                || annotation
+                    .get_message()
+                    .is_some_and(|message| message.contains("`float`"))
         } else {
-            EXPLANATIONS
+            elements
                 .iter()
-                .map(|explanation| {
-                    let culprit = format!("element `{}` of union ", explanation.element);
-                    elements.iter().any(|message| message.starts_with(&culprit))
-                })
-                .collect()
+                .any(|message| message.starts_with("element `float*` of union "))
         };
-        if !about.contains(&true) {
+        if !about {
             continue;
         }
         let ranges = found.entry(file).or_insert_with(|| {
             let program_file = db.program_file(file);
             let parsed = parsed_module(db, program_file.python_file(db));
             let model = SemanticModel::new(db, program_file);
-            let module = parsed.load(db);
-            EXPLANATIONS
-                .iter()
-                .map(|explanation| (explanation.ranges)(&model, module.suite()))
-                .collect()
+            int_or_float_powers(&model, parsed.load(db).suite())
         });
-        for ((explanation, about), ranges) in EXPLANATIONS.iter().zip(about).zip(ranges.iter()) {
-            if about && ranges.iter().any(|inner| range.contains_range(*inner)) {
-                diag.info(explanation.note);
-            }
+        if ranges.iter().any(|inner| range.contains_range(*inner)) {
+            diag.info(POWER_NOTE);
         }
     }
 }
