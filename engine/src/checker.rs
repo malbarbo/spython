@@ -489,17 +489,19 @@ impl Checker<'_> {
         else {
             return;
         };
-        let (number, conversion) = if place_number == NumberClass::Float {
-            ("a `float`", "float(...)")
-        } else {
-            ("an `int`", "int(...)")
-        };
         match value_number {
-            NumberClass::Bool => self.push(
-                &BOOL_AS_NUMBER,
-                value.range(),
-                format!("Value is a `bool` where {number} goes; use `{conversion}`"),
-            ),
+            NumberClass::Bool => {
+                let (number, conversion) = if place_number == NumberClass::Float {
+                    ("a `float`", "float(...)")
+                } else {
+                    ("an `int`", "int(...)")
+                };
+                self.push(
+                    &BOOL_AS_NUMBER,
+                    value.range(),
+                    format!("Value is a `bool` where {number} goes; use `{conversion}`"),
+                );
+            }
             NumberClass::Int if place_number == NumberClass::Float => self.push(
                 &INT_AS_FLOAT,
                 value.range(),
