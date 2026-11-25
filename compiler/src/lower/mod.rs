@@ -465,13 +465,11 @@ type CopyArgs = (Vec<(String, TypeArg)>, Vec<(String, Op)>);
 type PreludeParams = (Vec<Shape>, Vec<String>);
 
 /// What a type variable of a copy of a generic function of the prelude
-/// stands for. `classes` has the classes that a uniform value of the
-/// variable may be whose `==` is other than the identity, the dataclasses
-/// and the classes with `__eq__` or `__ne__`.
+/// stands for. A uniform value of the variable may be an object of any
+/// class.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) struct TypeArg {
     pub(super) rep: Rep,
-    pub(super) classes: Vec<ClassId>,
 }
 
 /// The types of the arrays of the program.
@@ -1810,12 +1808,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .find(|(var, _)| var == name)
                 .map(|(_, arg)| arg.clone());
         }
-        let rep = self.rep_of(Some(shape.clone()))?;
-        let classes = match rep {
-            Rep::Uniform => self.uniform_eq_classes(Some(shape)),
-            _ => Vec::new(),
-        };
-        Some(TypeArg { rep, classes })
+        let rep = self.rep_of(Some(shape))?;
+        Some(TypeArg { rep })
     }
 
     /// The type of each item of an array of the type `array`.

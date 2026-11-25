@@ -1228,3 +1228,50 @@ fn a_union_of_int_and_bool_is_an_index_of_an_assignment() {
         "},
     );
 }
+
+#[test]
+fn a_list_of_a_union_compares_items_of_any_class() {
+    same_as_cpython(
+        "a_list_of_a_union_compares_items_of_any_class",
+        indoc! {"
+            from dataclasses import dataclass
+
+
+            @dataclass
+            class A:
+                x: int
+
+
+            @dataclass
+            class B:
+                y: str
+
+
+            class C:
+                z: int
+
+                def __init__(self, z: int) -> None:
+                    self.z = z
+
+                def __eq__(self, other: object) -> bool:
+                    return isinstance(other, C) and other.z % 10 == self.z % 10
+
+
+            xs: list[A | int] = [A(1), 2]
+            ys: list[B | int] = [B('a'), 3]
+            zs: list[C | str] = [C(15), 'c']
+            print(A(1) in xs, A(2) in xs, 2 in xs, B('a') in ys, B('b') in ys)
+            print(C(5) in zs, C(6) in zs, 'c' in zs)
+            print(xs.index(A(1)), ys.count(B('a')), zs.index(C(25)))
+
+
+            def later() -> None:
+                ws: list[object] = [(1, 'a'), [1], {2: 3}, A(1), C(7)]
+                print((1, 'a') in ws, [1] in ws, {2: 3} in ws, A(1) in ws, C(17) in ws)
+                print(ws.index([1]), ws.count((1, 'b')))
+
+
+            later()
+        "},
+    );
+}

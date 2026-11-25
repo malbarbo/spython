@@ -6,7 +6,7 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, param, switch, try_switch, widen};
-use super::{Lowering, TypeArg, unsupported};
+use super::{Lowering, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ClassId, CmpOp, Expr, FuncId, LogicOp, Rep, Site, Stmt};
@@ -367,28 +367,19 @@ impl Lowering<'_, '_> {
         operands: [Operand; 2],
         (ret, site): (Rep, Site),
     ) -> Result<Expr, Error> {
-        // A type variable of the prelude takes no `None`, which is a
-        // uniform value with no class, and a uniform value takes the
-        // classes of its type.
-        let (args, hints): (Vec<Expr>, Vec<Option<TypeArg>>) = operands
+        // A type variable of the prelude takes no `None`, which goes as a
+        // uniform value.
+        let args: Vec<Expr> = operands
             .into_iter()
-            .map(|(value, shape)| {
-                let classes = match value.rep() {
-                    Rep::None => Vec::new(),
-                    // A uniform value without a type may be an object of
-                    // any class.
-                    Rep::Uniform => self.classes_in(shape.or_else(|| Some(self.object_shape()))),
-                    _ => return (value, None),
-                };
-                let value = self
+            .map(|(value, _)| match value.rep() {
+                Rep::None => self
                     .coerce(value, Rep::Uniform)
-                    .expect("a uniform value holds None");
-                let rep = Rep::Uniform;
-                (value, Some(TypeArg { rep, classes }))
+                    .expect("a uniform value holds None"),
+                _ => value,
             })
-            .chain([(Expr::Int(op.code()), None)])
-            .unzip();
-        let call = self.module_call_hinted("operators", node, function, (args, &hints), site)?;
+            .chain([Expr::Int(op.code())])
+            .collect();
+        let call = self.module_call_at("operators", node, function, args, site)?;
         Ok(self.as_rep(call, ret))
     }
 

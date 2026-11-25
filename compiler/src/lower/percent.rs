@@ -6,7 +6,7 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::expr_shape;
 
 use super::class::{generated_call, param, try_switch};
-use super::{Lowering, TypeArg, unsupported};
+use super::{Lowering, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
 
@@ -37,27 +37,22 @@ impl Lowering<'_, '_> {
         match rep {
             Rep::Object(class) => self.percent_object(node, template, right, class, site),
             Rep::ObjectOrNone(_) | Rep::Uniform if !own.is_empty() => {
-                let func = self.percent_union(node, right_node, rep, own)?;
+                let func = self.percent_union(node, rep, own)?;
                 Ok(generated_call(func, vec![template, right], Rep::Str, site))
             }
-            _ => {
-                let hint = self.union_hint(right_node, rep);
-                self.percent_one(node, template, right, hint, site)
-            }
+            _ => self.percent_one(node, template, right, site),
         }
     }
 
     /// The function of `template % right` for a `right` of `rep`, a union
-    /// whose type `right_node` gives, with an object of each class of
-    /// `own`, which gives the arguments in a way of its own.
+    /// with an object of each class of `own`, which gives the arguments in
+    /// a way of its own.
     fn percent_union(
         &self,
         node: &impl Ranged,
-        right_node: &ast::Expr,
         rep: Rep,
         own: Vec<ClassId>,
     ) -> Result<FuncId, Error> {
-        let hint = self.union_hint(right_node, rep);
         // A tuple with a uniform item has a function for each count of
         // classes, as `percent_object` makes it.
         let uniform_item = own
@@ -68,7 +63,7 @@ impl Lowering<'_, '_> {
         } else {
             0
         };
-        let key = (rep, own, hint, count);
+        let key = (rep, own, count);
         if let Some(&func) = self.classes.borrow().percent_unions.get(&key) {
             return Ok(func);
         }
@@ -88,7 +83,6 @@ impl Lowering<'_, '_> {
                             node,
                             param(0, Rep::Str),
                             Expr::None,
-                            None,
                             site,
                         )?))],
                         else_: Vec::new(),
@@ -113,8 +107,7 @@ impl Lowering<'_, '_> {
                         Ok(vec![Stmt::Return(Some(text))])
                     },
                 )?];
-                let hint = key.2.clone();
-                let text = self.percent_one(node, param(0, Rep::Str), param(1, rep), hint, site)?;
+                let text = self.percent_one(node, param(0, Rep::Str), param(1, rep), site)?;
                 body.push(Stmt::Return(Some(text)));
                 body
             }
@@ -159,7 +152,7 @@ impl Lowering<'_, '_> {
             return self.module_call_at("percent", node, name, vec![template, object], site);
         }
         if !self.is_tuple(class) {
-            return self.percent_one(node, template, object, None, site);
+            return self.percent_one(node, template, object, site);
         }
         // Each item of a tuple of a fixed length goes to the template in
         // its own call, with its own type. The function has the template,
@@ -196,12 +189,7 @@ impl Lowering<'_, '_> {
             let step = if rep == Rep::None {
                 self.module_call_at("percent", node, "step_none", vec![p()], Site::NONE)?
             } else {
-                let hint = (rep == Rep::Uniform).then(|| TypeArg {
-                    rep,
-                    classes: self.all_classes().collect(),
-                });
-                let args = vec![p(), item];
-                self.module_call_hinted("percent", node, "step", (args, &[None, hint]), Site::NONE)?
+                self.module_call_at("percent", node, "step", vec![p(), item], Site::NONE)?
             };
             body.push(Stmt::Expr(step));
         }
@@ -216,14 +204,12 @@ impl Lowering<'_, '_> {
         Ok(generated_call(func, vec![template, object], Rep::Str, site))
     }
 
-    /// `template % x`, for an `x` that is the single argument, of the type
-    /// of `hint` when it is a union.
+    /// `template % x`, for an `x` that is the single argument.
     fn percent_one(
         &self,
         node: &impl Ranged,
         template: Expr,
         x: Expr,
-        hint: Option<TypeArg>,
         site: Site,
     ) -> Result<Expr, Error> {
         // A type variable of the prelude takes no `None`. The template runs
@@ -247,7 +233,6 @@ impl Lowering<'_, '_> {
             return Ok(generated_call(func, vec![template, none], Rep::Str, site));
         }
         let args = vec![template, x, Expr::Bool(false), Expr::Str(String::new())];
-        let hints = [None, hint];
-        self.module_call_hinted("percent", node, "percent_one", (args, &hints), site)
+        self.module_call_at("percent", node, "percent_one", args, site)
     }
 }

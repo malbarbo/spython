@@ -449,10 +449,7 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(call, "this call of filter"));
         }
         let it = self.iter_of(iterable)?;
-        let result = TypeArg {
-            rep: ret,
-            classes: Vec::new(),
-        };
+        let result = TypeArg { rep: ret };
         let class = self.prelude_class_named("iterators", "FilterBy", vec![item, result]);
         self.new_iterator(call, class, Vec::new(), vec![func, it])
     }

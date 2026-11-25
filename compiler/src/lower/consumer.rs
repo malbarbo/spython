@@ -285,8 +285,7 @@ impl Lowering<'_, '_> {
             .into_iter()
             .map(|item| self.coerce(item, rep).expect("the join holds each value"))
             .collect();
-        let classes = Vec::new();
-        let Some(list) = self.list_class_for(TypeArg { rep, classes }) else {
+        let Some(list) = self.list_class_for(TypeArg { rep }) else {
             return Err(unsupported(call, "min or max of values of this type"));
         };
         Ok(self.list_from(list, items, self.site(ruff_text_size::Ranged::range(call))))

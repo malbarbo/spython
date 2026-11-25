@@ -85,8 +85,8 @@ pub(super) struct Classes<'a> {
     /// for a uniform value, the classes that it may be.
     pub union_formats: HashMap<(Rep, Vec<ClassId>), FuncId>,
     /// The function of `%` with a template and a value of a union, by the
-    /// rep of the value, the classes with arguments of their own, the type
-    /// of the other values and the count of [`Self::percents`].
+    /// rep of the value, the classes with arguments of their own and the
+    /// count of [`Self::percents`].
     pub percent_unions: HashMap<PercentUnion, FuncId>,
     /// The function of `%` with a template and a tuple of a fixed length,
     /// by the class of the tuple and, for a tuple with a uniform item, the
@@ -102,7 +102,7 @@ pub(super) struct Classes<'a> {
 }
 
 /// The key of [`Classes::percent_unions`].
-pub(super) type PercentUnion = (Rep, Vec<ClassId>, Option<TypeArg>, usize);
+pub(super) type PercentUnion = (Rep, Vec<ClassId>, usize);
 
 /// What a call through a value of a class calls.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -2757,8 +2757,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(Shape::Union(shapes)) => {
                 shapes.iter().any(|shape| self.takes_any_class(Some(shape)))
             }
+            Some(Shape::TypeVar(name)) => self.any_type_var(name),
             _ => false,
         }
+    }
+
+    /// Returns `true` if the type variable `name` of the copy that the
+    /// lowering is in stands for a uniform value, which may be an object of
+    /// any class, `false` otherwise.
+    fn any_type_var(&self, name: &str) -> bool {
+        let types = self.types.borrow();
+        types
+            .iter()
+            .any(|(var, arg)| var == name && arg.rep == Rep::Uniform)
     }
 
     /// The class of each object that a value of `shape` may be.
@@ -2778,11 +2789,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     self.add_classes_in(Some(shape), found);
                 }
             }
-            Some(Shape::TypeVar(name)) => {
-                let types = self.types.borrow();
-                if let Some((_, arg)) = types.iter().find(|(var, _)| *var == name) {
-                    found.extend(arg.classes.iter().copied());
-                }
+            Some(Shape::TypeVar(name)) if self.any_type_var(&name) => {
+                found.extend(self.all_classes());
             }
             // A value of a class may be an object of a subclass. A `list`,
             // a `dict` and a `set` are objects of a copy of the prelude.
@@ -2798,20 +2806,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// of their ids.
     pub(super) fn uniform_dataclasses(&self, shape: Option<Shape>) -> Vec<ClassId> {
         self.uniform_classes(shape, |class| self.is_dataclass(class))
-    }
-
-    /// The classes that a uniform value of `shape` may be and whose `==`
-    /// is other than the identity, the dataclasses and the classes with
-    /// `__eq__` or `__ne__`, in the order of their ids.
-    pub(super) fn uniform_eq_classes(&self, shape: Option<Shape>) -> Vec<ClassId> {
-        self.uniform_classes(shape, |class| {
-            // The emitter compares two objects of a copy, whose `__eq__`
-            // comes in `Self::declare_copy_eqs`.
-            self.copy_file(class).is_none()
-                && (self.is_dataclass(class)
-                    || self.method(class, "__eq__").is_some()
-                    || self.method(class, "__ne__").is_some())
-        })
     }
 
     /// Declares the `__eq__` of each copy of a generic class of the prelude
@@ -2972,10 +2966,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .as_ref()
             .map_or(0, |params| params.type_params.len());
         // The call takes only the types of the methods of the copy.
-        let any = TypeArg {
-            rep: Rep::Uniform,
-            classes: Vec::new(),
-        };
+        let any = TypeArg { rep: Rep::Uniform };
         self.prelude_class_of(unit, &name, vec![any; count])
     }
 

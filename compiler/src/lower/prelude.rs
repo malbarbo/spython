@@ -385,7 +385,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .map(Expr::rep)
             .collect();
         let (func, params) = self
-            .prelude_for(call, unit, name, (&reps, &[]), &[])?
+            .prelude_for(call, unit, name, &reps, &[])?
             .ok_or_else(|| unsupported(call, &format!("a call of this {what}")))?;
         let sig = self.funcs.borrow().get(func).clone();
         let mut param_of = vec![0; args.len()];
@@ -530,19 +530,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .iter()
             .map(|arg| self.expr(arg))
             .collect::<Result<Vec<_>, _>>()?;
-        let hints: Vec<Option<TypeArg>> = call
-            .arguments
-            .args
-            .iter()
-            .zip(&given)
-            .map(|(arg, value)| self.union_hint(arg, value.rep()))
-            .collect();
         let unit = self.prelude_unit_of(def.file);
         let (func, args) = self
             .generic_args(
                 call,
                 (unit, &def.name),
-                (given, &hints),
+                given,
                 (false, "a call with these arguments"),
             )?
             .expect("a function of the prelude");
@@ -582,32 +575,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         args: Vec<Expr>,
         site: Site,
     ) -> Result<Expr, Error> {
-        self.module_call_hinted(module, node, name, (args, &[]), site)
-    }
-
-    /// [`Self::module_call_at`] where `hints` gives the type of each
-    /// argument of a union, as [`Self::union_hint`] does.
-    pub(super) fn module_call_hinted(
-        &self,
-        module: &str,
-        node: &impl Ranged,
-        name: &str,
-        (args, hints): (Vec<Expr>, &[Option<TypeArg>]),
-        site: Site,
-    ) -> Result<Expr, Error> {
-        let (func, args) = self.module_args(module, node, name, (args, hints))?;
+        let (func, args) = self.module_args(module, node, name, args)?;
         let raises = self.funcs.borrow().raises.get(func.index()).copied();
         Ok(self.prelude_call_of(func, args, raises.unwrap_or(true).then_some(site)))
-    }
-
-    /// The type of `arg`, a value of `rep`, when `rep` is a union, with the
-    /// classes that the union may hold, which a type variable of a generic
-    /// function of the prelude takes.
-    pub(super) fn union_hint(&self, arg: &ast::Expr, rep: Rep) -> Option<TypeArg> {
-        (rep == Rep::Uniform).then(|| TypeArg {
-            rep,
-            classes: self.classes_in(expr_shape(self.model(), arg)),
-        })
     }
 
     /// The call at `node` of the function `name` of the module `module` of
@@ -619,26 +589,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
         name: &str,
         args: Vec<Expr>,
     ) -> Result<Expr, Error> {
-        let (func, args) = self.module_args(module, node, name, (args, &[]))?;
+        let (func, args) = self.module_args(module, node, name, args)?;
         let site = self.call_site(func, node);
         Ok(self.prelude_call_of(func, args, site))
     }
 
     /// The function `name` of the module `module` of the prelude, in the
-    /// copy for the reps of `given` and the types of `hints`, with `given`
+    /// copy for the reps of `given`, with `given`
     /// as its arguments.
     fn module_args(
         &self,
         module: &str,
         node: &impl Ranged,
         name: &str,
-        (given, hints): (Vec<Expr>, &[Option<TypeArg>]),
+        given: Vec<Expr>,
     ) -> Result<(FuncId, Vec<Expr>), Error> {
         let unit = self.prelude_unit(module).expect("a module of the prelude");
         let found = self.generic_args(
             node,
             (unit, name),
-            (given, hints),
+            given,
             (false, "a call with these arguments"),
         )?;
         Ok(found.expect("a function of the module"))
@@ -652,12 +622,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         &self,
         node: &impl Ranged,
         (unit, name): (&'a Unit<'a, 'db>, &str),
-        (given, hints): (Vec<Expr>, &[Option<TypeArg>]),
+        given: Vec<Expr>,
         (defaults, count): (bool, &str),
     ) -> Result<Option<(FuncId, Vec<Expr>)>, Error> {
         let reps: Vec<Rep> = given.iter().map(Expr::rep).collect();
-        let Some((func, params)) = self.prelude_for(node, unit, name, (&reps, hints), &given)?
-        else {
+        let Some((func, params)) = self.prelude_for(node, unit, name, &reps, &given)? else {
             return Ok(None);
         };
         let args = self.prelude_args(node, (func, &params.0), (given, &[]), (defaults, count))?;
@@ -711,14 +680,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .prelude_unit("list")
             .expect("the module list of the prelude");
         let object = self.list_class(rep).map(Rep::Object).expect("a list");
-        self.prelude_for(
-            &TextRange::default(),
-            unit,
-            "repr_of",
-            (&[object], &[]),
-            &[],
-        )?
-        .expect("the repr of a list");
+        self.prelude_for(&TextRange::default(), unit, "repr_of", &[object], &[])?
+            .expect("the repr of a list");
         Ok(())
     }
 
@@ -931,7 +894,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         node: &impl Ranged,
         unit: &'a Unit<'a, 'db>,
         name: &str,
-        (args, hints): (&[Rep], &[Option<TypeArg>]),
+        args: &[Rep],
         given: &[Expr],
     ) -> Result<Option<(FuncId, Rc<PreludeParams>)>, Error> {
         let Some((name, def)) = unit.defs.get_key_value(name) else {
@@ -961,7 +924,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             names,
             shapes,
             args,
-            hints,
             |array| self.array_arg(array),
             |ty| self.func_type_of(ty),
             |class, of| self.copy_args(self.copy_as(class, of)),
@@ -1399,15 +1361,12 @@ fn type_map(
     names: &[String],
     params: &[Shape],
     args: &[Rep],
-    hints: &[Option<TypeArg>],
     item: impl Fn(ArrayId) -> TypeArg,
     func: impl Fn(FuncTypeId) -> FuncType,
     copy: impl Fn(ClassId, Option<&CheckerClass>) -> Option<Vec<TypeArg>>,
 ) -> Option<Vec<(String, TypeArg)>> {
     let mut found: Vec<Option<TypeArg>> = names.iter().map(|_| None).collect();
-    // A type of function gives a variable its rep alone, so a variable
-    // that a list binds keeps the classes that the list gives it.
-    let mut bind = |name: &str, arg: TypeArg, rep_alone: bool| -> Option<()> {
+    let mut bind = |name: &str, arg: TypeArg| -> Option<()> {
         let Some(slot) = names
             .iter()
             .position(|var| var == name)
@@ -1416,7 +1375,6 @@ fn type_map(
             return Some(());
         };
         match slot {
-            Some(bound) if rep_alone && bound.rep == arg.rep => Some(()),
             Some(bound) if *bound != arg => None,
             _ => {
                 *slot = Some(arg);
@@ -1445,8 +1403,7 @@ fn type_map(
             } = func(ty);
             for (shape, rep) in shapes.iter().zip(params).chain([(&**ret, ret_rep)]) {
                 if let Shape::TypeVar(name) = shape {
-                    let classes = Vec::new();
-                    bind(name, TypeArg { rep, classes }, true)?;
+                    bind(name, TypeArg { rep })?;
                 }
             }
             continue;
@@ -1458,24 +1415,17 @@ fn type_map(
         while let Some((shape, rep)) = inner.pop() {
             for (shape, arg) in type_args(shape, rep, &item, &copy) {
                 if let Shape::TypeVar(name) = shape {
-                    bind(name, arg.clone(), false)?;
+                    bind(name, arg.clone())?;
                 }
                 inner.push((shape, arg.rep));
             }
         }
     }
     let bound: Vec<bool> = found.iter().map(Option::is_some).collect();
-    for (k, (shape, rep)) in params.iter().zip(args).enumerate() {
+    for (shape, rep) in params.iter().zip(args) {
         let Shape::TypeVar(name) = shape else {
             continue;
         };
-        // A value of a union gives a variable the classes that its type
-        // may hold, which the call knows apart from its rep.
-        let hint = hints
-            .get(k)
-            .cloned()
-            .flatten()
-            .filter(|hint| hint.rep == *rep);
         let Some(i) = names.iter().position(|var| var == name) else {
             continue;
         };
@@ -1483,13 +1433,7 @@ fn type_map(
             continue;
         }
         match found.get_mut(i) {
-            Some(slot @ None) if !matches!(rep, Rep::Uniform | Rep::None) => {
-                *slot = Some(TypeArg {
-                    rep: *rep,
-                    classes: Vec::new(),
-                });
-            }
-            Some(slot @ None) if hint.is_some() => *slot = hint,
+            Some(slot @ None) if *rep != Rep::None => *slot = Some(TypeArg { rep: *rep }),
             Some(Some(arg)) if arg.rep == *rep => {}
             _ => return None,
         }
@@ -1649,15 +1593,11 @@ mod tests {
             &["T".to_owned()],
             params,
             args,
-            &[],
             |_| unreachable!("no array in the test"),
             |_| unreachable!("no function in the test"),
             |class, _| {
                 let rep = *items.get(class.index())?;
-                Some(vec![TypeArg {
-                    rep,
-                    classes: Vec::new(),
-                }])
+                Some(vec![TypeArg { rep }])
             },
         )?;
         Some(
@@ -1701,7 +1641,10 @@ mod tests {
         assert_eq!(types_of(&[t()], &[Rep::Int]), int);
         assert_eq!(types_of(&[t(), t()], &[Rep::Int, Rep::Int]), int);
         assert_eq!(types_of(&[t(), t()], &[Rep::Int, Rep::Str]), None);
-        assert_eq!(types_of(&[t()], &[Rep::Uniform]), None);
+        assert_eq!(
+            types_of(&[t()], &[Rep::Uniform]),
+            Some(vec![("T".to_owned(), Rep::Uniform)])
+        );
         assert_eq!(types_of(&[t()], &[Rep::None]), None);
     }
 
@@ -1758,6 +1701,27 @@ mod tests {
                     pass
             "}),
             2
+        );
+    }
+
+    #[test]
+    fn a_generic_class_of_the_prelude_has_one_copy_for_every_union() {
+        assert_eq!(
+            classes(indoc! {"
+                from dataclasses import dataclass
+
+                @dataclass
+                class A:
+                    x: int
+
+                @dataclass
+                class B:
+                    x: int
+
+                def f(a: list[int | str], b: list[int | A], c: list[int | B]) -> None:
+                    pass
+            "}),
+            3
         );
     }
 
