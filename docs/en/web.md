@@ -87,9 +87,10 @@ From level 4 on, numbers follow Python. A `bool` in arithmetic counts as
 At every level, a `float` exponent needs a base that is never negative,
 because Python gives a complex number for `(-8) ** 0.5`. So `a ** 0.5` with
 `a: float` is an error, and `math.sqrt(a)` is the way to write it.
-`16.0 ** 0.5` and `x ** 2.0` are fine. A power of two `int` values has the
-type `int | float`, because `2 ** -1` is `0.5`. So `x: int = 2 ** n` is an
-error, and `int(2 ** n)` is the way to write it when `n` is never negative.
+`16.0 ** 0.5` and `x ** 2.0` are fine. A power of two `int` values can be a
+`float`, because `2 ** -1` is `0.5`, and an error shows its type as `float`.
+So `x: int = 2 ** n` is an error, and `int(2 ** n)` is the way to write it
+when `n` is never negative.
 
 At every level, `is` needs `None` on one side, or objects whose identity
 Python fixes, such as members of an `Enum`, instances of a class, and lists.

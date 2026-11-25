@@ -90,9 +90,10 @@ A partir do nível 4, os números seguem o Python. Um `bool` numa conta vale
 Em todos os níveis, um expoente `float` precisa de uma base que nunca é
 negativa, porque o Python dá um número complexo para `(-8) ** 0.5`. Então
 `a ** 0.5` com `a: float` é erro, e o jeito de escrever é `math.sqrt(a)`.
-`16.0 ** 0.5` e `x ** 2.0` são aceitos. Uma potência de dois `int` tem o tipo
-`int | float`, porque `2 ** -1` é `0.5`. Então `x: int = 2 ** n` é erro, e
-`int(2 ** n)` é o jeito de escrever quando `n` nunca é negativo.
+`16.0 ** 0.5` e `x ** 2.0` são aceitos. Uma potência de dois `int` pode ser
+um `float`, porque `2 ** -1` é `0.5`, e uma mensagem de erro mostra o tipo
+dela como `float`. Então `x: int = 2 ** n` é erro, e `int(2 ** n)` é o jeito
+de escrever quando `n` nunca é negativo.
 
 Em todos os níveis, o `is` precisa de `None` de um dos lados, ou de objetos
 cuja identidade o Python fixa, como membros de um `Enum`, instâncias de uma
