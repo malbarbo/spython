@@ -332,9 +332,9 @@ pub(crate) enum Stmt {
     /// `return` and `return None` have no value.
     Return(Option<Expr>),
     /// Runs the arm of the exact class of `value`, and goes on after the
-    /// switch when no arm has the class or the arm ends. `value` is a read
-    /// that the tests and the arms may repeat, and an arm reads the object
-    /// as an [`Expr::AsExact`] of it.
+    /// switch when no arm has the class or the arm ends. `value` is a read,
+    /// and each test and each arm reads it again. An arm reads the object as
+    /// an [`Expr::AsExact`] of `value`.
     Switch {
         value: Expr,
         arms: Vec<(ClassId, Vec<Stmt>)>,
