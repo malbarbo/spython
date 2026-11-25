@@ -1,29 +1,50 @@
-//! The dispatch by the class of an object, as [`Expr::Dispatch`] says,
-//! and the tests of the class of an object. Each test names the final
-//! type of a class, since V8 tests a final type faster than an open one.
+//! The dispatch by the class of an object, as [`Stmt::Switch`] and
+//! [`Expr::CopyCall`] say, and the tests of the class of an object. Each
+//! test names the final type of a class, since V8 tests a final type
+//! faster than an open one.
 
 use wasm_encoder::{BlockType, RefType, ValType};
 
 use super::Emitter;
 use super::layout::Layout;
 use super::module::FuncState;
-use crate::ir::{ClassId, Expr, FuncId, GenericId, Rep, Site, Spread};
+use crate::ir::{ClassId, Expr, FuncId, GenericId, Rep, Site, Stmt};
 
 impl Emitter<'_> {
+    /// The arms of [`Stmt::Switch`], as a chain of tests where each arm
+    /// runs in the `else` of the test before it.
+    pub(super) fn switch(
+        &mut self,
+        f: &mut FuncState,
+        value: &Expr,
+        arms: &[(ClassId, Vec<Stmt>)],
+    ) {
+        for (i, (class, arm)) in arms.iter().enumerate() {
+            if i > 0 {
+                f.else_();
+            }
+            self.expr(f, value);
+            is_exact(f, self.reprs.layout(), *class);
+            f.if_(BlockType::Empty);
+            self.body(f, arm);
+        }
+        for _ in arms {
+            f.end();
+        }
+    }
+
     /// The call of the function beside the exact class of `object` in
-    /// `arms`, as [`Expr::Dispatch`] says. Each arm leaves the tuple that
-    /// its function gives in the form `to`, or as the tuple itself when
-    /// `to` is `None`.
-    #[expect(clippy::too_many_arguments, reason = "the fields of Expr::Dispatch")]
+    /// `arms`, with `object` and then `args`, which gives a value of `rep`
+    /// and may raise at `site`. The last arm serves its class without a
+    /// test, since `object` has the class of an arm.
     pub(super) fn dispatch(
         &mut self,
         f: &mut FuncState,
         object: &Expr,
-        (arms, default): (&[(ClassId, FuncId)], Option<FuncId>),
+        arms: &[(ClassId, FuncId)],
         args: &[Expr],
         rep: Rep,
         site: Option<Site>,
-        to: Option<&Spread>,
     ) {
         let mut locals = Vec::new();
         for value in std::iter::once(object).chain(args) {
@@ -32,65 +53,44 @@ impl Emitter<'_> {
             f.ins().local_set(local);
             locals.push((value.rep(), local));
         }
-        let block = match to {
-            Some(form) => {
-                let results: Vec<_> = (form.leaves(&self.program.classes).into_iter())
-                    .map(|rep| self.reprs.local_type(rep).expect("a field with a value"))
-                    .collect();
-                BlockType::FunctionType(self.m.func_type(&[], &results).index())
-            }
-            None => match self.reprs.value_type(rep) {
-                Some(ty) => BlockType::Result(ty),
-                None => BlockType::Empty,
-            },
+        let block = match self.reprs.value_type(rep) {
+            Some(ty) => BlockType::Result(ty),
+            None => BlockType::Empty,
         };
         let done = f.block(block);
-        let (from, object) = *locals.first().expect("the object of the call");
-        let (tested, last) = match (default, arms.split_last()) {
-            (None, Some((last, tested))) => (tested, Some(*last)),
-            _ => (arms, None),
-        };
-        let call = |e: &mut Self, f: &mut FuncState, object: Rep, func: FuncId| {
+        let (_, object) = *locals.first().expect("the object of the call");
+        let call = |e: &mut Self, f: &mut FuncState, class: ClassId, func: FuncId| {
+            f.ins().local_get(object);
+            as_exact(f, e.reprs.layout(), class);
             let param = e
                 .program_func(func)
                 .vars
                 .first()
                 .expect("a method has self")
                 .rep;
-            e.reprs.widen(&mut e.m, f, object, param);
+            e.reprs.widen(&mut e.m, f, Rep::Object(class), param);
             for &(rep, local) in locals.get(1..).unwrap_or_default() {
                 e.reprs.load(f, rep, local);
             }
             e.invoke(f, func, site);
-            let given = e.program_func(func).spread.as_ref();
-            match (given, to) {
-                (Some(given), Some(to)) if given != to => e.reshape(f, given, Some(to)),
-                (Some(given), None) => e.reshape(f, given, None),
-                _ => {}
+            if let Some(given) = e.program_func(func).spread.as_ref() {
+                e.reshape(f, given, None);
             }
         };
-        for &(class, func) in tested {
-            f.ins().local_get(object);
-            is_exact(f, self.reprs.layout(), class);
-            f.if_(BlockType::Empty);
-            f.ins().local_get(object);
-            as_exact(f, self.reprs.layout(), class);
-            call(self, f, Rep::Object(class), func);
-            f.br(done);
-            f.end();
-        }
-        match (default, last) {
-            (Some(func), _) => {
-                self.reprs.load(f, from, object);
-                call(self, f, from, func);
+        match arms.split_last() {
+            Some((&(class, func), tested)) => {
+                for &(class, func) in tested {
+                    f.ins().local_get(object);
+                    is_exact(f, self.reprs.layout(), class);
+                    f.if_(BlockType::Empty);
+                    call(self, f, class, func);
+                    f.br(done);
+                    f.end();
+                }
+                call(self, f, class, func);
             }
-            (None, Some((class, func))) => {
-                f.ins().local_get(object);
-                as_exact(f, self.reprs.layout(), class);
-                call(self, f, Rep::Object(class), func);
-            }
-            // No class of the program has the function, so no object comes.
-            (None, None) => {
+            // No class of the program has the method, so no object comes.
+            None => {
                 f.ins().unreachable();
             }
         }

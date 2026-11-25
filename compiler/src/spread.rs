@@ -147,8 +147,7 @@ impl Given<'_> {
 
     /// The form that a value of `shape` gives as a new tuple, and `None`
     /// when it is no new tuple. A new tuple is an [`Expr::New`] of a tuple
-    /// or a call of functions that all give their tuple as values, in the
-    /// fields that all of them spread.
+    /// or a call of a function that gives its tuple as values.
     fn shape(&self, shape: &Shape) -> Option<Spread> {
         match shape {
             Shape::New(class, fields) => {
@@ -158,27 +157,19 @@ impl Given<'_> {
                     fields: fields.iter().map(|field| self.shape(field)).collect(),
                 })
             }
-            Shape::Call(funcs) => {
-                let form = |func: &FuncId| {
-                    let target = self.targets.get(func.index()).expect("a function");
-                    self.forms.get(target.index()).cloned().flatten()
-                };
-                let (first, rest) = funcs.split_first().expect("a function");
-                rest.iter().try_fold(form(first)?, |given, func| {
-                    let other = form(func)?;
-                    (other.class == given.class).then(|| meet(&given, &other))
-                })
+            Shape::Call(func) => {
+                let target = self.targets.get(func.index()).expect("a function");
+                self.forms.get(target.index()).cloned().flatten()
             }
             Shape::Other => None,
         }
     }
 }
 
-/// The part of a value that decides the form that [`Given`] gives. A call
-/// has the functions that it may run.
+/// The part of a value that decides the form that [`Given`] gives.
 enum Shape {
     New(ClassId, Vec<Shape>),
-    Call(Vec<FuncId>),
+    Call(FuncId),
     Other,
 }
 
@@ -188,12 +179,7 @@ impl Shape {
             Expr::New { class, fields } => {
                 Shape::New(*class, fields.iter().map(Shape::of).collect())
             }
-            Expr::Call { func, .. } => Shape::Call(vec![*func]),
-            Expr::Dispatch { arms, default, .. } => Shape::Call(
-                (arms.iter().map(|(_, func)| *func))
-                    .chain(*default)
-                    .collect(),
-            ),
+            Expr::Call { func, .. } => Shape::Call(*func),
             _ => Shape::Other,
         }
     }
@@ -206,7 +192,7 @@ impl Shape {
                     field.calls(funcs);
                 }
             }
-            Shape::Call(called) => funcs.extend(called),
+            Shape::Call(func) => funcs.push(*func),
             Shape::Other => {}
         }
     }

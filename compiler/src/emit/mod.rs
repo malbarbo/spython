@@ -484,6 +484,7 @@ impl<'a> Emitter<'a> {
                 }
                 f.ins().return_();
             }
+            Stmt::Switch { value, arms } => self.switch(f, value, arms),
             Stmt::If { cond, then, else_ } => {
                 self.expr(f, cond);
                 f.if_(BlockType::Empty);
@@ -1057,14 +1058,6 @@ impl<'a> Emitter<'a> {
                     self.reshape(f, from, Some(form));
                 }
             }
-            Expr::Dispatch {
-                object,
-                arms,
-                default,
-                args,
-                rep,
-                site,
-            } => self.dispatch(f, object, (arms, *default), args, *rep, *site, Some(form)),
             _ => unreachable!("a new tuple"),
         }
     }
@@ -1902,16 +1895,8 @@ impl<'a> Emitter<'a> {
                 site,
             } => {
                 let arms = self.copy_arms(*generic, method);
-                self.dispatch(f, object, (&arms, None), args, *rep, *site, None);
+                self.dispatch(f, object, &arms, args, *rep, *site);
             }
-            Expr::Dispatch {
-                object,
-                arms,
-                default,
-                args,
-                rep,
-                site,
-            } => self.dispatch(f, object, (arms, *default), args, *rep, *site, None),
             Expr::IsCopy { value, generic } => {
                 self.expr(f, value);
                 self.is_copy(f, *generic);

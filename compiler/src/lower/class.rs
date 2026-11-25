@@ -1789,7 +1789,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// object in `arms`, which has a class for each class that is `class`
     /// or descends from it. The function that serves `class` takes any
     /// object without a cast, and serves the classes that the tests leave
-    /// out.
+    /// out. Without one, the last function serves the last class without a
+    /// test.
     fn dispatch_body(
         &self,
         class: ClassId,
@@ -1797,28 +1798,37 @@ impl<'a, 'db> Lowering<'a, 'db> {
         params: &[Rep],
         ret: Rep,
     ) -> Vec<Stmt> {
+        let call = |func: FuncId, object: Expr| {
+            let args = std::iter::once(widen(object, self.self_rep(func)))
+                .chain((params.iter().enumerate().skip(1)).map(|(i, rep)| param(i, *rep)))
+                .collect();
+            let value = generated_call(func, args, ret, Site::NONE);
+            if ret == Rep::None {
+                vec![Stmt::Expr(value), Stmt::Return(None)]
+            } else {
+                vec![Stmt::Return(Some(value))]
+            }
+        };
         let default = (arms.iter())
             .map(|(_, func)| *func)
             .find(|func| self.descends(class, self.receiver(*func)));
-        if let Some(default) = default {
-            arms.retain(|(_, func)| *func != default);
-        }
-        let args = (params.iter().enumerate().skip(1))
-            .map(|(i, rep)| param(i, *rep))
-            .collect();
-        let value = Expr::Dispatch {
-            object: Box::new(own(class)),
-            arms,
-            default,
-            args,
-            rep: ret,
-            site: Some(Site::NONE),
+        let last = match default {
+            Some(default) => {
+                arms.retain(|(_, func)| *func != default);
+                call(default, own(class))
+            }
+            None => {
+                let (exact, func) = arms.pop().expect("an arm for the last class");
+                let object = Expr::AsExact {
+                    value: Box::new(own(class)),
+                    class: exact,
+                };
+                call(func, object)
+            }
         };
-        if ret == Rep::None {
-            vec![Stmt::Expr(value), Stmt::Return(None)]
-        } else {
-            vec![Stmt::Return(Some(value))]
-        }
+        let mut body = vec![switch(|| own(class), arms, call)];
+        body.extend(last);
+        body
     }
 
     /// The function that gives the `str` of an object of exactly `class`,
@@ -3980,6 +3990,41 @@ pub(super) fn try_if_exact<E>(
         },
         then: then(object)?,
         else_: Vec::new(),
+    })
+}
+
+/// The [`Stmt::Switch`] on `value()` with an arm for each class of
+/// `arms`. `arm` makes the code of an arm from what `arms` holds beside the
+/// class and the value as an object of the class.
+pub(super) fn switch<T>(
+    value: impl Fn() -> Expr,
+    arms: impl IntoIterator<Item = (ClassId, T)>,
+    mut arm: impl FnMut(T, Expr) -> Vec<Stmt>,
+) -> Stmt {
+    let Ok(stmt) = try_switch(value, arms, |item, object| {
+        Ok::<_, Infallible>(arm(item, object))
+    });
+    stmt
+}
+
+/// [`switch`] with an `arm` that may fail.
+pub(super) fn try_switch<T, E>(
+    value: impl Fn() -> Expr,
+    arms: impl IntoIterator<Item = (ClassId, T)>,
+    mut arm: impl FnMut(T, Expr) -> Result<Vec<Stmt>, E>,
+) -> Result<Stmt, E> {
+    let arms = (arms.into_iter())
+        .map(|(class, item)| {
+            let object = Expr::AsExact {
+                value: Box::new(value()),
+                class,
+            };
+            Ok((class, arm(item, object)?))
+        })
+        .collect::<Result<_, E>>()?;
+    Ok(Stmt::Switch {
+        value: value(),
+        arms,
     })
 }
 

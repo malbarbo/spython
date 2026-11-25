@@ -331,6 +331,14 @@ pub(crate) enum Stmt {
     /// The value has the rep of the result of the function. A bare
     /// `return` and `return None` have no value.
     Return(Option<Expr>),
+    /// Runs the arm of the exact class of `value`, and goes on after the
+    /// switch when no arm has the class or the arm ends. `value` is a read
+    /// that the tests and the arms may repeat, and an arm reads the object
+    /// as an [`Expr::AsExact`] of it.
+    Switch {
+        value: Expr,
+        arms: Vec<(ClassId, Vec<Stmt>)>,
+    },
     /// The condition is a `bool`.
     If {
         cond: Expr,
@@ -603,19 +611,6 @@ pub(crate) enum Expr {
         generic: GenericId,
         method: String,
         object: Box<Expr>,
-        args: Vec<Expr>,
-        rep: Rep,
-        site: Option<Site>,
-    },
-    /// The call of the function beside the exact class of `object` in
-    /// `arms`, with `object` and then `args`, which gives a value of `rep`
-    /// and may raise at `site`. `default` serves the classes outside `arms`
-    /// with `object` as it is. Without it, the last arm serves its class
-    /// without a test, since `object` has the class of an arm.
-    Dispatch {
-        object: Box<Expr>,
-        arms: Vec<(ClassId, FuncId)>,
-        default: Option<FuncId>,
         args: Vec<Expr>,
         rep: Rep,
         site: Option<Site>,
@@ -1672,7 +1667,6 @@ impl Expr {
             Expr::Load { rep, .. }
             | Expr::Call { rep, .. }
             | Expr::CopyCall { rep, .. }
-            | Expr::Dispatch { rep, .. }
             | Expr::CallValue { rep, .. }
             | Expr::Capture { rep, .. }
             | Expr::Widen { rep, .. }
@@ -1737,6 +1731,12 @@ impl Stmt {
             Stmt::Return(value) => {
                 if let Some(value) = value {
                     v.expr(value);
+                }
+            }
+            Stmt::Switch { value, arms } => {
+                v.expr(value);
+                for (_, arm) in arms {
+                    v.body(arm);
                 }
             }
             Stmt::If { cond, then, else_ }
@@ -1985,11 +1985,6 @@ impl Expr {
             }
             Expr::CallValue { callee, args, .. }
             | Expr::CopyCall {
-                object: callee,
-                args,
-                ..
-            }
-            | Expr::Dispatch {
                 object: callee,
                 args,
                 ..
