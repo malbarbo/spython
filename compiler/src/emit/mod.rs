@@ -1069,14 +1069,6 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// Pops the values that a call of `func` gives, and pushes the tuple
-    /// that they make, when `func` gives a tuple as values of the wasm.
-    fn gather(&mut self, f: &mut FuncState, func: FuncId) {
-        if let Some(form) = &self.program_func(func).spread {
-            self.reshape(f, form, None);
-        }
-    }
-
     /// Pops the values of a tuple in the form `from` and pushes them in the
     /// form `to`, a form of the same class that spreads no field that
     /// `from` keeps whole, or the tuple itself when `to` is `None`.
@@ -1165,56 +1157,16 @@ impl<'a> Emitter<'a> {
         self.invoke(f, func, site);
     }
 
-    /// The call of `method` of the copy of `generic` that `object` is an
-    /// object of, with `args`, as [`Expr::CopyCall`] says. Each test names
-    /// the exact type of a copy.
-    fn copy_call(
-        &mut self,
-        f: &mut FuncState,
-        (generic, method): (GenericId, &str),
-        object: &Expr,
-        args: &[Expr],
-        (rep, site): (Rep, Option<Site>),
-    ) {
-        let mut locals = Vec::new();
-        for value in std::iter::once(object).chain(args) {
-            self.expr(f, value);
-            let local = f.temp(self.reprs.local_type(value.rep()).expect("a value"));
-            f.ins().local_set(local);
-            locals.push((value.rep(), local));
-        }
-        let block = match self.reprs.value_type(rep) {
-            Some(ty) => BlockType::Result(ty),
-            None => BlockType::Empty,
-        };
-        let done = f.block(block);
-        let arms: Vec<(ClassId, FuncId)> = (self.program.classes.iter().enumerate())
+    /// The method `method` of each copy of `generic`, by the class of the
+    /// copy, which an [`Expr::CopyCall`] dispatches among.
+    fn copy_arms(&self, generic: GenericId, method: &str) -> Vec<(ClassId, FuncId)> {
+        (self.program.classes.iter().enumerate())
             .filter(|(_, class)| class.generic == Some(generic))
             .filter_map(|(i, class)| {
                 let (_, func) = class.copy_methods.iter().find(|(name, _)| name == method)?;
                 Some((ClassId::new(i), *func))
             })
-            .collect();
-        let (_, object) = *locals.first().expect("the object of the call");
-        for (class, func) in arms {
-            f.ins().local_get(object);
-            self.reprs.is_exact(f, class);
-            f.if_(BlockType::Empty);
-            f.ins().local_get(object);
-            self.reprs.as_exact(f, class);
-            for &(rep, local) in locals.get(1..).unwrap_or_default() {
-                self.reprs.load(f, rep, local);
-            }
-            self.invoke(f, func, site);
-            self.gather(f, func);
-            f.br(done);
-            f.end();
-        }
-        f.ins().unreachable();
-        f.end();
-        for (_, local) in locals {
-            f.free(local);
-        }
+            .collect()
     }
 
     /// The call of `func` on the arguments that the stack holds.
@@ -1948,7 +1900,10 @@ impl<'a> Emitter<'a> {
                 args,
                 rep,
                 site,
-            } => self.copy_call(f, (*generic, method), object, args, (*rep, *site)),
+            } => {
+                let arms = self.copy_arms(*generic, method);
+                self.dispatch(f, object, (&arms, None), args, *rep, *site, None);
+            }
             Expr::Dispatch {
                 object,
                 arms,

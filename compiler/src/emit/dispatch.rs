@@ -45,12 +45,9 @@ impl Emitter<'_> {
         };
         let done = f.block(block);
         let (from, object) = *locals.first().expect("the object of the call");
-        let (tested, last) = match default {
-            Some(_) => (arms, None),
-            None => {
-                let (last, tested) = arms.split_last().expect("an arm");
-                (tested, Some(*last))
-            }
+        let (tested, last) = match (default, arms.split_last()) {
+            (None, Some((last, tested))) => (tested, Some(*last)),
+            _ => (arms, None),
         };
         let call = |e: &mut Self, f: &mut FuncState, object: Rep, func: FuncId| {
             let param = e
@@ -81,14 +78,20 @@ impl Emitter<'_> {
             f.br(done);
             f.end();
         }
-        self.reprs.load(f, from, object);
         match (default, last) {
-            (Some(func), _) => call(self, f, from, func),
+            (Some(func), _) => {
+                self.reprs.load(f, from, object);
+                call(self, f, from, func);
+            }
             (None, Some((class, func))) => {
+                f.ins().local_get(object);
                 self.reprs.as_exact(f, class);
                 call(self, f, Rep::Object(class), func);
             }
-            (None, None) => unreachable!("an arm or a default"),
+            // No class of the program has the function, so no object comes.
+            (None, None) => {
+                f.ins().unreachable();
+            }
         }
         f.end();
         for (_, local) in locals {
