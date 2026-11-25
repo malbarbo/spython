@@ -18,7 +18,7 @@ use ruff_python_ast::{
 };
 use ruff_python_stdlib::str as stdlib_str;
 use ruff_text_size::{Ranged, TextRange, TextSize};
-use ty_module_resolver::{ImportingFile, ModuleName, resolve_module};
+use ty_module_resolver::{ImportingFile, ModuleName, file_to_module, resolve_module};
 use ty_project::Db;
 use ty_python_semantic::lint::LintMetadata;
 use ty_python_semantic::types::ide_support::call_signature_details;
@@ -508,9 +508,20 @@ impl Checker<'_> {
         }
     }
 
+    /// Returns `true` if `file` is the file that the checker checks or a
+    /// module beside it, `false` otherwise.
+    fn is_program_file(&self, file: File) -> bool {
+        let db = self.model.db();
+        file == self.file
+            || file_to_module(db, db.program_file(file).resolver_file(db))
+                .and_then(|module| module.search_path(db))
+                .is_some_and(|path| path.is_first_party())
+    }
+
     /// Check each argument of `call` that goes to a parameter of a function
     /// of the program with [`Self::reject_number_in_place`]. A parameter of
-    /// a stub stays out, so `math.sqrt(2)` is fine.
+    /// the standard library or of `spython` stays out, so `math.sqrt(2)` is
+    /// fine.
     fn check_number_arguments(&mut self, call: &ExprCall) {
         if self.level >= Level::Classes {
             return;
@@ -530,7 +541,7 @@ impl Checker<'_> {
             let in_program = parameter
                 .definition
                 .or(signature.definition)
-                .is_some_and(|definition| !definition.file(db).is_stub(db));
+                .is_some_and(|definition| self.is_program_file(definition.file(db)));
             if in_program && !value.is_starred_expr() {
                 self.reject_number_in_place(parameter.ty, value);
             }

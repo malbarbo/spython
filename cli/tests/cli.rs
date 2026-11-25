@@ -2198,19 +2198,21 @@ fn level3_rejects_an_int_where_a_float_goes() {
 }
 
 #[test]
-fn level3_allows_an_int_in_a_function_of_a_stub() {
+fn level3_allows_an_int_in_a_function_of_a_library() {
     let (out, err, success) = run_level(
         3,
         indoc! {"
         import math
+        from spython.color import rgba
 
         def f(n: int, x: float) -> float:
             return math.sqrt(4) * x + float(n) / 2.0
         print(f(3, 1.5))
+        print(rgba(255, 0, 0, 1) == rgba(255, 0, 0, 1.0))
     "},
     );
     assert!(success, "stderr: {err}");
-    assert_eq!(out, "4.5\n");
+    assert_eq!(out, "4.5\nTrue\n");
 }
 
 #[test]
