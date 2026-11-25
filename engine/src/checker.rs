@@ -573,12 +573,17 @@ impl Checker<'_> {
         if self.level >= Level::Classes {
             return;
         }
-        let file = match call_target(self.model, call) {
-            Some(CallTarget::Function(def) | CallTarget::Method { def, .. }) => def.file,
-            Some(CallTarget::Constructor(class)) => class.file,
-            _ => return,
+        let in_program = match call_target(self.model, call) {
+            Some(CallTarget::Function(def) | CallTarget::Method { def, .. }) => {
+                self.is_program_file(def.file)
+            }
+            Some(CallTarget::Constructor(class)) => self.is_program_file(class.file),
+            // A `Callable` type has no definition, so its call counts as one
+            // of the program.
+            Some(CallTarget::Other(Shape::Callable(..))) => true,
+            _ => false,
         };
-        if !self.is_program_file(file) {
+        if !in_program {
             return;
         }
         let Some(bindings) = call_bindings(self.model, call) else {

@@ -2308,6 +2308,25 @@ fn level3_allows_an_int_where_a_complex_goes() {
 }
 
 #[test]
+fn level3_rejects_an_int_in_a_call_of_a_callable() {
+    let (_, err, success) = run_level(
+        3,
+        indoc! {"
+        from typing import Callable
+
+        def apply(f: Callable[[float], float]) -> float:
+            return f(1)
+    "},
+    );
+    assert!(!success);
+    assert_eq!(
+        err.matches("error[int-as-float]").count(),
+        1,
+        "stderr: {err}"
+    );
+}
+
+#[test]
 fn level3_allows_an_int_in_a_function_of_a_library() {
     let (out, err, success) = run_level(
         3,
