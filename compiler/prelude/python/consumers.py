@@ -4,7 +4,7 @@ length of the list at each turn, as the iterator of a list does."""
 # The checker of spython takes `Callable` from `typing` alone.
 from typing import Callable  # noqa: UP035
 
-from __spython_prelude__.intrinsics import Ordered
+from __spython_prelude__.intrinsics import Number, Ordered
 from __spython_prelude__.math import isfinite
 
 
@@ -30,7 +30,7 @@ def sum_float_start(xs: list[float], start: float) -> float:
     return compensated(start, xs, 0)
 
 
-def sum_numbers(xs: list[int | float], start: int | float) -> int | float:
+def sum_numbers(xs: list[Number], start: Number) -> Number:
     """`sum(xs, start)` of a list of numbers, as in CPython 3.12. The sum stays an `int` while
     the items are `int` or `bool`. The first `float` turns it into a `float`, and from there each
     `float` goes in as in `compensated`, and each `int` goes in without the compensation."""

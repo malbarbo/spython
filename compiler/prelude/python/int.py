@@ -1,6 +1,7 @@
 """The operators of `int` that need no instruction of their own."""
 
 from __spython_prelude__.intrinsics import (
+    Number,
     code_point,
     decimal_value,
     mul_mod,
@@ -69,7 +70,7 @@ def divmod_of(a: int, b: int) -> tuple[int, int]:
     return (a // b, a % b)
 
 
-def power(base: int, exp: int) -> int | float:
+def power(base: int, exp: int) -> Number:
     """`base ** exp`, which is a `float` for a negative `exp`, as in Python."""
     if exp < 0:
         return float(base) ** float(exp)

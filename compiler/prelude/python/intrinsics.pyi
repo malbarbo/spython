@@ -7,6 +7,9 @@ class StrBuilder:
 
     def __setitem__(self, index: int, code_point: int) -> None: ...
 
+type Number = int | float
+"""An `int` or a `float` in the uniform value, where the annotation `float` is an f64."""
+
 class Ordered(Protocol):
     """A value that `<` compares with a value of its type, which `sort`, `min` and `max`
     take."""
