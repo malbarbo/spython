@@ -61,8 +61,7 @@ nem num parâmetro, e `int ** float` é recusado. A seção A representação
 diz onde um valor fica direto. Um genérico que junta `int` e `float`,
 como `max(x, n)`, `sum([1.5], 0)` ou `[1, 2.5]`, segue o CPython. O
 resultado é `int | float`, no valor uniforme, com o `float` em caixa, e
-`max(2.5, 3)` dá `3`. A cópia com `f64` entra só onde o tipo é `float`
-exato.
+`max(2.5, 3)` dá `3`.
 
 O checker não pega todo erro de tipo. O que ele deixa passar lança o
 `TypeError` do CPython, com a mesma mensagem, como a ordem entre tipos
@@ -199,8 +198,7 @@ grande, como o pygments, pelo crate `wasm-opt`, com licença Apache-2.0,
 como no jwonder. Um programa do aluno é curto e não passa por ele.
 
 Por isso a função não ganha cópia por contexto de chamada. Uma função
-genérica tem uma cópia por representação, como diz a seção Genéricos, e
-nenhuma outra. Entre o código simples e o rápido, o compilador fica com
+genérica tem uma cópia só, como diz a seção Genéricos. Entre o código simples e o rápido, o compilador fica com
 o simples onde o `wasm-opt` pode fazer o resto. Isto substitui a
 análise de pontos-para e a cópia por contexto que este plano previa em
 22/nov/2026.
@@ -348,26 +346,26 @@ uma sondagem no V8 a favorecer.
 
 ## Genéricos
 
-Uma função ou classe genérica tem uma cópia por representação de valor,
-e não uma por tipo. `float` tem uma cópia em que `T` é `f64`, e todos os
-outros tipos dividem uma cópia em que `T` é um `(ref null eq)` e as
-operações sobre `T` despacham. Assim `List[float]` guarda `f64`, e
-`sum`, `max` e um laço numérico sobre ela não alocam nem despacham. A
-cópia `f64` serve onde o ty dá `float` a `T`, com a escolha do passo 3
-para um `int` que chega a um lugar `float`. É o que o .NET faz, com uma
-cópia por tipo de valor e uma para todas as referências. Uma `List[int]`
-fica na cópia de referência, em que o `i31ref` não aloca, e um `True`
-guardado nela continua `True`. Uma cópia em que `T` é `i32` só entra se
-a medida do passo 5 no V8 mostrar ganho que o `wasm-opt` não dá. Isto
-substitui a decisão de 21/nov da fatia 7 sobre `int` e `bool` nas
-coleções.
+Uma função ou classe genérica tem uma cópia só, em que `T` é um `(ref
+null eq)`, como os genéricos do Java. Guardar um `T` põe o valor na
+representação uniforme, e ler um `T` faz o cast para a representação que
+o ty dá ao lugar. As operações sobre `T` despacham. Uma `List[int]`
+guarda `i31ref`, que não aloca, e um `True` guardado nela continua
+`True`. Uma `List[float]` guarda cada item em caixa. Isto substitui a
+decisão de 21/nov da fatia 7 sobre `int` e `bool` nas coleções.
 
-Uma coleção de itens `i32` ou `f64` passa como ela mesma onde o tipo
-pede itens de referência, como `Sequence[float | str]`,
+Como a cópia é uma só, uma coleção passa como ela mesma onde o tipo
+pede itens de outro tipo, como `Sequence[float | str]`,
 `Iterable[object]` ou `object`, o que o ty aceita pela covariância. O
-valor é o mesmo objeto, e os métodos chegam pelo despacho da classe
-exata, como `List[float]`, que encaixota cada item lido. Assim a
-identidade e a mutação valem dos dois lados.
+valor é o mesmo objeto, e a identidade e a mutação valem dos dois lados.
+A cópia por tipo, que o backend tem hoje, sai no passo 5.
+
+Uma cópia em que `T` é `f64`, como os tipos de valor do .NET, e uma em
+que `T` é `i32` entram depois do pygments, cada uma só se uma medida no
+V8 mostrar ganho que o `wasm-opt` não dá. Com elas, uma coleção de itens
+diretos passa como ela mesma onde o tipo pede itens de referência, e os
+métodos chegam pelo despacho da classe exata, que encaixota cada item
+lido.
 
 Um `T` com limite, como `def maior[T: Comparable](a: T, b: T)`, garante
 ao checker que o método existe. O despacho continua em tempo de
@@ -391,11 +389,10 @@ dividem. Ela é copiada quando tem uma só ligação, fora de um laço, e um
 valor em cada captura, porque então o valor não muda depois da captura,
 como `compiler/src/lower/capture.rs` já decide.
 
-O Gleam monomorfiza por tipo, e o spython copia por representação. Por
-isso uma função passada onde o `Callable` tem outra assinatura no wasm
+O Gleam monomorfiza por tipo, e o spython apaga o tipo. Por isso uma função passada onde o `Callable` tem outra assinatura no wasm
 ganha uma closure com a adaptadora da seção O despacho, que guarda a
 original e converte os argumentos e o resultado. Isso cobre uma outra
-representação, como `(i32) -> i32` na cópia de referência de
+representação, como `(i32) -> i32` na cópia única de
 `apply[T, R]`, uma função `-> None`, que não devolve valor no wasm, e a
 variância do `Callable`. `==`, `hash`, `is` e `repr` da adaptadora são
 os da original. Um objeto com `__call__` passa como ele mesmo, e a
@@ -428,9 +425,8 @@ que comparam com o CPython. O alvo de cada passo é o pygments.
 4. O item 32 da fatia 7 junta o despacho em `emit/dispatch.rs`, sem
    mudar a saída, e os operadores e os métodos especiais passam a
    despachar por ele.
-5. Os genéricos passam a ter uma cópia por representação, no lugar da
-   cópia por tipo de item, com uma medida no V8 que decide se a cópia
-   `i32` entra.
+5. Os genéricos passam a ter uma cópia só, com `T` uniforme, no lugar
+   da cópia por tipo de item.
 6. As funções, as classes genéricas e os protocolos do aluno compilam.
 7. As closures ganham `nonlocal`, o método ligado e o lambda lifting
    (itens 43 e 45 da fatia 7).
@@ -452,3 +448,5 @@ a 31, de 33 a 37, o 40, de 46 a 49 e de 51 a 56, entram entre os passos
 Depois do pygments vêm o inteiro de precisão arbitrária, a herança
 múltipla com o MRO C3, inclusive com campos em mais de uma base, o
 `__new__` do aluno, os descritores e a stdlib, pelo mesmo despacho.
+As cópias `f64` e `i32` dos genéricos, da seção Genéricos, entram
+depois do pygments, pela medida no V8.
