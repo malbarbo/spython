@@ -15,8 +15,8 @@ use std::rc::Rc;
 use super::class::{generated_call, if_exact, param, switch};
 use super::special::{class_pairs_body, same_pairs};
 use super::{
-    CopyArgs, Loaded, Lowering, Op, PreludeParams, Side, Sig, TypeArg, Unit, is_plain, params_of,
-    unsupported,
+    CopyArgs, Loaded, Lowering, Op, PreludeParams, Side, Sig, TypeArg, Unit, arg_rep, is_plain,
+    params_of, unsupported,
 };
 use crate::Error;
 use crate::cpython::{Class, names};
@@ -738,18 +738,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
-    /// The code of a function of two operands, `params`, that gives
+    /// The code of a function of two operands of `reps` that gives
     /// [`Self::operator_intrinsic`] of them.
     fn operator_code(
         &self,
         intrinsic: OperatorIntrinsic,
         range: TextRange,
-        params: Vec<Expr>,
+        reps: [Rep; 2],
         (xs, ys): (Vec<ClassId>, Vec<ClassId>),
     ) -> Result<Vec<Stmt>, Error> {
-        let mut params = params.into_iter();
-        let (x, y) = params.next().zip(params.next()).expect("two operands");
-        let reps = [x.rep(), y.rep()];
+        let (x, y) = (param(0, reps[0]), param(1, reps[1]));
         Ok(match intrinsic {
             OperatorIntrinsic::Special(op, side) => {
                 return self.special_code(&range, (op, side), reps, (&xs, &ys));
@@ -785,17 +783,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Ok(Expr::after(value, Expr::Str(name.to_owned())));
         }
         let shape = expr_shape(self.model(), node);
-        let (classes, any) = self.reading_classes(|| self.classes_of(rep, || shape.clone()));
-        if let (Rep::Object(_), [class]) = (rep, &*classes) {
+        let classes = move |this: &Self| this.classes_of(rep, || shape.clone());
+        let found = self.reading_classes(|| classes(self));
+        if let (Rep::Object(_), [class]) = (rep, &*found.0) {
             return Ok(self.type_name_of(*class, value));
         }
-        if any {
-            return self.late_call(vec![value], Rep::Str, Site::NONE, move |this, _| {
-                Ok(this.type_name_body(rep, this.classes_of(rep, || shape.clone())))
-            });
-        }
-        let func = self.generated(vec![rep], Rep::Str, self.type_name_body(rep, classes));
-        Ok(generated_call(func, vec![value], Rep::Str, Site::NONE))
+        self.late_call(
+            (vec![value], Rep::Str, Site::NONE),
+            found,
+            classes,
+            move |this, classes| Ok(this.type_name_body(rep, classes)),
+        )
     }
 
     /// The code of a function that gives the name of the class of its
@@ -1201,9 +1199,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     let lefts = this.classes_of(reps[0], || left);
                     (lefts, this.classes_of(reps[1], || right))
                 };
-                let ((xs, ys), any) = self.reading_classes(|| classes(self));
+                let found = self.reading_classes(|| classes(self));
                 let range = call.range();
-                if !any {
+                if !found.1 {
+                    let (xs, ys) = found.0;
                     return self.operator_intrinsic(intrinsic, range, (x, xs), (y, ys));
                 }
                 let ret = match intrinsic {
@@ -1211,9 +1210,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     _ => Rep::Bool,
                 };
                 let site = self.site(range);
-                return self.late_call(vec![x, y], ret, site, move |this, params| {
-                    this.operator_code(intrinsic, range, params, classes(this))
-                });
+                let reps = reps.map(arg_rep);
+                return self.late_call(
+                    (vec![x, y], ret, site),
+                    found,
+                    classes,
+                    move |this, classes| this.operator_code(intrinsic, range, reps, classes),
+                );
             }
             "op_symbol" | "inplace_symbol" => Op::of_expr(arg().as_deref())
                 .and_then(|op| match name {

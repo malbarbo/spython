@@ -3,19 +3,21 @@
 //! of the prelude or a tuple, and the code of each such function gets its
 //! arm in a later round.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use ruff_text_size::TextRange;
 
-use super::class::{generated_call, param};
+use super::class::generated_call;
 use super::{Error, Lowering, Op, TypeArg, Unit};
 use crate::ir::{Expr, FuncId, Rep, Site, Stmt};
 
-/// The code of a [`Late`] function, which reads the parameters as the first
-/// locals.
-type Body<'a, 'db> = Rc<dyn Fn(&Lowering<'a, 'db>) -> Result<Vec<Stmt>, Error> + 'a>;
+/// The code of a [`Late`] function for the classes of the program, and
+/// `None` when the classes that the code tests did not change.
+type Code<'a, 'db> = Rc<dyn Fn(&Lowering<'a, 'db>) -> Result<Option<Vec<Stmt>>, Error> + 'a>;
 
 /// A function whose code tests a value against each class of the program.
+#[derive(Clone)]
 pub(super) struct Late<'a, 'db> {
     func: FuncId,
     /// The file, the type variables and the operators of the code that
@@ -26,9 +28,7 @@ pub(super) struct Late<'a, 'db> {
     /// The expression of the program that asked for the function, where an
     /// error of a later round points.
     origin: Option<TextRange>,
-    /// The count of classes when the lowering wrote the code.
-    classes: usize,
-    body: Body<'a, 'db>,
+    code: Code<'a, 'db>,
 }
 
 impl<'a, 'db> Lowering<'a, 'db> {
@@ -42,87 +42,69 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (value, read)
     }
 
-    /// A call of a function of `args` whose code `body` gives, with a
-    /// result of `ret`. The lowering writes the code again whenever the
-    /// program gets a new class.
-    pub(super) fn late_call(
+    /// A call at `site` of a function of `args` with a result of `ret`.
+    /// `classes` gives the classes that the code tests, and `body` gives
+    /// the code for them, which reads the arguments as the first locals.
+    /// `found` holds what `classes` gives now, together with `true` if it
+    /// read the list of all the classes. In that case the lowering writes
+    /// the code again whenever what `classes` gives changes.
+    pub(super) fn late_call<C: Clone + PartialEq + 'a>(
         &self,
-        args: Vec<Expr>,
-        ret: Rep,
-        site: Site,
-        body: impl Fn(&Self, Vec<Expr>) -> Result<Vec<Stmt>, Error> + 'a,
+        (args, ret, site): (Vec<Expr>, Rep, Site),
+        (found, any): (C, bool),
+        classes: impl Fn(&Self) -> C + 'a,
+        body: impl Fn(&Self, C) -> Result<Vec<Stmt>, Error> + 'a,
     ) -> Result<Expr, Error> {
         let args: Vec<Expr> = args.into_iter().map(|arg| self.as_arg(arg)).collect();
-        let reps: Vec<Rep> = args.iter().map(Expr::rep).collect();
-        let func = self.reserve(reps.clone(), ret);
-        let params = move || {
-            reps.iter()
-                .enumerate()
-                .map(|(i, rep)| param(i, *rep))
-                .collect()
-        };
-        let body: Body<'a, 'db> = Rc::new(move |this| body(this, params()));
-        let classes = self.class_count();
-        let code = body(self)?;
-        self.define(func, false, code);
-        self.late.borrow_mut().push(Late {
-            func,
-            unit: self.unit.get(),
-            types: self.types.borrow().clone(),
-            ops: self.ops.borrow().clone(),
-            origin: self.program_node.get(),
-            classes,
-            body,
-        });
+        let reps = args.iter().map(Expr::rep).collect();
+        let code = body(self, found.clone())?;
+        let func = self.generated(reps, ret, code);
+        if any {
+            let known = RefCell::new(found);
+            let code: Code<'a, 'db> = Rc::new(move |this| {
+                let classes = classes(this);
+                if *known.borrow() == classes {
+                    return Ok(None);
+                }
+                known.replace(classes.clone());
+                body(this, classes).map(Some)
+            });
+            self.late.borrow_mut().push(Late {
+                func,
+                unit: self.unit.get(),
+                types: self.types.borrow().clone(),
+                ops: self.ops.borrow().clone(),
+                origin: self.program_node.get(),
+                code,
+            });
+        }
         Ok(generated_call(func, args, ret, site))
     }
 
     /// Returns `true` if the program has a class that the code of a late
-    /// function does not test, `false` otherwise.
+    /// function may not test, `false` otherwise.
     pub(super) fn late_stale(&self) -> bool {
-        let classes = self.class_count();
-        self.late.borrow().iter().any(|late| late.classes < classes)
+        !self.late.borrow().is_empty() && self.late_classes.get() < self.class_count()
     }
 
-    /// Writes again the code of each late function that the program has a
-    /// new class for. Returns `true` if it writes one, `false` otherwise.
+    /// Writes again the code of each late function whose classes changed.
+    /// Returns `true` if it writes one, `false` otherwise.
     pub(super) fn define_late(&self) -> Result<bool, Error> {
+        self.late_classes.set(self.class_count());
         let mut wrote = false;
         for i in 0.. {
-            let late = {
-                let late = self.late.borrow();
-                let Some(late) = late.get(i) else {
-                    break;
-                };
-                (late.classes < self.class_count()).then(|| {
-                    (
-                        late.func,
-                        late.unit,
-                        late.types.clone(),
-                        late.ops.clone(),
-                        late.origin,
-                        late.body.clone(),
-                    )
-                })
+            let Some(late) = self.late.borrow().get(i).cloned() else {
+                break;
             };
-            let Some((func, unit, types, ops, origin, body)) = late else {
-                continue;
-            };
-            let classes = self.class_count();
-            let node = self.program_node.replace(origin);
+            let node = self.program_node.replace(late.origin);
             let raises = self.raises.get();
-            let code = self.in_context(unit, types, ops, || body(self));
+            let code = self.in_context(late.unit, late.types, late.ops, || (late.code)(self));
             self.raises.set(raises);
             self.program_node.set(node);
-            self.define(
-                func,
-                false,
-                at_origin(origin, unit.prelude.is_some(), code)?,
-            );
-            if let Some(late) = self.late.borrow_mut().get_mut(i) {
-                late.classes = classes;
+            if let Some(code) = at_origin(late.origin, late.unit.prelude.is_some(), code)? {
+                self.define(late.func, false, code);
+                wrote = true;
             }
-            wrote = true;
         }
         Ok(wrote)
     }

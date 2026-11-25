@@ -63,9 +63,12 @@ impl Lowering<'_, '_> {
                 let classes = move |this: &Self| this.uniform_classes(shape.clone(), |_| true);
                 let (found, any) = self.reading_classes(|| classes(self));
                 if any {
-                    return self.late_call(vec![lowered, spec], Rep::Str, site, move |this, _| {
-                        this.union_format_body(rep, classes(this))
-                    });
+                    return self.late_call(
+                        (vec![lowered, spec], Rep::Str, site),
+                        (found, any),
+                        classes,
+                        move |this, classes| this.union_format_body(rep, classes),
+                    );
                 }
                 let func = self.union_format(rep, found)?;
                 Ok(generated_call(func, vec![lowered, spec], Rep::Str, site))

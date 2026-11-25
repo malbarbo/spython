@@ -885,21 +885,19 @@ impl Lowering<'_, '_> {
         shape: Option<Shape>,
     ) -> Result<Result<Expr, Expr>, Error> {
         let classes =
-            |this: &Self, shape| this.uniform_classes(shape, |class| this.has_truth(class));
-        let (found, any) = self.reading_classes(|| classes(self, shape.clone()));
-        if !any && found.is_empty() {
+            move |this: &Self| this.uniform_classes(shape.clone(), |class| this.has_truth(class));
+        let found = self.reading_classes(|| classes(self));
+        if let ([], false) = (&*found.0, found.1) {
             return Ok(Err(value));
         }
         let site = self.site(node.range());
-        if any {
-            let truth = self.late_call(vec![value], Rep::Bool, site, move |this, _| {
-                this.uniform_truth_body(classes(this, shape.clone()), site)
-            })?;
-            return Ok(Ok(truth));
-        }
-        let body = self.uniform_truth_body(found, site)?;
-        let func = self.generated(vec![Rep::Uniform], Rep::Bool, body);
-        Ok(Ok(generated_call(func, vec![value], Rep::Bool, site)))
+        let truth = self.late_call(
+            (vec![value], Rep::Bool, site),
+            found,
+            classes,
+            move |this, classes| this.uniform_truth_body(classes, site),
+        )?;
+        Ok(Ok(truth))
     }
 
     /// The code of a function that gives the truth of a uniform value, which

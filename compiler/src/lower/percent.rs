@@ -33,10 +33,12 @@ impl Lowering<'_, '_> {
         }
         if any {
             let range = node.range();
-            return self.late_call(vec![template, right], Rep::Str, site, move |this, _| {
-                let own = this.percent_owns(this.classes_of(rep, || shape.clone()));
-                this.percent_union_body(&range, rep, &own)
-            });
+            return self.late_call(
+                (vec![template, right], Rep::Str, site),
+                (self.percent_owns(classes), any),
+                move |this| this.percent_owns(this.classes_of(rep, || shape.clone())),
+                move |this, own| this.percent_union_body(&range, rep, &own),
+            );
         }
         let own = self.percent_owns(classes);
         match rep {

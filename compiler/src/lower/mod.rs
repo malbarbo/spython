@@ -116,6 +116,7 @@ pub(crate) fn lower(
         annotation: Cell::new(None),
         uniform_hash: RefCell::new(None),
         late: RefCell::new(Vec::new()),
+        late_classes: Cell::new(0),
         reads_classes: Cell::new(false),
         program_node: Cell::new(None),
     };
@@ -387,6 +388,8 @@ struct Lowering<'a, 'db> {
     /// The functions whose code tests a value against each class of the
     /// program.
     late: RefCell<Vec<late::Late<'a, 'db>>>,
+    /// The count of classes when [`Lowering::define_late`] last ran.
+    late_classes: Cell<usize>,
     /// Whether the lowering read the list of all the classes, which
     /// [`Lowering::reading_classes`] tells.
     reads_classes: Cell<bool>,
