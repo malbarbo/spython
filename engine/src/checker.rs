@@ -396,10 +396,7 @@ impl Checker<'_> {
         if self.level >= Level::Classes {
             return;
         }
-        let numbers = [left, right].map(|operand| {
-            expr_shape(self.model, operand).and_then(|shape| number_of_value(&shape))
-        });
-        let (int, float) = match numbers {
+        let (int, float) = match [left, right].map(|operand| number_of_expr(self.model, operand)) {
             [Some(NumberClass::Int), Some(NumberClass::Float)] => (left, right),
             [Some(NumberClass::Float), Some(NumberClass::Int)] => (right, left),
             _ => return,
@@ -409,10 +406,7 @@ impl Checker<'_> {
         // not negative.
         if let Expr::BinOp(power) = float
             && power.op == Operator::Pow
-            && [&power.left, &power.right].into_iter().all(|operand| {
-                expr_shape(self.model, &**operand).and_then(|shape| number_of_value(&shape))
-                    == Some(NumberClass::Int)
-            })
+            && are_ints(self.model, [&*power.left, &*power.right])
         {
             return;
         }
@@ -2007,6 +2001,12 @@ fn shape_members(shape: &Shape) -> &[Shape] {
     }
 }
 
+/// The widest number of the members of the type of `expr`, and `None` when
+/// a member is not a number.
+fn number_of_expr(model: &SemanticModel, expr: &Expr) -> Option<NumberClass> {
+    expr_shape(model, expr).and_then(|shape| number_of_value(&shape))
+}
+
 /// The widest number of the members of a value of shape `shape`, and `None`
 /// when a member is not a number.
 fn number_of_value(shape: &Shape) -> Option<NumberClass> {
@@ -2608,6 +2608,19 @@ pub(crate) fn explain_errors(db: &dyn Db, diagnostics: &mut [Diagnostic]) {
     }
 }
 
+/// Returns `true` if every expression of `operands` is an `int`, `false`
+/// otherwise. A power of two ints is a `float` only for a negative exponent.
+fn are_ints<'e>(model: &SemanticModel, operands: impl IntoIterator<Item = &'e Expr>) -> bool {
+    let db = model.db();
+    let env = model.program_environment();
+    let int_ty = KnownClass::Int.to_instance(db, &env);
+    operands.into_iter().all(|operand| {
+        operand
+            .inferred_type(model)
+            .is_some_and(|ty| ty.is_assignable_to(db, &env, int_ty))
+    })
+}
+
 /// The ranges in `body` of the powers whose type is `int | float`, and of
 /// the target of every `**=`.
 fn int_or_float_powers(model: &SemanticModel, body: &[Stmt]) -> Vec<TextRange> {
@@ -2617,20 +2630,6 @@ fn int_or_float_powers(model: &SemanticModel, body: &[Stmt]) -> Vec<TextRange> {
     }
 
     impl Powers<'_> {
-        /// Returns `true` if every expression of `operands` is an `int`,
-        /// `false` otherwise. A power of two ints is a `float` only for a
-        /// negative exponent, which is the case the note explains.
-        fn are_ints<'e>(&self, operands: impl IntoIterator<Item = &'e Expr>) -> bool {
-            let db = self.model.db();
-            let env = self.model.program_environment();
-            let int_ty = KnownClass::Int.to_instance(db, &env);
-            operands.into_iter().all(|operand| {
-                operand
-                    .inferred_type(self.model)
-                    .is_some_and(|ty| ty.is_assignable_to(db, &env, int_ty))
-            })
-        }
-
         fn is_int_or_float(&self, ty: Option<Type>) -> bool {
             let db = self.model.db();
             let env = self.model.program_environment();
@@ -2649,7 +2648,7 @@ fn int_or_float_powers(model: &SemanticModel, body: &[Stmt]) -> Vec<TextRange> {
             // The target has its declared type, not the type of the power.
             if let Stmt::AugAssign(aug) = stmt
                 && aug.op == Operator::Pow
-                && self.are_ints([&*aug.target, &*aug.value])
+                && are_ints(self.model, [&*aug.target, &*aug.value])
             {
                 self.ranges.push(aug.target.range());
             }
@@ -2658,7 +2657,9 @@ fn int_or_float_powers(model: &SemanticModel, body: &[Stmt]) -> Vec<TextRange> {
 
         fn visit_expr(&mut self, expr: &'a Expr) {
             let is_power = match expr {
-                Expr::BinOp(e) => e.op == Operator::Pow && self.are_ints([&*e.left, &*e.right]),
+                Expr::BinOp(e) => {
+                    e.op == Operator::Pow && are_ints(self.model, [&*e.left, &*e.right])
+                }
                 Expr::Call(call) => {
                     let arguments = &call.arguments;
                     match (
@@ -2668,7 +2669,7 @@ fn int_or_float_powers(model: &SemanticModel, body: &[Stmt]) -> Vec<TextRange> {
                         (Some(base), Some(exp)) => {
                             is_builtin(self.model, call, KnownFunction::Pow)
                                 && arguments.find_argument_value("mod", 2).is_none()
-                                && self.are_ints([base, exp])
+                                && are_ints(self.model, [base, exp])
                         }
                         _ => false,
                     }
