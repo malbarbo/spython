@@ -6,7 +6,7 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, param, switch, try_switch, widen};
-use super::{Lowering, unsupported};
+use super::{Lowering, arg_rep, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ClassId, CmpOp, Expr, FuncId, LogicOp, Rep, Site, Stmt};
@@ -1119,24 +1119,16 @@ impl Lowering<'_, '_> {
         ))
     }
 
-    /// A generated function of two operands of `reps`, with `body`. A
-    /// value of `None` has no local of its own, so its parameter is
-    /// uniform.
+    /// A generated function of two operands of `reps`, with `body`.
     fn operands_func(&self, reps: [Rep; 2], ret: Rep, body: Vec<Stmt>) -> FuncId {
-        let params = reps.map(|rep| if rep == Rep::None { Rep::Uniform } else { rep });
-        self.generated(params.to_vec(), ret, body)
+        self.generated(reps.map(arg_rep).to_vec(), ret, body)
     }
 
     /// The call at `site` of `func`, from [`Self::operands_func`], with
     /// `left` and `right`.
     fn operands_call(&self, func: FuncId, [left, right]: [Expr; 2], ret: Rep, site: Site) -> Expr {
-        let arg = |value: Expr| match value.rep() {
-            Rep::None => self
-                .coerce(value, Rep::Uniform)
-                .expect("a uniform value holds None"),
-            _ => value,
-        };
-        generated_call(func, vec![arg(left), arg(right)], ret, site)
+        let args = vec![self.as_arg(left), self.as_arg(right)];
+        generated_call(func, args, ret, site)
     }
 
     /// `left == right` of two values that are not objects of a class with

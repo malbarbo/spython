@@ -2001,6 +2001,15 @@ fn params_of(def: &ast::StmtFunctionDef) -> impl Iterator<Item = &ast::Parameter
 const MAX_PARAMS: usize = 1000;
 
 impl Lowering<'_, '_> {
+    /// `value` as an argument of a function of the compiler, for a
+    /// parameter of the rep of [`arg_rep`].
+    fn as_arg(&self, value: Expr) -> Expr {
+        match value.rep() {
+            Rep::None => (self.coerce(value, Rep::Uniform)).expect("a uniform value holds None"),
+            _ => value,
+        }
+    }
+
     /// `value` as a value of `rep`, and `None` when a variable of `rep`
     /// does not hold it. A tuple goes to a tuple of another class through
     /// a conversion.
@@ -2224,4 +2233,11 @@ fn dict_part(iter: &ast::Expr) -> (&ast::Expr, &str) {
         }
         value => (value, "keys"),
     }
+}
+
+/// The rep of the parameter of a function of the compiler for an argument
+/// of `rep`. A value of `None` has no local of its own, so its parameter
+/// is uniform.
+fn arg_rep(rep: Rep) -> Rep {
+    if rep == Rep::None { Rep::Uniform } else { rep }
 }

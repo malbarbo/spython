@@ -52,12 +52,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         site: Site,
         body: impl Fn(&Self, Vec<Expr>) -> Result<Vec<Stmt>, Error> + 'a,
     ) -> Result<Expr, Error> {
-        let args: Vec<Expr> = (args.into_iter())
-            .map(|arg| match arg.rep() {
-                Rep::None => (self.coerce(arg, Rep::Uniform)).expect("a uniform value holds None"),
-                _ => arg,
-            })
-            .collect();
+        let args: Vec<Expr> = args.into_iter().map(|arg| self.as_arg(arg)).collect();
         let reps: Vec<Rep> = args.iter().map(Expr::rep).collect();
         let func = self.reserve(reps.clone(), ret);
         let params = move || {
