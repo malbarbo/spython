@@ -21,7 +21,9 @@ use ruff_text_size::{Ranged, TextRange, TextSize};
 use ty_module_resolver::{ImportingFile, ModuleName, file_to_module, resolve_module};
 use ty_project::Db;
 use ty_python_semantic::lint::LintMetadata;
-use ty_python_semantic::types::ide_support::call_signature_details;
+use ty_python_semantic::types::lowering::{
+    CallTarget, Shape, call_bindings, call_target, expr_shape,
+};
 use ty_python_semantic::types::{KnownClass, KnownFunction, Type};
 use ty_python_semantic::{HasType, SemanticModel, is_suppression_comment};
 
@@ -177,7 +179,7 @@ struct Checker<'a> {
     in_doctest: bool,
     /// The type of the return annotation of the function that the checker
     /// is in, and `None` outside a function or without the annotation.
-    return_type: Option<Type<'a>>,
+    return_type: Option<Shape>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -388,56 +390,6 @@ impl Checker<'_> {
         }
     }
 
-    /// The widest number of the members of `ty`, and `None` when a member
-    /// is not a number.
-    fn number_of_value(&self, ty: Type) -> Option<NumberClass> {
-        let db = self.model.db();
-        let env = self.model.program_environment();
-        let str_ty = KnownClass::Str.to_instance(db, &env);
-        // A gradual type is assignable to every type, `str` included.
-        let is = |member: &Type, class: KnownClass| {
-            member.is_assignable_to(db, &env, class.to_instance(db, &env))
-                && !member.is_assignable_to(db, &env, str_ty)
-        };
-        union_members(db, &ty)
-            .iter()
-            .map(|member| {
-                if is(member, KnownClass::Bool) {
-                    Some(NumberClass::Bool)
-                } else if is(member, KnownClass::Int) {
-                    Some(NumberClass::Int)
-                } else if is(member, KnownClass::Float) {
-                    Some(NumberClass::Float)
-                } else {
-                    None
-                }
-            })
-            .collect::<Option<Vec<_>>>()?
-            .into_iter()
-            .max()
-    }
-
-    /// The number that a place of type `ty` takes, and `None` when the
-    /// place takes a `bool`, takes no number or has a dynamic type.
-    fn number_of_place(&self, ty: Type) -> Option<NumberClass> {
-        let db = self.model.db();
-        let env = self.model.program_environment();
-        if self.is_dynamic(ty) {
-            return None;
-        }
-        let members = union_members(db, &ty);
-        let has = |class: KnownClass| members.contains(&class.to_instance(db, &env));
-        if has(KnownClass::Bool) {
-            None
-        } else if has(KnownClass::Float) {
-            Some(NumberClass::Float)
-        } else if has(KnownClass::Int) {
-            Some(NumberClass::Int)
-        } else {
-            None
-        }
-    }
-
     /// Reject an `int` on one side of an arithmetic operator and a `float`
     /// on the other. Only applies at teaching levels 0–3.
     fn reject_int_with_float(&mut self, left: &Expr, right: &Expr) {
@@ -445,9 +397,7 @@ impl Checker<'_> {
             return;
         }
         let numbers = [left, right].map(|operand| {
-            operand
-                .inferred_type(self.model)
-                .and_then(|ty| self.number_of_value(ty))
+            expr_shape(self.model, operand).and_then(|shape| number_of_value(&shape))
         });
         let int = match numbers {
             [Some(NumberClass::Int), Some(NumberClass::Float)] => left,
@@ -463,12 +413,13 @@ impl Checker<'_> {
         );
     }
 
-    /// Reject an `int` in a place of type `float`, and a `bool` in a place of
-    /// type `int` or `float`. Only applies at teaching levels 0–3.
+    /// Reject an `int` in a place of shape `place` that takes a `float`, and
+    /// a `bool` in a place that takes an `int` or a `float`. Only applies at
+    /// teaching levels 0–3.
     ///
     /// ty joins `bool | int` into `int` and `int | float` into `float`, so
     /// the check looks at each branch of a conditional expression on its own.
-    fn reject_number_in_place(&mut self, place: Type, value: &Expr) {
+    fn reject_number_in_place(&mut self, place: &Shape, value: &Expr) {
         if self.level >= Level::Classes {
             return;
         }
@@ -477,12 +428,11 @@ impl Checker<'_> {
             self.reject_number_in_place(place, &e.orelse);
             return;
         }
-        let Some(place_number) = self.number_of_place(place) else {
+        let Some(place_number) = number_of_place(place) else {
             return;
         };
-        let Some(value_number) = value
-            .inferred_type(self.model)
-            .and_then(|ty| self.number_of_value(ty))
+        let Some(value_number) =
+            expr_shape(self.model, value).and_then(|shape| number_of_value(&shape))
         else {
             return;
         };
@@ -526,24 +476,24 @@ impl Checker<'_> {
         if self.level >= Level::Classes {
             return;
         }
-        let db = self.model.db();
-        let Ok([signature]) = <[_; 1]>::try_from(call_signature_details(self.model, call)) else {
+        let file = match call_target(self.model, call) {
+            Some(CallTarget::Function(def) | CallTarget::Method { def, .. }) => def.file,
+            Some(CallTarget::Constructor(class)) => class.file,
+            _ => return,
+        };
+        if !self.is_program_file(file) {
+            return;
+        }
+        let Some(bindings) = call_bindings(self.model, call) else {
             return;
         };
-        let arguments = call.arguments.iter_source_order();
-        for (argument, index) in arguments.zip(&signature.argument_to_displayed_parameter_mapping) {
+        for (argument, binding) in call.arguments.iter_source_order().zip(bindings) {
             let (ArgOrKeyword::Arg(value) | ArgOrKeyword::Keyword(Keyword { value, .. })) =
                 argument;
-            let Some(parameter) = index.and_then(|index| signature.parameters.get(index)) else {
-                continue;
-            };
-            // A field of a dataclass is the definition of its parameter.
-            let in_program = parameter
-                .definition
-                .or(signature.definition)
-                .is_some_and(|definition| self.is_program_file(definition.file(db)));
-            if in_program && !value.is_starred_expr() {
-                self.reject_number_in_place(parameter.ty, value);
+            if let Some(place) = binding.parameter_shape
+                && !value.is_starred_expr()
+            {
+                self.reject_number_in_place(&place, value);
             }
         }
     }
@@ -1463,7 +1413,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                     self.in_class,
                     self.in_function,
                     self.in_doctest,
-                    self.return_type,
+                    self.return_type.take(),
                 );
                 self.in_class = false;
                 self.in_function = true;
@@ -1471,7 +1421,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 self.return_type = func
                     .returns
                     .as_ref()
-                    .and_then(|returns| returns.inferred_type(self.model));
+                    .and_then(|returns| expr_shape(self.model, &**returns));
                 self.visit_body(&func.body);
                 (
                     self.in_class,
@@ -1659,8 +1609,8 @@ impl<'a> Visitor<'a> for Checker<'_> {
             }
             Stmt::Return(ret) => {
                 if let Some(value) = &ret.value {
-                    if let Some(place) = self.return_type {
-                        self.reject_number_in_place(place, value);
+                    if let Some(place) = self.return_type.clone() {
+                        self.reject_number_in_place(&place, value);
                     }
                     self.visit_expr(value);
                 }
@@ -1684,8 +1634,8 @@ impl<'a> Visitor<'a> for Checker<'_> {
                 self.check_annotation(&ann.annotation);
                 self.check_dynamic_annotation(&ann.annotation);
                 if let Some(value) = &ann.value {
-                    if let Some(place) = ann.annotation.inferred_type(self.model) {
-                        self.reject_number_in_place(place, value);
+                    if let Some(place) = expr_shape(self.model, &*ann.annotation) {
+                        self.reject_number_in_place(&place, value);
                     }
                     self.visit_expr(value);
                 }
@@ -1911,6 +1861,50 @@ enum NumberClass {
     Bool,
     Int,
     Float,
+}
+
+/// The number of one member of a shape, and `None` when the member is not
+/// a number.
+fn number_of_member(shape: &Shape) -> Option<NumberClass> {
+    match shape {
+        Shape::Bool | Shape::BoolLit(_) => Some(NumberClass::Bool),
+        Shape::Int | Shape::IntLit(_) => Some(NumberClass::Int),
+        Shape::Float => Some(NumberClass::Float),
+        _ => None,
+    }
+}
+
+/// The members of `shape`, which are `shape` itself when it is not a union.
+fn shape_members(shape: &Shape) -> &[Shape] {
+    match shape {
+        Shape::Union(members) => members,
+        _ => std::slice::from_ref(shape),
+    }
+}
+
+/// The widest number of the members of a value of shape `shape`, and `None`
+/// when a member is not a number.
+fn number_of_value(shape: &Shape) -> Option<NumberClass> {
+    shape_members(shape)
+        .iter()
+        .map(number_of_member)
+        .collect::<Option<Vec<_>>>()?
+        .into_iter()
+        .max()
+}
+
+/// The number that a place of shape `shape` takes, and `None` when the
+/// place takes a `bool` or takes no number.
+fn number_of_place(shape: &Shape) -> Option<NumberClass> {
+    let numbers: Vec<_> = shape_members(shape)
+        .iter()
+        .filter_map(number_of_member)
+        .collect();
+    if numbers.contains(&NumberClass::Bool) {
+        None
+    } else {
+        numbers.into_iter().max()
+    }
 }
 
 /// Returns `true` if `op` is an arithmetic operator (`+`, `-`, `*`, `/`,
