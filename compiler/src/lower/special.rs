@@ -5,7 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
-use super::class::{generated_call, if_exact, param, try_if_exact, widen};
+use super::class::{generated_call, if_exact, param, try_switch, widen};
 use super::{Lowering, TypeArg, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -483,26 +483,20 @@ impl Lowering<'_, '_> {
             return self.operator_arm(node, (found, fixed), x, &other, site);
         }
         let mut body = builtins;
-        body.extend(
-            with.iter()
-                .map(|(class, found)| {
-                    try_if_exact(
-                        || operand_param(reps, 0),
-                        *class,
-                        |object| {
-                            let value = self.operator_arm(
-                                node,
-                                (*found, fixed),
-                                object,
-                                &|| operand_param(reps, 1),
-                                Site::NONE,
-                            )?;
-                            Ok(vec![Stmt::Return(Some(value))])
-                        },
-                    )
-                })
-                .collect::<Result<Vec<_>, Error>>()?,
-        );
+        body.push(try_switch(
+            || operand_param(reps, 0),
+            with,
+            |found, object| {
+                let value = self.operator_arm(
+                    node,
+                    (found, fixed),
+                    object,
+                    &|| operand_param(reps, 1),
+                    Site::NONE,
+                )?;
+                Ok(vec![Stmt::Return(Some(value))])
+            },
+        )?);
         body.push(Stmt::Return(Some(Expr::NotImplemented)));
         let func = self.operands_func(reps, Rep::Uniform, body);
         Ok(self.operands_call(func, [x, y], Rep::Uniform, site))
