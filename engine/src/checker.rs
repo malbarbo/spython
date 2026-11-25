@@ -22,7 +22,7 @@ use ty_module_resolver::{ImportingFile, ModuleName, file_to_module, resolve_modu
 use ty_project::Db;
 use ty_python_semantic::lint::LintMetadata;
 use ty_python_semantic::types::lowering::{
-    CallTarget, Shape, call_bindings, call_target, expr_shape,
+    CallTarget, Shape, call_bindings, call_target, expr_shape, slot_shape,
 };
 use ty_python_semantic::types::{KnownClass, KnownFunction, Type};
 use ty_python_semantic::{HasType, SemanticModel, is_suppression_comment};
@@ -455,6 +455,30 @@ impl Checker<'_> {
                     .to_owned(),
             ),
             _ => {}
+        }
+    }
+
+    /// Check `value` with [`Self::reject_number_in_place`] against the
+    /// declared type of the assignment target `target`. A tuple or list
+    /// target takes the items of a tuple or list value of the same length one
+    /// by one.
+    fn reject_number_in_target(&mut self, target: &Expr, value: &Expr) {
+        if self.level >= Level::Classes {
+            return;
+        }
+        let Some(targets) = sequence_items(target) else {
+            if let Some(place) = slot_shape(self.model, target) {
+                self.reject_number_in_place(&place, value);
+            }
+            return;
+        };
+        if let Some(values) = sequence_items(value)
+            && targets.len() == values.len()
+            && !targets.iter().chain(values).any(Expr::is_starred_expr)
+        {
+            for (target, value) in targets.iter().zip(values) {
+                self.reject_number_in_target(target, value);
+            }
         }
     }
 
@@ -1622,6 +1646,7 @@ impl<'a> Visitor<'a> for Checker<'_> {
                     }
                 }
                 for target in &assign.targets {
+                    self.reject_number_in_target(target, &assign.value);
                     self.visit_assign_target_subexprs(target);
                 }
                 self.visit_expr(&assign.value);
@@ -1861,6 +1886,16 @@ enum NumberClass {
     Bool,
     Int,
     Float,
+}
+
+/// The items of a tuple or list display, and `None` for any other
+/// expression.
+fn sequence_items(expr: &Expr) -> Option<&[Expr]> {
+    match expr {
+        Expr::Tuple(tuple) => Some(&tuple.elts),
+        Expr::List(list) => Some(&list.elts),
+        _ => None,
+    }
 }
 
 /// The number of one member of a shape, and `None` when the member is not

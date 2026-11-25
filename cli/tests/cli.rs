@@ -2198,6 +2198,36 @@ fn level3_rejects_an_int_where_a_float_goes() {
 }
 
 #[test]
+fn level3_rejects_an_int_assigned_to_a_float() {
+    let (_, err, success) = run_level(
+        3,
+        indoc! {"
+        from dataclasses import dataclass
+
+        @dataclass
+        class Point:
+            x: float
+
+        def f(p: Point) -> float:
+            t: float = 0.0
+            t = 1
+            p.x = 3
+            a: float = 0.0
+            b: float = 0.0
+            a, b = 1, 2.0
+            print(t, a, b)
+            return 0.0
+    "},
+    );
+    assert!(!success);
+    assert_eq!(
+        err.matches("error[int-as-float]").count(),
+        3,
+        "stderr: {err}"
+    );
+}
+
+#[test]
 fn level3_allows_an_int_in_a_function_of_a_library() {
     let (out, err, success) = run_level(
         3,
