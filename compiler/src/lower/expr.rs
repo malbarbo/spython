@@ -453,10 +453,18 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The list of the literal `list`, whose type the checker gives, as the
-    /// annotation of `xs: list[int] = [True]` does.
+    /// annotation of `xs: list[int] = [True]` does. A literal that fits more
+    /// than one list of a union, as `[True]` for `list[int] | list[bool]`,
+    /// takes the first one.
     fn list(&self, expr: &ast::Expr, list: &ast::ExprList) -> Result<Expr, Error> {
-        let rep = self.rep_of(expr_shape(self.model(), expr));
-        let Some(class) = rep.and_then(|rep| self.list_class(rep)) else {
+        let class = match expr_shape(self.model(), expr) {
+            Some(Shape::Union(types)) => types.into_iter().find_map(|shape| {
+                self.rep_of(Some(shape))
+                    .and_then(|rep| self.list_class(rep))
+            }),
+            shape => self.rep_of(shape).and_then(|rep| self.list_class(rep)),
+        };
+        let Some(class) = class else {
             return Err(unsupported(list, "a list of this type"));
         };
         let site = self.site(expr.range());
