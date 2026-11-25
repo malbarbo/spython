@@ -557,7 +557,7 @@ impl Checker<'_> {
     /// the standard library or of `spython` stays out, so `math.sqrt(2)` is
     /// fine.
     fn check_number_arguments(&mut self, call: &ExprCall) {
-        if self.level >= Level::Classes {
+        if self.level >= Level::Classes || call.arguments.is_empty() {
             return;
         }
         let in_program = match call_target(self.model, call) {
