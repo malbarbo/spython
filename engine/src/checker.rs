@@ -12,9 +12,9 @@ use std::collections::{HashMap, HashSet};
 use ruff_python_ast::token::{TokenKind, Tokens};
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_pattern, walk_stmt};
 use ruff_python_ast::{
-    ArgOrKeyword, CmpOp, Comprehension, Decorator, Expr, ExprCall, ExprContext, Keyword, Number,
-    Operator, Parameter, Parameters, Pattern, Stmt, StmtAssign, StmtClassDef, StmtFunctionDef,
-    TypeParams, UnaryOp,
+    ArgOrKeyword, CmpOp, Comprehension, Decorator, Expr, ExprCall, ExprContext, ExprList,
+    ExprListComp, ExprSet, ExprSetComp, ExprTuple, Keyword, Number, Operator, Parameter,
+    Parameters, Pattern, Stmt, StmtAssign, StmtClassDef, StmtFunctionDef, TypeParams, UnaryOp,
 };
 use ruff_python_stdlib::str as stdlib_str;
 use ruff_text_size::{Ranged, TextRange, TextSize};
@@ -423,10 +423,63 @@ impl Checker<'_> {
         if self.level >= Level::Classes {
             return;
         }
-        if let Expr::If(e) = value {
-            self.reject_number_in_place(place, &e.body);
-            self.reject_number_in_place(place, &e.orelse);
-            return;
+        let members = shape_members(place);
+        match value {
+            Expr::If(e) => {
+                self.reject_number_in_place(place, &e.body);
+                self.reject_number_in_place(place, &e.orelse);
+                return;
+            }
+            Expr::Tuple(ExprTuple { elts, .. })
+                if !elts.iter().any(Expr::is_starred_expr)
+                    && let Some(items) = members.iter().find_map(|member| match member {
+                        Shape::Tuple(items) if items.len() == elts.len() => Some(items),
+                        _ => None,
+                    }) =>
+            {
+                for (item, elt) in items.iter().zip(elts) {
+                    self.reject_number_in_place(item, elt);
+                }
+                return;
+            }
+            Expr::List(ExprList { elts, .. })
+            | Expr::Set(ExprSet { elts, .. })
+            | Expr::Tuple(ExprTuple { elts, .. }) => {
+                if let Some(item) = item_shape(members, value) {
+                    self.reject_number_in_items(item, elts);
+                }
+                return;
+            }
+            Expr::ListComp(ExprListComp { elt, .. }) | Expr::SetComp(ExprSetComp { elt, .. }) => {
+                if let Some(item) = item_shape(members, value) {
+                    self.reject_number_in_place(item, elt);
+                }
+                return;
+            }
+            Expr::Dict(_) | Expr::DictComp(_) => {
+                let Some((key, item)) = members.iter().find_map(|member| match member {
+                    Shape::Dict(key, item) => Some((&**key, &**item)),
+                    _ => None,
+                }) else {
+                    return;
+                };
+                if let Expr::Dict(dict) = value {
+                    // An entry without a key is a `**mapping`.
+                    for entry in &dict.items {
+                        if let Some(k) = &entry.key {
+                            self.reject_number_in_place(key, k);
+                            self.reject_number_in_place(item, &entry.value);
+                        }
+                    }
+                } else if let Expr::DictComp(comp) = value {
+                    if let Some(k) = &comp.key {
+                        self.reject_number_in_place(key, k);
+                    }
+                    self.reject_number_in_place(item, &comp.value);
+                }
+                return;
+            }
+            _ => {}
         }
         let Some(place_number) = number_of_place(place) else {
             return;
@@ -455,6 +508,14 @@ impl Checker<'_> {
                     .to_owned(),
             ),
             _ => {}
+        }
+    }
+
+    /// Check each item of a display against the shape `item`. A starred
+    /// item stays out.
+    fn reject_number_in_items(&mut self, item: &Shape, items: &[Expr]) {
+        for value in items.iter().filter(|value| !value.is_starred_expr()) {
+            self.reject_number_in_place(item, value);
         }
     }
 
@@ -1896,6 +1957,18 @@ fn sequence_items(expr: &Expr) -> Option<&[Expr]> {
         Expr::List(list) => Some(&list.elts),
         _ => None,
     }
+}
+
+/// The shape of the items of the first member of `members` that a list,
+/// set or tuple display `value` can be: a `list`, a `set` or a tuple of any
+/// length.
+fn item_shape<'s>(members: &'s [Shape], value: &Expr) -> Option<&'s Shape> {
+    members.iter().find_map(|member| match (member, value) {
+        (Shape::List(item), Expr::List(_) | Expr::ListComp(_))
+        | (Shape::Set(item), Expr::Set(_) | Expr::SetComp(_))
+        | (Shape::TupleOf(item), Expr::Tuple(_)) => Some(&**item),
+        _ => None,
+    })
 }
 
 /// The number of one member of a shape, and `None` when the member is not

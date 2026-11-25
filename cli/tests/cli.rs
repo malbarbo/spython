@@ -2228,6 +2228,35 @@ fn level3_rejects_an_int_assigned_to_a_float() {
 }
 
 #[test]
+fn level3_rejects_a_number_in_the_items_of_a_display() {
+    let (_, err, success) = run_level(
+        3,
+        indoc! {"
+        def f(c: bool, more: dict[str, float]) -> list[float]:
+            ys: list[float] = [1, 2.0, *[3.0]]
+            zs: tuple[float, float] = (1, 2.0)
+            ws: tuple[float, ...] = (1.0, 2)
+            s: set[float] = {x for x in [3]}
+            d: dict[str, float] = {'a': 1, **more}
+            ns: list[int] = [True, 2]
+            print(ys, zs, ws, s, d, ns)
+            return [3 if c else 3.5]
+    "},
+    );
+    assert!(!success);
+    assert_eq!(
+        err.matches("error[int-as-float]").count(),
+        6,
+        "stderr: {err}"
+    );
+    assert_eq!(
+        err.matches("error[bool-as-number]").count(),
+        1,
+        "stderr: {err}"
+    );
+}
+
+#[test]
 fn level3_allows_an_int_in_a_function_of_a_library() {
     let (out, err, success) = run_level(
         3,
