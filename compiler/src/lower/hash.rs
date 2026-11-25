@@ -167,42 +167,22 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// The function that gives the `hash` of a uniform value, which
-    /// [`Self::define_uniform_hash`] writes.
+    /// The function that gives the `hash` of a uniform value. The code
+    /// tests the exact class of an object against each class whose objects
+    /// the program makes, and a value of another type has the `hash` of its
+    /// type.
     fn uniform_hash(&self) -> FuncId {
-        let known = (self.uniform_hash.borrow().as_ref()).map(|(func, _)| *func);
-        known.unwrap_or_else(|| {
-            let func = self.reserve(vec![Rep::Uniform], Rep::Hash);
-            *self.uniform_hash.borrow_mut() = Some((func, None));
-            func
-        })
+        if let Some(func) = self.uniform_hash.get() {
+            return func;
+        }
+        let func = self.reserve(vec![Rep::Uniform], Rep::Hash);
+        self.uniform_hash.set(Some(func));
+        self.define_later(func, Self::made_classes, Self::uniform_hash_body);
+        func
     }
 
-    /// Returns `true` if the program made an object of a class that the
-    /// code of [`Self::uniform_hash`] does not test, `false` otherwise.
-    pub(super) fn uniform_hash_stale(&self) -> bool {
-        (self.uniform_hash.borrow().as_ref())
-            .is_some_and(|(_, made)| made.as_ref() != Some(&self.made_classes()))
-    }
-
-    /// Writes the code of [`Self::uniform_hash`] when its classes changed.
-    /// The code tests the exact class of an object against each class whose
-    /// objects the program makes, and a value of another type has the
-    /// `hash` of its type. Returns `true` if it writes the code, `false`
-    /// otherwise.
-    pub(super) fn define_uniform_hash(&self) -> Result<bool, Error> {
-        let made = self.made_classes();
-        // An arm may make a class, and the code gets its arm in the next
-        // round.
-        let func = (self.uniform_hash.borrow_mut().as_mut()).and_then(|(func, known)| {
-            (known.as_ref() != Some(&made)).then(|| {
-                *known = Some(made.clone());
-                *func
-            })
-        });
-        let Some(func) = func else {
-            return Ok(false);
-        };
+    /// The code of [`Self::uniform_hash`] for the classes of `made`.
+    fn uniform_hash_body(&self, made: Vec<ClassId>) -> Result<Vec<Stmt>, Error> {
         let uniform = || param(0, Rep::Uniform);
         // `None` stands for a class without a `hash`.
         let mut arms = Vec::new();
@@ -213,7 +193,7 @@ impl Lowering<'_, '_> {
                 _ => arms.push((class, Some(self.exact_hash(class)?))),
             }
         }
-        let body = vec![
+        Ok(vec![
             try_switch(uniform, arms, |hash, object| {
                 let value = match hash {
                     Some(hash) => generated_call(
@@ -229,9 +209,7 @@ impl Lowering<'_, '_> {
                 Ok(vec![Stmt::Return(Some(value))])
             })?,
             Stmt::Return(Some(Expr::Hash(Box::new(uniform())))),
-        ];
-        self.define(func, false, body);
-        Ok(true)
+        ])
     }
 
     /// Where the `hash` of an object of exactly `class` comes from, the

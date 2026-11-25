@@ -829,86 +829,69 @@ impl Lowering<'_, '_> {
     /// class that converts to `target` as a tuple of `target`. When `seen`
     /// is `true`, the program sees the tuple, and a `NamedTuple` of another
     /// type stops the program, since a new tuple would lose its class. Its
-    /// code waits for [`Self::define_normalizers`].
+    /// code waits for a later round.
     fn normalizer(&self, target: ClassId, seen: bool) -> FuncId {
         let found = self
             .classes
             .borrow()
             .normalizers
             .iter()
-            .find(|(class, shown, ..)| *class == target && *shown == seen)
-            .map(|(_, _, func, _)| *func);
+            .find(|(class, shown, _)| *class == target && *shown == seen)
+            .map(|(_, _, func)| *func);
         found.unwrap_or_else(|| {
             let func = self.reserve_quiet(vec![Rep::Uniform], Rep::Uniform);
-            let mut classes = self.classes.borrow_mut();
-            classes.normalizers.push((target, seen, func, 0));
+            (self.classes.borrow_mut().normalizers).push((target, seen, func));
+            self.define_later(
+                func,
+                |this| this.class_count(),
+                move |this, count| Ok(this.normalizer_body(target, seen, count)),
+            );
             func
         })
     }
 
-    /// Gives each function of [`Self::normalizer`] the code for the classes
-    /// of the program, once more for a function whose code knows fewer
-    /// classes than there are. Returns `true` if it gives code, `false`
-    /// otherwise.
-    pub(super) fn define_normalizers(&self) -> bool {
-        let mut defined = false;
-        let mut i = 0;
-        loop {
-            let count = self.classes.borrow().list.len();
-            let next = self.classes.borrow().normalizers.get(i).copied();
-            let Some((target, seen, func, known)) = next else {
-                break;
-            };
-            i += 1;
-            if known == count {
+    /// The code of [`Self::normalizer`] of `target` and `seen`, for the
+    /// first `count` classes of the program.
+    fn normalizer_body(&self, target: ClassId, seen: bool, count: usize) -> Vec<Stmt> {
+        let uniform = || param(0, Rep::Uniform);
+        let mut arms = vec![(target, Normalize::Keep)];
+        for class in (0..count).map(ClassId::new) {
+            if class == target || !self.is_tuple_like(class) {
                 continue;
             }
-            let uniform = || param(0, Rep::Uniform);
-            let mut arms = vec![(target, Normalize::Keep)];
-            for class in (0..count).map(ClassId::new) {
-                if class == target || !self.is_tuple_like(class) {
+            let arm = if self.descends(class, target) {
+                Normalize::Keep
+            } else if seen && self.is_named_tuple_class(class) {
+                if self.tuple_conversion(class, target).is_none() {
                     continue;
                 }
-                let arm = if self.descends(class, target) {
-                    Normalize::Keep
-                } else if seen && self.is_named_tuple_class(class) {
-                    if self.tuple_conversion(class, target).is_none() {
-                        continue;
-                    }
-                    Normalize::Refuse
-                } else {
-                    let Some(convert) = self.tuple_conversion(class, target) else {
-                        continue;
-                    };
-                    Normalize::Convert(convert)
+                Normalize::Refuse
+            } else {
+                let Some(convert) = self.tuple_conversion(class, target) else {
+                    continue;
                 };
-                arms.push((class, arm));
-            }
-            let switch = switch(uniform, arms, |arm, object| match arm {
-                Normalize::Keep => vec![Stmt::Return(Some(uniform()))],
-                Normalize::Refuse => vec![Stmt::Raise {
-                    class: Class::Limit,
-                    arg: Some(Expr::Str(
-                        "the NamedTuple cannot become a tuple of another type".to_owned(),
-                    )),
-                    site: Site::NONE,
-                }],
-                Normalize::Convert(convert) => {
-                    let converted = quiet_call(convert, vec![object], Rep::Object(target));
-                    vec![Stmt::Return(Some(Expr::Widen {
-                        value: Box::new(converted),
-                        rep: Rep::Uniform,
-                    }))]
-                }
-            });
-            let body = vec![switch, Stmt::Return(Some(uniform()))];
-            self.define(func, false, body);
-            let mut classes = self.classes.borrow_mut();
-            let entry = classes.normalizers.get_mut(i - 1).expect("a normalizer");
-            entry.3 = count;
-            defined = true;
+                Normalize::Convert(convert)
+            };
+            arms.push((class, arm));
         }
-        defined
+        let switch = switch(uniform, arms, |arm, object| match arm {
+            Normalize::Keep => vec![Stmt::Return(Some(uniform()))],
+            Normalize::Refuse => vec![Stmt::Raise {
+                class: Class::Limit,
+                arg: Some(Expr::Str(
+                    "the NamedTuple cannot become a tuple of another type".to_owned(),
+                )),
+                site: Site::NONE,
+            }],
+            Normalize::Convert(convert) => {
+                let converted = quiet_call(convert, vec![object], Rep::Object(target));
+                vec![Stmt::Return(Some(Expr::Widen {
+                    value: Box::new(converted),
+                    rep: Rep::Uniform,
+                }))]
+            }
+        });
+        vec![switch, Stmt::Return(Some(uniform()))]
     }
 
     /// A function that the compiler writes, as [`Self::generated`] does,

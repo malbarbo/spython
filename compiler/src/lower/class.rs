@@ -66,8 +66,8 @@ pub(super) struct Classes<'a> {
     pub optional_conversions: HashMap<(ClassId, ClassId), FuncId>,
     /// The function that converts a uniform value that holds a tuple to a
     /// tuple of a class, by the class and whether the program sees the
-    /// tuple, with the number of classes that its code knows.
-    pub normalizers: Vec<(ClassId, bool, FuncId, usize)>,
+    /// tuple.
+    pub normalizers: Vec<(ClassId, bool, FuncId)>,
     /// The function that tells whether a tuple of a class and a tuple of
     /// another class are equal, by the two classes.
     pub tuple_eqs: HashMap<(ClassId, ClassId), FuncId>,

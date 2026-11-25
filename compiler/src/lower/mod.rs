@@ -114,9 +114,9 @@ pub(crate) fn lower(
         uniform_repr: Cell::new(false),
         object_str: Cell::new(false),
         annotation: Cell::new(None),
-        uniform_hash: RefCell::new(None),
+        uniform_hash: Cell::new(None),
         late: RefCell::new(Vec::new()),
-        late_classes: Cell::new(0),
+        late_seen: Cell::new((0, 0, 0)),
         reads_classes: Cell::new(false),
         program_node: Cell::new(None),
     };
@@ -161,22 +161,13 @@ pub(crate) fn lower(
         let eqs = lowering.declare_copy_eqs();
         let methods = lowering.declare_copy_methods()?;
         let tuple_eqs = lowering.declare_tuple_eqs()?;
-        let structurals = lowering.define_structural()?;
-        let hash = lowering.define_uniform_hash()?;
         let late = lowering.define_late()?;
-        let normalizers = lowering.define_normalizers();
         lowering.lower_queue(&mut funcs)?;
         if !resolved
             && !eqs
             && !methods
-            && !normalizers
             && !tuple_eqs
-            && !structurals
-            && !hash
             && !late
-            // The lowering of a function may ask for the `hash` of a
-            // uniform value after the round wrote its code.
-            && !lowering.uniform_hash_stale()
             && !lowering.late_stale()
             && !pending(&str_repr, with_repr)
             && !pending_str(with_str)
@@ -382,14 +373,13 @@ struct Lowering<'a, 'db> {
     /// when the call is the value.
     annotation: Cell<Option<(File, TextRange, Rep)>>,
     /// The function that gives the `hash` of a uniform value, once a table
-    /// needs it, with the classes that its code tests, and `None` until
-    /// [`Lowering::define_uniform_hash`] writes it.
-    uniform_hash: RefCell<Option<(FuncId, Option<Vec<ClassId>>)>>,
+    /// needs it.
+    uniform_hash: Cell<Option<FuncId>>,
     /// The functions whose code tests a value against each class of the
     /// program.
     late: RefCell<Vec<late::Late<'a, 'db>>>,
-    /// The count of classes when [`Lowering::define_late`] last ran.
-    late_classes: Cell<usize>,
+    /// What [`Lowering::define_late`] saw when it last ran.
+    late_seen: Cell<(usize, usize, usize)>,
     /// Whether the lowering read the list of all the classes, which
     /// [`Lowering::reading_classes`] tells.
     reads_classes: Cell<bool>,

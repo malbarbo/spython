@@ -20,15 +20,22 @@ type Code<'a, 'db> = Rc<dyn Fn(&Lowering<'a, 'db>) -> Result<Option<Vec<Stmt>>, 
 #[derive(Clone)]
 pub(super) struct Late<'a, 'db> {
     func: FuncId,
-    /// The file, the type variables and the operators of the code that
-    /// asked for the function, which the code reads again.
+    /// The code that asked for the function, and `None` for code that
+    /// reads nothing of it.
+    asker: Option<Asker<'a, 'db>>,
+    code: Code<'a, 'db>,
+}
+
+/// The code that asked for a [`Late`] function, whose context the code of
+/// the function reads again.
+#[derive(Clone)]
+struct Asker<'a, 'db> {
     unit: &'a Unit<'a, 'db>,
     types: Vec<(String, TypeArg)>,
     ops: Vec<(String, Op)>,
     /// The expression of the program that asked for the function, where an
     /// error of a later round points.
     origin: Option<TextRange>,
-    code: Code<'a, 'db>,
 }
 
 impl<'a, 'db> Lowering<'a, 'db> {
@@ -60,48 +67,88 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let code = body(self, found.clone())?;
         let func = self.generated(reps, ret, code);
         if any {
-            let known = RefCell::new(found);
-            let code: Code<'a, 'db> = Rc::new(move |this| {
-                let classes = classes(this);
-                if *known.borrow() == classes {
-                    return Ok(None);
-                }
-                known.replace(classes.clone());
-                body(this, classes).map(Some)
-            });
-            self.late.borrow_mut().push(Late {
-                func,
+            let asker = Asker {
                 unit: self.unit.get(),
                 types: self.types.borrow().clone(),
                 ops: self.ops.borrow().clone(),
                 origin: self.program_node.get(),
-                code,
-            });
+            };
+            self.push_late(func, Some(asker), Some(found), classes, body);
         }
         Ok(generated_call(func, args, ret, site))
     }
 
-    /// Returns `true` if the program has a class that the code of a late
-    /// function may not test, `false` otherwise.
+    /// Gives `func` in a later round the code that `body` gives for what
+    /// `classes` gives, and writes it again whenever that changes. The code
+    /// reads the parameters as the first locals.
+    pub(super) fn define_later<C: Clone + PartialEq + 'a>(
+        &self,
+        func: FuncId,
+        classes: impl Fn(&Self) -> C + 'a,
+        body: impl Fn(&Self, C) -> Result<Vec<Stmt>, Error> + 'a,
+    ) {
+        self.push_late(func, None, None, classes, body);
+    }
+
+    /// Adds the [`Late`] function `func`, whose code knows the classes of
+    /// `known`.
+    fn push_late<C: Clone + PartialEq + 'a>(
+        &self,
+        func: FuncId,
+        asker: Option<Asker<'a, 'db>>,
+        known: Option<C>,
+        classes: impl Fn(&Self) -> C + 'a,
+        body: impl Fn(&Self, C) -> Result<Vec<Stmt>, Error> + 'a,
+    ) {
+        let known = RefCell::new(known);
+        let code: Code<'a, 'db> = Rc::new(move |this| {
+            let classes = classes(this);
+            if known.borrow().as_ref() == Some(&classes) {
+                return Ok(None);
+            }
+            known.replace(Some(classes.clone()));
+            body(this, classes).map(Some)
+        });
+        self.late.borrow_mut().push(Late { func, asker, code });
+    }
+
+    /// Returns `true` if the program has a class or a late function that
+    /// the last [`Self::define_late`] did not see, `false` otherwise.
     pub(super) fn late_stale(&self) -> bool {
-        !self.late.borrow().is_empty() && self.late_classes.get() < self.class_count()
+        self.late_seen.get() != self.late_state()
+    }
+
+    /// The count of late functions, of classes, and of classes whose
+    /// objects the program makes. The classes that the code of a late
+    /// function tests depend on nothing else, and each count only grows.
+    fn late_state(&self) -> (usize, usize, usize) {
+        let classes = self.classes.borrow();
+        let late = self.late.borrow().len();
+        (late, classes.list.len(), classes.instantiated.len())
     }
 
     /// Writes again the code of each late function whose classes changed.
     /// Returns `true` if it writes one, `false` otherwise.
     pub(super) fn define_late(&self) -> Result<bool, Error> {
-        self.late_classes.set(self.class_count());
+        self.late_seen.set(self.late_state());
         let mut wrote = false;
         for i in 0.. {
             let Some(late) = self.late.borrow().get(i).cloned() else {
                 break;
             };
-            let node = self.program_node.replace(late.origin);
-            let raises = self.raises.get();
-            let code = self.in_context(late.unit, late.types, late.ops, || (late.code)(self));
-            self.raises.set(raises);
-            self.program_node.set(node);
-            if let Some(code) = at_origin(late.origin, late.unit.prelude.is_some(), code)? {
+            let code = match late.asker {
+                None => (late.code)(self),
+                Some(asker) => {
+                    let node = self.program_node.replace(asker.origin);
+                    let raises = self.raises.get();
+                    let (unit, types, ops) = (asker.unit, asker.types, asker.ops);
+                    let code = self.in_context(unit, types, ops, || (late.code)(self));
+                    self.raises.set(raises);
+                    self.program_node.set(node);
+                    at_origin(asker.origin, unit.prelude.is_some(), code)
+                }
+            };
+            if let Some(code) = code? {
                 self.define(late.func, false, code);
                 wrote = true;
             }
@@ -109,7 +156,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(wrote)
     }
 
-    fn class_count(&self) -> usize {
+    pub(super) fn class_count(&self) -> usize {
         self.classes.borrow().list.len()
     }
 }

@@ -16,16 +16,10 @@ use super::{Lowering, TypeArg, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
 
-/// A function that calls a method on a uniform value of a structural type,
-/// which [`Lowering::define_structural`] writes.
+/// A function that calls a method on a uniform value of a structural type.
 pub(super) struct Structural {
     call: Call,
-    /// The node of the first call. A refusal of the code points at it.
-    node: TextRange,
     func: FuncId,
-    /// The classes that the code of the function tests, and `None` until
-    /// [`Lowering::define_structural`] writes it.
-    made: Option<Vec<ClassId>>,
 }
 
 /// What a [`Structural`] does, which tells two functions apart.
@@ -335,45 +329,26 @@ impl Lowering<'_, '_> {
                 .chain(call.args.iter().copied())
                 .collect();
             let func = self.reserve(params, call.ret);
-            self.structurals.borrow_mut().push(Structural {
-                call,
-                node: node.range(),
+            let kind = call.kind;
+            (self.structurals.borrow_mut()).push(Structural {
+                call: call.clone(),
                 func,
-                made: None,
             });
+            // A refusal of the code points at the first call. An arm may
+            // make a class, as an adapter of an iterator, and the function
+            // gets the arm of the class in a later round.
+            let node = node.range();
+            self.define_later(
+                func,
+                move |this| {
+                    (this.made_classes().into_iter())
+                        .filter(|&class| this.takes(kind, class))
+                        .collect()
+                },
+                move |this, made| this.structural_body(&call, node, made),
+            );
             func
         })
-    }
-
-    /// Writes the code of each function of [`Self::structural_func`] whose
-    /// classes changed. Returns `true` if it writes a function, `false`
-    /// otherwise.
-    pub(super) fn define_structural(&self) -> Result<bool, Error> {
-        let mut defined = false;
-        let mut i = 0;
-        loop {
-            let Some(kind) = (self.structurals.borrow().get(i)).map(|known| known.call.kind) else {
-                break;
-            };
-            // An arm may make a class, as an adapter of an iterator, and the
-            // function gets the arm of the class in the next round.
-            let made: Vec<ClassId> = (self.made_classes().into_iter())
-                .filter(|&class| self.takes(kind, class))
-                .collect();
-            let stale = (self.structurals.borrow_mut().get_mut(i)).and_then(|known| {
-                (known.made.as_ref() != Some(&made)).then(|| {
-                    known.made = Some(made.clone());
-                    (known.call.clone(), known.node, known.func)
-                })
-            });
-            i += 1;
-            if let Some((call, node, func)) = stale {
-                let body = self.structural_body(&call, node, made)?;
-                self.define(func, false, body);
-                defined = true;
-            }
-        }
-        Ok(defined)
     }
 
     /// The code of the function of `call`, with an arm for a `str` and for
