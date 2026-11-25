@@ -57,6 +57,23 @@ fn a_str_takes_a_format() {
 
 /// Each example of the docstring raises, or gives a value, as CPython does.
 #[test]
+fn an_object_takes_a_format_of_a_class_that_a_later_function_makes() {
+    same_as_cpython(
+        "an_object_takes_a_format_of_a_class_that_a_later_function_makes",
+        indoc! {"
+            def text(o: object) -> str:
+                return f'{o:>12}|'
+
+            def later() -> None:
+                print(text((7,)), text([1]), text({'a': 1}))
+
+            print(text(1))
+            later()
+        "},
+    );
+}
+
+#[test]
 fn a_wrong_format_raises() {
     same_as_the_runner(
         "a_wrong_format_raises",

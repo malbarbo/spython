@@ -10,7 +10,7 @@ use super::class::{generated_call, param, switch};
 use super::expr::{joined, push_literal};
 use super::prelude::{PRIMITIVES, primitive_tests};
 use super::{Error, Held, Lowering, expr_shape, read_held, unsupported};
-use crate::ir::{Expr, FuncId, Rep, Site, Stmt};
+use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
 
 impl Lowering<'_, '_> {
     /// `format(value)` or `format(value, format_spec)`.
@@ -58,8 +58,20 @@ impl Lowering<'_, '_> {
                 Rep::Str,
                 site,
             )),
-            Rep::ObjectOrNone(_) | Rep::StrOrNone | Rep::Uniform => {
-                let func = self.union_format(node, rep)?;
+            Rep::Uniform => {
+                let shape = expr_shape(self.model(), node);
+                let classes = move |this: &Self| this.uniform_classes(shape.clone(), |_| true);
+                let (found, any) = self.reading_classes(|| classes(self));
+                if any {
+                    return self.late_call(vec![lowered, spec], Rep::Str, site, move |this, _| {
+                        this.union_format_body(rep, classes(this))
+                    });
+                }
+                let func = self.union_format(rep, found)?;
+                Ok(generated_call(func, vec![lowered, spec], Rep::Str, site))
+            }
+            Rep::ObjectOrNone(_) | Rep::StrOrNone => {
+                let func = self.union_format(rep, Vec::new())?;
                 Ok(generated_call(func, vec![lowered, spec], Rep::Str, site))
             }
             _ => Err(unsupported(node, "a format of this type")),
@@ -88,17 +100,21 @@ impl Lowering<'_, '_> {
     }
 
     /// The function that gives the `format` of a value of `rep`, a union
-    /// whose type `node` gives, with a format. It tests the type of the
-    /// value when it runs.
-    fn union_format(&self, node: &ast::Expr, rep: Rep) -> Result<FuncId, Error> {
-        let classes = match rep {
-            Rep::Uniform => self.uniform_classes(expr_shape(self.model(), node), |_| true),
-            _ => Vec::new(),
-        };
+    /// that may be an object of each class of `classes`, with a format. It
+    /// tests the type of the value when it runs.
+    fn union_format(&self, rep: Rep, classes: Vec<ClassId>) -> Result<FuncId, Error> {
         let key = (rep, classes);
         if let Some(&func) = self.classes.borrow().union_formats.get(&key) {
             return Ok(func);
         }
+        let body = self.union_format_body(rep, key.1.clone())?;
+        let func = self.generated(vec![rep, Rep::Str], Rep::Str, body);
+        self.classes.borrow_mut().union_formats.insert(key, func);
+        Ok(func)
+    }
+
+    /// The code of [`Self::union_format`].
+    fn union_format_body(&self, rep: Rep, classes: Vec<ClassId>) -> Result<Vec<Stmt>, Error> {
         // The call gives the site, so each union of the same classes
         // shares the function.
         let site = Site::NONE;
@@ -132,7 +148,7 @@ impl Lowering<'_, '_> {
                 body.push(Stmt::Return(Some(text)));
             }
             _ => {
-                let arms = (key.1.iter()).map(|&class| (class, self.class_format(class)));
+                let arms = (classes.iter()).map(|&class| (class, self.class_format(class)));
                 body.push(switch(value, arms, |func, object| {
                     let text = generated_call(func, vec![object, spec()], Rep::Str, site);
                     vec![Stmt::Return(Some(text))]
@@ -156,9 +172,7 @@ impl Lowering<'_, '_> {
                 body.push(Stmt::Unreachable);
             }
         }
-        let func = self.generated(vec![rep, Rep::Str], Rep::Str, body);
-        self.classes.borrow_mut().union_formats.insert(key, func);
-        Ok(func)
+        Ok(body)
     }
 }
 
