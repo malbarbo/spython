@@ -7,7 +7,7 @@ use ruff_text_size::{Ranged, TextRange};
 
 use ty_python_semantic::types::lowering::Shape;
 
-use super::class::{Kind, generated_call, param, switch, widen};
+use super::class::{Kind, generated_call, param, try_switch, widen};
 use super::{Error, Lowering, unsupported};
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
 
@@ -204,33 +204,30 @@ impl Lowering<'_, '_> {
             return Ok(false);
         };
         let uniform = || param(0, Rep::Uniform);
-        let mut hashable = Vec::new();
-        let mut unhashable = Vec::new();
+        // `None` stands for a class without a `hash`.
+        let mut arms = Vec::new();
         for class in made {
             match self.hash_source(class) {
                 Source::Identity => {}
-                Source::Unhashable => {
-                    let raise =
-                        self.prelude_call_at("dict", "unhashable", vec![uniform()], Site::NONE)?;
-                    unhashable.push((class, raise));
-                }
-                _ => hashable.push((class, self.exact_hash(class)?)),
+                Source::Unhashable => arms.push((class, None)),
+                _ => arms.push((class, Some(self.exact_hash(class)?))),
             }
         }
-        // An object without a `hash` raises, so its test goes after the
-        // tests of the objects that have one.
         let body = vec![
-            switch(uniform, hashable, |hash, object| {
-                vec![Stmt::Return(Some(generated_call(
-                    hash,
-                    vec![widen(object, self.self_rep(hash))],
-                    Rep::Hash,
-                    Site::NONE,
-                )))]
-            }),
-            switch(uniform, unhashable, |raise, _| {
-                vec![Stmt::Return(Some(raise))]
-            }),
+            try_switch(uniform, arms, |hash, object| {
+                let value = match hash {
+                    Some(hash) => generated_call(
+                        hash,
+                        vec![widen(object, self.self_rep(hash))],
+                        Rep::Hash,
+                        Site::NONE,
+                    ),
+                    None => {
+                        self.prelude_call_at("dict", "unhashable", vec![uniform()], Site::NONE)?
+                    }
+                };
+                Ok(vec![Stmt::Return(Some(value))])
+            })?,
             Stmt::Return(Some(Expr::Hash(Box::new(uniform())))),
         ];
         self.define(func, false, body);
