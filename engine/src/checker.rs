@@ -2394,7 +2394,7 @@ struct Explanation {
     note: &'static str,
 }
 
-const EXPLANATIONS: [Explanation; 2] = [
+const EXPLANATIONS: [Explanation; 1] = [
     // The type of `2 ** n` is `int | float`, because a negative `n` gives
     // a `float`. ty shows the union as `float`, and its `float` element as
     // `float*`.
@@ -2404,15 +2404,6 @@ const EXPLANATIONS: [Explanation; 2] = [
         ranges: int_or_float_powers,
         note: "The exponent can be negative, and then the result is a `float`; \
                use `int(...)` or `float(...)` if you know the sign",
-    },
-    // The type of `sum(xs)` for a list of floats is `float | Literal[0]`,
-    // because the sum of an empty iterable is the `int` 0.
-    Explanation {
-        mention: "Literal[0]",
-        element: "Literal[0]",
-        ranges: sums_from_zero,
-        note: "The sum of an empty iterable is the `int` 0; \
-               use `sum(..., 0.0)` to start the sum from a `float`",
     },
 ];
 
@@ -2564,39 +2555,6 @@ fn int_or_float_powers(model: &SemanticModel, body: &[Stmt]) -> Vec<TextRange> {
     };
     powers.visit_body(body);
     powers.ranges
-}
-
-/// The ranges in `body` of the calls of `sum` without a start whose type is
-/// a union with the `int` 0.
-fn sums_from_zero(model: &SemanticModel, body: &[Stmt]) -> Vec<TextRange> {
-    struct Sums<'a> {
-        model: &'a SemanticModel<'a>,
-        ranges: Vec<TextRange>,
-    }
-
-    impl<'a> Visitor<'a> for Sums<'_> {
-        fn visit_expr(&mut self, expr: &'a Expr) {
-            if let Expr::Call(call) = expr
-                && is_builtin(self.model, call, KnownFunction::Sum)
-                && call.arguments.find_argument_value("start", 1).is_none()
-                && let Some(Type::Union(union)) = expr.inferred_type(self.model)
-                && union
-                    .elements(self.model.db())
-                    .iter()
-                    .any(|element| element.as_int_literal() == Some(0))
-            {
-                self.ranges.push(expr.range());
-            }
-            walk_expr(self, expr);
-        }
-    }
-
-    let mut sums = Sums {
-        model,
-        ranges: Vec::new(),
-    };
-    sums.visit_body(body);
-    sums.ranges
 }
 
 /// The expressions directly inside an expression.
