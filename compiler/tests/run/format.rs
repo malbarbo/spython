@@ -55,7 +55,6 @@ fn a_str_takes_a_format() {
     );
 }
 
-/// Each example of the docstring raises, or gives a value, as CPython does.
 #[test]
 fn an_object_takes_a_format_of_a_class_that_a_later_function_makes() {
     same_as_cpython(
@@ -73,6 +72,7 @@ fn an_object_takes_a_format_of_a_class_that_a_later_function_makes() {
     );
 }
 
+/// Each example of the docstring raises, or gives a value, as CPython does.
 #[test]
 fn a_wrong_format_raises() {
     same_as_the_runner(

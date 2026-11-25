@@ -802,10 +802,6 @@ fn the_truth_of_an_object_calls_the_method_of_its_class() {
     );
 }
 
-/// `bool(x)` and `not x` outside a condition take the truth of the value
-/// of `x`. When `x` is `a and b` and `a` is false, the truth of `a` runs
-/// in the `and` and again on the value, as in CPython, and a condition
-/// takes it once.
 #[test]
 fn the_truth_of_an_object_tests_a_class_that_a_later_function_makes() {
     same_as_cpython(
@@ -824,6 +820,10 @@ fn the_truth_of_an_object_tests_a_class_that_a_later_function_makes() {
     );
 }
 
+/// `bool(x)` and `not x` outside a condition take the truth of the value
+/// of `x`. When `x` is `a and b` and `a` is false, the truth of `a` runs
+/// in the `and` and again on the value, as in CPython, and a condition
+/// takes it once.
 #[test]
 fn bool_and_not_take_the_truth_of_the_value_of_and_or() {
     same_as_cpython(
