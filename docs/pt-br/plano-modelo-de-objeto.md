@@ -248,18 +248,15 @@ dá `True` para dois `nan` separados. Isto substitui a decisão 8 da
 `nan` nunca era igual num contêiner. O `is` direto entre `float`
 continua recusado pelo lint `is-comparison`.
 
-Um valor de tipo exato fica direto. `int` e `bool` são `i32`, e `float`
-é `f64`, nas variáveis locais, nos parâmetros, nos retornos e nos
-campos. A representação de um lugar sai do tipo que o ty dá a ele. Na
-base, porém, um `int` anotado aceita um `bool`, e um `float` anotado
-aceita um `int`, e um lugar direto perderia a classe do valor, como em
-`self.x: float = 1` seguido de `print(self.x)`, que imprime `1` no
-CPython. O passo 3 decide entre recusar a conversão que perde a classe e
-pôr o lugar no valor uniforme, sem análise do programa. Com os lints dos
-níveis, nenhum desses valores chega, e todo lugar fica direto sem que o
-compilador precise saber o nível. O valor só vai para a referência
-quando entra numa união, numa coleção de itens de referência ou num `T`.
-Uma operação entre tipos exatos sai direta, sem despacho.
+Na base, um `int` anotado aceita um `bool`, e um `float` anotado aceita
+um `int`. Um lugar direto perderia a classe do valor, como em `self.x:
+float = 1` seguido de `print(self.x)`, que imprime `1` no CPython. Por
+isso todo lugar `int`, `bool` ou `float` do programa guarda o valor
+uniforme, e uma operação sobre ele corta pela classe. O prelude guarda
+os números diretos, com `int` e `bool` em `i32` e `float` em `f64`. Um
+`str` e um objeto do aluno ficam na referência do seu tipo. Pôr os
+números do programa diretos de novo é uma especialização para depois do
+pygments, como as cópias da seção Genéricos.
 
 O `int` fica em 31 bits até o pygments rodar, que não precisa de mais.
 Cada operação passa por um teste de estouro, que lança `OverflowError`
