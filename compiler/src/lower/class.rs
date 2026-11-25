@@ -3969,28 +3969,14 @@ pub(super) fn if_exact(
     class: ClassId,
     then: impl FnOnce(Expr) -> Vec<Stmt>,
 ) -> Stmt {
-    let Ok(stmt) = try_if_exact(value, class, |object| Ok::<_, Infallible>(then(object)));
-    stmt
-}
-
-/// [`if_exact`] with a `then` that may fail.
-pub(super) fn try_if_exact<E>(
-    value: impl Fn() -> Expr,
-    class: ClassId,
-    then: impl FnOnce(Expr) -> Result<Vec<Stmt>, E>,
-) -> Result<Stmt, E> {
     let object = Expr::AsExact {
         value: Box::new(value()),
         class,
     };
-    Ok(Stmt::If {
-        cond: Expr::IsExact {
-            value: Box::new(value()),
-            class,
-        },
-        then: then(object)?,
-        else_: Vec::new(),
-    })
+    Stmt::Switch {
+        value: value(),
+        arms: vec![(class, then(object))],
+    }
 }
 
 /// The [`Stmt::Switch`] on `value()` with an arm for each class of

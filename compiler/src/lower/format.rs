@@ -6,7 +6,7 @@
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 
-use super::class::{generated_call, if_exact, param};
+use super::class::{generated_call, param, switch};
 use super::expr::{joined, push_literal};
 use super::prelude::{PRIMITIVES, primitive_tests};
 use super::{Error, Held, Lowering, expr_shape, read_held, unsupported};
@@ -132,13 +132,11 @@ impl Lowering<'_, '_> {
                 body.push(Stmt::Return(Some(text)));
             }
             _ => {
-                for &class in &key.1 {
-                    let func = self.class_format(class);
-                    body.push(if_exact(value, class, |object| {
-                        let text = generated_call(func, vec![object, spec()], Rep::Str, site);
-                        vec![Stmt::Return(Some(text))]
-                    }));
-                }
+                let arms = (key.1.iter()).map(|&class| (class, self.class_format(class)));
+                body.push(switch(value, arms, |func, object| {
+                    let text = generated_call(func, vec![object, spec()], Rep::Str, site);
+                    vec![Stmt::Return(Some(text))]
+                }));
                 let mut texts = Vec::new();
                 for primitive in PRIMITIVES {
                     let narrowed = Expr::Narrow {

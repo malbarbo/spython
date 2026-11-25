@@ -12,7 +12,7 @@ use ty_python_semantic::types::lowering::{
 
 use std::rc::Rc;
 
-use super::class::{generated_call, if_exact, param};
+use super::class::{generated_call, if_exact, param, switch};
 use super::{
     CopyArgs, Loaded, Lowering, Op, PreludeParams, Side, Sig, TypeArg, Unit, is_plain, params_of,
     unsupported,
@@ -796,11 +796,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             },
             _ => param(0, rep),
         };
-        for class in classes {
-            body.push(if_exact(object, class, |found| {
-                vec![Stmt::Return(Some(self.type_name_of(class, found)))]
-            }));
-        }
+        let arms = classes.into_iter().map(|class| (class, class));
+        body.push(switch(object, arms, |class, found| {
+            vec![Stmt::Return(Some(self.type_name_of(class, found)))]
+        }));
         if rep == Rep::Uniform {
             body.extend(primitive_tests(
                 || param(0, rep),

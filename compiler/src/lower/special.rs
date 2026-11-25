@@ -5,7 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
-use super::class::{generated_call, if_exact, param, try_switch, widen};
+use super::class::{generated_call, param, switch, try_switch, widen};
 use super::{Lowering, TypeArg, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -871,10 +871,11 @@ impl Lowering<'_, '_> {
         }
         let site = self.site(node.range());
         let uniform = || param(0, Rep::Uniform);
-        let mut body = Vec::new();
-        for class in classes {
-            let func = self.exact_truth(class)?;
-            body.push(if_exact(uniform, class, |object| {
+        let arms = (classes.into_iter())
+            .map(|class| Ok((class, self.exact_truth(class)?)))
+            .collect::<Result<Vec<_>, Error>>()?;
+        let body = vec![
+            switch(uniform, arms, |func, object| {
                 let object = widen(object, self.self_rep(func));
                 vec![Stmt::Return(Some(generated_call(
                     func,
@@ -882,9 +883,9 @@ impl Lowering<'_, '_> {
                     Rep::Bool,
                     site,
                 )))]
-            }));
-        }
-        body.push(Stmt::Return(Some(Expr::Truth(Box::new(uniform())))));
+            }),
+            Stmt::Return(Some(Expr::Truth(Box::new(uniform())))),
+        ];
         let func = self.generated(vec![Rep::Uniform], Rep::Bool, body);
         Ok(Ok(generated_call(func, vec![value], Rep::Bool, site)))
     }

@@ -853,43 +853,47 @@ impl Lowering<'_, '_> {
                 continue;
             }
             let uniform = || param(0, Rep::Uniform);
-            let mut body = vec![if_exact(uniform, target, |_| {
-                vec![Stmt::Return(Some(uniform()))]
-            })];
+            let mut arms = vec![(target, vec![Stmt::Return(Some(uniform()))])];
             for class in (0..count).map(ClassId::new) {
                 if class == target || !self.is_tuple_like(class) {
                     continue;
                 }
                 let then = if self.descends(class, target) {
-                    if_exact(uniform, class, |_| vec![Stmt::Return(Some(uniform()))])
+                    vec![Stmt::Return(Some(uniform()))]
                 } else if seen && self.is_named_tuple_class(class) {
                     if self.tuple_conversion(class, target).is_none() {
                         continue;
                     }
-                    if_exact(uniform, class, |_| {
-                        vec![Stmt::Raise {
-                            class: Class::Limit,
-                            arg: Some(Expr::Str(
-                                "the NamedTuple cannot become a tuple of another type".to_owned(),
-                            )),
-                            site: Site::NONE,
-                        }]
-                    })
+                    vec![Stmt::Raise {
+                        class: Class::Limit,
+                        arg: Some(Expr::Str(
+                            "the NamedTuple cannot become a tuple of another type".to_owned(),
+                        )),
+                        site: Site::NONE,
+                    }]
                 } else {
                     let Some(convert) = self.tuple_conversion(class, target) else {
                         continue;
                     };
-                    if_exact(uniform, class, |object| {
-                        let converted = quiet_call(convert, vec![object], Rep::Object(target));
-                        vec![Stmt::Return(Some(Expr::Widen {
-                            value: Box::new(converted),
-                            rep: Rep::Uniform,
-                        }))]
-                    })
+                    let object = Expr::AsExact {
+                        value: Box::new(uniform()),
+                        class,
+                    };
+                    let converted = quiet_call(convert, vec![object], Rep::Object(target));
+                    vec![Stmt::Return(Some(Expr::Widen {
+                        value: Box::new(converted),
+                        rep: Rep::Uniform,
+                    }))]
                 };
-                body.push(then);
+                arms.push((class, then));
             }
-            body.push(Stmt::Return(Some(uniform())));
+            let body = vec![
+                Stmt::Switch {
+                    value: uniform(),
+                    arms,
+                },
+                Stmt::Return(Some(uniform())),
+            ];
             self.define(func, false, body);
             let mut classes = self.classes.borrow_mut();
             let entry = classes.normalizers.get_mut(i - 1).expect("a normalizer");

@@ -5,7 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::expr_shape;
 
-use super::class::{generated_call, param, try_if_exact};
+use super::class::{generated_call, param, try_switch};
 use super::{Lowering, TypeArg, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
@@ -103,18 +103,16 @@ impl Lowering<'_, '_> {
                 ]
             }
             _ => {
-                let mut body = Vec::new();
-                for &class in &key.1 {
-                    body.push(try_if_exact(
-                        || param(1, rep),
-                        class,
-                        |object| {
-                            let template = param(0, Rep::Str);
-                            let text = self.percent_object(node, template, object, class, site)?;
-                            Ok(vec![Stmt::Return(Some(text))])
-                        },
-                    )?);
-                }
+                let arms = (key.1.iter()).map(|&class| (class, class));
+                let mut body = vec![try_switch(
+                    || param(1, rep),
+                    arms,
+                    |class, object| {
+                        let template = param(0, Rep::Str);
+                        let text = self.percent_object(node, template, object, class, site)?;
+                        Ok(vec![Stmt::Return(Some(text))])
+                    },
+                )?];
                 let hint = key.2.clone();
                 let text = self.percent_one(node, param(0, Rep::Str), param(1, rep), hint, site)?;
                 body.push(Stmt::Return(Some(text)));

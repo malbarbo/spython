@@ -11,7 +11,7 @@ use ty_module_resolver::KnownModule;
 use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
 use super::call::is_module;
-use super::class::{generated_call, if_exact, param, widen};
+use super::class::{generated_call, param, switch, widen};
 use super::{Lowering, TypeArg, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
@@ -403,19 +403,21 @@ impl Lowering<'_, '_> {
                 else_: Vec::new(),
             });
         }
+        let mut arms = Vec::new();
         for class in made {
             let object = || Expr::AsExact {
                 value: Box::new(value()),
                 class,
             };
             match self.structural_arm(call, &object, node) {
-                Some(arm) => body.push(if_exact(value, class, |_| vec![Stmt::Return(Some(arm))])),
+                Some(arm) => arms.push((class, arm)),
                 None if self.may_reach(class, call) => {
                     return Err(unsupported(&node, "an iterable whose items do not convert"));
                 }
                 None => {}
             }
         }
+        body.push(switch(value, arms, |arm, _| vec![Stmt::Return(Some(arm))]));
         body.push(Stmt::Unreachable);
         Ok(body)
     }
