@@ -2029,13 +2029,12 @@ fn narrowest_number(shape: &Shape) -> Option<NumberClass> {
 }
 
 /// The number that a place of shape `shape` takes, and `None` when the
-/// place takes a `bool` or takes no number.
+/// place takes a `bool`, a `complex` or no number.
 fn number_of_place(shape: &Shape) -> Option<NumberClass> {
-    let numbers: Vec<_> = shape_members(shape)
-        .iter()
-        .filter_map(number_of_member)
-        .collect();
-    if numbers.contains(&NumberClass::Bool) {
+    let members = shape_members(shape);
+    let numbers: Vec<_> = members.iter().filter_map(number_of_member).collect();
+    let is_complex = |member: &Shape| matches!(member, Shape::Instance(class, _) if class.known == Some(KnownClass::Complex));
+    if numbers.contains(&NumberClass::Bool) || members.iter().any(is_complex) {
         None
     } else {
         numbers.into_iter().max()

@@ -2295,6 +2295,19 @@ fn level3_allows_an_int_beside_a_power_of_ints() {
 }
 
 #[test]
+fn level3_allows_an_int_where_a_complex_goes() {
+    let (out, err, success) = run_level(
+        3,
+        indoc! {"
+        w: complex = 1
+        print(w)
+    "},
+    );
+    assert!(success, "stderr: {err}");
+    assert_eq!(out, "1\n");
+}
+
+#[test]
 fn level3_allows_an_int_in_a_function_of_a_library() {
     let (out, err, success) = run_level(
         3,
