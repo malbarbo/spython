@@ -2005,37 +2005,43 @@ fn number_of_expr(model: &SemanticModel, expr: &Expr) -> Option<NumberClass> {
 fn number_of_value(shape: &Shape) -> Option<NumberClass> {
     shape_members(shape)
         .iter()
-        .map(number_of_member)
-        .collect::<Option<Vec<_>>>()?
-        .into_iter()
-        .max()
+        .try_fold(None, |widest, member| {
+            Some(widest.max(Some(number_of_member(member)?)))
+        })
+        .flatten()
 }
 
 /// The narrowest number that a value of shape `shape` can be, and `None`
 /// when a member is not a number. ty reads `float` as `int | float`, so an
 /// `int` member beside a `float` member counts as part of the `float`.
 fn narrowest_number(shape: &Shape) -> Option<NumberClass> {
-    let numbers = shape_members(shape)
+    let members = shape_members(shape);
+    let has_float = members.contains(&Shape::Float);
+    members
         .iter()
-        .map(number_of_member)
-        .collect::<Option<Vec<_>>>()?;
-    let has_float = numbers.contains(&NumberClass::Float);
-    numbers
-        .into_iter()
-        .filter(|number| !(has_float && *number == NumberClass::Int))
-        .min()
+        .try_fold(None, |narrowest: Option<NumberClass>, member| {
+            let number = number_of_member(member)?;
+            Some(if has_float && number == NumberClass::Int {
+                narrowest
+            } else {
+                Some(narrowest.map_or(number, |narrowest| narrowest.min(number)))
+            })
+        })
+        .flatten()
 }
 
 /// The number that a place of shape `shape` takes, and `None` when the
 /// place takes a `bool`, a `complex` or no number.
 fn number_of_place(shape: &Shape) -> Option<NumberClass> {
     let members = shape_members(shape);
-    let numbers: Vec<_> = members.iter().filter_map(number_of_member).collect();
-    let is_complex = |member: &Shape| matches!(member, Shape::Instance(class, _) if class.known == Some(KnownClass::Complex));
-    if numbers.contains(&NumberClass::Bool) || members.iter().any(is_complex) {
+    let takes_none = |member: &Shape| {
+        number_of_member(member) == Some(NumberClass::Bool)
+            || matches!(member, Shape::Instance(class, _) if class.known == Some(KnownClass::Complex))
+    };
+    if members.iter().any(takes_none) {
         None
     } else {
-        numbers.into_iter().max()
+        members.iter().filter_map(number_of_member).max()
     }
 }
 
