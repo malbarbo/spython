@@ -14,10 +14,11 @@ use std::rc::Rc;
 
 use super::class::{generated_call, if_exact, param};
 use super::{
-    CopyArgs, Loaded, Lowering, Op, PreludeParams, Side, Sig, TypeArg, Unit, params_of, unsupported,
+    CopyArgs, Loaded, Lowering, Op, PreludeParams, Side, Sig, TypeArg, Unit, is_plain, params_of,
+    unsupported,
 };
 use crate::Error;
-use crate::cpython::names;
+use crate::cpython::{Class, names};
 use crate::ir::{
     ArrayId, Case, ClassId, CodePointSet, Expr, FuncId, FuncType, FuncTypeId, Rep, Site, Stmt,
 };
@@ -173,7 +174,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return self.structural_attr_call(call, attr, (receiver, structure));
         }
         if receiver.rep() == Rep::Uniform
-            && let Some(Shape::Union(types)) = expr_shape(self.model(), &*attr.value)
+            && let Some(types) =
+                expr_shape(self.model(), &*attr.value).and_then(|shape| self.members(shape))
         {
             return self.union_method_call(call, attr, receiver, types);
         }
@@ -207,36 +209,93 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let args: Vec<_> = (call.arguments.iter_source_order())
             .map(|arg| arg.value())
             .collect();
+        // CPython looks the method up before the arguments run, and an
+        // argument that the split holds runs before it.
+        if reps.iter().any(|rep| lacks_method(*rep, &attr.attr))
+            && !args.iter().all(|arg| is_plain(arg))
+        {
+            return Err(unsupported(
+                call,
+                "a call with these arguments of a method that a type of the value lacks",
+            ));
+        }
         self.hold_after(receiver, &args, |receiver, held| {
             self.by_reps_as(call, [(receiver, reps.clone())], &|[object]| {
+                if let Some(raise) = self.missing_method(call, attr, object.rep()) {
+                    return Ok(raise);
+                }
                 self.substituting(call, held, || self.method_call_on(call, attr, object))
             })
         })
     }
 
-    /// `attr`, a property of `expr`, a number of `rep`, as the call of the
-    /// function of the same name in the module of its type in the prelude.
-    /// The checker gives a method a type of its own, and a property the
-    /// type of its value.
+    /// The `AttributeError` of `call`, the call of the method `attr` on a
+    /// value of `rep`, when the type of `rep` has no attribute of that
+    /// name, and `None` otherwise. The checker accepts an `int` where the
+    /// program asks for a `float`, which has methods that an `int` lacks,
+    /// as `hex`.
+    fn missing_method(
+        &self,
+        call: &ast::ExprCall,
+        attr: &ast::ExprAttribute,
+        rep: Rep,
+    ) -> Option<Expr> {
+        let name = attr.attr.as_str();
+        if !lacks_method(rep, name) {
+            return None;
+        }
+        let ret = self.value_rep(expr_shape(self.model(), call))?;
+        let text = format!("'{}' object has no attribute '{name}'", primitive_name(rep));
+        let body = vec![
+            Stmt::Raise {
+                class: Class::AttributeError,
+                arg: Some(Expr::Str(text)),
+                site: Site::NONE,
+            },
+            Stmt::Unreachable,
+        ];
+        let func = self.generated(Vec::new(), ret, body);
+        Some(generated_call(
+            func,
+            Vec::new(),
+            ret,
+            self.site(attr.range()),
+        ))
+    }
+
+    /// `expr`, the property `attr` of `number`, as the call of the function
+    /// of the same name in the module of its type in the prelude. The
+    /// checker gives a method a type of its own, and a property the type
+    /// of its value. A uniform number takes the function of its class.
     pub(super) fn number_property(
         &self,
         expr: &ast::Expr,
         attr: &ast::ExprAttribute,
-        rep: Rep,
+        number: Expr,
     ) -> Result<Expr, Error> {
         let name = attr.attr.as_str();
-        let (module, attributes) = match rep {
-            Rep::Float => ("float", names::FLOAT_ATTRIBUTES),
-            _ => ("int", names::INT_ATTRIBUTES),
-        };
         let value = matches!(
             expr_shape(self.model(), expr),
             Some(shape) if !matches!(shape, Shape::BoundMethod(..) | Shape::Function(_))
         );
-        if !value || name.starts_with('_') || !attributes.contains(&name) {
+        if !value || name.starts_with('_') {
             return Err(unsupported(expr, "this attribute"));
         }
-        let number = self.expr(&attr.value)?;
+        if number.rep() == Rep::Uniform {
+            let reps = self
+                .number_reps(expr_shape(self.model(), &*attr.value))
+                .expect("a uniform number");
+            return self.by_reps_as(expr, [(number, reps)], &|[number]| {
+                self.number_property(expr, attr, number)
+            });
+        }
+        let (module, attributes) = match number.rep() {
+            Rep::Float => ("float", names::FLOAT_ATTRIBUTES),
+            _ => ("int", names::INT_ATTRIBUTES),
+        };
+        if !attributes.contains(&name) {
+            return Err(unsupported(expr, "this attribute"));
+        }
         self.prelude_call(expr, module, name, vec![number])
     }
 
@@ -1302,6 +1361,19 @@ pub(super) fn primitive_tests(
         .collect()
 }
 
+/// Returns `true` if a value of `rep`, a builtin type, has no attribute
+/// `name`, `false` otherwise.
+fn lacks_method(rep: Rep, name: &str) -> bool {
+    let attributes = match rep {
+        Rep::Bool => names::BOOL_ATTRIBUTES,
+        Rep::Int => names::INT_ATTRIBUTES,
+        Rep::Float => names::FLOAT_ATTRIBUTES,
+        Rep::Str => names::STR_ATTRIBUTES,
+        _ => return false,
+    };
+    !attributes.contains(&name)
+}
+
 /// The name of the type of a primitive `rep`.
 fn primitive_name(rep: Rep) -> &'static str {
     match rep {
@@ -1659,7 +1731,7 @@ mod tests {
         // the copies of `equal` and `richcompare1` of the prelude for the
         // classes that a uniform value may be.
         let types = |n| {
-            let items = ["1", "'a'", "1.5"];
+            let items = ["1", "'a'", "True"];
             let source: String = items
                 .iter()
                 .take(n)
@@ -1703,7 +1775,7 @@ mod tests {
         );
         let two = len("a: dict[str, int], b: dict[int, int]", "len(a) + len(b)");
         let three = len(
-            "a: dict[str, int], b: dict[int, int], c: dict[float, int]",
+            "a: dict[str, int], b: dict[int, int], c: dict[bool, int]",
             "len(a) + len(b) + len(c)",
         );
         // The first `len` brings `length` of `int.py`, which every type

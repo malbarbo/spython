@@ -535,23 +535,57 @@ fn a_reflected_method_of_another_result_type_joins_where_it_runs() {
 #[test]
 fn a_refused_augmented_assignment_points_at_the_assignment() {
     let (what, at) = unsupported_at(indoc! {"
+        from typing import NamedTuple
+
+
+        class P(NamedTuple):
+            x: str
+            y: str
+
+
         class V:
             n: int
 
             def __init__(self, n: int) -> None:
                 self.n = n
 
-            def __mul__(self, other: int) -> 'V':
-                return V(self.n * other)
+            def __mul__(self, other: tuple[str | None, str]) -> 'V':
+                return V(self.n * 2)
 
 
         v = V(2)
-        v *= True
+        v *= P('a', 'b')
         print(v.n)
     "});
     assert_eq!(
         (what.as_str(), at),
-        ("an operator with an operand of this type", "v *= True")
+        (
+            "an operator on a value that is not an int",
+            "v *= P('a', 'b')"
+        )
+    );
+}
+
+/// A `bool` is an `int`, so a method that takes an `int` takes it.
+#[test]
+fn a_method_of_an_operator_takes_a_bool_for_an_int() {
+    same_as_cpython(
+        "a_method_of_an_operator_takes_a_bool_for_an_int",
+        indoc! {"
+            class V:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __mul__(self, other: int) -> 'V':
+                    return V(self.n * other)
+
+
+            v = V(2)
+            v *= True
+            print(v.n, (V(3) * False).n)
+        "},
     );
 }
 

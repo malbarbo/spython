@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{run, same_as_cpython, stops_at_the_int_limit, unsupported, unsupported_at};
+use super::{same_as_cpython, stops_at_the_int_limit, unsupported, unsupported_at};
 
 #[test]
 fn a_function_with_a_dict_and_a_set_runs() {
@@ -708,19 +708,19 @@ fn a_key_of_uniform_items_has_a_hash() {
     );
 }
 
-/// A `float` in a `dict` has no identity, so a `nan` there is never equal,
-/// even to itself. CPython takes the same object as equal and prints
-/// `True`.
+/// A `float` of the program is an object, so a `nan` in a `dict` or in a
+/// list is equal to itself, as CPython takes the same object as equal.
 #[test]
-fn a_nan_in_a_dict_is_never_equal() {
-    let output = run(
-        "a_nan_in_a_dict_is_never_equal",
+fn a_nan_in_a_dict_is_equal_to_itself() {
+    same_as_cpython(
+        "a_nan_in_a_dict_is_equal_to_itself",
         indoc! {"
             f = {'n': float('nan')}
-            print(f == f)
+            x = float('nan')
+            xs = [x]
+            print(f == f, x == x, xs == xs, x in xs, xs == [float('nan')])
         "},
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "False\n");
 }
 
 #[test]
@@ -1103,15 +1103,15 @@ fn a_mapping_of_tuples_that_may_be_named_is_unsupported() {
 
 
         class P(NamedTuple):
-            x: int
-            y: int
+            x: str
+            y: str
 
 
-        def f(m: Mapping[str, tuple[int, int | None]]) -> None:
+        def f(m: Mapping[str, tuple[str, str | None]]) -> None:
             print(m['a'])
 
 
-        d: dict[str, tuple[int, int]] = {'a': P(1, 2)}
+        d: dict[str, tuple[str, str]] = {'a': P('a', 'b')}
         f(d)
     "});
     assert_eq!(

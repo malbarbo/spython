@@ -2389,7 +2389,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             site: self.call_site(func, call),
             check: None,
         };
-        self.call_result(call, value)
+        self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)))
     }
 
     /// The binding of each argument of `call` to a parameter of `def`, a

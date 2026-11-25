@@ -203,8 +203,13 @@ impl<'a> Lowering<'a, '_> {
                                 let field = self.object_attribute(attr, object, class)?;
                                 self.narrowed_field(expr, attr, field)
                             }
-                            Some(rep @ (Rep::Int | Rep::Float)) => {
-                                self.number_property(expr, attr, rep)
+                            Some(Rep::Int | Rep::Float) => {
+                                self.number_property(expr, attr, self.expr(value)?)
+                            }
+                            Some(Rep::Uniform)
+                                if self.number_reps(expr_shape(self.model(), value)).is_some() =>
+                            {
+                                self.number_property(expr, attr, self.expr(value)?)
                             }
                             _ => Err(unsupported(expr, "this expression")),
                         },
@@ -1013,7 +1018,8 @@ impl<'a> Lowering<'a, '_> {
         if !matches!(value.rep(), Rep::Uniform | Rep::ObjectOrNone(_)) {
             return Ok(None);
         }
-        let Some(Shape::Union(types)) = expr_shape(self.model(), node) else {
+        let Some(types) = expr_shape(self.model(), node).and_then(|shape| self.members(shape))
+        else {
             return Ok(None);
         };
         self.member_reps(node, types)
@@ -1032,6 +1038,32 @@ impl<'a> Lowering<'a, '_> {
         }
     }
 
+    /// The types that a uniform value of `shape` may have, when it is a
+    /// union or a number, and `None` otherwise. In the program, an `int`
+    /// may be a `bool`, and a `float` may be an `int` or a `bool`, as the
+    /// checker accepts.
+    pub(super) fn members(&self, shape: Shape) -> Option<Vec<Shape>> {
+        if matches!(shape, Shape::IntLit(_)) {
+            return Some(vec![Shape::Int]);
+        }
+        let widen = |shape: Shape| match shape {
+            Shape::Int if !self.in_prelude() => vec![Shape::Bool, Shape::Int],
+            Shape::Float if !self.in_prelude() => vec![Shape::Bool, Shape::Int, Shape::Float],
+            shape => vec![shape],
+        };
+        let mut members = Vec::new();
+        let types = match shape {
+            Shape::Union(types) => types,
+            shape => vec![shape],
+        };
+        for shape in types.into_iter().flat_map(widen) {
+            if !members.contains(&shape) {
+                members.push(shape);
+            }
+        }
+        (members.len() > 1).then_some(members)
+    }
+
     /// The rep of each type of `types`, the types of a union at `node`, and
     /// `None` when a type has no rep of its own. The test of a type cannot
     /// tell a tuple of one type from a tuple of another type that converts
@@ -1046,7 +1078,12 @@ impl<'a> Lowering<'a, '_> {
             if matches!(shape, Shape::Tuple(_) | Shape::TupleOf(_)) {
                 return Err(unsupported(node, "a union with a tuple"));
             }
-            let rep = self.value_rep(Some(shape));
+            // A member that is a number has the rep of its class.
+            let rep = match shape {
+                Shape::Int | Shape::IntLit(_) => Some(Rep::Int),
+                Shape::Float => Some(Rep::Float),
+                shape => self.value_rep(Some(shape)),
+            };
             let Some(rep) = rep.filter(|rep| *rep != Rep::Uniform) else {
                 return Ok(None);
             };
@@ -1098,6 +1135,15 @@ impl<'a> Lowering<'a, '_> {
         range: TextRange,
     ) -> Result<Expr, Error> {
         let from = value.rep();
+        let text = format!("{what} changed after the test that narrowed its type");
+        // A type of numbers keeps a uniform value, which the read tests, as
+        // a call may have put a value of another type in the place.
+        if from == Rep::Uniform
+            && let Some(numbers) = self.number_reps(expr_shape(self.model(), expr))
+        {
+            let site = self.site(range);
+            return Ok(self.expect_numbers(value, numbers, (Class::TypeError, text), site));
+        }
         Ok(match self.narrowed(expr, value)? {
             Expr::Narrow {
                 value,
@@ -1112,7 +1158,7 @@ impl<'a> Lowering<'a, '_> {
                     value,
                     rep,
                     class: Class::TypeError,
-                    text: format!("{what} changed after the test that narrowed its type"),
+                    text,
                     site: self.site(range),
                 }
             }
@@ -1656,6 +1702,59 @@ impl<'a> Lowering<'a, '_> {
             uniform(right, right_node)?
         };
         self.prelude_call(node, "number", name, vec![uniform(left, left_node)?, right])
+    }
+
+    /// `value`, a uniform value, when a test of one of `numbers` finds it,
+    /// and an error of `class` with `text` at `site` otherwise.
+    pub(super) fn expect_numbers(
+        &self,
+        value: Expr,
+        numbers: Vec<Rep>,
+        (class, text): (Class, String),
+        site: Site,
+    ) -> Expr {
+        let mut stmts = Vec::new();
+        let held = self.hold(&mut stmts, value);
+        let cond = (numbers.into_iter())
+            .map(|rep| Expr::IsInstance {
+                value: Box::new(read(held)),
+                rep: Some(rep),
+                check: None,
+            })
+            .reduce(|a, b| Expr::logic(LogicOp::Or, a, b))
+            .expect("a number");
+        // The test of an `int` fails for any value that is not a number.
+        let raise = Expr::Expect {
+            value: Box::new(read(held)),
+            rep: Rep::Int,
+            class,
+            text,
+            site,
+        };
+        Expr::Block {
+            stmts,
+            value: Box::new(Expr::IfElse {
+                cond: Box::new(cond),
+                then: Box::new(read(held)),
+                else_: Box::new(widen(raise, Rep::Uniform)),
+            }),
+        }
+    }
+
+    /// The reps whose test finds each value of `shape`, a type of numbers
+    /// of the program, and `None` for another type. The test of an `int`
+    /// finds a `bool` too.
+    pub(super) fn number_reps(&self, shape: Option<Shape>) -> Option<Vec<Rep>> {
+        let members = self.members(shape?)?;
+        if !self.is_number_shape(Some(Shape::Union(members.clone()))) {
+            return None;
+        }
+        let float = members.contains(&Shape::Float);
+        Some(if float {
+            vec![Rep::Int, Rep::Float]
+        } else {
+            vec![Rep::Int]
+        })
     }
 
     /// Returns `true` if the checker gives `operand` a type of numbers,

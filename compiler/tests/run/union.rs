@@ -316,7 +316,7 @@ fn a_use_of_a_str_or_none_that_the_compiler_lacks_is_unsupported() {
             def f(self: str | None) -> None:
                 pass
         "}),
-        "a variable self of a union"
+        "a variable self of a union or of a number"
     );
     assert_eq!(
         unsupported(indoc! {"
@@ -339,7 +339,7 @@ fn a_use_of_a_str_or_none_that_the_compiler_lacks_is_unsupported() {
             def f(self: int | None) -> None:
                 pass
         "}),
-        "a variable self of a union"
+        "a variable self of a union or of a number"
     );
 }
 

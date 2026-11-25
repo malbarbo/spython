@@ -1640,6 +1640,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// rep for them.
     fn rep_of(&self, shape: Option<Shape>) -> Option<Rep> {
         match shape? {
+            // In the program, an `int` may be a `bool` and a `float` may be
+            // an `int`, so the value keeps its class in a uniform value.
+            Shape::Int | Shape::IntLit(_) | Shape::Float if !self.in_prelude() => {
+                Some(Rep::Uniform)
+            }
             Shape::Int | Shape::IntLit(_) => Some(Rep::Int),
             Shape::Float => Some(Rep::Float),
             Shape::Bool | Shape::BoolLit(_) => Some(Rep::Bool),
@@ -2058,7 +2063,10 @@ type Nones<'a> = Vec<(&'a str, &'a ast::Expr)>;
 fn check_self(name: &str, rep: Rep, node: &impl Ranged) -> Result<(), Error> {
     match rep {
         _ if name != "self" => Ok(()),
-        Rep::StrOrNone | Rep::Uniform => Err(unsupported(node, "a variable self of a union")),
+        Rep::StrOrNone | Rep::Uniform => Err(unsupported(
+            node,
+            "a variable self of a union or of a number",
+        )),
         Rep::Object(_) | Rep::ObjectOrNone(_) => {
             Err(unsupported(node, "a variable self of a class"))
         }

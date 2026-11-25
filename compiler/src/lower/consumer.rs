@@ -270,9 +270,12 @@ impl Lowering<'_, '_> {
         items: Vec<Expr>,
         ordered: bool,
     ) -> Result<Expr, Error> {
-        // Values of two types go together in the uniform value.
+        // Values of two types go together in the uniform value, and so do
+        // the values of a type that the program keeps there, as a literal
+        // `int`, for a `key` that takes a uniform value.
+        let result = self.value_rep(expr_shape(self.model(), call));
         let rep = self
-            .join_all(items.iter().map(Expr::rep))
+            .join_all(items.iter().map(Expr::rep).chain(result))
             .filter(|rep| items.iter().all(|item| item.rep() == *rep) || *rep == Rep::Uniform)
             .ok_or_else(|| unsupported(call, "min or max of values of two types"))?;
         if ordered && !self.is_ordered(rep) {

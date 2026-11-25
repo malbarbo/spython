@@ -589,6 +589,57 @@ fn reversed_over_a_dict_that_a_resize_shrank_raises() {
     );
 }
 
+/// An `int` keeps its value in the uniform value, so a function of `map`
+/// or `filter` may take `int | None` for items of `int`, and a tuple of
+/// `int` that may be a `NamedTuple` goes where a tuple with `int | None`
+/// goes.
+#[test]
+fn items_of_int_go_where_a_wider_type_goes() {
+    same_as_cpython(
+        "items_of_int_go_where_a_wider_type_goes",
+        indoc! {"
+            from typing import Iterable, Mapping, NamedTuple, Sequence
+
+
+            class P(NamedTuple):
+                x: int
+                y: int
+
+
+            def dobro(x: int | None) -> int:
+                return 0 if x is None else 2 * x
+
+
+            def positivo(x: int | None) -> bool:
+                return x is not None and x > 0
+
+
+            def pares(ps: Iterable[tuple[int, int | None]]) -> None:
+                for a, b in ps:
+                    print(a, b)
+
+
+            def primeiro(ps: Sequence[tuple[int, int | None]]) -> None:
+                print(ps[0])
+
+
+            def valor(m: Mapping[str, tuple[int, int | None]]) -> None:
+                print(m['a'])
+
+
+            for y in map(dobro, [1, 2]):
+                print(y)
+            for y in filter(positivo, [1, -2]):
+                print(y)
+            xs: list[tuple[int, int]] = [P(1, 2)]
+            pares(xs)
+            primeiro(xs)
+            d: dict[str, tuple[int, int]] = {'a': P(1, 2)}
+            valor(d)
+        "},
+    );
+}
+
 /// A function of `map` or `filter` whose parameters take more than the
 /// items is unsupported, and the error names the function.
 #[test]
@@ -596,27 +647,27 @@ fn a_function_wider_than_the_items_is_unsupported() {
     for (source, name) in [
         (
             indoc! {"
-            def dobro(x: int | None) -> int:
-                return 0 if x is None else 2 * x
+            def tamanho(x: str | None) -> int:
+                return 0 if x is None else len(x)
 
 
-            xs = [1, 2]
-            for y in map(dobro, xs):
+            xs = ['a', 'bc']
+            for y in map(tamanho, xs):
                 print(y)
         "},
-            "dobro",
+            "tamanho",
         ),
         (
             indoc! {"
-            def positivo(x: int | None) -> bool:
-                return x is not None and x > 0
+            def vazio(x: str | None) -> bool:
+                return x is not None and x == ''
 
 
-            xs = [1, -2]
-            for y in filter(positivo, xs):
+            xs = ['a', '']
+            for y in filter(vazio, xs):
                 print(y)
         "},
-            "positivo",
+            "vazio",
         ),
     ] {
         let (what, node) = unsupported_at(source);
@@ -975,16 +1026,16 @@ fn an_iterable_of_tuples_that_may_be_named_is_unsupported() {
 
 
         class P(NamedTuple):
-            x: int
-            y: int
+            x: str
+            y: str
 
 
-        def pares(ps: Iterable[tuple[int, int | None]]) -> None:
+        def pares(ps: Iterable[tuple[str, str | None]]) -> None:
             for a, b in ps:
                 print(a, b)
 
 
-        xs: list[tuple[int, int]] = [P(1, 2)]
+        xs: list[tuple[str, str]] = [P('a', 'b')]
         pares(xs)
     "});
     assert_eq!(
@@ -1495,15 +1546,15 @@ fn a_sequence_of_tuples_that_may_be_named_is_unsupported() {
 
 
         class P(NamedTuple):
-            x: int
-            y: int
+            x: str
+            y: str
 
 
-        def f(ps: Sequence[tuple[int, int | None]]) -> None:
+        def f(ps: Sequence[tuple[str, str | None]]) -> None:
             print(ps[0])
 
 
-        xs: list[tuple[int, int]] = [P(1, 2)]
+        xs: list[tuple[str, str]] = [P('a', 'b')]
         f(xs)
     "});
     assert_eq!(

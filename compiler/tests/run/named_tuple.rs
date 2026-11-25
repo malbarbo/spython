@@ -158,11 +158,12 @@ fn the_repr_of_a_field_of_a_named_tuple_raises() {
 
 /// A new tuple of another type would lose the class of a `NamedTuple`, so
 /// the program stops where the checker narrows a union to such a type.
+/// A `NamedTuple` of `int` is a tuple of `int | str` too, since both keep
+/// an `int` in the uniform value.
 #[test]
-fn a_named_tuple_as_a_tuple_of_another_type_stops_the_program() {
-    let name = "a_named_tuple_as_a_tuple_of_another_type_stops_the_program";
-    let output = run(
-        name,
+fn a_named_tuple_of_int_is_a_tuple_of_a_union() {
+    same_as_cpython(
+        "a_named_tuple_of_int_is_a_tuple_of_a_union",
         indoc! {"
             from typing import NamedTuple
 
@@ -178,14 +179,36 @@ fn a_named_tuple_as_a_tuple_of_another_type_stops_the_program() {
             mostra(P(2, 3))
         "},
     );
+}
+
+#[test]
+fn a_named_tuple_as_a_tuple_of_another_type_stops_the_program() {
+    let name = "a_named_tuple_as_a_tuple_of_another_type_stops_the_program";
+    let output = run(
+        name,
+        indoc! {"
+            from typing import NamedTuple
+
+            class P(NamedTuple):
+                x: str
+                y: str
+
+            def mostra(t: int | tuple[str | None, str]) -> None:
+                if not isinstance(t, int):
+                    print(t[0])
+
+            mostra(('a', 'b'))
+            mostra(P('c', 'd'))
+        "},
+    );
     assert_eq!(String::from_utf8_lossy(&output.stdout), "a\n", "stdout");
     assert_eq!(
         String::from_utf8_lossy(&output.stderr),
         format!(
             "Traceback (most recent call last):\n  \
              File \"{file}\", line 12, in <module>\n    \
-             mostra(P(2, 3))\n    \
-             ~~~~~~^^^^^^^^^\n  \
+             mostra(P('c', 'd'))\n    \
+             ~~~~~~^^^^^^^^^^^^^\n  \
              File \"{file}\", line 9, in mostra\n    \
              print(t[0])\n          \
              ^\n\
@@ -197,6 +220,30 @@ fn a_named_tuple_as_a_tuple_of_another_type_stops_the_program() {
     assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
+/// A field of `int` keeps its value in the uniform value, so a
+/// `NamedTuple` of `int` goes where a tuple of `int | str` goes.
+#[test]
+fn a_named_tuple_of_int_is_a_tuple_of_a_wider_type() {
+    same_as_cpython(
+        "a_named_tuple_of_int_is_a_tuple_of_a_wider_type",
+        indoc! {"
+            from typing import NamedTuple
+
+            class P(NamedTuple):
+                x: int
+                y: int
+
+            def f(t: tuple[int | str, int]) -> None:
+                print(t, t[0])
+
+            f(P(1, 2))
+            t: tuple[int, int] = P(3, 4)
+            u: tuple[int | str, int] = t
+            print(u)
+        "},
+    );
+}
+
 #[test]
 fn a_named_tuple_as_a_wider_tuple_is_unsupported() {
     for (source, what) in [
@@ -205,13 +252,13 @@ fn a_named_tuple_as_a_wider_tuple_is_unsupported() {
                 from typing import NamedTuple
 
                 class P(NamedTuple):
-                    x: int
-                    y: int
+                    x: str
+                    y: str
 
-                def f(t: tuple[int | str, int]) -> None:
+                def f(t: tuple[str | None, str]) -> None:
                     print(t)
 
-                f(P(1, 2))
+                f(P('a', 'b'))
             "},
             "an argument of this type",
         ),
@@ -221,11 +268,11 @@ fn a_named_tuple_as_a_wider_tuple_is_unsupported() {
                 from typing import NamedTuple
 
                 class P(NamedTuple):
-                    x: int
-                    y: int
+                    x: str
+                    y: str
 
-                t: tuple[int, int] = P(1, 2)
-                u: tuple[int | str, int] = t
+                t: tuple[str, str] = P('a', 'b')
+                u: tuple[str | None, str] = t
                 print(u)
             "},
             "a variable with values of two types",

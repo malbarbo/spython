@@ -4,10 +4,10 @@ use ruff_db::files::File;
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_module_resolver::{KnownModule, file_to_module};
-use ty_python_semantic::Db;
 use ty_python_semantic::types::lowering::{
-    ArgBinding, CallTarget, Shape, call_bindings, call_target, expr_shape,
+    ArgBinding, CallTarget, Shape, call_bindings, call_target, expr_shape, function_info,
 };
+use ty_python_semantic::{Db, SemanticModel};
 
 use super::class::{generated_call, param};
 use super::expr::float_value;
@@ -124,7 +124,7 @@ impl<'a> Lowering<'a, '_> {
             site: self.call_site(func, call),
             check,
         };
-        self.call_result(call, value)
+        self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)))
     }
 
     /// `call` of `name`, a `NewType` in the global `var`, which gives back
@@ -168,14 +168,33 @@ impl<'a> Lowering<'a, '_> {
     /// narrower than the result of the implementation. The checker does not
     /// hold the implementation to that type, and a result of another type
     /// stops the program.
-    pub(super) fn call_result(&self, call: &ast::ExprCall, value: Expr) -> Result<Expr, Error> {
+    ///
+    /// `def` is the implementation, whose declared result tells whether the
+    /// checker narrows the result of the call. A uniform value of numbers
+    /// gets a test then.
+    pub(super) fn call_result(
+        &self,
+        call: &ast::ExprCall,
+        value: Expr,
+        def: Option<(&SemanticModel, &ast::StmtFunctionDef)>,
+    ) -> Result<Expr, Error> {
+        let text = "the result of the call is not of the type of its overload".to_owned();
+        let site = self.site(call.range());
+        let shape = expr_shape(self.model(), call);
+        if value.rep() == Rep::Uniform
+            && let Some((model, def)) = def
+            && function_info(model, def).is_some_and(|info| Some(info.ret) != shape)
+            && let Some(numbers) = self.number_reps(shape)
+        {
+            return Ok(self.expect_numbers(value, numbers, (Class::Limit, text), site));
+        }
         Ok(match self.narrowed(call, value)? {
             Expr::Narrow { value, rep } => Expr::Expect {
                 value,
                 rep,
                 class: Class::Limit,
-                text: "the result of the call is not of the type of its overload".to_owned(),
-                site: self.site(call.range()),
+                text,
+                site,
             },
             value => value,
         })
@@ -213,7 +232,7 @@ impl<'a> Lowering<'a, '_> {
             site,
             limit: site,
         };
-        self.call_result(call, value)
+        self.call_result(call, value, None)
     }
 
     /// `call` of `name`, a name with the functions `defs`, which calls the

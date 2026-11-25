@@ -701,6 +701,29 @@ fn an_object_of_a_subclass_writes_its_own_class() {
     );
 }
 
+/// A parameter of `int` keeps its value in the uniform value, so an
+/// override may take `int | None` there.
+#[test]
+fn an_override_may_take_a_wider_parameter() {
+    same_as_cpython(
+        "an_override_may_take_a_wider_parameter",
+        indoc! {"
+            class A:
+                def f(self, x: int) -> int:
+                    return x
+
+            class B(A):
+                def f(self, x: int | None) -> int:
+                    return 2 if x is None else x * 3
+
+            def g(a: A) -> int:
+                return a.f(4)
+
+            print(g(A()), g(B()), B().f(None))
+        "},
+    );
+}
+
 #[test]
 fn a_subclass_outside_the_accepted_form_is_unsupported() {
     for (source, what) in [
@@ -731,11 +754,11 @@ fn a_subclass_outside_the_accepted_form_is_unsupported() {
         (
             indoc! {"
                 class A:
-                    def f(self, x: int) -> int:
-                        return x
+                    def f(self, x: str) -> int:
+                        return 1
 
                 class B(A):
-                    def f(self, x: int | None) -> int:
+                    def f(self, x: str | None) -> int:
                         return 2
             "},
             "an override with other parameters or result",

@@ -118,8 +118,10 @@ fn an_augmented_assignment_before_the_assignment_raises_name_error() {
     same_as_cpython(
         "an_augmented_assignment_before_the_assignment_raises_name_error",
         indoc! {"
-            s = 1
-            s += n  # ty: ignore[unresolved-reference]
+            s = int('1')
+            if s > 5:
+                n = 3
+            s += n  # ty: ignore[possibly-unresolved-reference]
             n = 3
         "},
     );

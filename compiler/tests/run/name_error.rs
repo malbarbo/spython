@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::same_as_cpython;
+use super::{same_as_cpython, unsupported};
 
 #[test]
 fn the_name_error_of_a_name_of_a_module_asks_about_an_import() {
@@ -182,10 +182,24 @@ fn the_name_error_suggests_an_attribute_of_self() {
     same_as_cpython(
         "the_name_error_suggests_an_attribute_of_self_in_the_module",
         indoc! {"
-            self = 1
-            print(real)  # ty: ignore[unresolved-reference]
-            real = 2
+            self = 'a'
+            print(upper)  # ty: ignore[unresolved-reference]
+            upper = 2
         "},
+    );
+}
+
+/// A number of the program is a uniform value, whose attributes depend on
+/// its class, so the compiler has no suggestion of an attribute of a
+/// `self` that holds one.
+#[test]
+fn a_variable_self_of_a_number_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            self = 1
+            print(self)
+        "}),
+        "a variable self of a union or of a number"
     );
 }
 
