@@ -360,34 +360,27 @@ impl Checker<'_> {
             self.reject_bool_arith_operand(&e.orelse);
             return;
         }
+        let has_bool = expr_shape(self.model, expr).is_some_and(|shape| {
+            shape_members(&shape)
+                .iter()
+                .any(|member| number_of_member(member) == Some(NumberClass::Bool))
+        });
+        if !has_bool {
+            return;
+        }
         let Some(ty) = expr.inferred_type(self.model) else {
             return;
         };
         let db = self.model.db();
         let env = self.model.program_environment();
-        let bool_ty = KnownClass::Bool.to_instance(db, &env);
-        // `Any`/`Unknown` are gradual types and are assignable to *every*
-        // type, `bool` included, so `is_assignable_to(bool)` alone would
-        // misfire on operands ty cannot infer (e.g. a parameter annotated
-        // `Any`). A genuine `bool`/`Literal[bool]` is assignable to
-        // `bool` but never to a disjoint type like `str`, whereas a gradual
-        // type is assignable to both. Requiring "assignable to `bool`, not to
-        // `str`" thus excludes gradual types while still catching real bools.
-        let str_ty = KnownClass::Str.to_instance(db, &env);
-        let is_bool = |ty: &Type| {
-            ty.is_assignable_to(db, &env, bool_ty) && !ty.is_assignable_to(db, &env, str_ty)
-        };
-        let has_bool = union_members(db, &ty).iter().any(is_bool);
-        if has_bool {
-            self.push(
-                &BOOL_IN_ARITHMETIC,
-                expr.range(),
-                format!(
-                    "Operand has type `{}`; `bool` is not allowed in arithmetic expressions",
-                    ty.display(db, &env)
-                ),
-            );
-        }
+        self.push(
+            &BOOL_IN_ARITHMETIC,
+            expr.range(),
+            format!(
+                "Operand has type `{}`; `bool` is not allowed in arithmetic expressions",
+                ty.display(db, &env)
+            ),
+        );
     }
 
     /// Reject an `int` on one side of an arithmetic operator and a `float`
