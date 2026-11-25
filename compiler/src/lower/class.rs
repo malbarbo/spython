@@ -3172,27 +3172,27 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Site::NONE,
             ))));
         } else {
-            for exact in classes {
-                let eq = self.class_eq(exact)?;
-                let is_exact = |i| Expr::IsExact {
-                    value: Box::new(narrow(i)),
-                    class: exact,
-                };
-                let as_exact = |i| Expr::AsExact {
-                    value: Box::new(narrow(i)),
-                    class: exact,
-                };
-                body.push(Stmt::If {
-                    cond: Expr::logic(LogicOp::And, is_exact(0), is_exact(1)),
-                    then: vec![Stmt::Return(Some(generated_call(
-                        eq,
-                        vec![as_exact(0), as_exact(1)],
-                        Rep::Bool,
-                        Site::NONE,
-                    )))],
-                    else_: Vec::new(),
-                });
-            }
+            let arms = (classes.into_iter())
+                .map(|exact| Ok((exact, (exact, self.class_eq(exact)?))))
+                .collect::<Result<Vec<_>, Error>>()?;
+            body.push(switch(
+                || narrow(0),
+                arms,
+                |(exact, eq), a| {
+                    vec![if_exact(
+                        || narrow(1),
+                        exact,
+                        |b| {
+                            vec![Stmt::Return(Some(generated_call(
+                                eq,
+                                vec![a, b],
+                                Rep::Bool,
+                                Site::NONE,
+                            )))]
+                        },
+                    )]
+                },
+            ));
             body.push(Stmt::Return(Some(Expr::Is(
                 Box::new(param(0)),
                 Box::new(param(1)),
