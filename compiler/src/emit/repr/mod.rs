@@ -27,6 +27,7 @@ use array::ArrayRepr;
 use float::FloatRepr;
 use int::IntRepr;
 use str::StrRepr;
+pub(super) use uniform::UNIFORM;
 use uniform::UniformRepr;
 
 /// The `hash` of `None`, a constant since CPython 3.12.

@@ -3,11 +3,12 @@
 //! test names the final type of a class, since V8 tests a final type
 //! faster than an open one.
 
-use wasm_encoder::{BlockType, RefType, ValType};
+use wasm_encoder::BlockType;
 
 use super::Emitter;
 use super::layout::Layout;
 use super::module::FuncState;
+use super::repr::UNIFORM;
 use crate::ir::{ClassId, Expr, FuncId, GenericId, Rep, Site, Stmt};
 
 impl Emitter<'_> {
@@ -142,7 +143,7 @@ fn test_classes(f: &mut FuncState, layout: &Layout, classes: &[ClassId], nullabl
         }
         return;
     }
-    let value = f.temp(ValType::Ref(RefType::EQREF));
+    let value = f.temp(UNIFORM);
     f.ins().local_tee(value);
     if nullable {
         f.ins().ref_is_null();
@@ -165,7 +166,7 @@ pub(super) fn cast_class(f: &mut FuncState, layout: &Layout, class: ClassId) {
         f.ins().ref_cast(layout.exact(class).heap_type(), true);
         return;
     }
-    let value = f.temp(ValType::Ref(RefType::EQREF));
+    let value = f.temp(UNIFORM);
     f.ins().local_set(value);
     let done = f.block(BlockType::Result(layout.class(class).ref_to(true)));
     f.ins().local_get(value);

@@ -13,6 +13,12 @@ pub(super) const EQ: HeapType = HeapType::Abstract {
     ty: AbstractHeapType::Eq,
 };
 
+/// The type of a uniform value. A local of this type holds any object too.
+pub(in crate::emit) const UNIFORM: ValType = ValType::Ref(RefType {
+    nullable: true,
+    heap_type: EQ,
+});
+
 pub(super) struct UniformRepr {
     float: Option<TypeIdx>,
     bool: Option<Bools>,
@@ -36,10 +42,7 @@ impl UniformRepr {
     }
 
     pub fn val_type(&self) -> ValType {
-        ValType::Ref(RefType {
-            nullable: true,
-            heap_type: EQ,
-        })
+        UNIFORM
     }
 
     /// Pushes `None`.
