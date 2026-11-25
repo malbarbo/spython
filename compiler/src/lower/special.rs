@@ -437,26 +437,9 @@ impl Lowering<'_, '_> {
         (x, classes): (Expr, Vec<ClassId>),
         (y, others): (Expr, Vec<ClassId>),
     ) -> Result<Expr, Error> {
-        // The `__eq__` of `Tuple` takes no tuple of a fixed length, which
-        // the `==` of two uniform values takes.
-        let fixed = matches!(method.0, Op::Compare(CmpOp::Eq | CmpOp::Ne))
-            && classes
-                .iter()
-                .chain(&others)
-                .any(|class| self.is_tuple(*class));
-        let with: Vec<(ClassId, (FuncId, bool))> = classes
-            .iter()
-            .filter(|class| {
-                method.1 != Side::Reflected
-                    || self.reaches_reflected(method.0, (y.rep(), &others), **class)
-            })
-            .filter_map(|class| {
-                self.operator_method(*class, method)
-                    .map(|found| (*class, found))
-            })
-            .collect();
-        let site = self.site(node.range());
         let reps = [x.rep(), y.rep()];
+        let (fixed, with) = self.special_methods(method, reps[1], &classes, &others);
+        let site = self.site(node.range());
         let builtins = self.builtin_order(method, reps)?;
         if with.is_empty() && builtins.is_empty() {
             return Ok(Expr::after(x, Expr::after(y, Expr::NotImplemented)));
@@ -473,7 +456,53 @@ impl Lowering<'_, '_> {
             let other = || y.take().expect("the operand, read once");
             return self.operator_arm(node, (found, fixed), x, &other, site);
         }
-        let mut body = builtins;
+        let body = self.special_body(node, reps, fixed, with, builtins)?;
+        let func = self.operands_func(reps, Rep::Uniform, body);
+        Ok(self.operands_call(func, [x, y], Rep::Uniform, site))
+    }
+
+    /// The method of `method` of each class of `classes` that has one, for
+    /// an operand of `rep` that is one of `others`, together with `true`
+    /// if a tuple of a fixed length takes the place of a `Tuple`.
+    fn special_methods(
+        &self,
+        method: (Op, Side),
+        rep: Rep,
+        classes: &[ClassId],
+        others: &[ClassId],
+    ) -> (bool, Vec<Found>) {
+        // The `__eq__` of `Tuple` takes no tuple of a fixed length, which
+        // the `==` of two uniform values takes.
+        let fixed = matches!(method.0, Op::Compare(CmpOp::Eq | CmpOp::Ne))
+            && classes
+                .iter()
+                .chain(others)
+                .any(|class| self.is_tuple(*class));
+        let with = classes
+            .iter()
+            .filter(|class| {
+                method.1 != Side::Reflected
+                    || self.reaches_reflected(method.0, (rep, others), **class)
+            })
+            .filter_map(|class| {
+                self.operator_method(*class, method)
+                    .map(|found| (*class, found))
+            })
+            .collect();
+        (fixed, with)
+    }
+
+    /// The code of the function of [`Self::special_of`], with the arms
+    /// `builtins` of the builtin values and the method of each class of
+    /// `with`.
+    fn special_body(
+        &self,
+        node: &impl Ranged,
+        reps: [Rep; 2],
+        fixed: bool,
+        with: Vec<Found>,
+        mut body: Vec<Stmt>,
+    ) -> Result<Vec<Stmt>, Error> {
         body.push(try_switch(
             || operand_param(reps, 0),
             with,
@@ -489,8 +518,7 @@ impl Lowering<'_, '_> {
             },
         )?);
         body.push(Stmt::Return(Some(Expr::NotImplemented)));
-        let func = self.operands_func(reps, Rep::Uniform, body);
-        Ok(self.operands_call(func, [x, y], Rep::Uniform, site))
+        Ok(body)
     }
 
     /// The arms of an order `x.method(y)` where `x`, of the first of
@@ -691,9 +719,21 @@ impl Lowering<'_, '_> {
         (x, lefts): (Expr, Vec<ClassId>),
         (y, rights): (Expr, Vec<ClassId>),
     ) -> Expr {
+        let pairs = self.reflected_pairs(op, &lefts, &rights);
+        self.class_pairs(x, y, pairs)
+    }
+
+    /// The pairs of [`Self::class_pairs`] of [`Self::reflected_first`].
+    fn reflected_pairs(
+        &self,
+        op: Op,
+        lefts: &[ClassId],
+        rights: &[ClassId],
+    ) -> Vec<(ClassId, Vec<ClassId>)> {
         let method = |class| self.operator_method(class, (op, Side::Reflected));
-        let pairs: Vec<(ClassId, Vec<ClassId>)> = rights
-            .into_iter()
+        rights
+            .iter()
+            .copied()
             .filter(|right| method(*right).is_some())
             .map(|right| {
                 let ancestors = lefts
@@ -704,8 +744,7 @@ impl Lowering<'_, '_> {
                 (right, ancestors)
             })
             .filter(|(_, ancestors): &(_, Vec<_>)| !ancestors.is_empty())
-            .collect();
-        self.class_pairs(x, y, pairs)
+            .collect()
     }
 
     /// Returns `true` if CPython calls the reflected method of `op` of an
@@ -741,12 +780,7 @@ impl Lowering<'_, '_> {
         {
             return Expr::after(x, Expr::after(y, Expr::Bool(true)));
         }
-        let pairs = lefts
-            .into_iter()
-            .filter(|left| rights.contains(left))
-            .map(|class| (class, vec![class]))
-            .collect();
-        self.class_pairs(x, y, pairs)
+        self.class_pairs(x, y, same_pairs(&lefts, &rights))
     }
 
     /// Whether the class of `y` is one of `pairs` and the class of `x` is
@@ -756,27 +790,7 @@ impl Lowering<'_, '_> {
             return Expr::after(x, Expr::after(y, Expr::Bool(false)));
         }
         let reps = [x.rep(), y.rep()];
-        let is_exact = |i, class| Expr::IsExact {
-            value: Box::new(operand_param(reps, i)),
-            class,
-        };
-        let mut body: Vec<Stmt> = pairs
-            .into_iter()
-            .map(|(right, lefts)| {
-                let left = lefts
-                    .into_iter()
-                    .map(|left| is_exact(0, left))
-                    .reduce(|a, b| Expr::logic(LogicOp::Or, a, b))
-                    .expect("a class on the left");
-                Stmt::If {
-                    cond: Expr::logic(LogicOp::And, is_exact(1, right), left),
-                    then: vec![Stmt::Return(Some(Expr::Bool(true)))],
-                    else_: Vec::new(),
-                }
-            })
-            .collect();
-        body.push(Stmt::Return(Some(Expr::Bool(false))));
-        let func = self.operands_func(reps, Rep::Bool, body);
+        let func = self.operands_func(reps, Rep::Bool, class_pairs_body(reps, pairs));
         self.operands_call(func, [x, y], Rep::Bool, Site::NONE)
     }
 
@@ -1155,6 +1169,10 @@ impl Lowering<'_, '_> {
     }
 }
 
+/// A class together with its method of an operator, as
+/// [`Lowering::operator_method`] finds it.
+type Found = (ClassId, (FuncId, bool));
+
 /// The method that `op` calls on the left object and the reflected one
 /// that it calls on the right object, and `None` when `op` is no order.
 fn order_methods(op: CmpOp) -> Option<(&'static str, &'static str)> {
@@ -1370,6 +1388,42 @@ fn as_int(value: Expr) -> Expr {
         },
         _ => value,
     }
+}
+
+/// The pairs of [`Lowering::class_pairs`] of [`Lowering::same_class`], each
+/// class of both `lefts` and `rights` with itself.
+fn same_pairs(lefts: &[ClassId], rights: &[ClassId]) -> Vec<(ClassId, Vec<ClassId>)> {
+    (lefts.iter())
+        .filter(|left| rights.contains(left))
+        .map(|class| (*class, vec![*class]))
+        .collect()
+}
+
+/// The code of a function of two operands of `reps` that gives whether the
+/// class of the second one is one of `pairs` and the class of the first
+/// one is one that the pair gives with it.
+fn class_pairs_body(reps: [Rep; 2], pairs: Vec<(ClassId, Vec<ClassId>)>) -> Vec<Stmt> {
+    let is_exact = |i, class| Expr::IsExact {
+        value: Box::new(operand_param(reps, i)),
+        class,
+    };
+    let mut body: Vec<Stmt> = pairs
+        .into_iter()
+        .map(|(right, lefts)| {
+            let left = lefts
+                .into_iter()
+                .map(|left| is_exact(0, left))
+                .reduce(|a, b| Expr::logic(LogicOp::Or, a, b))
+                .expect("a class on the left");
+            Stmt::If {
+                cond: Expr::logic(LogicOp::And, is_exact(1, right), left),
+                then: vec![Stmt::Return(Some(Expr::Bool(true)))],
+                else_: Vec::new(),
+            }
+        })
+        .collect();
+    body.push(Stmt::Return(Some(Expr::Bool(false))));
+    body
 }
 
 #[cfg(test)]
