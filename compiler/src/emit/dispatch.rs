@@ -9,7 +9,7 @@ use super::Emitter;
 use super::layout::Layout;
 use super::module::FuncState;
 use super::repr::UNIFORM;
-use crate::ir::{ClassId, Expr, FuncId, GenericId, Rep, Site, Stmt};
+use crate::ir::{ClassId, Expr, FuncId, GenericId, Rep, Site, Stmt, UserClass};
 
 impl Emitter<'_> {
     /// The arms of [`Stmt::Switch`], as a chain of tests where each arm
@@ -104,11 +104,18 @@ impl Emitter<'_> {
     /// Pops a uniform value and pushes the `bool` of whether it is an
     /// object of a copy of `generic`.
     pub(super) fn is_copy(&self, f: &mut FuncState, generic: GenericId) {
-        let classes: Vec<ClassId> = (self.program.classes.iter().enumerate())
-            .filter(|(_, class)| class.generic == Some(generic))
-            .map(|(i, _)| ClassId::new(i))
-            .collect();
+        let classes: Vec<ClassId> = self.copies(generic).map(|(class, _)| class).collect();
         test_classes(f, self.reprs.layout(), &classes, false);
+    }
+
+    /// Each copy of `generic`, with its class.
+    pub(super) fn copies(
+        &self,
+        generic: GenericId,
+    ) -> impl Iterator<Item = (ClassId, &UserClass)> + use<'_> {
+        (self.program.classes.iter().enumerate())
+            .filter(move |(_, class)| class.generic == Some(generic))
+            .map(|(i, class)| (ClassId::new(i), class))
     }
 }
 

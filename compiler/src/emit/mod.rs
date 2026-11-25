@@ -1153,11 +1153,10 @@ impl<'a> Emitter<'a> {
     /// The method `method` of each copy of `generic`, by the class of the
     /// copy, which an [`Expr::CopyCall`] dispatches among.
     fn copy_arms(&self, generic: GenericId, method: &str) -> Vec<(ClassId, FuncId)> {
-        (self.program.classes.iter().enumerate())
-            .filter(|(_, class)| class.generic == Some(generic))
-            .filter_map(|(i, class)| {
+        (self.copies(generic))
+            .filter_map(|(id, class)| {
                 let (_, func) = class.copy_methods.iter().find(|(name, _)| name == method)?;
-                Some((ClassId::new(i), *func))
+                Some((id, *func))
             })
             .collect()
     }
