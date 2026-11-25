@@ -1181,14 +1181,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let op = (name != "same_class")
                     .then(|| Op::of_expr(arg().as_deref()).expect("an operator of a copy"));
                 let y = *arg().expect("an operand");
-                let intrinsic = match (name, op) {
-                    ("special", Some(op)) => OperatorIntrinsic::Special(op, Side::Direct),
-                    ("reflected", Some(op)) => OperatorIntrinsic::Special(op, Side::Reflected),
-                    ("inplace", Some(op)) => OperatorIntrinsic::Special(op, Side::Inplace),
-                    ("reflected_first", Some(op)) => OperatorIntrinsic::ReflectedFirst(op),
-                    ("object_eq", Some(op)) => OperatorIntrinsic::ObjectEq(op),
-                    _ => OperatorIntrinsic::SameClass,
-                };
+                let intrinsic = OperatorIntrinsic::of(name, op);
                 let shape = |at: usize| {
                     let node = call.arguments.args.get(at);
                     node.and_then(|node| expr_shape(self.model(), node))
@@ -1206,15 +1199,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     let (xs, ys) = found.0;
                     return self.operator_intrinsic(intrinsic, range, (x, xs), (y, ys));
                 }
-                let ret = match intrinsic {
-                    OperatorIntrinsic::Special(..) => Rep::Uniform,
-                    _ => Rep::Bool,
-                };
                 let site = self.site(range);
                 let reps = reps.map(arg_rep);
                 return self.late_call(
                     &range,
-                    (vec![x, y], ret, site),
+                    (vec![x, y], intrinsic.ret(), site),
                     found,
                     classes,
                     move |this, classes| this.operator_code(intrinsic, range, reps, classes),
@@ -1638,6 +1627,29 @@ enum OperatorIntrinsic {
     ReflectedFirst(Op),
     ObjectEq(Op),
     SameClass,
+}
+
+impl OperatorIntrinsic {
+    /// The intrinsic `name`, one of the names of the variants, of the
+    /// operator `op`, which only `same_class` lacks.
+    fn of(name: &str, op: Option<Op>) -> Self {
+        match (name, op) {
+            ("special", Some(op)) => Self::Special(op, Side::Direct),
+            ("reflected", Some(op)) => Self::Special(op, Side::Reflected),
+            ("inplace", Some(op)) => Self::Special(op, Side::Inplace),
+            ("reflected_first", Some(op)) => Self::ReflectedFirst(op),
+            ("object_eq", Some(op)) => Self::ObjectEq(op),
+            _ => Self::SameClass,
+        }
+    }
+
+    /// The rep of the result of the intrinsic.
+    fn ret(self) -> Rep {
+        match self {
+            Self::Special(..) => Rep::Uniform,
+            _ => Rep::Bool,
+        }
+    }
 }
 
 #[cfg(test)]
