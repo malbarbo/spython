@@ -340,8 +340,16 @@ impl Checker<'_> {
 
     /// Reject an arithmetic operand whose inferred type is `bool` or a union
     /// with a `bool` member. Only applies at teaching levels 0–3.
+    ///
+    /// ty joins `bool | int` into `int`, so the check looks at each branch
+    /// of a conditional expression on its own.
     fn reject_bool_arith_operand(&mut self, expr: &Expr) {
         if self.level >= Level::Classes {
+            return;
+        }
+        if let Expr::If(e) = expr {
+            self.reject_bool_arith_operand(&e.body);
+            self.reject_bool_arith_operand(&e.orelse);
             return;
         }
         let Some(ty) = expr.inferred_type(self.model) else {
