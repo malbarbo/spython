@@ -71,6 +71,13 @@ are lifted at level 4.
   unary `+`/`-`.
   This catches student bugs like `x + True`, which Python runs by reading
   `True` as `1`.
+- **No `int` as a `float`** — an `int` beside a `float` in an arithmetic
+  operator is rejected, and so is an `int` assigned to, returned as, or
+  passed as a `float`. `3 * r` with `r: float` is written `3.0 * r`, and
+  `float(n)` turns an `int` into a `float`.
+- **No `bool` as a number** — a `bool` assigned to, returned as, or passed
+  as an `int` or a `float` is rejected, so `x: int = True` and a function
+  annotated `-> int` that returns `3 > 2` are errors.
 - **No chained comparisons** — `a < b < c` and `a == b != c` must be split
   with `and`, since Python's chained-comparison semantics are surprising for
   beginners.
@@ -80,15 +87,13 @@ are lifted at level 4.
 - **No default argument values** — function parameters cannot have default
   values; every argument must be passed explicitly.
 
-At every level, `bool` is not an `int`. An annotation of `int` or `float`
-rejects `True`, so `x: int = True` and a function annotated `-> int` that
-returns `3 > 2` are errors. From level 4 on, a `bool` in arithmetic counts
-as `0` or `1`, as in `total += x > 0`.
+From level 4 on, numbers follow Python. A `bool` in arithmetic counts as
+`0` or `1`, as in `total += x > 0`, and an `int` goes where a `float` goes.
 
 At every level, a `float` exponent needs a base that is never negative,
 because Python gives a complex number for `(-8) ** 0.5`. So `a ** 0.5` with
 `a: float` is an error, and `math.sqrt(a)` is the way to write it.
-`16 ** 0.5` and `x ** 2.0` are fine. A power of two `int` values has the
+`16.0 ** 0.5` and `x ** 2.0` are fine. A power of two `int` values has the
 type `int | float`, because `2 ** -1` is `0.5`. So `x: int = 2 ** n` is an
 error, and `int(2 ** n)` is the way to write it when `n` is never negative.
 

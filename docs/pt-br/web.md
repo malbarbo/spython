@@ -69,6 +69,13 @@ iniciantes, todas liberadas no nível 4:
 - **Sem `bool` em aritmética** — valores `bool` não são aceitos em `+`, `-`,
   `*`, `/`, `//`, `%`, `**`, `<<`, `>>`, atribuição aumentada ou unário
   `+`/`-`.
+- **Sem `int` como `float`** — um `int` ao lado de um `float` num operador
+  aritmético é rejeitado, assim como um `int` atribuído, devolvido ou
+  passado como `float`. `3 * r` com `r: float` se escreve `3.0 * r`, e
+  `float(n)` transforma um `int` em `float`.
+- **Sem `bool` como número** — um `bool` atribuído, devolvido ou passado
+  como `int` ou `float` é rejeitado, então `x: int = True` e uma função
+  anotada com `-> int` que devolve `3 > 2` são erros.
 - **Sem comparações encadeadas** — `a < b < c` precisa ser desmembrada com
   `and`.
 - **Sem expressão como statement** — uma expressão cujo resultado é
@@ -77,15 +84,13 @@ iniciantes, todas liberadas no nível 4:
 - **Sem valores padrão em parâmetros** — parâmetros de função não podem ter
   valores padrão.
 
-Em todos os níveis, `bool` não é `int`. Uma anotação `int` ou `float`
-rejeita `True`, então `x: int = True` e uma função anotada com `-> int` que
-devolve `3 > 2` são erros. A partir do nível 4, um `bool` numa conta vale
-`0` ou `1`, como em `total += x > 0`.
+A partir do nível 4, os números seguem o Python. Um `bool` numa conta vale
+`0` ou `1`, como em `total += x > 0`, e um `int` vai onde vai um `float`.
 
 Em todos os níveis, um expoente `float` precisa de uma base que nunca é
 negativa, porque o Python dá um número complexo para `(-8) ** 0.5`. Então
 `a ** 0.5` com `a: float` é erro, e o jeito de escrever é `math.sqrt(a)`.
-`16 ** 0.5` e `x ** 2.0` são aceitos. Uma potência de dois `int` tem o tipo
+`16.0 ** 0.5` e `x ** 2.0` são aceitos. Uma potência de dois `int` tem o tipo
 `int | float`, porque `2 ** -1` é `0.5`. Então `x: int = 2 ** n` é erro, e
 `int(2 ** n)` é o jeito de escrever quando `n` nunca é negativo.
 
