@@ -251,7 +251,7 @@ impl Reprs {
         let node = reprs.layout.repr_node();
         let guarded = classes.iter().any(|class| class.repr_guard);
         if guarded {
-            let object = reprs.uniform.val_type();
+            let object = UNIFORM;
             others.push((
                 Composite::Struct(vec![
                     (StorageType::Val(object), false),
@@ -428,7 +428,7 @@ impl Reprs {
         classes: Vec<ClassId>,
         on: fn(&mut Self, &mut ModuleState, &mut FuncState, Rep),
     ) -> FuncIdx {
-        let ty = m.func_type(&[self.uniform.val_type()], results);
+        let ty = m.func_type(&[UNIFORM], results);
         let mut f = FuncState::new(1);
         let value = f.param(0);
         f.ins().local_get(value).ref_is_null();
@@ -535,7 +535,7 @@ impl Reprs {
     /// objects whose `repr` runs.
     fn add_in_repr(&self, m: &mut ModuleState) -> FuncIdx {
         let (node, top) = self.repr_stack();
-        let ty = m.func_type(&[self.uniform.val_type()], &[ValType::I32]);
+        let ty = m.func_type(&[UNIFORM], &[ValType::I32]);
         let mut f = FuncState::new(1);
         let object = f.param(0);
         let next = f.temp(node.ref_to(true));
@@ -645,7 +645,7 @@ impl Reprs {
             // `False` and `True` are the `i32` 0 and 1.
             Rep::Bool => Some(ValType::I32),
             Rep::Str | Rep::StrOrNone => Some(self.str.val_type(true)),
-            Rep::Uniform => Some(self.uniform.val_type()),
+            Rep::Uniform => Some(UNIFORM),
             Rep::Object(class) | Rep::ObjectOrNone(class) => Some(self.class(class).ref_to(true)),
             Rep::Array(array) => Some(self.array_type(array).ref_to(true)),
             Rep::Hash => Some(ValType::I64),
@@ -876,7 +876,7 @@ impl Reprs {
         match (from, to) {
             (Rep::Uniform, Rep::Int) => {
                 let bool = self.uniform.box_type(m, Rep::Bool);
-                let value = f.temp(self.uniform.val_type());
+                let value = f.temp(UNIFORM);
                 f.ins().local_tee(value);
                 self.has(m, f, from, to);
                 f.ins().local_get(value).ref_test(bool).i32_or();
@@ -992,7 +992,7 @@ impl Reprs {
     /// Defines the function that gives the truth of a value of a union,
     /// after the test of its type.
     fn add_truth_uniform(&mut self, m: &mut ModuleState) -> FuncIdx {
-        let ty = m.func_type(&[self.uniform.val_type()], &[ValType::I32]);
+        let ty = m.func_type(&[UNIFORM], &[ValType::I32]);
         let mut f = FuncState::new(1);
         let value = f.param(0);
         f.ins().local_get(value).ref_is_null();
@@ -1525,7 +1525,7 @@ impl Reprs {
     /// that is `None`, a number or a `str`. The lowering tests the classes
     /// of an object before it.
     fn add_hash_uniform(&mut self, m: &mut ModuleState) -> FuncIdx {
-        let ty = m.func_type(&[self.uniform.val_type()], &[ValType::I64]);
+        let ty = m.func_type(&[UNIFORM], &[ValType::I64]);
         let mut f = FuncState::new(1);
         let value = f.param(0);
         f.ins().local_get(value).ref_is_null();
@@ -1901,7 +1901,7 @@ impl Reprs {
     }
 
     fn add_uniform_eq(&mut self, m: &mut ModuleState, eqs: &[(ClassId, FuncIdx)]) -> FuncIdx {
-        let uniform = self.uniform.val_type();
+        let uniform = UNIFORM;
         let ty = m.func_type(&[uniform, uniform], &[ValType::I32]);
         let mut f = FuncState::new(2);
         let (a, b) = (f.param(0), f.param(1));
@@ -1926,7 +1926,7 @@ impl Reprs {
     }
 
     fn add_compare_uniform(&mut self, m: &mut ModuleState) -> FuncIdx {
-        let uniform = self.uniform.val_type();
+        let uniform = UNIFORM;
         let ty = m.func_type(&[uniform, uniform], &[ValType::I32]);
         let mut f = FuncState::new(2);
         let (a, b) = (f.param(0), f.param(1));

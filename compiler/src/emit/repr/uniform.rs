@@ -41,10 +41,6 @@ impl UniformRepr {
         }
     }
 
-    pub fn val_type(&self) -> ValType {
-        UNIFORM
-    }
-
     /// Pushes `None`.
     pub fn none(&self, f: &mut FuncState) {
         f.ins().ref_null(EQ);
@@ -94,7 +90,7 @@ impl UniformRepr {
             shared: false,
             ty: AbstractHeapType::I31,
         };
-        let value = f.temp(self.val_type());
+        let value = f.temp(UNIFORM);
         f.ins().local_tee(value).ref_test(i31);
         f.if_(BlockType::Result(ValType::I32));
         f.ins().local_get(value).ref_cast(i31, false).i31_get_s();
@@ -123,7 +119,7 @@ impl UniformRepr {
     pub fn box_bool(&mut self, m: &mut ModuleState, f: &mut FuncState) {
         let bools = self.bools(m);
         let (false_, true_) = (bools.false_, bools.true_);
-        f.if_(BlockType::Result(self.val_type()));
+        f.if_(BlockType::Result(UNIFORM));
         f.ins().global_get(true_);
         f.else_();
         f.ins().global_get(false_);
