@@ -807,6 +807,24 @@ fn the_truth_of_an_object_calls_the_method_of_its_class() {
 /// in the `and` and again on the value, as in CPython, and a condition
 /// takes it once.
 #[test]
+fn the_truth_of_an_object_tests_a_class_that_a_later_function_makes() {
+    same_as_cpython(
+        "the_truth_of_an_object_tests_a_class_that_a_later_function_makes",
+        indoc! {"
+            def truth(o: object) -> bool:
+                return bool(o)
+
+            def later() -> None:
+                xs: list[int] = []
+                print(truth(()), truth((1,)), truth(''), truth(xs))
+
+            print(truth(1))
+            later()
+        "},
+    );
+}
+
+#[test]
 fn bool_and_not_take_the_truth_of_the_value_of_and_or() {
     same_as_cpython(
         "bool_and_not_take_the_truth_of_the_value_of_and_or",

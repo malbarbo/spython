@@ -884,16 +884,33 @@ impl Lowering<'_, '_> {
         value: Expr,
         shape: Option<Shape>,
     ) -> Result<Result<Expr, Expr>, Error> {
-        let classes = self.uniform_classes(shape, |class| self.has_truth(class));
-        if classes.is_empty() {
+        let classes =
+            |this: &Self, shape| this.uniform_classes(shape, |class| this.has_truth(class));
+        let (found, any) = self.reading_classes(|| classes(self, shape.clone()));
+        if !any && found.is_empty() {
             return Ok(Err(value));
         }
         let site = self.site(node.range());
+        if any {
+            let truth = self.late_call(vec![value], Rep::Bool, site, move |this, _| {
+                this.uniform_truth_body(classes(this, shape.clone()), site)
+            })?;
+            return Ok(Ok(truth));
+        }
+        let body = self.uniform_truth_body(found, site)?;
+        let func = self.generated(vec![Rep::Uniform], Rep::Bool, body);
+        Ok(Ok(generated_call(func, vec![value], Rep::Bool, site)))
+    }
+
+    /// The code of a function that gives the truth of a uniform value, which
+    /// calls the method of an object of each class of `classes`. A method
+    /// raises at `site`.
+    fn uniform_truth_body(&self, classes: Vec<ClassId>, site: Site) -> Result<Vec<Stmt>, Error> {
         let uniform = || param(0, Rep::Uniform);
         let arms = (classes.into_iter())
             .map(|class| Ok((class, self.exact_truth(class)?)))
             .collect::<Result<Vec<_>, Error>>()?;
-        let body = vec![
+        Ok(vec![
             switch(uniform, arms, |func, object| {
                 let object = widen(object, self.self_rep(func));
                 vec![Stmt::Return(Some(generated_call(
@@ -904,9 +921,7 @@ impl Lowering<'_, '_> {
                 )))]
             }),
             Stmt::Return(Some(Expr::Truth(Box::new(uniform())))),
-        ];
-        let func = self.generated(vec![Rep::Uniform], Rep::Bool, body);
-        Ok(Ok(generated_call(func, vec![value], Rep::Bool, site)))
+        ])
     }
 
     /// Returns `true` if an object of `class` may be false, `false`
