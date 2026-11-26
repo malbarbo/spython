@@ -63,7 +63,7 @@ impl Lowering<'_, '_> {
     }
 
     /// `left op right` for an order `op` of the comparison `c` at `site`,
-    /// where both are tuples of the same copy of `Tuple`.
+    /// where both are tuples of the copy of `Tuple`.
     pub(super) fn copy_order(
         &self,
         c: &ast::ExprCompare,
@@ -256,11 +256,11 @@ impl Lowering<'_, '_> {
     }
 
     /// `left op right` at `node`, each with its node, where an operand is
-    /// a tuple of a fixed length, or both are tuples of two copies of
+    /// a tuple of a fixed length, or both are tuples of the copy of
     /// `Tuple`. The result has the type that the checker gives it, from
     /// the types of the operands. `+` of two tuples of a fixed length has
     /// a fixed length too, and so has `() * n`, and the rest is a tuple of
-    /// a copy of `Tuple`.
+    /// the copy of `Tuple`.
     pub(super) fn tuple_binary(
         &self,
         node: &impl Ranged,
@@ -638,9 +638,8 @@ impl Lowering<'_, '_> {
 
     /// The function that converts a tuple of `class` to a tuple of
     /// `target`, and `None` when an item has no conversion. A tuple of a
-    /// fixed length converts to one of the same length and to a copy of
-    /// `Tuple`, and a copy converts to another copy and to a tuple of a
-    /// fixed length.
+    /// fixed length converts to one of the same length and to the copy of
+    /// `Tuple`, and the copy converts to a tuple of a fixed length.
     fn tuple_conversion(&self, class: ClassId, target: ClassId) -> Option<FuncId> {
         if let Some(func) = self.classes.borrow().conversions.get(&(class, target)) {
             return *func;
@@ -655,19 +654,13 @@ impl Lowering<'_, '_> {
                         self.copy_with(target, Expr::Array { array, items }),
                     ))]
                 }),
-            (false, false) => self.items_conversion(class, target),
+            // A copy of `Tuple` is the one copy, which needs no conversion.
+            (false, false) => None,
             (false, true) => self.length_conversion(class, target),
         };
         let func = body.map(|body| {
-            // The conversion of two copies keeps the new array and the index
-            // in two locals.
-            let locals = if self.is_tuple(class) || self.is_tuple(target) {
-                Vec::new()
-            } else {
-                vec![Rep::Array(self.copy_array(target)), Rep::Int]
-            };
             let func = self.reserve_quiet(vec![Rep::Object(class)], Rep::Object(target));
-            self.define_with(func, false, &locals, body);
+            self.define_with(func, false, &[], body);
             func
         });
         self.classes
@@ -743,48 +736,6 @@ impl Lowering<'_, '_> {
         (0..self.field_count(class))
             .map(|field| self.coerce(self.param_field(0, class, field), rep))
             .collect()
-    }
-
-    /// The code that converts a tuple of `class` to a tuple of `target`,
-    /// two copies of `Tuple`, item by item, and `None` when an item has no
-    /// conversion. The new array is the local 1, and the index the local 2.
-    fn items_conversion(&self, class: ClassId, target: ClassId) -> Option<Vec<Stmt>> {
-        let (from, to) = (self.copy_item(class), self.copy_item(target));
-        let array = self.copy_array(target);
-        let items = || self.copy_items(param(0, Rep::Object(class)), class);
-        let index = || param(2, Rep::Int);
-        let item = Expr::Item {
-            array: Box::new(items()),
-            index: Box::new(index()),
-            rep: from,
-        };
-        let item = self.coerce(item, to)?;
-        let new = Place::Local(VarId::new(1));
-        let len = Expr::ArrayLen(Box::new(items()));
-        Some(vec![
-            Stmt::Assign {
-                targets: vec![new],
-                value: Expr::ArrayNew {
-                    array,
-                    len: Box::new(len),
-                    site: Site::NONE,
-                },
-            },
-            Stmt::ForRange {
-                var: Place::Local(VarId::new(2)),
-                start: Expr::Int(0),
-                stop: Expr::ArrayLen(Box::new(items())),
-                step: Expr::Int(1),
-                body: vec![Stmt::Expr(Expr::SetItem {
-                    array: Box::new(param(1, Rep::Array(array))),
-                    index: Box::new(index()),
-                    value: Box::new(item),
-                })],
-                else_: Vec::new(),
-                site: Site::NONE,
-            },
-            Stmt::Return(Some(self.copy_with(target, param(1, Rep::Array(array))))),
-        ])
     }
 
     /// The type of the array of the items of a tuple of `class`, a copy of
