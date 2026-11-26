@@ -1,7 +1,6 @@
 //! The dispatch by the class of an object, as [`Stmt::Switch`] says, and
-//! the tests of the class of an object. Each
-//! test names the final type of a class, since V8 tests a final type
-//! faster than an open one.
+//! the tests of the class of an object. Each test names the final type of
+//! a class, since V8 tests a final type faster than an open one.
 
 use wasm_encoder::BlockType;
 
