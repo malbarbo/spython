@@ -685,8 +685,7 @@ class DictItems[K, V](DictView[K, V]):
 def keys_into[K, V](s: Set[K], d: Dict[K, V]) -> Set[K]:
     """Puts the keys of `d` in `s`, in order, with the hashes that `d` keeps, and gives `s`, as
     `set_update_dict` does."""
-    if (s.fill + d.used) * 5 >= s.mask * 3:
-        s.resize((s.used + d.used) * 2)
+    s.presize(d.used)
     for i in range(d.entries):
         if array_get(d.live, i):
             s.add_entry(array_get(d.key_array, i), array_get(d.hashes, i))

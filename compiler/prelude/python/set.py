@@ -244,14 +244,18 @@ class Set[T]:
         self.used -= 1
         return True
 
+    def presize(self, n: int) -> None:
+        """Makes room for `n` more items, as `set_merge` and `set_update_dict` do."""
+        if (self.fill + n) * 5 >= self.mask * 3:
+            self.resize((self.used + n) * 2)
+
     def merge(self, other: Set[T]) -> None:
         """Puts the items of `other` in the `set`, as `set_merge` does. An empty `set` takes the
         slots of `other` as they are when the two tables have the same size, and puts the items
         in the order of the slots of `other` otherwise."""
         if same(self, other) or other.used == 0:
             return
-        if (self.fill + other.used) * 5 >= self.mask * 3:
-            self.resize((self.used + other.used) * 2)
+        self.presize(other.used)
         if self.fill == 0 and self.mask == other.mask and other.fill == other.used:
             for i in range(other.mask + 1):
                 if array_get(other.states, i) == 1:
