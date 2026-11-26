@@ -10,7 +10,7 @@ use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape};
 
 use super::call::{is_builtins, is_module};
 use super::class::{generated_call, widen};
-use super::structural::{Kind, Method};
+use super::structural::{Kind, Method, loop_item};
 use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
@@ -82,8 +82,8 @@ impl<'a> Lowering<'a, '_> {
             ("iterators", "Enumerate") => Some(Shape::Tuple(vec![Shape::Int, args.pop()?])),
             ("iterators", name) if name.starts_with("Zip") => args.pop(),
             ("dict", "DictValues") => args.pop(),
-            ("dict", "DictItems") => Some(Shape::Tuple(args)),
-            _ => (!args.is_empty()).then(|| args.swap_remove(0)),
+            ("dict", "DictItems") => loop_item(Kind::ItemsView, args),
+            _ => loop_item(Kind::Iterable, args),
         }
     }
 
