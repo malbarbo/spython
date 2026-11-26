@@ -2746,9 +2746,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     fn add_classes_in(&self, shape: Option<Shape>, found: &mut Vec<ClassId>) {
         match shape {
+            // A value is an object of a class that the program makes, and
+            // the late functions see a class that the program makes later.
             Some(shape) if self.holds_any_object(&shape) => {
                 self.reads_classes.set(true);
-                found.extend(self.all_classes());
+                found.extend(self.made_classes());
             }
             Some(Shape::Union(shapes)) => {
                 for shape in shapes {
