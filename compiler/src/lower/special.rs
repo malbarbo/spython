@@ -187,20 +187,20 @@ impl Lowering<'_, '_> {
                 .field_reps(class)
                 .into_iter()
                 .all(|item| self.orders(item, op)),
-            Rep::Object(_) if let Some(class) = self.tuple_copy(item) => {
-                self.orders(self.copy_item(class), op)
+            // The items of a copy of the prelude are uniform values.
+            Rep::Object(_)
+                if self.tuple_copy(item).is_some() || self.list_class(item).is_some() =>
+            {
+                true
             }
-            Rep::Object(class) => match self.list_item_of(item) {
-                Some(item) => self.orders(item, op),
-                None => {
-                    let classes = self.descendants(class);
-                    [name, reflected].iter().any(|name| {
-                        classes
-                            .iter()
-                            .all(|class| self.method_func(*class, name).is_some())
-                    })
-                }
-            },
+            Rep::Object(class) => {
+                let classes = self.descendants(class);
+                [name, reflected].iter().any(|name| {
+                    classes
+                        .iter()
+                        .all(|class| self.method_func(*class, name).is_some())
+                })
+            }
             _ => false,
         }
     }
@@ -225,15 +225,12 @@ impl Lowering<'_, '_> {
         if reps.iter().any(|rep| matches!(rep, Rep::ObjectOrNone(_))) {
             return Err(unsupported(c, "an order of objects of a union"));
         }
-        // The module `list` of the prelude orders two lists of the same
-        // type, by the order of their items.
+        // The module `list` of the prelude orders two lists by the order of
+        // their items.
         if let [Rep::Object(class), Rep::Object(other)] = reps
             && class == other
-            && let Some(item) = self.list_item_of(reps[0])
+            && self.list_class(reps[0]).is_some()
         {
-            if !self.orders(item, op) {
-                return Err(unsupported(c, "an order of lists of items of this type"));
-            }
             // The function of the prelude has the name of the method, as
             // `lt` for `__lt__`.
             let name = name.trim_matches('_');

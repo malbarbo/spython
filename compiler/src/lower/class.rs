@@ -1916,8 +1916,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if !seen.insert(class) {
             return true;
         }
-        if let Some(args) = self.copy_args(class) {
-            return args.iter().all(|arg| self.rep_has_repr(arg.rep, seen));
+        // The items of a copy of the prelude are uniform values, which
+        // have a `repr`.
+        if self.copy_file(class).is_some() {
+            return true;
         }
         let (kind, own_repr) = {
             let classes = self.classes.borrow();

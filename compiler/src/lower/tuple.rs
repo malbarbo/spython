@@ -72,10 +72,6 @@ impl Lowering<'_, '_> {
         right: Expr,
         site: Site,
     ) -> Result<Expr, Error> {
-        let class = left.rep().class().expect("a tuple");
-        if !self.orders(self.copy_item(class), op) {
-            return Err(unsupported(c, "an order of tuples with items of this type"));
-        }
         let name = order_methods(op).expect("an order").0.trim_matches('_');
         self.module_call_at("tuple", c, name, vec![left, right], site)
     }
