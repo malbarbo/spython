@@ -774,6 +774,98 @@ impl<'a> Lowering<'a, '_> {
         Ok(Expr::block(stmts, Expr::None))
     }
 
+    /// `dict.fromkeys(x)` or `dict.fromkeys(x, value)`, a new `dict` of the
+    /// type that the checker gives the call, with each item of the iterable
+    /// `x` as a key of `value`, or of `None`. As in `_PyDict_FromKeys`, a
+    /// `dict` and a `set` give their keys with the hashes that they keep,
+    /// and another iterable gives each key to `hash` as it comes.
+    pub(super) fn dict_fromkeys(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let class = self
+            .copy_of(call)
+            .filter(|&class| self.is_copy(class, "dict", "Dict"))
+            .ok_or_else(|| unsupported(call, "a dict of this type"))?;
+        let (arg, value) = match (&call.arguments.args[..], &call.arguments.keywords[..]) {
+            ([arg], []) if !arg.is_starred_expr() => (arg, None),
+            ([arg, value], []) if !arg.is_starred_expr() && !value.is_starred_expr() => {
+                (arg, Some(value))
+            }
+            _ => {
+                return Err(unsupported(
+                    call,
+                    "a call of dict.fromkeys with these arguments",
+                ));
+            }
+        };
+        // The compiler makes all the keys of a generator before the first
+        // `hash`, and CPython takes the `hash` of each key as it comes.
+        if let ast::Expr::Generator(generator) = arg
+            && !self
+                .classes_in(expr_shape(self.model(), &*generator.elt))
+                .is_empty()
+        {
+            return Err(unsupported(arg, "a dict of a generator of objects"));
+        }
+        let site = self.site(call.range());
+        let from_keys = self
+            .method_func(class, "from_keys")
+            .expect("Dict has from_keys");
+        let params = self.funcs.borrow().get(from_keys).params.clone();
+        let [_, _, value_rep] = params[..] else {
+            unreachable!("from_keys takes an iterator and a value");
+        };
+        let (mut stmts, keys) = self.held_iterable(call, arg)?;
+        let value = match value {
+            Some(value) => self.literal_item(value, value_rep)?,
+            None => self
+                .coerce(Expr::None, value_rep)
+                .ok_or_else(|| unsupported(call, "a dict of this type"))?,
+        };
+        let value = self.hold(&mut stmts, value);
+        let items = self.iterator_item(Rep::Object(class));
+        let step = |keys: Expr| {
+            let dict = self.new_copy(class, Vec::new(), site);
+            let same_items = self.iterator_item(keys.rep()) == items;
+            Ok(match keys.rep().class() {
+                Some(other) if self.is_copy(other, "set", "Set") && same_items => self
+                    .module_call_at(
+                        "dict",
+                        arg,
+                        "fromkeys_set",
+                        vec![dict, keys, read(value)],
+                        site,
+                    )?,
+                Some(other) if self.is_copy(other, "set", "FrozenSet") && same_items => {
+                    let body = self.method_func(other, "body").expect("FrozenSet has body");
+                    let keys = self.call_own(body, keys, Vec::new(), site);
+                    self.module_call_at(
+                        "dict",
+                        arg,
+                        "fromkeys_set",
+                        vec![dict, keys, read(value)],
+                        site,
+                    )?
+                }
+                Some(other) if self.is_copy(other, "dict", "Dict") && same_items => self
+                    .module_call_at(
+                        "dict",
+                        arg,
+                        "fromkeys_dict",
+                        vec![dict, keys, read(value)],
+                        site,
+                    )?,
+                _ => {
+                    let it = self.iter_from(arg, keys, self.site(arg.range()))?;
+                    self.call_own(from_keys, dict, vec![it, read(value)], site)
+                }
+            })
+        };
+        let dict = match self.union_reps(&keys, arg)? {
+            Some(reps) => self.by_reps([(keys, reps)], &|[keys]| step(keys))?,
+            None => step(keys)?,
+        };
+        Ok(Expr::block(stmts, dict))
+    }
+
     /// The values of `args` and of the keyword arguments of `call`, a call
     /// that puts items in a `dict` of `class`, in the order of the call.
     /// The positional argument comes as [`Self::dict_arg`] gives it, and

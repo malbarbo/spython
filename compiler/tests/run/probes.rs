@@ -69,7 +69,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("dunder_call", Unsupported, "part 7f"),
     ("dunder_hash_identity", Unsupported, "part 7f"),
     ("e_bool_of_list", Rejected, "the checker rejects it"),
-    ("e_dict_fromkeys", Unsupported, "part 7d"),
     ("e_hash_str", Differs, "slice 8"),
     ("e_id_eq", Rejected, "the checker rejects it"),
     ("e_set_pop", Unsupported, "part 7d"),

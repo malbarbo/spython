@@ -107,6 +107,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let ast::Expr::Name(_) = &*attr.value
             && let Some(class) = self.builtin_name(&attr.value)
         {
+            if class == "dict" && name == "fromkeys" {
+                return self.dict_fromkeys(call);
+            }
             // The method of a class of the prelude, as `list.append(xs, x)`,
             // takes the first argument as its receiver.
             if let [first, rest @ ..] = &*call.arguments.args
@@ -157,6 +160,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
             && self.is_copy(class, "dict", "Dict")
         {
             return self.dict_update(call, receiver, &call.arguments.args);
+        }
+        // `fromkeys` of a `dict` makes a new `dict` of the type of the call.
+        if let Some(class) = receiver.rep().class()
+            && name == "fromkeys"
+            && self.is_copy(class, "dict", "Dict")
+        {
+            let dict = self.dict_fromkeys(call)?;
+            return Ok(Expr::block(vec![Stmt::Expr(receiver)], dict));
         }
         if let Some(class) = receiver.rep().class()
             && self.is_set_iterable_method(class, name)

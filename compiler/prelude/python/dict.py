@@ -266,6 +266,15 @@ class Dict[K, V]:
             found, pair = it.next()
         return self
 
+    def from_keys(self, it: Iter[K], value: V) -> Dict[K, V]:
+        """Puts each key that `it` gives in the `dict` with `value`, in order, and gives the `dict`,
+        as `_PyDict_FromKeys` does for an iterable that is not a `dict` or a `set`."""
+        found, key = it.next()
+        while found:
+            self[key] = value
+            found, key = it.next()
+        return self
+
     def put_items(self, keys: Array[K], values: Array[V]) -> Dict[K, V]:
         """Puts each key of `keys` with the value at the same index of `values` in the `dict`, one
         after the other, and gives the `dict`, as the keyword arguments of `dict` do."""
@@ -783,3 +792,30 @@ def keys_into[K, V](s: Set[K], d: Dict[K, V]) -> Set[K]:
             s.add_entry(array_get(d.key_array, i), array_get(d.hashes, i))
         i += 1
     return s
+
+
+def fromkeys_dict[K, V, W](d: Dict[K, V], other: Dict[K, W], value: V) -> Dict[K, V]:
+    """Puts each key of `other` in `d` with `value`, with the hashes that `other` keeps, and gives
+    `d`, as `dict_dict_fromkeys` does. The table of `d` grows first to take the keys of `other`. A
+    method of a key may change `other`, so each step reads the entries of `other` again."""
+    d.resize((other.used * 3 + 1) // 2, other.unicode)
+    i = 0
+    while i < other.entries:
+        if array_get(other.live, i):
+            d.insert(array_get(other.key_array, i), array_get(other.hashes, i), value)
+        i += 1
+    return d
+
+
+def fromkeys_set[K, V](d: Dict[K, V], s: Set[K], value: V) -> Dict[K, V]:
+    """Puts each item of `s` in `d` with `value`, in the order of the slots of `s`, with the hashes
+    that `s` keeps, and gives `d`, as `dict_set_fromkeys` does. The table of `d` grows first to take
+    the items of `s`, as a table for keys of any type. A method of an item may change `s`, so each
+    step reads the slots of `s` again."""
+    d.resize((s.used * 3 + 1) // 2, False)
+    i = 0
+    while i <= s.mask:
+        if array_get(s.states, i) == 1:
+            d.insert(array_get(s.keys, i), array_get(s.hashes, i), value)
+        i += 1
+    return d

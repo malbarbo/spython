@@ -1438,3 +1438,117 @@ fn update_with_a_generator_of_objects_is_unsupported() {
     "};
     assert_eq!(unsupported(source), "a dict of a generator of objects");
 }
+
+#[test]
+fn fromkeys_takes_any_iterable() {
+    same_as_cpython(
+        "fromkeys_takes_any_iterable",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n % 2
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, K) and self.n == other.n
+
+                def __repr__(self) -> str:
+                    return 'K' + str(self.n)
+
+
+            def chaves() -> list[K]:
+                print('chaves')
+                return [K(1), K(3), K(1)]
+
+
+            def valor() -> list[int]:
+                print('valor')
+                return []
+
+
+            def faz(n: int) -> K:
+                print('faz', n)
+                return K(n)
+
+
+            print('lista')
+            d = dict.fromkeys(chaves(), valor())
+            print(d)
+            d[K(3)].append(1)
+            print(d)
+            print('dict')
+            e = dict.fromkeys(d, 0)
+            print(e)
+            print('set')
+            s = {K(1), K(2), K(3)}
+            print(dict.fromkeys(s, 'x'))
+            print('frozenset')
+            print(dict.fromkeys(frozenset(s), True))
+            print('map')
+            print(dict.fromkeys(map(faz, range(3)), 0))
+            print('views')
+            print(dict.fromkeys(d.keys(), 1), dict.fromkeys(e.items(), 2))
+            print('outro')
+            print(d.fromkeys('ab', 5))
+            print(dict.fromkeys((i * i for i in range(4)), 0))
+            xs: list[str] | set[str] = {'a'}
+            print(dict.fromkeys(xs, 1))
+            vazio: dict[str, int | None] = dict.fromkeys(['a', 'b'])
+            print(vazio)
+        "},
+    );
+}
+
+#[test]
+fn fromkeys_reads_a_dict_or_a_set_that_changes() {
+    same_as_cpython(
+        "fromkeys_reads_a_dict_or_a_set_that_changes",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    return 0
+
+                def __eq__(self, other: object) -> bool:
+                    global armed
+                    if armed:
+                        armed = False
+                        for i in range(10, 20):
+                            d[K(i)] = i
+                            s.add(K(i))
+                    return isinstance(other, K) and self.n == other.n
+
+
+            armed = False
+            d: dict[K, int] = {K(0): 0, K(1): 1}
+            s = {K(0), K(1)}
+            armed = True
+            print(sorted([k.n for k in dict.fromkeys(d, 0)]))
+            armed = True
+            print(sorted([k.n for k in dict.fromkeys(s, 0)]))
+        "},
+    );
+}
+
+#[test]
+fn fromkeys_of_a_generator_of_objects_is_unsupported() {
+    let source = indoc! {"
+        class K:
+            def __hash__(self) -> int:
+                return 0
+
+
+        print(dict.fromkeys((K() for i in range(2)), 0))
+    "};
+    assert_eq!(unsupported(source), "a dict of a generator of objects");
+}
