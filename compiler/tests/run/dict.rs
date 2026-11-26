@@ -492,6 +492,42 @@ fn in_get_pop_clear_and_copy_of_a_dict_run() {
 }
 
 #[test]
+fn a_copy_of_a_dict_goes_on_after_a_removal_from_the_dict() {
+    same_as_cpython(
+        "a_copy_of_a_dict_goes_on_after_a_removal_from_the_dict",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    return 0
+
+                def __eq__(self, other: object) -> bool:
+                    global armed
+                    if armed:
+                        armed = False
+                        d.pop(keys[2])
+                    return isinstance(other, K) and self.n == other.n
+
+
+            armed = False
+            keys = [K(i) for i in range(9)]
+            d: dict[K, int] = {}
+            for k in keys:
+                d[k] = k.n
+            for k in keys[3:]:
+                d.pop(k)
+            armed = True
+            e = d.copy()
+            print([k.n for k in e], [k.n for k in d])
+        "},
+    );
+}
+
+#[test]
 fn a_pop_of_a_missing_key_raises_key_error_with_its_repr() {
     same_as_cpython(
         "a_pop_of_a_missing_key_raises_key_error_with_its_repr",

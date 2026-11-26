@@ -214,15 +214,17 @@ class Dict[K, V]:
         n = self.used
         if n > 5:
             new.resize((n * 3 + 1) // 2, self.unicode)
+        # A removal keeps the entries, so the loop goes on after it and skips the removed entry.
+        entries = self.entries
         i = 0
-        while i < self.entries:
+        while i < entries:
             if array_get(self.live, i):
                 new.insert(
                     array_get(self.key_array, i),
                     array_get(self.hashes, i),
                     array_get(self.value_array, i),
                 )
-                if n != self.used:
+                if entries != self.entries:
                     raise RuntimeError("dict mutated during update")
             i += 1
         return new
