@@ -134,7 +134,7 @@ pub(crate) fn lower(
     // class, whose functions go to the end of the queue. The function of a
     // call through a value of a class waits for every call of a class,
     // and its code may convert another object. The code of the `__eq__` of
-    // a copy may make another copy.
+    // a copy may create the copy of another class of the prelude.
     let mut str_repr = None;
     // The classes up to here have the function of their `repr`, and of
     // their `str`.
