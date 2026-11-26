@@ -312,6 +312,31 @@ fn isinstance_leaves_any_other_class_in_the_else() {
     );
 }
 
+/// `isinstance` finds a `frozenset` and a `range` with their methods.
+#[test]
+fn isinstance_finds_a_frozenset_and_a_range() {
+    same_as_cpython(
+        "isinstance_finds_a_frozenset_and_a_range",
+        indoc! {"
+            def show(x: object) -> None:
+                if isinstance(x, frozenset):
+                    print('frozenset', len(x), 2 in x, 7 in x)
+                elif isinstance(x, range):
+                    print('range', len(x), x[1], x[-1])
+                else:
+                    print('other', x)
+
+
+            show(frozenset([1, 2]))
+            show(range(3, 9, 2))
+            show({1, 2})
+            show([1])
+            r = range(2)
+            print(isinstance(r, range), isinstance(r, frozenset), isinstance('a', range))
+        "},
+    );
+}
+
 /// `isinstance` with a tuple of classes, nested or empty too, tests each
 /// class, after the check of every name of the tuple.
 #[test]

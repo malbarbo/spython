@@ -11,6 +11,7 @@ use ty_python_semantic::{Db, SemanticModel};
 
 use super::class::{generated_call, param};
 use super::expr::float_value;
+use super::iterators::builtin_collection;
 use super::structural::Method;
 use super::{Lowering, Sig, Unit, params_of, read, read_held, unsupported};
 use crate::Error;
@@ -718,12 +719,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 "float" => instance_of(from, Rep::Float, &[]),
                 "bool" => instance_of(from, Rep::Bool, &[]),
                 "str" => instance_of(from, Rep::Str, &[]),
-                name @ ("list" | "dict" | "set") => {
-                    let (module, generic) = match name {
-                        "list" => ("list", "List"),
-                        "dict" => ("dict", "Dict"),
-                        _ => ("set", "Set"),
-                    };
+                name if let Some((module, generic)) = builtin_collection(name) => {
                     let unit = self
                         .prelude_unit(module)
                         .ok_or_else(|| unsupported(class, "isinstance with this class"))?;

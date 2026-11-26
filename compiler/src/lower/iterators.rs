@@ -40,8 +40,9 @@ impl<'a> Lowering<'a, '_> {
         }
         match (class.name.as_str(), args) {
             ("reversed", _) => Some(("iterators", "Iter", args)),
-            ("range", _) => Some(("range", "Range", args)),
-            ("frozenset", _) => Some(("set", "FrozenSet", args)),
+            (name, _) if let Some((module, class)) = builtin_collection(name) => {
+                Some((module, class, args))
+            }
             ("enumerate", _) => Some(("iterators", "Enumerate", args)),
             ("map", _) => Some(("iterators", "Map", args)),
             ("filter", _) => Some(("iterators", "Filter", args)),
@@ -477,4 +478,17 @@ enum IteratorArg<'n> {
     Iterable(&'n ast::Expr),
     /// Another argument, which ran.
     Value(Expr),
+}
+
+/// The module of the prelude and the name of its class that stand for the
+/// builtin class `name` of a collection, and `None` for another name.
+pub(super) fn builtin_collection(name: &str) -> Option<(&'static str, &'static str)> {
+    match name {
+        "list" => Some(("list", "List")),
+        "dict" => Some(("dict", "Dict")),
+        "set" => Some(("set", "Set")),
+        "frozenset" => Some(("set", "FrozenSet")),
+        "range" => Some(("range", "Range")),
+        _ => None,
+    }
 }
