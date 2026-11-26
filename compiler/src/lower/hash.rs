@@ -38,8 +38,6 @@ enum Arm {
     Hash(FuncId),
     /// Raises `TypeError`, since the object has no `hash`.
     Unhashable,
-    /// Stops the program, since the compiler cannot write the `hash`.
-    Limit,
 }
 
 impl Lowering<'_, '_> {
@@ -88,7 +86,8 @@ impl Lowering<'_, '_> {
                 Rep::Hash,
                 site,
             )),
-            Rep::Array(_) | Rep::Hash | Rep::Func(_) => {
+            rep => {
+                debug_assert!(!has_hash(rep));
                 Err(unsupported(node, "the hash of this type"))
             }
         }
@@ -201,10 +200,7 @@ impl Lowering<'_, '_> {
             match self.hash_source(class) {
                 Source::Identity => {}
                 Source::Unhashable => arms.push((class, Arm::Unhashable)),
-                // A class whose `hash` the compiler cannot write, as a tuple
-                // with a function, stops the program only when the program
-                // asks for its `hash`.
-                _ => arms.push((class, self.exact_hash(class).map_or(Arm::Limit, Arm::Hash))),
+                _ => arms.push((class, Arm::Hash(self.exact_hash(class)?))),
             }
         }
         Ok(vec![
@@ -222,11 +218,6 @@ impl Lowering<'_, '_> {
                         vec![uniform()],
                         Site::NONE,
                     )?)),
-                    Arm::Limit => Stmt::Raise {
-                        class: Class::Limit,
-                        arg: Some(Expr::Str("the hash of this type".to_owned())),
-                        site: Site::NONE,
-                    },
                 };
                 Ok(vec![stmt])
             })?,
@@ -267,6 +258,22 @@ impl Lowering<'_, '_> {
         Source::Identity
     }
 
+    /// The function of the `hash` of an object of `owner`, which stops the
+    /// program.
+    fn limit_hash(&self, owner: ClassId) -> FuncId {
+        let func = self.generated(
+            vec![Rep::Object(owner)],
+            Rep::Hash,
+            vec![Stmt::Raise {
+                class: Class::Limit,
+                arg: Some(Expr::Str("the hash of this type".to_owned())),
+                site: Site::NONE,
+            }],
+        );
+        self.classes.borrow_mut().get_mut(owner).own_hash = Some(func);
+        func
+    }
+
     /// The function that gives the `hash` of an object of exactly `class`.
     /// Each class whose `hash` comes from the same class shares it.
     pub(super) fn exact_hash(&self, class: ClassId) -> Result<FuncId, Error> {
@@ -304,6 +311,10 @@ impl Lowering<'_, '_> {
             let declared = classes.get(owner);
             (declared.statement, declared.fields.len())
         };
+        let field = |field: usize| {
+            let field = u32::try_from(field).expect("fewer than 2^32 fields");
+            self.own_field(owner, field)
+        };
         let hash = match self.hash_source(owner) {
             // `__hash__` gives an `int`, whose `hash` takes -1 to -2.
             Source::Method(func) => Expr::Hash(Box::new(
@@ -316,12 +327,17 @@ impl Lowering<'_, '_> {
                 Site::NONE,
             ),
             Source::Name(_) => Expr::Hash(Box::new(self.own_field(owner, 0))),
+            // A class whose `hash` the compiler cannot write, as a tuple
+            // with a function, stops the program only when the program
+            // asks for its `hash`.
+            _ if (0..fields).any(|i| !has_hash(field(i).rep())) => {
+                return Ok(self.limit_hash(owner));
+            }
             _ => Expr::HashTuple(
                 (0..fields)
-                    .map(|field| {
-                        let field = u32::try_from(field).expect("fewer than 2^32 fields");
+                    .map(|i| {
                         let node = def.map_or(TextRange::default(), Ranged::range);
-                        self.hash_value(&node, self.own_field(owner, field), Site::NONE)
+                        self.hash_value(&node, field(i), Site::NONE)
                     })
                     .collect::<Result<_, _>>()?,
             ),
@@ -334,4 +350,10 @@ impl Lowering<'_, '_> {
         self.classes.borrow_mut().get_mut(owner).own_hash = Some(func);
         Ok(func)
     }
+}
+
+/// Returns `true` if [`Lowering::hash_value`] writes the `hash` of a value
+/// of `rep`, `false` otherwise.
+fn has_hash(rep: Rep) -> bool {
+    !matches!(rep, Rep::Array(_) | Rep::Hash | Rep::Func(_))
 }
