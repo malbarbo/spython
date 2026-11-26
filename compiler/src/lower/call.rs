@@ -730,13 +730,13 @@ impl<'a> Lowering<'a, '_> {
                     let copy = self
                         .prelude_class_of(unit, generic)
                         .ok_or_else(|| unsupported(class, "isinstance with this class"))?;
-                    copy_instance(from, copy)
+                    self.instance_rep(from, copy)
                 }
                 _ => return Err(unsupported(class, "isinstance with this class")),
             };
             (rep, None)
         } else if let Some(copy) = self.generic_copy(&id) {
-            (copy_instance(from, copy), None)
+            (self.instance_rep(from, copy), None)
         } else {
             let ast::Expr::Name(name) = class else {
                 return Err(unsupported(class, "isinstance with this class"));
@@ -744,17 +744,7 @@ impl<'a> Lowering<'a, '_> {
             let Some(target) = self.classes.borrow().ids.get(&id).copied() else {
                 return Err(unsupported(class, "isinstance with this class"));
             };
-            let rep = match from {
-                Rep::Object(class) if self.descends(class, target) => Some(from),
-                Rep::ObjectOrNone(class) if self.descends(class, target) => {
-                    Some(Rep::Object(class))
-                }
-                Rep::Object(class) | Rep::ObjectOrNone(class) if self.descends(target, class) => {
-                    Some(Rep::Object(target))
-                }
-                Rep::Uniform => Some(Rep::Object(target)),
-                _ => None,
-            };
+            let rep = self.instance_rep(from, target);
             let check = self
                 .global_check(name)?
                 .map(|check| (Binding::Class(target), check));
@@ -765,6 +755,21 @@ impl<'a> Lowering<'a, '_> {
             rep,
             check,
         })
+    }
+
+    /// The rep of a value of `from` after `isinstance` finds an object of
+    /// `target` in it. `None` when no value of `from` is an object of
+    /// `target`.
+    fn instance_rep(&self, from: Rep, target: ClassId) -> Option<Rep> {
+        match from {
+            Rep::Object(class) if self.descends(class, target) => Some(from),
+            Rep::ObjectOrNone(class) if self.descends(class, target) => Some(Rep::Object(class)),
+            Rep::Object(class) | Rep::ObjectOrNone(class) if self.descends(target, class) => {
+                Some(Rep::Object(target))
+            }
+            Rep::Uniform => Some(Rep::Object(target)),
+            _ => None,
+        }
     }
 
     /// Returns `true` if the checker gives `node` the type `object`, `false`
@@ -1030,14 +1035,4 @@ fn holds_function(shape: &Shape) -> bool {
         }
         _ => false,
     }
-}
-
-/// The rep that `isinstance` narrows a value of `from` to when it is an
-/// object of `copy`, the copy of a generic class of the prelude, and `None`
-/// when no value of `from` is.
-fn copy_instance(from: Rep, copy: ClassId) -> Option<Rep> {
-    if from == Rep::Uniform {
-        return Some(Rep::Object(copy));
-    }
-    from.class().filter(|class| *class == copy).map(Rep::Object)
 }
