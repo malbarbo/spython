@@ -396,8 +396,8 @@ impl<'a> Lowering<'a, '_> {
                         self.class_conversion(class, false);
                     }
                     Rep::Uniform => {
-                        self.refuse_function_repr(arg, call.range())?;
-                        for class in self.str_classes_in(expr_shape(self.model(), arg)) {
+                        let shape = self.refuse_function_repr(arg, call.range())?;
+                        for class in self.str_classes_in(shape) {
                             self.class_conversion(class, false);
                         }
                     }
@@ -839,24 +839,30 @@ impl<'a> Lowering<'a, '_> {
         node: &ast::Expr,
         range: TextRange,
     ) -> Result<Expr, Error> {
-        self.refuse_function_repr(node, range)?;
+        if matches!(
+            lowered.rep(),
+            Rep::Uniform | Rep::Object(_) | Rep::ObjectOrNone(_)
+        ) {
+            self.refuse_function_repr(node, range)?;
+        }
         let site = self.site(range);
         self.repr_at(lowered, site, range)
     }
 
-    /// Refuses the `repr` at `range` of `node` when the type that the
-    /// checker gives `node` holds a function. A uniform value does not say
-    /// that it holds one, and CPython writes the address of the function.
+    /// The type that the checker gives `node`, and an error for the `repr`
+    /// at `range` when the type holds a function. A uniform value does not
+    /// say that it holds one, and CPython writes the address of the
+    /// function.
     pub(super) fn refuse_function_repr(
         &self,
         node: &ast::Expr,
         range: TextRange,
-    ) -> Result<(), Error> {
+    ) -> Result<Option<Shape>, Error> {
         match expr_shape(self.model(), node) {
             Some(shape) if holds_function(&shape) => {
                 Err(unsupported(&range, "the repr of a function"))
             }
-            _ => Ok(()),
+            shape => Ok(shape),
         }
     }
 
