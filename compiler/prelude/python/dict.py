@@ -375,7 +375,11 @@ class Dict[K, V]:
         in CPython."""
         if self.used == 0:
             return -1
-        h = hash_of(key)
+        return self.remove_hashed(key, hash_of(key))
+
+    def remove_hashed(self, key: K, h: Hash) -> int:
+        """Removes the entry of `key`, whose `hash` is `h`, and gives its index, or -1 when the
+        `dict` has no such key."""
         ix = self.find(key, h)
         if ix >= 0:
             array_set(self.indices, self.slot_of(h, ix), -1)
