@@ -721,6 +721,33 @@ fn min_and_max_with_a_key_compare_the_keys() {
 }
 
 #[test]
+fn min_and_max_of_values_run_the_values_before_the_key() {
+    same_as_cpython(
+        "min_and_max_of_values_run_the_values_before_the_key",
+        indoc! {"
+            from typing import Callable
+
+
+            def f(n: int) -> int:
+                print('f', n)
+                return n
+
+
+            def tam(n: int) -> int:
+                return -n
+
+
+            def k() -> Callable[[int], int]:
+                print('k')
+                return tam
+
+
+            print(min(f(1), f(2), key=k()), max(f(3), f(4), f(5), key=k()))
+        "},
+    );
+}
+
+#[test]
 fn min_and_max_of_a_generator_with_a_key_are_unsupported() {
     let source = |call: &str| {
         format!(

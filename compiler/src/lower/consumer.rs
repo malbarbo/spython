@@ -129,10 +129,11 @@ impl Lowering<'_, '_> {
                 Ok(read(self.hold(&mut stmts, value)))
             }
             args => {
-                let items = args
-                    .iter()
-                    .map(|arg| self.expr(arg))
-                    .collect::<Result<Vec<_>, _>>()?;
+                let mut items = Vec::new();
+                for arg in args {
+                    let item = self.expr(arg)?;
+                    items.push(read(self.hold(&mut stmts, item)));
+                }
                 Err(items)
             }
         };
