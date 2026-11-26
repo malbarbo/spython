@@ -636,9 +636,12 @@ class FrozenSet[T]:
 
     def __eq__(self, other: object) -> bool:
         """Returns `True` if `other` is a `set` or a `frozenset` with the same items, `False`
-        otherwise."""
+        otherwise. Two `frozenset`s with kept hashes that differ are not equal, as in
+        `set_richcompare`, which then compares no item."""
         o = exact(self, other)
         if o is not None:
+            if self.hashed and o.hashed and not hash_eq(self.h, o.h):
+                return False
             return self.s.__eq__(o.s)
         if isinstance(other, FrozenSet):
             return self.s.__eq__(other.set_object())

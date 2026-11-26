@@ -733,6 +733,36 @@ fn a_frozenset_gives_the_same_hash_each_time() {
     );
 }
 
+/// Two `frozenset`s whose kept hashes differ are not equal, and the `==`
+/// compares no item, as in CPython.
+#[test]
+fn frozensets_with_different_hashes_compare_no_item() {
+    same_as_cpython(
+        "frozensets_with_different_hashes_compare_no_item",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    return 0
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, K) and self.n == other.n
+
+
+            a = frozenset({K(1), 5})
+            b = frozenset({K(2), 6})
+            print(a == b)
+            d = {a: 1, b: 2}
+            print(len(d), a == b, a != b)
+        "},
+    );
+}
+
 /// A parameter of `Iterator[T]` takes an iterator of any class whose
 /// items are of `T`.
 #[test]
