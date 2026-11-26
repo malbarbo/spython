@@ -627,7 +627,7 @@ impl Lowering<'_, '_> {
 
     /// Returns `true` if a tuple of `class` may be a `NamedTuple`, `false`
     /// otherwise.
-    fn may_be_named(&self, class: ClassId) -> bool {
+    pub(super) fn may_be_named(&self, class: ClassId) -> bool {
         self.is_named_tuple_class(class) || self.has_subclass(class)
     }
 

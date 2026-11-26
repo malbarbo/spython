@@ -740,8 +740,8 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// `tuple()`, the empty tuple, or `tuple(x)`, which gives `x` itself for
-    /// a tuple of the type of the call, as CPython does, and a new tuple of
-    /// the items of another iterable. The checker gives a fixed length to
+    /// a tuple that cannot be a `NamedTuple`, as CPython does for an exact
+    /// `tuple`, and a new tuple of the items of another iterable. The checker gives a fixed length to
     /// the call when it knows the length, as for a `str` literal.
     fn tuple_builtin(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let rep = self
@@ -764,7 +764,7 @@ impl<'a> Lowering<'a, '_> {
         if !value
             .rep()
             .class()
-            .is_some_and(|class| self.is_tuple_like(class))
+            .is_some_and(|class| self.is_tuple_like(class) && !self.may_be_named(class))
         {
             let it = self.iter_from(arg, value, self.site(arg.range()))?;
             value = self.module_call(call, "tuple", "tuple_of", vec![it])?;

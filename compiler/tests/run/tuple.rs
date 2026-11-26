@@ -702,3 +702,26 @@ fn tuple_makes_a_tuple_of_any_iterable() {
         "},
     );
 }
+
+#[test]
+fn tuple_of_a_named_tuple_makes_a_new_tuple() {
+    same_as_cpython(
+        "tuple_of_a_named_tuple_makes_a_new_tuple",
+        indoc! {"
+            from typing import NamedTuple
+
+
+            class P(NamedTuple):
+                x: int
+                y: int
+
+
+            def f(t: tuple[int, int]) -> tuple[int, int]:
+                return tuple(t)
+
+
+            p = P(1, 2)
+            print(tuple(p), f(p), f((3, 4)), tuple(p) == p)
+        "},
+    );
+}
