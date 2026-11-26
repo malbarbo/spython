@@ -1216,9 +1216,10 @@ para valores de qualquer tipo quando o programa não fez nenhuma.
 
 O `frozenset` guarda um `set` e não herda dele, porque o `isinstance`
 de um valor uniforme testa as cópias exatas de `Set`, e o `frozenset`
-não é um `set`. O compilador recusa a comparação de uma view de chaves
-ou de pares no programa, e os operadores entre um `set` e um
-`frozenset`, que ficam para o item 25. O prelude compara uma view por
+não é um `set`. O item 25 compila os operadores e as comparações de uma
+view de chaves ou de pares de um `dict` e os operadores entre um `set` e
+um `frozenset`. O compilador recusa a comparação de um `KeysView` ou de
+um `ItemsView` de outro mapping, e o prelude compara uma view por
 identidade, como numa lista de views.
 
 ### O item 24
