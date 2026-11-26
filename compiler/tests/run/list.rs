@@ -1307,3 +1307,36 @@ fn list_takes_each_type_of_a_union_apart() {
         "},
     );
 }
+
+#[test]
+fn sorted_sorts_the_items_of_any_iterable() {
+    same_as_cpython(
+        "sorted_sorts_the_items_of_any_iterable",
+        indoc! {"
+            d = {2: 'b', 1: 'a'}
+            print(sorted(d), sorted(d.keys()), sorted(d.values()), sorted(d.items()))
+            print(sorted(range(3), reverse=True), sorted('cab'), sorted((3, 1)))
+            print(sorted({3, 1}), sorted(frozenset([2, 1])))
+            print(sorted(enumerate('ba'), key=lambda p: p[1]))
+
+            def chave(x: int) -> int:
+                print('chave', x)
+                return -x
+
+            def inverte() -> bool:
+                print('inverte')
+                return False
+
+            def mostra(x: int) -> int:
+                print('mostra', x)
+                return x
+
+            print(sorted(map(mostra, [1, 2]), key=chave, reverse=inverte()))
+
+            def f(x: list[int] | range) -> list[int]:
+                return sorted(x)
+
+            print(f([2, 1]), f(range(2)))
+        "},
+    );
+}

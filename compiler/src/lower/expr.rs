@@ -736,8 +736,8 @@ impl<'a> Lowering<'a, '_> {
                 })
             }
             ([arg], []) if !arg.is_starred_expr() => {
-                let it = self.iter_of(arg)?;
-                self.module_call(call, "iterators", "items_of", vec![it])
+                let value = self.iterable(arg)?;
+                self.items_list(arg, value)
             }
             _ => Err(unsupported(call, "a call of list with these arguments")),
         }

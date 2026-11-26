@@ -669,17 +669,6 @@ fn the_order_of_sorted_of_a_generator_is_the_order_of_cpython() {
 }
 
 #[test]
-fn sorted_of_another_iterable_is_unsupported() {
-    assert_eq!(
-        unsupported(
-            "print(sorted('cba'))
-"
-        ),
-        "sorted of this iterable"
-    );
-}
-
-#[test]
 fn min_and_max_with_a_key_compare_the_keys() {
     same_as_cpython(
         "min_and_max_with_a_key_compare_the_keys",

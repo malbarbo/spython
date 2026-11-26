@@ -4,6 +4,7 @@
 //! or a generator expression.
 
 use ruff_python_ast as ast;
+use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::expr_shape;
 
 use super::generator::Consume;
@@ -194,26 +195,33 @@ impl Lowering<'_, '_> {
     }
 
     /// `sorted(xs, key=key, reverse=reverse)` of a list, which sorts a copy,
-    /// or of a generator expression, which sorts the list of its values.
-    /// The first iterable of a generator runs before `key` and `reverse`,
-    /// and the generator after them, as in CPython.
+    /// or of another iterable, which sorts the list of its items. As in
+    /// CPython, the iterable runs before `key` and `reverse`, and the list
+    /// of its items comes after them. A generator runs its first iterable
+    /// first.
     pub(super) fn sorted(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let [arg] = &*call.arguments.args else {
             return Err(unsupported(call, "a call of sorted with these arguments"));
         };
-        let ast::Expr::Generator(generator) = arg else {
-            let list = self.expr(arg)?;
-            if self.list_class(list.rep()).is_none() {
-                return Err(unsupported(arg, "sorted of this iterable"));
+        let (mut stmts, items) = match arg {
+            ast::Expr::Generator(generator) => {
+                self.generator_call(call, generator, Consume::List)?
             }
-            let (key, reverse) = self.sort_options(call)?;
-            return self.sort_call(call, list, key, reverse, true);
+            arg => {
+                let value = self.iterable(arg)?;
+                if self.list_class(value.rep()).is_some() {
+                    let (key, reverse) = self.sort_options(call)?;
+                    return self.sort_call(call, value, key, reverse, true);
+                }
+                let mut stmts = Vec::new();
+                let value = read(self.hold(&mut stmts, value));
+                (stmts, self.items_list(arg, value)?)
+            }
         };
-        let (mut stmts, values) = self.generator_call(call, generator, Consume::List)?;
         let (key, reverse) = self.sort_options(call)?;
         let key = key.map(|key| read(self.hold(&mut stmts, key)));
         let reverse = read(self.hold(&mut stmts, reverse));
-        let list = self.hold(&mut stmts, values);
+        let list = self.hold(&mut stmts, items);
         stmts.push(Stmt::Expr(self.sort_call(
             call,
             read(list),
@@ -225,6 +233,12 @@ impl Lowering<'_, '_> {
             stmts,
             value: Box::new(read(list)),
         })
+    }
+
+    /// A new list of the items of `value`, the value of the iterable `arg`.
+    pub(super) fn items_list(&self, arg: &ast::Expr, value: Expr) -> Result<Expr, Error> {
+        let it = self.iter_from(arg, value, self.site(arg.range()))?;
+        self.module_call(arg, "iterators", "items_of", vec![it])
     }
 
     /// The `key` and the `reverse` of `call`, a call of `sort` or of
