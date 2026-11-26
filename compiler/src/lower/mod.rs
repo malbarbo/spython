@@ -1806,9 +1806,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             {
                 self.prelude_class(unit, &class.name, args).map(Rep::Object)
             }
-            // CPython raises `TypeError` for a key without a `hash` when
-            // it runs, and the compiler refuses the type. An unknown key,
-            // as `isinstance` gives, is the key of a dict that exists.
+            // CPython raises `TypeError` when it runs for a key or an item
+            // without a `hash`, and the compiler refuses such a type. An
+            // unknown key or item is a uniform value, and its hash raises
+            // the same `TypeError`.
             Shape::Dict(key, value) => {
                 let unit = self.prelude_unit("dict")?;
                 if *key != Shape::Any && !self.hashable(&key) {
