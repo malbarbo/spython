@@ -613,3 +613,21 @@ fn a_for_over_a_set_runs_to_the_end() {
         "},
     );
 }
+
+/// A tuple with a function compiles beside a `set`, whose `hash` never
+/// reads the tuple.
+#[test]
+fn a_tuple_with_a_function_beside_a_set_compiles() {
+    same_as_cpython(
+        "a_tuple_with_a_function_beside_a_set_compiles",
+        indoc! {"
+            def g(x: int) -> int:
+                return x + 1
+
+
+            s = {1}
+            t = (g, 1)
+            print(t[0](t[1]), s)
+        "},
+    );
+}

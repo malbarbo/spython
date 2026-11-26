@@ -9,6 +9,7 @@ use ty_python_semantic::types::lowering::Shape;
 
 use super::class::{Kind, generated_call, param, try_switch, widen};
 use super::{Error, Lowering, unsupported};
+use crate::cpython::Class;
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
 
 /// Where the `hash` of an object of a class comes from.
@@ -28,6 +29,17 @@ enum Source {
     /// The identity of the object, which a class without `__eq__` and
     /// without `__hash__` takes from `object`.
     Identity,
+}
+
+/// What [`Lowering::uniform_hash`] does for an object of one class.
+#[derive(Clone, Copy)]
+enum Arm {
+    /// Calls the function that gives the `hash`.
+    Hash(FuncId),
+    /// Raises `TypeError`, since the object has no `hash`.
+    Unhashable,
+    /// Stops the program, since the compiler cannot write the `hash`.
+    Limit,
 }
 
 impl Lowering<'_, '_> {
@@ -184,29 +196,39 @@ impl Lowering<'_, '_> {
     /// The code of [`Self::uniform_hash`] for the classes of `made`.
     fn uniform_hash_body(&self, made: Vec<ClassId>) -> Result<Vec<Stmt>, Error> {
         let uniform = || param(0, Rep::Uniform);
-        // `None` stands for a class without a `hash`.
         let mut arms = Vec::new();
         for class in made {
             match self.hash_source(class) {
                 Source::Identity => {}
-                Source::Unhashable => arms.push((class, None)),
-                _ => arms.push((class, Some(self.exact_hash(class)?))),
+                Source::Unhashable => arms.push((class, Arm::Unhashable)),
+                // A class whose `hash` the compiler cannot write, as a tuple
+                // with a function, stops the program only when the program
+                // asks for its `hash`.
+                _ => arms.push((class, self.exact_hash(class).map_or(Arm::Limit, Arm::Hash))),
             }
         }
         Ok(vec![
-            try_switch(uniform, arms, |hash, object| {
-                let value = match hash {
-                    Some(hash) => generated_call(
+            try_switch(uniform, arms, |arm, object| {
+                let stmt = match arm {
+                    Arm::Hash(hash) => Stmt::Return(Some(generated_call(
                         hash,
                         vec![widen(object, self.self_rep(hash))],
                         Rep::Hash,
                         Site::NONE,
-                    ),
-                    None => {
-                        self.prelude_call_at("dict", "unhashable", vec![uniform()], Site::NONE)?
-                    }
+                    ))),
+                    Arm::Unhashable => Stmt::Return(Some(self.prelude_call_at(
+                        "dict",
+                        "unhashable",
+                        vec![uniform()],
+                        Site::NONE,
+                    )?)),
+                    Arm::Limit => Stmt::Raise {
+                        class: Class::Limit,
+                        arg: Some(Expr::Str("the hash of this type".to_owned())),
+                        site: Site::NONE,
+                    },
                 };
-                Ok(vec![Stmt::Return(Some(value))])
+                Ok(vec![stmt])
             })?,
             Stmt::Return(Some(Expr::Hash(Box::new(uniform())))),
         ])
