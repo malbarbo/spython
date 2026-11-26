@@ -1552,3 +1552,73 @@ fn fromkeys_of_a_generator_of_objects_is_unsupported() {
     "};
     assert_eq!(unsupported(source), "a dict of a generator of objects");
 }
+
+/// `|`, `-` and `^` of a view of the keys or of the items of a `dict` make
+/// a `set` of the left operand, where the keys of a `dict` keep their
+/// hashes, and then take the right operand, which goes to `hash` again.
+#[test]
+fn a_view_of_a_dict_takes_or_sub_and_xor() {
+    same_as_cpython(
+        "a_view_of_a_dict_takes_or_sub_and_xor",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n % 3
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, K) and self.n == other.n
+
+                def __repr__(self) -> str:
+                    return 'K' + str(self.n)
+
+
+            d = {1: 'a', 2: 'b', 3: 'c'}
+            e = {3: 'c', 4: 'd'}
+            print(d.keys() | {5}, d.keys() - {1}, d.keys() ^ {1, 9})
+            print(d.keys() | e.keys(), d.keys() - e.keys(), d.keys() ^ e.keys())
+            print({5} | d.keys(), {1, 7} - d.keys(), {1, 7} ^ d.keys())
+            print(d.keys() | [7, 8], [1, 7] - d.keys(), (1, 7) ^ d.keys())
+            print(d.items() | {(9, 'z')}, d.items() - {(1, 'a')}, d.items() ^ {(1, 'a'), (5, 'e')})
+            print({(1, 'a')} - d.items(), d.keys() | ['x'])
+            s = {10, 1}
+            t = s
+            s |= d.keys()
+            print(s, t, s is t)
+            s -= d.keys()
+            print(s)
+            s ^= e.keys()
+            print(s)
+            ks = {K(1): 1, K(2): 2}
+            print('or')
+            r = ks.keys() | {K(4)}
+            print(sorted([k.n for k in r]))
+            print('ror')
+            r = {K(4)} | ks.keys()
+            print(sorted([k.n for k in r]))
+            print('sub')
+            r = ks.keys() - [K(1)]
+            print(sorted([k.n for k in r]))
+            print('xor')
+            r = ks.keys() ^ {K(2), K(5)}
+            print(sorted([k.n for k in r]))
+            print('items')
+            r2 = ks.items() | {(K(7), 7)}
+            print(len(r2))
+        "},
+    );
+}
+
+#[test]
+fn a_frozenset_with_a_view_of_a_dict_is_unsupported() {
+    assert_eq!(
+        unsupported("print(frozenset({1}) | {1: 2}.keys())"),
+        "an operator on a frozenset and a view of a dict"
+    );
+}

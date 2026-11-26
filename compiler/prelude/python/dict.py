@@ -645,6 +645,9 @@ class DictView[K, V]:
     def __len__(self) -> int:
         return self.d.used
 
+    def source(self) -> Dict[K, V]:
+        return self.d
+
 
 class DictKeys[K, V](DictView[K, V]):
     """The view of the keys of a `dict`."""

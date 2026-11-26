@@ -402,6 +402,105 @@ impl Lowering<'_, '_> {
         }
     }
 
+    /// Returns `true` if `op` is `|`, `&`, `-` or `^` and one of `reps` is
+    /// a view of the keys or of the items of a `dict`, `false` otherwise.
+    pub(super) fn is_view_operator(&self, op: ast::Operator, reps: [Rep; 2]) -> bool {
+        matches!(
+            op,
+            ast::Operator::BitOr
+                | ast::Operator::BitAnd
+                | ast::Operator::Sub
+                | ast::Operator::BitXor
+        ) && reps
+            .iter()
+            .any(|rep| object_class(*rep).is_some_and(|class| self.is_set_view(class)))
+    }
+
+    /// `left op right` at `node`, where [`Self::is_view_operator`] holds, a
+    /// new `set` of `class`. As `dictviews_or`, `dictviews_sub` and
+    /// `dictviews_xor` do, the left operand becomes a `set`, and the method
+    /// `update`, `difference_update` or `symmetric_difference_update` of
+    /// that `set` takes the right operand. A `frozenset` on the left gives
+    /// a `set` in CPython, and a `frozenset` to the checker.
+    pub(super) fn view_operator(
+        &self,
+        node: &impl Ranged,
+        op: ast::Operator,
+        class: Option<ClassId>,
+        (left, left_node): (Expr, &ast::Expr),
+        (right, right_node): (Expr, &ast::Expr),
+    ) -> Result<Expr, Error> {
+        let site = self.site(node.range());
+        if object_class(left.rep()).is_some_and(|class| self.is_copy(class, "set", "FrozenSet")) {
+            return Err(unsupported(
+                node,
+                "an operator on a frozenset and a view of a dict",
+            ));
+        }
+        let Some(set) = class.filter(|class| self.is_copy(*class, "set", "Set")) else {
+            return Err(unsupported(
+                node,
+                "an operator on a view of a dict of this type",
+            ));
+        };
+        if op == ast::Operator::BitAnd {
+            return Err(unsupported(node, "the & of a view of a dict"));
+        }
+        let items =
+            |rep| object_class(rep).is_some_and(|class| self.is_copy(class, "dict", "DictItems"));
+        if op == ast::Operator::BitXor && items(left.rep()) && items(right.rep()) {
+            return Err(unsupported(
+                node,
+                "the ^ of two views of the items of dicts",
+            ));
+        }
+        let mut stmts = Vec::new();
+        let left = self.hold(&mut stmts, left);
+        let right = self.hold(&mut stmts, right);
+        let empty = self.new_copy(set, Vec::new(), site);
+        let acc = self.hold(&mut stmts, empty);
+        let fill = self.each_value((left_node, read(left)), &|value| {
+            let source = self.view_source(set, (left_node, value))?;
+            let put = self.set_update_from(set, read(acc), (left_node, source), site)?;
+            Ok(Expr::after(put, Expr::None))
+        })?;
+        stmts.push(Stmt::Expr(fill));
+        let step = |other| match op {
+            ast::Operator::BitOr => {
+                let put = self.set_update_from(set, read(acc), (right_node, other), site)?;
+                Ok(Expr::after(put, Expr::None))
+            }
+            ast::Operator::Sub => self.set_remove(set, read(acc), (right_node, other), site),
+            _ => self.set_toggle(set, read(acc), (right_node, other), site),
+        };
+        stmts.push(Stmt::Expr(self.each_other(
+            set,
+            (right_node, read(right)),
+            &step,
+        )?));
+        Ok(Expr::block(stmts, read(acc)))
+    }
+
+    /// `value`, the value of `arg`, as the source of a new `set` of `set`,
+    /// as `dictviews_to_set` takes it. A view of the keys of a `dict` gives
+    /// the `dict` itself, whose keys keep their hashes.
+    fn view_source(&self, set: ClassId, (arg, value): (&ast::Expr, Expr)) -> Result<Other, Error> {
+        let keys =
+            object_class(value.rep()).filter(|class| self.is_copy(*class, "dict", "DictKeys"));
+        match keys {
+            Some(class)
+                if self.iterator_item(value.rep()) == self.iterator_item(Rep::Object(set)) =>
+            {
+                let source = self
+                    .method_func(class, "source")
+                    .expect("DictKeys has source");
+                let site = self.site(arg.range());
+                Ok(Other::Dict(self.call_own(source, value, Vec::new(), site)))
+            }
+            _ => self.set_other(set, (arg, value)),
+        }
+    }
+
     /// The method `name` of `set`, a copy of `Set`.
     fn set_method(&self, set: ClassId, name: &str) -> FuncId {
         self.method_func(set, name).expect("a method of Set")

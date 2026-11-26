@@ -899,7 +899,13 @@ impl Lowering<'_, '_> {
         (right, right_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
         let operands = [(left, left_node), (right, right_node)];
+        // A `set` takes no view of a `dict` in `|=` and its siblings, and
+        // the target gets the new `set` of `left op right`.
         let value = self.split_operands(left_node, operands, &|[left, right]| {
+            if self.is_view_operator(op, [left.rep(), right.rep()]) {
+                let class = self.copy_of(left_node);
+                return self.view_operator(node, op, class, (left, left_node), (right, right_node));
+            }
             self.binary(node, (op, true), (left, left_node), (right, right_node))
         });
         self.at_node(node, value)
