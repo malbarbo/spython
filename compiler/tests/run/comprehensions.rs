@@ -432,30 +432,20 @@ fn a_generator_expression_counts_as_a_frame_for_the_recursion_limit() {
 }
 
 #[test]
-fn min_and_max_of_a_generator_of_objects_call_lt() {
-    same_as_cpython(
-        "min_and_max_of_a_generator_of_objects_call_lt",
-        indoc! {"
-            class P:
-                n: int
-
-                def __init__(self, n: int) -> None:
-                    self.n = n
-
-                def __lt__(self, other: 'P') -> bool:
-                    return self.n < other.n
-
-
-            print(min(p for p in [P(3), P(1), P(2)]).n, max(p for p in [P(3), P(1)]).n)
-        "},
-    );
-}
-
-#[test]
 fn a_generator_expression_outside_a_consumer_is_unsupported() {
     assert_eq!(
         unsupported("xs = [1]\ng = (x for x in xs)\n"),
         "this expression"
+    );
+    assert_eq!(
+        unsupported(indoc! {"
+            class P:
+                def __lt__(self, other: 'P') -> bool:
+                    return False
+
+            print(min(p for p in [P()]))
+        "}),
+        "min or max of a generator of objects"
     );
     assert_eq!(
         unsupported(indoc! {"

@@ -105,8 +105,8 @@ impl Lowering<'_, '_> {
         let list = self.consumed_list(call, arg)?;
         // CPython compares each value as the generator gives it, and a
         // method of a class may write between two values.
-        if arg.is_generator_expr()
-            && let Some(Rep::Object(_)) = self.list_item_of(list.rep())
+        if let ast::Expr::Generator(generator) = arg
+            && !self.classes_in(expr_shape(self.model(), &*generator.elt)).is_empty()
         {
             return Err(unsupported(arg, "min or max of a generator of objects"));
         }
