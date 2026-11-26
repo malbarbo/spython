@@ -12,14 +12,14 @@ use ty_python_semantic::{Db, SemanticModel};
 use super::class::{generated_call, param};
 use super::expr::float_value;
 use super::structural::Method;
-use super::{Lowering, Sig, params_of, read, read_held, unsupported};
+use super::{Lowering, Sig, Unit, params_of, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{
     Binding, ClassId, CmpOp, Expr, FuncId, LogicOp, MinMaxOp, Place, Rep, Site, Stmt, VarId,
 };
 
-impl<'a> Lowering<'a, '_> {
+impl<'a, 'db> Lowering<'a, 'db> {
     /// A call of a function of the module, with positional arguments.
     pub(super) fn call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         if let ast::Expr::Attribute(attr) = &*call.func {
@@ -727,16 +727,13 @@ impl<'a> Lowering<'a, '_> {
                     let unit = self
                         .prelude_unit(module)
                         .ok_or_else(|| unsupported(class, "isinstance with this class"))?;
-                    let copy = self
-                        .prelude_class_of(unit, generic)
-                        .ok_or_else(|| unsupported(class, "isinstance with this class"))?;
-                    self.instance_rep(from, copy)
+                    self.copy_instance_rep(from, unit, generic)
                 }
                 _ => return Err(unsupported(class, "isinstance with this class")),
             };
             (rep, None)
-        } else if let Some(copy) = self.generic_copy(&id) {
-            (self.instance_rep(from, copy), None)
+        } else if let Some(unit) = self.generic_unit(&id) {
+            (self.copy_instance_rep(from, unit, &id.name), None)
         } else {
             let ast::Expr::Name(name) = class else {
                 return Err(unsupported(class, "isinstance with this class"));
@@ -770,6 +767,20 @@ impl<'a> Lowering<'a, '_> {
             Rep::Uniform => Some(Rep::Object(target)),
             _ => None,
         }
+    }
+
+    /// [`Self::instance_rep`] for the copy of the generic class `name` of
+    /// `unit`, a module of the prelude. Only a uniform value creates the
+    /// copy, since a value of another rep is an object of the copy only
+    /// when the copy already exists.
+    fn copy_instance_rep(&self, from: Rep, unit: &'a Unit<'a, 'db>, name: &str) -> Option<Rep> {
+        let copy = if from == Rep::Uniform {
+            self.prelude_class_of(unit, name)
+        } else {
+            let key = (unit.file, name.to_owned());
+            self.classes.borrow().copies.get(&key).copied()
+        };
+        self.instance_rep(from, copy?)
     }
 
     /// Returns `true` if the checker gives `node` the type `object`, `false`
