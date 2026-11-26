@@ -464,13 +464,7 @@ impl<'a> Lowering<'a, '_> {
                 _ => unsupported(call, "an iterator of this type"),
             }
         })?;
-        Ok(match stmts.is_empty() {
-            true => object,
-            false => Expr::Block {
-                stmts,
-                value: Box::new(object),
-            },
-        })
+        Ok(Expr::block(stmts, object))
     }
 }
 

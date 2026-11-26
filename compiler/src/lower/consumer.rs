@@ -42,7 +42,7 @@ impl Lowering<'_, '_> {
             // CPython refuses a `str` before it runs the generator.
             (_, Rep::Str) => {
                 let value = self.module_call(call, "consumers", "sum_str", vec![start])?;
-                return Ok(block(stmts, value));
+                return Ok(Expr::block(stmts, value));
             }
             (Some(_), Rep::Int | Rep::Float | Rep::Uniform) if numbers() => "sum_numbers",
             (_, Rep::Bool) => return Err(unsupported(call, "sum with a start of bool")),
@@ -59,7 +59,7 @@ impl Lowering<'_, '_> {
         };
         let start = read(self.hold(&mut stmts, start));
         let value = self.module_call(call, "consumers", name, vec![it, start])?;
-        Ok(block(stmts, value))
+        Ok(Expr::block(stmts, value))
     }
 
     /// The value of `arg`, the iterable of the consumer `call`, which
@@ -161,7 +161,7 @@ impl Lowering<'_, '_> {
         let name = min_max_name(op, key.is_some());
         let args = std::iter::once(it).chain(key).collect();
         let value = self.module_call(call, "consumers", name, args)?;
-        Ok(block(stmts, value))
+        Ok(Expr::block(stmts, value))
     }
 
     /// `any(xs)` or `all(xs)`, which `consume` gives, of an iterable or of a
@@ -193,17 +193,6 @@ impl Lowering<'_, '_> {
             Consume::List => unreachable!("any or all"),
         };
         self.module_call(call, "consumers", name, vec![it])
-    }
-}
-
-/// `value` after `stmts`.
-fn block(stmts: Vec<Stmt>, value: Expr) -> Expr {
-    if stmts.is_empty() {
-        return value;
-    }
-    Expr::Block {
-        stmts,
-        value: Box::new(value),
     }
 }
 
@@ -252,10 +241,7 @@ impl Lowering<'_, '_> {
             reverse,
             false,
         )?));
-        Ok(Expr::Block {
-            stmts,
-            value: Box::new(read(list)),
-        })
+        Ok(Expr::block(stmts, read(list)))
     }
 
     /// A new list of the items of `value`, the value of the iterable `arg`.

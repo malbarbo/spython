@@ -1535,6 +1535,18 @@ impl Rep {
 }
 
 impl Expr {
+    /// `value` after `stmts`, which is `value` alone when there is no
+    /// statement.
+    pub fn block(stmts: Vec<Stmt>, value: Expr) -> Expr {
+        if stmts.is_empty() {
+            return value;
+        }
+        Expr::Block {
+            stmts,
+            value: Box::new(value),
+        }
+    }
+
     /// `left op right` on two `bool`s.
     pub fn logic(op: LogicOp, left: Expr, right: Expr) -> Expr {
         Expr::Logic {

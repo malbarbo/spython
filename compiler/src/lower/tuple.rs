@@ -484,13 +484,7 @@ impl Lowering<'_, '_> {
             .filter(|field| (*field as usize) < count)
             .ok_or_else(|| unsupported(&*sub.slice, "an index out of range"))?;
         let item = self.field_at(object, class, field as usize);
-        if stmts.is_empty() {
-            return Ok(item);
-        }
-        Ok(Expr::Block {
-            stmts,
-            value: Box::new(item),
-        })
+        Ok(Expr::block(stmts, item))
     }
 
     /// The item of `value`, a tuple of `class`, at `index`, an `int`, which

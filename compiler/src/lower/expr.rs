@@ -591,13 +591,7 @@ impl<'a> Lowering<'a, '_> {
             },
         ];
         let call = generated_call(done, args, object, site);
-        Ok(match stmts.is_empty() {
-            true => call,
-            false => Expr::Block {
-                stmts,
-                value: Box::new(call),
-            },
-        })
+        Ok(Expr::block(stmts, call))
     }
 
     /// `value`, or the read of a local that `stmts` gives it, so that it

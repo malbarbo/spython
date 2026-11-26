@@ -50,10 +50,7 @@ impl Lowering<'_, '_> {
         consume: Consume,
     ) -> Result<Expr, Error> {
         let (stmts, value) = self.generator_call(call, generator, consume)?;
-        Ok(Expr::Block {
-            stmts,
-            value: Box::new(value),
-        })
+        Ok(Expr::block(stmts, value))
     }
 
     /// [`Self::generator`] as the statements that run the parts of the
