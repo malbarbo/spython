@@ -657,11 +657,7 @@ impl Lowering<'_, '_> {
             } else {
                 (read(into), class)
             };
-            let name = match self.is_set_view(class) {
-                true => "contains_all",
-                false => "issuperset_iter",
-            };
-            let method = self.method_func(class, name).expect("a set or a view");
+            let method = (self.method_func(class, "issuperset_iter")).expect("a set or a view");
             self.call_own(method, object, vec![it], site)
         };
         let (order, test) = match op {
