@@ -1686,3 +1686,42 @@ fn the_and_of_a_view_and_items_of_another_type_is_unsupported() {
         "the & of a view of a dict and items of another type"
     );
 }
+
+/// The `^` of two views of the items of `dict`s removes from a copy of the
+/// left `dict` each pair that the right one also has, and compares the
+/// values with `==`, as `dictitems_xor` does.
+#[test]
+fn two_views_of_the_items_of_dicts_take_xor() {
+    same_as_cpython(
+        "two_views_of_the_items_of_dicts_take_xor",
+        indoc! {"
+            class V:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, V) and self.n == other.n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n
+
+                def __repr__(self) -> str:
+                    return 'V' + str(self.n)
+
+
+            d = {1: 'a', 2: 'b', 3: 'c'}
+            e = {3: 'c', 2: 'x', 4: 'd'}
+            print(d.items() ^ e.items(), e.items() ^ d.items(), d.items() ^ d.items())
+            f: dict[str, V] = {'a': V(1), 'b': V(2), 'c': V(3)}
+            g: dict[str, V] = {'b': V(2), 'c': V(4), 'z': V(5)}
+            print('xor')
+            r = f.items() ^ g.items()
+            print(sorted([k for k, v in r]))
+            print(d.items() ^ {(1, 'a')})
+        "},
+    );
+}

@@ -449,10 +449,7 @@ impl Lowering<'_, '_> {
         let items =
             |rep| object_class(rep).is_some_and(|class| self.is_copy(class, "dict", "DictItems"));
         if op == ast::Operator::BitXor && items(left.rep()) && items(right.rep()) {
-            return Err(unsupported(
-                node,
-                "the ^ of two views of the items of dicts",
-            ));
+            return self.items_xor(node, set, (left, left_node), (right, right_node));
         }
         let mut stmts = Vec::new();
         let left = self.hold(&mut stmts, left);
@@ -555,6 +552,33 @@ impl Lowering<'_, '_> {
             intersect(view, other)?
         };
         Ok(Expr::block(stmts, value))
+    }
+
+    /// `left ^ right` at `node`, a new `set` of `set`, of two views of the
+    /// items of `dict`s of the same types, as `dictitems_xor` gives it.
+    fn items_xor(
+        &self,
+        node: &impl Ranged,
+        set: ClassId,
+        (left, left_node): (Expr, &ast::Expr),
+        (right, right_node): (Expr, &ast::Expr),
+    ) -> Result<Expr, Error> {
+        let site = self.site(node.range());
+        let item = |node| self.item_shape(expr_shape(self.model(), node)?).map(plain);
+        let two_types = || unsupported(node, "the ^ of views of the items of dicts of two types");
+        if left.rep() != right.rep() || item(left_node) != item(right_node) {
+            return Err(two_types());
+        }
+        let class = object_class(left.rep()).expect("a view");
+        let source = self
+            .method_func(class, "source")
+            .expect("DictItems has source");
+        let dicts = [left, right].map(|view| self.call_own(source, view, Vec::new(), site));
+        let value = self.module_call_at("dict", node, "items_xor", dicts.into(), site)?;
+        if value.rep() != Rep::Object(set) {
+            return Err(two_types());
+        }
+        Ok(value)
     }
 
     /// `value`, the value of `arg`, as the source of a new `set` of `set`,

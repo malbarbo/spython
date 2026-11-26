@@ -810,6 +810,32 @@ def toggle_keys[K, V](s: Set[K], d: Dict[K, V]) -> None:
         i += 1
 
 
+def items_xor[K, V](a: Dict[K, V], b: Dict[K, V]) -> Set[tuple[K, V]]:
+    """The pairs of one `dict` alone, as `dictitems_xor` gives them. A copy of `a` loses each
+    pair that `b` also has, and the result takes the other pairs of `b` and then the pairs of
+    the copy. A method of a key may change `b`, so each step reads the entries of `b` again."""
+    rest = a.copy()
+    result: Set[tuple[K, V]] = Set()
+    i = 0
+    while i < b.entries:
+        if array_get(b.live, i):
+            key = array_get(b.key_array, i)
+            h = array_get(b.hashes, i)
+            value = array_get(b.value_array, i)
+            ix = rest.find(key, h)
+            equal = False
+            if ix >= 0:
+                kept = array_get(rest.value_array, ix)
+                equal = same(kept, value) or kept == value
+            if equal:
+                if rest.remove_hashed(key, h) < 0:
+                    raise KeyError(key)
+            else:
+                result.add((key, value))
+        i += 1
+    return result.from_iter(DictItemIter(rest))
+
+
 def keys_into[K, V](s: Set[K], d: Dict[K, V]) -> Set[K]:
     """Puts the keys of `d` in `s`, in order, with the hashes that `d` keeps, and gives `s`, as
     `set_update_dict` does. A method of a key may change `d`, so each step reads the entries of
