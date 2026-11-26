@@ -4,7 +4,7 @@ next item, or `False` past the last one, without an exception."""
 # The checker of spython takes `Callable` from `typing` alone.
 from typing import Callable  # noqa: UP035
 
-from __spython_prelude__.intrinsics import unset, widen
+from __spython_prelude__.intrinsics import unset
 
 
 class Iter[T]:
@@ -21,26 +21,6 @@ class Iter[T]:
     def __repr__(self) -> str:
         """The `repr` of `object`, without the address that changes from one run to the next."""
         return "<" + self.type_name() + " object>"
-
-
-class IterAs[S, T](Iter[T]):
-    """An iterator over the items of `it` as values of `T`, a type that holds each value of `S`,
-    which a `for` or an iterator of the prelude makes from an iterator over items of `S`."""
-
-    it: Iter[S]
-
-    def __init__(self, it: Iter[S]) -> None:
-        self.it = it
-
-    def type_name(self) -> str:
-        return self.it.type_name()
-
-    def next(self) -> tuple[bool, T]:
-        found, x = self.it.next()
-        if not found:
-            return False, unset()
-        y: T = widen(x)
-        return True, y
 
 
 class StrIter(Iter[str]):

@@ -2115,9 +2115,6 @@ impl Lowering<'_, '_> {
             if let (Rep::Func(from), Rep::Func(to)) = (from, rep) {
                 return self.adapt_func(value, from, to);
             }
-            if let Some(adapter) = self.iterator_adapter(from, rep) {
-                return self.convert_iterator(value, adapter, rep);
-            }
             return self.convert_tuple(value, rep);
         }
         Some(Expr::Widen {
