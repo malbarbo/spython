@@ -5,7 +5,7 @@
 
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
-use ty_python_semantic::types::lowering::expr_shape;
+use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::generator::Consume;
 use super::{Lowering, read, unsupported};
@@ -88,14 +88,17 @@ impl Lowering<'_, '_> {
         arg: &ast::Expr,
         op: MinMaxOp,
     ) -> Result<Expr, Error> {
-        // CPython compares each value as the generator gives it, and a
-        // method of a class may write between two values.
-        if let ast::Expr::Generator(generator) = arg
-            && !self
-                .classes_in(expr_shape(self.model(), &*generator.elt))
-                .is_empty()
-        {
-            return Err(unsupported(arg, "min or max of a generator of objects"));
+        // CPython compares each value as the generator gives it. A method
+        // of a class may write between two values, and values other than
+        // numbers or `str`s may raise at a compare before the generator ends.
+        if let ast::Expr::Generator(generator) = arg {
+            let shape = expr_shape(self.model(), &*generator.elt);
+            if !self.classes_in(shape.clone()).is_empty() {
+                return Err(unsupported(arg, "min or max of a generator of objects"));
+            }
+            if shape.as_ref().and_then(order_kind).is_none() {
+                return Err(unsupported(arg, "min or max of a generator of this type"));
+            }
         }
         let value = self.consumed_list(call, arg)?;
         let it = self.iter_from(arg, value, self.site(arg.range()))?;
@@ -414,5 +417,25 @@ fn min_max_name(op: MinMaxOp, key: bool) -> &'static str {
         (MinMaxOp::Max, false) => "max_of",
         (MinMaxOp::Min, true) => "min_key",
         (MinMaxOp::Max, true) => "max_key",
+    }
+}
+
+/// Whether the values of `shape` are numbers, `Some(true)`, or `str`s,
+/// `Some(false)`, and `None` for values that may not compare with each
+/// other.
+fn order_kind(shape: &Shape) -> Option<bool> {
+    match shape {
+        Shape::Int | Shape::IntLit(_) | Shape::Float | Shape::Bool | Shape::BoolLit(_) => {
+            Some(true)
+        }
+        Shape::Str | Shape::StrLit(_) => Some(false),
+        Shape::Union(shapes) => {
+            let (first, rest) = shapes.split_first()?;
+            let kind = order_kind(first)?;
+            rest.iter()
+                .all(|shape| order_kind(shape) == Some(kind))
+                .then_some(kind)
+        }
+        _ => None,
     }
 }

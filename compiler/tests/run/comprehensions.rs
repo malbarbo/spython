@@ -445,6 +445,13 @@ fn a_generator_expression_outside_a_consumer_is_unsupported() {
     );
     assert_eq!(
         unsupported(indoc! {"
+            xs: list[int | str] = [1, 'a', 2]
+            print(min(x for x in xs))
+        "}),
+        "min or max of a generator of this type"
+    );
+    assert_eq!(
+        unsupported(indoc! {"
             class P:
                 pass
 
