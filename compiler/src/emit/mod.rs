@@ -1481,7 +1481,10 @@ impl<'a> Emitter<'a> {
                 self.expr(f, x);
                 self.expr(f, y);
                 self.expr(f, z);
-                self.at(f, *site, |e, f| e.reprs.fma(&mut e.m, f));
+                match site {
+                    Some(site) => self.at(f, *site, |e, f| e.reprs.fma(&mut e.m, f)),
+                    None => self.reprs.c_fma(&mut self.m, f),
+                }
             }
             Expr::Float2Call { func, x, y } => {
                 self.expr(f, x);

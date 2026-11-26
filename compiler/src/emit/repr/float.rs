@@ -292,6 +292,17 @@ impl FloatRepr {
         }
     }
 
+    /// Pops `x`, `y` and `z` and pushes the `fma` of C of them, which never
+    /// raises.
+    pub fn c_fma(&self, m: &mut ModuleState, f: &mut FuncState) {
+        match self {
+            FloatRepr::F64 { .. } => {
+                let builtin = m.builtin("f64_fma");
+                f.ins().call(builtin);
+            }
+        }
+    }
+
     /// Pops `x` and `y` and pushes `func` of them, which never raises.
     pub fn float2_call(&self, m: &mut ModuleState, f: &mut FuncState, func: FloatFunc2) {
         match self {

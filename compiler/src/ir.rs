@@ -636,13 +636,14 @@ pub(crate) enum Expr {
         y: Box<Expr>,
         site: Site,
     },
-    /// `math.fma(x, y, z)` of three `float`s. A nan from values that are
-    /// not nan, and an infinity from finite values, raise at the site.
+    /// `math.fma(x, y, z)` of three `float`s. With a site, a nan from
+    /// values that are not nan, and an infinity from finite values, raise
+    /// there. Without one, it is the `fma` of C, which raises nothing.
     Fma {
         x: Box<Expr>,
         y: Box<Expr>,
         z: Box<Expr>,
-        site: Site,
+        site: Option<Site>,
     },
     /// A function of `math` of two `float`s that never raises, with `x`
     /// the first argument and `y` the second.

@@ -1205,6 +1205,12 @@ impl Reprs {
         self.float.fma(m, f, &mut self.str, &self.exc);
     }
 
+    /// Pops `x`, `y` and `z` and pushes the `fma` of C of them, which never
+    /// raises.
+    pub fn c_fma(&self, m: &mut ModuleState, f: &mut FuncState) {
+        self.float.c_fma(m, f);
+    }
+
     /// Pops a `float` and an `int` and pushes `math.ldexp` of them, or
     /// raises `OverflowError` for a result too large for a `float`.
     pub fn ldexp(&mut self, m: &mut ModuleState, f: &mut FuncState) {

@@ -77,6 +77,9 @@ def kind_of[T](x: T) -> int:
     """1 when `x` is a `bool`, 2 when it is another `int`, 3 for a `float`, 4 for a `str` and 0
     for a value of any other type."""
 
+def fma(x: float, y: float, z: float) -> float:
+    """`x * y + z` with one rounding, as the `fma` of C, which raises nothing."""
+
 def as_bool[T](x: T) -> bool:
     """`x`, which `kind_of` found to be a `bool`."""
 

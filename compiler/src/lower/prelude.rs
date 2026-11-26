@@ -1140,6 +1140,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let (a, b, m) = (arg(), arg(), arg());
                 a.zip(b).zip(m).map(|((a, b), m)| Expr::MulMod { a, b, m })
             }
+            "fma" => {
+                let (x, y, z) = (arg(), arg(), arg());
+                x.zip(y).zip(z).map(|((x, y), z)| Expr::Fma {
+                    x,
+                    y,
+                    z,
+                    site: None,
+                })
+            }
             "code_point" => arg()
                 .zip(arg())
                 .map(|(value, index)| Expr::CodePoint { value, index }),

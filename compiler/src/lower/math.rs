@@ -113,7 +113,7 @@ impl<'a> Lowering<'a, '_> {
                 x: Box::new(self.math_float(x)?),
                 y: Box::new(self.math_float(y)?),
                 z: Box::new(self.math_float(z)?),
-                site: self.site(call.range()),
+                site: Some(self.site(call.range())),
             },
             ("hypot", args, []) if args.len() <= HYPOT_MAX => Expr::Hypot(
                 args.iter()
