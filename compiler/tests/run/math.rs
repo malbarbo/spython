@@ -134,7 +134,7 @@ fn math_outside_what_the_compiler_covers_has_its_own_message() {
         unsupported(indoc! {"
             import math
 
-            print(math.fsum([1.0]))
+            print(math.dist([1.0], [2.0]))
         "}),
         "this function of math"
     );
@@ -1020,4 +1020,53 @@ fn a_function_of_math_takes_a_union_of_numbers() {
             show(-1.5, False)
         "},
     );
+}
+
+/// The cases of `testFsum` of CPython, with the rounding across partials,
+/// a sum that cancels, the infinities and NaN, and items of each number type.
+#[test]
+fn fsum_follows_python() {
+    same_as_cpython(
+        "fsum_follows_python",
+        indoc! {"
+            import math
+            from math import fsum
+
+            def seen(x: float) -> float:
+                print('seen', x)
+                return x
+
+            empty: list[float] = []
+            print(fsum(empty), fsum([-0.0]), fsum([0.1] * 10), sum([0.1] * 10))
+            print(fsum([1e-16, 1.0, 1e16]), fsum([1e100, 1.0, -1e100, 1e-100, 1e50, -1.0, -1e50]))
+            print(fsum([2.0**53, -0.5, -2.0**-54]), fsum([2.0**53, 1.0, 2.0**-100]))
+            print(fsum([1.7e308, -1.7e308, 1e292]), fsum([1, 2, True, 0.5]), fsum(range(5)))
+            print(fsum([math.inf, 1.0, math.inf]), fsum([-math.inf, 1e308, 1e308]), fsum([math.nan, 1.0]))
+            print(fsum((1.0, 2)), fsum({'a': 0.25}.values()), fsum(x / 10 for x in range(10)))
+            print(fsum(map(seen, [1e16, 1.0, 1e-16])))
+        "},
+    );
+}
+
+#[test]
+fn fsum_raises_as_in_python() {
+    for (name, call) in [
+        (
+            "fsum_of_an_overflow_raises_overflow_error",
+            "math.fsum([1e308, 1e308])",
+        ),
+        (
+            "fsum_of_both_infinities_raises_value_error",
+            "math.fsum([math.inf, 1.0, -math.inf])",
+        ),
+    ] {
+        same_as_cpython(
+            name,
+            &formatdoc! {"
+                import math
+
+                print({call})
+            "},
+        );
+    }
 }

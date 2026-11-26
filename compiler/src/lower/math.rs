@@ -2,6 +2,7 @@
 
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
+use ty_python_semantic::types::lowering::expr_shape;
 
 use super::expr::float_value;
 use super::{Lowering, unsupported};
@@ -63,6 +64,7 @@ impl<'a> Lowering<'a, '_> {
                 | "perm"
                 | "frexp"
                 | "modf"
+                | "fsum"
         ) || MathFunc::of(member).is_some()
             || MathFunc2::of(member).is_some()
             || FloatFunc2::of(member).is_some();
@@ -127,6 +129,7 @@ impl<'a> Lowering<'a, '_> {
                 i: Box::new(self.math_int(i)?),
                 site: self.site(call.range()),
             },
+            ("fsum", [arg], []) => self.fsum(call, arg)?,
             ("isqrt", [n], []) => {
                 let args = vec![self.math_int(n)?];
                 self.prelude_call(call, "math", member, args)?
@@ -163,6 +166,22 @@ impl<'a> Lowering<'a, '_> {
             _ => return Err(unsupported(call, "this call of a function of math")),
         };
         self.after_import(imported, value)
+    }
+
+    /// `math.fsum(xs)` of `arg`, an iterable of numbers. A generator gives
+    /// its first iterable first, and its values after.
+    fn fsum(&self, call: &ast::ExprCall, arg: &ast::Expr) -> Result<Expr, Error> {
+        let items = match arg {
+            ast::Expr::Generator(generator) => expr_shape(self.model(), &*generator.elt),
+            arg => expr_shape(self.model(), arg).and_then(|shape| self.item_shape(shape)),
+        };
+        if !self.is_number_shape(items) {
+            return Err(unsupported(arg, "fsum of an iterable of this type"));
+        }
+        let (stmts, value) = self.held_iterable(call, arg)?;
+        let it = self.iter_from(arg, value, self.site(arg.range()))?;
+        let value = self.module_call(call, "math", "fsum", vec![it])?;
+        Ok(Expr::block(stmts, value))
     }
 
     /// A call of `member`, a function of `math` of one number. `None` when

@@ -1,5 +1,8 @@
 """The functions of `math` that need no instruction of their own."""
 
+from __spython_prelude__.intrinsics import type_name
+from __spython_prelude__.iterators import Iter
+
 
 def isnan(x: float) -> bool:
     # Only NaN differs from itself.
@@ -92,3 +95,84 @@ def modf(x: float) -> tuple[float, float]:
         return (0.0, x)
     fraction = x % 1.0
     return (fraction, x - fraction)
+
+
+def fsum(it: Iter[object]) -> float:
+    """`math.fsum(xs)`, as `math_fsum` of CPython 3.13 computes it. The partials are sums that
+    stay exact, and only the last step rounds. An infinity or a NaN goes to a sum of its own,
+    and a finite sum that overflows raises. The items are `int`, `bool` or `float`."""
+    partials: list[float] = []
+    n = 0
+    special_sum = 0.0
+    inf_sum = 0.0
+    lo = 0.0
+    found, item = it.next()
+    while found:
+        x = as_float(item)
+        xsave = x
+        i = 0
+        j = 0
+        while j < n:
+            y = partials[j]
+            if abs(x) < abs(y):
+                x, y = y, x
+            hi = x + y
+            lo = y - (hi - x)
+            if lo != 0.0:
+                partials[i] = lo
+                i += 1
+            x = hi
+            j += 1
+        n = i
+        if x != 0.0:
+            if not isfinite(x):
+                # The partials are finite, so a finite item gives an infinity by an overflow.
+                if isfinite(xsave):
+                    raise OverflowError("intermediate overflow in fsum")
+                if isinf(xsave):
+                    inf_sum += xsave
+                special_sum += xsave
+                n = 0
+            else:
+                if n < len(partials):
+                    partials[n] = x
+                else:
+                    partials.append(x)
+                n += 1
+        found, item = it.next()
+    if special_sum != 0.0:
+        if isnan(inf_sum):
+            raise ValueError("-inf + inf in fsum")
+        return special_sum
+    hi = 0.0
+    if n > 0:
+        n -= 1
+        hi = partials[n]
+        # Adds the partials from the greatest one down, and stops at the first inexact sum.
+        while n > 0:
+            x = hi
+            n -= 1
+            y = partials[n]
+            hi = x + y
+            lo = y - (hi - x)
+            if lo != 0.0:
+                break
+        # Rounds half to even across the partials that are left, so that
+        # `fsum([1e-16, 1, 1e16])` rounds up to `1e16 + 2`.
+        if n > 0 and (
+            (lo < 0.0 and partials[n - 1] < 0.0) or (lo > 0.0 and partials[n - 1] > 0.0)
+        ):
+            y = lo * 2.0
+            x = hi + y
+            if y == x - hi:
+                hi = x
+    return hi
+
+
+def as_float(x: object) -> float:
+    """`x`, an `int`, a `bool` or a `float`, as a `float`."""
+    if isinstance(x, float):
+        return x
+    if isinstance(x, int):
+        return float(x)
+    raise TypeError("must be real number, not " + type_name(x))
