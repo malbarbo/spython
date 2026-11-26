@@ -67,6 +67,7 @@ impl<'a> Lowering<'a, '_> {
                 | "fsum"
                 | "prod"
                 | "sumprod"
+                | "dist"
         ) || MathFunc::of(member).is_some()
             || MathFunc2::of(member).is_some()
             || FloatFunc2::of(member).is_some();
@@ -134,6 +135,7 @@ impl<'a> Lowering<'a, '_> {
             ("fsum", [arg], []) => self.fsum(call, arg)?,
             ("prod", [arg], keywords) => self.prod(call, arg, keywords)?,
             ("sumprod", [p, q], []) => self.sumprod(call, p, q)?,
+            ("dist", [p, q], []) => self.dist(call, p, q)?,
             ("isqrt", [n], []) => {
                 let args = vec![self.math_int(n)?];
                 self.prelude_call(call, "math", member, args)?
@@ -250,6 +252,25 @@ impl<'a> Lowering<'a, '_> {
         let p_it = read(self.hold(&mut stmts, p_it));
         let q_it = self.iter_from(q, q_value, self.site(q.range()))?;
         let value = self.module_call(call, "math", "sumprod", vec![p_it, q_it])?;
+        Ok(Expr::block(stmts, value))
+    }
+
+    /// `math.dist(p, q)` of two iterables of numbers. CPython makes a tuple
+    /// of `p` and then of `q`, after both arguments, so a generator gives
+    /// its first iterable with its argument, and its values after.
+    fn dist(&self, call: &ast::ExprCall, p: &ast::Expr, q: &ast::Expr) -> Result<Expr, Error> {
+        for arg in [p, q] {
+            if !self.is_number_shape(self.items_shape(arg)) {
+                return Err(unsupported(arg, "dist of an iterable of this type"));
+            }
+        }
+        let (mut stmts, p_value) = self.held_iterable(call, p)?;
+        let (q_stmts, q_value) = self.held_iterable(call, q)?;
+        stmts.extend(q_stmts);
+        let p_it = self.iter_from(p, p_value, self.site(p.range()))?;
+        let p_it = read(self.hold(&mut stmts, p_it));
+        let q_it = self.iter_from(q, q_value, self.site(q.range()))?;
+        let value = self.module_call(call, "math", "dist", vec![p_it, q_it])?;
         Ok(Expr::block(stmts, value))
     }
 

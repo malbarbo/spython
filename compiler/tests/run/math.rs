@@ -130,14 +130,6 @@ fn a_function_of_math_before_the_import_raises_name_error() {
 
 #[test]
 fn math_outside_what_the_compiler_covers_has_its_own_message() {
-    assert_eq!(
-        unsupported(indoc! {"
-            import math
-
-            print(math.dist([1.0], [2.0]))
-        "}),
-        "this function of math"
-    );
     // The scratch area of the module holds 504 coordinates.
     let coordinates = "1.0, ".repeat(505);
     assert_eq!(
@@ -1170,5 +1162,50 @@ fn sumprod_of_a_generator_is_unsupported() {
     assert_eq!(
         unsupported("import math\n\nprint(math.sumprod((x for x in [1]), [1]))\n"),
         "sumprod of a generator"
+    );
+}
+
+/// `math.dist` of points of each length, with subnormal and huge
+/// coordinates, an infinity and a NaN, and the order of the items of two
+/// iterators and of two generators, which CPython takes in full one after
+/// the other.
+#[test]
+fn dist_follows_python() {
+    same_as_cpython(
+        "dist_follows_python",
+        indoc! {"
+            import math
+            from math import dist
+
+            def seen(x: int) -> int:
+                print('seen', x)
+                return x
+
+            def point(name: str) -> list[int]:
+                print('point', name)
+                return [1, 2]
+
+            empty: list[float] = []
+            print(dist(empty, empty), dist([1.0], [4.5]), dist((0, 0), (3, 4)), dist([1, 2, 3], [4.0, 6, 3]))
+            print(dist([1e308, -1e308], [-1e308, 1e308]), dist([1e-320, 0.0], [0.0, 3e-320]), dist([True], [False]))
+            print(dist([math.inf, math.nan], [0.0, 1.0]), math.copysign(1.0, dist([math.nan, 1.0], [0.0, 2.0])))
+            print(dist([0.1, 0.2, 0.3], [0.4, 0.5, 0.6]), dist(range(5), [2.5] * 5), dist([2.0**-1074, 0.0], [0.0, 2.0**-1074]))
+            print(dist(map(seen, [1, 2]), map(seen, [3, 4])))
+            print(dist((seen(x) for x in point('p')), (seen(x) for x in point('q'))))
+            xs = [float(i) / 7 for i in range(600)]
+            print(dist(xs, list(reversed(xs))))
+        "},
+    );
+}
+
+#[test]
+fn dist_of_points_of_two_lengths_raises_value_error() {
+    same_as_cpython(
+        "dist_of_points_of_two_lengths_raises_value_error",
+        indoc! {"
+            import math
+
+            print(math.dist([1.0, 2.0], (1, 2, 3)))
+        "},
     );
 }

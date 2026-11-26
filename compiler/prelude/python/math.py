@@ -1,7 +1,8 @@
 """The functions of `math` that need no instruction of their own."""
 
-from __spython_prelude__.intrinsics import Number, fma, type_name
+from __spython_prelude__.intrinsics import Number, fma, sqrt, type_name
 from __spython_prelude__.iterators import Iter
+from __spython_prelude__.list import items_of
 
 
 def isnan(x: float) -> bool:
@@ -308,6 +309,82 @@ def as_int(x: object) -> int:
     if isinstance(x, int):
         return x
     raise TypeError("must be an int, not " + type_name(x))
+
+
+def dist(p: Iter[object], q: Iter[object]) -> float:
+    """`math.dist(p, q)` of two iterables of numbers, as `math_dist_impl` of CPython computes it.
+    It takes every item of `p` and then every item of `q`, as `PySequence_Tuple` does."""
+    ps = items_of(p)
+    qs = items_of(q)
+    n = len(qs)
+    if len(ps) != n:
+        raise ValueError("both points must have the same number of dimensions")
+    diffs: list[float] = []
+    largest = 0.0
+    found_nan = False
+    i = 0
+    while i < n:
+        x = abs(as_float(ps[i]) - as_float(qs[i]))
+        diffs.append(x)
+        found_nan = found_nan or isnan(x)
+        largest = max(largest, x)
+        i += 1
+    return vector_norm(diffs, largest, found_nan)
+
+
+def vector_norm(vec: list[float], largest: float, found_nan: bool) -> float:
+    """The norm of `vec`, whose values are not negative and at most `largest`, as `vector_norm`
+    of CPython computes it. The squares and their sum keep twice the bits of a `float`. An infinity
+    wins over a NaN."""
+    if isinf(largest):
+        return largest
+    if found_nan:
+        # The NaN of CPython has no sign.
+        return abs(1e999 - 1e999)
+    n = len(vec)
+    if largest == 0.0 or n <= 1:
+        return largest
+    _, max_e = frexp(largest)
+    # The norm of `vec` is `unit` times the norm of the values in `vec`.
+    unit = 1.0
+    # The least positive normal `float`, `2.0**-1022`.
+    min_normal = 2.2250738585072014e-308
+    if max_e < -1023:
+        # `2.0**-max_e` would overflow, so the subnormals become normal first.
+        i = 0
+        while i < n:
+            vec[i] = vec[i] / min_normal
+            i += 1
+        unit = min_normal
+        _, max_e = frexp(largest / min_normal)
+    # The scale puts `largest` in `0.5..1`, and no bit is lost.
+    scale = 2.0**-max_e
+    # The sum starts at 1, above every square, so the sum of two values holds. The 1 comes out
+    # at the end.
+    csum = 1.0
+    frac1 = 0.0
+    frac2 = 0.0
+    i = 0
+    while i < n:
+        x = vec[i] * scale
+        i += 1
+        hi = x * x
+        lo = fma(x, x, -hi)
+        total = csum + hi
+        frac1 += lo
+        frac2 += (csum - total) + hi
+        csum = total
+    h = sqrt(csum - 1.0 + (frac1 + frac2))
+    # One step of Newton corrects the square root of the rounded sum.
+    hi = -h * h
+    lo = fma(-h, h, -hi)
+    total = csum + hi
+    frac1 += lo
+    frac2 += (csum - total) + hi
+    csum = total
+    x = csum - 1.0 + (frac1 + frac2)
+    h += x / (2.0 * h)
+    return unit * (h / scale)
 
 
 def as_float(x: object) -> float:
