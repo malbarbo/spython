@@ -462,8 +462,29 @@ class Set[T]:
             if array_get(other.states, i) == 1:
                 self.discard_entry(array_get(other.keys, i), array_get(other.hashes, i))
             i += 1
+        self.shrink()
+
+    def shrink(self) -> None:
+        """Moves the items to a new table when more than a quarter of the slots hold removed
+        items."""
         if self.fill - self.used > self.mask // 4:
             self.resize(self.used * 2 if self.used > 50000 else self.used * 4)
+
+    def remove_iter(self, it: Iter[T]) -> None:
+        """Removes the items that `it` gives, as `set_difference_update_internal` does for an
+        iterable that is not a `set`."""
+        found, key = it.next()
+        while found:
+            self.discard_entry(key, hash_of(key))
+            found, key = it.next()
+        self.shrink()
+
+    def difference_iter(self, it: Iter[T]) -> Set[T]:
+        """The items of the `set` that `it` does not give, as `set_copy_and_difference` gives
+        them."""
+        result = self.copy()
+        result.remove_iter(it)
+        return result
 
     def __xor__(self, other: Set[T]) -> Set[T]:
         """The items of one `set` alone, as `set_symmetric_difference` gives them. The result

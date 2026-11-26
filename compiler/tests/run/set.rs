@@ -840,3 +840,63 @@ fn intersection_of_a_generator_is_unsupported() {
         "a generator in this method of set"
     );
 }
+
+#[test]
+fn difference_takes_any_iterable() {
+    same_as_cpython(
+        "difference_takes_any_iterable",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, K) and other.n == self.n
+
+                def __repr__(self) -> str:
+                    return f'K({self.n})'
+
+            def m(n: int) -> K:
+                print('m', n)
+                return K(n)
+
+            s = {K(1), K(9), K(17)}
+            print(s.difference(map(m, [9, 2])))
+            print(s.difference({K(9): 0, K(4): 1}))
+            print(s.difference({K(1): 0}), s.difference({K(n): n for n in range(30)}))
+            print(s.difference([K(1)], {K(17), K(2)}, frozenset({K(9)}), {K(5): 0}))
+            print(s.difference(s), s.difference(s, s))
+            print(frozenset(s).difference([K(17)]), frozenset(s).difference(s))
+            s.difference_update(map(m, [17, 3]), {K(9): 0})
+            print(s)
+
+            a = {i * 8 for i in range(40)}
+            print(a.difference(), a.difference() is a)
+            print(a.difference({0, 8}), a.difference({0: 0, 8: 0}), a.difference([0, 8]))
+            a.difference_update(range(0, 200, 16))
+            print(a)
+            a.difference_update(a)
+            print(a)
+            b = {1, 2, 3, 4}
+            b.difference_update(range(2), 'x' and {3: 'a'})
+            print(b)
+            c = frozenset(range(10))
+            print(c.difference(), c.difference() is c, c.difference(range(5, 15)))
+            print({1, 2}.difference(frozenset({2, 3})))
+            d = {i for i in range(5)}
+            print(d.difference(i * 2 for i in range(3)))
+
+            def h(x: set[int] | list[int], y: set[int]) -> set[int]:
+                return y.difference(x)
+
+            print(h(b, b), h([2, 5], {2, 3}))
+        "},
+    );
+}

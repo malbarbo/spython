@@ -25,8 +25,10 @@ impl Lowering<'_, '_> {
     /// of `FrozenSet`, that takes iterables, `false` otherwise.
     pub(super) fn is_set_iterable_method(&self, class: ClassId, name: &str) -> bool {
         match name {
-            "update" | "intersection_update" => self.is_copy(class, "set", "Set"),
-            "union" | "intersection" => {
+            "update" | "intersection_update" | "difference_update" => {
+                self.is_copy(class, "set", "Set")
+            }
+            "union" | "intersection" | "difference" => {
                 self.is_copy(class, "set", "Set") || self.is_copy(class, "set", "FrozenSet")
             }
             _ => false,
@@ -75,7 +77,13 @@ impl Lowering<'_, '_> {
             values.push((arg, value));
         }
         let acc = match name {
-            "update" => so,
+            "update" | "difference_update" => so,
+            "difference" if !values.is_empty() => {
+                let (arg, value) = values.remove(0);
+                let step = |other| self.set_difference(set, read(so), (arg, other), site);
+                let value = self.each_other(set, (arg, value), &step)?;
+                self.hold(&mut stmts, value)
+            }
             "intersection" | "intersection_update" if !values.is_empty() => {
                 self.hold(&mut stmts, read(so))
             }
@@ -92,6 +100,11 @@ impl Lowering<'_, '_> {
                     targets: vec![acc.0],
                     value,
                 });
+                continue;
+            }
+            if matches!(name, "difference" | "difference_update") {
+                let step = |other| self.set_remove(set, read(acc), (arg, other), site);
+                stmts.push(Stmt::Expr(self.each_other(set, (arg, value), &step)?));
                 continue;
             }
             let step = |other| match other {
@@ -117,7 +130,7 @@ impl Lowering<'_, '_> {
             stmts.push(Stmt::Expr(self.each_other(set, (arg, value), &step)?));
         }
         let value = match name {
-            "update" => Expr::None,
+            "update" | "difference_update" => Expr::None,
             "intersection_update" => {
                 let swap = self.set_method(set, "become");
                 Expr::after(
@@ -154,6 +167,50 @@ impl Lowering<'_, '_> {
                 )
             }
         })
+    }
+
+    /// The items of `so`, a `set` of `set`, that `other`, the value of
+    /// `arg`, does not have, as `set_difference` gives them.
+    fn set_difference(
+        &self,
+        set: ClassId,
+        so: Expr,
+        (arg, other): (&ast::Expr, Other),
+        site: Site,
+    ) -> Result<Expr, Error> {
+        Ok(match other {
+            Other::Set(other) => {
+                self.call_own(self.set_method(set, "__sub__"), so, vec![other], site)
+            }
+            Other::Dict(dict) => {
+                self.module_call_at("dict", arg, "difference_keys", vec![so, dict], site)?
+            }
+            Other::Iter(it) => {
+                self.call_own(self.set_method(set, "difference_iter"), so, vec![it], site)
+            }
+        })
+    }
+
+    /// The call that removes the items of `other`, the value of `arg`, from
+    /// `acc`, a `set` of `set`, as `set_difference_update_internal` does. A
+    /// `dict` is an iterable there, whose keys go to `hash` again.
+    fn set_remove(
+        &self,
+        set: ClassId,
+        acc: Expr,
+        (arg, other): (&ast::Expr, Other),
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let remove = match other {
+            Other::Set(other) => {
+                self.call_own(self.set_method(set, "remove_all"), acc, vec![other], site)
+            }
+            other => {
+                let it = self.other_iter(arg, other)?;
+                self.call_own(self.set_method(set, "remove_iter"), acc, vec![it], site)
+            }
+        };
+        Ok(Expr::after(remove, Expr::None))
     }
 
     /// The iterator over `other`, the value of `arg`.

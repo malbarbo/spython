@@ -729,6 +729,24 @@ class DictItems[K, V](DictView[K, V]):
         return DictRevItemIter(self.d)
 
 
+def difference_keys[K, V](s: Set[K], d: Dict[K, V]) -> Set[K]:
+    """The items of `s` that are not keys of `d`, as `set_difference` gives them for a `dict`. A
+    copy of a `set` with more than 4 times the keys of `d` loses each key of `d`, which goes to
+    `hash` again."""
+    if s.used // 4 > d.used:
+        return s.difference_iter(d.iter())
+    result: Set[K] = Set()
+    i = 0
+    while i <= s.mask:
+        if array_get(s.states, i) == 1:
+            key = array_get(s.keys, i)
+            h = array_get(s.hashes, i)
+            if d.find(key, h) < 0:
+                result.add_entry(key, h)
+        i += 1
+    return result
+
+
 def keys_into[K, V](s: Set[K], d: Dict[K, V]) -> Set[K]:
     """Puts the keys of `d` in `s`, in order, with the hashes that `d` keeps, and gives `s`, as
     `set_update_dict` does."""
