@@ -44,23 +44,12 @@ impl Lowering<'_, '_> {
             None => Expr::Int(0),
         };
         let numbers = || self.is_number_shape(expr_shape(self.model(), call));
-        let name = match (self.list_item_of(list.rep()), start.rep()) {
+        let name = match (self.list_class(list.rep()), start.rep()) {
             (_, Rep::Str) => "sum_str",
-            (Some(Rep::Uniform), Rep::Int | Rep::Float | Rep::Uniform) if numbers() => {
-                "sum_numbers"
-            }
+            (Some(_), Rep::Int | Rep::Float | Rep::Uniform) if numbers() => "sum_numbers",
             (_, Rep::Bool) => return Err(unsupported(call, "sum with a start of bool")),
-            (Some(Rep::Int | Rep::Bool), Rep::Int) => "sum_int",
-            (Some(Rep::Float), Rep::Int) => "sum_float",
-            (Some(Rep::Int | Rep::Bool), Rep::Float) => "sum_int_float",
-            (Some(Rep::Float), Rep::Float) => "sum_float_start",
-            // A list of lists of a type variable of the prelude has uniform
-            // items, which the checker says are lists.
-            (Some(item), start)
-                if (item == start || item == Rep::Uniform) && self.list_class(start).is_some() =>
-            {
-                "sum_lists"
-            }
+            // The checker says that the uniform items of the list are lists.
+            (Some(_), start) if self.list_class(start).is_some() => "sum_lists",
             (Some(_), _) => return Err(unsupported(arg, "sum of a list of this type")),
             (None, _) => return Err(unsupported(arg, "sum of this iterable")),
         };
@@ -106,7 +95,9 @@ impl Lowering<'_, '_> {
         // CPython compares each value as the generator gives it, and a
         // method of a class may write between two values.
         if let ast::Expr::Generator(generator) = arg
-            && !self.classes_in(expr_shape(self.model(), &*generator.elt)).is_empty()
+            && !self
+                .classes_in(expr_shape(self.model(), &*generator.elt))
+                .is_empty()
         {
             return Err(unsupported(arg, "min or max of a generator of objects"));
         }

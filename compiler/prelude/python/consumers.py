@@ -8,32 +8,10 @@ from __spython_prelude__.intrinsics import Number, Ordered
 from __spython_prelude__.math import isfinite
 
 
-def sum_int[T: int](xs: list[T], start: int) -> int:
-    """`sum(xs, start)` of a list of `int` or of `bool`, which tests the 31 bits at each step,
-    as `+` does."""
-    total = start
-    for x in xs:
-        total = total + x
-    return total
-
-
-def sum_float(xs: list[float], start: int) -> Number:
-    """`sum(xs, start)` of a list of `float` with an `int` start, which CPython adds to the first
-    item, and gives back alone for an empty list. The sum goes on as in `compensated`."""
-    if len(xs) == 0:
-        return start
-    return compensated(start + xs[0], xs, 1)
-
-
-def sum_float_start(xs: list[float], start: float) -> float:
-    """`sum(xs, start)` of a list of `float` with a `float` start."""
-    return compensated(start, xs, 0)
-
-
 def sum_numbers(xs: list[Number], start: Number) -> Number:
     """`sum(xs, start)` of a list of numbers, as in CPython 3.12. The sum stays an `int` while
     the items are `int` or `bool`. The first `float` turns it into a `float`, and from there each
-    `float` goes in as in `compensated`, and each `int` goes in without the compensation."""
+    `float` goes in with the compensation of Neumaier, and each `int` goes in without it."""
     i = 0
     total = 0.0
     if isinstance(start, int):
@@ -64,35 +42,6 @@ def sum_numbers(xs: list[Number], start: Number) -> Number:
         i += 1
     if c != 0.0 and isfinite(c):
         total += c
-    return total
-
-
-def compensated(total: float, xs: list[float], i: int) -> float:
-    """`total` plus the items of `xs` from the index `i` on, with the compensation of Neumaier,
-    as in CPython 3.12."""
-    c = 0.0
-    while i < len(xs):
-        x = xs[i]
-        t = total + x
-        if abs(total) >= abs(x):
-            c += (total - t) + x
-        else:
-            c += (x - t) + total
-        total = t
-        i += 1
-    # The compensation keeps the sign of a negative sum, and does not turn an infinite sum into
-    # a NaN.
-    if c != 0.0 and isfinite(c):
-        total += c
-    return total
-
-
-def sum_int_float[T: int](xs: list[T], start: float) -> float:
-    """`sum(xs, start)` of a list of `int` or of `bool` with a `float` start. CPython adds each
-    item without the compensation."""
-    total = start
-    for x in xs:
-        total = total + x
     return total
 
 
