@@ -507,13 +507,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .expect("a class of the prelude")
     }
 
+    /// The copy of the generic class `name` of the module of `unit`, and
+    /// `None` when no call of [`Self::prelude_class_of`] has created it.
+    pub(super) fn existing_copy(&self, unit: &Unit, name: &str) -> Option<ClassId> {
+        let key = (unit.file, name.to_owned());
+        self.classes.borrow().copies.get(&key).copied()
+    }
+
     /// The copy of the generic class `name` of the module of `unit`, which
     /// the first call for it creates. Each type variable of the prelude
     /// stands for a uniform value.
     pub(super) fn prelude_class_of(&self, unit: &'a Unit<'a, 'db>, name: &str) -> Option<ClassId> {
         let def = *unit.classes.get(name)?;
-        let key = (unit.file, name.to_owned());
-        if let Some(&class) = self.classes.borrow().copies.get(&key) {
+        if let Some(class) = self.existing_copy(unit, name) {
             return Some(class);
         }
         let types: Vec<(String, TypeArg)> = def
@@ -545,7 +551,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }),
             ..Declared::new(Kind::Plain, fields)
         });
-        classes.copies.insert(key, id);
+        classes.copies.insert((unit.file, name.to_owned()), id);
         Some(id)
     }
 

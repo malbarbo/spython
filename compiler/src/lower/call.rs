@@ -777,8 +777,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let copy = if from == Rep::Uniform {
             self.prelude_class_of(unit, name)
         } else {
-            let key = (unit.file, name.to_owned());
-            self.classes.borrow().copies.get(&key).copied()
+            from.class().and_then(|_| self.existing_copy(unit, name))
         };
         self.instance_rep(from, copy?)
     }
