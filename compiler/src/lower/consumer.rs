@@ -75,10 +75,7 @@ impl Lowering<'_, '_> {
         // numbers or `str`s may raise at a compare before the generator ends.
         if let ast::Expr::Generator(generator) = arg {
             let shape = expr_shape(self.model(), &*generator.elt);
-            if !self.classes_in(shape.clone()).is_empty() {
-                return Err(unsupported(arg, "min or max of a generator of objects"));
-            }
-            if shape.as_ref().and_then(order_kind).is_none() {
+            if !is_str_shape(shape.as_ref()) && !self.is_number_shape(shape) {
                 return Err(unsupported(arg, "min or max of a generator of this type"));
             }
         }
@@ -384,22 +381,12 @@ fn min_max_name(op: MinMaxOp, key: bool) -> &'static str {
     }
 }
 
-/// Whether the values of `shape` are numbers, `Some(true)`, or `str`s,
-/// `Some(false)`, and `None` for values that may not compare with each
-/// other.
-fn order_kind(shape: &Shape) -> Option<bool> {
+/// Returns `true` if `shape` is `str` or a union of `str`s, `false`
+/// otherwise.
+fn is_str_shape(shape: Option<&Shape>) -> bool {
+    let str = |shape: &Shape| matches!(shape, Shape::Str | Shape::StrLit(_));
     match shape {
-        Shape::Int | Shape::IntLit(_) | Shape::Float | Shape::Bool | Shape::BoolLit(_) => {
-            Some(true)
-        }
-        Shape::Str | Shape::StrLit(_) => Some(false),
-        Shape::Union(shapes) => {
-            let (first, rest) = shapes.split_first()?;
-            let kind = order_kind(first)?;
-            rest.iter()
-                .all(|shape| order_kind(shape) == Some(kind))
-                .then_some(kind)
-        }
-        _ => None,
+        Some(Shape::Union(shapes)) => shapes.iter().all(str),
+        shape => shape.is_some_and(str),
     }
 }

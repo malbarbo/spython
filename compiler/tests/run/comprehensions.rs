@@ -441,7 +441,7 @@ fn a_generator_expression_outside_a_consumer_is_unsupported() {
 
             print(min(p for p in [P()]))
         "}),
-        "min or max of a generator of objects"
+        "min or max of a generator of this type"
     );
     assert_eq!(
         unsupported(indoc! {"
