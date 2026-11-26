@@ -749,20 +749,26 @@ def difference_keys[K, V](s: Set[K], d: Dict[K, V]) -> Set[K]:
 
 def toggle_keys[K, V](s: Set[K], d: Dict[K, V]) -> None:
     """Removes each key of `d` that `s` has, and puts in the others, with the hashes that `d`
-    keeps, as `set_symmetric_difference_update_dict` does."""
-    for i in range(d.entries):
+    keeps, as `set_symmetric_difference_update_dict` does. A method of a key may change `d`, so
+    each step reads the entries of `d` again, as `_PyDict_Next` does."""
+    i = 0
+    while i < d.entries:
         if array_get(d.live, i):
             key = array_get(d.key_array, i)
             h = array_get(d.hashes, i)
             if not s.discard_entry(key, h):
                 s.add_entry(key, h)
+        i += 1
 
 
 def keys_into[K, V](s: Set[K], d: Dict[K, V]) -> Set[K]:
     """Puts the keys of `d` in `s`, in order, with the hashes that `d` keeps, and gives `s`, as
-    `set_update_dict` does."""
+    `set_update_dict` does. A method of a key may change `d`, so each step reads the entries of
+    `d` again, as `_PyDict_Next` does."""
     s.presize(d.used)
-    for i in range(d.entries):
+    i = 0
+    while i < d.entries:
         if array_get(d.live, i):
             s.add_entry(array_get(d.key_array, i), array_get(d.hashes, i))
+        i += 1
     return s

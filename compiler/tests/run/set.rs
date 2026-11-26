@@ -1010,3 +1010,46 @@ fn the_subset_tests_take_any_iterable() {
         "},
     );
 }
+
+#[test]
+fn a_set_reads_the_keys_of_a_dict_that_changes_during_an_update() {
+    same_as_cpython(
+        "a_set_reads_the_keys_of_a_dict_that_changes_during_an_update",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    return 0
+
+                def __eq__(self, other: object) -> bool:
+                    global armed
+                    if armed:
+                        armed = False
+                        for i in range(10, 20):
+                            d[K(i)] = i
+                    return isinstance(other, K) and self.n == other.n
+
+                def __repr__(self) -> str:
+                    return 'K' + str(self.n)
+
+
+            armed = False
+            d: dict[K, int] = {K(0): 0, K(1): 1}
+            s = {K(5)}
+            armed = True
+            s.update(d)
+            print(sorted([k.n for k in s]))
+            armed = False
+            t = {K(5)}
+            d2: dict[K, int] = {K(0): 0, K(1): 1}
+            d = d2
+            armed = True
+            t.symmetric_difference_update(d2)
+            print(sorted([k.n for k in t]))
+        "},
+    );
+}
