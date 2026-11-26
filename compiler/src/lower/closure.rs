@@ -334,9 +334,9 @@ impl<'a> Lowering<'a, '_> {
     /// `value`, a function of the type `from`, as a function of the type
     /// `to`, which holds `value` and converts the arguments and the result
     /// of each call. A generic function of the prelude takes a function
-    /// of uniform values, as `key` of `sorted` does. `None` when a type of
-    /// `to` does not convert to the type of `from`, or the other way for
-    /// the result.
+    /// of uniform values, as `key` of `sorted` does. `None` when a parameter
+    /// of `to` does not convert to the parameter of `from`, or when the
+    /// result of `from` does not convert to the result of `to`.
     pub(super) fn adapt_func(&self, value: Expr, from: FuncTypeId, to: FuncTypeId) -> Option<Expr> {
         let known = self.func_adapters.borrow().get(&(from, to)).copied();
         let code = match known {
