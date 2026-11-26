@@ -1784,6 +1784,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // The copy of the function knows the operator, and the argument
             // is its code.
             shape if self.is_op(&shape) => Some(Rep::Int),
+            // The checker gives an unknown type to the items of `x` after
+            // `isinstance(x, list)`. Such an item may be any object.
+            Shape::Any => Some(Rep::Uniform),
             Shape::Instance(class, args)
                 if Some(class.file) == self.intrinsics && class.name == "Array" =>
             {

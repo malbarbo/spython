@@ -240,6 +240,35 @@ fn isinstance_finds_a_list_a_dict_and_a_set_with_their_methods() {
     );
 }
 
+/// An item of a list, a dict, or a set that `isinstance` finds may be any
+/// object, in a variable, in a list or a tuple, or as the target of `for`.
+#[test]
+fn isinstance_finds_items_of_any_type() {
+    same_as_cpython(
+        "isinstance_finds_items_of_any_type",
+        indoc! {"
+            def show(x: object) -> None:
+                if isinstance(x, list):
+                    y = x[0]
+                    print(y, [y, 1], (x[-1], 'a'), y == 5)
+                elif isinstance(x, dict):
+                    for k in x:
+                        print(k)
+                    for k, v in x.items():
+                        print(k, v)
+                elif isinstance(x, set):
+                    for item in x:
+                        print(item)
+
+
+            show([5, 'b'])
+            show([[1.5]])
+            show({'a': 1, 2: 'b'})
+            show({3})
+        "},
+    );
+}
+
 /// `isinstance` with a tuple of classes, nested or empty too, tests each
 /// class, after the check of every name of the tuple.
 #[test]
