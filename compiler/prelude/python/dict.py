@@ -27,7 +27,8 @@ from __spython_prelude__.intrinsics import (
     type_name,
     unset,
 )
-from __spython_prelude__.iterators import Iter, items_of
+from __spython_prelude__.iterators import Iter
+from __spython_prelude__.list import items_of
 from __spython_prelude__.set import Set
 
 

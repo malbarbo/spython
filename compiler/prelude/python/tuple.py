@@ -22,8 +22,8 @@ from __spython_prelude__.intrinsics import (
     same,
     unset,
 )
-from __spython_prelude__.iterators import Iter, items_of
-from __spython_prelude__.list import repeat_count, repeat_items
+from __spython_prelude__.iterators import Iter
+from __spython_prelude__.list import List, items_of, repeat_count, repeat_items
 from __spython_prelude__.slices import (
     slice_end,
     slice_start,
@@ -165,9 +165,9 @@ def tuple_of[T](it: Iter[T]) -> Tuple[T]:
     return list_tuple(items_of(it))
 
 
-def list_tuple[T](xs: list[T]) -> Tuple[T]:
+def list_tuple[T](xs: List[T]) -> Tuple[T]:
     """`tuple(xs)` of a list `xs`."""
-    return Tuple(resized(xs.items, len(xs)))
+    return Tuple(resized(xs.items, xs.length))
 
 
 def items_repr[T](xs: Tuple[T]) -> str:

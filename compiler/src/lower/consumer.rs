@@ -220,7 +220,7 @@ impl Lowering<'_, '_> {
     /// A new list of the items of `value`, the value of the iterable `arg`.
     pub(super) fn items_list(&self, arg: &ast::Expr, value: Expr) -> Result<Expr, Error> {
         let it = self.iter_from(arg, value, self.site(arg.range()))?;
-        self.module_call(arg, "iterators", "items_of", vec![it])
+        self.module_call(arg, "list", "items_of", vec![it])
     }
 
     /// The `key` and the `reverse` of `call`, a call of `sort` or of

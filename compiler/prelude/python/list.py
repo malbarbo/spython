@@ -540,3 +540,13 @@ class ListRevIter[T](Iter[T]):
             return False, unset()
         self.i = i - 1
         return True, array_get(xs.items, i)
+
+
+def items_of[T](it: Iter[T]) -> List[T]:
+    """The items that `it` gives, in a list."""
+    xs: List[T] = List()
+    found, x = it.next()
+    while found:
+        xs.append(x)
+        found, x = it.next()
+    return xs
