@@ -18,14 +18,9 @@ impl<'a> Lowering<'a, '_> {
     /// rep.
     pub(super) fn target(&self, target: &ast::Expr, value: Expr) -> Result<(Place, Expr), Error> {
         let (place, rep) = self.place(target, value.rep())?;
-        let value = match value.rep() {
-            Rep::Uniform if self.narrows_to(rep) => {
-                self.narrow(value, rep, self.site(target.range()))
-            }
-            _ => self
-                .coerce(value, rep)
-                .expect("a variable that holds the value"),
-        };
+        let value = self
+            .convert(value, rep, self.site(target.range()))
+            .expect("a variable that holds the value");
         Ok((place, value))
     }
 
