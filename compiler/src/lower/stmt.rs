@@ -433,11 +433,10 @@ impl<'a> Lowering<'a, '_> {
         (seq, reps): (Expr, Vec<Rep>),
         site: Site,
     ) -> Result<Expr, Error> {
-        let item = self
-            .loop_item_shape(target, iter)
+        self.loop_item_shape(target, iter)
             .and_then(|shape| self.type_arg(shape))
             .ok_or_else(|| unsupported(iter, "a for over this type"))?;
-        let class = self.prelude_class_named("iterators", "Iter", vec![item]);
+        let class = self.prelude_class_named("iterators", "Iter");
         self.by_reps([(seq, reps)], &|[seq]| {
             let it = self.iter_from(iter, seq, site)?;
             self.coerce(it, Rep::Object(class))

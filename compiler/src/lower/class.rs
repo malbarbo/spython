@@ -51,8 +51,8 @@ pub(super) struct Classes<'a> {
     /// The place of each slot in `slots`.
     pub slot_ids: HashMap<(ClassId, Key), usize>,
     /// The copy of each generic class of the prelude, by the file and the
-    /// name of the class and what each of its type variables stands for.
-    pub copies: HashMap<(File, String, Vec<TypeArg>), ClassId>,
+    /// name of the class.
+    pub copies: HashMap<(File, String), ClassId>,
     /// The id of each generic class of the prelude, by its file and its
     /// name.
     pub generics: HashMap<(File, String), GenericId>,
@@ -509,32 +509,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The copy of the generic class `name` of `unit`, a module of the
-    /// prelude, whose type variables stand for what `args` gives in order,
-    /// which the first use declares. `None` when the module has no such
-    /// class, or a type variable has no rep. A call declares each method.
+    /// prelude, for a type whose type arguments are `args`. `None` when the
+    /// module has no such class, or an argument has no rep, which the
+    /// program could not hold.
     pub(super) fn prelude_class(
         &self,
         unit: &'a Unit<'a, 'db>,
         name: &str,
         args: Vec<Shape>,
     ) -> Option<ClassId> {
-        let args = args
-            .into_iter()
-            .map(|shape| self.type_arg(shape))
-            .collect::<Option<Vec<_>>>()?;
-        self.prelude_class_of(unit, name, args)
+        for shape in args {
+            self.type_arg(shape)?;
+        }
+        self.prelude_class_of(unit, name)
     }
 
-    /// The copy of the class `name` of the module `module` of the prelude
-    /// for `args`. The prelude has to have the class.
-    pub(super) fn prelude_class_named(
-        &self,
-        module: &str,
-        name: &str,
-        args: Vec<TypeArg>,
-    ) -> ClassId {
+    /// The copy of the class `name` of the module `module` of the prelude.
+    /// The prelude has to have the class.
+    pub(super) fn prelude_class_named(&self, module: &str, name: &str) -> ClassId {
         let unit = self.prelude_unit(module).expect("a module of the prelude");
-        self.prelude_class_of(unit, name, args)
+        self.prelude_class_of(unit, name)
             .expect("a class of the prelude")
     }
 
@@ -557,19 +551,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The copy of the generic class `name` of the module of `unit`, which
     /// the first call for it creates. Each type variable of the prelude
-    /// stands for a uniform value, whatever `args` gives.
-    pub(super) fn prelude_class_of(
-        &self,
-        unit: &'a Unit<'a, 'db>,
-        name: &str,
-        args: Vec<TypeArg>,
-    ) -> Option<ClassId> {
+    /// stands for a uniform value.
+    pub(super) fn prelude_class_of(&self, unit: &'a Unit<'a, 'db>, name: &str) -> Option<ClassId> {
         let def = *unit.classes.get(name)?;
-        let args: Vec<TypeArg> = args
-            .into_iter()
-            .map(|_| TypeArg { rep: Rep::Uniform })
-            .collect();
-        let key = (unit.file, name.to_owned(), args.clone());
+        let key = (unit.file, name.to_owned());
         if let Some(&class) = self.classes.borrow().copies.get(&key) {
             return Some(class);
         }
@@ -577,8 +562,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .type_params
             .iter()
             .flat_map(|params| &params.type_params)
-            .map(|param| param.name().to_string())
-            .zip(args)
+            .map(|param| (param.name().to_string(), TypeArg { rep: Rep::Uniform }))
             .collect();
         let form = self.in_context(unit, types.clone(), Vec::new(), || self.copy_form(def));
         let CopyForm {
@@ -2901,10 +2885,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The call of the method `attr` of the copy that `receiver`, a
     /// uniform value of a copy of `generic`, is an object of. The method
-    /// of the first copy of `generic` gives the types of the call, and a
-    /// copy for values of any type stands for the first one before the
-    /// program makes any. A method that such a call reaches has the same
-    /// types in each copy.
+    /// of the copy of `generic` gives the types of the call.
     pub(super) fn copy_call(
         &self,
         call: &ast::ExprCall,
@@ -2913,11 +2894,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         generic: GenericId,
     ) -> Result<Expr, Error> {
         let name = attr.attr.as_str();
-        let first = self
-            .all_classes()
-            .find(|class| self.copy_generic(*class) == Some(generic))
-            .or_else(|| self.any_copy(generic));
-        let func = first
+        let func = self
+            .generic_copy(generic)
             .and_then(|class| self.method_func(class, name))
             .filter(|_| call.arguments.keywords.is_empty())
             .ok_or_else(|| unsupported(call, "a call of this method"))?;
@@ -2959,9 +2937,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         })
     }
 
-    /// The copy of `generic` whose type variables stand for values of any
-    /// type.
-    fn any_copy(&self, generic: GenericId) -> Option<ClassId> {
+    /// The copy of `generic`, which the first call for it creates.
+    fn generic_copy(&self, generic: GenericId) -> Option<ClassId> {
         let (file, name) = self
             .classes
             .borrow()
@@ -2969,15 +2946,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .iter()
             .find(|(_, id)| **id == generic)
             .map(|(key, _)| key.clone())?;
-        let unit = self.prelude_unit_of(file);
-        let def = *unit.classes.get(name.as_str())?;
-        let count = def
-            .type_params
-            .as_ref()
-            .map_or(0, |params| params.type_params.len());
-        // The call takes only the types of the methods of the copy.
-        let any = TypeArg { rep: Rep::Uniform };
-        self.prelude_class_of(unit, &name, vec![any; count])
+        self.prelude_class_of(self.prelude_unit_of(file), &name)
     }
 
     /// The classes that a uniform value of `shape` may be and that `keep`

@@ -710,8 +710,7 @@ impl<'a> Lowering<'a, '_> {
             }
         };
         let site = self.site(call.range());
-        let args = self.copy_args(class).expect("a copy of FrozenSet");
-        let set = self.prelude_class_named("set", "Set", args);
+        let set = self.prelude_class_named("set", "Set");
         let set = match arg {
             Some(arg) if self.copy_of(arg) == Some(class) => return self.expr(arg),
             arg => self.new_set(call, set, arg)?,

@@ -6,7 +6,7 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, param, switch, try_switch, widen};
-use super::{Lowering, TypeArg, arg_rep, unsupported};
+use super::{Lowering, arg_rep, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ClassId, CmpOp, Expr, FuncId, LogicOp, Rep, Site, Stmt};
@@ -663,8 +663,7 @@ impl Lowering<'_, '_> {
             if !self.is_tuple_like(class) {
                 continue;
             }
-            let copy =
-                self.prelude_class_named("tuple", "Tuple", vec![TypeArg { rep: Rep::Uniform }]);
+            let copy = self.prelude_class_named("tuple", "Tuple");
             let mut then = Vec::new();
             for &other in others.iter().filter(|other| self.is_tuple_like(**other)) {
                 let items = |i, class| {

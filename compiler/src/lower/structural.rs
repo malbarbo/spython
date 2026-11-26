@@ -182,7 +182,7 @@ impl Lowering<'_, '_> {
         method: Method,
         site: Site,
     ) -> Expr {
-        let iter = self.prelude_class_named("iterators", "Iter", vec![structure.item.clone()]);
+        let iter = self.prelude_class_named("iterators", "Iter");
         let ret = (Rep::Object(iter), None);
         self.structural_method((node, structure), method, (value, Vec::new()), ret, site)
     }
@@ -458,26 +458,25 @@ impl Lowering<'_, '_> {
         (method, str_iter): (&str, &str),
     ) -> Option<Expr> {
         if object.rep() == Rep::Str {
-            let class = self.prelude_class_named("iterators", str_iter, Vec::new());
+            let class = self.prelude_class_named("iterators", str_iter);
             return Some(self.new_copy(class, vec![object], Site::NONE));
         }
         let class = object.rep().class()?;
         if self.is_iterator(class) {
             return (call.method == Method::Iter).then_some(object);
         }
-        let (copy, object) = self.as_tuple_of(object, call)?;
+        let (copy, object) = self.as_tuple_of(object)?;
         self.own_call(copy, method, object, Vec::new())
     }
 
-    /// `object`, an object of a class, as an object of a copy of `Tuple`
-    /// for the items of `call` when it is a tuple of a fixed length, with
-    /// the class of the result.
-    fn as_tuple_of(&self, object: Expr, call: &Call) -> Option<(ClassId, Expr)> {
+    /// `object`, an object of a class, as an object of the copy of `Tuple`
+    /// when it is a tuple of a fixed length, with the class of the result.
+    fn as_tuple_of(&self, object: Expr) -> Option<(ClassId, Expr)> {
         let class = object.rep().class()?;
         if !self.is_tuple(class) {
             return Some((class, object));
         }
-        let copy = self.prelude_class_named("tuple", "Tuple", vec![call.types.first()?.clone()]);
+        let copy = self.prelude_class_named("tuple", "Tuple");
         Some((copy, self.items_as(object, copy)?))
     }
 
@@ -509,7 +508,7 @@ impl Lowering<'_, '_> {
                 site: Site::NONE,
             });
         }
-        let (class, object) = self.as_tuple_of(object, call)?;
+        let (class, object) = self.as_tuple_of(object)?;
         self.own_call(class, "__getitem__", object, vec![index])
     }
 
@@ -523,7 +522,7 @@ impl Lowering<'_, '_> {
             let args = std::iter::once(object).chain(bounds).collect();
             return Some(self.sequence_prelude("str", "slice_step", args));
         }
-        let (class, object) = self.as_tuple_of(object, call)?;
+        let (class, object) = self.as_tuple_of(object)?;
         let module = self.prelude_unit_of(self.copy_file(class)?).prelude?;
         let args = std::iter::once(object).chain(bounds).collect();
         self.module_call_at(module, &node, "slice_step", args, Site::NONE)

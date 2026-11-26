@@ -7,7 +7,7 @@ use ruff_python_ast as ast;
 use ty_python_semantic::types::lowering::expr_shape;
 
 use super::generator::Consume;
-use super::{Lowering, TypeArg, read, unsupported};
+use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::ir::{CmpOp, Expr, MinMaxOp, Rep, Stmt};
 
@@ -291,7 +291,7 @@ impl Lowering<'_, '_> {
             .into_iter()
             .map(|item| self.coerce(item, rep).expect("the join holds each value"))
             .collect();
-        let Some(list) = self.list_class_for(TypeArg { rep }) else {
+        let Some(list) = self.list_copy() else {
             return Err(unsupported(call, "min or max of values of this type"));
         };
         Ok(self.list_from(list, items, self.site(ruff_text_size::Ranged::range(call))))

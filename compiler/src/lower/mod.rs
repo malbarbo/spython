@@ -1976,11 +1976,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
-    /// The copy of the class `List` of the prelude for items of the type
-    /// `item`.
-    pub(super) fn list_class_for(&self, item: TypeArg) -> Option<ClassId> {
+    /// The copy of the class `List` of the prelude.
+    pub(super) fn list_copy(&self) -> Option<ClassId> {
         let unit = self.prelude_unit("list")?;
-        self.prelude_class_of(unit, "List", vec![item])
+        self.prelude_class_of(unit, "List")
     }
 
     /// The rep of each item of a list of `rep`, which may hold `None` too,

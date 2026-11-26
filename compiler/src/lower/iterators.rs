@@ -126,7 +126,7 @@ impl<'a> Lowering<'a, '_> {
         let item = self.copy_args(target)?.remove(0);
         let source = self.iterator_arg(class);
         self.coerce(param(0, source.rep), item.rep)?;
-        Some(self.prelude_class_named("iterators", "IterAs", vec![source, item]))
+        Some(self.prelude_class_named("iterators", "IterAs"))
     }
 
     /// `value`, an iterator, as an iterator of `rep` through an object of
@@ -223,7 +223,7 @@ impl<'a> Lowering<'a, '_> {
             value = self.as_copy(node, value)?.1;
         }
         if value.rep() == Rep::Str {
-            let class = self.prelude_class_named("iterators", str_iter, Vec::new());
+            let class = self.prelude_class_named("iterators", str_iter);
             return Ok(self.new_copy(class, vec![value], site));
         }
         let Rep::Object(class) = value.rep() else {
@@ -270,7 +270,7 @@ impl<'a> Lowering<'a, '_> {
     /// `range(stop)`, `range(start, stop)` or `range(start, stop, step)`
     /// as a value, an object of `Range` of the prelude.
     pub(super) fn range_value(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
-        let class = self.prelude_class_named("range", "Range", Vec::new());
+        let class = self.prelude_class_named("range", "Range");
         let args = Vec::from(self.range_args(call)?);
         Ok(self.new_copy(class, args, self.site(call.range())))
     }
@@ -414,8 +414,7 @@ impl<'a> Lowering<'a, '_> {
             ([func, iterables @ ..], []) if (1..=5).contains(&iterables.len()) => (func, iterables),
             _ => return Err(unsupported(call, "this call of map")),
         };
-        let map = self
-            .copy_of(call)
+        self.copy_of(call)
             .ok_or_else(|| unsupported(call, "this call of map"))?;
         let func = IteratorArg::Value(self.expr(func)?);
         let args = std::iter::once(func)
@@ -423,14 +422,7 @@ impl<'a> Lowering<'a, '_> {
             .collect();
         let mut stmts = Vec::new();
         let args = self.iterator_args(&mut stmts, args)?;
-        let mut types: Vec<TypeArg> = args
-            .iter()
-            .skip(1)
-            .map(|it| self.iterator_arg(it.rep().class().expect("an iterator")))
-            .collect();
-        types.extend(self.copy_args(map).expect("a copy of Map"));
-        let class =
-            self.prelude_class_named("iterators", &format!("Map{}", iterables.len()), types);
+        let class = self.prelude_class_named("iterators", &format!("Map{}", iterables.len()));
         self.new_iterator(call, class, stmts, args)
     }
 
@@ -441,13 +433,11 @@ impl<'a> Lowering<'a, '_> {
         let ([func, iterable], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return Err(unsupported(call, "this call of filter"));
         };
-        let filter = self
-            .copy_of(call)
+        self.copy_of(call)
             .ok_or_else(|| unsupported(call, "this call of filter"))?;
-        let item = self.copy_args(filter).expect("a copy of Filter").remove(0);
         if func.is_none_literal_expr() {
             let it = self.iter_of(iterable)?;
-            let class = self.prelude_class_named("iterators", "FilterTrue", vec![item]);
+            let class = self.prelude_class_named("iterators", "FilterTrue");
             return self.new_iterator(call, class, Vec::new(), vec![it]);
         }
         let func = self.expr(func)?;
@@ -460,8 +450,7 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(call, "this call of filter"));
         }
         let it = self.iter_of(iterable)?;
-        let result = TypeArg { rep: ret };
-        let class = self.prelude_class_named("iterators", "FilterBy", vec![item, result]);
+        let class = self.prelude_class_named("iterators", "FilterBy");
         self.new_iterator(call, class, Vec::new(), vec![func, it])
     }
 

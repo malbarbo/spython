@@ -395,8 +395,7 @@ impl Lowering<'_, '_> {
     /// compare as uniform values.
     fn uniform_copy(&self) -> Option<ClassId> {
         let unit = self.prelude_unit("tuple")?;
-        let item = self.type_arg(self.object_shape())?;
-        self.prelude_class_of(unit, "Tuple", vec![item])
+        self.prelude_class_of(unit, "Tuple")
     }
 
     /// A literal of a tuple, whose items run in order.
