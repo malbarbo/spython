@@ -8,7 +8,7 @@ use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_s
 
 use super::class::{Kind, generated_call, if_exact, param, switch};
 use super::expr::{float_value, int_of};
-use super::special::Operand;
+use super::special::{Operand, order_methods};
 use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -76,13 +76,7 @@ impl Lowering<'_, '_> {
         if !self.orders(self.copy_item(class), op) {
             return Err(unsupported(c, "an order of tuples with items of this type"));
         }
-        let name = match op {
-            CmpOp::Lt => "lt",
-            CmpOp::Le => "le",
-            CmpOp::Gt => "gt",
-            CmpOp::Ge => "ge",
-            CmpOp::Eq | CmpOp::Ne => unreachable!("an order"),
-        };
+        let name = order_methods(op).expect("an order").0.trim_matches('_');
         self.module_call_at("tuple", c, name, vec![left, right], site)
     }
 
@@ -393,7 +387,7 @@ impl Lowering<'_, '_> {
 
     /// The `tuple[object, ...]` that two tuples of other types become, to
     /// compare as uniform values.
-    fn uniform_copy(&self) -> Option<ClassId> {
+    pub(super) fn uniform_copy(&self) -> Option<ClassId> {
         let unit = self.prelude_unit("tuple")?;
         self.prelude_class_of(unit, "Tuple")
     }

@@ -630,12 +630,9 @@ impl Lowering<'_, '_> {
         let Some(cmp) = order_cmp(op, side) else {
             return Ok(Vec::new());
         };
-        let name = match cmp {
-            CmpOp::Lt => "lt",
-            CmpOp::Le => "le",
-            CmpOp::Gt => "gt",
-            _ => "ge",
-        };
+        // The function of the prelude has the name of the method, as `lt`
+        // for `__lt__`.
+        let name = order_methods(cmp).expect("an order").0.trim_matches('_');
         let exact = |i: usize, class: ClassId| Expr::AsExact {
             value: Box::new(operand_param(reps, i)),
             class,
@@ -1280,7 +1277,7 @@ type Found = (ClassId, (FuncId, bool));
 
 /// The method that `op` calls on the left object and the reflected one
 /// that it calls on the right object, and `None` when `op` is no order.
-fn order_methods(op: CmpOp) -> Option<(&'static str, &'static str)> {
+pub(super) fn order_methods(op: CmpOp) -> Option<(&'static str, &'static str)> {
     match op {
         CmpOp::Lt => Some(("__lt__", "__gt__")),
         CmpOp::Le => Some(("__le__", "__ge__")),
