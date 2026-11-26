@@ -170,6 +170,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Ok(Expr::block(vec![Stmt::Expr(receiver)], dict));
         }
         if let Some(class) = receiver.rep().class()
+            && name == "isdisjoint"
+            && self.is_set_view(class)
+        {
+            return self.view_isdisjoint(call, (&attr.value, receiver));
+        }
+        if let Some(class) = receiver.rep().class()
             && self.is_set_iterable_method(class, name)
         {
             return self.set_iterable_method(

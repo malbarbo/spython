@@ -688,6 +688,16 @@ class DictKeys[K, V](DictView[K, V]):
             found, key = it.next()
         return True
 
+    def isdisjoint_iter(self, it: Iter[K]) -> bool:
+        """Returns `True` if the `dict` has no key that `it` gives, `False` otherwise. The loop
+        stops at the first key that the `dict` has."""
+        found, key = it.next()
+        while found:
+            if key in self.d:
+                return False
+            found, key = it.next()
+        return True
+
     def intersect(self, it: Iter[K]) -> Set[K]:
         """The items of `it` that are keys of the `dict`, as `_PyDictView_Intersect` gives them.
         Each one goes to `hash` again when it goes in the result."""
@@ -782,6 +792,16 @@ class DictItems[K, V](DictView[K, V]):
         found, item = it.next()
         while found:
             if item not in self:
+                return False
+            found, item = it.next()
+        return True
+
+    def isdisjoint_iter(self, it: Iter[tuple[K, V]]) -> bool:
+        """Returns `True` if the view has no pair that `it` gives, `False` otherwise. The loop
+        stops at the first pair that the view has."""
+        found, item = it.next()
+        while found:
+            if item in self:
                 return False
             found, item = it.next()
         return True

@@ -680,6 +680,90 @@ impl Lowering<'_, '_> {
         Ok(Expr::block(stmts, value))
     }
 
+    /// `view.isdisjoint(other)` of `call`, for `view`, the value of `node`, a
+    /// view of a `dict`, as `dictviews_isdisjoint` gives it. With a `set` or
+    /// a view, the loop goes over the smaller one and looks for each item in
+    /// the other one. Another iterable gives each item to the view.
+    pub(super) fn view_isdisjoint(
+        &self,
+        call: &ast::ExprCall,
+        (node, view): (&ast::Expr, Expr),
+    ) -> Result<Expr, Error> {
+        let ([arg], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
+            return Err(unsupported(
+                call,
+                "a call of this method with these arguments",
+            ));
+        };
+        if arg.is_starred_expr() || arg.is_generator_expr() {
+            return Err(unsupported(arg, "a call of this method with this argument"));
+        }
+        let item = |node| self.item_shape(expr_shape(self.model(), node)?).map(plain);
+        if item(node).is_none() || item(node) != item(arg) {
+            return Err(unsupported(
+                call,
+                "a call of isdisjoint with items of another type",
+            ));
+        }
+        let site = self.site(call.range());
+        let mut stmts = Vec::new();
+        let view = self.hold(&mut stmts, view);
+        let other = self.expr(arg)?;
+        let other = self.hold(&mut stmts, other);
+        let len = |held: (Place, Rep)| {
+            let class = object_class(held.1).expect("a set or a view");
+            let len = self
+                .method_func(class, "__len__")
+                .expect("a set or a view has __len__");
+            self.call_own(len, read(held), Vec::new(), site)
+        };
+        // `into` has none of the items of `from`, the value of `from_node`.
+        let disjoint = |into: (Place, Rep), (from, from_node): ((Place, Rep), &ast::Expr)| {
+            let it = self.iter_from(from_node, read(from), site)?;
+            let class = object_class(into.1).expect("a set or a view");
+            let (object, class) = if self.is_copy(class, "set", "FrozenSet") {
+                let body = self.method_func(class, "body").expect("FrozenSet has body");
+                let body = self.call_own(body, read(into), Vec::new(), site);
+                let set = object_class(body.rep()).expect("a set");
+                (body, set)
+            } else {
+                (read(into), class)
+            };
+            let method = (self.method_func(class, "isdisjoint_iter")).expect("a set or a view");
+            Ok::<_, Error>(self.call_own(method, object, vec![it], site))
+        };
+        let set_like = object_class(other.1).is_some_and(|class| {
+            self.is_set_view(class)
+                || self.is_copy(class, "set", "Set")
+                || self.is_copy(class, "set", "FrozenSet")
+        });
+        let test = if set_like {
+            Expr::IfElse {
+                cond: Box::new(Expr::Compare(
+                    Box::new(len(other)),
+                    vec![(CmpOp::Gt, len(view))],
+                )),
+                then: Box::new(disjoint(other, (view, node))?),
+                else_: Box::new(disjoint(view, (other, arg))?),
+            }
+        } else {
+            disjoint(view, (other, arg))?
+        };
+        // The view is disjoint from itself when it is empty.
+        let value = match object_class(other.1) == object_class(view.1) {
+            true => Expr::IfElse {
+                cond: Box::new(Expr::Is(Box::new(read(view)), Box::new(read(other)))),
+                then: Box::new(Expr::Compare(
+                    Box::new(len(view)),
+                    vec![(CmpOp::Eq, Expr::Int(0))],
+                )),
+                else_: Box::new(test),
+            },
+            false => test,
+        };
+        Ok(Expr::block(stmts, value))
+    }
+
     /// `value`, the value of `arg`, as the source of a new `set` of `set`,
     /// as `dictviews_to_set` takes it. A view of the keys of a `dict` gives
     /// the `dict` itself, whose keys keep their hashes.

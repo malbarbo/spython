@@ -1725,3 +1725,44 @@ fn two_views_of_the_items_of_dicts_take_xor() {
         "},
     );
 }
+
+/// `isdisjoint` of a view of a `dict` goes over the smaller of the view and
+/// a `set` or another view, and over any other iterable, as in CPython.
+#[test]
+fn a_view_of_a_dict_takes_isdisjoint() {
+    same_as_cpython(
+        "a_view_of_a_dict_takes_isdisjoint",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n % 3
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, K) and self.n == other.n
+
+
+            d = {1: 'a', 2: 'b'}
+            e = {3: 'c'}
+            vazio: dict[int, str] = {}
+            print(d.keys().isdisjoint({3}), d.keys().isdisjoint({2, 5, 6}), d.keys().isdisjoint([7, 1]))
+            print(d.keys().isdisjoint(e.keys()), d.keys().isdisjoint(d.keys()), d.keys().isdisjoint(e))
+            k = vazio.keys()
+            print(k.isdisjoint(k), d.keys().isdisjoint(frozenset({2})), d.items().isdisjoint({(1, 'a')}))
+            print(d.items().isdisjoint([(1, 'b')]), d.items().isdisjoint(e.items()))
+            ks = {K(1): 1, K(2): 2}
+            print('small')
+            print(ks.keys().isdisjoint({K(4)}))
+            print('big')
+            print(ks.keys().isdisjoint({K(4), K(5), K(2)}))
+            print('list')
+            print(ks.keys().isdisjoint([K(5), K(2)]))
+        "},
+    );
+}
