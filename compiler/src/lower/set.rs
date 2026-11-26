@@ -426,11 +426,21 @@ impl Lowering<'_, '_> {
         (arg, value): (&ast::Expr, Expr),
         step: &dyn Fn(Other) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
+        self.each_value((arg, value), &|value| {
+            step(self.set_other(set, (arg, value))?)
+        })
+    }
+
+    /// What `step` gives for `value`, the value of `arg`. A value of a union
+    /// gives a step for each of its types.
+    fn each_value(
+        &self,
+        (arg, value): (&ast::Expr, Expr),
+        step: &dyn Fn(Expr) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
         match self.union_reps(&value, arg)? {
-            Some(reps) => self.by_reps([(value, reps)], &|[value]| {
-                step(self.set_other(set, (arg, value))?)
-            }),
-            None => step(self.set_other(set, (arg, value))?),
+            Some(reps) => self.by_reps([(value, reps)], &|[value]| step(value)),
+            None => step(value),
         }
     }
 
