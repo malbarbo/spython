@@ -677,3 +677,28 @@ fn an_order_of_tuples_compares_uniform_items_by_their_class() {
         "},
     );
 }
+
+#[test]
+fn tuple_makes_a_tuple_of_any_iterable() {
+    same_as_cpython(
+        "tuple_makes_a_tuple_of_any_iterable",
+        indoc! {"
+            d = {2: 'b', 1: 'a'}
+            print(tuple(d), tuple(d.keys()), tuple(d.values()), tuple(d.items()))
+            print(tuple(range(20)), tuple([1, 2]), tuple({3}))
+            print(tuple(x * 2 for x in [1, 2]), tuple(map(lambda x: -x, [1])))
+            vazia: list[int] = []
+            print(tuple(vazia), len(tuple(vazia)))
+            t: tuple[int, ...] = tuple([1, 2])
+            print(tuple(t) == t, tuple(t) + (3,))
+            print(tuple(), tuple('ab'), tuple((1, 2)), tuple((1, 'a')))
+            a, b = tuple('xy')
+            print(a, b)
+
+            def f(x: list[int] | range) -> tuple[int, ...]:
+                return tuple(x)
+
+            print(f([1]), f(range(2)))
+        "},
+    );
+}

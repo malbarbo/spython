@@ -2,6 +2,7 @@
 a `tuple[T, ...]` of the program, and the functions that the compiler calls for the operators of
 such a tuple. A tuple of a fixed length is a class that the compiler makes."""
 
+from __spython_prelude__.arrays import resized
 from __spython_prelude__.intrinsics import (
     Array,
     Comparable,
@@ -157,6 +158,20 @@ class Tuple[T]:
                 n += 1
             i += 1
         return n
+
+
+def tuple_of[T](it: Iter[T]) -> Tuple[T]:
+    """`tuple(x)` of an iterable `x` that is no tuple, with the items that `it` gives."""
+    items: Array[T] = array_new(8)
+    n = 0
+    found, x = it.next()
+    while found:
+        if n == array_len(items):
+            items = resized(items, 2 * n)
+        array_set(items, n, x)
+        n += 1
+        found, x = it.next()
+    return Tuple(resized(items, n))
 
 
 def items_repr[T](xs: Tuple[T]) -> str:

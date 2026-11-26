@@ -306,7 +306,7 @@ impl<'a> Lowering<'a, '_> {
         let consumer = matches!(
             name,
             Some("sum" | "min" | "max" | "any" | "all" | "sorted" | "set" | "frozenset")
-                | Some("list" | "enumerate" | "reversed" | "len")
+                | Some("list" | "tuple" | "enumerate" | "reversed" | "len")
         );
         let ([arg], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return self.call_expr(call, name);
@@ -351,6 +351,7 @@ impl<'a> Lowering<'a, '_> {
             Some("ord") => self.ord(call),
             Some("chr") => self.chr(call),
             Some("list") => self.list_builtin(call),
+            Some("tuple") => self.tuple_builtin(call),
             Some("set") => self.set_call(call),
             Some("frozenset") => self.frozenset_call(call),
             Some("min") => self.min_max(call, MinMaxOp::Min),
@@ -737,6 +738,40 @@ impl<'a> Lowering<'a, '_> {
             }
             _ => Err(unsupported(call, "a call of list with these arguments")),
         }
+    }
+
+    /// `tuple()`, the empty tuple, or `tuple(x)`, which gives `x` itself for
+    /// a tuple of the type of the call, as CPython does, and a new tuple of
+    /// the items of another iterable. The checker gives a fixed length to
+    /// the call when it knows the length, as for a `str` literal.
+    fn tuple_builtin(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let rep = self
+            .rep_of(expr_shape(self.model(), call))
+            .ok_or_else(|| unsupported(call, "a tuple of this type"))?;
+        let arg = match (&call.arguments.args[..], &call.arguments.keywords[..]) {
+            ([], []) => {
+                let class = self
+                    .tuple_object(rep)
+                    .ok_or_else(|| unsupported(call, "a tuple of this type"))?;
+                return Ok(self.new_tuple(class, Vec::new()));
+            }
+            ([arg], []) if !arg.is_starred_expr() => arg,
+            _ => return Err(unsupported(call, "a call of tuple with these arguments")),
+        };
+        let mut value = match arg {
+            ast::Expr::Generator(generator) => self.generator(call, generator, Consume::List)?,
+            arg => self.iterable(arg)?,
+        };
+        if !value
+            .rep()
+            .class()
+            .is_some_and(|class| self.is_tuple_like(class))
+        {
+            let it = self.iter_from(arg, value, self.site(arg.range()))?;
+            value = self.module_call(call, "tuple", "tuple_of", vec![it])?;
+        }
+        self.coerce(value, rep)
+            .ok_or_else(|| unsupported(call, "a tuple of this type"))
     }
 
     /// A new `set` of `class`, empty, or with the items of the value of
