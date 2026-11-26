@@ -1,5 +1,5 @@
-//! The dispatch by the class of an object, as [`Stmt::Switch`] and
-//! [`Expr::CopyCall`] say, and the tests of the class of an object. Each
+//! The dispatch by the class of an object, as [`Stmt::Switch`] says, and
+//! the tests of the class of an object. Each
 //! test names the final type of a class, since V8 tests a final type
 //! faster than an open one.
 
@@ -9,7 +9,7 @@ use super::Emitter;
 use super::layout::Layout;
 use super::module::FuncState;
 use super::repr::UNIFORM;
-use crate::ir::{ClassId, Expr, FuncId, GenericId, Rep, Site, Stmt, UserClass};
+use crate::ir::{ClassId, Expr, Stmt};
 
 impl Emitter<'_> {
     /// The arms of [`Stmt::Switch`], as a chain of tests where each arm
@@ -49,90 +49,6 @@ impl Emitter<'_> {
         for _ in tested {
             f.end();
         }
-    }
-
-    /// The call of the function beside the exact class of `object` in
-    /// `arms`, with `object` and then `args`, which gives a value of `rep`
-    /// and may raise at `site`. The last arm serves its class without a
-    /// test, since `object` has the class of an arm.
-    pub(super) fn dispatch(
-        &mut self,
-        f: &mut FuncState,
-        object: &Expr,
-        arms: &[(ClassId, FuncId)],
-        args: &[Expr],
-        rep: Rep,
-        site: Option<Site>,
-    ) {
-        let mut locals = Vec::new();
-        for value in std::iter::once(object).chain(args) {
-            self.expr(f, value);
-            let local = f.temp(self.reprs.local_type(value.rep()).expect("a value"));
-            f.ins().local_set(local);
-            locals.push((value.rep(), local));
-        }
-        let block = match self.reprs.value_type(rep) {
-            Some(ty) => BlockType::Result(ty),
-            None => BlockType::Empty,
-        };
-        let done = f.block(block);
-        let (_, object) = *locals.first().expect("the object of the call");
-        let call = |e: &mut Self, f: &mut FuncState, class: ClassId, func: FuncId| {
-            f.ins().local_get(object);
-            as_exact(f, e.reprs.layout(), class);
-            let param = e
-                .program_func(func)
-                .vars
-                .first()
-                .expect("a method has self")
-                .rep;
-            e.reprs.widen(&mut e.m, f, Rep::Object(class), param);
-            for &(rep, local) in locals.get(1..).unwrap_or_default() {
-                e.reprs.load(f, rep, local);
-            }
-            e.invoke(f, func, site);
-            if let Some(given) = e.program_func(func).spread.as_ref() {
-                e.reshape(f, given, None);
-            }
-        };
-        match arms.split_last() {
-            Some((&(class, func), tested)) => {
-                for &(class, func) in tested {
-                    f.ins().local_get(object);
-                    is_exact(f, self.reprs.layout(), class);
-                    f.if_(BlockType::Empty);
-                    call(self, f, class, func);
-                    f.br(done);
-                    f.end();
-                }
-                call(self, f, class, func);
-            }
-            // No class of the program has the method, so no object comes.
-            None => {
-                f.ins().unreachable();
-            }
-        }
-        f.end();
-        for (_, local) in locals {
-            f.free(local);
-        }
-    }
-
-    /// Pops a uniform value and pushes the `bool` of whether it is an
-    /// object of a copy of `generic`.
-    pub(super) fn is_copy(&self, f: &mut FuncState, generic: GenericId) {
-        let classes: Vec<ClassId> = self.copies(generic).map(|(class, _)| class).collect();
-        test_classes(f, self.reprs.layout(), &classes, false);
-    }
-
-    /// Each copy of `generic`, with its class.
-    pub(super) fn copies(
-        &self,
-        generic: GenericId,
-    ) -> impl Iterator<Item = (ClassId, &UserClass)> + use<'_> {
-        (self.program.classes.iter().enumerate())
-            .filter(move |(_, class)| class.generic == Some(generic))
-            .map(|(i, class)| (ClassId::new(i), class))
     }
 }
 

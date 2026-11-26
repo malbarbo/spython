@@ -141,12 +141,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         {
             return self.tuple_method(call, attr, receiver);
         }
-        if receiver.rep() == Rep::Uniform
-            && let Some(generic) =
-                expr_shape(self.model(), &*attr.value).and_then(|shape| self.family_of(&shape))
-        {
-            return self.copy_call(call, attr, receiver, generic);
-        }
         // `sort` takes a key, and its items need an order, which a method
         // of `List` cannot ask of them.
         if name == "sort" && self.list_object(receiver.rep()).is_some() {

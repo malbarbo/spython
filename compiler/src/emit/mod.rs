@@ -12,9 +12,9 @@ use wasm_encoder::{BlockType, ConstExpr, ValType};
 
 use crate::cpython::{Class, Message, RANGE_STEP_ZERO, RECURSION_ERROR};
 use crate::ir::{
-    Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncTypeId, GenericId,
-    ImportId, LogicOp, MinMaxOp, NameError, Place, Program, Rep, Site, Spread, Stmt, Tolerance,
-    Undefined, VarId,
+    Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncTypeId, ImportId,
+    LogicOp, MinMaxOp, NameError, Place, Program, Rep, Site, Spread, Stmt, Tolerance, Undefined,
+    VarId,
 };
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TypeIdx};
 use repr::{Reprs, Types};
@@ -1154,17 +1154,6 @@ impl<'a> Emitter<'a> {
         self.invoke(f, func, site);
     }
 
-    /// The method `method` of each copy of `generic`, by the class of the
-    /// copy, which an [`Expr::CopyCall`] dispatches among.
-    fn copy_arms(&self, generic: GenericId, method: &str) -> Vec<(ClassId, FuncId)> {
-        (self.copies(generic))
-            .filter_map(|(id, class)| {
-                let (_, func) = class.copy_methods.iter().find(|(name, _)| name == method)?;
-                Some((id, *func))
-            })
-            .collect()
-    }
-
     /// The call of `func` on the arguments that the stack holds.
     fn invoke(&mut self, f: &mut FuncState, func: FuncId, site: Option<Site>) {
         let index = self.func_slots(func).index;
@@ -1888,21 +1877,6 @@ impl<'a> Emitter<'a> {
             Expr::IsExact { value, class } => {
                 self.expr(f, value);
                 dispatch::is_exact(f, self.reprs.layout(), *class);
-            }
-            Expr::CopyCall {
-                generic,
-                method,
-                object,
-                args,
-                rep,
-                site,
-            } => {
-                let arms = self.copy_arms(*generic, method);
-                self.dispatch(f, object, &arms, args, *rep, *site);
-            }
-            Expr::IsCopy { value, generic } => {
-                self.expr(f, value);
-                self.is_copy(f, *generic);
             }
             Expr::IsInstance { value, rep, check } => {
                 self.expr(f, value);
