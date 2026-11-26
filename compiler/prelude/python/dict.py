@@ -201,33 +201,55 @@ class Dict[K, V]:
         if self.used == 0:
             return new
         if self.used >= self.entries * 2 // 3:
-            new.indices = copied(self.indices)
-            new.hashes = copied(self.hashes)
-            new.key_array = copied(self.key_array)
-            new.value_array = copied(self.value_array)
-            new.live = copied(self.live)
-            new.entries = self.entries
-            new.used = self.used
-            new.usable = self.usable
-            new.unicode = self.unicode
-            return new
-        n = self.used
-        if n > 5:
-            new.resize((n * 3 + 1) // 2, self.unicode)
+            new.clone(self)
+        else:
+            new.merge(self)
+        return new
+
+    def clone(self, other: Dict[K, V]) -> None:
+        """Gives the `dict` a copy of the table and of the entries of `other`, as
+        `clone_combined_dict_keys` does."""
+        self.indices = copied(other.indices)
+        self.hashes = copied(other.hashes)
+        self.key_array = copied(other.key_array)
+        self.value_array = copied(other.value_array)
+        self.live = copied(other.live)
+        self.entries = other.entries
+        self.used = other.used
+        self.usable = other.usable
+        self.unicode = other.unicode
+
+    def merge(self, other: Dict[K, V]) -> None:
+        """Puts the items of `other` in the `dict`, as `dict_dict_merge` does. An empty `dict`
+        takes a copy of the table of `other` when `other` has no removed entry and a table that
+        is the smallest one or more than a third full. Otherwise the table grows once, before
+        the first item, when it has too little room for the items of `other`."""
+        if same(self, other) or other.used == 0:
+            return
+        size = array_len(other.indices)
+        if (
+            self.used == 0
+            and other.used == other.entries
+            and (size == 8 or size // 2 * 2 // 3 < other.used)
+        ):
+            self.clone(other)
+            return
+        # An empty table stands for the table of 8 slots that CPython gives an empty `dict`.
+        if max(array_len(self.indices), 8) * 2 // 3 < other.used:
+            self.resize(((self.used + other.used) * 3 + 1) // 2, other.unicode)
         # A removal keeps the entries, so the loop goes on after it and skips the removed entry.
-        entries = self.entries
+        entries = other.entries
         i = 0
         while i < entries:
-            if array_get(self.live, i):
-                new.insert(
-                    array_get(self.key_array, i),
-                    array_get(self.hashes, i),
-                    array_get(self.value_array, i),
+            if array_get(other.live, i):
+                self.insert(
+                    array_get(other.key_array, i),
+                    array_get(other.hashes, i),
+                    array_get(other.value_array, i),
                 )
-                if entries != self.entries:
+                if entries != other.entries:
                     raise RuntimeError("dict mutated during update")
             i += 1
-        return new
 
     def __repr__(self) -> str:
         """The `repr` of the `dict`, which is also its `str`. A `dict` inside its own `repr` is
