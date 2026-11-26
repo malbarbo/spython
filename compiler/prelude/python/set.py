@@ -89,10 +89,13 @@ class Set[T]:
                 new.add_entry(array_get(self.keys, i), array_get(self.hashes, i))
         return new
 
-    def from_list(self, items: list[T]) -> Set[T]:
-        """Puts `items` in the `set`, in order, and gives the `set`, as `set(items)` does."""
-        for x in items:
+    def from_iter(self, it: Iter[T]) -> Set[T]:
+        """Puts the items that `it` gives in the `set`, in order, and gives the `set`, as
+        `set_update_iterable` does."""
+        found, x = it.next()
+        while found:
             self.add(x)
+            found, x = it.next()
         return self
 
     def new_table(self, size: int) -> None:
@@ -522,6 +525,10 @@ class FrozenSet[T]:
 
     def __len__(self) -> int:
         return self.s.used
+
+    def thawed(self) -> Set[T]:
+        """A new `set` with the items of the `frozenset`, as `set_merge` makes it."""
+        return self.s.copy()
 
     def __contains__(self, key: T) -> bool:
         return key in self.s

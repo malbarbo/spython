@@ -680,8 +680,7 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// A call of `set`, which makes a `set` of the type that the checker
-    /// gives. The items of a list go in in order, as `set_update_iterable`
-    /// puts them, and a `set` gives its copy, as `set_merge` does.
+    /// gives, as [`Self::new_set`] fills it.
     fn set_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let class = self
             .copy_of(call)
@@ -694,9 +693,9 @@ impl<'a> Lowering<'a, '_> {
         self.new_set(call, class, arg)
     }
 
-    /// `frozenset()` or `frozenset(x)` of a `frozenset`, a `set` or a list,
-    /// a `frozenset` that holds a new `set` of the items. A `frozenset`
-    /// gives itself, as in CPython.
+    /// `frozenset()` or `frozenset(x)` of an iterable, a `frozenset` that
+    /// holds a new `set` of the items. A `frozenset` gives itself, as in
+    /// CPython.
     pub(super) fn frozenset_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let class = self
             .copy_of(call)
@@ -774,8 +773,10 @@ impl<'a> Lowering<'a, '_> {
             .ok_or_else(|| unsupported(call, "a tuple of this type"))
     }
 
-    /// A new `set` of `class`, empty, or with the items of the value of
-    /// `arg`, a `set` of `class` or a list, for `call`.
+    /// A new `set` of `class`, empty, or with the items of the iterable
+    /// `arg`, for `call`. As in CPython, a `set` or a `frozenset` gives its
+    /// slots and a `dict` gives its keys with the hashes that each one
+    /// keeps, and another iterable gives each item to `hash` as it comes.
     fn new_set(
         &self,
         call: &ast::ExprCall,
@@ -783,30 +784,43 @@ impl<'a> Lowering<'a, '_> {
         arg: Option<&ast::Expr>,
     ) -> Result<Expr, Error> {
         let site = self.site(call.range());
+        let empty = self.new_copy(class, Vec::new(), site);
         let Some(arg) = arg else {
-            return Ok(self.new_copy(class, Vec::new(), site));
+            return Ok(empty);
         };
-        let value = self.expr(arg)?;
         let object = Rep::Object(class);
-        if value.rep() == object {
-            let copy = self.method_func(class, "copy").expect("Set has copy");
-            return Ok(generated_call(copy, vec![value], object, site));
+        let method = |name, args| {
+            let func = self.method_func(class, name).expect("a method of Set");
+            generated_call(func, args, object, site)
+        };
+        let value = match arg {
+            ast::Expr::Generator(generator) => {
+                // CPython takes the `hash` of each value as the generator
+                // gives it, and the `hash` of an object may call a method.
+                let shape = expr_shape(self.model(), &*generator.elt);
+                if !self.classes_in(shape).is_empty() {
+                    return Err(unsupported(arg, "a set of a generator of objects"));
+                }
+                self.generator(call, generator, Consume::List)?
+            }
+            arg => self.iterable(arg)?,
+        };
+        match value.rep().class() {
+            _ if value.rep() == object => Ok(method("copy", vec![value])),
+            Some(other) if self.is_copy(other, "set", "FrozenSet") => {
+                let thawed = self
+                    .method_func(other, "thawed")
+                    .expect("FrozenSet has thawed");
+                Ok(generated_call(thawed, vec![value], object, site))
+            }
+            Some(other) if self.is_copy(other, "dict", "Dict") => {
+                self.module_call(call, "dict", "keys_into", vec![empty, value])
+            }
+            _ => {
+                let it = self.iter_from(arg, value, self.site(arg.range()))?;
+                Ok(method("from_iter", vec![empty, it]))
+            }
         }
-        let from_list = self
-            .method_func(class, "from_list")
-            .expect("Set has from_list");
-        let list = *self
-            .funcs
-            .borrow()
-            .get(from_list)
-            .params
-            .get(1)
-            .expect("from_list takes a list");
-        let value = self
-            .coerce(value, list)
-            .ok_or_else(|| unsupported(arg, "a set of this value"))?;
-        let args = vec![self.new_copy(class, Vec::new(), site), value];
-        Ok(generated_call(from_list, args, object, site))
     }
 
     /// The copy of a generic class of the prelude whose object `expr` gives,

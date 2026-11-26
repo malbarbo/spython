@@ -631,3 +631,67 @@ fn a_tuple_with_a_function_beside_a_set_compiles() {
         "},
     );
 }
+
+#[test]
+fn set_takes_the_items_of_any_iterable() {
+    same_as_cpython(
+        "set_takes_the_items_of_any_iterable",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n
+
+                def __eq__(self, other: object) -> bool:
+                    return isinstance(other, K) and other.n == self.n
+
+                def __repr__(self) -> str:
+                    return f'K({self.n})'
+
+            d = {K(1): 1, K(9): 2, K(17): 3}
+            print('set(d)', set(d))
+            print('keys', set(d.keys()))
+            print('frozenset(d)', frozenset(d))
+            s = {K(2), K(10)}
+            print('set(s)', set(s))
+            f = frozenset(s)
+            print('set(f)', set(f))
+
+            def m(n: int) -> K:
+                print('m', n)
+                return K(n)
+
+            print(set(map(m, [3, 11])))
+            grande = {i * 8: i for i in range(12)}
+            print(set(grande), frozenset(grande), set(grande.keys()))
+            print(set(range(40, 0, -3)), set((5, 13, 21)), frozenset(range(3)))
+            print(set('banana'), set(enumerate('ab')))
+            print(set(x * 8 for x in range(10)), frozenset(x for x in 'ab'))
+
+            def g(x: list[int] | range) -> set[int]:
+                return set(x)
+
+            print(g([1, 1]), g(range(2)))
+        "},
+    );
+}
+
+#[test]
+fn a_set_of_a_generator_of_objects_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class K:
+                def __hash__(self) -> int:
+                    print('hash')
+                    return 1
+
+            print(len(set(K() for _ in range(2))))
+        "}),
+        "a set of a generator of objects"
+    );
+}
