@@ -13,7 +13,7 @@ def sum_numbers(it: Iter[object], start: Number) -> Number:
     """`sum(xs, start)` of numbers, as in CPython 3.12. The sum stays an `int` while the items
     are `int` or `bool`. The first `float` turns it into a `float`, and from there each `float`
     goes in with the compensation of Neumaier, and each `int` goes in without it. The items are
-    `object`, since the type `Iter[Number]` gives them is `float` alone."""
+    `object`, since `Iter[Number]` gives items of type `float` alone."""
     n = 0
     total = 0.0
     exact = isinstance(start, int)
