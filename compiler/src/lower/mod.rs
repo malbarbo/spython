@@ -829,25 +829,77 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .iter()
                     .all(|rep| rep.class().is_some_and(|class| self.is_tuple_like(class)))
         };
-        match self.rep_of(self.loop_item_shape(target, iter)) {
+        let shape = self.loop_item_shape(target, iter);
+        match self.rep_of(shape.clone()) {
             Some(rep)
                 if rep != from
                     && !self.holds(rep, from)
                     && (from == Rep::Uniform || tuples(rep)) =>
             {
                 let site = self.site(iter.range());
-                match from {
-                    // The names of the pattern take the items, and the
-                    // program never sees the tuple.
-                    Rep::Uniform if flat && self.narrows_to(rep) => {
-                        Ok(self.narrow_seen(item, rep, site, false))
-                    }
-                    _ => (self.convert(item, rep, site))
-                        .ok_or_else(|| unsupported(target, "items of this type")),
-                }
+                (shape.and_then(|shape| self.pattern_value(target, shape, item, site)))
+                    .ok_or_else(|| unsupported(target, "items of this type"))
             }
             _ => Ok(item),
         }
+    }
+
+    /// `item` as a value of `shape`, the type that the checker gives
+    /// `target`, and `None` when no conversion gives it. The program never
+    /// sees a tuple that a pattern unpacks, so a `NamedTuple` may become a
+    /// tuple of another type there, at each level of the pattern.
+    fn pattern_value(
+        &self,
+        target: &ast::Expr,
+        shape: Shape,
+        item: Expr,
+        site: Site,
+    ) -> Option<Expr> {
+        let rep = self.rep_of(Some(shape.clone()))?;
+        let from = item.rep();
+        let elts = pattern_elts(target);
+        let shapes = match shape {
+            Shape::Tuple(shapes)
+                if from != rep
+                    && shapes.len() == elts.len()
+                    && !elts.iter().any(ast::Expr::is_starred_expr) =>
+            {
+                shapes
+            }
+            _ => return self.convert(item, rep, site),
+        };
+        if !elts.iter().any(is_pattern) {
+            return match from {
+                Rep::Uniform if self.narrows_to(rep) => {
+                    Some(self.narrow_seen(item, rep, site, false))
+                }
+                _ => self.convert(item, rep, site),
+            };
+        }
+        let item = match from {
+            Rep::Uniform => {
+                let items = Rep::Object(self.tuple_class(vec![Rep::Uniform; elts.len()]));
+                self.narrow_seen(item, items, site, false)
+            }
+            _ => item,
+        };
+        let Some(class) = (self.tuple_object(item.rep()))
+            .filter(|class| self.field_reps(*class).len() == elts.len())
+        else {
+            return self.convert(item, rep, site);
+        };
+        let mut stmts = Vec::new();
+        let held = self.hold(&mut stmts, item);
+        let fields = (elts.iter().zip(shapes).enumerate())
+            .map(|(i, (elt, shape))| {
+                self.pattern_value(elt, shape, self.field_at(read(held), class, i), site)
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let tuple = self.tuple_class(fields.iter().map(Expr::rep).collect());
+        Some(Expr::Block {
+            stmts,
+            value: Box::new(self.new_tuple(tuple, fields)),
+        })
     }
 
     /// The type of the items that a `for` takes from a value of `shape`. A

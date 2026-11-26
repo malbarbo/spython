@@ -1562,3 +1562,45 @@ fn a_sequence_of_tuples_that_may_be_named_stops_the_program() {
              ~~^^^\n",
     );
 }
+
+/// A nested pattern of a `for` takes the items of a `NamedTuple` where
+/// the type is a tuple of another type, at each level of the pattern.
+#[test]
+fn a_nested_pattern_takes_the_items_of_a_named_tuple() {
+    same_as_cpython(
+        "a_nested_pattern_takes_the_items_of_a_named_tuple",
+        indoc! {"
+            from typing import NamedTuple
+
+
+            class P(NamedTuple):
+                a: int
+                b: str
+
+
+            class Q(NamedTuple):
+                p: P
+                n: int
+
+
+            def f(d: dict[str, tuple[int, str]]) -> None:
+                for k, (a, b) in d.items():
+                    print(k, a, b)
+                for i, (k, (a, b)) in enumerate(d.items()):
+                    print(i, k, a, b)
+
+
+            def g(qs: list[tuple[tuple[int, str], int]]) -> None:
+                for (a, b), n in qs:
+                    print(a, b, n)
+                for i, ((a, b), n) in enumerate(qs):
+                    print(i, a, b, n)
+                for t, n in qs:
+                    print(t, n)
+
+
+            f({'x': P(1, 'um'), 'y': (2, 'dois')})
+            g([Q(P(1, 'um'), 3), ((2, 'dois'), 4)])
+        "},
+    );
+}
