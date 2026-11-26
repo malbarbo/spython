@@ -2935,7 +2935,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The copy of `generic`, which the first call for it creates.
-    fn generic_copy(&self, generic: GenericId) -> Option<ClassId> {
+    pub(super) fn generic_copy(&self, generic: GenericId) -> Option<ClassId> {
         let (file, name) = self
             .classes
             .borrow()

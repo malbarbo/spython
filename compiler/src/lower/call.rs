@@ -15,7 +15,9 @@ use super::structural::Method;
 use super::{Lowering, Sig, params_of, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{Binding, CmpOp, Expr, FuncId, LogicOp, MinMaxOp, Place, Rep, Site, Stmt, VarId};
+use crate::ir::{
+    Binding, ClassId, CmpOp, Expr, FuncId, LogicOp, MinMaxOp, Place, Rep, Site, Stmt, VarId,
+};
 
 impl<'a> Lowering<'a, '_> {
     /// A call of a function of the module, with positional arguments.
@@ -725,34 +727,19 @@ impl<'a> Lowering<'a, '_> {
                     let unit = self
                         .prelude_unit(module)
                         .ok_or_else(|| unsupported(class, "isinstance with this class"))?;
-                    let generic = self.generic_id(unit.file, generic);
-                    if from == Rep::Uniform {
-                        return Ok(Expr::IsCopy {
-                            value: Box::new(lowered),
-                            generic,
-                        });
-                    }
-                    from.class()
-                        .filter(|class| self.copy_generic(*class) == Some(generic))
-                        .map(Rep::Object)
+                    let copy = self
+                        .prelude_class_of(unit, generic)
+                        .ok_or_else(|| unsupported(class, "isinstance with this class"))?;
+                    copy_instance(from, copy)
                 }
                 _ => return Err(unsupported(class, "isinstance with this class")),
             };
             (rep, None)
-        } else if let Some(generic) = self.prelude_generic(&id) {
-            // The prelude tests whether a value is an object of any copy
-            // of one of its generic classes.
-            if from == Rep::Uniform {
-                return Ok(Expr::IsCopy {
-                    value: Box::new(lowered),
-                    generic,
-                });
-            }
-            let rep = from
-                .class()
-                .filter(|class| self.copy_generic(*class) == Some(generic))
-                .map(Rep::Object);
-            (rep, None)
+        } else if let Some(copy) = self
+            .prelude_generic(&id)
+            .and_then(|generic| self.generic_copy(generic))
+        {
+            (copy_instance(from, copy), None)
         } else {
             let ast::Expr::Name(name) = class else {
                 return Err(unsupported(class, "isinstance with this class"));
@@ -1046,4 +1033,14 @@ fn holds_function(shape: &Shape) -> bool {
         }
         _ => false,
     }
+}
+
+/// The rep that `isinstance` narrows a value of `from` to when it is an
+/// object of `copy`, the copy of a generic class of the prelude, and `None`
+/// when no value of `from` is.
+fn copy_instance(from: Rep, copy: ClassId) -> Option<Rep> {
+    if from == Rep::Uniform {
+        return Some(Rep::Object(copy));
+    }
+    from.class().filter(|class| *class == copy).map(Rep::Object)
 }
