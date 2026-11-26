@@ -278,6 +278,9 @@ class Set[T]:
                 self.add_entry(array_get(other.keys, i), array_get(other.hashes, i))
             i += 1
 
+    def merge_frozen(self, other: FrozenSet[T]) -> None:
+        self.merge(other.s)
+
     def copy(self) -> Set[T]:
         new: Set[T] = Set()
         new.merge(self)

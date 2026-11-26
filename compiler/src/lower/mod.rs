@@ -20,6 +20,7 @@ mod math;
 mod name_error;
 mod percent;
 mod prelude;
+mod set;
 mod special;
 mod stmt;
 mod structural;

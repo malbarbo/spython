@@ -895,9 +895,7 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// A new `set` of `class`, empty, or with the items of the iterable
-    /// `arg`, for `call`. As in CPython, a `set` or a `frozenset` gives its
-    /// slots and a `dict` gives its keys with the hashes that each one
-    /// keeps, and another iterable gives each item to `hash` as it comes.
+    /// `arg`, for `call`.
     fn new_set(
         &self,
         call: &ast::ExprCall,
@@ -909,11 +907,6 @@ impl<'a> Lowering<'a, '_> {
         let Some(arg) = arg else {
             return Ok(empty());
         };
-        let object = Rep::Object(class);
-        let method = |name, args| {
-            let func = self.method_func(class, name).expect("a method of Set");
-            generated_call(func, args, object, site)
-        };
         // CPython takes the `hash` of each value as the generator gives it,
         // and the `hash` of an object may call a method.
         if let ast::Expr::Generator(generator) = arg
@@ -924,22 +917,11 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(arg, "a set of a generator of objects"));
         }
         let value = self.consumed_list(call, arg)?;
-        match value.rep().class() {
-            _ if value.rep() == object => Ok(method("copy", vec![value])),
-            Some(other) if self.is_copy(other, "set", "FrozenSet") => {
-                let thawed = self
-                    .method_func(other, "thawed")
-                    .expect("FrozenSet has thawed");
-                Ok(generated_call(thawed, vec![value], object, site))
-            }
-            Some(other) if self.is_copy(other, "dict", "Dict") => {
-                self.module_call(call, "dict", "keys_into", vec![empty(), value])
-            }
-            _ => {
-                let it = self.iter_from(arg, value, self.site(arg.range()))?;
-                Ok(method("from_iter", vec![empty(), it]))
-            }
-        }
+        let mut stmts = Vec::new();
+        let held = self.hold(&mut stmts, empty());
+        let put = self.set_update_from(class, read(held), (arg, value), site)?;
+        stmts.push(Stmt::Expr(put));
+        Ok(Expr::block(stmts, read(held)))
     }
 
     /// The copy of a generic class of the prelude whose object `expr` gives,
