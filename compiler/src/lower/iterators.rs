@@ -107,8 +107,7 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// A new iterator over the value of `node`, an argument of a call, which
-    /// runs. A display of a `set` is a new `set`, as CPython makes for an
-    /// argument.
+    /// runs.
     pub(super) fn iter_of(&self, node: &ast::Expr) -> Result<Expr, Error> {
         let value = self.expr(node)?;
         self.iter_from(node, value, self.site(node.range()))

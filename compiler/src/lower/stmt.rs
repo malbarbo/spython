@@ -470,11 +470,11 @@ impl<'a> Lowering<'a, '_> {
             {
                 return Err(unsupported(target, "this target"));
             }
-            let value = self.iterable(iter)?;
+            let value = self.loop_iterable(iter)?;
             let it = self.iter_from(iter, value, site)?;
             return self.for_iter((target, iter), it, site, body, else_);
         }
-        let mut seq = self.iterable(iter)?;
+        let mut seq = self.loop_iterable(iter)?;
         if let Some(reps) = self.union_reps(&seq, iter)? {
             let it = self.union_iter(target, iter, (seq, reps), site)?;
             return self.for_iter((target, iter), it, site, body, else_);

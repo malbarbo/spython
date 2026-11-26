@@ -604,8 +604,9 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// `iter`, the iterable of a `for` or of a comprehension, which CPython
-    /// takes as the `frozenset` of a display of a `set` of constants.
-    pub(super) fn iterable(&self, iter: &ast::Expr) -> Result<Expr, Error> {
+    /// takes as the `frozenset` of a display of a `set` of constants. An
+    /// argument of a call takes a new `set`, so it goes through `expr`.
+    pub(super) fn loop_iterable(&self, iter: &ast::Expr) -> Result<Expr, Error> {
         self.display_in(iter, SetUse::Iterated)
     }
 
