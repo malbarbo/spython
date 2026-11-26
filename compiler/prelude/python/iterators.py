@@ -532,21 +532,3 @@ class FilterTrue[T](Filter[T]):
                 return False, unset()
             if x:
                 return True, x
-
-
-class FilterNotNone[T](Filter[T]):
-    """A `filter` of `None` over items that may be `None`, whose items pass when they are true,
-    and so are not `None`."""
-
-    it: Iter[T | None]
-
-    def __init__(self, it: Iter[T | None]) -> None:
-        self.it = it
-
-    def next(self) -> tuple[bool, T]:
-        while True:
-            found, x = self.it.next()
-            if not found:
-                return False, unset()
-            if x is not None and x:
-                return True, x

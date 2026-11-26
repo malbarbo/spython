@@ -436,8 +436,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// `filter` of a function, or of `None`, and an iterable, an object of a
     /// class of the prelude that extends `Filter[T]`. With `None`, an item
-    /// passes when it is true, and an iterable whose items may be `None`
-    /// gives the items of the type `T` that the checker gives.
+    /// passes when it is true.
     pub(super) fn filter(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let ([func, iterable], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return Err(unsupported(call, "this call of filter"));
@@ -448,13 +447,7 @@ impl<'a> Lowering<'a, '_> {
         let item = self.copy_args(filter).expect("a copy of Filter").remove(0);
         if func.is_none_literal_expr() {
             let it = self.iter_of(iterable)?;
-            let from = self.iterator_arg(it.rep().class().expect("an iterator"));
-            let name = if from == item {
-                "FilterTrue"
-            } else {
-                "FilterNotNone"
-            };
-            let class = self.prelude_class_named("iterators", name, vec![item]);
+            let class = self.prelude_class_named("iterators", "FilterTrue", vec![item]);
             return self.new_iterator(call, class, Vec::new(), vec![it]);
         }
         let func = self.expr(func)?;
