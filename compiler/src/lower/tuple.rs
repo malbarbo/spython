@@ -552,7 +552,7 @@ impl Lowering<'_, '_> {
         let (Some(class), Some(target)) = (from.class(), rep.class()) else {
             return None;
         };
-        if !self.is_tuple_like(class) || !self.is_tuple_like(target) || self.may_be_named(class) {
+        if !self.is_plain_tuple(class) || !self.is_tuple_like(target) {
             return None;
         }
         if self.is_tuple(class)
@@ -610,18 +610,23 @@ impl Lowering<'_, '_> {
         match (from, rep) {
             (Rep::Object(class), Rep::Object(target) | Rep::ObjectOrNone(target))
             | (Rep::ObjectOrNone(class), Rep::ObjectOrNone(target)) => {
-                self.is_tuple_like(class)
+                self.is_plain_tuple(class)
                     && self.is_tuple_like(target)
-                    && !self.may_be_named(class)
                     && self.tuple_conversion(class, target).is_some()
             }
             _ => false,
         }
     }
 
+    /// Returns `true` if a tuple of `class` is a tuple and never a
+    /// `NamedTuple`, `false` otherwise.
+    pub(super) fn is_plain_tuple(&self, class: ClassId) -> bool {
+        self.is_tuple_like(class) && !self.may_be_named(class)
+    }
+
     /// Returns `true` if a tuple of `class` may be a `NamedTuple`, `false`
     /// otherwise.
-    pub(super) fn may_be_named(&self, class: ClassId) -> bool {
+    fn may_be_named(&self, class: ClassId) -> bool {
         self.is_named_tuple_class(class) || self.has_subclass(class)
     }
 

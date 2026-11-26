@@ -762,7 +762,7 @@ impl<'a> Lowering<'a, '_> {
         };
         let value = self.consumed_list(call, arg)?;
         let value = match value.rep() {
-            Rep::Object(class) if self.is_tuple_like(class) && !self.may_be_named(class) => value,
+            Rep::Object(class) if self.is_plain_tuple(class) => value,
             rep if self.list_class(rep).is_some() => {
                 self.module_call(call, "tuple", "list_tuple", vec![value])?
             }
