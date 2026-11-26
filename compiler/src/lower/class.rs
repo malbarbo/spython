@@ -2726,7 +2726,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `false` otherwise.
     fn holds_any_object(&self, shape: &Shape) -> bool {
         match shape {
-            Shape::Any => true,
+            // The checker gives the type `~list` to `x` in the `else` of
+            // `isinstance(x, list)`, and the compiler has no shape for it.
+            Shape::Any | Shape::Other(_) => true,
             Shape::Instance(class, _) => self.holds_any_class(class),
             Shape::TypeVar(name) => self.any_type_var(name),
             _ => false,

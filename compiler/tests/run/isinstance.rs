@@ -290,6 +290,28 @@ fn isinstance_finds_items_with_a_hash_or_without_one() {
     );
 }
 
+/// In the `else` of `isinstance(x, list)`, `x` may still be an object of
+/// any other class, as a `range` or a `frozenset`.
+#[test]
+fn isinstance_leaves_any_other_class_in_the_else() {
+    same_as_cpython(
+        "isinstance_leaves_any_other_class_in_the_else",
+        indoc! {"
+            def show(x: object) -> None:
+                if isinstance(x, list):
+                    print('list', x)
+                else:
+                    print('other', x, x == x, str(x))
+
+
+            show([1])
+            show(range(2))
+            show(frozenset([1, 2]))
+            show(3)
+        "},
+    );
+}
+
 /// `isinstance` with a tuple of classes, nested or empty too, tests each
 /// class, after the check of every name of the tuple.
 #[test]
