@@ -390,14 +390,6 @@ fn a_type_as_a_value_is_unsupported() {
 fn a_call_of_an_alias_of_a_class_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"
-            IntList = list[int]
-            xs = [1, 2]
-            print(IntList(xs))
-        "}),
-        "a call of a type alias"
-    );
-    assert_eq!(
-        unsupported(indoc! {"
             from typing import TypeAlias
 
             Contagem: TypeAlias = dict[str, int]

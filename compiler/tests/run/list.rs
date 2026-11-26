@@ -1269,3 +1269,41 @@ fn a_list_of_a_union_compares_items_of_any_class() {
         "},
     );
 }
+
+#[test]
+fn list_makes_a_new_list_of_any_iterable() {
+    same_as_cpython(
+        "list_makes_a_new_list_of_any_iterable",
+        indoc! {"
+            d = {1: 'a', 2: 'b'}
+            print(list(d), list(d.keys()), list(d.values()), list(d.items()))
+            print(list(range(3)), list(range(2, 8, 2)))
+            print(list({3}), list(frozenset([4])))
+            print(list((1, 2)), list((1, 'a')), list('ab'))
+            xs = [5]
+            ys = list(xs)
+            ys.append(6)
+            print(xs, ys, xs is ys)
+            vazia: list[int] = list()
+            print(vazia)
+            print(list(x * 2 for x in xs))
+            print(list(enumerate('ab')), list(zip([1], 'a')))
+            print(list(reversed([1, 2])), list(filter(None, [0, 1])))
+            IntList = list[int]
+            print(IntList(xs), IntList())
+        "},
+    );
+}
+
+#[test]
+fn list_takes_each_type_of_a_union_apart() {
+    same_as_cpython(
+        "list_takes_each_type_of_a_union_apart",
+        indoc! {"
+            def f(x: list[int] | range) -> list[int]:
+                return list(x)
+
+            print(f([1]), f(range(2)))
+        "},
+    );
+}

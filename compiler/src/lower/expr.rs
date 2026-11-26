@@ -306,7 +306,7 @@ impl<'a> Lowering<'a, '_> {
         let consumer = matches!(
             name,
             Some("sum" | "min" | "max" | "any" | "all" | "sorted" | "set" | "frozenset")
-                | Some("enumerate" | "reversed" | "len")
+                | Some("list" | "enumerate" | "reversed" | "len")
         );
         let ([arg], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return self.call_expr(call, name);
@@ -350,6 +350,7 @@ impl<'a> Lowering<'a, '_> {
             Some("format") => self.format_call(call),
             Some("ord") => self.ord(call),
             Some("chr") => self.chr(call),
+            Some("list") => self.list_builtin(call),
             Some("set") => self.set_call(call),
             Some("frozenset") => self.frozenset_call(call),
             Some("min") => self.min_max(call, MinMaxOp::Min),
@@ -716,6 +717,30 @@ impl<'a> Lowering<'a, '_> {
             arg => self.new_set(call, set, arg)?,
         };
         Ok(self.new_copy(class, vec![set], site))
+    }
+
+    /// `list()`, an empty list, or `list(x)`, a new list of the items of
+    /// the iterable `x`, in the list type that the checker gives the call.
+    fn list_builtin(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let class = self
+            .rep_of(expr_shape(self.model(), call))
+            .and_then(|rep| self.list_class(rep))
+            .ok_or_else(|| unsupported(call, "a list of this type"))?;
+        match (&call.arguments.args[..], &call.arguments.keywords[..]) {
+            ([], []) => self.list_of_items(class, &[], self.site(call.range())),
+            ([ast::Expr::Generator(generator)], []) => {
+                let (stmts, value) = self.generator_call(call, generator, Consume::List)?;
+                Ok(Expr::Block {
+                    stmts,
+                    value: Box::new(value),
+                })
+            }
+            ([arg], []) if !arg.is_starred_expr() => {
+                let it = self.iter_of(arg)?;
+                self.module_call(call, "iterators", "items_of", vec![it])
+            }
+            _ => Err(unsupported(call, "a call of list with these arguments")),
+        }
     }
 
     /// A new `set` of `class`, empty, or with the items of the value of
