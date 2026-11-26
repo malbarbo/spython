@@ -738,21 +738,26 @@ impl Lowering<'_, '_> {
             let eq = Expr::Compare(uniform(object), vec![(CmpOp::Eq, *uniform(value))]);
             return Ok(finish(eq));
         }
-        if self.tests_operand(func, value.rep()) && param == Rep::Int {
-            let call = self.call_operator(node, func, object, as_int(value), site)?;
-            return Ok(Expr::IfElse {
-                cond: Box::new(Expr::IsInstance {
-                    value: Box::new(other()),
-                    rep: Some(Rep::Int),
-                    check: None,
-                }),
-                then: Box::new(finish(call)),
-                else_: Box::new(Expr::NotImplemented),
-            });
-        }
         if self.tests_operand(func, value.rep()) {
-            let class = match param {
-                Rep::Object(class) if self.descendants(class) == [class] => class,
+            let (cond, arg) = match param {
+                Rep::Int => (
+                    Expr::IsInstance {
+                        value: Box::new(other()),
+                        rep: Some(Rep::Int),
+                        check: None,
+                    },
+                    as_int(value),
+                ),
+                Rep::Object(class) if self.descendants(class) == [class] => (
+                    Expr::IsExact {
+                        value: Box::new(other()),
+                        class,
+                    },
+                    Expr::AsExact {
+                        value: Box::new(value),
+                        class,
+                    },
+                ),
                 _ => {
                     return Err(unsupported(
                         node,
@@ -760,16 +765,9 @@ impl Lowering<'_, '_> {
                     ));
                 }
             };
-            let exact = Expr::AsExact {
-                value: Box::new(value),
-                class,
-            };
-            let call = self.call_operator(node, func, object, exact, site)?;
+            let call = self.call_operator(node, func, object, arg, site)?;
             return Ok(Expr::IfElse {
-                cond: Box::new(Expr::IsExact {
-                    value: Box::new(other()),
-                    class,
-                }),
+                cond: Box::new(cond),
                 then: Box::new(finish(call)),
                 else_: Box::new(Expr::NotImplemented),
             });
