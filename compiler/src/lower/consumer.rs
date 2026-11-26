@@ -208,7 +208,7 @@ impl Lowering<'_, '_> {
                 self.generator_call(call, generator, Consume::List)?
             }
             arg => {
-                let value = self.iterable(arg)?;
+                let value = self.expr(arg)?;
                 if self.list_class(value.rep()).is_some() {
                     let (key, reverse) = self.sort_options(call)?;
                     return self.sort_call(call, value, key, reverse, true);

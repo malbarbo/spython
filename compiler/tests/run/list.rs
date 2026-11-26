@@ -1340,3 +1340,19 @@ fn sorted_sorts_the_items_of_any_iterable() {
         "},
     );
 }
+
+/// CPython copies the `frozenset` of a display of constants into a new
+/// `set` for an argument, and the copy has a table of another size.
+#[test]
+fn a_display_of_a_set_in_a_call_has_the_order_of_cpython() {
+    same_as_cpython(
+        "a_display_of_a_set_in_a_call_has_the_order_of_cpython",
+        indoc! {"
+            print(list({8, 16, 24, 0, 32, 1, 9, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120}))
+            print(tuple({8, 16, 24, 0, 32, 1, 9, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120}))
+            print(sorted({8, 16, 24, 0, 32, 1, 9, 40, 48, 56, 64, 72, 80, 88, 96, 104}, key=lambda x: x % 3))
+            print(set({8, 16, 24, 0, 32, 1, 9, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120}))
+            print([x for x in {8, 16, 24, 0, 32, 1, 9, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120}])
+        "},
+    );
+}

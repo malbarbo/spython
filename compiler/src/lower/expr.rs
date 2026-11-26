@@ -732,7 +732,7 @@ impl<'a> Lowering<'a, '_> {
                 self.generator(call, generator, Consume::List)
             }
             ([arg], []) if !arg.is_starred_expr() => {
-                let value = self.iterable(arg)?;
+                let value = self.expr(arg)?;
                 self.items_list(arg, value)
             }
             _ => Err(unsupported(call, "a call of list with these arguments")),
@@ -759,7 +759,7 @@ impl<'a> Lowering<'a, '_> {
         };
         let mut value = match arg {
             ast::Expr::Generator(generator) => self.generator(call, generator, Consume::List)?,
-            arg => self.iterable(arg)?,
+            arg => self.expr(arg)?,
         };
         if !value
             .rep()
@@ -803,7 +803,7 @@ impl<'a> Lowering<'a, '_> {
                 }
                 self.generator(call, generator, Consume::List)?
             }
-            arg => self.iterable(arg)?,
+            arg => self.expr(arg)?,
         };
         match value.rep().class() {
             _ if value.rep() == object => Ok(method("copy", vec![value])),
