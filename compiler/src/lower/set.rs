@@ -25,8 +25,10 @@ impl Lowering<'_, '_> {
     /// of `FrozenSet`, that takes iterables, `false` otherwise.
     pub(super) fn is_set_iterable_method(&self, class: ClassId, name: &str) -> bool {
         match name {
-            "update" => self.is_copy(class, "set", "Set"),
-            "union" => self.is_copy(class, "set", "Set") || self.is_copy(class, "set", "FrozenSet"),
+            "update" | "intersection_update" => self.is_copy(class, "set", "Set"),
+            "union" | "intersection" => {
+                self.is_copy(class, "set", "Set") || self.is_copy(class, "set", "FrozenSet")
+            }
             _ => false,
         }
     }
@@ -62,6 +64,11 @@ impl Lowering<'_, '_> {
             if arg.is_starred_expr() {
                 return Err(unsupported(arg, "a call of this method with * arguments"));
             }
+            // These methods may stop before the end of the iterable, and the
+            // compiler runs the whole generator first.
+            if arg.is_generator_expr() && matches!(name, "intersection" | "intersection_update") {
+                return Err(unsupported(arg, "a generator in this method of set"));
+            }
             self.check_set_generator(node, arg)?;
             let (held, value) = self.held_iterable(call, arg)?;
             stmts.extend(held);
@@ -69,12 +76,24 @@ impl Lowering<'_, '_> {
         }
         let acc = match name {
             "update" => so,
+            "intersection" | "intersection_update" if !values.is_empty() => {
+                self.hold(&mut stmts, read(so))
+            }
             _ => {
                 let copy = self.call_own(self.set_method(set, "copy"), read(so), Vec::new(), site);
                 self.hold(&mut stmts, copy)
             }
         };
         for (arg, value) in values {
+            if matches!(name, "intersection" | "intersection_update") {
+                let step = |other| self.set_intersection(set, read(acc), (arg, other), site);
+                let value = self.each_other(set, (arg, value), &step)?;
+                stmts.push(Stmt::Assign {
+                    targets: vec![acc.0],
+                    value,
+                });
+                continue;
+            }
             let step = |other| match other {
                 // `union` skips the receiver itself. A `set_merge` of it
                 // would make room for its items again and may grow the table.
@@ -99,9 +118,52 @@ impl Lowering<'_, '_> {
         }
         let value = match name {
             "update" => Expr::None,
+            "intersection_update" => {
+                let swap = self.set_method(set, "become");
+                Expr::after(
+                    self.call_own(swap, read(so), vec![read(acc)], site),
+                    Expr::None,
+                )
+            }
             _ => self.frozen_if(frozen, class, read(acc), site),
         };
         Ok(Expr::block(stmts, value))
+    }
+
+    /// The intersection of `acc`, a `set` of `set`, and `other`, the value
+    /// of `arg`, as `set_intersection` gives it. A `dict` is an iterable
+    /// there, whose keys go to `hash` again.
+    fn set_intersection(
+        &self,
+        set: ClassId,
+        acc: Expr,
+        (arg, other): (&ast::Expr, Other),
+        site: Site,
+    ) -> Result<Expr, Error> {
+        Ok(match other {
+            Other::Set(other) => {
+                self.call_own(self.set_method(set, "__and__"), acc, vec![other], site)
+            }
+            other => {
+                let it = self.other_iter(arg, other)?;
+                self.call_own(
+                    self.set_method(set, "intersection_iter"),
+                    acc,
+                    vec![it],
+                    site,
+                )
+            }
+        })
+    }
+
+    /// The iterator over `other`, the value of `arg`.
+    fn other_iter(&self, arg: &ast::Expr, other: Other) -> Result<Expr, Error> {
+        match other {
+            Other::Iter(it) => Ok(it),
+            Other::Set(value) | Other::Dict(value) => {
+                self.iter_from(arg, value, self.site(arg.range()))
+            }
+        }
     }
 
     /// The method `name` of `set`, a copy of `Set`.

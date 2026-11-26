@@ -400,14 +400,32 @@ class Set[T]:
     def __iand__(self, other: Set[T]) -> Set[T]:
         """Keeps the items that `other` has. The `set` takes the table of the intersection, as
         `set_intersection_update` does."""
-        result = self & other
-        self.keys = result.keys
-        self.hashes = result.hashes
-        self.states = result.states
-        self.fill = result.fill
-        self.used = result.used
-        self.mask = result.mask
+        self.become(self & other)
         return self
+
+    def become(self, other: Set[T]) -> None:
+        """Takes the table of `other`, as `set_swap_bodies` does."""
+        self.keys = other.keys
+        self.hashes = other.hashes
+        self.states = other.states
+        self.fill = other.fill
+        self.used = other.used
+        self.mask = other.mask
+
+    def intersection_iter(self, it: Iter[T]) -> Set[T]:
+        """The items that `it` gives and the `set` has, as `set_intersection` gives them for an
+        iterable that is not a `set`. The loop stops once the result has as many items as the
+        `set`."""
+        result: Set[T] = Set()
+        found, key = it.next()
+        while found:
+            h = hash_of(key)
+            if self.find(key, h) >= 0:
+                result.add_entry(key, h)
+                if result.used >= self.used:
+                    return result
+            found, key = it.next()
+        return result
 
     def __sub__(self, other: Set[T]) -> Set[T]:
         """The items of the `set` that `other` does not have, as `set_difference` gives them. A

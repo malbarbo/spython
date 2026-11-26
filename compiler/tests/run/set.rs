@@ -773,3 +773,70 @@ fn update_with_a_generator_of_objects_is_unsupported() {
         "a generator of objects in a method of set"
     );
 }
+
+#[test]
+fn intersection_takes_any_iterable() {
+    same_as_cpython(
+        "intersection_takes_any_iterable",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, K) and other.n == self.n
+
+                def __repr__(self) -> str:
+                    return f'K({self.n})'
+
+            def m(n: int) -> K:
+                print('m', n)
+                return K(n)
+
+            s = {K(1), K(9), K(17)}
+            print(s.intersection(map(m, [9, 2, 1, 17, 25])))
+            print(s.intersection({K(9): 0, K(4): 1}))
+            print(s.intersection([K(1)], {K(1), K(2)}, frozenset({K(1)})))
+            print(s.intersection(s), s.intersection(s) is s)
+            print(frozenset(s).intersection([K(17), K(9)]))
+            s.intersection_update(map(m, [17, 1, 3]))
+            print(s)
+
+            a = {i * 8 for i in range(20)}
+            for i in range(0, 20, 3):
+                a.discard(i * 8)
+            print(a.intersection(), a.intersection() is a)
+            a.intersection_update()
+            print(a)
+            b = {1, 2, 3, 4}
+            b.intersection_update(range(3), [2, 1, 9], 'x' and {1: 'a', 2: 'b'})
+            print(b)
+            c = frozenset(range(10))
+            print(c.intersection(c), c.intersection(c) is c, c.intersection(range(5, 15)))
+            print({1, 2}.intersection(frozenset({2, 3})))
+
+            def h(x: set[int] | list[int], y: set[int]) -> set[int]:
+                return y.intersection(x)
+
+            print(h(b, b), h([2, 5], b))
+        "},
+    );
+}
+
+#[test]
+fn intersection_of_a_generator_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            s = {1, 2}
+            print(s.intersection(x for x in range(5)))
+        "}),
+        "a generator in this method of set"
+    );
+}
