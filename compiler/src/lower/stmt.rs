@@ -470,7 +470,8 @@ impl<'a> Lowering<'a, '_> {
             {
                 return Err(unsupported(target, "this target"));
             }
-            let it = self.iter_of(iter)?;
+            let value = self.iterable(iter)?;
+            let it = self.iter_from(iter, value, site)?;
             return self.for_iter((target, iter), it, site, body, else_);
         }
         let mut seq = self.iterable(iter)?;

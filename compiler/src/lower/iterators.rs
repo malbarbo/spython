@@ -106,9 +106,11 @@ impl<'a> Lowering<'a, '_> {
         Some(self.classes.borrow().get(step).fields.get(1)?.1)
     }
 
-    /// A new iterator over the value of `node`, which runs.
+    /// A new iterator over the value of `node`, an argument of a call, which
+    /// runs. A display of a `set` is a new `set`, as CPython makes for an
+    /// argument.
     pub(super) fn iter_of(&self, node: &ast::Expr) -> Result<Expr, Error> {
-        let value = self.iterable(node)?;
+        let value = self.expr(node)?;
         self.iter_from(node, value, self.site(node.range()))
     }
 
@@ -130,7 +132,7 @@ impl<'a> Lowering<'a, '_> {
         let mut held = Vec::new();
         for arg in args {
             let (node, value) = match arg {
-                IteratorArg::Iterable(node) => (Some(node), self.iterable(node)?),
+                IteratorArg::Iterable(node) => (Some(node), self.expr(node)?),
                 IteratorArg::Value(value) => (None, value),
             };
             let value = match wait {
@@ -425,7 +427,7 @@ impl<'a> Lowering<'a, '_> {
         let ([node], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return Err(unsupported(call, "this call of reversed"));
         };
-        let value = self.iterable(node)?;
+        let value = self.expr(node)?;
         let site = self.site(call.range());
         if value.rep() == Rep::Uniform
             && let Some(structure) = self.structure(node)
