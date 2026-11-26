@@ -603,9 +603,6 @@ impl<'a> Lowering<'a, '_> {
         }
     }
 
-    /// A literal of `set`, an object of the copy of the class `Set` of the
-    /// prelude. The items run in order, and then the method `done` puts
-    /// them in the `set`, as `BUILD_SET` does.
     /// `iter`, the iterable of a `for` or of a comprehension, which CPython
     /// takes as the `frozenset` of a display of a `set` of constants.
     pub(super) fn iterable(&self, iter: &ast::Expr) -> Result<Expr, Error> {
