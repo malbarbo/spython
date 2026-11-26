@@ -144,6 +144,9 @@ async function loadWasm(steps: Step[] = []): Promise<WasmContext> {
   });
 
   exports = instance.exports as unknown as WasmExports;
+  // A WASI reactor runs its constructors in `_initialize`, as ENGINE.md
+  // of simplecode asks the host to do.
+  (instance.exports._initialize as (() => void) | undefined)?.();
 
   return { exports, stdout, stderr, svgs, interruptCtrl, room };
 }
