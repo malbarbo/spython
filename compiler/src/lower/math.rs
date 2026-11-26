@@ -2,10 +2,10 @@
 
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
-use ty_python_semantic::types::lowering::expr_shape;
+use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::expr::float_value;
-use super::{Lowering, unsupported};
+use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::ir::{Choice, Expr, FloatFunc2, HYPOT_MAX, MathFunc, MathFunc2, Rep, Tolerance};
 
@@ -65,6 +65,7 @@ impl<'a> Lowering<'a, '_> {
                 | "frexp"
                 | "modf"
                 | "fsum"
+                | "prod"
         ) || MathFunc::of(member).is_some()
             || MathFunc2::of(member).is_some()
             || FloatFunc2::of(member).is_some();
@@ -130,6 +131,7 @@ impl<'a> Lowering<'a, '_> {
                 site: self.site(call.range()),
             },
             ("fsum", [arg], []) => self.fsum(call, arg)?,
+            ("prod", [arg], keywords) => self.prod(call, arg, keywords)?,
             ("isqrt", [n], []) => {
                 let args = vec![self.math_int(n)?];
                 self.prelude_call(call, "math", member, args)?
@@ -171,17 +173,63 @@ impl<'a> Lowering<'a, '_> {
     /// `math.fsum(xs)` of `arg`, an iterable of numbers. A generator gives
     /// its first iterable first, and its values after.
     fn fsum(&self, call: &ast::ExprCall, arg: &ast::Expr) -> Result<Expr, Error> {
-        let items = match arg {
-            ast::Expr::Generator(generator) => expr_shape(self.model(), &*generator.elt),
-            arg => expr_shape(self.model(), arg).and_then(|shape| self.item_shape(shape)),
-        };
-        if !self.is_number_shape(items) {
+        if !self.is_number_shape(self.items_shape(arg)) {
             return Err(unsupported(arg, "fsum of an iterable of this type"));
         }
         let (stmts, value) = self.held_iterable(call, arg)?;
         let it = self.iter_from(arg, value, self.site(arg.range()))?;
         let value = self.module_call(call, "math", "fsum", vec![it])?;
         Ok(Expr::block(stmts, value))
+    }
+
+    /// `math.prod(xs)` or `math.prod(xs, start=start)` of `arg`, an
+    /// iterable of numbers. As in CPython, the iterator comes after
+    /// `start`, and a generator gives its first iterable before `start`,
+    /// and its values after.
+    fn prod(
+        &self,
+        call: &ast::ExprCall,
+        arg: &ast::Expr,
+        keywords: &[ast::Keyword],
+    ) -> Result<Expr, Error> {
+        if !self.is_number_shape(self.items_shape(arg)) {
+            return Err(unsupported(arg, "prod of an iterable of this type"));
+        }
+        let start = match keywords {
+            [] => None,
+            [keyword]
+                if keyword
+                    .arg
+                    .as_ref()
+                    .is_some_and(|arg| arg.as_str() == "start") =>
+            {
+                Some(&keyword.value)
+            }
+            _ => return Err(unsupported(call, "this call of prod")),
+        };
+        if start.is_some_and(|start| !self.is_number_shape(expr_shape(self.model(), start))) {
+            return Err(unsupported(call, "prod with a start of this type"));
+        }
+        let (mut stmts, value) = self.held_iterable(call, arg)?;
+        let start = match start {
+            Some(start) => self.expr(start)?,
+            None => Expr::Int(1),
+        };
+        let start = self
+            .coerce(start, Rep::Uniform)
+            .expect("a number in a union");
+        let start = read(self.hold(&mut stmts, start));
+        let it = self.iter_from(arg, value, self.site(arg.range()))?;
+        let value = self.module_call(call, "math", "prod", vec![it, start])?;
+        Ok(Expr::block(stmts, value))
+    }
+
+    /// The shape of the items of `arg`, an iterable or a generator.
+    fn items_shape(&self, arg: &ast::Expr) -> Option<Shape> {
+        match arg {
+            ast::Expr::Generator(generator) => expr_shape(self.model(), &*generator.elt),
+            arg => expr_shape(self.model(), arg).and_then(|shape| self.item_shape(shape)),
+        }
     }
 
     /// A call of `member`, a function of `math` of one number. `None` when

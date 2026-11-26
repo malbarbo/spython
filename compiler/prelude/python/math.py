@@ -1,6 +1,6 @@
 """The functions of `math` that need no instruction of their own."""
 
-from __spython_prelude__.intrinsics import type_name
+from __spython_prelude__.intrinsics import Number, type_name
 from __spython_prelude__.iterators import Iter
 
 
@@ -167,6 +167,40 @@ def fsum(it: Iter[object]) -> float:
             if y == x - hi:
                 hi = x
     return hi
+
+
+def prod(it: Iter[object], start: Number) -> Number:
+    """`math.prod(xs, start=start)` of numbers, the product of `start` and the items from the
+    left. The product stays an `int` while the items are `int` or `bool`, and the first `float`
+    turns it into a `float`. An empty `xs` gives `start` itself. The items are `object`, since `Iter[Number]` gives items of type
+    `float` alone."""
+    found, x = it.next()
+    if not found:
+        return start
+    n = 1
+    total = 1.0
+    if isinstance(start, int):
+        n = start
+        exact = True
+    else:
+        total = start
+        exact = False
+    while found:
+        if isinstance(x, float):
+            if exact:
+                exact = False
+                total = n * x
+            else:
+                total *= x
+        elif isinstance(x, int):
+            if exact:
+                n = n * x
+            else:
+                total *= x
+        found, x = it.next()
+    if exact:
+        return n
+    return total
 
 
 def as_float(x: object) -> float:

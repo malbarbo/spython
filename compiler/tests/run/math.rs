@@ -1070,3 +1070,48 @@ fn fsum_raises_as_in_python() {
         );
     }
 }
+
+/// The product stays an `int` up to the first `float`, as the fast paths of
+/// `math_prod` keep it, and an empty iterable gives `start` itself.
+#[test]
+fn prod_follows_python() {
+    same_as_cpython(
+        "prod_follows_python",
+        indoc! {"
+            import math
+            from math import prod
+
+            def seen(x: int) -> int:
+                print('seen', x)
+                return x
+
+            def start() -> float:
+                print('start')
+                return 0.5
+
+            empty: list[int] = []
+            print(prod(empty), prod(empty, start=2.5), prod(empty, start=True), prod([True, True]))
+            print(prod([2, 3, 4]), prod([2, 0.5, 3]), prod([1e308, 10.0]), prod([-0.0, 2]))
+            print(prod((2, 3), start=-1), prod([2, 3], start=1.5), prod(range(1, 6)), prod('ab' == 'ab' for _ in [1]))
+            print(prod({'a': 2.5, 'b': 4.0}.values()), prod([math.inf, 0.0]), prod([3], start=False))
+            print(math.prod(map(seen, [2, 3]), start=start()))
+            print(prod((seen(x) for x in [5, 7]), start=start()))
+        "},
+    );
+}
+
+#[test]
+fn prod_of_ints_stops_at_the_int_limit() {
+    stops_at_the_int_limit(
+        "prod_of_ints_stops_at_the_int_limit",
+        indoc! {"
+            import math
+
+            print(math.prod([1 << 20, 1 << 20]))
+        "},
+        "",
+        3,
+        "    print(math.prod([1 << 20, 1 << 20]))\n          ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^\n",
+        "1099511627776",
+    );
+}
