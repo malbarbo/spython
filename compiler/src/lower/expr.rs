@@ -729,11 +729,7 @@ impl<'a> Lowering<'a, '_> {
         match (&call.arguments.args[..], &call.arguments.keywords[..]) {
             ([], []) => self.list_of_items(class, &[], self.site(call.range())),
             ([ast::Expr::Generator(generator)], []) => {
-                let (stmts, value) = self.generator_call(call, generator, Consume::List)?;
-                Ok(Expr::Block {
-                    stmts,
-                    value: Box::new(value),
-                })
+                self.generator(call, generator, Consume::List)
             }
             ([arg], []) if !arg.is_starred_expr() => {
                 let value = self.iterable(arg)?;
