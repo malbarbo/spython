@@ -733,7 +733,16 @@ impl<'a> Lowering<'a, '_> {
             }
             ([arg], []) if !arg.is_starred_expr() => {
                 let value = self.expr(arg)?;
-                self.items_list(arg, value)
+                if value.rep() != Rep::Object(class) {
+                    return self.items_list(arg, value);
+                }
+                let copy = self.method_func(class, "copy").expect("List has copy");
+                Ok(generated_call(
+                    copy,
+                    vec![value],
+                    Rep::Object(class),
+                    self.site(call.range()),
+                ))
             }
             _ => Err(unsupported(call, "a call of list with these arguments")),
         }
