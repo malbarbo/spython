@@ -902,6 +902,7 @@ impl<'a> Lowering<'a, '_> {
             // The `str` of a list is its `repr`.
             rep if self.list_class(rep).is_some() => self.repr_of(lowered, node, range),
             Rep::Object(_) | Rep::ObjectOrNone(_) => {
+                self.refuse_function_repr(node, range)?;
                 let func = self
                     .object_str(lowered.rep())?
                     .expect("the str of an object");
