@@ -80,6 +80,9 @@ def kind_of[T](x: T) -> int:
 def fma(x: float, y: float, z: float) -> float:
     """`x * y + z` with one rounding, as the `fma` of C, which raises nothing."""
 
+def sqrt(x: float) -> float:
+    """The square root of `x`, as `math.sqrt`, which raises `ValueError` below 0."""
+
 def as_bool[T](x: T) -> bool:
     """`x`, which `kind_of` found to be a `bool`."""
 

@@ -1149,6 +1149,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     site: None,
                 })
             }
+            "sqrt" => arg().map(|operand| Expr::FloatSqrt {
+                operand,
+                site: self.site(call.range()),
+            }),
             "code_point" => arg()
                 .zip(arg())
                 .map(|(value, index)| Expr::CodePoint { value, index }),
