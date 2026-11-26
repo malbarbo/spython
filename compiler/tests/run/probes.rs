@@ -138,7 +138,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("l0_intpow", Rejected, "the checker rejects it"),
     ("l0_list_call", Unsupported, "part 7d"),
     ("l0_print_end", Unsupported, "part 7g"),
-    ("l0_reversed_str", Unsupported, "part 7d"),
     ("l0_sorted_keylen", Unsupported, "part 7g"),
     ("l2_dc_order", Unsupported, "part 7f"),
     ("l2_enum_len", Unsupported, "part 7f"),

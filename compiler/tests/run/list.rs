@@ -167,6 +167,26 @@ fn join_puts_the_str_between_the_items() {
 }
 
 #[test]
+fn join_takes_the_strs_of_any_iterable() {
+    same_as_cpython(
+        "join_takes_the_strs_of_any_iterable",
+        indoc! {"
+            def name(n: int) -> str:
+                print('name', n)
+                return str(n)
+
+            d = {'k': 1, 'j': 2}
+            empty: tuple[str, ...] = ()
+            print(','.join(map(name, [1, 2])))
+            print('-'.join(('a', 'b', 'c')), repr('.'.join(empty)), ''.join('xyz'))
+            print('/'.join(d), '/'.join(d.keys()), ' '.join(reversed(['p', 'q'])))
+            print(' '.join(frozenset(['z'])), '+'.join(sorted({'b', 'a'})))
+            print(', '.join(name(x) for x in range(3)))
+        "},
+    );
+}
+
+#[test]
 fn print_writes_the_arguments_before_a_list_whose_repr_raises() {
     same_as_cpython(
         "print_writes_the_arguments_before_a_list_whose_repr_raises",

@@ -316,8 +316,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let params: Vec<&ast::ParameterWithDefault> = params_of(def).collect();
         let bindings = call_bindings(self.model(), call)
             .ok_or_else(|| unsupported(call, "a call with these arguments"))?;
-        // `join` makes a list of a generator first, as `PySequence_Fast`
-        // does.
+        // `join` makes a list of an iterable that is not a list first, as
+        // `PySequence_Fast` does.
         let join = unit.prelude == Some("str") && name == "join";
         let mut slots: Vec<Option<u32>> = params.iter().map(|_| None).collect();
         let first = usize::from(receiver.is_some());
@@ -354,6 +354,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             *slot = Some(u32::try_from(args.len()).expect("fewer than 2^32 arguments"));
             args.push(match arg.value() {
                 value @ ast::Expr::Generator(_) if join => self.consumed_list(call, value)?,
+                value if join => {
+                    let items = self.expr(value)?;
+                    match self.list_class(items.rep()) {
+                        Some(_) => items,
+                        None => self.items_list(value, items)?,
+                    }
+                }
                 value => self.expr(value)?,
             });
             ints.push(self.is_int_only(arg.value()));
