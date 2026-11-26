@@ -512,14 +512,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The copy of the generic class `name` of `unit`, a module of the
     /// prelude, for a type whose type arguments are `args`. `None` when the
     /// module has no such class, or an argument has no rep, which the
-    /// program could not hold.
+    /// program could not hold. The checker gives an unknown argument to
+    /// `x` after `isinstance(x, list)`, and the one copy holds a list of
+    /// any type.
     pub(super) fn prelude_class(
         &self,
         unit: &'a Unit<'a, 'db>,
         name: &str,
         args: Vec<Shape>,
     ) -> Option<ClassId> {
-        for shape in args {
+        for shape in args.into_iter().filter(|shape| *shape != Shape::Any) {
             self.type_arg(shape)?;
         }
         self.prelude_class_of(unit, name)

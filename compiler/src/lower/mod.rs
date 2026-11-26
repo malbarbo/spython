@@ -1799,7 +1799,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 self.prelude_class(unit, name, args.to_vec())
                     .map(Rep::Object)
             }
-            shape @ Shape::Instance(..) if self.family_of(&shape).is_some() => Some(Rep::Uniform),
             Shape::Instance(class, _) if self.is_structural(&class) => Some(Rep::Uniform),
             Shape::Instance(class, args)
                 if let Some(unit) = self.prelude.iter().find(|unit| unit.file == class.file) =>
@@ -1807,10 +1806,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 self.prelude_class(unit, &class.name, args).map(Rep::Object)
             }
             // CPython raises `TypeError` for a key without a `hash` when
-            // it runs, and the compiler refuses the type.
+            // it runs, and the compiler refuses the type. An unknown key,
+            // as `isinstance` gives, is the key of a dict that exists.
             Shape::Dict(key, value) => {
                 let unit = self.prelude_unit("dict")?;
-                if !self.hashable(&key) {
+                if *key != Shape::Any && !self.hashable(&key) {
                     return None;
                 }
                 self.prelude_class(unit, "Dict", vec![*key, *value])
@@ -1818,7 +1818,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             Shape::Set(item) => {
                 let unit = self.prelude_unit("set")?;
-                if !self.hashable(&item) {
+                if *item != Shape::Any && !self.hashable(&item) {
                     return None;
                 }
                 self.prelude_class(unit, "Set", vec![*item])

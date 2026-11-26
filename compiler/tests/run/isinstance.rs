@@ -213,6 +213,33 @@ fn isinstance_finds_a_list_a_dict_and_a_set_of_any_type() {
     );
 }
 
+/// A list, a dict, or a set that `isinstance` finds in an object has the
+/// methods of its class.
+#[test]
+fn isinstance_finds_a_list_a_dict_and_a_set_with_their_methods() {
+    same_as_cpython(
+        "isinstance_finds_a_list_a_dict_and_a_set_with_their_methods",
+        indoc! {"
+            def grow(x: object) -> None:
+                if isinstance(x, list):
+                    x.append(x[0])
+                    print(x, x.pop(), x.count(x[0]))
+                elif isinstance(x, dict):
+                    print(x.get('a'), len(x), 1 in x)
+                elif isinstance(x, set):
+                    x.add(7)
+                    print(len(x), 7 in x)
+
+
+            grow([1, 2])
+            grow(['a'])
+            grow({'a': 1.5})
+            grow({1: 'b'})
+            grow({1, 2})
+        "},
+    );
+}
+
 /// `isinstance` with a tuple of classes, nested or empty too, tests each
 /// class, after the check of every name of the tuple.
 #[test]
