@@ -4,7 +4,7 @@ next item, or `False` past the last one, without an exception."""
 # The checker of spython takes `Callable` from `typing` alone.
 from typing import Callable  # noqa: UP035
 
-from __spython_prelude__.intrinsics import unset
+from __spython_prelude__.intrinsics import same, unset
 
 
 class Iter[T]:
@@ -13,6 +13,17 @@ class Iter[T]:
 
     def next(self) -> tuple[bool, T]:
         return False, unset()
+
+    def __contains__(self, x: T) -> bool:
+        """Returns `True` if the iterator gives an item equal to `x`, `False` otherwise. It stops
+        after that item. The comparison has the item on the left, and an item that is `x` itself
+        is equal to it without the comparison."""
+        found, y = self.next()
+        while found:
+            if same(y, x) or y == x:
+                return True
+            found, y = self.next()
+        return False
 
     def type_name(self) -> str:
         """The name of the class of the builtin, as `type(x).__name__` gives it."""

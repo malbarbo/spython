@@ -1604,3 +1604,34 @@ fn a_nested_pattern_takes_the_items_of_a_named_tuple() {
         "},
     );
 }
+
+#[test]
+fn in_takes_the_items_of_an_iterator_up_to_the_one_it_finds() {
+    same_as_cpython(
+        "in_takes_the_items_of_an_iterator_up_to_the_one_it_finds",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n, isinstance(other, K))
+                    return isinstance(other, K) and self.n == other.n
+
+            def seen(x: int) -> int:
+                print('seen', x)
+                return x
+
+            xs = map(seen, [1, 2, 3, 4])
+            print(2 in xs, list(xs))
+            print(5 in map(seen, [1]), 1.0 in map(seen, [1]), None in reversed([1]))
+            ks = [K(1), K(2)]
+            print(K(2) in reversed(ks), ks[1] in filter(None, ks), K(3) in filter(None, ks))
+            print('b' in reversed('abc'), (1, 'b') in enumerate('ab'), (1, 2) in zip([1], [2.0]))
+            d = {'a': 1, 'b': 2}
+            print('a' in reversed(d), 3 not in reversed(d.values()), 3 in reversed(range(4)))
+        "},
+    );
+}
