@@ -74,12 +74,6 @@ id! {
     FuncTypeId, "types of functions";
 }
 
-impl GenericId {
-    pub fn new(index: usize) -> Self {
-        GenericId(u32::try_from(index).expect("fewer than 2^32 generic classes"))
-    }
-}
-
 /// A variable of the module, or of a function, by its place in the list
 /// of the variables of its scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,10 +120,6 @@ pub(crate) struct Import {
 /// A class of the module.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ClassId(u32);
-
-/// A generic class of the prelude, whose copies are classes of the module.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct GenericId(u32);
 
 pub(crate) struct UserClass {
     /// `true` when the program asks which globals got a value first.

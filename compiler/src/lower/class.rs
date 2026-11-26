@@ -30,8 +30,8 @@ use crate::Error;
 use crate::cpython::dataclasses::{CLASS_NAMESPACE, mutable_default, mutable_default_frames};
 use crate::cpython::{Class, names};
 use crate::ir::{
-    Binding, ClassId, CmpOp, Expr, Func, FuncId, GenericId, Literal, LogicOp, Place, Rep, Site,
-    Stmt, UserClass, VarId,
+    Binding, ClassId, CmpOp, Expr, Func, FuncId, Literal, LogicOp, Place, Rep, Site, Stmt,
+    UserClass, VarId,
 };
 
 /// The classes of the module.
@@ -54,9 +54,6 @@ pub(super) struct Classes<'a> {
     /// The copy of each generic class of the prelude, by the file and the
     /// name of the class.
     pub copies: HashMap<(File, String), ClassId>,
-    /// The id of each generic class of the prelude, by its file and its
-    /// name.
-    pub generics: HashMap<(File, String), GenericId>,
     /// The class of each tuple of a fixed length, by the rep of each item.
     pub tuples: HashMap<Vec<Rep>, ClassId>,
     /// The function that converts a tuple of a class to a tuple of another
@@ -342,7 +339,6 @@ struct CopyForm<'a> {
 #[derive(Clone)]
 pub(super) struct ClassCopy {
     pub file: File,
-    pub generic: GenericId,
     pub types: Vec<(String, TypeArg)>,
     /// `true` when a class of the prelude extends the generic class.
     pub extended: bool,
@@ -513,23 +509,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .expect("a class of the prelude")
     }
 
-    /// The id of the generic class `name` of the module of the prelude in
-    /// `file`, which the first call for it creates.
-    pub(super) fn generic_id(&self, file: File, name: &str) -> GenericId {
-        let mut classes = self.classes.borrow_mut();
-        let next = GenericId::new(classes.generics.len());
-        *classes
-            .generics
-            .entry((file, name.to_owned()))
-            .or_insert(next)
-    }
-
-    /// The generic class of the prelude that `class` copies, and `None`
-    /// for a class of the program.
-    pub(super) fn copy_generic(&self, class: ClassId) -> Option<GenericId> {
-        Some(self.classes.borrow().get(class).copy.as_ref()?.generic)
-    }
-
     /// The copy of the generic class `name` of the module of `unit`, which
     /// the first call for it creates. Each type variable of the prelude
     /// stands for a uniform value.
@@ -553,7 +532,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             nodes,
             fields,
         } = form;
-        let generic = self.generic_id(unit.file, name);
         let mut classes = self.classes.borrow_mut();
         let id = ClassId::new(classes.list.len());
         classes.list.push(Declared {
@@ -564,7 +542,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             methods,
             copy: Some(ClassCopy {
                 file: unit.file,
-                generic,
                 types,
                 extended: self.extended.contains(&(unit.file, name.to_owned())),
             }),
@@ -1883,7 +1860,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// the name of its builtin with its method `type_name`, or else has the
     /// name of its class in lowercase.
     pub(super) fn type_name_of(&self, class: ClassId, object: Expr) -> Expr {
-        let copy = self.copy_generic(class).is_some();
+        let copy = self.copy_file(class).is_some();
         if let Some(method) = self.method(class, "type_name").filter(|_| copy) {
             let func = method.func.expect("a method without type variables");
             return self.call_own(func, object, Vec::new(), Site::NONE);
@@ -2801,26 +2778,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         declared
     }
 
-    /// The id of `class` when it is a generic class of the prelude, and
+    /// The copy of `class` when it is a generic class of the prelude, and
     /// `None` otherwise.
-    pub(super) fn prelude_generic(&self, class: &CheckerClass) -> Option<GenericId> {
+    pub(super) fn generic_copy(&self, class: &CheckerClass) -> Option<ClassId> {
         let unit = self.prelude.iter().find(|unit| unit.file == class.file)?;
         let def = unit.classes.get(class.name.as_str())?;
-        def.type_params
-            .is_some()
-            .then(|| self.generic_id(unit.file, &class.name))
-    }
-
-    /// The copy of `generic`, which the first call for it creates.
-    pub(super) fn generic_copy(&self, generic: GenericId) -> Option<ClassId> {
-        let (file, name) = self
-            .classes
-            .borrow()
-            .generics
-            .iter()
-            .find(|(_, id)| **id == generic)
-            .map(|(key, _)| key.clone())?;
-        self.prelude_class_of(self.prelude_unit_of(file), &name)
+        def.type_params.as_ref()?;
+        self.prelude_class_of(unit, &class.name)
     }
 
     /// The classes that a uniform value of `shape` may be and that `keep`

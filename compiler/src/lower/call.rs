@@ -735,10 +735,7 @@ impl<'a> Lowering<'a, '_> {
                 _ => return Err(unsupported(class, "isinstance with this class")),
             };
             (rep, None)
-        } else if let Some(copy) = self
-            .prelude_generic(&id)
-            .and_then(|generic| self.generic_copy(generic))
-        {
+        } else if let Some(copy) = self.generic_copy(&id) {
             (copy_instance(from, copy), None)
         } else {
             let ast::Expr::Name(name) = class else {
