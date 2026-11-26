@@ -21,6 +21,11 @@ use crate::ir::{
 const INT_MIN: i64 = -(1 << 30);
 const INT_MAX: i64 = (1 << 30) - 1;
 
+/// The statements that hold the arguments of a call that puts items in a
+/// `dict`, the positional argument with its value, and the arrays of the
+/// keys and of the values of the keyword arguments.
+type DictArgs<'n> = (Vec<Stmt>, Option<(&'n ast::Expr, Expr)>, Option<[Expr; 2]>);
+
 impl<'a> Lowering<'a, '_> {
     /// The truth of `expr` as a `bool`, where only the truth matters, as
     /// in a condition. The truth of `a and b` is the truth of `a` and the
@@ -722,23 +727,39 @@ impl<'a> Lowering<'a, '_> {
             .copy_of(call)
             .filter(|&class| self.is_copy(class, "dict", "Dict"))
             .ok_or_else(|| unsupported(call, "a dict of this type"))?;
-        let object = Rep::Object(class);
         let site = self.site(call.range());
-        let method = |name, args| {
-            let func = self.method_func(class, name).expect("a method of Dict");
-            generated_call(func, args, object, site)
-        };
-        let arg = match &call.arguments.args[..] {
-            [] => None,
-            [arg] if !arg.is_starred_expr() => Some(arg),
-            _ => return Err(unsupported(call, "a call of dict with these arguments")),
-        };
-        let (mut stmts, held) = match arg {
-            Some(arg) => {
+        let (stmts, arg, keywords) = self.dict_args(call, class, &call.arguments.args)?;
+        let mut dict = self.new_copy(class, Vec::new(), site);
+        if let Some(arg) = arg {
+            dict = self.dict_put(class, dict, arg, site)?;
+        }
+        if let Some([keys, values]) = keywords {
+            let put = self
+                .method_func(class, "put_items")
+                .expect("Dict has put_items");
+            dict = generated_call(put, vec![dict, keys, values], Rep::Object(class), site);
+        }
+        Ok(Expr::block(stmts, dict))
+    }
+
+    /// The values of `args` and of the keyword arguments of `call`, a call
+    /// that puts items in a `dict` of `class`, in the order of the call.
+    /// The positional argument comes as [`Self::dict_arg`] gives it, and
+    /// the keyword arguments come as an array of keys and an array of
+    /// values, which `Dict.put_items` takes.
+    fn dict_args<'n>(
+        &self,
+        call: &ast::ExprCall,
+        class: ClassId,
+        args: &'n [ast::Expr],
+    ) -> Result<DictArgs<'n>, Error> {
+        let (mut stmts, arg) = match args {
+            [] => (Vec::new(), None),
+            [arg] if !arg.is_starred_expr() => {
                 let (stmts, value) = self.dict_arg(call, class, arg)?;
                 (stmts, Some((arg, value)))
             }
-            None => (Vec::new(), None),
+            _ => return Err(unsupported(call, "a call of dict with these arguments")),
         };
         let put = self
             .method_func(class, "put_items")
@@ -763,27 +784,41 @@ impl<'a> Lowering<'a, '_> {
             let value = self.literal_item(&keyword.value, value_rep)?;
             values.push(self.kept(&mut stmts, value));
         }
-        let mut dict = self.new_copy(class, Vec::new(), site);
-        if let Some((arg, value)) = held {
-            dict = if value.rep() == object {
-                method("from_dict", vec![dict, value])
-            } else {
-                let it = self.iter_from(arg, value, self.site(arg.range()))?;
-                method("from_pairs", vec![dict, it])
-            };
+        if keys.is_empty() {
+            return Ok((stmts, arg, None));
         }
-        if !keys.is_empty() {
-            let keys = Expr::Array {
-                array: key_array,
-                items: keys,
-            };
-            let values = Expr::Array {
-                array: value_array,
-                items: values,
-            };
-            dict = method("put_items", vec![dict, keys, values]);
-        }
-        Ok(Expr::block(stmts, dict))
+        let keys = Expr::Array {
+            array: key_array,
+            items: keys,
+        };
+        let values = Expr::Array {
+            array: value_array,
+            items: values,
+        };
+        Ok((stmts, arg, Some([keys, values])))
+    }
+
+    /// The call that puts the items of `value`, the value of `arg`, in
+    /// `target`, a `dict` of `class`, and gives `target`. A `dict` merges
+    /// its table, and an iterable gives its pairs in turn.
+    fn dict_put(
+        &self,
+        class: ClassId,
+        target: Expr,
+        (arg, value): (&ast::Expr, Expr),
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let object = Rep::Object(class);
+        let method = |name, args| {
+            let func = self.method_func(class, name).expect("a method of Dict");
+            generated_call(func, args, object, site)
+        };
+        Ok(if value.rep() == object {
+            method("from_dict", vec![target, value])
+        } else {
+            let it = self.iter_from(arg, value, self.site(arg.range()))?;
+            method("from_pairs", vec![target, it])
+        })
     }
 
     /// The value of `arg`, the positional argument of the call `call` of
