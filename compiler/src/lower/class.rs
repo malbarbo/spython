@@ -2716,6 +2716,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .any(|(var, arg)| var == name && arg.rep == Rep::Uniform)
     }
 
+    /// Returns `true` if a value of `shape` may be an object of any class,
+    /// `false` otherwise.
+    fn holds_any_object(&self, shape: &Shape) -> bool {
+        match shape {
+            Shape::Any => true,
+            Shape::Instance(class, _) => self.holds_any_class(class),
+            Shape::TypeVar(name) => self.any_type_var(name),
+            _ => false,
+        }
+    }
+
     /// The class of each object that a value of `shape` may be.
     pub(super) fn classes_in(&self, shape: Option<Shape>) -> Vec<ClassId> {
         let mut found = Vec::new();
@@ -2725,7 +2736,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     fn add_classes_in(&self, shape: Option<Shape>, found: &mut Vec<ClassId>) {
         match shape {
-            Some(Shape::Instance(class, _)) if self.holds_any_class(&class) => {
+            Some(shape) if self.holds_any_object(&shape) => {
                 self.reads_classes.set(true);
                 found.extend(self.all_classes());
             }
@@ -2733,14 +2744,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 for shape in shapes {
                     self.add_classes_in(Some(shape), found);
                 }
-            }
-            Some(Shape::Any) => {
-                self.reads_classes.set(true);
-                found.extend(self.all_classes());
-            }
-            Some(Shape::TypeVar(name)) if self.any_type_var(&name) => {
-                self.reads_classes.set(true);
-                found.extend(self.all_classes());
             }
             // A value of a class may be an object of a subclass. A `list`,
             // a `dict` and a `set` are objects of a copy of the prelude.
