@@ -67,12 +67,7 @@ pub(super) fn as_exact(f: &mut FuncState, layout: &Layout, class: ClassId) {
 /// `class` or of a class that descends from it, or null when `nullable` is
 /// `true`.
 pub(super) fn test_class(f: &mut FuncState, layout: &Layout, class: ClassId, nullable: bool) {
-    test_classes(f, layout, &layout.descendants(class), nullable);
-}
-
-/// Pops a reference and pushes the `bool` of whether it is an object of a
-/// class of `classes`, or null when `nullable` is `true`.
-fn test_classes(f: &mut FuncState, layout: &Layout, classes: &[ClassId], nullable: bool) {
+    let classes = layout.descendants(class);
     if let [only] = *classes {
         let exact = layout.exact(only).heap_type();
         if nullable {
@@ -89,7 +84,7 @@ fn test_classes(f: &mut FuncState, layout: &Layout, classes: &[ClassId], nullabl
     } else {
         f.ins().drop().i32_const(0);
     }
-    for &class in classes {
+    for &class in &classes {
         f.ins()
             .local_get(value)
             .ref_test(layout.exact(class).heap_type())
