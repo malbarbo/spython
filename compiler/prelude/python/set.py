@@ -366,6 +366,50 @@ class Set[T]:
             i += 1
         return True
 
+    def issubset_iter(self, it: Iter[T]) -> bool:
+        """Returns `True` if `it` gives each item of the `set`, `False` otherwise, as
+        `set_issubset` tells it for an iterable that is not a `set`, by the size of the
+        intersection."""
+        return self.intersection_iter(it).used == self.used
+
+    def issuperset_iter(self, it: Iter[T]) -> bool:
+        """Returns `True` if the `set` has each item that `it` gives, `False` otherwise. The loop
+        stops at the first item that the `set` does not have."""
+        found, key = it.next()
+        while found:
+            if self.find(key, hash_of(key)) < 0:
+                return False
+            found, key = it.next()
+        return True
+
+    def isdisjoint(self, other: Set[T]) -> bool:
+        """Returns `True` if the two `set`s have no item in common, `False` otherwise. The search
+        goes over the smaller `set` and looks for each item in the other one."""
+        if same(self, other):
+            return self.used == 0
+        big = self
+        small = other
+        if other.used > self.used:
+            big = other
+            small = self
+        i = 0
+        while i <= small.mask:
+            if array_get(small.states, i) == 1:
+                if big.find(array_get(small.keys, i), array_get(small.hashes, i)) >= 0:
+                    return False
+            i += 1
+        return True
+
+    def isdisjoint_iter(self, it: Iter[T]) -> bool:
+        """Returns `True` if the `set` has no item that `it` gives, `False` otherwise. The loop
+        stops at the first item that the `set` has."""
+        found, key = it.next()
+        while found:
+            if self.find(key, hash_of(key)) >= 0:
+                return False
+            found, key = it.next()
+        return True
+
     def __or__(self, other: Set[T]) -> Set[T]:
         result = self.copy()
         if not same(self, other):

@@ -959,3 +959,54 @@ fn symmetric_difference_takes_any_iterable() {
         "},
     );
 }
+
+#[test]
+fn the_subset_tests_take_any_iterable() {
+    same_as_cpython(
+        "the_subset_tests_take_any_iterable",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, K) and other.n == self.n
+
+                def __repr__(self) -> str:
+                    return f'K({self.n})'
+
+            def m(n: int) -> K:
+                print('m', n)
+                return K(n)
+
+            s = {K(1), K(9)}
+            print(s.issubset(map(m, [9, 2, 1, 4])), s.issubset(map(m, [9, 2])))
+            print(s.issubset({K(9): 0, K(1): 1}), s.issubset({K(1), K(9), K(3)}))
+            print(s.issuperset(map(m, [9, 2, 1])), s.issuperset(map(m, [9, 1])))
+            print(s.issuperset({K(9): 0}), s.issuperset(frozenset({K(1)})))
+            print(s.isdisjoint(map(m, [3, 9, 4])), s.isdisjoint(map(m, [3, 4])))
+            print(s.isdisjoint({K(9): 0}), s.isdisjoint({K(2), K(3), K(4)}))
+            e: set[int] = set()
+            print(s.issubset(s), s.issuperset(s), s.isdisjoint(s), e.isdisjoint(e))
+            f = frozenset(s)
+            print(f.issubset([K(1), K(9)]), f.issuperset(s), f.isdisjoint(f))
+
+            a = {i * 8 for i in range(10)}
+            print(a.issubset(range(100)), a.issuperset(range(0, 80, 16)), a.isdisjoint('ab' and [1]))
+            print({1}.issubset(frozenset({1, 2})), frozenset({1, 2}).issuperset({1}))
+
+            def h(x: set[int] | list[int], y: set[int]) -> bool:
+                return y.issubset(x) and y.issuperset(x) and not y.isdisjoint(x)
+
+            b = {1, 2}
+            print(h(b, b), h([2, 1], {1, 2}), h([2], {1, 2}))
+        "},
+    );
+}

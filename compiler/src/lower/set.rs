@@ -29,7 +29,13 @@ impl Lowering<'_, '_> {
             | "intersection_update"
             | "difference_update"
             | "symmetric_difference_update" => self.is_copy(class, "set", "Set"),
-            "union" | "intersection" | "difference" | "symmetric_difference" => {
+            "union"
+            | "intersection"
+            | "difference"
+            | "symmetric_difference"
+            | "issubset"
+            | "issuperset"
+            | "isdisjoint" => {
                 self.is_copy(class, "set", "Set") || self.is_copy(class, "set", "FrozenSet")
             }
             _ => false,
@@ -69,13 +75,33 @@ impl Lowering<'_, '_> {
             }
             // These methods may stop before the end of the iterable, and the
             // compiler runs the whole generator first.
-            if arg.is_generator_expr() && matches!(name, "intersection" | "intersection_update") {
+            if arg.is_generator_expr()
+                && matches!(
+                    name,
+                    "intersection"
+                        | "intersection_update"
+                        | "issubset"
+                        | "issuperset"
+                        | "isdisjoint"
+                )
+            {
                 return Err(unsupported(arg, "a generator in this method of set"));
             }
             self.check_set_generator(node, arg)?;
             let (held, value) = self.held_iterable(call, arg)?;
             stmts.extend(held);
             values.push((arg, value));
+        }
+        if matches!(name, "issubset" | "issuperset" | "isdisjoint") {
+            let Some((arg, value)) = values.pop().filter(|_| values.is_empty()) else {
+                return Err(unsupported(
+                    call,
+                    "a call of this method with these arguments",
+                ));
+            };
+            let step = |other| self.set_test(name, set, read(so), (arg, other), site);
+            let value = self.each_other(set, (arg, value), &step)?;
+            return Ok(Expr::block(stmts, value));
         }
         let acc = match name {
             "update" | "difference_update" | "symmetric_difference_update" => so,
@@ -257,6 +283,30 @@ impl Lowering<'_, '_> {
             }
         };
         Ok(Expr::after(toggle, Expr::None))
+    }
+
+    /// `so.issubset(other)`, `so.issuperset(other)` or `so.isdisjoint(other)`
+    /// as `name` says, for `so`, a `set` of `set`, and `other`, the value of
+    /// `arg`. A `dict` is an iterable there, whose keys go to `hash` again.
+    fn set_test(
+        &self,
+        name: &str,
+        set: ClassId,
+        so: Expr,
+        (arg, other): (&ast::Expr, Other),
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let call = |method, object, other| {
+            self.call_own(self.set_method(set, method), object, vec![other], site)
+        };
+        Ok(match (name, other) {
+            ("issuperset", Other::Set(other)) => call("issubset", other, so),
+            (_, Other::Set(other)) => call(name, so, other),
+            (_, other) => {
+                let it = self.other_iter(arg, other)?;
+                call(&format!("{name}_iter"), so, it)
+            }
+        })
     }
 
     /// The iterator over `other`, the value of `arg`.
