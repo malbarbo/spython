@@ -360,10 +360,7 @@ impl<'a> Lowering<'a, '_> {
                     site: Site::NONE,
                     limit: Site::NONE,
                 };
-                let body = match outer.ret {
-                    Rep::None => vec![Stmt::Expr(call), Stmt::Return(None)],
-                    ret => vec![Stmt::Return(Some(self.convert(call, ret, Site::NONE)?))],
-                };
+                let body = return_body(self.convert(call, outer.ret, Site::NONE)?, outer.ret);
                 let code = self.reserve(outer.params.clone(), outer.ret);
                 self.define_value(code, to, body);
                 if let Some(func) = self.lowered.borrow_mut().get_mut(&code.index()) {
@@ -405,10 +402,7 @@ impl<'a> Lowering<'a, '_> {
                 site: None,
                 check: None,
             };
-            let body = match sig.ret {
-                Rep::None => vec![Stmt::Expr(call), Stmt::Return(None)],
-                _ => vec![Stmt::Return(Some(call))],
-            };
+            let body = return_body(call, sig.ret);
             let code = self.reserve(sig.params.clone(), sig.ret);
             self.define_value(code, ty, body);
             code
@@ -418,6 +412,15 @@ impl<'a> Lowering<'a, '_> {
             ty,
             captures: None,
         }
+    }
+}
+
+/// The body of a function of `ret` that gives `value`. A function of
+/// `None` runs `value` and gives `None`.
+pub(super) fn return_body(value: Expr, ret: Rep) -> Vec<Stmt> {
+    match ret {
+        Rep::None => vec![Stmt::Expr(value), Stmt::Return(None)],
+        _ => vec![Stmt::Return(Some(value))],
     }
 }
 

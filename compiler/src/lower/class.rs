@@ -18,6 +18,7 @@ use ty_python_semantic::types::lowering::{
 };
 
 use super::call::is_module;
+use super::closure::return_body;
 use super::expr::int_literal;
 use super::flow::{imported_name, names_in};
 use super::init::{Base, check_init};
@@ -1806,11 +1807,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     Site::NONE,
                 )
                 .ok_or_else(unsupported)?;
-            Ok(if ret == Rep::None {
-                vec![Stmt::Expr(value), Stmt::Return(None)]
-            } else {
-                vec![Stmt::Return(Some(value))]
-            })
+            Ok(return_body(value, ret))
         };
         let default = (arms.iter())
             .map(|(_, func)| *func)
