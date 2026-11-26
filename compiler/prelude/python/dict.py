@@ -747,6 +747,17 @@ def difference_keys[K, V](s: Set[K], d: Dict[K, V]) -> Set[K]:
     return result
 
 
+def toggle_keys[K, V](s: Set[K], d: Dict[K, V]) -> None:
+    """Removes each key of `d` that `s` has, and puts in the others, with the hashes that `d`
+    keeps, as `set_symmetric_difference_update_dict` does."""
+    for i in range(d.entries):
+        if array_get(d.live, i):
+            key = array_get(d.key_array, i)
+            h = array_get(d.hashes, i)
+            if not s.discard_entry(key, h):
+                s.add_entry(key, h)
+
+
 def keys_into[K, V](s: Set[K], d: Dict[K, V]) -> Set[K]:
     """Puts the keys of `d` in `s`, in order, with the hashes that `d` keeps, and gives `s`, as
     `set_update_dict` does."""

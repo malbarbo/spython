@@ -25,10 +25,11 @@ impl Lowering<'_, '_> {
     /// of `FrozenSet`, that takes iterables, `false` otherwise.
     pub(super) fn is_set_iterable_method(&self, class: ClassId, name: &str) -> bool {
         match name {
-            "update" | "intersection_update" | "difference_update" => {
-                self.is_copy(class, "set", "Set")
-            }
-            "union" | "intersection" | "difference" => {
+            "update"
+            | "intersection_update"
+            | "difference_update"
+            | "symmetric_difference_update" => self.is_copy(class, "set", "Set"),
+            "union" | "intersection" | "difference" | "symmetric_difference" => {
                 self.is_copy(class, "set", "Set") || self.is_copy(class, "set", "FrozenSet")
             }
             _ => false,
@@ -77,7 +78,11 @@ impl Lowering<'_, '_> {
             values.push((arg, value));
         }
         let acc = match name {
-            "update" | "difference_update" => so,
+            "update" | "difference_update" | "symmetric_difference_update" => so,
+            "symmetric_difference" => {
+                let empty = self.new_copy(set, Vec::new(), site);
+                self.hold(&mut stmts, empty)
+            }
             "difference" if !values.is_empty() => {
                 let (arg, value) = values.remove(0);
                 let step = |other| self.set_difference(set, read(so), (arg, other), site);
@@ -100,6 +105,11 @@ impl Lowering<'_, '_> {
                     targets: vec![acc.0],
                     value,
                 });
+                continue;
+            }
+            if name == "symmetric_difference_update" {
+                let step = |other| self.set_toggle(set, read(acc), (arg, other), site);
+                stmts.push(Stmt::Expr(self.each_other(set, (arg, value), &step)?));
                 continue;
             }
             if matches!(name, "difference" | "difference_update") {
@@ -130,7 +140,19 @@ impl Lowering<'_, '_> {
             stmts.push(Stmt::Expr(self.each_other(set, (arg, value), &step)?));
         }
         let value = match name {
-            "update" | "difference_update" => Expr::None,
+            "update" | "difference_update" | "symmetric_difference_update" => Expr::None,
+            // The result takes the items of the argument, and then each
+            // item of the receiver goes in or out of it.
+            "symmetric_difference" => {
+                let toggle = self.set_method(set, "toggle_all");
+                stmts.push(Stmt::Expr(self.call_own(
+                    toggle,
+                    read(acc),
+                    vec![read(so)],
+                    site,
+                )));
+                self.frozen_if(frozen, class, read(acc), site)
+            }
             "intersection_update" => {
                 let swap = self.set_method(set, "become");
                 Expr::after(
@@ -211,6 +233,30 @@ impl Lowering<'_, '_> {
             }
         };
         Ok(Expr::after(remove, Expr::None))
+    }
+
+    /// The call that removes from `so`, a `set` of `set`, each item of
+    /// `other`, the value of `arg`, that `so` has, and puts in the others,
+    /// as `set_symmetric_difference_update` does.
+    fn set_toggle(
+        &self,
+        set: ClassId,
+        so: Expr,
+        (arg, other): (&ast::Expr, Other),
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let toggle = match other {
+            Other::Set(other) => {
+                self.call_own(self.set_method(set, "__ixor__"), so, vec![other], site)
+            }
+            Other::Dict(dict) => {
+                self.module_call_at("dict", arg, "toggle_keys", vec![so, dict], site)?
+            }
+            Other::Iter(it) => {
+                self.call_own(self.set_method(set, "toggle_iter"), so, vec![it], site)
+            }
+        };
+        Ok(Expr::after(toggle, Expr::None))
     }
 
     /// The iterator over `other`, the value of `arg`.

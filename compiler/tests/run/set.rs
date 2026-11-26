@@ -900,3 +900,62 @@ fn difference_takes_any_iterable() {
         "},
     );
 }
+
+#[test]
+fn symmetric_difference_takes_any_iterable() {
+    same_as_cpython(
+        "symmetric_difference_takes_any_iterable",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, K) and other.n == self.n
+
+                def __repr__(self) -> str:
+                    return f'K({self.n})'
+
+            def m(n: int) -> K:
+                print('m', n)
+                return K(n)
+
+            s = {K(1), K(9), K(17)}
+            print(s.symmetric_difference(map(m, [9, 2])))
+            print(s.symmetric_difference({K(9): 0, K(4): 1}))
+            print(s.symmetric_difference({K(1), K(3)}), s.symmetric_difference(s))
+            print(frozenset(s).symmetric_difference([K(17), K(5)]))
+            s.symmetric_difference_update(map(m, [17, 3, 3]))
+            print(s)
+            s.symmetric_difference_update({K(9): 0, K(33): 1})
+            print(s)
+            s.symmetric_difference_update(frozenset({K(1), K(41)}))
+            print(s)
+            s.symmetric_difference_update(s)
+            print(s)
+
+            a = {i * 8 for i in range(40)}
+            print(a.symmetric_difference(range(0, 100, 3)))
+            a.symmetric_difference_update(range(0, 200, 16))
+            print(a)
+            c = frozenset(range(10))
+            print(c.symmetric_difference(c), c.symmetric_difference(range(5, 15)))
+            print({1, 2}.symmetric_difference(frozenset({2, 3})))
+            print({1, 2}.symmetric_difference(x * 2 for x in range(3)))
+
+            def h(x: set[int] | list[int], y: set[int]) -> set[int]:
+                y.symmetric_difference_update(x)
+                return y
+
+            b = {1, 2}
+            print(h(b, b), h([2, 5], {2, 3}))
+        "},
+    );
+}

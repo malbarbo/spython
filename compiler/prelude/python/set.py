@@ -513,6 +513,13 @@ class Set[T]:
                     self.add_entry(key, h)
             i += 1
 
+    def toggle_iter(self, it: Iter[T]) -> None:
+        """Removes each item of `it` that the `set` has, and puts in the others, as
+        `set_symmetric_difference_update` does for an iterable that is not a `set`, which first
+        becomes a `set`."""
+        other: Set[T] = Set()
+        self.toggle_all(other.from_iter(it))
+
 
 class SetIter[T](Iter[T]):
     """A `for` over a `set`, which follows `setiter_iternext` of CPython 3.13."""
