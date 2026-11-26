@@ -742,10 +742,10 @@ impl<'a> Lowering<'a, '_> {
         }
     }
 
-    /// `tuple()`, the empty tuple, or `tuple(x)`, which gives `x` itself for
-    /// a tuple that cannot be a `NamedTuple`, as CPython does for an exact
-    /// `tuple`, and a new tuple of the items of another iterable. The checker gives a fixed length to
-    /// the call when it knows the length, as for a `str` literal.
+    /// `tuple()`, the empty tuple, or `tuple(x)`, a new tuple of the items
+    /// of the iterable `x`. A tuple that is never a `NamedTuple` gives
+    /// itself, as CPython does for an exact `tuple`. The checker gives the
+    /// call a fixed length when it knows the length, as for a `str` literal.
     fn tuple_builtin(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let rep = self
             .rep_of(expr_shape(self.model(), call))
