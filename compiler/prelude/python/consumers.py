@@ -16,11 +16,12 @@ def sum_numbers(it: Iter[object], start: Number) -> Number:
     `object`, since `Iter[Number]` gives items of type `float` alone."""
     n = 0
     total = 0.0
-    exact = isinstance(start, int)
     if isinstance(start, int):
         n = start
+        exact = True
     else:
         total = start
+        exact = False
     c = 0.0
     found, x = it.next()
     while found:
