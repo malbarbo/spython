@@ -7,7 +7,7 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::{Lowering, read, unsupported};
 use crate::Error;
-use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
+use crate::ir::{ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
 
 /// An argument of a method of a `set`, as `setobject.c` tells them apart.
 enum Other {
@@ -444,7 +444,7 @@ impl Lowering<'_, '_> {
             ));
         };
         if op == ast::Operator::BitAnd {
-            return Err(unsupported(node, "the & of a view of a dict"));
+            return self.view_intersection(node, set, (left, left_node), (right, right_node));
         }
         let items =
             |rep| object_class(rep).is_some_and(|class| self.is_copy(class, "dict", "DictItems"));
@@ -479,6 +479,82 @@ impl Lowering<'_, '_> {
             &step,
         )?));
         Ok(Expr::block(stmts, read(acc)))
+    }
+
+    /// `left & right` at `node`, a new `set` of `set`, where an operand is a
+    /// view of a `dict`, as `_PyDictView_Intersect` gives it. A `set` on the
+    /// other side runs its `intersection` with the view when the view has
+    /// no more items. Otherwise the result takes each item of the other
+    /// operand that the view has, and of two views the smaller one gives
+    /// the items.
+    fn view_intersection(
+        &self,
+        node: &impl Ranged,
+        set: ClassId,
+        (left, left_node): (Expr, &ast::Expr),
+        (right, right_node): (Expr, &ast::Expr),
+    ) -> Result<Expr, Error> {
+        let site = self.site(node.range());
+        let mut stmts = Vec::new();
+        let left = (self.hold(&mut stmts, left), left_node);
+        let right = (self.hold(&mut stmts, right), right_node);
+        let is_view = |rep| object_class(rep).is_some_and(|class| self.is_set_view(class));
+        let (view, other) = if is_view(left.0.1) {
+            (left, right)
+        } else {
+            (right, left)
+        };
+        // The result holds items of either operand, which need the same
+        // type.
+        let item = |node| self.item_shape(expr_shape(self.model(), node)?).map(plain);
+        let another = || unsupported(node, "the & of a view of a dict and items of another type");
+        if item(left_node).is_none() || item(left_node) != item(right_node) {
+            return Err(another());
+        }
+        let len = |(held, _): ((Place, Rep), &ast::Expr)| {
+            let class = object_class(held.1).expect("a set or a view");
+            let len = self
+                .method_func(class, "__len__")
+                .expect("a set or a view has __len__");
+            self.call_own(len, read(held), Vec::new(), site)
+        };
+        let intersect = |(held, _): ((Place, Rep), &ast::Expr),
+                         (it, it_node): ((Place, Rep), &ast::Expr)| {
+            let class = object_class(held.1).expect("a view");
+            let method = self
+                .method_func(class, "intersect")
+                .expect("a view has intersect");
+            let it = self.iter_from(it_node, read(it), site)?;
+            let call = self.call_own(method, read(held), vec![it], site);
+            if call.rep() != Rep::Object(set) {
+                return Err(another());
+            }
+            Ok(call)
+        };
+        let compare = |a, op, b| Expr::Compare(Box::new(a), vec![(op, b)]);
+        let other_class = object_class(other.0.1);
+        let value = if other_class.is_some_and(|class| class == set) {
+            let it = self.iter_from(view.1, read(view.0), site)?;
+            Expr::IfElse {
+                cond: Box::new(compare(len(view), CmpOp::Le, len(other))),
+                then: Box::new(self.call_own(
+                    self.set_method(set, "intersection_iter"),
+                    read(other.0),
+                    vec![it],
+                    site,
+                )),
+                else_: Box::new(intersect(view, other)?),
+            }
+        } else if other_class.is_some_and(|class| self.is_set_view(class)) {
+            Expr::IfElse {
+                cond: Box::new(compare(len(other), CmpOp::Gt, len(view))),
+                then: Box::new(intersect(other, view)?),
+                else_: Box::new(intersect(view, other)?),
+            }
+        } else {
+            intersect(view, other)?
+        };
+        Ok(Expr::block(stmts, value))
     }
 
     /// `value`, the value of `arg`, as the source of a new `set` of `set`,
@@ -633,5 +709,29 @@ fn object_class(rep: Rep) -> Option<ClassId> {
     match rep {
         Rep::Object(class) => Some(class),
         _ => None,
+    }
+}
+
+/// `shape` with the type of each literal in place of the literal, and a
+/// union of one type as that type.
+fn plain(shape: Shape) -> Shape {
+    match shape {
+        Shape::IntLit(_) => Shape::Int,
+        Shape::BoolLit(_) => Shape::Bool,
+        Shape::StrLit(_) => Shape::Str,
+        Shape::Tuple(items) => Shape::Tuple(items.into_iter().map(plain).collect()),
+        Shape::Union(shapes) => {
+            let mut plain_shapes: Vec<Shape> = Vec::new();
+            for shape in shapes.into_iter().map(plain) {
+                if !plain_shapes.contains(&shape) {
+                    plain_shapes.push(shape);
+                }
+            }
+            match <[Shape; 1]>::try_from(plain_shapes) {
+                Ok([shape]) => shape,
+                Err(shapes) => Shape::Union(shapes),
+            }
+        }
+        shape => shape,
     }
 }

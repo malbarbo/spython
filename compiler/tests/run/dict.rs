@@ -1622,3 +1622,67 @@ fn a_frozenset_with_a_view_of_a_dict_is_unsupported() {
         "an operator on a frozenset and a view of a dict"
     );
 }
+
+/// The `&` of a view of a `dict` runs the `intersection` of a bigger `set`
+/// with the view, and otherwise takes each item of the other operand that
+/// the view has, from the smaller of two views.
+#[test]
+fn a_view_of_a_dict_takes_and() {
+    same_as_cpython(
+        "a_view_of_a_dict_takes_and",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n % 3
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, K) and self.n == other.n
+
+                def __repr__(self) -> str:
+                    return 'K' + str(self.n)
+
+
+            d = {1: 'a', 2: 'b', 3: 'c'}
+            e = {3: 'c', 4: 'd'}
+            print(d.keys() & {1, 5}, {1, 5} & d.keys(), d.keys() & {1, 2, 3, 4, 5})
+            print(d.keys() & e.keys(), e.keys() & d.keys(), d.keys() & [3, 2, 9], (2, 2) & d.keys())
+            print(d.items() & {(1, 'a'), (2, 'x')}, d.items() & e.items(), [(3, 'c')] & d.items())
+            print(d.keys() & e)
+            s = {3, 1}
+            s &= d.keys()
+            print(s)
+            ks = {K(1): 1, K(2): 2, K(4): 4}
+            print('small set')
+            r = ks.keys() & {K(4), K(5)}
+            print(sorted([k.n for k in r]))
+            print('big set')
+            r = {K(4), K(1), K(7), K(8)} & ks.keys()
+            print(sorted([k.n for k in r]))
+            print('list')
+            r = ks.keys() & [K(2), K(9)]
+            print(sorted([k.n for k in r]))
+            print('views')
+            other = {K(2): 0}
+            r = other.keys() & ks.keys()
+            print(sorted([k.n for k in r]))
+            print('items')
+            r2 = ks.items() & [(K(1), 1), (K(2), 3)]
+            print(len(r2))
+        "},
+    );
+}
+
+#[test]
+fn the_and_of_a_view_and_items_of_another_type_is_unsupported() {
+    assert_eq!(
+        unsupported("print({1: 'a'}.keys() & {1.0})"),
+        "the & of a view of a dict and items of another type"
+    );
+}

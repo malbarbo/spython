@@ -674,6 +674,17 @@ class DictKeys[K, V](DictView[K, V]):
     def reversed(self) -> DictRevKeyIter[K, V]:
         return DictRevKeyIter(self.d)
 
+    def intersect(self, it: Iter[K]) -> Set[K]:
+        """The items of `it` that are keys of the `dict`, as `_PyDictView_Intersect` gives them.
+        Each one goes to `hash` again when it goes in the result."""
+        result: Set[K] = Set()
+        found, key = it.next()
+        while found:
+            if key in self.d:
+                result.add(key)
+            found, key = it.next()
+        return result
+
 
 class DictValues[K, V](DictView[K, V]):
     """The view of the values of a `dict`."""
@@ -750,6 +761,17 @@ class DictItems[K, V](DictView[K, V]):
 
     def reversed(self) -> DictRevItemIter[K, V]:
         return DictRevItemIter(self.d)
+
+    def intersect(self, it: Iter[tuple[K, V]]) -> Set[tuple[K, V]]:
+        """The pairs of `it` that the view has, as `_PyDictView_Intersect` gives them. Each one
+        goes to `hash` again when it goes in the result."""
+        result: Set[tuple[K, V]] = Set()
+        found, item = it.next()
+        while found:
+            if item in self:
+                result.add(item)
+            found, item = it.next()
+        return result
 
 
 def difference_keys[K, V](s: Set[K], d: Dict[K, V]) -> Set[K]:
