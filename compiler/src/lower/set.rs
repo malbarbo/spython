@@ -5,6 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
+use super::special::Operand;
 use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
@@ -581,6 +582,108 @@ impl Lowering<'_, '_> {
         Ok(value)
     }
 
+    /// Returns `true` if one of `reps` is a view of the keys or of the
+    /// items of a `dict`, `false` otherwise. CPython compares such a view
+    /// as a `set`.
+    pub(super) fn is_view_compare(&self, reps: [Rep; 2]) -> bool {
+        reps.iter()
+            .any(|rep| object_class(*rep).is_some_and(|class| self.is_set_view(class)))
+    }
+
+    /// `left op right` at `node`, where [`Self::is_view_compare`] holds, as
+    /// `dictview_richcompare` gives it. A `set` on the left gives the
+    /// reflected order to the view. The order of the sizes comes first, and
+    /// then each item of one operand has to be in the other. With a value
+    /// that is no `set`, `==` is the identity.
+    pub(super) fn view_compare(
+        &self,
+        node: &impl Ranged,
+        op: CmpOp,
+        [(left, left_shape), (right, right_shape)]: [Operand; 2],
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let set_like = |rep| {
+            object_class(rep).is_some_and(|class| {
+                self.is_set_view(class)
+                    || self.is_copy(class, "set", "Set")
+                    || self.is_copy(class, "set", "FrozenSet")
+            })
+        };
+        if !set_like(left.rep()) || !set_like(right.rep()) {
+            let value = match op {
+                CmpOp::Eq => Expr::Bool(false),
+                CmpOp::Ne => Expr::Bool(true),
+                _ => {
+                    return Err(unsupported(
+                        node,
+                        "an order of a view of a dict and a value that is no set",
+                    ));
+                }
+            };
+            return Ok(Expr::after(left, Expr::after(right, value)));
+        }
+        let item = |shape: Option<Shape>| self.item_shape(shape?).map(plain);
+        if item(left_shape.clone()).is_none() || item(left_shape) != item(right_shape) {
+            return Err(unsupported(
+                node,
+                "a comparison of a view of a dict and items of another type",
+            ));
+        }
+        let mut stmts = Vec::new();
+        let left = self.hold(&mut stmts, left);
+        let right = self.hold(&mut stmts, right);
+        let (view, other, op) = match object_class(left.1).is_some_and(|c| self.is_set_view(c)) {
+            true => (left, right, op),
+            false => (right, left, reflected(op)),
+        };
+        let len = |held: (Place, Rep)| {
+            let class = object_class(held.1).expect("a set or a view");
+            let len = self
+                .method_func(class, "__len__")
+                .expect("a set or a view has __len__");
+            self.call_own(len, read(held), Vec::new(), site)
+        };
+        // `into` has to hold each item of `from`.
+        let contains = |into: (Place, Rep), from: (Place, Rep)| {
+            let from_class = object_class(from.1).expect("a set or a view");
+            let iter = self.own_iter(from_class).expect("a set or a view has iter");
+            let it = self.call_own(iter, read(from), Vec::new(), site);
+            let class = object_class(into.1).expect("a set or a view");
+            let (object, class) = if self.is_copy(class, "set", "FrozenSet") {
+                let body = self.method_func(class, "body").expect("FrozenSet has body");
+                let body = self.call_own(body, read(into), Vec::new(), site);
+                let set = object_class(body.rep()).expect("a set");
+                (body, set)
+            } else {
+                (read(into), class)
+            };
+            let name = match self.is_set_view(class) {
+                true => "contains_all",
+                false => "issuperset_iter",
+            };
+            let method = self.method_func(class, name).expect("a set or a view");
+            self.call_own(method, object, vec![it], site)
+        };
+        let (order, test) = match op {
+            CmpOp::Eq | CmpOp::Ne => (CmpOp::Eq, contains(other, view)),
+            CmpOp::Lt | CmpOp::Le => (op, contains(other, view)),
+            CmpOp::Gt | CmpOp::Ge => (op, contains(view, other)),
+        };
+        let value = Expr::IfElse {
+            cond: Box::new(Expr::Compare(
+                Box::new(len(view)),
+                vec![(order, len(other))],
+            )),
+            then: Box::new(test),
+            else_: Box::new(Expr::Bool(false)),
+        };
+        let value = match op {
+            CmpOp::Ne => Expr::Not(Box::new(value)),
+            _ => value,
+        };
+        Ok(Expr::block(stmts, value))
+    }
+
     /// `value`, the value of `arg`, as the source of a new `set` of `set`,
     /// as `dictviews_to_set` takes it. A view of the keys of a `dict` gives
     /// the `dict` itself, whose keys keep their hashes.
@@ -757,5 +860,17 @@ fn plain(shape: Shape) -> Shape {
             }
         }
         shape => shape,
+    }
+}
+
+/// The order that gives the same value with the operands swapped, as `>`
+/// for `<`.
+fn reflected(op: CmpOp) -> CmpOp {
+    match op {
+        CmpOp::Lt => CmpOp::Gt,
+        CmpOp::Le => CmpOp::Ge,
+        CmpOp::Gt => CmpOp::Lt,
+        CmpOp::Ge => CmpOp::Le,
+        op => op,
     }
 }

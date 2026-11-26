@@ -678,6 +678,16 @@ class DictKeys[K, V](DictView[K, V]):
     def reversed(self) -> DictRevKeyIter[K, V]:
         return DictRevKeyIter(self.d)
 
+    def contains_all(self, it: Iter[K]) -> bool:
+        """Returns `True` if the `dict` has each key that `it` gives, `False` otherwise, as
+        `all_contained_in` finds it."""
+        found, key = it.next()
+        while found:
+            if key not in self.d:
+                return False
+            found, key = it.next()
+        return True
+
     def intersect(self, it: Iter[K]) -> Set[K]:
         """The items of `it` that are keys of the `dict`, as `_PyDictView_Intersect` gives them.
         Each one goes to `hash` again when it goes in the result."""
@@ -765,6 +775,16 @@ class DictItems[K, V](DictView[K, V]):
 
     def reversed(self) -> DictRevItemIter[K, V]:
         return DictRevItemIter(self.d)
+
+    def contains_all(self, it: Iter[tuple[K, V]]) -> bool:
+        """Returns `True` if the view has each pair that `it` gives, `False` otherwise, as
+        `all_contained_in` finds it."""
+        found, item = it.next()
+        while found:
+            if item not in self:
+                return False
+            found, item = it.next()
+        return True
 
     def intersect(self, it: Iter[tuple[K, V]]) -> Set[tuple[K, V]]:
         """The pairs of `it` that the view has, as `_PyDictView_Intersect` gives them. Each one

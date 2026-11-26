@@ -408,14 +408,56 @@ fn a_view_sees_a_change_of_its_dict_in_a_loop() {
     );
 }
 
+/// A view of the keys or of the items of a `dict` compares as a `set`, by
+/// the sizes and then by each item, and a `set` on the left gives the
+/// reflected order to the view, as in CPython.
 #[test]
-fn a_comparison_of_a_view_is_unsupported() {
-    for source in [
-        "print({'a': 1}.keys() == {'a'})",
-        "print({'a': 1}.items() != {('a', 1)})",
-    ] {
-        assert_eq!(unsupported(source), "a comparison of a view of a dict");
-    }
+fn a_view_of_a_dict_compares_as_a_set() {
+    same_as_cpython(
+        "a_view_of_a_dict_compares_as_a_set",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n % 3
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, K) and self.n == other.n
+
+
+            d = {1: 'a', 2: 'b'}
+            e = {2: 'b', 1: 'z'}
+            print(d.keys() == {1, 2}, {1, 2} == d.keys(), d.keys() != {1}, d.keys() == e.keys())
+            print(d.keys() < {1, 2, 3}, d.keys() <= {1, 2}, d.keys() > {1}, d.keys() >= {1, 3})
+            print({1} < d.keys(), {1, 2} <= d.keys(), {1, 2, 3} > d.keys(), frozenset({1, 2}) >= d.keys())
+            print(d.items() == {(1, 'a'), (2, 'b')}, d.items() == e.items(), d.items() <= {(1, 'a'), (2, 'b'), (3, 'c')})
+            print(d.keys() == frozenset({1, 2}), d.keys() == [1, 2], d.keys() != [1, 2])
+            print({1} <= d.keys() <= {1, 2, 3})
+            ks = {K(1): 1, K(2): 2}
+            print('eq')
+            print(ks.keys() == {K(2), K(1)})
+            print('lt')
+            print({K(4)} < ks.keys())
+            print('gt')
+            print(ks.keys() > {K(2)})
+            print('items')
+            print(ks.items() == {(K(1), 1), (K(2), 3)})
+        "},
+    );
+}
+
+#[test]
+fn a_comparison_of_a_view_and_items_of_another_type_is_unsupported() {
+    assert_eq!(
+        unsupported("print({'a': 1}.keys() == {1})"),
+        "a comparison of a view of a dict and items of another type"
+    );
 }
 
 #[test]

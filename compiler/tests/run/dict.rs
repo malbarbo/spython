@@ -1115,7 +1115,7 @@ fn a_mapping_raises_for_a_key_without_a_hash() {
 }
 
 /// CPython compares a view of the keys or of the pairs as a `set`, which
-/// the compiler does not do yet.
+/// the compiler does for the view of a `dict` alone.
 #[test]
 fn a_comparison_of_a_view_of_a_mapping_is_unsupported() {
     assert_eq!(
@@ -1126,7 +1126,7 @@ fn a_comparison_of_a_view_of_a_mapping_is_unsupported() {
             def f(ks: KeysView[str]) -> None:
                 print(ks == {'a'})
         "}),
-        "a comparison of a view of a dict"
+        "a comparison of a view of a mapping"
     );
 }
 
