@@ -259,7 +259,7 @@ impl Lowering<'_, '_> {
     /// A new iterator over `list`, a list.
     fn list_iter(&self, list: Expr, site: Site) -> Expr {
         let class = list.rep().class().expect("a list");
-        let iter = self.method_func(class, "iter").expect("List has iter");
+        let iter = self.own_iter(class).expect("List has iter");
         self.call_own(iter, list, Vec::new(), site)
     }
 
