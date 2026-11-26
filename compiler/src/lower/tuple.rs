@@ -256,11 +256,10 @@ impl Lowering<'_, '_> {
     }
 
     /// `left op right` at `node`, each with its node, where an operand is
-    /// a tuple of a fixed length, or both are tuples of the copy of
-    /// `Tuple`. The result has the type that the checker gives it, from
-    /// the types of the operands. `+` of two tuples of a fixed length has
-    /// a fixed length too, and so has `() * n`, and the rest is a tuple of
-    /// the copy of `Tuple`.
+    /// a tuple of a fixed length. The result has the type that the checker
+    /// gives it, from the types of the operands. `+` of two tuples of a
+    /// fixed length has a fixed length too, and so has `() * n`, and the
+    /// rest is a tuple of the copy of `Tuple`.
     pub(super) fn tuple_binary(
         &self,
         node: &impl Ranged,

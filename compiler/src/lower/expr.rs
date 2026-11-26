@@ -1573,11 +1573,7 @@ impl<'a> Lowering<'a, '_> {
         if op == ast::Operator::Mod && left.rep() == Rep::Str {
             return self.percent(node, left, (right, right_node));
         }
-        let copies = [left.rep(), right.rep()].map(|rep| self.tuple_copy(rep));
-        if self.tuple_object(left.rep()).is_some()
-            || self.tuple_object(right.rep()).is_some()
-            || matches!(copies, [Some(a), Some(b)] if a != b)
-        {
+        if self.tuple_object(left.rep()).is_some() || self.tuple_object(right.rep()).is_some() {
             return self.tuple_binary(node, op, (left, left_node), (right, right_node));
         }
         if left.rep().class().is_some() || right.rep().class().is_some() {
