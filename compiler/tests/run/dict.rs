@@ -1322,3 +1322,119 @@ fn dict_of_items_that_are_not_pairs_is_unsupported() {
         assert_eq!(unsupported(source), what);
     }
 }
+
+#[test]
+fn update_takes_a_dict_pairs_and_keywords() {
+    same_as_cpython(
+        "update_takes_a_dict_pairs_and_keywords",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n % 2
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, K) and self.n == other.n
+
+                def __repr__(self) -> str:
+                    return 'K' + str(self.n)
+
+
+            def alvo(d: dict[str, int]) -> dict[str, int]:
+                print('alvo')
+                return d
+
+
+            def par(n: int) -> tuple[str, int]:
+                print('par', n)
+                return (str(n), n)
+
+
+            def valor(n: int) -> int:
+                print('valor', n)
+                return n
+
+
+            d = {'a': 1, 'b': 2}
+            print(d.update({'b': 20, 'c': 3}), d)
+            d.update([('d', 4)], e=5, a=10)
+            print(d)
+            d.update(zip('xy', range(2)))
+            d.update(d)
+            d.update()
+            d.update(z=0)
+            print(d)
+            alvo(d).update(map(par, range(3)), w=valor(9))
+            alvo(d).update(((str(n), par(n)[1]) for n in range(3)), w=valor(8))
+            print(d)
+            dict.update(d, {'q': 1}, r=2)
+            print(d)
+            vazio: dict[str, int] = {}
+            vazio.update(a=1, b=2, c=3, d=4, e=5, f=6, g=7)
+            print(vazio)
+            e: dict[K, int] = {K(1): 1}
+            e.update({K(3): 3, K(1): 10})
+            print(e)
+            e.update(zip([K(5), K(3)], [5, 30]))
+            print(e)
+            o: dict[int | str, int] = {1: 1}
+            o.update(a=2)
+            o.update([(2, 2)])
+            print(o)
+        "},
+    );
+}
+
+#[test]
+fn update_of_a_dict_that_changes_raises_runtime_error() {
+    same_as_cpython(
+        "update_of_a_dict_that_changes_raises_runtime_error",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    return 0
+
+                def __eq__(self, other: object) -> bool:
+                    global armed
+                    if armed:
+                        armed = False
+                        d[K(5)] = 5
+                    return isinstance(other, K) and self.n == other.n
+
+
+            armed = False
+            keys = [K(i) for i in range(3)]
+            d: dict[K, int] = {}
+            for k in keys:
+                d[k] = k.n
+            e: dict[K, int] = {K(0): 0}
+            armed = True
+            e.update(d)
+        "},
+    );
+}
+
+#[test]
+fn update_with_a_generator_of_objects_is_unsupported() {
+    let source = indoc! {"
+        class K:
+            def __hash__(self) -> int:
+                return 0
+
+
+        d: dict[K, int] = {}
+        d.update((K(), i) for i in range(2))
+    "};
+    assert_eq!(unsupported(source), "a dict of a generator of objects");
+}

@@ -115,6 +115,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 && let Some(file) = self.copy_file(copy)
             {
                 let receiver = self.expr(first)?;
+                if name == "update" && self.is_copy(copy, "dict", "Dict") {
+                    return self.dict_update(call, receiver, rest);
+                }
                 if self.is_set_iterable_method(copy, name) {
                     return self.set_iterable_method(call, name, (first, receiver), rest);
                 }
@@ -148,6 +151,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // of `List` cannot ask of them.
         if name == "sort" && self.list_object(receiver.rep()).is_some() {
             return self.list_sort(call, receiver);
+        }
+        if let Some(class) = receiver.rep().class()
+            && name == "update"
+            && self.is_copy(class, "dict", "Dict")
+        {
+            return self.dict_update(call, receiver, &call.arguments.args);
         }
         if let Some(class) = receiver.rep().class()
             && self.is_set_iterable_method(class, name)

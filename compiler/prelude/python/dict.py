@@ -273,6 +273,17 @@ class Dict[K, V]:
             self[array_get(keys, i)] = array_get(values, i)
         return self
 
+    def update_items(self, keys: Array[K], values: Array[V]) -> None:
+        """Puts each key of `keys` with the value at the same index of `values` in the `dict`, as
+        `dict.update` does with its keyword arguments. CPython puts them in a new `dict`, as
+        `_PyStack_AsDict` does, with room for more than 5 of them from the start, and merges it."""
+        n = array_len(keys)
+        kw: Dict[K, V] = Dict()
+        if n > 5:
+            kw.resize(min((n * 3 + 1) // 2, 1 << 17), True)
+        kw.put_items(keys, values)
+        self.merge(kw)
+
     def __repr__(self) -> str:
         """The `repr` of the `dict`, which is also its `str`. A `dict` inside its own `repr` is
         `{...}`, as in CPython."""

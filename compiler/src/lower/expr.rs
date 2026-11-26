@@ -742,6 +742,38 @@ impl<'a> Lowering<'a, '_> {
         Ok(Expr::block(stmts, dict))
     }
 
+    /// `d.update(x)` of a `dict` or of an iterable of pairs, with keyword
+    /// arguments or not, where `receiver` is the value of `d` and `args`
+    /// are the positional arguments. As in `dict_update_common`, the
+    /// `dict` takes the items of `x` and then merges the keyword arguments.
+    pub(super) fn dict_update(
+        &self,
+        call: &ast::ExprCall,
+        receiver: Expr,
+        args: &[ast::Expr],
+    ) -> Result<Expr, Error> {
+        let class = receiver
+            .rep()
+            .class()
+            .expect("the receiver of a method of Dict");
+        let site = self.site(call.range());
+        let mut stmts = Vec::new();
+        let target = self.hold(&mut stmts, receiver);
+        let (held, arg, keywords) = self.dict_args(call, class, args)?;
+        stmts.extend(held);
+        if let Some(arg) = arg {
+            stmts.push(Stmt::Expr(self.dict_put(class, read(target), arg, site)?));
+        }
+        if let Some([keys, values]) = keywords {
+            let put = self
+                .method_func(class, "update_items")
+                .expect("Dict has update_items");
+            let put = self.call_own(put, read(target), vec![keys, values], site);
+            stmts.push(Stmt::Expr(put));
+        }
+        Ok(Expr::block(stmts, Expr::None))
+    }
+
     /// The values of `args` and of the keyword arguments of `call`, a call
     /// that puts items in a `dict` of `class`, in the order of the call.
     /// The positional argument comes as [`Self::dict_arg`] gives it, and
