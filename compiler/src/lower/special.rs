@@ -558,16 +558,8 @@ impl Lowering<'_, '_> {
     /// the arms, to `NotImplemented`. The reflected method of `x`, as
     /// `__gt__` for `<`, gives `x > y`.
     fn builtin_order(&self, (op, side): (Op, Side), reps: [Rep; 2]) -> Result<Vec<Stmt>, Error> {
-        let Op::Compare(cmp) = op else {
+        let Some(cmp) = order_cmp(op, side) else {
             return Ok(Vec::new());
-        };
-        let cmp = match (cmp, side) {
-            (CmpOp::Eq | CmpOp::Ne, _) | (_, Side::Inplace) => return Ok(Vec::new()),
-            (cmp, Side::Direct) => cmp,
-            (CmpOp::Lt, Side::Reflected) => CmpOp::Gt,
-            (CmpOp::Le, Side::Reflected) => CmpOp::Ge,
-            (CmpOp::Gt, Side::Reflected) => CmpOp::Lt,
-            (CmpOp::Ge, Side::Reflected) => CmpOp::Le,
         };
         let kinds = |rep: Rep| match rep {
             Rep::Uniform => vec![Rep::Int, Rep::Float, Rep::Str],
@@ -635,16 +627,8 @@ impl Lowering<'_, '_> {
         reps: [Rep; 2],
         (classes, others): (&[ClassId], &[ClassId]),
     ) -> Result<Vec<Stmt>, Error> {
-        let Op::Compare(cmp) = op else {
+        let Some(cmp) = order_cmp(op, side) else {
             return Ok(Vec::new());
-        };
-        let cmp = match (cmp, side) {
-            (CmpOp::Eq | CmpOp::Ne, _) | (_, Side::Inplace) => return Ok(Vec::new()),
-            (cmp, Side::Direct) => cmp,
-            (CmpOp::Lt, Side::Reflected) => CmpOp::Gt,
-            (CmpOp::Le, Side::Reflected) => CmpOp::Ge,
-            (CmpOp::Gt, Side::Reflected) => CmpOp::Lt,
-            (CmpOp::Ge, Side::Reflected) => CmpOp::Le,
         };
         let name = match cmp {
             CmpOp::Lt => "lt",
@@ -1546,6 +1530,22 @@ pub(super) fn class_pairs_body(reps: [Rep; 2], pairs: Vec<(ClassId, Vec<ClassId>
         .collect();
     body.push(Stmt::Return(Some(Expr::Bool(false))));
     body
+}
+
+/// The order that a method of `side` for `op` compares, with the operands
+/// in their own order, and `None` for an operator that is not an order.
+fn order_cmp(op: Op, side: Side) -> Option<CmpOp> {
+    let Op::Compare(cmp) = op else {
+        return None;
+    };
+    match (cmp, side) {
+        (CmpOp::Eq | CmpOp::Ne, _) | (_, Side::Inplace) => None,
+        (cmp, Side::Direct) => Some(cmp),
+        (CmpOp::Lt, Side::Reflected) => Some(CmpOp::Gt),
+        (CmpOp::Le, Side::Reflected) => Some(CmpOp::Ge),
+        (CmpOp::Gt, Side::Reflected) => Some(CmpOp::Lt),
+        (CmpOp::Ge, Side::Reflected) => Some(CmpOp::Le),
+    }
 }
 
 #[cfg(test)]
