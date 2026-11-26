@@ -645,22 +645,19 @@ impl Lowering<'_, '_> {
             then,
             else_: Vec::new(),
         };
-        let uniform = |value: Expr| {
-            self.coerce(value, Rep::Uniform)
-                .expect("a uniform value holds a bool")
-        };
+        let uniform = |value: Expr| widen(value, Rep::Uniform);
+        let copy = self.uniform_copy().expect("the class Tuple of the prelude");
         let mut arms = Vec::new();
         for &class in classes {
             if self.list_object(Rep::Object(class)).is_some() && others.contains(&class) {
                 let args = vec![exact(0, class), exact(1, class)];
-                let value = self.module_call_at("list", node, name, args, Site::NONE)?;
+                let value = self.list_call_at(node, name, args, Site::NONE)?;
                 let then = vec![Stmt::Return(Some(uniform(value)))];
                 arms.push(test(0, class, vec![test(1, class, then)]));
             }
             if !self.is_tuple_like(class) {
                 continue;
             }
-            let copy = self.prelude_class_named("tuple", "Tuple");
             let mut then = Vec::new();
             for &other in others.iter().filter(|other| self.is_tuple_like(**other)) {
                 let items = |i, class| {
