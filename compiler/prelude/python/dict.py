@@ -251,6 +251,28 @@ class Dict[K, V]:
                     raise RuntimeError("dict mutated during update")
             i += 1
 
+    def from_dict(self, other: Dict[K, V]) -> Dict[K, V]:
+        """Puts the items of `other` in the `dict`, as `merge` does, and gives the `dict`."""
+        self.merge(other)
+        return self
+
+    def from_pairs(self, it: Iter[tuple[K, V]]) -> Dict[K, V]:
+        """Puts each key and value that `it` gives in the `dict`, in order, and gives the `dict`,
+        as `PyDict_MergeFromSeq2` does."""
+        found, pair = it.next()
+        while found:
+            key, value = pair
+            self[key] = value
+            found, pair = it.next()
+        return self
+
+    def put_items(self, keys: Array[K], values: Array[V]) -> Dict[K, V]:
+        """Puts each key of `keys` with the value at the same index of `values` in the `dict`, one
+        after the other, and gives the `dict`, as the keyword arguments of `dict` do."""
+        for i in range(array_len(keys)):
+            self[array_get(keys, i)] = array_get(values, i)
+        return self
+
     def __repr__(self) -> str:
         """The `repr` of the `dict`, which is also its `str`. A `dict` inside its own `repr` is
         `{...}`, as in CPython."""

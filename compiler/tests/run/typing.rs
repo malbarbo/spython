@@ -387,15 +387,18 @@ fn a_type_as_a_value_is_unsupported() {
 }
 
 #[test]
-fn a_call_of_an_alias_of_a_class_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
+fn a_call_of_an_alias_of_a_builtin_class_makes_an_object_of_the_class() {
+    same_as_cpython(
+        "a_call_of_an_alias_of_a_builtin_class_makes_an_object_of_the_class",
+        indoc! {"
             from typing import TypeAlias
 
+            IntList = list[int]
             Contagem: TypeAlias = dict[str, int]
-            print(Contagem({'a': 1}))
-        "}),
-        "a call of a type alias"
+            xs = [1, 2]
+            d = {'a': 1}
+            print(IntList(xs), IntList(xs) is xs, Contagem(d), Contagem(d) is d)
+        "},
     );
 }
 

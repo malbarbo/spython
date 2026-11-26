@@ -1175,3 +1175,150 @@ fn a_tuple_with_a_list_in_a_uniform_key_raises_unhashable() {
         "},
     );
 }
+
+#[test]
+fn dict_makes_a_dict_of_a_dict_of_pairs_and_of_keywords() {
+    same_as_cpython(
+        "dict_makes_a_dict_of_a_dict_of_pairs_and_of_keywords",
+        indoc! {"
+            vazio: dict[str, int] = dict()
+            print(vazio)
+            d = {'a': 1, 'b': 2}
+            e = dict(d)
+            e['c'] = 3
+            print(d, e, e is d)
+            print(dict([('a', 1), ('b', 2)]), dict(zip('abc', range(3))))
+            print(dict(enumerate('xyz')), dict(d.items()), dict((('a', 1), ('b', 2))))
+            print(dict(a=1, b=2), dict([('a', 1)], b=2, a=5), dict(d, z=0))
+            print(dict((str(i), i * i) for i in range(4)))
+            pares: list[tuple[str, bool]] = [('a', True)]
+            f: dict[str, int] = dict(pares)
+            print(f)
+            g: dict[str, object] = dict([('a', 1), ('b', 'x')])
+            print(g, dict([((1, 2), 'a')]))
+            muitos: dict[int, int] = {}
+            for i in range(30):
+                muitos[i] = i
+            for i in range(0, 30, 2):
+                muitos.pop(i)
+            print(dict(muitos))
+        "},
+    );
+}
+
+#[test]
+fn dict_runs_its_arguments_before_it_takes_the_items() {
+    same_as_cpython(
+        "dict_runs_its_arguments_before_it_takes_the_items",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n % 2
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, K) and self.n == other.n
+
+                def __repr__(self) -> str:
+                    return 'K' + str(self.n)
+
+
+            def par(n: int) -> tuple[str, int]:
+                print('par', n)
+                return (str(n), n)
+
+
+            def chave(n: int) -> tuple[K, int]:
+                print('chave', n)
+                return (K(n), n)
+
+
+            def valor(n: int) -> int:
+                print('valor', n)
+                return n
+
+
+            print(dict(map(par, range(3)), x=valor(9)))
+            print(dict(((str(n), par(n)[1]) for n in range(3)), x=valor(9)))
+            d = dict(map(chave, range(4)))
+            print(d)
+            print(dict(d))
+            print(dict(zip([K(1), K(1)], 'ab')))
+        "},
+    );
+}
+
+#[test]
+fn dict_of_a_dict_that_changes_raises_runtime_error() {
+    same_as_cpython(
+        "dict_of_a_dict_that_changes_raises_runtime_error",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    return 0
+
+                def __eq__(self, other: object) -> bool:
+                    global armed
+                    if armed:
+                        armed = False
+                        d[K(5)] = 5
+                    return isinstance(other, K) and self.n == other.n
+
+
+            armed = False
+            keys = [K(i) for i in range(3)]
+            d: dict[K, int] = {}
+            for k in keys:
+                d[k] = k.n
+            d.pop(keys[2])
+            armed = True
+            e = dict(d)
+        "},
+    );
+}
+
+#[test]
+fn dict_of_items_that_are_not_pairs_is_unsupported() {
+    for (source, what) in [
+        (
+            "print(dict([['a', 'b']]))\n",
+            "a dict of items of this type",
+        ),
+        (
+            indoc! {"
+                d = {'a': 1}
+                print(dict(**d))
+            "},
+            "a call of dict with ** arguments",
+        ),
+        (
+            indoc! {"
+                class K:
+                    n: int
+
+                    def __init__(self, n: int) -> None:
+                        self.n = n
+
+                    def __hash__(self) -> int:
+                        return self.n
+
+
+                print(dict((K(n), n) for n in range(3)))
+            "},
+            "a dict of a generator of objects",
+        ),
+    ] {
+        assert_eq!(unsupported(source), what);
+    }
+}

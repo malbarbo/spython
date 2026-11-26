@@ -354,6 +354,7 @@ impl<'a> Lowering<'a, '_> {
             Some("tuple") => self.tuple_builtin(call),
             Some("set") => self.set_call(call),
             Some("frozenset") => self.frozenset_call(call),
+            Some("dict") => self.dict_call(call),
             Some("min") => self.min_max(call, MinMaxOp::Min),
             Some("max") => self.min_max(call, MinMaxOp::Max),
             Some("sum") => self.sum(call),
@@ -709,6 +710,126 @@ impl<'a> Lowering<'a, '_> {
             arg => self.new_set(call, set, arg)?,
         };
         Ok(self.new_copy(class, vec![set], site))
+    }
+
+    /// `dict()` or `dict(x)` of a `dict` or of an iterable of pairs, each
+    /// with keyword arguments or not, a new `dict` of the type that the
+    /// checker gives the call. The arguments run first. Then the `dict`
+    /// takes the items of `x` and the keyword arguments, in order, as
+    /// `dict_vectorcall` does.
+    fn dict_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let class = self
+            .copy_of(call)
+            .filter(|&class| self.is_copy(class, "dict", "Dict"))
+            .ok_or_else(|| unsupported(call, "a dict of this type"))?;
+        let object = Rep::Object(class);
+        let site = self.site(call.range());
+        let method = |name, args| {
+            let func = self.method_func(class, name).expect("a method of Dict");
+            generated_call(func, args, object, site)
+        };
+        let arg = match &call.arguments.args[..] {
+            [] => None,
+            [arg] if !arg.is_starred_expr() => Some(arg),
+            _ => return Err(unsupported(call, "a call of dict with these arguments")),
+        };
+        let (mut stmts, held) = match arg {
+            Some(arg) => {
+                let (stmts, value) = self.dict_arg(call, class, arg)?;
+                (stmts, Some((arg, value)))
+            }
+            None => (Vec::new(), None),
+        };
+        let put = self
+            .method_func(class, "put_items")
+            .expect("Dict has put_items");
+        let params = self.funcs.borrow().get(put).params.clone();
+        let [_, Rep::Array(key_array), Rep::Array(value_array)] = params[..] else {
+            unreachable!("put_items takes an array of keys and an array of values");
+        };
+        let (key_rep, value_rep) = (
+            self.array_arg(key_array).rep,
+            self.array_arg(value_array).rep,
+        );
+        let (mut keys, mut values) = (Vec::new(), Vec::new());
+        for keyword in &call.arguments.keywords {
+            let Some(name) = &keyword.arg else {
+                return Err(unsupported(keyword, "a call of dict with ** arguments"));
+            };
+            let key = self
+                .coerce(Expr::Str(name.id.to_string()), key_rep)
+                .ok_or_else(|| unsupported(keyword, "a key of this type"))?;
+            keys.push(key);
+            let value = self.literal_item(&keyword.value, value_rep)?;
+            values.push(self.kept(&mut stmts, value));
+        }
+        let mut dict = self.new_copy(class, Vec::new(), site);
+        if let Some((arg, value)) = held {
+            dict = if value.rep() == object {
+                method("from_dict", vec![dict, value])
+            } else {
+                let it = self.iter_from(arg, value, self.site(arg.range()))?;
+                method("from_pairs", vec![dict, it])
+            };
+        }
+        if !keys.is_empty() {
+            let keys = Expr::Array {
+                array: key_array,
+                items: keys,
+            };
+            let values = Expr::Array {
+                array: value_array,
+                items: values,
+            };
+            dict = method("put_items", vec![dict, keys, values]);
+        }
+        Ok(Expr::block(stmts, dict))
+    }
+
+    /// The value of `arg`, the positional argument of the call `call` of
+    /// `dict` that makes a `dict` of `class`, as [`Self::held_iterable`]
+    /// gives it. CPython merges an
+    /// object with a method `keys` as a mapping, and the compiler takes a
+    /// `dict` of the type of the call alone. A generator takes the `hash`
+    /// of each key after it makes all the pairs, so its keys have to be
+    /// values whose `hash` calls no method.
+    fn dict_arg(
+        &self,
+        call: &ast::ExprCall,
+        class: ClassId,
+        arg: &ast::Expr,
+    ) -> Result<(Vec<Stmt>, Expr), Error> {
+        if let ast::Expr::Generator(generator) = arg {
+            let elts = match &*generator.elt {
+                ast::Expr::Tuple(pair) => &pair.elts[..],
+                _ => &[],
+            };
+            let [key, _] = elts else {
+                return Err(unsupported(arg, "a dict of a generator of this type"));
+            };
+            if !self.classes_in(expr_shape(self.model(), key)).is_empty() {
+                return Err(unsupported(arg, "a dict of a generator of objects"));
+            }
+        }
+        let (stmts, value) = self.held_iterable(call, arg)?;
+        if value.rep() == Rep::Object(class) || arg.is_generator_expr() {
+            return Ok((stmts, value));
+        }
+        let shape = expr_shape(self.model(), arg);
+        let classes = self.classes_in(shape.clone());
+        if classes
+            .iter()
+            .any(|&other| self.is_copy(other, "dict", "Dict"))
+        {
+            return Err(unsupported(arg, "a dict of a mapping of this type"));
+        }
+        if !shape
+            .and_then(|shape| self.item_shape(shape))
+            .is_some_and(|item| is_pair(&item))
+        {
+            return Err(unsupported(arg, "a dict of items of this type"));
+        }
+        Ok((stmts, value))
     }
 
     /// `list()`, an empty list, or `list(x)`, a new list of the items of
@@ -2161,4 +2282,14 @@ pub(super) fn joined(mut parts: Vec<Expr>, site: Site) -> Expr {
         return Expr::Join { parts, site };
     }
     parts.pop().unwrap_or_else(|| Expr::Str(String::new()))
+}
+
+/// Returns `true` if each value of `shape` is a tuple of two items, `false`
+/// otherwise.
+fn is_pair(shape: &Shape) -> bool {
+    match shape {
+        Shape::Tuple(items) => items.len() == 2,
+        Shape::Union(shapes) => shapes.iter().all(is_pair),
+        _ => false,
+    }
 }

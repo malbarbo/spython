@@ -903,7 +903,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The type of the items that a `for` takes from a value of `shape`. A
     /// value of a union takes the items of each type.
-    fn item_shape(&self, shape: Shape) -> Option<Shape> {
+    pub(super) fn item_shape(&self, shape: Shape) -> Option<Shape> {
         match shape {
             Shape::List(item) | Shape::TupleOf(item) | Shape::Set(item) | Shape::Dict(item, _) => {
                 Some(*item)
