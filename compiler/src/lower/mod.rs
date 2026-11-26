@@ -837,7 +837,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     && (from == Rep::Uniform || tuples(rep)) =>
             {
                 let site = self.site(iter.range());
-                (shape.and_then(|shape| self.pattern_value(target, shape, item, site)))
+                (shape.and_then(|shape| self.pattern_value(target, (shape, rep), item, site)))
                     .ok_or_else(|| unsupported(target, "items of this type"))
             }
             _ => Ok(item),
@@ -845,17 +845,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// `item` as a value of `shape`, the type that the checker gives
-    /// `target`, and `None` when no conversion gives it. The program never
-    /// sees a tuple that a pattern unpacks, so a `NamedTuple` may become a
-    /// tuple of another type there, at each level of the pattern.
+    /// `target`, whose rep is `rep`, and `None` when no conversion gives it.
+    /// The program never sees a tuple that a pattern unpacks, so a
+    /// `NamedTuple` may become a tuple of another type there, at each level
+    /// of the pattern.
     fn pattern_value(
         &self,
         target: &ast::Expr,
-        shape: Shape,
+        (shape, rep): (Shape, Rep),
         item: Expr,
         site: Site,
     ) -> Option<Expr> {
-        let rep = self.rep_of(Some(shape.clone()))?;
         let from = item.rep();
         let elts = pattern_elts(target);
         let shapes = match shape {
@@ -892,7 +892,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let held = self.hold(&mut stmts, item);
         let fields = (elts.iter().zip(shapes).enumerate())
             .map(|(i, (elt, shape))| {
-                self.pattern_value(elt, shape, self.field_at(read(held), class, i), site)
+                let rep = self.rep_of(Some(shape.clone()))?;
+                self.pattern_value(elt, (shape, rep), self.field_at(read(held), class, i), site)
             })
             .collect::<Option<Vec<_>>>()?;
         let tuple = self.tuple_class(fields.iter().map(Expr::rep).collect());
