@@ -59,16 +59,6 @@ fn min_and_max_follow_python() {
 }
 
 #[test]
-fn min_and_max_outside_what_the_compiler_covers_have_their_own_message() {
-    assert_eq!(
-        unsupported(indoc! {"
-            print(max('abc'))
-        "}),
-        "min or max of this iterable"
-    );
-}
-
-#[test]
 fn min_and_max_of_values_of_two_types_give_one_of_the_values() {
     same_as_cpython(
         "min_and_max_of_values_of_two_types_give_one_of_the_values",

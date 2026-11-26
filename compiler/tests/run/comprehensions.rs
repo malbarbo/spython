@@ -241,14 +241,10 @@ fn sum_of_ints_stops_at_the_int_limit() {
 }
 
 #[test]
-fn a_consumer_of_another_iterable_is_unsupported() {
-    assert_eq!(
-        unsupported("print(min('abc'))\n"),
-        "min or max of this iterable"
-    );
+fn a_sum_of_tuples_is_unsupported() {
     assert_eq!(
         unsupported("print(sum([(1,)], (0,)))\n"),
-        "sum of a list of this type"
+        "sum of an iterable of this type"
     );
 }
 
@@ -829,6 +825,64 @@ fn min_max_and_sorted_order_uniform_values_by_their_class() {
             show([1, 2, 0.5], 2.5, -1)
             print(sorted([2, 1], key=lambda x: x if x > 1 else 0.5))
             print(sorted(x for x in [2.5, 1]))
+        "},
+    );
+}
+
+/// Each consumer takes the items of an iterator as it needs them, so a
+/// `map` runs between the comparisons of `min` and `max`, and `any` and
+/// `all` stop at the first value that decides.
+#[test]
+fn a_consumer_takes_the_items_of_any_iterable_as_they_come() {
+    same_as_cpython(
+        "a_consumer_takes_the_items_of_any_iterable_as_they_come",
+        indoc! {"
+            class P:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __lt__(self, other: 'P') -> bool:
+                    print('lt', self.n, other.n)
+                    return self.n < other.n
+
+                def __gt__(self, other: 'P') -> bool:
+                    print('gt', self.n, other.n)
+                    return self.n > other.n
+
+                def __repr__(self) -> str:
+                    return f'P({self.n})'
+
+            def mk(n: int) -> P:
+                print('mk', n)
+                return P(n)
+
+            def pos(n: int) -> bool:
+                print('pos', n)
+                return n > 0
+
+            print(min(map(mk, [3, 1, 2])), max(map(mk, [3, 1, 2])))
+            print(any(map(pos, [0, 1, 2])), all(map(pos, [1, 0, 2])))
+            d = {'a': 3, 'b': 1}
+            print(sum(d.values()), sum(range(5)), sum(range(3), 0.5), sum((1, 2.5)))
+            print(min(d), max(d.values()), min(d.items()), max('hello'), min(range(3, 0, -1)))
+            print(min(d, key=lambda k: d[k]), max(d.items(), key=lambda p: p[1]))
+            print(any(d), all(range(3)), any(''), any({0}))
+            print(sum([[1], [2]], [0]), sum(map(lambda x: [x], [1, 2]), [9]))
+
+            def chave(k: str) -> int:
+                print('chave', k)
+                return d[k]
+
+            print(min(d, key=chave))
+
+            def f(x: list[int] | range) -> int:
+                return sum(x) + min(x) + max(x)
+
+            print(f([1, 2]), f(range(1, 3)))
+            vazia: list[int] = []
+            print(max(map(lambda x: x, vazia)))
         "},
     );
 }

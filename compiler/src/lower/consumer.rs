@@ -1,7 +1,7 @@
 //! The builtins that consume an iterable: `sum`, `min`, `max`, `any`,
 //! `all` and `sorted`, which the modules `consumers` and `sort` of the
-//! prelude give, and the method `sort` of a list. Each builtin takes a list
-//! or a generator expression.
+//! prelude give, and the method `sort` of a list. Each builtin takes an
+//! iterable or a generator expression.
 
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
@@ -10,12 +10,13 @@ use ty_python_semantic::types::lowering::expr_shape;
 use super::generator::Consume;
 use super::{Lowering, read, unsupported};
 use crate::Error;
-use crate::ir::{CmpOp, Expr, MinMaxOp, Rep, Stmt};
+use crate::ir::{CmpOp, Expr, MinMaxOp, Rep, Site, Stmt};
 
 impl Lowering<'_, '_> {
-    /// `sum(xs)` or `sum(xs, start)` of a list of numbers, or of a list of
-    /// lists with a list as `start`. A generator gives its first iterable
-    /// before `start`, and its values after, as in CPython.
+    /// `sum(xs)` or `sum(xs, start)` of an iterable of numbers, or of an
+    /// iterable of lists with a list as `start`. As in CPython, the
+    /// iterator comes after `start`, and a generator gives its first
+    /// iterable before `start`, and its values after.
     pub(super) fn sum(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let (arg, start) = match (&*call.arguments.args, &*call.arguments.keywords) {
             ([arg], []) => (arg, None),
@@ -30,28 +31,24 @@ impl Lowering<'_, '_> {
             }
             _ => return Err(unsupported(call, "this call of sum")),
         };
-        let mut stmts = Vec::new();
-        let list = match arg {
-            ast::Expr::Generator(generator) => {
-                let (first, values) = self.generator_call(call, generator, Consume::List)?;
-                stmts = first;
-                values
-            }
-            arg => self.expr(arg)?,
-        };
-        let generator = arg.is_generator_expr();
+        let (mut stmts, value) = self.held_iterable(call, arg)?;
         let start = match start {
             Some(start) => self.expr(start)?,
             None => Expr::Int(0),
         };
+        let it = self.iter_from(arg, value, self.site(arg.range()))?;
         let numbers = || self.is_number_shape(expr_shape(self.model(), call));
-        let name = match (self.list_class(list.rep()), start.rep()) {
-            (_, Rep::Str) => "sum_str",
+        let name = match (self.iterator_item(it.rep()), start.rep()) {
+            // CPython refuses a `str` before it runs the generator.
+            (_, Rep::Str) => {
+                let value = self.module_call(call, "consumers", "sum_str", vec![start])?;
+                return Ok(block(stmts, value));
+            }
             (Some(_), Rep::Int | Rep::Float | Rep::Uniform) if numbers() => "sum_numbers",
             (_, Rep::Bool) => return Err(unsupported(call, "sum with a start of bool")),
-            // The checker says that the uniform items of the list are lists.
+            // The checker says that the uniform items are lists.
             (Some(_), start) if self.list_class(start).is_some() => "sum_lists",
-            (Some(_), _) => return Err(unsupported(arg, "sum of a list of this type")),
+            (Some(_), _) => return Err(unsupported(arg, "sum of an iterable of this type")),
             (None, _) => return Err(unsupported(arg, "sum of this iterable")),
         };
         let start = match name {
@@ -60,39 +57,37 @@ impl Lowering<'_, '_> {
                 .expect("a number in a union"),
             _ => start,
         };
-        let args = if name == "sum_str" {
-            // CPython refuses a `str` before it runs the generator.
-            if !generator {
-                stmts.push(Stmt::Expr(list));
-            }
-            vec![start]
-        } else if generator {
-            // The generator runs after `start`.
-            let start = read(self.hold(&mut stmts, start));
-            vec![list, start]
-        } else {
-            vec![list, start]
-        };
-        let value = self.module_call(call, "consumers", name, args)?;
-        Ok(if stmts.is_empty() {
-            value
-        } else {
-            Expr::Block {
-                stmts,
-                value: Box::new(value),
-            }
-        })
+        let start = read(self.hold(&mut stmts, start));
+        let value = self.module_call(call, "consumers", name, vec![it, start])?;
+        Ok(block(stmts, value))
     }
 
-    /// `min(xs)` or `max(xs)` of `arg`, a list of numbers, of `str`s or of
-    /// objects.
+    /// The value of `arg`, the iterable of the consumer `call`, which
+    /// runs in the statements that come first. A generator expression gives
+    /// its first iterable there, and its values in the list that comes
+    /// after.
+    fn held_iterable(
+        &self,
+        call: &ast::ExprCall,
+        arg: &ast::Expr,
+    ) -> Result<(Vec<Stmt>, Expr), Error> {
+        if let ast::Expr::Generator(generator) = arg {
+            return self.generator_call(call, generator, Consume::List);
+        }
+        let mut stmts = Vec::new();
+        let value = self.expr(arg)?;
+        let value = read(self.hold(&mut stmts, value));
+        Ok((stmts, value))
+    }
+
+    /// `min(xs)` or `max(xs)` of `arg`, an iterable of numbers, of `str`s
+    /// or of objects.
     pub(super) fn min_max_of(
         &self,
         call: &ast::ExprCall,
         arg: &ast::Expr,
         op: MinMaxOp,
     ) -> Result<Expr, Error> {
-        let list = self.consumed_list(call, arg)?;
         // CPython compares each value as the generator gives it, and a
         // method of a class may write between two values.
         if let ast::Expr::Generator(generator) = arg
@@ -102,55 +97,70 @@ impl Lowering<'_, '_> {
         {
             return Err(unsupported(arg, "min or max of a generator of objects"));
         }
-        let list = self.ordered_list(arg, list)?;
-        self.module_call(call, "consumers", min_max_name(op, false), vec![list])
+        let value = self.consumed_list(call, arg)?;
+        let it = self.iter_from(arg, value, self.site(arg.range()))?;
+        self.ordered_items(arg, &it)?;
+        self.module_call(call, "consumers", min_max_name(op, false), vec![it])
     }
 
-    /// `min` or `max` with a `key`, of a list or of two or more values of
-    /// one type, which go in a list. CPython calls `key` for each value as
-    /// it comes, and compares the result with the result of the extreme so
-    /// far, with `<` for `min` and `>` for `max`. A `key` of `None` is no
-    /// key, and then the values themselves need the order.
+    /// `min` or `max` with a `key`, of an iterable or of two or more values
+    /// of one type, which go in a list. CPython calls `key` for each value
+    /// as it comes, and compares the result with the result of the extreme
+    /// so far, with `<` for `min` and `>` for `max`. A `key` of `None` is no
+    /// key, and then the values themselves need the order. The iterator
+    /// comes after `key`, as in CPython.
     pub(super) fn min_max_key(&self, call: &ast::ExprCall, op: MinMaxOp) -> Result<Expr, Error> {
-        let key = match &*call.arguments.keywords {
-            [keyword]
-                if keyword
-                    .arg
-                    .as_ref()
-                    .is_some_and(|arg| arg.as_str() == "key") =>
-            {
-                self.optional_key(&keyword.value)?
-            }
-            _ => return Err(unsupported(call, "min or max with these keyword arguments")),
+        let [keyword] = &*call.arguments.keywords else {
+            return Err(unsupported(call, "min or max with these keyword arguments"));
         };
-        let list = match &*call.arguments.args {
+        if keyword.arg.as_ref().is_none_or(|arg| arg.as_str() != "key") {
+            return Err(unsupported(call, "min or max with these keyword arguments"));
+        }
+        let site = self.site(call.range());
+        let mut stmts = Vec::new();
+        let value = match &*call.arguments.args {
             [] => return Err(unsupported(call, "min or max of an iterable")),
             // CPython calls `key` for each value as the generator gives it.
             [arg] if arg.is_generator_expr() => {
                 return Err(unsupported(arg, "min or max of a generator with a key"));
             }
             [arg] => {
-                let list = self.expr(arg)?;
-                match key {
-                    None => self.ordered_list(arg, list)?,
-                    Some(_) if self.list_item_of(list.rep()).is_some() => list,
-                    Some(_) => return Err(unsupported(arg, "min or max of this iterable")),
-                }
+                let value = self.expr(arg)?;
+                Ok(read(self.hold(&mut stmts, value)))
             }
             args => {
                 let items = args
                     .iter()
                     .map(|arg| self.expr(arg))
                     .collect::<Result<Vec<_>, _>>()?;
-                self.values_list(call, items, key.is_none())?
+                Err(items)
             }
         };
+        let key = self.optional_key(&keyword.value)?;
+        let key = key.map(|key| read(self.hold(&mut stmts, key)));
+        let it = match (value, &*call.arguments.args) {
+            (Ok(value), [arg]) => {
+                let it = self.iter_from(arg, value, self.site(arg.range()))?;
+                match key {
+                    None => self.ordered_items(arg, &it)?,
+                    Some(_) if self.iterator_item(it.rep()).is_some() => {}
+                    Some(_) => return Err(unsupported(arg, "min or max of this iterable")),
+                }
+                it
+            }
+            (Err(items), _) => {
+                let list = self.values_list(call, items, key.is_none())?;
+                self.list_iter(list, site)
+            }
+            (Ok(_), _) => unreachable!("one value is one argument"),
+        };
         let name = min_max_name(op, key.is_some());
-        let args = std::iter::once(list).chain(key).collect();
-        self.module_call(call, "consumers", name, args)
+        let args = std::iter::once(it).chain(key).collect();
+        let value = self.module_call(call, "consumers", name, args)?;
+        Ok(block(stmts, value))
     }
 
-    /// `any(xs)` or `all(xs)`, which `consume` gives, of a list or of a
+    /// `any(xs)` or `all(xs)`, which `consume` gives, of an iterable or of a
     /// generator expression, whose function stops at the first value that
     /// decides.
     pub(super) fn any_all(&self, call: &ast::ExprCall, consume: Consume) -> Result<Expr, Error> {
@@ -171,16 +181,25 @@ impl Lowering<'_, '_> {
             }
             return self.generator(call, generator, consume);
         }
-        let list = self.expr(arg)?;
-        if self.list_class(list.rep()).is_none() {
-            return Err(unsupported(arg, "any or all of this iterable"));
-        }
+        let value = self.expr(arg)?;
+        let it = self.iter_from(arg, value, self.site(arg.range()))?;
         let name = match consume {
             Consume::Any => "any_of",
             Consume::All => "all_of",
             Consume::List => unreachable!("any or all"),
         };
-        self.module_call(call, "consumers", name, vec![list])
+        self.module_call(call, "consumers", name, vec![it])
+    }
+}
+
+/// `value` after `stmts`.
+fn block(stmts: Vec<Stmt>, value: Expr) -> Expr {
+    if stmts.is_empty() {
+        return value;
+    }
+    Expr::Block {
+        stmts,
+        value: Box::new(value),
     }
 }
 
@@ -270,7 +289,15 @@ impl Lowering<'_, '_> {
         items: Vec<Expr>,
     ) -> Result<Expr, Error> {
         let list = self.values_list(call, items, true)?;
-        self.module_call(call, "consumers", min_max_name(op, false), vec![list])
+        let it = self.list_iter(list, self.site(call.range()));
+        self.module_call(call, "consumers", min_max_name(op, false), vec![it])
+    }
+
+    /// A new iterator over `list`, a list.
+    fn list_iter(&self, list: Expr, site: Site) -> Expr {
+        let class = list.rep().class().expect("a list");
+        let iter = self.method_func(class, "iter").expect("List has iter");
+        self.call_own(iter, list, Vec::new(), site)
     }
 
     /// A new list of `items`, the values of `min` or `max` of `call`, which
@@ -302,12 +329,12 @@ impl Lowering<'_, '_> {
         Ok(self.list_from(list, items, self.site(ruff_text_size::Ranged::range(call))))
     }
 
-    /// `list`, the value of `arg`, the list of `min` or `max`, which has to
-    /// hold items that the prelude compares.
-    fn ordered_list(&self, arg: &ast::Expr, list: Expr) -> Result<Expr, Error> {
-        match self.list_item_of(list.rep()) {
-            Some(item) if self.is_ordered(item) => Ok(list),
-            Some(_) => Err(unsupported(arg, "min or max of a list of this type")),
+    /// Checks that `it`, the iterator over `arg`, the iterable of `min` or
+    /// `max`, gives items that the prelude compares.
+    fn ordered_items(&self, arg: &ast::Expr, it: &Expr) -> Result<(), Error> {
+        match self.iterator_item(it.rep()) {
+            Some(item) if self.is_ordered(item) => Ok(()),
+            Some(_) => Err(unsupported(arg, "min or max of an iterable of this type")),
             None => Err(unsupported(arg, "min or max of this iterable")),
         }
     }

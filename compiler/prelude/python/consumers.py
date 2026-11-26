@@ -1,56 +1,61 @@
-"""The builtins that consume a list: `sum`, `min`, `max`, `any` and `all`. Each one reads the
-length of the list at each turn, as the iterator of a list does."""
+"""The builtins that consume an iterable: `sum`, `min`, `max`, `any` and `all`. Each one takes
+the items from an iterator as it needs them, as CPython does."""
 
 # The checker of spython takes `Callable` from `typing` alone.
 from typing import Callable  # noqa: UP035
 
 from __spython_prelude__.intrinsics import Number, Ordered
+from __spython_prelude__.iterators import Iter
 from __spython_prelude__.math import isfinite
 
 
-def sum_numbers(xs: list[Number], start: Number) -> Number:
-    """`sum(xs, start)` of a list of numbers, as in CPython 3.12. The sum stays an `int` while
-    the items are `int` or `bool`. The first `float` turns it into a `float`, and from there each
-    `float` goes in with the compensation of Neumaier, and each `int` goes in without it."""
-    i = 0
+def sum_numbers(it: Iter[object], start: Number) -> Number:
+    """`sum(xs, start)` of numbers, as in CPython 3.12. The sum stays an `int` while the items
+    are `int` or `bool`. The first `float` turns it into a `float`, and from there each `float`
+    goes in with the compensation of Neumaier, and each `int` goes in without it. The items are
+    `object`, since the type `Iter[Number]` gives them is `float` alone."""
+    n = 0
     total = 0.0
+    exact = isinstance(start, int)
     if isinstance(start, int):
         n = start
-        while True:
-            if i == len(xs):
-                return n
-            x = xs[i]
-            i += 1
-            if isinstance(x, float):
-                total = n + x
-                break
-            n = n + x
     else:
         total = start
     c = 0.0
-    while i < len(xs):
-        x = xs[i]
+    found, x = it.next()
+    while found:
         if isinstance(x, float):
-            t = total + x
-            if abs(total) >= abs(x):
-                c += (total - t) + x
+            if exact:
+                exact = False
+                total = n + x
             else:
-                c += (x - t) + total
-            total = t
-        else:
-            total += x
-        i += 1
+                t = total + x
+                if abs(total) >= abs(x):
+                    c += (total - t) + x
+                else:
+                    c += (x - t) + total
+                total = t
+        elif isinstance(x, int):
+            if exact:
+                n = n + x
+            else:
+                total += x
+        found, x = it.next()
+    if exact:
+        return n
     if c != 0.0 and isfinite(c):
         total += c
     return total
 
 
-def sum_lists[T](xs: list[list[T]], start: list[T]) -> list[T]:
-    """`sum(xs, start)` of a list of lists, which makes a new list at each step, and gives back
-    `start` itself for an empty list."""
+def sum_lists[T](it: Iter[list[T]], start: list[T]) -> list[T]:
+    """`sum(xs, start)` of lists, which makes a new list at each step, and gives back `start`
+    itself when `it` gives no list."""
     total = start
-    for x in xs:
+    found, x = it.next()
+    while found:
         total = total + x
+        found, x = it.next()
     return total
 
 
@@ -59,82 +64,80 @@ def sum_str(start: str) -> str:
     raise TypeError("sum() can't sum strings [use ''.join(seq) instead]")
 
 
-def min_of[T: Ordered](xs: list[T]) -> T:
+def min_of[T: Ordered](it: Iter[T]) -> T:
     """`min(xs)`, the first item that no later item is less than."""
-    if len(xs) == 0:
+    found, best = it.next()
+    if not found:
         raise ValueError("min() iterable argument is empty")
-    best = xs[0]
-    first = True
-    for x in xs:
-        if first:
-            first = False
+    found, x = it.next()
+    while found:
         # The compiler takes `min(best, x)` of no object, and T may be a class.
-        elif x < best:  # noqa: PLR1730
+        if x < best:  # noqa: PLR1730
             best = x
+        found, x = it.next()
     return best
 
 
-def max_of[T: Ordered](xs: list[T]) -> T:
+def max_of[T: Ordered](it: Iter[T]) -> T:
     """`max(xs)`, the first item that no later item is greater than."""
-    if len(xs) == 0:
+    found, best = it.next()
+    if not found:
         raise ValueError("max() iterable argument is empty")
-    best = xs[0]
-    first = True
-    for x in xs:
-        if first:
-            first = False
+    found, x = it.next()
+    while found:
         # The compiler takes `max(best, x)` of no object, and T may be a class.
-        elif x > best:  # noqa: PLR1730
+        if x > best:  # noqa: PLR1730
             best = x
+        found, x = it.next()
     return best
 
 
-def min_key[T, K: Ordered](xs: list[T], key: Callable[[T], K]) -> T:
+def min_key[T, K: Ordered](it: Iter[T], key: Callable[[T], K]) -> T:
     """`min(xs, key=key)`, the first item whose key no later key is less than. `key` runs once
     for each item, before the comparison of its result."""
-    if len(xs) == 0:
+    found, best = it.next()
+    if not found:
         raise ValueError("min() iterable argument is empty")
-    best = xs[0]
     best_key = key(best)
-    first = True
-    for x in xs:
-        if first:
-            first = False
-            continue
+    found, x = it.next()
+    while found:
         k = key(x)
         if k < best_key:
             best = x
             best_key = k
+        found, x = it.next()
     return best
 
 
-def max_key[T, K: Ordered](xs: list[T], key: Callable[[T], K]) -> T:
+def max_key[T, K: Ordered](it: Iter[T], key: Callable[[T], K]) -> T:
     """`max(xs, key=key)`, the first item whose key no later key is greater than."""
-    if len(xs) == 0:
+    found, best = it.next()
+    if not found:
         raise ValueError("max() iterable argument is empty")
-    best = xs[0]
     best_key = key(best)
-    first = True
-    for x in xs:
-        if first:
-            first = False
-            continue
+    found, x = it.next()
+    while found:
         k = key(x)
         if k > best_key:
             best = x
             best_key = k
+        found, x = it.next()
     return best
 
 
-def any_of[T](xs: list[T]) -> bool:
-    for x in xs:
+def any_of[T](it: Iter[T]) -> bool:
+    found, x = it.next()
+    while found:
         if x:
             return True
+        found, x = it.next()
     return False
 
 
-def all_of[T](xs: list[T]) -> bool:
-    for x in xs:
+def all_of[T](it: Iter[T]) -> bool:
+    found, x = it.next()
+    while found:
         if not x:
             return False
+        found, x = it.next()
     return True
