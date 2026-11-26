@@ -115,6 +115,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 && let Some(file) = self.copy_file(copy)
             {
                 let receiver = self.expr(first)?;
+                if self.is_set_iterable_method(copy, name) {
+                    return self.set_iterable_method(call, name, (first, receiver), rest);
+                }
                 return self.copy_method_call(call, (attr, rest), receiver, (copy, file));
             }
             let unit = builtin_module(&class, name)
@@ -145,6 +148,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // of `List` cannot ask of them.
         if name == "sort" && self.list_object(receiver.rep()).is_some() {
             return self.list_sort(call, receiver);
+        }
+        if let Some(class) = receiver.rep().class()
+            && self.is_set_iterable_method(class, name)
+        {
+            return self.set_iterable_method(
+                call,
+                name,
+                (&attr.value, receiver),
+                &call.arguments.args,
+            );
         }
         if let Some(class) = receiver.rep().class()
             && let Some(file) = self.copy_file(class)

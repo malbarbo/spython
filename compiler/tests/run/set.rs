@@ -695,3 +695,81 @@ fn a_set_of_a_generator_of_objects_is_unsupported() {
         "a set of a generator of objects"
     );
 }
+
+#[test]
+fn update_and_union_take_any_iterable() {
+    same_as_cpython(
+        "update_and_union_take_any_iterable",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, K) and other.n == self.n
+
+                def __repr__(self) -> str:
+                    return f'K({self.n})'
+
+            def m(n: int) -> K:
+                print('m', n)
+                return K(n)
+
+            s = {K(1), K(9)}
+            s.update([K(17), K(1)], {K(2)}, map(m, [3, 9]))
+            print(s)
+            s.update({K(25): 0}, frozenset({K(4)}))
+            print(s)
+            print(s.union(s), s.union([K(33)], s))
+            f = frozenset({K(5)})
+            print(f.union(f, [K(13)]))
+            s.update()
+            s.update(s)
+            print(s, set.union(s, [K(41)]))
+
+            a = {i * 8 for i in range(5)}
+            a.update(range(3), 'ab' and [7], (i * 16 for i in range(4)))
+            print(a)
+            b = {1, 2, 3}
+            print(b.union(b), b.union(b, b), b | b)
+            t = {i for i in range(5)}
+            t.update(t, t)
+            print(t, t.union({7: 'x'}), frozenset(t).union(t, frozenset(t)))
+            c = frozenset({1, 2})
+            print(c.union(c), c.union(c) is c)
+
+            def g(x: list[int] | range) -> set[int]:
+                r = {0}
+                r.update(x)
+                return r
+
+            def h(x: set[int] | list[int], y: set[int]) -> set[int]:
+                return y.union(x)
+
+            print(g([1, 1]), g(range(2)), h(b, b), h([5], b))
+        "},
+    );
+}
+
+#[test]
+fn update_with_a_generator_of_objects_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class K:
+                def __hash__(self) -> int:
+                    print('hash')
+                    return 1
+
+            s = {K()}
+            s.update(K() for _ in range(2))
+        "}),
+        "a generator of objects in a method of set"
+    );
+}
