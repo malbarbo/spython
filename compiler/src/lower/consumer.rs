@@ -62,24 +62,6 @@ impl Lowering<'_, '_> {
         Ok(Expr::block(stmts, value))
     }
 
-    /// The value of `arg`, the iterable of the consumer `call`, which
-    /// runs in the statements that come first. A generator expression gives
-    /// its first iterable there, and its values in the list that comes
-    /// after.
-    fn held_iterable(
-        &self,
-        call: &ast::ExprCall,
-        arg: &ast::Expr,
-    ) -> Result<(Vec<Stmt>, Expr), Error> {
-        if let ast::Expr::Generator(generator) = arg {
-            return self.generator_call(call, generator, Consume::List);
-        }
-        let mut stmts = Vec::new();
-        let value = self.expr(arg)?;
-        let value = read(self.hold(&mut stmts, value));
-        Ok((stmts, value))
-    }
-
     /// `min(xs)` or `max(xs)` of `arg`, an iterable of numbers, of `str`s
     /// or of objects.
     pub(super) fn min_max_of(
@@ -128,8 +110,9 @@ impl Lowering<'_, '_> {
                 return Err(unsupported(arg, "min or max of a generator with a key"));
             }
             [arg] => {
-                let value = self.expr(arg)?;
-                Ok(read(self.hold(&mut stmts, value)))
+                let (held, value) = self.held_iterable(call, arg)?;
+                stmts = held;
+                Ok(value)
             }
             args => {
                 let mut items = Vec::new();
@@ -215,20 +198,15 @@ impl Lowering<'_, '_> {
         let [arg] = &*call.arguments.args else {
             return Err(unsupported(call, "a call of sorted with these arguments"));
         };
-        let (mut stmts, items) = match arg {
-            ast::Expr::Generator(generator) => {
-                self.generator_call(call, generator, Consume::List)?
+        let (mut stmts, value) = self.held_iterable(call, arg)?;
+        let items = match arg {
+            ast::Expr::Generator(_) => value,
+            _ if self.list_class(value.rep()).is_some() => {
+                let (key, reverse) = self.sort_options(call)?;
+                let sorted = self.sort_call(call, value, key, reverse, true)?;
+                return Ok(Expr::block(stmts, sorted));
             }
-            arg => {
-                let value = self.expr(arg)?;
-                if self.list_class(value.rep()).is_some() {
-                    let (key, reverse) = self.sort_options(call)?;
-                    return self.sort_call(call, value, key, reverse, true);
-                }
-                let mut stmts = Vec::new();
-                let value = read(self.hold(&mut stmts, value));
-                (stmts, self.items_list(arg, value)?)
-            }
+            _ => self.items_list(arg, value)?,
         };
         let (key, reverse) = self.sort_options(call)?;
         let key = key.map(|key| read(self.hold(&mut stmts, key)));

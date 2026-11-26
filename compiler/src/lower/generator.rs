@@ -41,6 +41,24 @@ impl Lowering<'_, '_> {
         }
     }
 
+    /// The value of `arg`, the iterable of the consumer `call`, which
+    /// runs in the statements that come first. A generator expression gives
+    /// its first iterable there, and its values in the list that comes
+    /// after.
+    pub(super) fn held_iterable(
+        &self,
+        call: &ast::ExprCall,
+        arg: &ast::Expr,
+    ) -> Result<(Vec<Stmt>, Expr), Error> {
+        if let ast::Expr::Generator(generator) = arg {
+            return self.generator_call(call, generator, Consume::List);
+        }
+        let mut stmts = Vec::new();
+        let value = self.expr(arg)?;
+        let value = read(self.hold(&mut stmts, value));
+        Ok((stmts, value))
+    }
+
     /// The call at `call` of the function of `generator`, which gives what
     /// `consume` asks.
     pub(super) fn generator(

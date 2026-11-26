@@ -795,18 +795,16 @@ impl<'a> Lowering<'a, '_> {
             let func = self.method_func(class, name).expect("a method of Set");
             generated_call(func, args, object, site)
         };
-        let value = match arg {
-            ast::Expr::Generator(generator) => {
-                // CPython takes the `hash` of each value as the generator
-                // gives it, and the `hash` of an object may call a method.
-                let shape = expr_shape(self.model(), &*generator.elt);
-                if !self.classes_in(shape).is_empty() {
-                    return Err(unsupported(arg, "a set of a generator of objects"));
-                }
-                self.generator(call, generator, Consume::List)?
-            }
-            arg => self.expr(arg)?,
-        };
+        // CPython takes the `hash` of each value as the generator gives it,
+        // and the `hash` of an object may call a method.
+        if let ast::Expr::Generator(generator) = arg
+            && !self
+                .classes_in(expr_shape(self.model(), &*generator.elt))
+                .is_empty()
+        {
+            return Err(unsupported(arg, "a set of a generator of objects"));
+        }
+        let value = self.consumed_list(call, arg)?;
         match value.rep().class() {
             _ if value.rep() == object => Ok(method("copy", vec![value])),
             Some(other) if self.is_copy(other, "set", "FrozenSet") => {
