@@ -1759,7 +1759,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             if arms.iter().all(|(_, body)| *body == first) && self.descends(class, receiver) {
                 self.alias(func, first);
             } else {
-                let body = self.dispatch_body(class, arms, &sig.params, sig.ret);
+                let body = self.dispatch_body(class, arms, &sig.params, sig.ret)?;
                 self.define(func, false, body);
             }
         }
@@ -1794,7 +1794,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         mut arms: Vec<(ClassId, FuncId)>,
         params: &[Rep],
         ret: Rep,
-    ) -> Vec<Stmt> {
+    ) -> Result<Vec<Stmt>, Error> {
         // A method of a class of the prelude whose base is a generic class
         // with a type for its type variable, as `Enumerate[T]` is
         // `Iter[tuple[int, T]]`, takes and gives values of other reps than
@@ -1805,26 +1805,28 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let sig = funcs.get(func);
                 (sig.params.clone(), sig.ret)
             };
-            let args = std::iter::once(widen(object, self.self_rep(func)))
+            // A value of `float` may be an `int`, so a uniform value does
+            // not convert to a parameter or a result of `float`.
+            let unsupported = || unsupported(&TextRange::default(), "a method of this type");
+            let args = std::iter::once(Some(widen(object, self.self_rep(func))))
                 .chain(
-                    (params.iter().zip(&own).enumerate().skip(1)).map(|(i, (rep, own))| {
-                        self.convert(param(i, *rep), *own, Site::NONE)
-                            .expect("a parameter that takes the argument of the base")
-                    }),
+                    (params.iter().zip(&own).enumerate().skip(1))
+                        .map(|(i, (rep, own))| self.convert(param(i, *rep), *own, Site::NONE)),
                 )
-                .collect();
+                .collect::<Option<_>>()
+                .ok_or_else(unsupported)?;
             let value = self
                 .convert(
                     generated_call(func, args, own_ret, Site::NONE),
                     ret,
                     Site::NONE,
                 )
-                .expect("a result that the base gives");
-            if ret == Rep::None {
+                .ok_or_else(unsupported)?;
+            Ok(if ret == Rep::None {
                 vec![Stmt::Expr(value), Stmt::Return(None)]
             } else {
                 vec![Stmt::Return(Some(value))]
-            }
+            })
         };
         let default = (arms.iter())
             .map(|(_, func)| *func)
@@ -1832,16 +1834,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(default) = default {
             arms.retain(|(_, func)| *func != default);
         }
-        let mut body = vec![switch(|| own(class), arms, call)];
+        let mut body = vec![try_switch(|| own(class), arms, call)?];
         match default {
-            Some(default) => body.extend(call(default, own(class))),
+            Some(default) => body.extend(call(default, own(class))?),
             None => {
                 if let Some(Stmt::Switch { complete, .. }) = body.first_mut() {
                     *complete = true;
                 }
             }
         }
-        body
+        Ok(body)
     }
 
     /// The function that gives the `str` of an object of exactly `class`,
