@@ -1,6 +1,6 @@
 """The functions of `math` that need no instruction of their own."""
 
-from __spython_prelude__.intrinsics import Number, type_name
+from __spython_prelude__.intrinsics import Number, fma, type_name
 from __spython_prelude__.iterators import Iter
 
 
@@ -201,6 +201,113 @@ def prod(it: Iter[object], start: Number) -> Number:
     if exact:
         return n
     return total
+
+
+def sumprod(p: Iter[object], q: Iter[object]) -> Number:
+    """`math.sumprod(p, q)` of numbers, as `math_sumprod_impl` of CPython 3.13 computes it. A
+    first run of pairs of `int`s goes to an `int` sum. Then a run of pairs with a `float` and a
+    number goes to a sum of triple length, until a pair of another kind or a sum that is not
+    finite. Each pair after that adds its product to the total in the plain way. Each step takes
+    an item from `p` and then one from `q`, and raises when one of them has ended alone. The
+    total is `n` while it is `exact`, and `total` after it turns into a `float`."""
+    n = 0
+    total = 0.0
+    exact = True
+    int_path = True
+    int_total = 0
+    int_in_use = False
+    flt_path = True
+    hi = 0.0
+    lo = 0.0
+    tiny = 0.0
+    flt_in_use = False
+    while True:
+        p_found, x = p.next()
+        q_found, y = q.next()
+        if p_found != q_found:
+            raise ValueError("Inputs are not the same length")
+        finished = not p_found
+        if int_path:
+            # A `bool` takes the plain way, as it is not exactly an `int`.
+            if (
+                not finished
+                and not isinstance(x, bool)
+                and not isinstance(y, bool)
+                and not isinstance(x, float)
+                and not isinstance(y, float)
+            ):
+                int_total = int_total + as_int(x) * as_int(y)
+                int_in_use = True
+                continue
+            int_path = False
+            if int_in_use:
+                if exact:
+                    n = n + int_total
+                else:
+                    total += int_total
+                int_in_use = False
+        if flt_path:
+            if not finished and (isinstance(x, float) or isinstance(y, float)):
+                new_hi, new_lo, new_tiny = tl_fma(
+                    as_float(x), as_float(y), hi, lo, tiny
+                )
+                if isfinite(new_hi):
+                    hi, lo, tiny = new_hi, new_lo, new_tiny
+                    flt_in_use = True
+                    continue
+            flt_path = False
+            if flt_in_use:
+                last_hi, last_lo = two_sum(lo, hi)
+                term = tiny + last_lo + last_hi
+                if exact:
+                    exact = False
+                    total = n + term
+                else:
+                    total += term
+                flt_in_use = False
+        if finished:
+            if exact:
+                return n
+            return total
+        if isinstance(x, float) or isinstance(y, float):
+            term = as_float(x) * as_float(y)
+            if exact:
+                exact = False
+                total = n + term
+            else:
+                total += term
+        elif exact:
+            n = n + as_int(x) * as_int(y)
+        else:
+            total += as_int(x) * as_int(y)
+
+
+def tl_fma(
+    x: float, y: float, hi: float, lo: float, tiny: float
+) -> tuple[float, float, float]:
+    """The sum of `x * y` and the triple length sum `hi + lo + tiny`, as `tl_fma` of CPython."""
+    z = x * y
+    zz = fma(x, y, -z)
+    sm_hi, sm_lo = two_sum(hi, z)
+    r1_hi, r1_lo = two_sum(lo, zz)
+    r2_hi, r2_lo = two_sum(r1_hi, sm_lo)
+    return sm_hi, r2_hi, tiny + r1_lo + r2_lo
+
+
+def two_sum(a: float, b: float) -> tuple[float, float]:
+    """`a + b` and its rounding error, as `dl_sum` of CPython."""
+    x = a + b
+    z = x - a
+    return x, (a - (x - z)) + (b - z)
+
+
+def as_int(x: object) -> int:
+    """`x`, an `int` or a `bool`, as an `int`."""
+    if isinstance(x, float):
+        raise TypeError("must be an int, not float")
+    if isinstance(x, int):
+        return x
+    raise TypeError("must be an int, not " + type_name(x))
 
 
 def as_float(x: object) -> float:

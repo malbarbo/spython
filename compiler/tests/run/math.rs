@@ -1115,3 +1115,60 @@ fn prod_of_ints_stops_at_the_int_limit() {
         "1099511627776",
     );
 }
+
+/// The paths of `math_sumprod_impl`, an `int` sum for a first run of pairs
+/// of `int`s, a sum of triple length for pairs with a `float`, and the plain
+/// sum after a pair of another kind or a sum that is not finite.
+#[test]
+fn sumprod_follows_python() {
+    same_as_cpython(
+        "sumprod_follows_python",
+        indoc! {"
+            import math
+            from math import sumprod
+
+            def seen(x: int) -> int:
+                print('seen', x)
+                return x
+
+            def fseen(x: float) -> float:
+                print('fseen', x)
+                return x
+
+            empty: list[int] = []
+            print(sumprod(empty, empty), sumprod([1, 2, 3], [4, 5, 6]), sumprod([True, True], [3, 4]))
+            print(sumprod([0.1] * 10, [0.1] * 10), sum(x * y for x, y in zip([0.1] * 10, [0.1] * 10)))
+            print(sumprod([1e100, 1.0, -1e100], [1.0, 1.0, 1.0]), sumprod([1.5, 2], [2, True]))
+            print(sumprod([1, 2, 0.5, 3], [1, 1, 0.25, 2]), sumprod([0.5, 1, 1], [0.5, 2, 3]))
+            print(sumprod([1e308, 1e308, -1e308], [10.0, 1.0, 10.0]), sumprod([math.inf, 1.0], [2.0, 3.0]))
+            print(sumprod([math.inf, 2.0], [0.0, 1.0]), sumprod([1e200, 1e200], [1e200, -1e200]))
+            print(sumprod((1, 2), range(2)), sumprod({'a': 2.5}.values(), [4]), sumprod([2.0**-600], [2.0**-600]))
+            print(sumprod([1e-300, 1.0], [1e-300, 2.0**-1000]), sumprod([3.0, 1e16], [1e16, 3.0]))
+            print(sumprod(map(seen, [1, 2]), map(fseen, [0.5, 0.25])))
+        "},
+    );
+}
+
+#[test]
+fn sumprod_of_iterables_of_two_lengths_raises_value_error() {
+    same_as_cpython(
+        "sumprod_of_iterables_of_two_lengths_raises_value_error",
+        indoc! {"
+            import math
+
+            def seen(x: int) -> int:
+                print('seen', x)
+                return x
+
+            print(math.sumprod(map(seen, [1, 2, 3]), [1]))
+        "},
+    );
+}
+
+#[test]
+fn sumprod_of_a_generator_is_unsupported() {
+    assert_eq!(
+        unsupported("import math\n\nprint(math.sumprod((x for x in [1]), [1]))\n"),
+        "sumprod of a generator"
+    );
+}

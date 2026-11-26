@@ -66,6 +66,7 @@ impl<'a> Lowering<'a, '_> {
                 | "modf"
                 | "fsum"
                 | "prod"
+                | "sumprod"
         ) || MathFunc::of(member).is_some()
             || MathFunc2::of(member).is_some()
             || FloatFunc2::of(member).is_some();
@@ -132,6 +133,7 @@ impl<'a> Lowering<'a, '_> {
             },
             ("fsum", [arg], []) => self.fsum(call, arg)?,
             ("prod", [arg], keywords) => self.prod(call, arg, keywords)?,
+            ("sumprod", [p, q], []) => self.sumprod(call, p, q)?,
             ("isqrt", [n], []) => {
                 let args = vec![self.math_int(n)?];
                 self.prelude_call(call, "math", member, args)?
@@ -221,6 +223,33 @@ impl<'a> Lowering<'a, '_> {
         let start = read(self.hold(&mut stmts, start));
         let it = self.iter_from(arg, value, self.site(arg.range()))?;
         let value = self.module_call(call, "math", "prod", vec![it, start])?;
+        Ok(Expr::block(stmts, value))
+    }
+
+    /// `math.sumprod(p, q)` of two iterables of numbers, and not of a
+    /// generator. Both arguments
+    /// run before the iterator of `p`, and that one before the iterator of
+    /// `q`, as in CPython.
+    fn sumprod(&self, call: &ast::ExprCall, p: &ast::Expr, q: &ast::Expr) -> Result<Expr, Error> {
+        for arg in [p, q] {
+            // CPython takes the items of `p` and `q` in turns, and a
+            // generator would give all of its items first.
+            if arg.is_generator_expr() {
+                return Err(unsupported(arg, "sumprod of a generator"));
+            }
+            if !self.is_number_shape(self.items_shape(arg)) {
+                return Err(unsupported(arg, "sumprod of an iterable of this type"));
+            }
+        }
+        let mut stmts = Vec::new();
+        let p_value = self.expr(p)?;
+        let p_value = read(self.hold(&mut stmts, p_value));
+        let q_value = self.expr(q)?;
+        let q_value = read(self.hold(&mut stmts, q_value));
+        let p_it = self.iter_from(p, p_value, self.site(p.range()))?;
+        let p_it = read(self.hold(&mut stmts, p_it));
+        let q_it = self.iter_from(q, q_value, self.site(q.range()))?;
+        let value = self.module_call(call, "math", "sumprod", vec![p_it, q_it])?;
         Ok(Expr::block(stmts, value))
     }
 
