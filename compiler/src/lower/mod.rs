@@ -1806,13 +1806,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             {
                 self.prelude_class(unit, &class.name, args).map(Rep::Object)
             }
-            // CPython raises `TypeError` when it runs for a key or an item
-            // without a `hash`, and the compiler refuses such a type. An
-            // unknown key or item is a uniform value, and its hash raises
-            // the same `TypeError`.
+            // CPython raises `TypeError` for a key without a `hash` when
+            // it runs, and the compiler refuses the type.
             Shape::Dict(key, value) => {
                 let unit = self.prelude_unit("dict")?;
-                if *key != Shape::Any && !self.hashable(&key) {
+                if !self.hashable(&key) {
                     return None;
                 }
                 self.prelude_class(unit, "Dict", vec![*key, *value])
@@ -1820,7 +1818,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             Shape::Set(item) => {
                 let unit = self.prelude_unit("set")?;
-                if *item != Shape::Any && !self.hashable(&item) {
+                if !self.hashable(&item) {
                     return None;
                 }
                 self.prelude_class(unit, "Set", vec![*item])

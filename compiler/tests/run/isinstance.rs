@@ -269,6 +269,27 @@ fn isinstance_finds_items_of_any_type() {
     );
 }
 
+/// The hash of an item that `isinstance` finds is the hash of its value,
+/// and an item without one raises `TypeError` when it runs.
+#[test]
+fn isinstance_finds_items_with_a_hash_or_without_one() {
+    same_as_cpython(
+        "isinstance_finds_items_with_a_hash_or_without_one",
+        indoc! {"
+            def keys(x: object) -> None:
+                if isinstance(x, list):
+                    print(hash(x[0]) == hash(1))
+                    d = {(x[0], 2): 'a'}
+                    print(d[(1, 2)], {x[0], 3})
+                    print({x[-1]: 1})
+
+
+            keys([1, 'b'])
+            keys([1, [2]])
+        "},
+    );
+}
+
 /// `isinstance` with a tuple of classes, nested or empty too, tests each
 /// class, after the check of every name of the tuple.
 #[test]

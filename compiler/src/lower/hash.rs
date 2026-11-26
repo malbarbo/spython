@@ -110,6 +110,9 @@ impl Lowering<'_, '_> {
                 return shapes.iter().all(|shape| self.hashable_in(shape, seen));
             }
             Shape::None => return true,
+            // An unknown type is a uniform value, and the hash of a value
+            // without one raises `TypeError` when it runs, as in CPython.
+            Shape::Any => return true,
             // A tuple has a `hash` when each item has one. The test reads
             // the type of each item, since the class of a tuple serves items
             // of more than one type.
