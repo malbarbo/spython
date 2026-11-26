@@ -919,7 +919,7 @@ impl<'a> Lowering<'a, '_> {
         let value = self.consumed_list(call, arg)?;
         let mut stmts = Vec::new();
         let held = self.hold(&mut stmts, empty());
-        let put = self.set_update_from(class, read(held), (arg, value), site)?;
+        let put = self.set_update_with(class, read(held), (arg, value), site)?;
         stmts.push(Stmt::Expr(put));
         Ok(Expr::block(stmts, read(held)))
     }

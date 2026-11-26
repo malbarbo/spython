@@ -7,7 +7,18 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::{Lowering, read, unsupported};
 use crate::Error;
-use crate::ir::{ClassId, Expr, Site, Stmt};
+use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
+
+/// An argument of a method of a `set`, as `setobject.c` tells them apart.
+enum Other {
+    /// A `set` of the class of the receiver, or the `set` that a
+    /// `frozenset` of the same items holds.
+    Set(Expr),
+    /// A `dict` whose keys are items of the class of the receiver.
+    Dict(Expr),
+    /// The iterator over another iterable.
+    Iter(Expr),
+}
 
 impl Lowering<'_, '_> {
     /// Returns `true` if `name` is a method of `class`, a copy of `Set` or
@@ -23,7 +34,8 @@ impl Lowering<'_, '_> {
     /// The call `call` of the method `name` on `receiver`, the value of
     /// `node`, with `args`, as [`Self::is_set_iterable_method`] says. As in
     /// CPython, the method runs after every argument has its value, and it
-    /// takes the items of each argument in turn.
+    /// takes the items of each argument in turn. A `frozenset` runs the
+    /// method of the `set` that it holds.
     pub(super) fn set_iterable_method(
         &self,
         call: &ast::ExprCall,
@@ -36,8 +48,15 @@ impl Lowering<'_, '_> {
             .rep()
             .class()
             .expect("the receiver of a method of Set");
+        let frozen = self.is_copy(class, "set", "FrozenSet");
         let mut stmts = Vec::new();
-        let held = self.hold(&mut stmts, receiver);
+        let mut so = self.hold(&mut stmts, receiver);
+        if frozen {
+            let body = self.method_func(class, "body").expect("FrozenSet has body");
+            let body = self.call_own(body, read(so), Vec::new(), site);
+            so = self.hold(&mut stmts, body);
+        }
+        let set = so.1.class().expect("a set");
         let mut values = Vec::new();
         for arg in args {
             if arg.is_starred_expr() {
@@ -48,47 +67,92 @@ impl Lowering<'_, '_> {
             stmts.extend(held);
             values.push((arg, value));
         }
-        let frozen = self.is_copy(class, "set", "FrozenSet");
-        let (target, set) = match name {
-            "update" => (held, class),
+        let acc = match name {
+            "update" => so,
             _ => {
-                let copy = if frozen { "thawed" } else { "copy" };
-                let copy = self.method_func(class, copy).expect("a copy of the set");
-                let copy = self.call_own(copy, read(held), Vec::new(), site);
-                let set = copy.rep().class().expect("a set");
-                (self.hold(&mut stmts, copy), set)
+                let copy = self.call_own(self.set_method(set, "copy"), read(so), Vec::new(), site);
+                self.hold(&mut stmts, copy)
             }
         };
         for (arg, value) in values {
-            let put = |value: Expr| {
+            let step = |other| match other {
                 // `union` skips the receiver itself. A `set_merge` of it
                 // would make room for its items again and may grow the table.
-                if name == "union" && value.rep() == held.1 {
+                Other::Set(other) if name == "union" => {
                     let mut stmts = Vec::new();
-                    let other = self.hold(&mut stmts, value);
-                    let put = self.set_update_from(set, read(target), (arg, read(other)), site)?;
+                    let other = self.hold(&mut stmts, other);
+                    let put = Other::Set(read(other));
+                    let put = self.set_update_from(set, read(acc), (arg, put), site)?;
                     stmts.push(Stmt::If {
-                        cond: Expr::Is(Box::new(read(held)), Box::new(read(other))),
+                        cond: Expr::Is(Box::new(read(so)), Box::new(read(other))),
                         then: Vec::new(),
                         else_: vec![Stmt::Expr(put)],
                     });
-                    return Ok(Expr::block(stmts, Expr::None));
+                    Ok(Expr::block(stmts, Expr::None))
                 }
-                let put = self.set_update_from(set, read(target), (arg, value), site)?;
-                Ok(Expr::after(put, Expr::None))
+                other => {
+                    let put = self.set_update_from(set, read(acc), (arg, other), site)?;
+                    Ok(Expr::after(put, Expr::None))
+                }
             };
-            let put = match self.union_reps(&value, arg)? {
-                Some(reps) => self.by_reps([(value, reps)], &|[value]| put(value))?,
-                None => put(value)?,
-            };
-            stmts.push(Stmt::Expr(put));
+            stmts.push(Stmt::Expr(self.each_other(set, (arg, value), &step)?));
         }
         let value = match name {
             "update" => Expr::None,
-            _ if frozen => self.new_copy(class, vec![read(target)], site),
-            _ => read(target),
+            _ => self.frozen_if(frozen, class, read(acc), site),
         };
         Ok(Expr::block(stmts, value))
+    }
+
+    /// The method `name` of `set`, a copy of `Set`.
+    fn set_method(&self, set: ClassId, name: &str) -> FuncId {
+        self.method_func(set, name).expect("a method of Set")
+    }
+
+    /// `set`, or a new `frozenset` of `class` that holds it when `frozen` is
+    /// `true`.
+    fn frozen_if(&self, frozen: bool, class: ClassId, set: Expr, site: Site) -> Expr {
+        if frozen {
+            self.new_copy(class, vec![set], site)
+        } else {
+            set
+        }
+    }
+
+    /// What `step` gives for `value`, the value of `arg`, an argument of a
+    /// method of a `set` of `set`. A value of a union gives a step for each
+    /// of its types.
+    fn each_other(
+        &self,
+        set: ClassId,
+        (arg, value): (&ast::Expr, Expr),
+        step: &dyn Fn(Other) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
+        match self.union_reps(&value, arg)? {
+            Some(reps) => self.by_reps([(value, reps)], &|[value]| {
+                step(self.set_other(set, (arg, value))?)
+            }),
+            None => step(self.set_other(set, (arg, value))?),
+        }
+    }
+
+    /// `value`, the value of `arg`, an argument of a method of a `set` of
+    /// `set`, as an [`Other`].
+    fn set_other(&self, set: ClassId, (arg, value): (&ast::Expr, Expr)) -> Result<Other, Error> {
+        let site = self.site(arg.range());
+        let items = self.iterator_item(Rep::Object(set));
+        let same_items = || self.iterator_item(value.rep()) == items;
+        Ok(match value.rep().class() {
+            Some(other) if other == set => Other::Set(value),
+            Some(other) if self.is_copy(other, "set", "FrozenSet") && same_items() => {
+                let body = self.method_func(other, "body").expect("FrozenSet has body");
+                Other::Set(self.call_own(body, value, Vec::new(), site))
+            }
+            Some(other) if self.is_copy(other, "dict", "Dict") && same_items() => {
+                Other::Dict(value)
+            }
+            _ => Other::Iter(self.iter_from(arg, value, site)?),
+        })
     }
 
     /// Refuses `arg`, an argument of a method of the set `node`, when it is
@@ -118,39 +182,40 @@ impl Lowering<'_, '_> {
     }
 
     /// The call that puts the items of `value`, the value of `arg`, in
-    /// `target`, a `set` of `class`, as `set_update_internal` does. A `set`
-    /// or a `frozenset` gives its slots and a `dict` gives its keys with
-    /// the hashes that each one keeps, and another iterable gives each item
-    /// to `hash` as it comes.
-    pub(super) fn set_update_from(
+    /// `target`, a `set` of `class`.
+    pub(super) fn set_update_with(
         &self,
         class: ClassId,
         target: Expr,
         (arg, value): (&ast::Expr, Expr),
         site: Site,
     ) -> Result<Expr, Error> {
-        let items = self.iterator_item(target.rep());
-        let method = |name| self.method_func(class, name).expect("a method of Set");
-        match value.rep().class() {
-            Some(other) if other == class => {
-                Ok(self.call_own(method("merge"), target, vec![value], site))
+        let other = self.set_other(class, (arg, value))?;
+        self.set_update_from(class, target, (arg, other), site)
+    }
+
+    /// The call that puts the items of `other`, the value of `arg`, in
+    /// `target`, a `set` of `class`, as `set_update_internal` does. A `set`
+    /// gives its slots and a `dict` gives its keys with the hashes that
+    /// each one keeps, and another iterable gives each item to `hash` as it
+    /// comes.
+    fn set_update_from(
+        &self,
+        class: ClassId,
+        target: Expr,
+        (arg, other): (&ast::Expr, Other),
+        site: Site,
+    ) -> Result<Expr, Error> {
+        Ok(match other {
+            Other::Set(other) => {
+                self.call_own(self.set_method(class, "merge"), target, vec![other], site)
             }
-            Some(other)
-                if self.is_copy(other, "set", "FrozenSet")
-                    && self.iterator_item(value.rep()) == items =>
-            {
-                Ok(self.call_own(method("merge_frozen"), target, vec![value], site))
+            Other::Dict(dict) => {
+                self.module_call_at("dict", arg, "keys_into", vec![target, dict], site)?
             }
-            Some(other)
-                if self.is_copy(other, "dict", "Dict")
-                    && self.iterator_item(value.rep()) == items =>
-            {
-                self.module_call_at("dict", arg, "keys_into", vec![target, value], site)
+            Other::Iter(it) => {
+                self.call_own(self.set_method(class, "from_iter"), target, vec![it], site)
             }
-            _ => {
-                let it = self.iter_from(arg, value, self.site(arg.range()))?;
-                Ok(self.call_own(method("from_iter"), target, vec![it], site))
-            }
-        }
+        })
     }
 }
