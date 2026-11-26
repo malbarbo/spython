@@ -786,9 +786,9 @@ impl<'a> Lowering<'a, '_> {
         arg: Option<&ast::Expr>,
     ) -> Result<Expr, Error> {
         let site = self.site(call.range());
-        let empty = self.new_copy(class, Vec::new(), site);
+        let empty = || self.new_copy(class, Vec::new(), site);
         let Some(arg) = arg else {
-            return Ok(empty);
+            return Ok(empty());
         };
         let object = Rep::Object(class);
         let method = |name, args| {
@@ -814,11 +814,11 @@ impl<'a> Lowering<'a, '_> {
                 Ok(generated_call(thawed, vec![value], object, site))
             }
             Some(other) if self.is_copy(other, "dict", "Dict") => {
-                self.module_call(call, "dict", "keys_into", vec![empty, value])
+                self.module_call(call, "dict", "keys_into", vec![empty(), value])
             }
             _ => {
                 let it = self.iter_from(arg, value, self.site(arg.range()))?;
-                Ok(method("from_iter", vec![empty, it]))
+                Ok(method("from_iter", vec![empty(), it]))
             }
         }
     }
