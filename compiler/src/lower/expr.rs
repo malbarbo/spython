@@ -757,18 +757,17 @@ impl<'a> Lowering<'a, '_> {
             ([arg], []) if !arg.is_starred_expr() => arg,
             _ => return Err(unsupported(call, "a call of tuple with these arguments")),
         };
-        let mut value = match arg {
-            ast::Expr::Generator(generator) => self.generator(call, generator, Consume::List)?,
-            arg => self.expr(arg)?,
+        let value = self.consumed_list(call, arg)?;
+        let value = match value.rep() {
+            Rep::Object(class) if self.is_tuple_like(class) && !self.may_be_named(class) => value,
+            rep if self.list_class(rep).is_some() => {
+                self.module_call(call, "tuple", "list_tuple", vec![value])?
+            }
+            _ => {
+                let it = self.iter_from(arg, value, self.site(arg.range()))?;
+                self.module_call(call, "tuple", "tuple_of", vec![it])?
+            }
         };
-        if !value
-            .rep()
-            .class()
-            .is_some_and(|class| self.is_tuple_like(class) && !self.may_be_named(class))
-        {
-            let it = self.iter_from(arg, value, self.site(arg.range()))?;
-            value = self.module_call(call, "tuple", "tuple_of", vec![it])?;
-        }
         self.coerce(value, rep)
             .ok_or_else(|| unsupported(call, "a tuple of this type"))
     }

@@ -22,7 +22,7 @@ from __spython_prelude__.intrinsics import (
     same,
     unset,
 )
-from __spython_prelude__.iterators import Iter
+from __spython_prelude__.iterators import Iter, items_of
 from __spython_prelude__.list import repeat_count, repeat_items
 from __spython_prelude__.slices import (
     slice_end,
@@ -161,17 +161,13 @@ class Tuple[T]:
 
 
 def tuple_of[T](it: Iter[T]) -> Tuple[T]:
-    """`tuple(x)` of an iterable `x` that is no tuple, with the items that `it` gives."""
-    items: Array[T] = array_new(8)
-    n = 0
-    found, x = it.next()
-    while found:
-        if n == array_len(items):
-            items = resized(items, 2 * n)
-        array_set(items, n, x)
-        n += 1
-        found, x = it.next()
-    return Tuple(resized(items, n))
+    """`tuple(x)` of an iterable `x` that is no tuple or list, with the items that `it` gives."""
+    return list_tuple(items_of(it))
+
+
+def list_tuple[T](xs: list[T]) -> Tuple[T]:
+    """`tuple(xs)` of a list `xs`."""
+    return Tuple(resized(xs.items, len(xs)))
 
 
 def items_repr[T](xs: Tuple[T]) -> str:
