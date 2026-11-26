@@ -319,6 +319,89 @@ impl Lowering<'_, '_> {
         }
     }
 
+    /// The copy of `Set` of the items of `reps`, a `set` and a `frozenset`
+    /// of the same items in either order, and `None` for other reps.
+    pub(super) fn mixed_sets(&self, reps: [Rep; 2]) -> Option<ClassId> {
+        let body = |rep: Rep| {
+            let class = object_class(rep)?;
+            if self.is_copy(class, "set", "Set") {
+                Some((class, false))
+            } else if self.is_copy(class, "set", "FrozenSet") {
+                let body = self.method_func(class, "body")?;
+                Some((object_class(self.funcs.borrow().get(body).ret)?, true))
+            } else {
+                None
+            }
+        };
+        let [(left, left_frozen), (right, right_frozen)] = [body(reps[0])?, body(reps[1])?];
+        (left == right && left_frozen != right_frozen).then_some(left)
+    }
+
+    /// `left op right` of `|`, `&`, `-` or `^`, or `left op= right` when
+    /// `augmented` holds, for a `set` and a `frozenset` of the items of
+    /// `set`, as [`Self::mixed_sets`] gives it. The operator runs the method
+    /// of the `set` that each `frozenset` holds, and a `frozenset` on the
+    /// left gives a new `frozenset`, as `set_copy` does.
+    pub(super) fn mixed_set_arith(
+        &self,
+        node: &impl Ranged,
+        (op, augmented): (ast::Operator, bool),
+        [left, right]: [Expr; 2],
+        set: ClassId,
+    ) -> Result<Expr, Error> {
+        let site = self.site(node.range());
+        let frozen = object_class(left.rep()).filter(|class| *class != set);
+        let name = match (op, augmented && frozen.is_none()) {
+            (ast::Operator::BitOr, false) => "__or__",
+            (ast::Operator::BitAnd, false) => "__and__",
+            (ast::Operator::Sub, false) => "__sub__",
+            (ast::Operator::BitXor, false) => "__xor__",
+            (ast::Operator::BitOr, true) => "__ior__",
+            (ast::Operator::BitAnd, true) => "__iand__",
+            (ast::Operator::Sub, true) => "__isub__",
+            (ast::Operator::BitXor, true) => "__ixor__",
+            _ => return Err(unsupported(node, "this operator on a set and a frozenset")),
+        };
+        let (left, right) = (
+            self.set_body(set, left, site),
+            self.set_body(set, right, site),
+        );
+        let value = self.call_own(self.set_method(set, name), left, vec![right], site);
+        Ok(match frozen {
+            Some(class) => self.new_copy(class, vec![value], site),
+            None => value,
+        })
+    }
+
+    /// `left op right` for an order `op`, as `<`, of a `set` and a
+    /// `frozenset` of the items of `set`, as [`Self::mixed_sets`] gives it.
+    /// The order compares the `set` that each `frozenset` holds.
+    pub(super) fn mixed_set_order(
+        &self,
+        name: &str,
+        [left, right]: [Expr; 2],
+        set: ClassId,
+        site: Site,
+    ) -> Expr {
+        let (left, right) = (
+            self.set_body(set, left, site),
+            self.set_body(set, right, site),
+        );
+        self.call_own(self.set_method(set, name), left, vec![right], site)
+    }
+
+    /// `value`, a `set` of `set`, or the `set` that `value` holds when it
+    /// is a `frozenset`.
+    fn set_body(&self, set: ClassId, value: Expr, site: Site) -> Expr {
+        match object_class(value.rep()) {
+            Some(class) if class != set => {
+                let body = self.method_func(class, "body").expect("FrozenSet has body");
+                self.call_own(body, value, Vec::new(), site)
+            }
+            _ => value,
+        }
+    }
+
     /// The method `name` of `set`, a copy of `Set`.
     fn set_method(&self, set: ClassId, name: &str) -> FuncId {
         self.method_func(set, name).expect("a method of Set")
@@ -432,5 +515,14 @@ impl Lowering<'_, '_> {
                 self.call_own(self.set_method(class, "from_iter"), target, vec![it], site)
             }
         })
+    }
+}
+
+/// The class of an object of `rep`, and `None` for a rep that may be `None`
+/// or that holds no object.
+fn object_class(rep: Rep) -> Option<ClassId> {
+    match rep {
+        Rep::Object(class) => Some(class),
+        _ => None,
     }
 }

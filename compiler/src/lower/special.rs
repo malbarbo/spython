@@ -256,6 +256,9 @@ impl Lowering<'_, '_> {
             return Err(unsupported(c, "an order of lists of two types"));
         }
         let ((left, _), (right, _)) = (left, right);
+        if let Some(set) = self.mixed_sets(reps) {
+            return Ok(self.mixed_set_order(name, [left, right], set, site));
+        }
         if let Some(func) = self.builtin_method(reps, |class| self.method_func(class, name)) {
             return self.call_operator(c, func, left, right, site);
         }
@@ -297,6 +300,9 @@ impl Lowering<'_, '_> {
         left: Expr,
         right: Expr,
     ) -> Result<Expr, Error> {
+        if let Some(set) = self.mixed_sets([left.rep(), right.rep()]) {
+            return self.mixed_set_arith(node, (op, augmented), [left, right], set);
+        }
         let (name, reflected) =
             arith_methods(op).ok_or_else(|| unsupported(node, "this operator on an object"))?;
         if [left.rep(), right.rep()].iter().any(|rep| {

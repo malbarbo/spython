@@ -445,18 +445,40 @@ fn a_frozenset_is_a_set_that_no_method_changes() {
     );
 }
 
+/// The operators between a `set` and a `frozenset` give the type of the
+/// left operand, and `|=` on a `frozenset` gives a new `frozenset`.
 #[test]
-fn an_operator_between_a_frozenset_and_a_set_is_unsupported() {
-    for source in [
-        "print(frozenset([1]) | {2})",
-        "print({2} - frozenset([1]))",
-        "print(frozenset([1]) <= {1, 2})",
-    ] {
-        assert_eq!(
-            unsupported(source),
-            "an operator with an operand of this type"
-        );
-    }
+fn an_operator_takes_a_set_and_a_frozenset() {
+    same_as_cpython(
+        "an_operator_takes_a_set_and_a_frozenset",
+        indoc! {"
+            s = {1, 2, 3}
+            f = frozenset({2, 3, 4})
+            print(s | f, s & f, s - f, s ^ f)
+            print(f | s, f & s, f - s, f ^ s)
+            print(s <= f, s < f, s >= f, s > f, s <= f < {1, 2, 3, 4})
+            print(f <= s | f, f < s | f, s | f >= f, s | f > f)
+            print({1, 2} | frozenset({'a'}), frozenset({'a'}) | {1, 2})
+            t = s
+            t |= f
+            print(t is s, s)
+            t &= f
+            print(t is s, s)
+            t -= frozenset({4})
+            print(t is s, s)
+            t ^= frozenset({9})
+            print(t is s, s)
+            g = f
+            g |= s
+            print(g is f, g, f)
+            g -= s
+            print(g)
+            g &= s
+            print(g)
+            g ^= s
+            print(g)
+        "},
+    );
 }
 
 /// A `%` and a format of an iterator name the class of the builtin, as in
