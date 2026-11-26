@@ -362,13 +362,15 @@ impl<'a> Lowering<'a, '_> {
                 };
                 let body = return_body(self.convert(call, outer.ret, Site::NONE)?, outer.ret);
                 let code = self.reserve(outer.params.clone(), outer.ret);
-                self.define_value(code, to, body);
-                if let Some(func) = self.lowered.borrow_mut().get_mut(&code.index()) {
-                    func.captures = vec![Capture {
+                let func = Func {
+                    value: Some(to),
+                    captures: vec![Capture {
                         rep: Rep::Func(from),
                         cell: false,
-                    }];
-                }
+                    }],
+                    ..self.func_of_sig(code, false, &[], body)
+                };
+                self.lowered.borrow_mut().insert(code.index(), func);
                 self.func_adapters.borrow_mut().insert((from, to), code);
                 code
             }
