@@ -92,38 +92,37 @@ impl Lowering<'_, '_> {
     /// key, and then the values themselves need the order. The iterator
     /// comes after `key`, as in CPython.
     pub(super) fn min_max_key(&self, call: &ast::ExprCall, op: MinMaxOp) -> Result<Expr, Error> {
-        let [keyword] = &*call.arguments.keywords else {
-            return Err(unsupported(call, "min or max with these keyword arguments"));
+        let key = match &*call.arguments.keywords {
+            [keyword]
+                if keyword
+                    .arg
+                    .as_ref()
+                    .is_some_and(|arg| arg.as_str() == "key") =>
+            {
+                &keyword.value
+            }
+            _ => return Err(unsupported(call, "min or max with these keyword arguments")),
         };
-        if keyword.arg.as_ref().is_none_or(|arg| arg.as_str() != "key") {
-            return Err(unsupported(call, "min or max with these keyword arguments"));
-        }
-        let site = self.site(call.range());
-        let mut stmts = Vec::new();
-        let value = match &*call.arguments.args {
+        let args = &*call.arguments.args;
+        match args {
             [] => return Err(unsupported(call, "min or max of an iterable")),
             // CPython calls `key` for each value as the generator gives it.
             [arg] if arg.is_generator_expr() => {
                 return Err(unsupported(arg, "min or max of a generator with a key"));
             }
-            [arg] => {
-                let (held, value) = self.held_iterable(call, arg)?;
-                stmts = held;
-                Ok(value)
-            }
-            args => {
-                let mut items = Vec::new();
-                for arg in args {
-                    let item = self.expr(arg)?;
-                    items.push(read(self.hold(&mut stmts, item)));
-                }
-                Err(items)
-            }
-        };
-        let key = self.optional_key(&keyword.value)?;
+            _ => {}
+        }
+        let mut stmts = Vec::new();
+        let mut values = Vec::new();
+        for arg in args {
+            let value = self.expr(arg)?;
+            values.push(read(self.hold(&mut stmts, value)));
+        }
+        let key = self.optional_key(key)?;
         let key = key.map(|key| read(self.hold(&mut stmts, key)));
-        let it = match (value, &*call.arguments.args) {
-            (Ok(value), [arg]) => {
+        let it = match args {
+            [arg] => {
+                let value = values.pop().expect("one value");
                 let it = self.iter_from(arg, value, self.site(arg.range()))?;
                 match key {
                     None => self.ordered_items(arg, &it)?,
@@ -132,11 +131,10 @@ impl Lowering<'_, '_> {
                 }
                 it
             }
-            (Err(items), _) => {
-                let list = self.values_list(call, items, key.is_none())?;
-                self.list_iter(list, site)
+            _ => {
+                let list = self.values_list(call, values, key.is_none())?;
+                self.list_iter(list, self.site(call.range()))
             }
-            (Ok(_), _) => unreachable!("one value is one argument"),
         };
         let name = min_max_name(op, key.is_some());
         let args = std::iter::once(it).chain(key).collect();
