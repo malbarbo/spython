@@ -445,11 +445,11 @@ impl Lowering<'_, '_> {
         let elts = tuple.elts.iter().flat_map(|elt| match elt {
             ast::Expr::Starred(starred) => match &*starred.value {
                 ast::Expr::List(list) if !list.elts.iter().any(ast::Expr::is_starred_expr) => {
-                    list.elts.iter().collect()
+                    &list.elts[..]
                 }
-                _ => vec![elt],
+                _ => std::slice::from_ref(elt),
             },
-            elt => vec![elt],
+            elt => std::slice::from_ref(elt),
         });
         for elt in elts {
             let ast::Expr::Starred(starred) = elt else {
@@ -459,28 +459,26 @@ impl Lowering<'_, '_> {
                 continue;
             };
             let value = self.expr(&starred.value)?;
-            if let Some(Shape::StrLit(text)) = expr_shape(self.model(), &*starred.value) {
-                stmts.push(Stmt::Expr(value));
-                for char in text.chars() {
-                    let rep = reps.next().expect("a field for each item");
-                    let char = self
-                        .coerce_item(Expr::Str(char.to_string()), rep)
-                        .ok_or_else(|| unsupported(elt, "a starred item of this type"))?;
-                    fields.push(char);
-                }
-                continue;
-            }
-            let Some(spread) = self.tuple_object(value.rep()) else {
-                return Err(unsupported(elt, "a starred item of this type"));
-            };
-            let held = self.hold(&mut stmts, value);
-            for i in 0..self.field_count(spread) {
+            let items: Vec<Expr> =
+                if let Some(Shape::StrLit(text)) = expr_shape(self.model(), &*starred.value) {
+                    stmts.push(Stmt::Expr(value));
+                    text.chars()
+                        .map(|char| Expr::Str(char.to_string()))
+                        .collect()
+                } else if let Some(spread) = self.tuple_object(value.rep()) {
+                    let held = self.hold(&mut stmts, value);
+                    (0..self.field_count(spread))
+                        .map(|i| self.field_at(read(held), spread, i))
+                        .collect()
+                } else {
+                    return Err(unsupported(elt, "a starred item of this type"));
+                };
+            for item in items {
                 let rep = reps.next().expect("a field for each item");
-                let field = self.field_at(read(held), spread, i);
-                let field = self
-                    .coerce_item(field, rep)
+                let item = self
+                    .coerce_item(item, rep)
                     .ok_or_else(|| unsupported(elt, "a starred item of this type"))?;
-                fields.push(field);
+                fields.push(item);
             }
         }
         Ok(Expr::block(stmts, self.new_tuple(class, fields)))
