@@ -130,6 +130,22 @@ usa. O `__next__` do aluno vem depois das exceções, porque termina com
 por decisão do usuário, e a seção "Geradores, para o fim" guarda o que a
 análise achou.
 
+Em 27/nov/2026, com as partes 7a a 7c e os itens 21 a 26 feitos, o
+usuário pôs as classes e as exceções antes do resto. Os itens guardam os
+números, e a ordem do que falta passa a ser esta:
+
+1. 7f, as classes, do item 32 ao 42.
+2. 7g, as funções, do item 43 ao 45.
+3. 7h, as exceções, do item 46 ao 49.
+4. O item 27 inteiro, com o `next(e)` sem default e o `__next__`, que
+   lançam o `StopIteration` que o `next()` de `map` e de `filter` já
+   captura. Sem as exceções, o `next(e)` dentro da função que o `map`
+   chama pararia o programa, onde o CPython termina o laço em silêncio.
+5. 7i, o iterador do aluno, no item 50, que usa o mesmo `__next__`.
+6. 7e, o `match`, do item 28 ao 31, com o padrão de classe sobre as
+   classes e as dataclasses da 7f.
+7. 7j e 7k, do item 51 ao 56.
+
 **7a. O portão e os buracos dos níveis 0 a 3**
 
 1. As sondas viram um teste do compilador, com o resultado esperado de
@@ -1649,8 +1665,8 @@ O usuário decidiu os onze pontos em 13/nov/2026, com o critério de
 escolher o desenho mais robusto a longo prazo, e não o que basta a um
 programa pequeno.
 
-1. A ordem das partes é de 7a a 7k, e os inteiros grandes são a fatia 8,
-   logo depois desta.
+1. A ordem das partes é a da seção "O que a fatia entrega", revista em
+   27/nov/2026, e os inteiros grandes são a fatia 8, logo depois desta.
 2. As exceções são classes do prelude em Python, com o descritor
    `$Class`.
 3. A iteração usa o `next() -> bool` interno, e o `StopIteration` só
