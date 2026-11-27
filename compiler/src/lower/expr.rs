@@ -7,6 +7,7 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, widen};
 use super::generator::Consume;
+use super::set::Other;
 use super::structural::{Kind, Method, Structure};
 use super::{Lowering, read, unsupported};
 use crate::Error;
@@ -826,47 +827,18 @@ impl<'a> Lowering<'a, '_> {
                 .ok_or_else(|| unsupported(call, "a dict of this type"))?,
         };
         let value = self.hold(&mut stmts, value);
-        let items = self.iterator_item(Rep::Object(class));
-        let step = |keys: Expr| {
+        let step = |keys| {
             let dict = self.new_copy(class, Vec::new(), site);
-            let same_items = self.iterator_item(keys.rep()) == items;
-            Ok(match keys.rep().class() {
-                Some(other) if self.is_copy(other, "set", "Set") && same_items => self
-                    .module_call_at(
-                        "dict",
-                        arg,
-                        "fromkeys_set",
-                        vec![dict, keys, read(value)],
-                        site,
-                    )?,
-                Some(other) if self.is_copy(other, "set", "FrozenSet") && same_items => {
-                    let keys = self.frozen_body(keys, site);
-                    self.module_call_at(
-                        "dict",
-                        arg,
-                        "fromkeys_set",
-                        vec![dict, keys, read(value)],
-                        site,
-                    )?
+            let (function, keys) = match keys {
+                Other::Set(keys) => ("fromkeys_set", keys),
+                Other::Dict(keys) => ("fromkeys_dict", keys),
+                Other::Iter(it) => {
+                    return Ok(self.call_own(from_keys, dict, vec![it, read(value)], site));
                 }
-                Some(other) if self.is_copy(other, "dict", "Dict") && same_items => self
-                    .module_call_at(
-                        "dict",
-                        arg,
-                        "fromkeys_dict",
-                        vec![dict, keys, read(value)],
-                        site,
-                    )?,
-                _ => {
-                    let it = self.iter_from(arg, keys, self.site(arg.range()))?;
-                    self.call_own(from_keys, dict, vec![it, read(value)], site)
-                }
-            })
+            };
+            self.module_call_at("dict", arg, function, vec![dict, keys, read(value)], site)
         };
-        let dict = match self.union_reps(&keys, arg)? {
-            Some(reps) => self.by_reps([(keys, reps)], &|[keys]| step(keys))?,
-            None => step(keys)?,
-        };
+        let dict = self.each_other(class, (arg, keys), &step)?;
         Ok(Expr::block(stmts, dict))
     }
 

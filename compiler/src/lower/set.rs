@@ -11,8 +11,8 @@ use crate::Error;
 use crate::ir::{ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
 
 /// An argument of a method of a `set`, as `setobject.c` tells them apart.
-enum Other {
-    /// A `set` of the class of the receiver, or the `set` that a
+pub(super) enum Other {
+    /// A `set` of the items of the receiver, or the `set` that a
     /// `frozenset` of the same items holds.
     Set(Expr),
     /// A `dict` whose keys are items of the class of the receiver.
@@ -777,9 +777,9 @@ impl Lowering<'_, '_> {
     }
 
     /// What `step` gives for `value`, the value of `arg`, an argument of a
-    /// method of a `set` of `set`. A value of a union gives a step for each
-    /// of its types.
-    fn each_other(
+    /// method of `set`, a `set` or a `dict`. A value of a union gives a
+    /// step for each of its types.
+    pub(super) fn each_other(
         &self,
         set: ClassId,
         (arg, value): (&ast::Expr, Expr),
@@ -803,14 +803,14 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// `value`, the value of `arg`, an argument of a method of a `set` of
-    /// `set`, as an [`Other`].
+    /// `value`, the value of `arg`, an argument of a method of `set`, a
+    /// `set` or a `dict`, as an [`Other`].
     fn set_other(&self, set: ClassId, (arg, value): (&ast::Expr, Expr)) -> Result<Other, Error> {
         let site = self.site(arg.range());
         let items = self.iterator_item(Rep::Object(set));
         let same_items = || self.iterator_item(value.rep()) == items;
         Ok(match value.rep().class() {
-            Some(other) if other == set => Other::Set(value),
+            Some(other) if self.is_copy(other, "set", "Set") && same_items() => Other::Set(value),
             Some(other) if self.is_copy(other, "set", "FrozenSet") && same_items() => {
                 Other::Set(self.frozen_body(value, site))
             }
