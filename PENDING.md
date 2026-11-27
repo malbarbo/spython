@@ -80,6 +80,20 @@ against the tree on 2026-11-19, at the commit that edits this line.
   step 2a, item 3).
 - The flexible representation of PEP 393 (i8/i16/i32) for `str`, once
   `str` has more operations (the compiler review of 2026-11-08, item 7).
+- A `str` keeps no hash, so `str_hash` runs SipHash at each call. The
+  set methods that take a dict (`issubset`, `intersection`,
+  `difference_update`) and `DictKeys.within` hash again the keys that
+  the dict holds, and `intersect` of the views hashes each item twice.
+  The general fix keeps the hash in the `str`, as CPython does (the
+  /simplify of item 25, findings 14 and 15).
+- A structure item, after item 26 of slice 7: a base `AnySet[T]` of `Set`
+  and `FrozenSet` that takes `mixed_sets`, `mixed_set_arith` and
+  `mixed_set_order` out of `lower/`; a rule that lets a parameter
+  `Iter[T]` of the prelude take any iterable, which removes the wrappers
+  of `fsum`, `prod`, `sumprod`, `dist`, `join` and `fromkeys`; and then
+  the operators of the views and the logic of each set method as methods
+  of `DictSetView` and `Set` (the /simplify of item 25, findings 16 to
+  18).
 - A `for` over a tuple of a fixed length, and its `count` and `index`,
   copy the tuple to a `Tuple` of the join of its items first. The cost
   is one small allocation for each run of the loop, which V8 takes well.
