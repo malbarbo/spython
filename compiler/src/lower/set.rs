@@ -5,7 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
-use super::special::{Op, Operand};
+use super::special::{Op, Operand, arith_methods, inplace_method};
 use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
@@ -352,17 +352,20 @@ impl Lowering<'_, '_> {
     ) -> Result<Expr, Error> {
         let site = self.site(node.range());
         let frozen = object_class(left.rep()).filter(|class| *class != set);
-        let name = match (op, augmented && frozen.is_none()) {
-            (ast::Operator::BitOr, false) => "__or__",
-            (ast::Operator::BitAnd, false) => "__and__",
-            (ast::Operator::Sub, false) => "__sub__",
-            (ast::Operator::BitXor, false) => "__xor__",
-            (ast::Operator::BitOr, true) => "__ior__",
-            (ast::Operator::BitAnd, true) => "__iand__",
-            (ast::Operator::Sub, true) => "__isub__",
-            (ast::Operator::BitXor, true) => "__ixor__",
-            _ => return Err(unsupported(node, "this operator on a set and a frozenset")),
-        };
+        if !matches!(
+            op,
+            ast::Operator::BitOr
+                | ast::Operator::BitAnd
+                | ast::Operator::Sub
+                | ast::Operator::BitXor
+        ) {
+            return Err(unsupported(node, "this operator on a set and a frozenset"));
+        }
+        let name = match augmented && frozen.is_none() {
+            true => inplace_method(op),
+            false => arith_methods(op).map(|(method, _)| method),
+        }
+        .expect("a method of |, &, - or ^");
         let (left, right) = (self.frozen_body(left, site), self.frozen_body(right, site));
         let value = self.call_own(self.set_method(set, name), left, vec![right], site);
         Ok(match frozen {

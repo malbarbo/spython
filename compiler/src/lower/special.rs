@@ -1423,7 +1423,7 @@ impl Op {
 /// The method that the arithmetic operator `op` calls on the left object
 /// and the reflected one that it calls on the right object, and `None`
 /// for an operator that the compiler does not call on an object.
-fn arith_methods(op: ast::Operator) -> Option<(&'static str, &'static str)> {
+pub(super) fn arith_methods(op: ast::Operator) -> Option<(&'static str, &'static str)> {
     match op {
         ast::Operator::Add => Some(("__add__", "__radd__")),
         ast::Operator::Sub => Some(("__sub__", "__rsub__")),
@@ -1466,7 +1466,7 @@ fn operator_symbol(op: ast::Operator, augmented: bool) -> String {
 /// The method of the augmented assignment of `op`, as `__iadd__` for `+=`,
 /// and `None` for an operator that the compiler does not call on an
 /// object.
-fn inplace_method(op: ast::Operator) -> Option<&'static str> {
+pub(super) fn inplace_method(op: ast::Operator) -> Option<&'static str> {
     match op {
         ast::Operator::Add => Some("__iadd__"),
         ast::Operator::Sub => Some("__isub__"),
