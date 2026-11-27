@@ -725,3 +725,34 @@ fn tuple_of_a_named_tuple_makes_a_new_tuple() {
         "},
     );
 }
+
+#[test]
+fn a_tuple_display_takes_the_items_of_a_starred_iterable() {
+    same_as_cpython(
+        "a_tuple_display_takes_the_items_of_a_starred_iterable",
+        indoc! {"
+            from typing import NamedTuple
+
+
+            class P(NamedTuple):
+                x: int
+                y: int
+
+
+            def f(n: int) -> int:
+                print('f', n)
+                return n
+
+
+            xs = [1, 2]
+            t = (3, 'a')
+            print((0, *xs, 3), (*xs,), (*range(3),), (*t, 2), (*t, *t), (*P(1, 2), 5))
+            u: tuple[int | str, ...] = (*xs, *t)
+            print(u, len(u), u[3])
+            print((f(0), *(f(1), f(2)), f(3)))
+            print((f(0), *[f(n) for n in range(1, 3)], f(3)))
+            a, *b = (*xs, 9)
+            print(a, b)
+        "},
+    );
+}

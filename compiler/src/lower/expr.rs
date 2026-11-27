@@ -632,7 +632,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// `value`, or the read of a local that `stmts` gives it, so that it
     /// runs where `stmts` runs. A constant has nothing to run.
-    fn kept(&self, stmts: &mut Vec<Stmt>, value: Expr) -> Expr {
+    pub(super) fn kept(&self, stmts: &mut Vec<Stmt>, value: Expr) -> Expr {
         match value {
             Expr::Str(_) | Expr::Int(_) | Expr::Float(_) | Expr::Bool(_) | Expr::None => value,
             value => read(self.hold(stmts, value)),

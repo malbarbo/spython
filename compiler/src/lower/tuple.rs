@@ -389,10 +389,18 @@ impl Lowering<'_, '_> {
 
     /// A literal of a tuple, whose items run in order.
     pub(super) fn tuple(&self, expr: &ast::Expr, tuple: &ast::ExprTuple) -> Result<Expr, Error> {
-        let rep = self.rep_of(expr_shape(self.model(), expr));
+        let shape = expr_shape(self.model(), expr);
+        let starred = tuple.elts.iter().any(ast::Expr::is_starred_expr);
+        if starred && let Some(Shape::TupleOf(item)) = shape {
+            return self.starred_tuple(expr, tuple, *item);
+        }
+        let rep = self.rep_of(shape);
         let Some(class) = rep.and_then(|rep| self.tuple_object(rep)) else {
             return Err(unsupported(tuple, "a tuple of this type"));
         };
+        if starred {
+            return self.spread_tuple(class, tuple);
+        }
         let reps = self.field_reps(class);
         let fields = tuple
             .elts
@@ -401,6 +409,58 @@ impl Lowering<'_, '_> {
             .map(|(elt, rep)| self.literal_item(elt, rep))
             .collect::<Result<_, _>>()?;
         Ok(self.new_tuple(class, fields))
+    }
+
+    /// A literal of a tuple with a starred item, of a length that the
+    /// checker does not know and with items of `item`. As in CPython, the
+    /// items go in a list, and then the list becomes the tuple.
+    fn starred_tuple(
+        &self,
+        expr: &ast::Expr,
+        tuple: &ast::ExprTuple,
+        item: Shape,
+    ) -> Result<Expr, Error> {
+        let unsupported_here = || unsupported(tuple, "a tuple of this type");
+        let rep = self
+            .rep_of(Some(Shape::TupleOf(Box::new(item.clone()))))
+            .ok_or_else(unsupported_here)?;
+        let list = self
+            .rep_of(Some(Shape::List(Box::new(item))))
+            .and_then(|rep| self.list_class(rep))
+            .ok_or_else(unsupported_here)?;
+        let list = self.list_of_items(list, &tuple.elts, self.site(expr.range()))?;
+        let value = self.module_call(expr, "tuple", "list_tuple", vec![list])?;
+        self.coerce(value, rep).ok_or_else(unsupported_here)
+    }
+
+    /// A literal of a tuple of `class` with a starred item, where each
+    /// starred item is a tuple of a fixed length, whose fields go in turn.
+    fn spread_tuple(&self, class: ClassId, tuple: &ast::ExprTuple) -> Result<Expr, Error> {
+        let mut reps = self.field_reps(class).into_iter();
+        let mut stmts = Vec::new();
+        let mut fields = Vec::new();
+        for elt in &tuple.elts {
+            let ast::Expr::Starred(starred) = elt else {
+                let rep = reps.next().expect("a field for each item");
+                let value = self.literal_item(elt, rep)?;
+                fields.push(self.kept(&mut stmts, value));
+                continue;
+            };
+            let value = self.expr(&starred.value)?;
+            let Some(spread) = self.tuple_object(value.rep()) else {
+                return Err(unsupported(elt, "a starred item of this type"));
+            };
+            let held = self.hold(&mut stmts, value);
+            for i in 0..self.field_count(spread) {
+                let rep = reps.next().expect("a field for each item");
+                let field = self.field_at(read(held), spread, i);
+                let field = self
+                    .coerce_item(field, rep)
+                    .ok_or_else(|| unsupported(elt, "a starred item of this type"))?;
+                fields.push(field);
+            }
+        }
+        Ok(Expr::block(stmts, self.new_tuple(class, fields)))
     }
 
     /// A new tuple of `class` with the values of `fields`, which run in
