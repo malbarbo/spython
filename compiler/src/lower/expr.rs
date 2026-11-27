@@ -698,7 +698,7 @@ impl<'a> Lowering<'a, '_> {
             let (Some(other), Some(keys)) = (other, keys) else {
                 return Err(unsupported(node, "a ** item of this type"));
             };
-            if !self.classes_in(Some(keys)).is_empty() {
+            if self.hash_may_call(keys) {
                 return Err(unsupported(node, "a ** item of a dict of objects"));
             }
             let items = self.method_func(other, "items").expect("Dict has items");
