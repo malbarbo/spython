@@ -17,11 +17,35 @@ impl<'a> Lowering<'a, '_> {
     /// The variable that `target` names, with `value` as a value of its
     /// rep.
     pub(super) fn target(&self, target: &ast::Expr, value: Expr) -> Result<(Place, Expr), Error> {
+        let value = self.fresh_tuple_for(target, value)?;
         let (place, rep) = self.place(target, value.rep())?;
         let value = self
             .convert(value, rep, self.site(target.range()))
             .expect("a variable that holds the value");
         Ok((place, value))
+    }
+
+    /// `value` as the variable that `target` names takes it. The rep alone
+    /// does not tell a new tuple from a `NamedTuple` of a subclass, so a
+    /// new tuple that the variable would not hold converts to the rep of
+    /// the variable first. Another value stays as it is.
+    fn fresh_tuple_for(&self, target: &ast::Expr, value: Expr) -> Result<Expr, Error> {
+        let var = target
+            .as_name_expr()
+            .and_then(|name| self.find_var(name.id.as_str()));
+        let Some((_, rep)) = var else {
+            return Ok(value);
+        };
+        let from = value.rep();
+        if rep == from
+            || self.holds(rep, from)
+            || self.converts(rep, from)
+            || !self.is_new_plain_tuple(&value)
+        {
+            return Ok(value);
+        }
+        self.convert_tuple(value, rep)
+            .ok_or_else(|| unsupported(target, "a variable with values of two types"))
     }
 
     /// The variable that `target` names, which holds the values of `value`,

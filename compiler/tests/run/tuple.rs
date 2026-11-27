@@ -775,3 +775,27 @@ fn a_tuple_display_takes_the_characters_of_a_str_and_the_items_of_a_list_literal
         "},
     );
 }
+
+/// A class of a tuple with a `NamedTuple` as a subclass converts no value
+/// of its own, but a new tuple of the class is no `NamedTuple`.
+#[test]
+fn a_new_tuple_converts_when_a_named_tuple_shares_its_class() {
+    same_as_cpython(
+        "a_new_tuple_converts_when_a_named_tuple_shares_its_class",
+        indoc! {"
+            from typing import NamedTuple
+
+
+            class P(NamedTuple):
+                x: int
+                y: str
+
+
+            p = P(1, 'a')
+            u: tuple[int | str, ...] = (*p,)
+            print(u, len(u), u[1])
+            u = (2, 'b')
+            print(u, p)
+        "},
+    );
+}

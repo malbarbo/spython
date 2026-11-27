@@ -642,7 +642,8 @@ impl Lowering<'_, '_> {
         let (Some(class), Some(target)) = (from.class(), rep.class()) else {
             return None;
         };
-        if !self.is_plain_tuple(class) || !self.is_tuple_like(target) {
+        let plain = self.is_plain_tuple(class) || self.is_new_plain_tuple(&value);
+        if !plain || !self.is_tuple_like(target) {
             return None;
         }
         if self.is_tuple(class)
@@ -712,6 +713,17 @@ impl Lowering<'_, '_> {
     /// `NamedTuple`, `false` otherwise.
     pub(super) fn is_plain_tuple(&self, class: ClassId) -> bool {
         self.is_tuple_like(class) && !self.may_be_named(class)
+    }
+
+    /// Returns `true` if `value` makes a new tuple of a class that is not a
+    /// `NamedTuple`, `false` otherwise. Such a tuple is no `NamedTuple`,
+    /// even when its class has a `NamedTuple` as a subclass.
+    pub(super) fn is_new_plain_tuple(&self, value: &Expr) -> bool {
+        let value = match value {
+            Expr::Block { value, .. } => value,
+            value => value,
+        };
+        matches!(value, Expr::New { class, .. } if self.is_tuple(*class) && !self.is_named_tuple_class(*class))
     }
 
     /// Returns `true` if a tuple of `class` may be a `NamedTuple`, `false`
