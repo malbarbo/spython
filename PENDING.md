@@ -3,7 +3,7 @@
 What is open, one line each, with where its detail lives. This file is an
 index: the plan or doc it cites is the source of truth. The commit that
 closes an item deletes its line; the commit that opens one adds it. Checked
-against the tree on 2026-11-19, at the commit that edits this line.
+against the tree on 2026-11-27, at the commit that edits this line.
 
 ## Next
 
@@ -19,10 +19,11 @@ against the tree on 2026-11-19, at the commit that edits this line.
 
 ## Waiting on a decision (the user's)
 
-- **Push**: `wasmgc` is 174 commits ahead of `origin/wasmgc`, and `main` is
+- **Push**: `wasmgc` is 706 commits ahead of `origin/wasmgc`, and `main` is
   2 ahead of `origin/main`.
-- **The backup branches**: `backup-before-reword` and
-  `backup-before-reword-2` can go.
+- **The backup branches**: `backup-before-reword`,
+  `backup-before-reword-2`, `backup-before-reword-item23`,
+  `backup-before-reword-item24` and `backup-before-reword-item25` can go.
 
 ## Found on the way, not fixed
 
