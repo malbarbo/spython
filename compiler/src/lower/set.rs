@@ -684,16 +684,17 @@ impl Lowering<'_, '_> {
         Ok(Expr::block(stmts, value))
     }
 
-    /// `view.isdisjoint(other)` of `call`, for `view`, the value of `node`, a
-    /// view of a `dict`, as `dictviews_isdisjoint` gives it. With a `set` or
+    /// `view.isdisjoint(other)` of `call`, with `args`, for `view`, the value
+    /// of `node`, a view of a `dict`, as `dictviews_isdisjoint` gives it. With a `set` or
     /// a view, the loop goes over the smaller one and looks for each item in
     /// the other one. Another iterable gives each item to the view.
     pub(super) fn view_isdisjoint(
         &self,
         call: &ast::ExprCall,
         (node, view): (&ast::Expr, Expr),
+        args: &[ast::Expr],
     ) -> Result<Expr, Error> {
-        let ([arg], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
+        let ([arg], []) = (args, &*call.arguments.keywords) else {
             return Err(unsupported(
                 call,
                 "a call of this method with these arguments",

@@ -22,6 +22,16 @@ use crate::Error;
 use crate::cpython::{Class, names};
 use crate::ir::{ArrayId, Case, ClassId, CodePointSet, Expr, FuncId, Rep, Site, Stmt};
 
+/// A method of a `dict`, a `set` or a view of a `dict` whose calls the
+/// compiler lowers itself.
+#[derive(Clone, Copy)]
+enum Special {
+    DictUpdate,
+    FromKeys,
+    ViewIsDisjoint,
+    SetIterable,
+}
+
 /// Each module of the prelude that the database of `file` has, by name.
 pub(super) fn load(db: &dyn Db, file: File) -> Vec<(&'static str, Loaded<'_>)> {
     let importing = ImportingFile::ResolverFile(db.program_file(file).resolver_file(db));
@@ -118,11 +128,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 && let Some(file) = self.copy_file(copy)
             {
                 let receiver = self.expr(first)?;
-                if name == "update" && self.is_copy(copy, "dict", "Dict") {
-                    return self.dict_update(call, receiver, rest);
-                }
-                if self.is_set_iterable_method(copy, name) {
-                    return self.set_iterable_method(call, name, (first, receiver), rest);
+                if let Some(special) = self.special_method(copy, name) {
+                    return self.special_call(call, (special, name), (first, receiver), rest);
                 }
                 return self.copy_method_call(call, (attr, rest), receiver, (copy, file));
             }
@@ -133,6 +140,41 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let receiver = self.expr(&attr.value)?;
         self.method_call_on(call, attr, receiver)
+    }
+
+    /// The method `name` of `class` when the compiler lowers its calls
+    /// itself, and `None` otherwise.
+    fn special_method(&self, class: ClassId, name: &str) -> Option<Special> {
+        let dict = self.is_copy(class, "dict", "Dict");
+        match name {
+            "update" if dict => Some(Special::DictUpdate),
+            "fromkeys" if dict => Some(Special::FromKeys),
+            "isdisjoint" if self.is_set_view(class) => Some(Special::ViewIsDisjoint),
+            _ if self.is_set_iterable_method(class, name) => Some(Special::SetIterable),
+            _ => None,
+        }
+    }
+
+    /// The call `call` of the method `name`, which `special_method` gives
+    /// as `special`, on `receiver`, the value of `node`, with `args`.
+    fn special_call(
+        &self,
+        call: &ast::ExprCall,
+        (special, name): (Special, &str),
+        (node, receiver): (&ast::Expr, Expr),
+        args: &[ast::Expr],
+    ) -> Result<Expr, Error> {
+        match special {
+            Special::DictUpdate => self.dict_update(call, receiver, args),
+            // `fromkeys` of a `dict` makes a new `dict` of the type of the
+            // call.
+            Special::FromKeys => {
+                let dict = self.dict_fromkeys(call)?;
+                Ok(Expr::block(vec![Stmt::Expr(receiver)], dict))
+            }
+            Special::ViewIsDisjoint => self.view_isdisjoint(call, (node, receiver), args),
+            Special::SetIterable => self.set_iterable_method(call, name, (node, receiver), args),
+        }
     }
 
     /// The call `call` of the method `attr` on `receiver`, the value of
@@ -156,31 +198,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return self.list_sort(call, receiver);
         }
         if let Some(class) = receiver.rep().class()
-            && name == "update"
-            && self.is_copy(class, "dict", "Dict")
+            && let Some(special) = self.special_method(class, name)
         {
-            return self.dict_update(call, receiver, &call.arguments.args);
-        }
-        // `fromkeys` of a `dict` makes a new `dict` of the type of the call.
-        if let Some(class) = receiver.rep().class()
-            && name == "fromkeys"
-            && self.is_copy(class, "dict", "Dict")
-        {
-            let dict = self.dict_fromkeys(call)?;
-            return Ok(Expr::block(vec![Stmt::Expr(receiver)], dict));
-        }
-        if let Some(class) = receiver.rep().class()
-            && name == "isdisjoint"
-            && self.is_set_view(class)
-        {
-            return self.view_isdisjoint(call, (&attr.value, receiver));
-        }
-        if let Some(class) = receiver.rep().class()
-            && self.is_set_iterable_method(class, name)
-        {
-            return self.set_iterable_method(
+            return self.special_call(
                 call,
-                name,
+                (special, name),
                 (&attr.value, receiver),
                 &call.arguments.args,
             );
