@@ -64,8 +64,7 @@ impl Lowering<'_, '_> {
         let mut stmts = Vec::new();
         let mut so = self.hold(&mut stmts, receiver);
         if frozen {
-            let body = self.method_func(class, "body").expect("FrozenSet has body");
-            let body = self.call_own(body, read(so), Vec::new(), site);
+            let body = self.frozen_body(read(so), site);
             so = self.hold(&mut stmts, body);
         }
         let set = so.1.class().expect("a set");
@@ -366,10 +365,7 @@ impl Lowering<'_, '_> {
             (ast::Operator::BitXor, true) => "__ixor__",
             _ => return Err(unsupported(node, "this operator on a set and a frozenset")),
         };
-        let (left, right) = (
-            self.set_body(set, left, site),
-            self.set_body(set, right, site),
-        );
+        let (left, right) = (self.frozen_body(left, site), self.frozen_body(right, site));
         let value = self.call_own(self.set_method(set, name), left, vec![right], site);
         Ok(match frozen {
             Some(class) => self.new_copy(class, vec![value], site),
@@ -387,18 +383,14 @@ impl Lowering<'_, '_> {
         set: ClassId,
         site: Site,
     ) -> Expr {
-        let (left, right) = (
-            self.set_body(set, left, site),
-            self.set_body(set, right, site),
-        );
+        let (left, right) = (self.frozen_body(left, site), self.frozen_body(right, site));
         self.call_own(self.set_method(set, name), left, vec![right], site)
     }
 
-    /// `value`, a `set` of `set`, or the `set` that `value` holds when it
-    /// is a `frozenset`.
-    fn set_body(&self, set: ClassId, value: Expr, site: Site) -> Expr {
-        match object_class(value.rep()) {
-            Some(class) if class != set => {
+    /// `value`, or the `set` that `value` holds when it is a `frozenset`.
+    pub(super) fn frozen_body(&self, value: Expr, site: Site) -> Expr {
+        match value.rep().class() {
+            Some(class) if self.is_copy(class, "set", "FrozenSet") => {
                 let body = self.method_func(class, "body").expect("FrozenSet has body");
                 self.call_own(body, value, Vec::new(), site)
             }
@@ -652,15 +644,8 @@ impl Lowering<'_, '_> {
             let from_class = object_class(from.1).expect("a set or a view");
             let iter = self.own_iter(from_class).expect("a set or a view has iter");
             let it = self.call_own(iter, read(from), Vec::new(), site);
-            let class = object_class(into.1).expect("a set or a view");
-            let (object, class) = if self.is_copy(class, "set", "FrozenSet") {
-                let body = self.method_func(class, "body").expect("FrozenSet has body");
-                let body = self.call_own(body, read(into), Vec::new(), site);
-                let set = object_class(body.rep()).expect("a set");
-                (body, set)
-            } else {
-                (read(into), class)
-            };
+            let object = self.frozen_body(read(into), site);
+            let class = object_class(object.rep()).expect("a set or a view");
             let method = (self.method_func(class, "issuperset_iter")).expect("a set or a view");
             self.call_own(method, object, vec![it], site)
         };
@@ -724,15 +709,8 @@ impl Lowering<'_, '_> {
         // `into` has none of the items of `from`, the value of `from_node`.
         let disjoint = |into: (Place, Rep), (from, from_node): ((Place, Rep), &ast::Expr)| {
             let it = self.iter_from(from_node, read(from), site)?;
-            let class = object_class(into.1).expect("a set or a view");
-            let (object, class) = if self.is_copy(class, "set", "FrozenSet") {
-                let body = self.method_func(class, "body").expect("FrozenSet has body");
-                let body = self.call_own(body, read(into), Vec::new(), site);
-                let set = object_class(body.rep()).expect("a set");
-                (body, set)
-            } else {
-                (read(into), class)
-            };
+            let object = self.frozen_body(read(into), site);
+            let class = object_class(object.rep()).expect("a set or a view");
             let method = (self.method_func(class, "isdisjoint_iter")).expect("a set or a view");
             Ok::<_, Error>(self.call_own(method, object, vec![it], site))
         };
@@ -839,8 +817,7 @@ impl Lowering<'_, '_> {
         Ok(match value.rep().class() {
             Some(other) if other == set => Other::Set(value),
             Some(other) if self.is_copy(other, "set", "FrozenSet") && same_items() => {
-                let body = self.method_func(other, "body").expect("FrozenSet has body");
-                Other::Set(self.call_own(body, value, Vec::new(), site))
+                Other::Set(self.frozen_body(value, site))
             }
             Some(other) if self.is_copy(other, "dict", "Dict") && same_items() => {
                 Other::Dict(value)

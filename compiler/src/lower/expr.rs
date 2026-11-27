@@ -840,8 +840,7 @@ impl<'a> Lowering<'a, '_> {
                         site,
                     )?,
                 Some(other) if self.is_copy(other, "set", "FrozenSet") && same_items => {
-                    let body = self.method_func(other, "body").expect("FrozenSet has body");
-                    let keys = self.call_own(body, keys, Vec::new(), site);
+                    let keys = self.frozen_body(keys, site);
                     self.module_call_at(
                         "dict",
                         arg,
