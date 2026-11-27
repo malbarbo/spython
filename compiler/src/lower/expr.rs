@@ -14,8 +14,8 @@ use crate::Error;
 use crate::cpython::Class;
 use crate::cpython::constants::is_constant;
 use crate::ir::{
-    ArithOp, BitOp, ClassId, CmpOp, DivOp, Expr, FloatOp, FuncId, LogicOp, MinMaxOp, Rep, Site,
-    Stmt,
+    ArithOp, BitOp, ClassId, CmpOp, DivOp, Expr, FloatOp, FuncId, LogicOp, MinMaxOp, Place, Rep,
+    Site, Stmt,
 };
 
 /// The range of an `int`, which has to fit in 31 bits.
@@ -31,6 +31,16 @@ const BIG_SET: usize = 30;
 /// places on the stack of CPython, and `compiler_dict` closes a run when
 /// it holds more than `BIG_SET / 2` items and one more comes.
 const DICT_RUN: usize = BIG_SET / 2 + 2;
+
+/// The call that puts the value of `node`, an item of a display, in the
+/// list or the `set` that a variable holds.
+type PutItem<'f> = dyn Fn((Place, Rep), &ast::Expr) -> Result<Expr, Error> + 'f;
+
+/// What puts the items of `value`, the value of `node`, a starred item of
+/// a display, in the list or the `set` that a variable holds, at the end
+/// of `stmts`.
+type Spread<'f> =
+    dyn Fn(&mut Vec<Stmt>, (Place, Rep), (&ast::Expr, Expr)) -> Result<(), Error> + 'f;
 
 /// The statements that hold the arguments of a call that puts items in a
 /// `dict`, the positional argument with its value, and the arrays of the
@@ -530,33 +540,61 @@ impl<'a> Lowering<'a, '_> {
         if after.is_empty() {
             return Ok(list);
         }
+        let (append, extend, extend_iter) = (
+            self.method_func(class, "append").expect("List has append"),
+            self.method_func(class, "extend").expect("List has extend"),
+            self.method_func(class, "extend_iter")
+                .expect("List has extend_iter"),
+        );
+        let put_item = |list, elt: &ast::Expr| {
+            let value = self.literal_item(elt, item)?;
+            Ok(self.call_own(append, read(list), vec![value], site))
+        };
+        let spread = |stmts: &mut Vec<Stmt>, list, (node, value): (&ast::Expr, Expr)| {
+            if value.rep() == Rep::Object(class) {
+                let put = self.call_own(extend, read(list), vec![value], site);
+                stmts.push(Stmt::Expr(put));
+            } else {
+                let it = self.iter_from(node, value, self.site(node.range()))?;
+                stmts.push(Stmt::Expr(self.call_own(
+                    extend_iter,
+                    read(list),
+                    vec![it],
+                    site,
+                )));
+            }
+            Ok(())
+        };
+        self.put_rest(list, after, &put_item, &spread)
+    }
+
+    /// `built`, a list or a `set`, with the items of `elts` after it. Each
+    /// item runs in order, and then `put_item` puts in an item that is not
+    /// starred, and `spread` puts in the items of the value of a starred
+    /// one. A starred empty tuple puts no item, and it has no type of item
+    /// to iterate with.
+    fn put_rest(
+        &self,
+        built: Expr,
+        elts: &[ast::Expr],
+        put_item: &PutItem,
+        spread: &Spread,
+    ) -> Result<Expr, Error> {
         let mut stmts = Vec::new();
-        let list = self.hold(&mut stmts, list);
-        let method = |name| self.method_func(class, name).expect("a method of List");
-        for elt in after {
-            let put = match elt {
-                ast::Expr::Starred(starred) => {
-                    let value = self.expr(&starred.value)?;
-                    if self.is_empty_tuple_value(&value) {
-                        stmts.push(Stmt::Expr(value));
-                        continue;
-                    }
-                    if value.rep() == Rep::Object(class) {
-                        let put = self.call_own(method("extend"), read(list), vec![value], site);
-                        stmts.push(Stmt::Expr(put));
-                        continue;
-                    }
-                    let it = self.iter_from(&starred.value, value, self.site(elt.range()))?;
-                    self.call_own(method("extend_iter"), read(list), vec![it], site)
-                }
-                elt => {
-                    let value = self.literal_item(elt, item)?;
-                    self.call_own(method("append"), read(list), vec![value], site)
-                }
+        let built = self.hold(&mut stmts, built);
+        for elt in elts {
+            let ast::Expr::Starred(starred) = elt else {
+                stmts.push(Stmt::Expr(put_item(built, elt)?));
+                continue;
             };
-            stmts.push(Stmt::Expr(put));
+            let value = self.expr(&starred.value)?;
+            if self.is_empty_tuple_value(&value) {
+                stmts.push(Stmt::Expr(value));
+                continue;
+            }
+            spread(&mut stmts, built, (&starred.value, value))?;
         }
-        Ok(Expr::block(stmts, read(list)))
+        Ok(Expr::block(stmts, read(built)))
     }
 
     /// Returns `true` if `value` is an empty tuple, `false` otherwise. A
@@ -889,26 +927,16 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         let item = self.iterator_item(Rep::Object(class)).expect("a set");
         let add = self.method_func(class, "add").expect("Set has add");
-        let mut stmts = Vec::new();
-        let set = self.hold(&mut stmts, built);
-        for elt in elts {
-            let put = match elt {
-                ast::Expr::Starred(starred) => {
-                    let value = self.expr(&starred.value)?;
-                    if self.is_empty_tuple_value(&value) {
-                        stmts.push(Stmt::Expr(value));
-                        continue;
-                    }
-                    self.set_update_with(class, read(set), (&starred.value, value), site)?
-                }
-                elt => {
-                    let value = self.literal_item(elt, item)?;
-                    self.call_own(add, read(set), vec![value], site)
-                }
-            };
+        let put_item = |set, elt: &ast::Expr| {
+            let value = self.literal_item(elt, item)?;
+            Ok(self.call_own(add, read(set), vec![value], site))
+        };
+        let spread = |stmts: &mut Vec<Stmt>, set, (node, value): (&ast::Expr, Expr)| {
+            let put = self.set_update_with(class, read(set), (node, value), site)?;
             stmts.push(Stmt::Expr(put));
-        }
-        Ok(Expr::block(stmts, read(set)))
+            Ok(())
+        };
+        self.put_rest(built, elts, &put_item, &spread)
     }
 
     /// A call of `set`, which makes a `set` of the type that the checker
