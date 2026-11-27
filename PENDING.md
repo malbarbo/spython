@@ -80,7 +80,6 @@ against the tree on 2026-11-19, at the commit that edits this line.
   step 2a, item 3).
 - The flexible representation of PEP 393 (i8/i16/i32) for `str`, once
   `str` has more operations (the compiler review of 2026-11-08, item 7).
-- `math.fsum`, `prod`, `sumprod` and `dist`.
 - A `for` over a tuple of a fixed length, and its `count` and `index`,
   copy the tuple to a `Tuple` of the join of its items first. The cost
   is one small allocation for each run of the loop, which V8 takes well.
