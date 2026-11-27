@@ -523,7 +523,7 @@ impl<'a> Lowering<'a, '_> {
     /// `BUILD_LIST` does, the items before the first starred one make the
     /// list, and then each starred one extends it and each other one goes
     /// at the end. A list of `class` puts its array in at once, as
-    /// `LIST_EXTEND` does.
+    /// `LIST_EXTEND` does, and a tuple of a fixed length puts its fields.
     pub(super) fn list_of_items(
         &self,
         class: ClassId,
@@ -554,6 +554,16 @@ impl<'a> Lowering<'a, '_> {
             if value.rep() == Rep::Object(class) {
                 let put = self.call_own(extend, read(list), vec![value], site);
                 stmts.push(Stmt::Expr(put));
+            } else if let Some(tuple) = self.tuple_object(value.rep()) {
+                let held = self.hold(stmts, value);
+                for i in 0..self.field_count(tuple) {
+                    let field = self.field_at(read(held), tuple, i);
+                    let field = self
+                        .coerce_item(field, item)
+                        .ok_or_else(|| unsupported(node, "a starred item of this type"))?;
+                    let put = self.call_own(append, read(list), vec![field], site);
+                    stmts.push(Stmt::Expr(put));
+                }
             } else {
                 let it = self.iter_from(node, value, self.site(node.range()))?;
                 stmts.push(Stmt::Expr(self.call_own(

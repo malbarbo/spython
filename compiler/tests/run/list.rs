@@ -1387,6 +1387,14 @@ fn a_list_display_takes_the_items_of_a_starred_iterable() {
     same_as_cpython(
         "a_list_display_takes_the_items_of_a_starred_iterable",
         indoc! {"
+            from typing import NamedTuple
+
+
+            class P(NamedTuple):
+                x: int
+                y: str
+
+
             def f(n: int) -> int:
                 print('f', n)
                 return n
@@ -1401,6 +1409,8 @@ fn a_list_display_takes_the_items_of_a_starred_iterable() {
             print([f(0), *[f(1), f(2)], f(3), *(f(4),)])
             zs = [*xs]
             print(zs == xs, zs is xs)
+            b = (True, 2)
+            print([0, *b], [*P(1, 'a'), *b], [*P(f(5), 'b')])
         "},
     );
 }
