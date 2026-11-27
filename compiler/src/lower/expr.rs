@@ -756,6 +756,11 @@ impl<'a> Lowering<'a, '_> {
             .rep()
             .class()
             .expect("the receiver of a method of Dict");
+        // The compiler runs the whole generator first, and CPython changes
+        // the `dict` while the generator may read it.
+        if let Some(arg) = args.iter().find(|arg| arg.is_generator_expr()) {
+            return Err(unsupported(arg, "a generator in update of dict"));
+        }
         let site = self.site(call.range());
         let mut stmts = Vec::new();
         let target = self.hold(&mut stmts, receiver);

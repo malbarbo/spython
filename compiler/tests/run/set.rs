@@ -735,7 +735,7 @@ fn update_and_union_take_any_iterable() {
             print(s, set.union(s, [K(41)]))
 
             a = {i * 8 for i in range(5)}
-            a.update(range(3), 'ab' and [7], (i * 16 for i in range(4)))
+            a.update(range(3), 'ab' and [7], [i * 16 for i in range(4)])
             print(a)
             b = {1, 2, 3}
             print(b.union(b), b.union(b, b), b | b)
@@ -758,19 +758,23 @@ fn update_and_union_take_any_iterable() {
     );
 }
 
+/// CPython changes the `set` while the generator runs, and the generator
+/// may read the `set`.
 #[test]
-fn update_with_a_generator_of_objects_is_unsupported() {
+fn update_with_a_generator_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"
-            class K:
-                def __hash__(self) -> int:
-                    print('hash')
-                    return 1
-
-            s = {K()}
-            s.update(K() for _ in range(2))
+            s = {1, 2}
+            s.update(x + 10 for x in s)
         "}),
-        "a generator of objects in a method of set"
+        "a generator in this method of set"
+    );
+    assert_eq!(
+        unsupported(indoc! {"
+            s = {1, 2}
+            s.difference_update(x for x in s)
+        "}),
+        "a generator in this method of set"
     );
 }
 

@@ -1373,7 +1373,7 @@ fn update_takes_a_dict_pairs_and_keywords() {
             d.update(z=0)
             print(d)
             alvo(d).update(map(par, range(3)), w=valor(9))
-            alvo(d).update(((str(n), par(n)[1]) for n in range(3)), w=valor(8))
+            alvo(d).update([(str(n), par(n)[1]) for n in range(3)], w=valor(8))
             print(d)
             dict.update(d, {'q': 1}, r=2)
             print(d)
@@ -1427,18 +1427,15 @@ fn update_of_a_dict_that_changes_raises_runtime_error() {
     );
 }
 
+/// CPython changes the `dict` while the generator runs, and the generator
+/// may read the `dict`.
 #[test]
-fn update_with_a_generator_of_objects_is_unsupported() {
+fn update_with_a_generator_is_unsupported() {
     let source = indoc! {"
-        class K:
-            def __hash__(self) -> int:
-                return 0
-
-
-        d: dict[K, int] = {}
-        d.update((K(), i) for i in range(2))
+        d = {1: 0}
+        d.update((k + 1, 0) for k in d)
     "};
-    assert_eq!(unsupported(source), "a dict of a generator of objects");
+    assert_eq!(unsupported(source), "a generator in update of dict");
 }
 
 #[test]

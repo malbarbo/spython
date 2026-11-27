@@ -74,12 +74,15 @@ impl Lowering<'_, '_> {
             if arg.is_starred_expr() {
                 return Err(unsupported(arg, "a call of this method with * arguments"));
             }
-            // These methods may stop before the end of the iterable, and the
-            // compiler runs the whole generator first.
+            // These methods may stop before the end of the iterable, or
+            // change the set while the generator reads it, and the compiler
+            // runs the whole generator first.
             if arg.is_generator_expr()
                 && matches!(
                     name,
-                    "intersection"
+                    "update"
+                        | "difference_update"
+                        | "intersection"
                         | "intersection_update"
                         | "issubset"
                         | "issuperset"
