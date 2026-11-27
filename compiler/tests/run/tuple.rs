@@ -756,3 +756,22 @@ fn a_tuple_display_takes_the_items_of_a_starred_iterable() {
         "},
     );
 }
+
+#[test]
+fn a_tuple_display_takes_the_characters_of_a_str_and_the_items_of_a_list_literal() {
+    same_as_cpython(
+        "a_tuple_display_takes_the_characters_of_a_str_and_the_items_of_a_list_literal",
+        indoc! {"
+            def f(n: int) -> int:
+                print('f', n)
+                return n
+
+
+            s = 'ab'
+            print((*s, 1), (*'héé', *''), (0, *[1, 2], 3))
+            x = 5
+            print((x, *[x, 'a']))
+            print((f(0), *[f(1), f(2)], *(f(3),), f(4)))
+        "},
+    );
+}

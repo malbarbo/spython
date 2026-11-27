@@ -434,12 +434,24 @@ impl Lowering<'_, '_> {
     }
 
     /// A literal of a tuple of `class` with a starred item, where each
-    /// starred item is a tuple of a fixed length, whose fields go in turn.
+    /// starred item has a length that the checker knows. The fields of a
+    /// tuple and the characters of a `str` go in turn. A list literal with
+    /// no starred item builds no list, since its items go in its place and
+    /// run in the same order.
     fn spread_tuple(&self, class: ClassId, tuple: &ast::ExprTuple) -> Result<Expr, Error> {
         let mut reps = self.field_reps(class).into_iter();
         let mut stmts = Vec::new();
         let mut fields = Vec::new();
-        for elt in &tuple.elts {
+        let elts = tuple.elts.iter().flat_map(|elt| match elt {
+            ast::Expr::Starred(starred) => match &*starred.value {
+                ast::Expr::List(list) if !list.elts.iter().any(ast::Expr::is_starred_expr) => {
+                    list.elts.iter().collect()
+                }
+                _ => vec![elt],
+            },
+            elt => vec![elt],
+        });
+        for elt in elts {
             let ast::Expr::Starred(starred) = elt else {
                 let rep = reps.next().expect("a field for each item");
                 let value = self.literal_item(elt, rep)?;
@@ -447,6 +459,24 @@ impl Lowering<'_, '_> {
                 continue;
             };
             let value = self.expr(&starred.value)?;
+            if let Some(Shape::StrLit(text)) = expr_shape(self.model(), &*starred.value) {
+                let held = self.hold(&mut stmts, value);
+                let site = self.site(elt.range());
+                for i in 0..text.chars().count() {
+                    let rep = reps.next().expect("a field for each item");
+                    let index = i32::try_from(i).expect("fewer than 2^31 characters");
+                    let char = Expr::Index {
+                        value: Box::new(read(held)),
+                        index: Box::new(Expr::Int(index)),
+                        site,
+                    };
+                    let char = self
+                        .coerce_item(char, rep)
+                        .ok_or_else(|| unsupported(elt, "a starred item of this type"))?;
+                    fields.push(char);
+                }
+                continue;
+            }
             let Some(spread) = self.tuple_object(value.rep()) else {
                 return Err(unsupported(elt, "a starred item of this type"));
             };
