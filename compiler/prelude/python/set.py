@@ -405,12 +405,11 @@ class Set[T]:
         if other.used > self.used:
             big = other
             small = self
-        i = 0
-        while i <= small.mask:
-            if array_get(small.states, i) == 1:
-                if big.find(array_get(small.keys, i), array_get(small.hashes, i)) >= 0:
-                    return False
-            i += 1
+        i = small.next_slot(0)
+        while i >= 0:
+            if big.find(array_get(small.keys, i), array_get(small.hashes, i)) >= 0:
+                return False
+            i = small.next_slot(i + 1)
         return True
 
     def isdisjoint_iter(self, it: Iter[T]) -> bool:

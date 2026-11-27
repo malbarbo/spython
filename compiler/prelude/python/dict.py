@@ -340,6 +340,15 @@ class Dict[K, V]:
             self.insert(key, hash_of(key), array_get(values, i))
         return self
 
+    def next_entry(self, i: int) -> int:
+        """The first entry from `i` on that is in the `dict`, or -1 past the last one, for a loop
+        over the entries that reads them again at each step, as `_PyDict_Next` does."""
+        while i < self.entries:
+            if array_get(self.live, i):
+                return i
+            i += 1
+        return -1
+
     def find[U](self, key: U, h: Hash) -> int:
         """The index of the entry of `key`, whose `hash` is `h`, or -1 when the `dict` has no such
         key. The key of the entry is on the left of `==`. A comparison that changes the table or
@@ -901,14 +910,13 @@ def difference_keys[K, V](s: Set[K], d: Dict[K, V]) -> Set[K]:
     if s.used // 4 > d.used:
         return s.difference_iter(d.iter())
     result: Set[K] = Set()
-    i = 0
-    while i <= s.mask:
-        if array_get(s.states, i) == 1:
-            key = array_get(s.keys, i)
-            h = array_get(s.hashes, i)
-            if d.find(key, h) < 0:
-                result.add_entry(key, h)
-        i += 1
+    i = s.next_slot(0)
+    while i >= 0:
+        key = array_get(s.keys, i)
+        h = array_get(s.hashes, i)
+        if d.find(key, h) < 0:
+            result.add_entry(key, h)
+        i = s.next_slot(i + 1)
     return result
 
 
@@ -916,14 +924,13 @@ def toggle_keys[K, V](s: Set[K], d: Dict[K, V]) -> None:
     """Removes each key of `d` that `s` has, and puts in the others, with the hashes that `d`
     keeps, as `set_symmetric_difference_update_dict` does. A method of a key may change `d`, so
     each step reads the entries of `d` again, as `_PyDict_Next` does."""
-    i = 0
-    while i < d.entries:
-        if array_get(d.live, i):
-            key = array_get(d.key_array, i)
-            h = array_get(d.hashes, i)
-            if not s.discard_entry(key, h):
-                s.add_entry(key, h)
-        i += 1
+    i = d.next_entry(0)
+    while i >= 0:
+        key = array_get(d.key_array, i)
+        h = array_get(d.hashes, i)
+        if not s.discard_entry(key, h):
+            s.add_entry(key, h)
+        i = d.next_entry(i + 1)
 
 
 def items_xor[K, V](a: Dict[K, V], b: Dict[K, V]) -> Set[tuple[K, V]]:
@@ -932,23 +939,22 @@ def items_xor[K, V](a: Dict[K, V], b: Dict[K, V]) -> Set[tuple[K, V]]:
     the copy. A method of a key may change `b`, so each step reads the entries of `b` again."""
     rest = a.copy()
     result: Set[tuple[K, V]] = Set()
-    i = 0
-    while i < b.entries:
-        if array_get(b.live, i):
-            key = array_get(b.key_array, i)
-            h = array_get(b.hashes, i)
-            value = array_get(b.value_array, i)
-            ix = rest.find(key, h)
-            equal = False
-            if ix >= 0:
-                kept = array_get(rest.value_array, ix)
-                equal = same(kept, value) or kept == value
-            if equal:
-                if rest.remove_hashed(key, h) < 0:
-                    raise KeyError(key)
-            else:
-                result.add((key, value))
-        i += 1
+    i = b.next_entry(0)
+    while i >= 0:
+        key = array_get(b.key_array, i)
+        h = array_get(b.hashes, i)
+        value = array_get(b.value_array, i)
+        ix = rest.find(key, h)
+        equal = False
+        if ix >= 0:
+            kept = array_get(rest.value_array, ix)
+            equal = same(kept, value) or kept == value
+        if equal:
+            if rest.remove_hashed(key, h) < 0:
+                raise KeyError(key)
+        else:
+            result.add((key, value))
+        i = b.next_entry(i + 1)
     return result.from_iter(DictItemIter(rest))
 
 
@@ -957,11 +963,10 @@ def keys_into[K, V](s: Set[K], d: Dict[K, V]) -> Set[K]:
     `set_update_dict` does. A method of a key may change `d`, so each step reads the entries of
     `d` again, as `_PyDict_Next` does."""
     s.presize(d.used)
-    i = 0
-    while i < d.entries:
-        if array_get(d.live, i):
-            s.add_entry(array_get(d.key_array, i), array_get(d.hashes, i))
-        i += 1
+    i = d.next_entry(0)
+    while i >= 0:
+        s.add_entry(array_get(d.key_array, i), array_get(d.hashes, i))
+        i = d.next_entry(i + 1)
     return s
 
 
@@ -970,11 +975,10 @@ def fromkeys_dict[K, V, W](d: Dict[K, V], other: Dict[K, W], value: V) -> Dict[K
     `d`, as `dict_dict_fromkeys` does. The table of `d` grows first to take the keys of `other`. A
     method of a key may change `other`, so each step reads the entries of `other` again."""
     d.resize((other.used * 3 + 1) // 2, other.unicode)
-    i = 0
-    while i < other.entries:
-        if array_get(other.live, i):
-            d.insert(array_get(other.key_array, i), array_get(other.hashes, i), value)
-        i += 1
+    i = other.next_entry(0)
+    while i >= 0:
+        d.insert(array_get(other.key_array, i), array_get(other.hashes, i), value)
+        i = other.next_entry(i + 1)
     return d
 
 
@@ -984,9 +988,8 @@ def fromkeys_set[K, V](d: Dict[K, V], s: Set[K], value: V) -> Dict[K, V]:
     the items of `s`, as a table for keys of any type. A method of an item may change `s`, so each
     step reads the slots of `s` again."""
     d.resize((s.used * 3 + 1) // 2, False)
-    i = 0
-    while i <= s.mask:
-        if array_get(s.states, i) == 1:
-            d.insert(array_get(s.keys, i), array_get(s.hashes, i), value)
-        i += 1
+    i = s.next_slot(0)
+    while i >= 0:
+        d.insert(array_get(s.keys, i), array_get(s.hashes, i), value)
+        i = s.next_slot(i + 1)
     return d
