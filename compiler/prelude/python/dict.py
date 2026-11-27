@@ -654,9 +654,43 @@ class DictView[K, V]:
         return self.d
 
 
-class DictSetView[K, V](DictView[K, V]):
+class DictSetView[K, V, T](DictView[K, V]):
     """The base of the views of the keys and of the pairs of a `dict`, which compare as a `set`, as
-    `dictview_richcompare` has it."""
+    `dictview_richcompare` has it. `T` is the type of an item of the view."""
+
+    def __contains__(self, x: T) -> bool:
+        raise NotImplementedError
+
+    def issuperset_iter(self, it: Iter[T]) -> bool:
+        """Returns `True` if the view has each item that `it` gives, `False` otherwise, as
+        `all_contained_in` finds it."""
+        found, x = it.next()
+        while found:
+            if x not in self:
+                return False
+            found, x = it.next()
+        return True
+
+    def isdisjoint_iter(self, it: Iter[T]) -> bool:
+        """Returns `True` if the view has no item that `it` gives, `False` otherwise. The loop
+        stops at the first item that the view has."""
+        found, x = it.next()
+        while found:
+            if x in self:
+                return False
+            found, x = it.next()
+        return True
+
+    def intersect(self, it: Iter[T]) -> Set[T]:
+        """The items of `it` that the view has, as `_PyDictView_Intersect` gives them. Each one
+        goes to `hash` again when it goes in the result."""
+        result: Set[T] = Set()
+        found, x = it.next()
+        while found:
+            if x in self:
+                result.add(x)
+            found, x = it.next()
+        return result
 
     def within(self, other: object) -> bool:
         """Returns `True` if `other`, a value that `set_like_len` takes, has each item of the view,
@@ -691,11 +725,11 @@ class DictSetView[K, V](DictView[K, V]):
         return self.d.used > n and holds_all(self, other)
 
 
-class DictKeys[K, V](DictSetView[K, V]):
+class DictKeys[K, V](DictSetView[K, V, K]):
     """The view of the keys of a `dict`."""
 
-    def __contains__(self, key: K) -> bool:
-        return key in self.d
+    def __contains__(self, x: K) -> bool:
+        return x in self.d
 
     def contains_object(self, key: object) -> bool:
         return self.d.contains_object(key)
@@ -724,37 +758,6 @@ class DictKeys[K, V](DictSetView[K, V]):
                 return False
             found, key = it.next()
         return True
-
-    def issuperset_iter(self, it: Iter[K]) -> bool:
-        """Returns `True` if the `dict` has each key that `it` gives, `False` otherwise, as
-        `all_contained_in` finds it."""
-        found, key = it.next()
-        while found:
-            if key not in self.d:
-                return False
-            found, key = it.next()
-        return True
-
-    def isdisjoint_iter(self, it: Iter[K]) -> bool:
-        """Returns `True` if the `dict` has no key that `it` gives, `False` otherwise. The loop
-        stops at the first key that the `dict` has."""
-        found, key = it.next()
-        while found:
-            if key in self.d:
-                return False
-            found, key = it.next()
-        return True
-
-    def intersect(self, it: Iter[K]) -> Set[K]:
-        """The items of `it` that are keys of the `dict`, as `_PyDictView_Intersect` gives them.
-        Each one goes to `hash` again when it goes in the result."""
-        result: Set[K] = Set()
-        found, key = it.next()
-        while found:
-            if key in self.d:
-                result.add(key)
-            found, key = it.next()
-        return result
 
 
 class DictValues[K, V](DictView[K, V]):
@@ -796,18 +799,18 @@ class DictValues[K, V](DictView[K, V]):
         return DictRevValueIter(self.d)
 
 
-class DictItems[K, V](DictSetView[K, V]):
+class DictItems[K, V](DictSetView[K, V, tuple[K, V]]):
     """The view of the pairs of a `dict`."""
 
-    def __contains__(self, item: tuple[K, V]) -> bool:
-        """Returns `True` if the `dict` has the key of `item` with a value equal to the value of
-        `item`, `False` otherwise, as `dictitems_contains` gives."""
-        key, x = item
+    def __contains__(self, x: tuple[K, V]) -> bool:
+        """Returns `True` if the `dict` has the key of `x` with a value equal to the value of `x`,
+        `False` otherwise, as `dictitems_contains` gives."""
+        key, y = x
         ix = self.d.find(key, hash_of(key))
         if ix < 0:
             return False
         value = array_get(self.d.value_array, ix)
-        return same(value, x) or value == x
+        return same(value, y) or value == y
 
     def contains_pair(self, key: object, x: object) -> bool:
         """Returns `True` if the view has the pair `(key, x)`, of any types, `False` otherwise. An
@@ -845,37 +848,6 @@ class DictItems[K, V](DictSetView[K, V]):
                 return False
             found, item = it.next()
         return True
-
-    def issuperset_iter(self, it: Iter[tuple[K, V]]) -> bool:
-        """Returns `True` if the view has each pair that `it` gives, `False` otherwise, as
-        `all_contained_in` finds it."""
-        found, item = it.next()
-        while found:
-            if item not in self:
-                return False
-            found, item = it.next()
-        return True
-
-    def isdisjoint_iter(self, it: Iter[tuple[K, V]]) -> bool:
-        """Returns `True` if the view has no pair that `it` gives, `False` otherwise. The loop
-        stops at the first pair that the view has."""
-        found, item = it.next()
-        while found:
-            if item in self:
-                return False
-            found, item = it.next()
-        return True
-
-    def intersect(self, it: Iter[tuple[K, V]]) -> Set[tuple[K, V]]:
-        """The pairs of `it` that the view has, as `_PyDictView_Intersect` gives them. Each one
-        goes to `hash` again when it goes in the result."""
-        result: Set[tuple[K, V]] = Set()
-        found, item = it.next()
-        while found:
-            if item in self:
-                result.add(item)
-            found, item = it.next()
-        return result
 
 
 def set_like_len(other: object) -> int:
