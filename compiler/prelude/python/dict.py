@@ -285,14 +285,12 @@ class Dict[K, V]:
 
     def update_items(self, keys: Array[K], values: Array[V]) -> None:
         """Puts each key of `keys` with the value at the same index of `values` in the `dict`, as
-        `dict.update` does with its keyword arguments. CPython puts them in a new `dict`, as
-        `_PyStack_AsDict` does, with room for more than 5 of them from the start, and merges it."""
+        `dict.update` does with its keyword arguments. The table grows once, before the first
+        item, when it has too little room for them, as in `merge`."""
         n = array_len(keys)
-        kw: Dict[K, V] = Dict()
-        if n > 5:
-            kw.resize(min((n * 3 + 1) // 2, 1 << 17), True)
-        kw.put_items(keys, values)
-        self.merge(kw)
+        if max(array_len(self.indices), 8) * 2 // 3 < n:
+            self.resize(((self.used + n) * 3 + 1) // 2, True)
+        self.put_items(keys, values)
 
     def __repr__(self) -> str:
         """The `repr` of the `dict`, which is also its `str`. A `dict` inside its own `repr` is
