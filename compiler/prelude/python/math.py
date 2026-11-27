@@ -319,13 +319,13 @@ def dist(p: Iter[object], q: Iter[object]) -> float:
     n = len(qs)
     if len(ps) != n:
         raise ValueError("both points must have the same number of dimensions")
-    diffs: list[float] = []
+    diffs = [0.0] * n
     largest = 0.0
     found_nan = False
     i = 0
     while i < n:
         x = abs(as_float(ps[i]) - as_float(qs[i]))
-        diffs.append(x)
+        diffs[i] = x
         found_nan = found_nan or isnan(x)
         largest = max(largest, x)
         i += 1
