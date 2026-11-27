@@ -676,40 +676,26 @@ impl<'a> Lowering<'a, '_> {
         node: &ast::Expr,
         site: Site,
     ) -> Result<Expr, Error> {
-        let object = Rep::Object(class);
-        let method = |name| self.method_func(class, name).expect("a method of Dict");
-        let value = self.expr(node)?;
-        if value.rep() == object {
-            return Ok(generated_call(
-                method("from_dict"),
-                vec![target, value],
-                object,
-                site,
-            ));
+        let mut value = self.expr(node)?;
+        if value.rep() != Rep::Object(class) {
+            let keys = match expr_shape(self.model(), node) {
+                Some(Shape::Dict(key, _)) => Some(*key),
+                _ => None,
+            };
+            let other = value
+                .rep()
+                .class()
+                .filter(|&other| self.is_copy(other, "dict", "Dict"));
+            let (Some(other), Some(keys)) = (other, keys) else {
+                return Err(unsupported(node, "a ** item of this type"));
+            };
+            if !self.classes_in(Some(keys)).is_empty() {
+                return Err(unsupported(node, "a ** item of a dict of objects"));
+            }
+            let items = self.method_func(other, "items").expect("Dict has items");
+            value = self.call_own(items, value, Vec::new(), site);
         }
-        let keys = match expr_shape(self.model(), node) {
-            Some(Shape::Dict(key, _)) => Some(*key),
-            _ => None,
-        };
-        let other = value
-            .rep()
-            .class()
-            .filter(|&other| self.is_copy(other, "dict", "Dict"));
-        let (Some(other), Some(keys)) = (other, keys) else {
-            return Err(unsupported(node, "a ** item of this type"));
-        };
-        if !self.classes_in(Some(keys)).is_empty() {
-            return Err(unsupported(node, "a ** item of a dict of objects"));
-        }
-        let items = self.method_func(other, "items").expect("Dict has items");
-        let items = self.call_own(items, value, Vec::new(), site);
-        let it = self.iter_from(node, items, site)?;
-        Ok(generated_call(
-            method("from_pairs"),
-            vec![target, it],
-            object,
-            site,
-        ))
+        self.dict_put(class, target, (node, value), site)
     }
 
     /// A new `dict` of `class` with the keys and the values of `items`,
