@@ -553,8 +553,5 @@ class ListRevIter[T](Iter[T]):
 def items_of[T](it: Iter[T]) -> List[T]:
     """The items that `it` gives, in a list."""
     xs: List[T] = List()
-    found, x = it.next()
-    while found:
-        xs.append(x)
-        found, x = it.next()
+    xs.extend_iter(it)
     return xs
