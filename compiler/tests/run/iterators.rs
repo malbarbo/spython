@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{run, same_as_cpython, stops_at_the_named_tuple_limit, struct_news, unsupported};
+use super::{run, same_as_cpython, stops_at_the_named_tuple_limit, struct_news};
 
 #[test]
 fn enumerate_counts_the_items_of_any_iterable() {
@@ -496,11 +496,18 @@ fn a_view_of_a_dict_compares_with_the_method_of_another_value() {
     );
 }
 
+/// A view compares with a `set` of items of another type through
+/// `object`, as in CPython.
 #[test]
-fn a_comparison_of_a_view_and_items_of_another_type_is_unsupported() {
-    assert_eq!(
-        unsupported("print({'a': 1}.keys() == {1})"),
-        "a comparison of a view of a dict and items of another type"
+fn a_view_of_a_dict_compares_with_items_of_another_type() {
+    same_as_cpython(
+        "a_view_of_a_dict_compares_with_items_of_another_type",
+        indoc! {"
+            d = {'a': 1}
+            print(d.keys() == {1}, {1} == d.keys(), d.keys() != {1}, d.keys() <= {1, 'a'})
+            print({1} < d.keys(), d.items() == {1}, {('a', 1), 2} >= d.items())
+            print({1} <= d.keys() <= {1, 'a'}, {'a'} <= d.keys() <= {'a', 2})
+        "},
     );
 }
 

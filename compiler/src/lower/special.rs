@@ -56,9 +56,6 @@ impl Lowering<'_, '_> {
         (right, right_node): &(Expr, &ast::Expr),
         op: CmpOp,
     ) -> bool {
-        if !self.in_prelude() && self.is_view_compare([left.rep(), right.rep()]) {
-            return true;
-        }
         if order_methods(op).is_some() {
             return self.orders_in_prelude([left.rep(), right.rep()]);
         }
@@ -152,9 +149,6 @@ impl Lowering<'_, '_> {
         right: Operand,
         site: Site,
     ) -> Result<Expr, Error> {
-        if !self.in_prelude() && self.is_view_compare([left.0.rep(), right.0.rep()]) {
-            return self.view_compare(c, op, [left, right], site);
-        }
         let object = left.0.rep().class().is_some() || right.0.rep().class().is_some();
         if order_methods(op).is_some() && self.orders_in_prelude([left.0.rep(), right.0.rep()]) {
             return self.special_order(c, op, left, right, site);

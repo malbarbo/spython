@@ -5,7 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
-use super::special::{Op, Operand, arith_methods, inplace_method};
+use super::special::{arith_methods, inplace_method};
 use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
@@ -604,86 +604,6 @@ impl Lowering<'_, '_> {
         Ok(value)
     }
 
-    /// Returns `true` if one of `reps` is a view of the keys or of the
-    /// items of a `dict`, `false` otherwise. CPython compares such a view
-    /// as a `set`.
-    pub(super) fn is_view_compare(&self, reps: [Rep; 2]) -> bool {
-        reps.iter()
-            .any(|rep| object_class(*rep).is_some_and(|class| self.is_set_view(class)))
-    }
-
-    /// `left op right` at `node`, where [`Self::is_view_compare`] holds, as
-    /// `dictview_richcompare` gives it. A `set` on the left gives the
-    /// reflected order to the view. The order of the sizes comes first, and
-    /// then each item of one operand has to be in the other. A value that
-    /// may be no `set` goes to `equal` or `richcompare` of the prelude,
-    /// which may call its method.
-    pub(super) fn view_compare(
-        &self,
-        node: &impl Ranged,
-        op: CmpOp,
-        [(left, left_shape), (right, right_shape)]: [Operand; 2],
-        site: Site,
-    ) -> Result<Expr, Error> {
-        if !self.is_set_like(left.rep()) || !self.is_set_like(right.rep()) {
-            let operands = [(left, left_shape), (right, right_shape)];
-            let function = match op {
-                CmpOp::Eq | CmpOp::Ne => "equal",
-                _ => "richcompare",
-            };
-            return self.operator_call(
-                node,
-                (function, Op::Compare(op)),
-                operands,
-                (Rep::Bool, site),
-            );
-        }
-        let item = |shape: Option<Shape>| self.item_shape(shape?).map(plain);
-        let left_item = item(left_shape);
-        if left_item.is_none() || left_item != item(right_shape) {
-            return Err(unsupported(
-                node,
-                "a comparison of a view of a dict and items of another type",
-            ));
-        }
-        let mut stmts = Vec::new();
-        let left = self.hold(&mut stmts, left);
-        let right = self.hold(&mut stmts, right);
-        let (view, other, op) = match object_class(left.1).is_some_and(|c| self.is_set_view(c)) {
-            true => (left, right, op),
-            false => (right, left, reflected(op)),
-        };
-        let len = |held| self.held_len(held, site);
-        // `into` has to hold each item of `from`.
-        let contains = |into: (Place, Rep), from: (Place, Rep)| {
-            let from_class = object_class(from.1).expect("a set or a view");
-            let iter = self.own_iter(from_class).expect("a set or a view has iter");
-            let it = self.call_own(iter, read(from), Vec::new(), site);
-            let object = self.frozen_body(read(into), site);
-            let class = object_class(object.rep()).expect("a set or a view");
-            let method = (self.method_func(class, "issuperset_iter")).expect("a set or a view");
-            self.call_own(method, object, vec![it], site)
-        };
-        let (order, test) = match op {
-            CmpOp::Eq | CmpOp::Ne => (CmpOp::Eq, contains(other, view)),
-            CmpOp::Lt | CmpOp::Le => (op, contains(other, view)),
-            CmpOp::Gt | CmpOp::Ge => (op, contains(view, other)),
-        };
-        let value = Expr::IfElse {
-            cond: Box::new(Expr::Compare(
-                Box::new(len(view)),
-                vec![(order, len(other))],
-            )),
-            then: Box::new(test),
-            else_: Box::new(Expr::Bool(false)),
-        };
-        let value = match op {
-            CmpOp::Ne => Expr::Not(Box::new(value)),
-            _ => value,
-        };
-        Ok(Expr::block(stmts, value))
-    }
-
     /// `view.isdisjoint(other)` of `call`, with `args`, for `view`, the value
     /// of `node`, a view of a `dict`, as `dictviews_isdisjoint` gives it. With a `set` or
     /// a view, the loop goes over the smaller one and looks for each item in
@@ -954,17 +874,5 @@ fn plain(shape: Shape) -> Shape {
             }
         }
         shape => shape,
-    }
-}
-
-/// The order that gives the same value with the operands swapped, as `>`
-/// for `<`.
-fn reflected(op: CmpOp) -> CmpOp {
-    match op {
-        CmpOp::Lt => CmpOp::Gt,
-        CmpOp::Le => CmpOp::Ge,
-        CmpOp::Gt => CmpOp::Lt,
-        CmpOp::Ge => CmpOp::Le,
-        op => op,
     }
 }
