@@ -516,7 +516,8 @@ impl<'a> Lowering<'a, '_> {
     /// `elts` and the items of each starred one, which run in order. As
     /// `BUILD_LIST` does, the items before the first starred one make the
     /// list, and then each starred one extends it and each other one goes
-    /// at the end.
+    /// at the end. A list of `class` puts its array in at once, as
+    /// `LIST_EXTEND` does.
     pub(super) fn list_of_items(
         &self,
         class: ClassId,
@@ -546,6 +547,11 @@ impl<'a> Lowering<'a, '_> {
                     let value = self.expr(&starred.value)?;
                     if self.is_empty_tuple_value(&value) {
                         stmts.push(Stmt::Expr(value));
+                        continue;
+                    }
+                    if value.rep() == Rep::Object(class) {
+                        let put = self.call_own(method("extend"), read(list), vec![value], site);
+                        stmts.push(Stmt::Expr(put));
                         continue;
                     }
                     let it = self.iter_from(&starred.value, value, self.site(elt.range()))?;
