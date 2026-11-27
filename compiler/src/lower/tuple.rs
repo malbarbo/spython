@@ -460,18 +460,11 @@ impl Lowering<'_, '_> {
             };
             let value = self.expr(&starred.value)?;
             if let Some(Shape::StrLit(text)) = expr_shape(self.model(), &*starred.value) {
-                let held = self.hold(&mut stmts, value);
-                let site = self.site(elt.range());
-                for i in 0..text.chars().count() {
+                stmts.push(Stmt::Expr(value));
+                for char in text.chars() {
                     let rep = reps.next().expect("a field for each item");
-                    let index = i32::try_from(i).expect("fewer than 2^31 characters");
-                    let char = Expr::Index {
-                        value: Box::new(read(held)),
-                        index: Box::new(Expr::Int(index)),
-                        site,
-                    };
                     let char = self
-                        .coerce_item(char, rep)
+                        .coerce_item(Expr::Str(char.to_string()), rep)
                         .ok_or_else(|| unsupported(elt, "a starred item of this type"))?;
                     fields.push(char);
                 }
