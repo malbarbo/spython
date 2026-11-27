@@ -4,6 +4,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
+use super::consumer::start_keyword;
 use super::expr::float_value;
 use super::{Lowering, read, unsupported};
 use crate::Error;
@@ -195,18 +196,8 @@ impl<'a> Lowering<'a, '_> {
         if !self.is_number_shape(self.items_shape(arg)) {
             return Err(unsupported(arg, "prod of an iterable of this type"));
         }
-        let start = match keywords {
-            [] => None,
-            [keyword]
-                if keyword
-                    .arg
-                    .as_ref()
-                    .is_some_and(|arg| arg.as_str() == "start") =>
-            {
-                Some(&keyword.value)
-            }
-            _ => return Err(unsupported(call, "this call of prod")),
-        };
+        let start =
+            start_keyword(keywords).ok_or_else(|| unsupported(call, "this call of prod"))?;
         if start.is_some_and(|start| !self.is_number_shape(expr_shape(self.model(), start))) {
             return Err(unsupported(call, "prod with a start of this type"));
         }
@@ -281,7 +272,9 @@ impl<'a> Lowering<'a, '_> {
             .iter()
             .map(|arg| {
                 let x = self.math_float(arg)?;
-                Ok(self.coerce(x, item).expect("an item of a list holds a float"))
+                Ok(self
+                    .coerce(x, item)
+                    .expect("an item of a list holds a float"))
             })
             .collect::<Result<_, Error>>()?;
         let list = self.list_from(list, items, self.site(call.range()));

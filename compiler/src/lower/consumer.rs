@@ -18,17 +18,12 @@ impl Lowering<'_, '_> {
     /// iterator comes after `start`, and a generator gives its first
     /// iterable before `start`, and its values after.
     pub(super) fn sum(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
-        let (arg, start) = match (&*call.arguments.args, &*call.arguments.keywords) {
-            ([arg], []) => (arg, None),
-            ([arg, start], []) => (arg, Some(start)),
-            ([arg], [keyword])
-                if keyword
-                    .arg
-                    .as_ref()
-                    .is_some_and(|arg| arg.as_str() == "start") =>
-            {
-                (arg, Some(&keyword.value))
-            }
+        let (arg, start) = match (
+            &*call.arguments.args,
+            start_keyword(&call.arguments.keywords),
+        ) {
+            ([arg], Some(start)) => (arg, start),
+            ([arg, start], Some(None)) => (arg, Some(start)),
             _ => return Err(unsupported(call, "this call of sum")),
         };
         let (mut stmts, value) = self.held_iterable(call, arg)?;
@@ -386,5 +381,23 @@ fn is_str_shape(shape: Option<&Shape>) -> bool {
     match shape {
         Some(Shape::Union(shapes)) => shapes.iter().all(str),
         shape => shape.is_some_and(str),
+    }
+}
+
+/// The value of the keyword `start` among `keywords`, as `sum` and
+/// `math.prod` take it: `Some(None)` without keywords, and `None` when
+/// `keywords` has another one.
+pub(super) fn start_keyword(keywords: &[ast::Keyword]) -> Option<Option<&ast::Expr>> {
+    match keywords {
+        [] => Some(None),
+        [keyword]
+            if keyword
+                .arg
+                .as_ref()
+                .is_some_and(|arg| arg.as_str() == "start") =>
+        {
+            Some(Some(&keyword.value))
+        }
+        _ => None,
     }
 }
