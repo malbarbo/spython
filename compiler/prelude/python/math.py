@@ -332,6 +332,22 @@ def dist(p: Iter[object], q: Iter[object]) -> float:
     return vector_norm(diffs, largest, found_nan)
 
 
+def hypot(coordinates: list[float]) -> float:
+    """`math.hypot` of `coordinates`, as `math_hypot` of CPython computes it. The list takes the
+    absolute values."""
+    largest = 0.0
+    found_nan = False
+    n = len(coordinates)
+    i = 0
+    while i < n:
+        x = abs(coordinates[i])
+        coordinates[i] = x
+        found_nan = found_nan or isnan(x)
+        largest = max(largest, x)
+        i += 1
+    return vector_norm(coordinates, largest, found_nan)
+
+
 def vector_norm(vec: list[float], largest: float, found_nan: bool) -> float:
     """The norm of `vec`, whose values are not negative and at most `largest`, as `vector_norm`
     of CPython computes it. The squares and their sum keep twice the bits of a `float`. An infinity

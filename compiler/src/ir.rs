@@ -652,9 +652,6 @@ pub(crate) enum Expr {
         x: Box<Expr>,
         y: Box<Expr>,
     },
-    /// `math.hypot` of `float`s, at most [`HYPOT_MAX`] of them. It never
-    /// raises.
-    Hypot(Vec<Expr>),
     /// `math.ldexp(x, i)` of a `float` and an `int`. A result too large
     /// for a `float` raises `OverflowError` at the site.
     Ldexp {
@@ -1239,10 +1236,6 @@ impl MathFunc2 {
     }
 }
 
-/// The most arguments of a `math.hypot` that the compiler takes. The module
-/// passes them to the builtin in the scratch area of the host.
-pub(crate) const HYPOT_MAX: usize = 504;
-
 /// A function of `math` of two `float`s that never raises.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FloatFunc2 {
@@ -1611,7 +1604,6 @@ impl Expr {
             | Expr::FloatSqrt { .. }
             | Expr::MathCall { .. }
             | Expr::Float2Call { .. }
-            | Expr::Hypot(_)
             | Expr::Math2Call { .. }
             | Expr::Fma { .. }
             | Expr::Ldexp { .. }
@@ -1953,7 +1945,6 @@ impl Expr {
             Expr::Call { args: values, .. }
             | Expr::New { fields: values, .. }
             | Expr::Array { items: values, .. }
-            | Expr::Hypot(values)
             | Expr::IntGcd { args: values, .. }
             | Expr::IntLcm { args: values, .. }
             | Expr::Join { parts: values, .. }

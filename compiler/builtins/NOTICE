@@ -64,8 +64,6 @@ These builtins are ports of code of CPython 3.13:
 - `src/round.rs` ports `double_round` of `Objects/floatobject.c`.
 - `src/gamma.rs` ports `m_tgamma` and `m_lgamma` of
   `Modules/mathmodule.c`.
-- `src/hypot.rs` ports `math_hypot` and `vector_norm` of
-  `Modules/mathmodule.c`, for two numbers.
 - `src/math.rs` ports `math_ulp` and `m_remainder`, and `src/pow.rs`
   ports `math_pow`, of `Modules/mathmodule.c`.
 - `src/hash.rs` ports `_Py_HashDouble` of `Python/pyhash.c`.

@@ -7,7 +7,7 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 use super::expr::float_value;
 use super::{Lowering, read, unsupported};
 use crate::Error;
-use crate::ir::{Choice, Expr, FloatFunc2, HYPOT_MAX, MathFunc, MathFunc2, Rep, Tolerance};
+use crate::ir::{Choice, Expr, FloatFunc2, MathFunc, MathFunc2, Rep, Tolerance};
 
 impl<'a> Lowering<'a, '_> {
     /// The value of `member`, a constant of `math`, through `imported`.
@@ -117,11 +117,7 @@ impl<'a> Lowering<'a, '_> {
                 z: Box::new(self.math_float(z)?),
                 site: Some(self.site(call.range())),
             },
-            ("hypot", args, []) if args.len() <= HYPOT_MAX => Expr::Hypot(
-                args.iter()
-                    .map(|arg| self.math_float(arg))
-                    .collect::<Result<_, _>>()?,
-            ),
+            ("hypot", args, []) => self.hypot(call, args)?,
             (_, [x, y], []) if let Some(func) = FloatFunc2::of(member) => Expr::Float2Call {
                 func,
                 x: Box::new(self.math_float(x)?),
@@ -272,6 +268,24 @@ impl<'a> Lowering<'a, '_> {
         let q_it = self.iter_from(q, q_value, self.site(q.range()))?;
         let value = self.module_call(call, "math", "dist", vec![p_it, q_it])?;
         Ok(Expr::block(stmts, value))
+    }
+
+    /// `math.hypot(*args)` of `call`, which `hypot` of the prelude computes
+    /// from a list of the coordinates.
+    fn hypot(&self, call: &ast::ExprCall, args: &[ast::Expr]) -> Result<Expr, Error> {
+        let list = self
+            .list_copy()
+            .ok_or_else(|| unsupported(call, "this call of a function of math"))?;
+        let item = self.list_item_of(Rep::Object(list)).expect("a list");
+        let items = args
+            .iter()
+            .map(|arg| {
+                let x = self.math_float(arg)?;
+                Ok(self.coerce(x, item).expect("an item of a list holds a float"))
+            })
+            .collect::<Result<_, Error>>()?;
+        let list = self.list_from(list, items, self.site(call.range()));
+        self.module_call(call, "math", "hypot", vec![list])
     }
 
     /// The shape of the items of `arg`, an iterable or a generator.

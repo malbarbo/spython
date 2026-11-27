@@ -18,7 +18,6 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 mod div;
 mod gamma;
 pub mod hash;
-mod hypot;
 mod log;
 mod math;
 mod pow;
@@ -28,7 +27,6 @@ pub mod unicode;
 
 pub use div::{floor_div, fmod, modulo};
 pub use gamma::{gamma, lgamma};
-pub use hypot::hypot;
 pub use log::log;
 pub use pow::{exp, exp2, pow};
 pub use round::{DIGITS_TEXT_MAX, digits, round};

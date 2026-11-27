@@ -130,14 +130,6 @@ fn a_function_of_math_before_the_import_raises_name_error() {
 
 #[test]
 fn math_outside_what_the_compiler_covers_has_its_own_message() {
-    // The scratch area of the module holds 504 coordinates.
-    let coordinates = "1.0, ".repeat(505);
-    assert_eq!(
-        unsupported(&format!(
-            "import math\n\nprint(math.hypot({coordinates}))\n"
-        )),
-        "this call of a function of math"
-    );
     assert_eq!(
         unsupported(indoc! {"
             import math
@@ -539,12 +531,11 @@ fn hypot_follows_python() {
     );
 }
 
-/// The scratch area of the module holds 504 coordinates.
 #[test]
-fn hypot_takes_504_coordinates() {
-    let coordinates = "0.1, ".repeat(504);
+fn hypot_takes_any_number_of_coordinates() {
+    let coordinates = "0.1, ".repeat(600);
     same_as_cpython(
-        "hypot_takes_504_coordinates",
+        "hypot_takes_any_number_of_coordinates",
         &format!("import math\n\nprint(math.hypot({coordinates}))\n"),
     );
 }
