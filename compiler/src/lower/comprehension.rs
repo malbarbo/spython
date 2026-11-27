@@ -86,13 +86,7 @@ impl<'a> Lowering<'a, '_> {
         let class = self
             .copy_of(expr)
             .ok_or_else(|| unsupported(expr, "a dict of this type"))?;
-        let set = self
-            .method_func(class, "__setitem__")
-            .expect("Dict has __setitem__");
-        let params = self.funcs.borrow().get(set).params.clone();
-        let [_, key_rep, value_rep] = params[..] else {
-            unreachable!("__setitem__ takes a key and a value");
-        };
+        let (set, key_rep, value_rep) = self.dict_setitem(class);
         let site = self.site(TextRange::new(key.start(), comp.value.end()));
         self.filled(expr, class, &comp.generators, &mut |object| {
             let key = self.literal_item(key, key_rep)?;

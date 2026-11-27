@@ -713,32 +713,34 @@ impl<'a> Lowering<'a, '_> {
         items: &[ast::DictItem],
         site: Site,
     ) -> Result<Expr, Error> {
-        let object = Rep::Object(class);
-        let value = self.new_copy(class, Vec::new(), site);
+        let empty = || self.new_copy(class, Vec::new(), site);
         if items.is_empty() {
-            return Ok(value);
+            return Ok(empty());
         }
-        if items.len() > BIG_RUN {
-            let setitem = self
-                .method_func(class, "__setitem__")
-                .expect("Dict has __setitem__");
-            let params = self.funcs.borrow().get(setitem).params.clone();
-            let [_, key_rep, value_rep] = params[..] else {
-                unreachable!("__setitem__ takes a key and a value");
-            };
-            let mut stmts = Vec::new();
-            let target = self.hold(&mut stmts, value);
-            for item in items {
-                let key = item.key.as_ref().expect("an item with a key");
-                let key = self.literal_item(key, key_rep)?;
-                let value = self.literal_item(&item.value, value_rep)?;
-                stmts.push(Stmt::Expr(self.call_own(
+        let (setitem, key_rep, value_rep) = self.dict_setitem(class);
+        let mut stmts = Vec::new();
+        let target = (items.len() > BIG_RUN).then(|| self.hold(&mut stmts, empty()));
+        // The keys and the values run in turns, and each array takes its
+        // items from the locals that keep them.
+        let (mut keys, mut values) = (Vec::new(), Vec::new());
+        for item in items {
+            let key = item.key.as_ref().expect("an item with a key");
+            let key = self.literal_item(key, key_rep)?;
+            let value = self.literal_item(&item.value, value_rep)?;
+            match target {
+                Some(target) => stmts.push(Stmt::Expr(self.call_own(
                     setitem,
                     read(target),
                     vec![key, value],
                     site,
-                )));
+                ))),
+                None => {
+                    keys.push(self.kept(&mut stmts, key));
+                    values.push(self.kept(&mut stmts, value));
+                }
             }
+        }
+        if let Some(target) = target {
             return Ok(Expr::block(stmts, read(target)));
         }
         let done = self.method_func(class, "done").expect("Dict has done");
@@ -746,23 +748,8 @@ impl<'a> Lowering<'a, '_> {
         let [_, Rep::Array(key_array), Rep::Array(value_array)] = params[..] else {
             unreachable!("done takes an array of keys and an array of values");
         };
-        let (key_rep, value_rep) = (
-            self.array_arg(key_array).rep,
-            self.array_arg(value_array).rep,
-        );
-        // The keys and the values run in turns, and each array takes its
-        // items from the locals that keep them.
-        let mut stmts = Vec::new();
-        let (mut keys, mut values) = (Vec::new(), Vec::new());
-        for item in items {
-            let key = item.key.as_ref().expect("an item with a key");
-            let key = self.literal_item(key, key_rep)?;
-            keys.push(self.kept(&mut stmts, key));
-            let value = self.literal_item(&item.value, value_rep)?;
-            values.push(self.kept(&mut stmts, value));
-        }
         let args = vec![
-            value,
+            empty(),
             Expr::Array {
                 array: key_array,
                 items: keys,
@@ -772,8 +759,21 @@ impl<'a> Lowering<'a, '_> {
                 items: values,
             },
         ];
-        let call = generated_call(done, args, object, site);
+        let call = generated_call(done, args, Rep::Object(class), site);
         Ok(Expr::block(stmts, call))
+    }
+
+    /// The method `__setitem__` of the copy `class` of `Dict`, with the
+    /// rep of its keys and the rep of its values.
+    pub(super) fn dict_setitem(&self, class: ClassId) -> (FuncId, Rep, Rep) {
+        let setitem = self
+            .method_func(class, "__setitem__")
+            .expect("Dict has __setitem__");
+        let funcs = self.funcs.borrow();
+        let [_, key_rep, value_rep] = funcs.get(setitem).params[..] else {
+            unreachable!("__setitem__ takes a key and a value");
+        };
+        (setitem, key_rep, value_rep)
     }
 
     /// `value`, or the read of a local that `stmts` gives it, so that it
