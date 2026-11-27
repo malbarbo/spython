@@ -230,16 +230,7 @@ impl<'a> Lowering<'a, '_> {
                 return Err(unsupported(arg, "sumprod of an iterable of this type"));
             }
         }
-        let mut stmts = Vec::new();
-        let p_value = self.expr(p)?;
-        let p_value = read(self.hold(&mut stmts, p_value));
-        let q_value = self.expr(q)?;
-        let q_value = read(self.hold(&mut stmts, q_value));
-        let p_it = self.iter_from(p, p_value, self.site(p.range()))?;
-        let p_it = read(self.hold(&mut stmts, p_it));
-        let q_it = self.iter_from(q, q_value, self.site(q.range()))?;
-        let value = self.module_call(call, "math", "sumprod", vec![p_it, q_it])?;
-        Ok(Expr::block(stmts, value))
+        self.two_iters(call, "sumprod", p, q)
     }
 
     /// `math.dist(p, q)` of two iterables of numbers. CPython makes a tuple
@@ -251,13 +242,27 @@ impl<'a> Lowering<'a, '_> {
                 return Err(unsupported(arg, "dist of an iterable of this type"));
             }
         }
+        self.two_iters(call, "dist", p, q)
+    }
+
+    /// The call `call` of `name` of the module `math` of the prelude with
+    /// an iterator over `p` and one over `q`. Both arguments run first, as
+    /// [`Self::held_iterable`] gives them, and then the iterator of `p` and
+    /// the iterator of `q`.
+    fn two_iters(
+        &self,
+        call: &ast::ExprCall,
+        name: &str,
+        p: &ast::Expr,
+        q: &ast::Expr,
+    ) -> Result<Expr, Error> {
         let (mut stmts, p_value) = self.held_iterable(call, p)?;
         let (q_stmts, q_value) = self.held_iterable(call, q)?;
         stmts.extend(q_stmts);
         let p_it = self.iter_from(p, p_value, self.site(p.range()))?;
         let p_it = read(self.hold(&mut stmts, p_it));
         let q_it = self.iter_from(q, q_value, self.site(q.range()))?;
-        let value = self.module_call(call, "math", "dist", vec![p_it, q_it])?;
+        let value = self.module_call(call, "math", name, vec![p_it, q_it])?;
         Ok(Expr::block(stmts, value))
     }
 
