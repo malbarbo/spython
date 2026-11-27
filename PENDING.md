@@ -64,6 +64,10 @@ against the tree on 2026-11-19, at the commit that edits this line.
   `__eq__`, is refused with "a name that the module does not assign".
   Only the prelude reads it, since the compiler has no `repr` of it and a
   method of the program gives no `NotImplemented` to the protocol.
+- With a declared type, the checker gives `{**d, 1: 2}` of a
+  `d: dict[str, int]` the type `dict[str | int, int | str]`, with the
+  keys of `d` among the values, so `f: dict[str | int, int] = {**d, 1: 2}`
+  fails the check.
 - A recursion that fills the stack becomes `RecursionError` under
   wasmtime only (`compiler/src/trap.rs`); deno and the browser do not
   translate the trap.
