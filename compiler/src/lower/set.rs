@@ -5,7 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
-use super::special::Operand;
+use super::special::{Op, Operand};
 use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
@@ -593,8 +593,9 @@ impl Lowering<'_, '_> {
     /// `left op right` at `node`, where [`Self::is_view_compare`] holds, as
     /// `dictview_richcompare` gives it. A `set` on the left gives the
     /// reflected order to the view. The order of the sizes comes first, and
-    /// then each item of one operand has to be in the other. With a value
-    /// that is no `set`, `==` is the identity.
+    /// then each item of one operand has to be in the other. A value that
+    /// may be no `set` goes to `equal` or `richcompare` of the prelude,
+    /// which may call its method.
     pub(super) fn view_compare(
         &self,
         node: &impl Ranged,
@@ -610,17 +611,17 @@ impl Lowering<'_, '_> {
             })
         };
         if !set_like(left.rep()) || !set_like(right.rep()) {
-            let value = match op {
-                CmpOp::Eq => Expr::Bool(false),
-                CmpOp::Ne => Expr::Bool(true),
-                _ => {
-                    return Err(unsupported(
-                        node,
-                        "an order of a view of a dict and a value that is no set",
-                    ));
-                }
+            let operands = [(left, left_shape), (right, right_shape)];
+            let function = match op {
+                CmpOp::Eq | CmpOp::Ne => "equal",
+                _ => "richcompare",
             };
-            return Ok(Expr::after(left, Expr::after(right, value)));
+            return self.operator_call(
+                node,
+                (function, Op::Compare(op)),
+                operands,
+                (Rep::Bool, site),
+            );
         }
         let item = |shape: Option<Shape>| self.item_shape(shape?).map(plain);
         if item(left_shape.clone()).is_none() || item(left_shape) != item(right_shape) {

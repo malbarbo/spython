@@ -369,7 +369,7 @@ impl Lowering<'_, '_> {
     /// The call at `site` of `function` of the module `operators` of the
     /// prelude for `op` on `operands`, at `node`, whose value has the rep
     /// `ret`.
-    fn operator_call(
+    pub(super) fn operator_call(
         &self,
         node: &impl Ranged,
         (function, op): (&str, Op),

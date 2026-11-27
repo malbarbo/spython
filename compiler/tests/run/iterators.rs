@@ -452,6 +452,50 @@ fn a_view_of_a_dict_compares_as_a_set() {
     );
 }
 
+/// A comparison of a view of a `dict` and a value that may be no `set`
+/// calls the method of the value, which may be a `set`, as in CPython.
+#[test]
+fn a_view_of_a_dict_compares_with_the_method_of_another_value() {
+    same_as_cpython(
+        "a_view_of_a_dict_compares_with_the_method_of_another_value",
+        indoc! {"
+            class B:
+                def __eq__(self, other: object) -> bool:
+                    print('B eq')
+                    return True
+
+
+            def f(s: set[int] | None) -> bool:
+                return {1: 2}.keys() == s
+
+
+            def g(o: object) -> bool:
+                return {1: 2}.items() != o
+
+
+            def h(v: object, o: object) -> bool:
+                return v == o
+
+
+            def lt(s: set[int] | frozenset[int]) -> bool:
+                return {1: 2}.keys() < s
+
+
+            def ge(s: set[int] | frozenset[int]) -> bool:
+                return s >= {1: 2}.keys()
+
+
+            d = {1: 2}
+            print(d.keys() == B(), B() == d.keys(), d.keys() != B(), d.items() == B())
+            print(f({1}), f(None), f({2}))
+            print(g({(1, 2)}), g([1]))
+            v = d.keys()
+            print(h(v, v), d.keys() == [1], d.keys() == 3, d.values() == d.values())
+            print(lt({1, 2}), lt(frozenset({1})), ge({1, 2}), ge(frozenset({1})))
+        "},
+    );
+}
+
 #[test]
 fn a_comparison_of_a_view_and_items_of_another_type_is_unsupported() {
     assert_eq!(
