@@ -846,12 +846,15 @@ class DictItems[K, V](DictSetView[K, V, tuple[K, V]]):
     def within(self, other: object) -> bool:
         it = DictItemIter(self.d)
         found, item = it.next()
-        while found:
-            if isinstance(other, DictItems):
+        if isinstance(other, DictItems):
+            while found:
                 key, value = item
                 if not other.contains_pair(key, value):
                     return False
-            elif not set_like_contains(other, item):
+                found, item = it.next()
+            return True
+        while found:
+            if not set_like_contains(other, item):
                 return False
             found, item = it.next()
         return True
