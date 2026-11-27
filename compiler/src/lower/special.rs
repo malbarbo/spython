@@ -862,9 +862,7 @@ impl Lowering<'_, '_> {
                 Op::Compare(CmpOp::Eq | CmpOp::Ne) => {
                     self.descends(right, left)
                         || (self.copy_file(left).is_some() && self.copy_file(right).is_none())
-                        || (self.is_set_view(right)
-                            && (self.is_copy(left, "set", "Set")
-                                || self.is_copy(left, "set", "FrozenSet")))
+                        || (self.is_set_view(right) && self.is_any_set(left))
                 }
                 Op::Compare(_) => self.descends(right, left),
             }

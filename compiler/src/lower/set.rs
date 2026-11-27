@@ -36,9 +36,7 @@ impl Lowering<'_, '_> {
             | "symmetric_difference"
             | "issubset"
             | "issuperset"
-            | "isdisjoint" => {
-                self.is_copy(class, "set", "Set") || self.is_copy(class, "set", "FrozenSet")
-            }
+            | "isdisjoint" => self.is_any_set(class),
             _ => false,
         }
     }
@@ -499,18 +497,11 @@ impl Lowering<'_, '_> {
         };
         // The result holds items of either operand, which need the same
         // type.
-        let item = |node| self.item_shape(expr_shape(self.model(), node)?).map(plain);
         let another = || unsupported(node, "the & of a view of a dict and items of another type");
-        if item(left_node).is_none() || item(left_node) != item(right_node) {
+        if !self.same_items(left_node, right_node) {
             return Err(another());
         }
-        let len = |(held, _): ((Place, Rep), &ast::Expr)| {
-            let class = object_class(held.1).expect("a set or a view");
-            let len = self
-                .method_func(class, "__len__")
-                .expect("a set or a view has __len__");
-            self.call_own(len, read(held), Vec::new(), site)
-        };
+        let len = |(held, _): ((Place, Rep), &ast::Expr)| self.held_len(held, site);
         let intersect = |(held, _): ((Place, Rep), &ast::Expr),
                          (it, it_node): ((Place, Rep), &ast::Expr)| {
             let class = object_class(held.1).expect("a view");
@@ -560,9 +551,8 @@ impl Lowering<'_, '_> {
         (right, right_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
         let site = self.site(node.range());
-        let item = |node| self.item_shape(expr_shape(self.model(), node)?).map(plain);
         let two_types = || unsupported(node, "the ^ of views of the items of dicts of two types");
-        if left.rep() != right.rep() || item(left_node) != item(right_node) {
+        if left.rep() != right.rep() || !self.same_items(left_node, right_node) {
             return Err(two_types());
         }
         let class = object_class(left.rep()).expect("a view");
@@ -598,14 +588,7 @@ impl Lowering<'_, '_> {
         [(left, left_shape), (right, right_shape)]: [Operand; 2],
         site: Site,
     ) -> Result<Expr, Error> {
-        let set_like = |rep| {
-            object_class(rep).is_some_and(|class| {
-                self.is_set_view(class)
-                    || self.is_copy(class, "set", "Set")
-                    || self.is_copy(class, "set", "FrozenSet")
-            })
-        };
-        if !set_like(left.rep()) || !set_like(right.rep()) {
+        if !self.is_set_like(left.rep()) || !self.is_set_like(right.rep()) {
             let operands = [(left, left_shape), (right, right_shape)];
             let function = match op {
                 CmpOp::Eq | CmpOp::Ne => "equal",
@@ -619,7 +602,8 @@ impl Lowering<'_, '_> {
             );
         }
         let item = |shape: Option<Shape>| self.item_shape(shape?).map(plain);
-        if item(left_shape.clone()).is_none() || item(left_shape) != item(right_shape) {
+        let left_item = item(left_shape);
+        if left_item.is_none() || left_item != item(right_shape) {
             return Err(unsupported(
                 node,
                 "a comparison of a view of a dict and items of another type",
@@ -632,13 +616,7 @@ impl Lowering<'_, '_> {
             true => (left, right, op),
             false => (right, left, reflected(op)),
         };
-        let len = |held: (Place, Rep)| {
-            let class = object_class(held.1).expect("a set or a view");
-            let len = self
-                .method_func(class, "__len__")
-                .expect("a set or a view has __len__");
-            self.call_own(len, read(held), Vec::new(), site)
-        };
+        let len = |held| self.held_len(held, site);
         // `into` has to hold each item of `from`.
         let contains = |into: (Place, Rep), from: (Place, Rep)| {
             let from_class = object_class(from.1).expect("a set or a view");
@@ -687,8 +665,7 @@ impl Lowering<'_, '_> {
         if arg.is_starred_expr() || arg.is_generator_expr() {
             return Err(unsupported(arg, "a call of this method with this argument"));
         }
-        let item = |node| self.item_shape(expr_shape(self.model(), node)?).map(plain);
-        if item(node).is_none() || item(node) != item(arg) {
+        if !self.same_items(node, arg) {
             return Err(unsupported(
                 call,
                 "a call of isdisjoint with items of another type",
@@ -699,13 +676,7 @@ impl Lowering<'_, '_> {
         let view = self.hold(&mut stmts, view);
         let other = self.expr(arg)?;
         let other = self.hold(&mut stmts, other);
-        let len = |held: (Place, Rep)| {
-            let class = object_class(held.1).expect("a set or a view");
-            let len = self
-                .method_func(class, "__len__")
-                .expect("a set or a view has __len__");
-            self.call_own(len, read(held), Vec::new(), site)
-        };
+        let len = |held| self.held_len(held, site);
         // `into` has none of the items of `from`, the value of `from_node`.
         let disjoint = |into: (Place, Rep), (from, from_node): ((Place, Rep), &ast::Expr)| {
             let it = self.iter_from(from_node, read(from), site)?;
@@ -714,12 +685,7 @@ impl Lowering<'_, '_> {
             let method = (self.method_func(class, "isdisjoint_iter")).expect("a set or a view");
             Ok::<_, Error>(self.call_own(method, object, vec![it], site))
         };
-        let set_like = object_class(other.1).is_some_and(|class| {
-            self.is_set_view(class)
-                || self.is_copy(class, "set", "Set")
-                || self.is_copy(class, "set", "FrozenSet")
-        });
-        let test = if set_like {
+        let test = if self.is_set_like(other.1) {
             Expr::IfElse {
                 cond: Box::new(Expr::Compare(
                     Box::new(len(other)),
@@ -764,6 +730,35 @@ impl Lowering<'_, '_> {
             }
             _ => self.set_other(set, (arg, value)),
         }
+    }
+
+    /// Returns `true` if `class` is a copy of `Set` or of `FrozenSet`,
+    /// `false` otherwise.
+    pub(super) fn is_any_set(&self, class: ClassId) -> bool {
+        self.is_copy(class, "set", "Set") || self.is_copy(class, "set", "FrozenSet")
+    }
+
+    /// Returns `true` if `rep` is a `set`, a `frozenset` or a view of the
+    /// keys or of the items of a `dict`, `false` otherwise.
+    fn is_set_like(&self, rep: Rep) -> bool {
+        object_class(rep).is_some_and(|class| self.is_set_view(class) || self.is_any_set(class))
+    }
+
+    /// Returns `true` if `a` and `b` are iterables of items of the same
+    /// type, `false` otherwise or when the type of the items is unknown.
+    fn same_items(&self, a: &ast::Expr, b: &ast::Expr) -> bool {
+        let item = |node| self.item_shape(expr_shape(self.model(), node)?).map(plain);
+        let a = item(a);
+        a.is_some() && a == item(b)
+    }
+
+    /// `len(held)` of a `set`, a `frozenset` or a view of a `dict`.
+    fn held_len(&self, held: (Place, Rep), site: Site) -> Expr {
+        let class = object_class(held.1).expect("a set or a view");
+        let len = self
+            .method_func(class, "__len__")
+            .expect("a set or a view has __len__");
+        self.call_own(len, read(held), Vec::new(), site)
     }
 
     /// The method `name` of `set`, a copy of `Set`.
