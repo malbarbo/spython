@@ -337,6 +337,19 @@ class Set[T]:
         """`find` of an item of any type, for the `==` of a `set` of another type."""
         return self.find(key, h)
 
+    def next_slot(self, i: int) -> int:
+        """The first slot from `i` on that holds an item, or -1 past the last one, for a loop over
+        a `set` of any type."""
+        while i <= self.mask:
+            if array_get(self.states, i) == 1:
+                return i
+            i += 1
+        return -1
+
+    def slot_object(self, i: int) -> object:
+        """The item of the slot `i`, which holds one."""
+        return array_get(self.keys, i)
+
     def __le__(self, other: Set[T]) -> bool:
         return self.issubset(other)
 

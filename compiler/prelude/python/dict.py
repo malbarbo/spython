@@ -666,6 +666,30 @@ class DictSetView[K, V](DictView[K, V]):
     def __eq__(self, other: object) -> bool:
         return set_like_len(other) == self.d.used and self.within(other)
 
+    def __le__(self, other: object) -> object:
+        n = set_like_len(other)
+        if n < 0:
+            return NotImplemented
+        return self.d.used <= n and self.within(other)
+
+    def __lt__(self, other: object) -> object:
+        n = set_like_len(other)
+        if n < 0:
+            return NotImplemented
+        return self.d.used < n and self.within(other)
+
+    def __ge__(self, other: object) -> object:
+        n = set_like_len(other)
+        if n < 0:
+            return NotImplemented
+        return self.d.used >= n and holds_all(self, other)
+
+    def __gt__(self, other: object) -> object:
+        n = set_like_len(other)
+        if n < 0:
+            return NotImplemented
+        return self.d.used > n and holds_all(self, other)
+
 
 class DictKeys[K, V](DictSetView[K, V]):
     """The view of the keys of a `dict`."""
@@ -877,6 +901,27 @@ def set_like_contains(other: object, x: object) -> bool:
         # apart in a value of any type.
         stop("a comparison of a view of the keys and a view of the pairs of a dict")
     return other.contains_object(x)
+
+
+def holds_all(view: object, other: object) -> bool:
+    """Returns `True` if `view`, a value that `set_like_len` takes, has each item of `other`,
+    another such value, `False` otherwise, as `all_contained_in` finds it."""
+    if isinstance(other, DictSetView):
+        return other.within(view)
+    if isinstance(other, FrozenSet):
+        return holds_all(view, other.set_object())
+    if not isinstance(other, Set):
+        return False
+    # The loop follows `setiter_iternext`, which raises at a change of the size.
+    used = other.__len__()
+    i = other.next_slot(0)
+    while i >= 0:
+        if not set_like_contains(view, other.slot_object(i)):
+            return False
+        if other.__len__() != used:
+            raise RuntimeError("Set changed size during iteration")
+        i = other.next_slot(i + 1)
+    return True
 
 
 def difference_keys[K, V](s: Set[K], d: Dict[K, V]) -> Set[K]:

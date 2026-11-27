@@ -1838,3 +1838,54 @@ fn a_view_of_the_keys_and_a_view_of_the_pairs_in_a_list_stop_the_program() {
     );
     assert_eq!(output.status.code(), Some(1));
 }
+
+/// A view of the keys or of the pairs of a `dict` in a `list` orders as a
+/// `set`, and the order of a view and a value that is no `set` raises, as
+/// in CPython.
+#[test]
+fn a_view_of_a_dict_in_a_list_orders_as_a_set() {
+    same_as_cpython(
+        "a_view_of_a_dict_in_a_list_orders_as_a_set",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, K) and self.n == other.n
+
+
+            a = {K(1): 0, K(2): 0}
+            p = [a.keys(), a.keys()]
+            q = [a.keys(), {K(1): 5, K(2): 6, K(3): 7}.keys()]
+            print('keys')
+            print(p < q, q > p, q >= q)
+            xs = [{K(1)}, a.keys()]
+            ys = [{K(1)}, a.keys()]
+            ys[1] = {K(1), K(2), K(3)}
+            print('set')
+            print(ys > xs, xs < ys)
+            fs = [frozenset({K(1)}), a.keys()]
+            gs = [frozenset({K(1)}), a.keys()]
+            gs[1] = frozenset({K(1), K(2), K(3)})
+            print('frozenset')
+            print(gs > fs, fs <= gs)
+            it = [a.items(), {(K(1), 0)}]
+            jt = [a.items(), {(K(1), 0)}]
+            jt[0] = {(K(1), 0), (K(2), 0), (K(3), 0)}
+            print('items')
+            print(it < jt, jt >= it)
+            zs = [a.keys(), 3]
+            ws = [a.keys(), 3]
+            ws[0] = 4
+            print(zs < ws)
+        "},
+    );
+}

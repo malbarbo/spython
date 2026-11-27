@@ -1220,7 +1220,7 @@ não é um `set`. O item 25 compila os operadores e as comparações de uma
 view de chaves ou de pares de um `dict` e os operadores entre um `set` e
 um `frozenset`. O compilador recusa a comparação de um `KeysView` ou de
 um `ItemsView` de outro mapping. No prelude, uma view, como numa lista
-de views, se compara pelo seu `__eq__`, e o programa para na
+de views, se compara e se ordena como um `set`, e o programa para na
 comparação de uma view de chaves com uma view de pares do mesmo
 tamanho, porque o prelude não desfaz um par de um valor de qualquer
 tipo.
