@@ -2,7 +2,9 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, stops_at_the_int_limit, stops_at_the_named_tuple_limit, unsupported};
+use super::{
+    run, same_as_cpython, stops_at_the_int_limit, stops_at_the_named_tuple_limit, unsupported,
+};
 
 #[test]
 fn a_function_with_a_dict_and_a_set_runs() {
@@ -1765,4 +1767,74 @@ fn a_view_of_a_dict_takes_isdisjoint() {
             print(ks.keys().isdisjoint([K(5), K(2)]))
         "},
     );
+}
+
+/// A view of the keys or of the pairs of a `dict` in a `list` or a `tuple`
+/// compares as a `set`, with a `set` or a `frozenset` on either side, as in
+/// CPython, where the `__eq__` of a `set` leaves a view to the view.
+#[test]
+fn a_view_of_a_dict_in_a_list_compares_as_a_set() {
+    same_as_cpython(
+        "a_view_of_a_dict_in_a_list_compares_as_a_set",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, K) and self.n == other.n
+
+
+            d = {1: 2, 3: 4}
+            e = {1: 'a', 3: 'b'}
+            print([d.keys()] == [d.keys()], [d.keys()] == [e.keys()], [d.keys()] != [{1}])
+            print([d.items()] == [d.items()], [d.items()] == [e.items()])
+            print((d.items(), 1) == (d.items(), 1), {1, 3} in [d.keys()], d.keys() in [d.keys()])
+            print([{1, 3}] == [d.keys()], [d.keys()] == [frozenset({1, 3})])
+            print([{(1, 2), (3, 4)}] == [d.items()], [d.values()] == [d.values()])
+            a = {K(1): 0, K(2): 0}
+            b = {K(1): 'x', K(2): 'y'}
+            print('keys')
+            print([a.keys()] == [b.keys()])
+            print('items')
+            print([a.items()] == [{(K(1), 0), (K(2), 0)}])
+            print('set')
+            print([{K(1), K(2)}] == [a.keys()])
+            print('frozenset')
+            print([frozenset({K(1), K(2)})] == [a.keys()])
+        "},
+    );
+}
+
+/// The prelude cannot look for a key in a view of the pairs, so the
+/// program stops at the comparison of a view of the keys with a view of
+/// the pairs of the same size.
+#[test]
+fn a_view_of_the_keys_and_a_view_of_the_pairs_in_a_list_stop_the_program() {
+    let name = "a_view_of_the_keys_and_a_view_of_the_pairs_in_a_list_stop_the_program";
+    let output = run(
+        name,
+        indoc! {"
+            d = {1: 2}
+            e: dict[tuple[int, int], int] = {(1, 2): 0}
+            print([d.items()] == [e.keys()])
+            print([e.keys()] == [d.items()])
+        "},
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "True\n");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).ends_with(
+            "spython: a comparison of a view of the keys and a view of the pairs of a dict\n"
+        ),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.status.code(), Some(1));
 }

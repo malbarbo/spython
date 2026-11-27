@@ -24,12 +24,13 @@ from __spython_prelude__.intrinsics import (
     hash_slot,
     in_repr,
     same,
+    stop,
     type_name,
     unset,
 )
 from __spython_prelude__.iterators import Iter
 from __spython_prelude__.list import items_of
-from __spython_prelude__.set import Set
+from __spython_prelude__.set import FrozenSet, Set
 
 
 def unhashable(x: object) -> Hash:
@@ -653,7 +654,20 @@ class DictView[K, V]:
         return self.d
 
 
-class DictKeys[K, V](DictView[K, V]):
+class DictSetView[K, V](DictView[K, V]):
+    """The base of the views of the keys and of the pairs of a `dict`, which compare as a `set`, as
+    `dictview_richcompare` has it."""
+
+    def within(self, other: object) -> bool:
+        """Returns `True` if `other`, a value that `set_like_len` takes, has each item of the view,
+        `False` otherwise, as `all_contained_in` finds it."""
+        raise NotImplementedError
+
+    def __eq__(self, other: object) -> bool:
+        return set_like_len(other) == self.d.used and self.within(other)
+
+
+class DictKeys[K, V](DictSetView[K, V]):
     """The view of the keys of a `dict`."""
 
     def __contains__(self, key: K) -> bool:
@@ -677,6 +691,15 @@ class DictKeys[K, V](DictView[K, V]):
 
     def reversed(self) -> DictRevKeyIter[K, V]:
         return DictRevKeyIter(self.d)
+
+    def within(self, other: object) -> bool:
+        it = DictKeyIter(self.d)
+        found, key = it.next()
+        while found:
+            if not set_like_contains(other, key):
+                return False
+            found, key = it.next()
+        return True
 
     def issuperset_iter(self, it: Iter[K]) -> bool:
         """Returns `True` if the `dict` has each key that `it` gives, `False` otherwise, as
@@ -749,7 +772,7 @@ class DictValues[K, V](DictView[K, V]):
         return DictRevValueIter(self.d)
 
 
-class DictItems[K, V](DictView[K, V]):
+class DictItems[K, V](DictSetView[K, V]):
     """The view of the pairs of a `dict`."""
 
     def __contains__(self, item: tuple[K, V]) -> bool:
@@ -786,6 +809,19 @@ class DictItems[K, V](DictView[K, V]):
     def reversed(self) -> DictRevItemIter[K, V]:
         return DictRevItemIter(self.d)
 
+    def within(self, other: object) -> bool:
+        it = DictItemIter(self.d)
+        found, item = it.next()
+        while found:
+            if isinstance(other, DictItems):
+                key, value = item
+                if not other.contains_pair(key, value):
+                    return False
+            elif not set_like_contains(other, item):
+                return False
+            found, item = it.next()
+        return True
+
     def issuperset_iter(self, it: Iter[tuple[K, V]]) -> bool:
         """Returns `True` if the view has each pair that `it` gives, `False` otherwise, as
         `all_contained_in` finds it."""
@@ -816,6 +852,31 @@ class DictItems[K, V](DictView[K, V]):
                 result.add(item)
             found, item = it.next()
         return result
+
+
+def set_like_len(other: object) -> int:
+    """The size of `other` when it is a `set`, a `frozenset` or a view of the keys or of the pairs
+    of a `dict`, and -1 otherwise."""
+    if isinstance(other, Set):
+        return other.__len__()
+    if isinstance(other, FrozenSet):
+        return other.__len__()
+    if isinstance(other, DictSetView):
+        return other.__len__()
+    return -1
+
+
+def set_like_contains(other: object, x: object) -> bool:
+    """Returns `True` if `other`, a value that `set_like_len` takes, has `x`, `False` otherwise."""
+    if isinstance(other, Set):
+        return other.find_object(x, hash_of(x)) >= 0
+    if isinstance(other, FrozenSet):
+        return other.body().find_object(x, hash_of(x)) >= 0
+    if not isinstance(other, DictKeys):
+        # A pair of a view of the pairs is a `tuple` of two items, which the prelude cannot take
+        # apart in a value of any type.
+        stop("a comparison of a view of the keys and a view of the pairs of a dict")
+    return other.contains_object(x)
 
 
 def difference_keys[K, V](s: Set[K], d: Dict[K, V]) -> Set[K]:

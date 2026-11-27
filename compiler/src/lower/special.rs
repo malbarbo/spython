@@ -857,10 +857,14 @@ impl Lowering<'_, '_> {
             && match op {
                 Op::Arith(_) => self.descends(right, left) && method(right) != method(left),
                 // The `__eq__` of a container of the prelude gives
-                // `NotImplemented` to an object of a class of the program.
+                // `NotImplemented` to an object of a class of the program,
+                // and the `__eq__` of a `set` to a view of a `dict`.
                 Op::Compare(CmpOp::Eq | CmpOp::Ne) => {
                     self.descends(right, left)
                         || (self.copy_file(left).is_some() && self.copy_file(right).is_none())
+                        || (self.is_set_view(right)
+                            && (self.is_copy(left, "set", "Set")
+                                || self.is_copy(left, "set", "FrozenSet")))
                 }
                 Op::Compare(_) => self.descends(right, left),
             }
