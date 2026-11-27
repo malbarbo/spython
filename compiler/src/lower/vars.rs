@@ -17,7 +17,10 @@ impl<'a> Lowering<'a, '_> {
     /// The variable that `target` names, with `value` as a value of its
     /// rep.
     pub(super) fn target(&self, target: &ast::Expr, value: Expr) -> Result<(Place, Expr), Error> {
-        let value = self.fresh_tuple_for(target, value)?;
+        let value = match target {
+            ast::Expr::Name(name) => self.fresh_tuple_for(name, value)?,
+            _ => value,
+        };
         let (place, rep) = self.place(target, value.rep())?;
         let value = self
             .convert(value, rep, self.site(target.range()))
@@ -29,19 +32,14 @@ impl<'a> Lowering<'a, '_> {
     /// does not tell a new tuple from a `NamedTuple` of a subclass, so a
     /// new tuple that the variable would not hold converts to the rep of
     /// the variable first. Another value stays as it is.
-    fn fresh_tuple_for(&self, target: &ast::Expr, value: Expr) -> Result<Expr, Error> {
-        let var = target
-            .as_name_expr()
-            .and_then(|name| self.find_var(name.id.as_str()));
-        let Some((_, rep)) = var else {
+    fn fresh_tuple_for(&self, target: &ast::ExprName, value: Expr) -> Result<Expr, Error> {
+        if !self.is_new_plain_tuple(&value) {
+            return Ok(value);
+        }
+        let Some((_, rep)) = self.find_var(target.id.as_str()) else {
             return Ok(value);
         };
-        let from = value.rep();
-        if rep == from
-            || self.holds(rep, from)
-            || self.converts(rep, from)
-            || !self.is_new_plain_tuple(&value)
-        {
+        if self.variable_takes(rep, value.rep()) {
             return Ok(value);
         }
         self.convert_tuple(value, rep)
@@ -70,18 +68,20 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<(Place, Rep), Error> {
         let name = target.id.as_str();
         match self.find_var(name) {
-            Some((place, rep))
-                if rep == value
-                    || self.holds(rep, value)
-                    || self.converts(rep, value)
-                    || (value == Rep::Uniform && self.narrows_to(rep)) =>
-            {
-                Ok((place, rep))
-            }
+            Some((place, rep)) if self.variable_takes(rep, value) => Ok((place, rep)),
             Some(_) => Err(unsupported(target, "a variable with values of two types")),
             // The checker gives the value a type that no rep holds.
             None => Err(unsupported(target, "a variable of this type")),
         }
+    }
+
+    /// Returns `true` if a variable of `rep` takes a value of `value`,
+    /// `false` otherwise.
+    fn variable_takes(&self, rep: Rep, value: Rep) -> bool {
+        rep == value
+            || self.holds(rep, value)
+            || self.converts(rep, value)
+            || (value == Rep::Uniform && self.narrows_to(rep))
     }
 
     /// The variable of `name`, a local of the function that the lowering is
