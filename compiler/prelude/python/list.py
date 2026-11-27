@@ -186,6 +186,14 @@ class List[T]:
         array_copy(self.items, n, ys.items, 0, m)
         self.length = n + m
 
+    def extend_iter(self, it: Iter[T]) -> None:
+        """Puts each item that `it` gives at the end, in order, as `list_extend` does for an
+        iterable that is not a list or a tuple."""
+        found, x = it.next()
+        while found:
+            self.append(x)
+            found, x = it.next()
+
     def index(self, x: T, start: int | None = None, stop: int | None = None) -> int:
         """The index of the first item equal to `x`, between `start` and `stop`, which go from the
         end when they are negative."""

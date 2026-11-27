@@ -499,7 +499,10 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// A new list of the copy `class` of `List`, with an item for each of
-    /// `elts`, which run in order.
+    /// `elts` and the items of each starred one, which run in order. As
+    /// `BUILD_LIST` does, the items before the first starred one make the
+    /// list, and then each starred one extends it and each other one goes
+    /// at the end.
     pub(super) fn list_of_items(
         &self,
         class: ClassId,
@@ -507,11 +510,37 @@ impl<'a> Lowering<'a, '_> {
         site: Site,
     ) -> Result<Expr, Error> {
         let item = self.list_item_of(Rep::Object(class)).expect("a list");
-        let items = elts
+        let first = elts
+            .iter()
+            .position(ast::Expr::is_starred_expr)
+            .unwrap_or(elts.len());
+        let (before, after) = elts.split_at(first);
+        let items = before
             .iter()
             .map(|elt| self.literal_item(elt, item))
             .collect::<Result<_, _>>()?;
-        Ok(self.list_from(class, items, site))
+        let list = self.list_from(class, items, site);
+        if after.is_empty() {
+            return Ok(list);
+        }
+        let mut stmts = Vec::new();
+        let list = self.hold(&mut stmts, list);
+        let method = |name| self.method_func(class, name).expect("a method of List");
+        for elt in after {
+            let put = match elt {
+                ast::Expr::Starred(starred) => {
+                    let value = self.expr(&starred.value)?;
+                    let it = self.iter_from(&starred.value, value, self.site(elt.range()))?;
+                    self.call_own(method("extend_iter"), read(list), vec![it], site)
+                }
+                elt => {
+                    let value = self.literal_item(elt, item)?;
+                    self.call_own(method("append"), read(list), vec![value], site)
+                }
+            };
+            stmts.push(Stmt::Expr(put));
+        }
+        Ok(Expr::block(stmts, read(list)))
     }
 
     /// A new list of the copy `class` of `List` with `items`, which have

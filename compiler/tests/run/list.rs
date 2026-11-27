@@ -1381,3 +1381,26 @@ fn a_display_of_a_set_in_a_call_has_the_order_of_cpython() {
         "},
     );
 }
+
+#[test]
+fn a_list_display_takes_the_items_of_a_starred_iterable() {
+    same_as_cpython(
+        "a_list_display_takes_the_items_of_a_starred_iterable",
+        indoc! {"
+            def f(n: int) -> int:
+                print('f', n)
+                return n
+
+
+            xs = [1, 2]
+            t = (3, 'a')
+            print([0, *xs, 3], [*xs, *t, *'bc', *range(2)], [*{4: 1}, *{5}])
+            ys: list[int | str] = [*xs]
+            ys.append('b')
+            print(ys, xs)
+            print([f(0), *[f(1), f(2)], f(3), *(f(4),)])
+            zs = [*xs]
+            print(zs == xs, zs is xs)
+        "},
+    );
+}
