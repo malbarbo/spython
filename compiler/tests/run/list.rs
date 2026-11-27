@@ -1404,3 +1404,19 @@ fn a_list_display_takes_the_items_of_a_starred_iterable() {
         "},
     );
 }
+
+#[test]
+fn a_starred_empty_tuple_puts_no_item_in_a_display() {
+    same_as_cpython(
+        "a_starred_empty_tuple_puts_no_item_in_a_display",
+        indoc! {"
+            def e() -> tuple[()]:
+                print('e')
+                return ()
+
+
+            t = ()
+            print([*t, 1], {*t, 2}, [*e(), 3], {4, *e()}, (*t, 5), [*(), 6])
+        "},
+    );
+}

@@ -544,6 +544,10 @@ impl<'a> Lowering<'a, '_> {
             let put = match elt {
                 ast::Expr::Starred(starred) => {
                     let value = self.expr(&starred.value)?;
+                    if self.is_empty_tuple_value(&value) {
+                        stmts.push(Stmt::Expr(value));
+                        continue;
+                    }
                     let it = self.iter_from(&starred.value, value, self.site(elt.range()))?;
                     self.call_own(method("extend_iter"), read(list), vec![it], site)
                 }
@@ -555,6 +559,14 @@ impl<'a> Lowering<'a, '_> {
             stmts.push(Stmt::Expr(put));
         }
         Ok(Expr::block(stmts, read(list)))
+    }
+
+    /// Returns `true` if `value` is an empty tuple, `false` otherwise. A
+    /// starred empty tuple puts no item in a display, and it has no type of
+    /// item to iterate with.
+    fn is_empty_tuple_value(&self, value: &Expr) -> bool {
+        self.tuple_object(value.rep())
+            .is_some_and(|class| self.is_empty_tuple(class))
     }
 
     /// A new list of the copy `class` of `List` with `items`, which have
@@ -879,6 +891,10 @@ impl<'a> Lowering<'a, '_> {
             let put = match elt {
                 ast::Expr::Starred(starred) => {
                     let value = self.expr(&starred.value)?;
+                    if self.is_empty_tuple_value(&value) {
+                        stmts.push(Stmt::Expr(value));
+                        continue;
+                    }
                     self.set_update_with(class, read(set), (&starred.value, value), site)?
                 }
                 elt => {
