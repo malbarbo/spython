@@ -393,8 +393,13 @@ impl Lowering<'_, '_> {
     }
 
     /// The method that `method` gives for the class of the left of two
-    /// operands of `reps`, and `None` unless both are builtin values. The
-    /// method of the left builtin value gives the value of the operator.
+    /// operands of `reps`, and `None` unless both are builtin values, the
+    /// method takes the right one, and its result is not `object`. The
+    /// method of the left builtin value then gives the value of the
+    /// operator. An object of another class, as a view of a `dict` for the
+    /// `<` of a `set`, makes the method give `NotImplemented`, and so may a
+    /// method whose result is `object`, so the protocol of the prelude has
+    /// to go on to the right operand.
     fn builtin_method(
         &self,
         reps: [Rep; 2],
@@ -403,10 +408,17 @@ impl Lowering<'_, '_> {
         let Rep::Object(class) = reps[0] else {
             return None;
         };
-        reps.iter()
-            .all(|rep| self.is_builtin(*rep))
-            .then(|| method(class))
-            .flatten()
+        if !reps.iter().all(|rep| self.is_builtin(*rep)) {
+            return None;
+        }
+        let func = method(class)?;
+        let sig = self.funcs.borrow().get(func).clone();
+        let param = *sig.params.get(1)?;
+        match (param, reps[1]) {
+            _ if sig.ret == Rep::Uniform => None,
+            (Rep::Object(param), Rep::Object(other)) if !self.descends(other, param) => None,
+            _ => Some(func),
+        }
     }
 
     /// Returns `true` if a value of `rep` is a value of a builtin type, as
