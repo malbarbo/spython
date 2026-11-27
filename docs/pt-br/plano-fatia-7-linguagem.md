@@ -222,8 +222,10 @@ análise achou.
     `math.sumprod` e `math.dist`. As operações de conjunto das views
     `keys()` e `items()`, que o CPython compara como `set`, com o `==`, e
     os operadores entre um `set` e um `frozenset`.
-26. O desempacotamento de um iterável e o `*` e o `**` numa literal e numa
-    chamada, como `[*xs, *ys]`, `{**d}`, `{*xs}` e `f(*xs)`.
+26. O desempacotamento de um iterável e o `*` e o `**` numa literal, como
+    `[*xs, *ys]`, `{**d}` e `{*xs}`. A chamada com `*xs`, como `f(*xs)` e
+    `print(*xs)`, fica para o item 44, como decidido em 26/nov/2026,
+    porque depende da ligação de argumentos e do `print` do prelude.
 27. `iter` e `next` sobre os iteradores do prelude, e o `__next__`
     público numa base comum. O iterador de `dict` e o de `set` terminam de
     vez, como no CPython, onde um `next` depois do fim não vê mais a
