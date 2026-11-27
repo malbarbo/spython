@@ -22,6 +22,20 @@ use crate::ir::{
 const INT_MIN: i64 = -(1 << 30);
 const INT_MAX: i64 = (1 << 30) - 1;
 
+/// The most items that a display of a `set` puts in at once, as
+/// `STACK_USE_GUIDELINE` says in CPython. A longer display puts each item
+/// in right after it runs.
+const BIG_SET: usize = 30;
+
+/// The most items of a `dict` that a display puts in at once. Each item
+/// takes two places on the stack of CPython.
+const BIG_RUN: usize = BIG_SET / 2;
+
+/// The most items of a run of a display of a `dict`. `compiler_dict`
+/// closes a run when it holds more than `BIG_RUN` items and one more
+/// comes.
+const DICT_RUN: usize = BIG_RUN + 2;
+
 /// The statements that hold the arguments of a call that puts items in a
 /// `dict`, the positional argument with its value, and the arrays of the
 /// keys and of the values of the keyword arguments.
@@ -587,35 +601,48 @@ impl<'a> Lowering<'a, '_> {
             .ok_or_else(|| unsupported(dict, "a dict of this type"))?;
         let site = self.site(expr.range());
         let is_spread = |item: &ast::DictItem| item.key.is_none();
-        let Some(first) = dict.items.iter().position(is_spread) else {
+        if dict.items.len() <= DICT_RUN && !dict.items.iter().any(is_spread) {
             return self.dict_of_items(class, &dict.items, site);
-        };
-        // As `BUILD_MAP` and `DICT_UPDATE` do, the items before the first
-        // `**` make the `dict`, and then each `**` and each run of items
-        // after it, as a `dict` of its own, merge into it in turn.
+        }
+        // As `compiler_dict` does, each run of at most `DICT_RUN` items
+        // makes a `dict`. The first run, or an empty `dict` when a `**`
+        // comes first, is the target, and then each `**` and each later
+        // run merge into it in turn, as `DICT_UPDATE` does.
         let from_dict = self
             .method_func(class, "from_dict")
             .expect("Dict has from_dict");
         let mut stmts = Vec::new();
-        let (before, mut rest) = dict.items.split_at(first);
-        let target = self.dict_of_items(class, before, site)?;
-        let target = self.hold(&mut stmts, target);
+        let mut target = None;
+        let mut rest = &dict.items[..];
         while let Some((item, tail)) = rest.split_first() {
-            let put = match is_spread(item) {
-                true => {
-                    rest = tail;
-                    self.dict_spread(class, read(target), &item.value, site)?
-                }
-                false => {
-                    let n = rest.iter().position(is_spread).unwrap_or(rest.len());
-                    let (items, tail) = rest.split_at(n);
-                    rest = tail;
-                    let run = self.dict_of_items(class, items, site)?;
-                    generated_call(from_dict, vec![read(target), run], Rep::Object(class), site)
-                }
-            };
-            stmts.push(Stmt::Expr(put));
+            if is_spread(item) {
+                rest = tail;
+                let target = match target {
+                    Some(target) => target,
+                    None => {
+                        let empty = self.new_copy(class, Vec::new(), site);
+                        *target.insert(self.hold(&mut stmts, empty))
+                    }
+                };
+                let put = self.dict_spread(class, read(target), &item.value, site)?;
+                stmts.push(Stmt::Expr(put));
+                continue;
+            }
+            let n = rest.iter().position(is_spread).unwrap_or(rest.len());
+            let (items, tail) = rest.split_at(n.min(DICT_RUN));
+            rest = tail;
+            let run = self.dict_of_items(class, items, site)?;
+            match target {
+                Some(target) => stmts.push(Stmt::Expr(generated_call(
+                    from_dict,
+                    vec![read(target), run],
+                    Rep::Object(class),
+                    site,
+                ))),
+                None => target = Some(self.hold(&mut stmts, run)),
+            }
         }
+        let target = target.expect("a dict with an item");
         Ok(Expr::block(stmts, read(target)))
     }
 
@@ -670,8 +697,9 @@ impl<'a> Lowering<'a, '_> {
     /// A new `dict` of `class` with the keys and the values of `items`,
     /// none of them a `**` item. Each key and each value runs in order,
     /// and then the method `done` takes the array of the keys and the
-    /// array of the values, and puts the items in the `dict`, as CPython
-    /// does.
+    /// array of the values, and puts the items in the `dict`, as
+    /// `BUILD_MAP` does. More than `BIG_RUN` items go in one at a time,
+    /// right after their value runs, as `MAP_ADD` puts them.
     fn dict_of_items(
         &self,
         class: ClassId,
@@ -682,6 +710,29 @@ impl<'a> Lowering<'a, '_> {
         let value = self.new_copy(class, Vec::new(), site);
         if items.is_empty() {
             return Ok(value);
+        }
+        if items.len() > BIG_RUN {
+            let setitem = self
+                .method_func(class, "__setitem__")
+                .expect("Dict has __setitem__");
+            let params = self.funcs.borrow().get(setitem).params.clone();
+            let [_, key_rep, value_rep] = params[..] else {
+                unreachable!("__setitem__ takes a key and a value");
+            };
+            let mut stmts = Vec::new();
+            let target = self.hold(&mut stmts, value);
+            for item in items {
+                let key = item.key.as_ref().expect("an item with a key");
+                let key = self.literal_item(key, key_rep)?;
+                let value = self.literal_item(&item.value, value_rep)?;
+                stmts.push(Stmt::Expr(self.call_own(
+                    setitem,
+                    read(target),
+                    vec![key, value],
+                    site,
+                )));
+            }
+            return Ok(Expr::block(stmts, read(target)));
         }
         let done = self.method_func(class, "done").expect("Dict has done");
         let params = self.funcs.borrow().get(done).params.clone();
@@ -755,7 +806,9 @@ impl<'a> Lowering<'a, '_> {
     /// from the items and once more from the order of the first one, as
     /// the merge of the constants of the code does. A `for` takes that
     /// `frozenset`, and a display of more than two items puts its items in
-    /// an empty `set`, as `set_merge` does.
+    /// an empty `set`, as `set_merge` does. A display of more than
+    /// `BIG_SET` items that are not all constants starts from an empty
+    /// `set`, and each item goes in right after it runs.
     fn set(&self, expr: &ast::Expr, set: &ast::ExprSet) -> Result<Expr, Error> {
         let used = self
             .set_use
@@ -772,11 +825,15 @@ impl<'a> Lowering<'a, '_> {
             unreachable!("done takes an array");
         };
         let item = self.array_arg(array).rep;
-        let first = set
-            .elts
-            .iter()
-            .position(ast::Expr::is_starred_expr)
-            .unwrap_or(set.elts.len());
+        let constant = set.elts.iter().all(is_constant);
+        let first = match set.elts.len() > BIG_SET && !constant {
+            true => 0,
+            false => set
+                .elts
+                .iter()
+                .position(ast::Expr::is_starred_expr)
+                .unwrap_or(set.elts.len()),
+        };
         let (before, after) = set.elts.split_at(first);
         let items = before
             .iter()
@@ -790,7 +847,6 @@ impl<'a> Lowering<'a, '_> {
         if !after.is_empty() {
             return self.starred_set(class, built, after, site);
         }
-        let constant = set.elts.iter().all(is_constant);
         let method = |name, value| {
             let func = self.method_func(class, name).expect("a method of Set");
             generated_call(func, vec![value], Rep::Object(class), site)
@@ -804,7 +860,8 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// `built`, a `set` of `class`, with the items of `elts` after it, the
-    /// rest of a display from its first starred item on. As `SET_UPDATE`
+    /// rest of a display from its first starred item on, or the whole of a
+    /// long display. As `SET_UPDATE`
     /// and `SET_ADD` do, a starred item puts its items in the `set` as
     /// `update` does, and another one goes in as `add` does.
     fn starred_set(

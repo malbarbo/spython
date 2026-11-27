@@ -1938,3 +1938,54 @@ fn a_view_of_a_dict_in_a_list_orders_as_a_set() {
         "},
     );
 }
+
+/// A run of more than 15 items puts each item in right after it runs, and
+/// a run ends at 17 items, as `compiler_dict` does in CPython.
+#[test]
+fn a_long_dict_display_puts_its_items_in_by_runs() {
+    same_as_cpython(
+        "a_long_dict_display_puts_its_items_in_by_runs",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, K) and other.n == self.n
+
+
+            def k(n: int) -> K:
+                print('k', n)
+                return K(n)
+
+
+            e = {k(1): 1}
+            a = {
+                k(0): 0, k(1): 1, k(2): 2, k(3): 3, k(4): 4, k(5): 5, k(6): 6, k(7): 7, k(8): 8,
+                k(9): 9, k(10): 10, k(11): 11, k(12): 12, k(13): 13, k(0): 0,
+            }
+            b = {
+                k(0): 0, k(1): 1, k(2): 2, k(3): 3, k(4): 4, k(5): 5, k(6): 6, k(7): 7, k(8): 8,
+                k(9): 9, k(10): 10, k(11): 11, k(12): 12, k(13): 13, k(14): 14, k(0): 0,
+            }
+            c = {
+                k(0): 0, k(1): 1, k(2): 2, k(3): 3, k(4): 4, k(5): 5, k(6): 6, k(7): 7, k(8): 8,
+                k(9): 9, k(10): 10, k(11): 11, k(12): 12, k(13): 13, k(14): 14, k(15): 15,
+                k(16): 16, k(0): 0,
+            }
+            d = {
+                **e, k(0): 0, k(1): 1, k(2): 2, k(3): 3, k(4): 4, k(5): 5, k(6): 6, k(7): 7,
+                k(8): 8, k(9): 9, k(10): 10, k(11): 11, k(12): 12, k(13): 13, k(14): 14,
+                k(15): 15, k(16): 16, k(0): 0, **e,
+            }
+            print(len(a), len(b), len(c), len(d))
+        "},
+    );
+}

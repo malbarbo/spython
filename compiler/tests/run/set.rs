@@ -156,6 +156,53 @@ fn a_set_display_takes_the_items_of_a_starred_iterable() {
     );
 }
 
+/// A display of more than 30 items puts each item in right after it runs,
+/// as CPython does past `STACK_USE_GUIDELINE`.
+#[test]
+fn a_long_set_display_puts_each_item_in_after_it_runs() {
+    same_as_cpython(
+        "a_long_set_display_puts_each_item_in_after_it_runs",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, K) and other.n == self.n
+
+
+            def k(n: int) -> K:
+                print('k', n)
+                return K(n)
+
+
+            a = {
+                k(0), k(1), k(2), k(3), k(4), k(5), k(6), k(7), k(8), k(9), k(10), k(11), k(12),
+                k(13), k(14), k(15), k(16), k(17), k(18), k(19), k(20), k(21), k(22), k(23),
+                k(24), k(25), k(26), k(27), k(28), k(0),
+            }
+            b = {
+                k(0), k(1), k(2), k(3), k(4), k(5), k(6), k(7), k(8), k(9), k(10), k(11), k(12),
+                k(13), k(14), k(15), k(16), k(17), k(18), k(19), k(20), k(21), k(22), k(23),
+                k(24), k(25), k(26), k(27), k(28), k(29), k(0),
+            }
+            c = {
+                k(0), k(1), k(2), k(3), k(4), k(5), k(6), k(7), k(8), k(9), k(10), k(11), k(12),
+                k(13), k(14), k(15), k(16), k(17), k(18), k(19), k(20), k(21), k(22), k(23),
+                k(24), k(25), k(26), k(27), k(28), k(29), k(0), *[k(1)],
+            }
+            print(len(a), len(b), len(c))
+        "},
+    );
+}
+
 /// A comparison that removes the item of the slot or moves the items to
 /// a new table starts the search again, as `set_lookkey` and
 /// `set_add_entry` do.
