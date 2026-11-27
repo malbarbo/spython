@@ -525,11 +525,7 @@ impl<'a> Lowering<'a, '_> {
         site: Site,
     ) -> Result<Expr, Error> {
         let item = self.list_item_of(Rep::Object(class)).expect("a list");
-        let first = elts
-            .iter()
-            .position(ast::Expr::is_starred_expr)
-            .unwrap_or(elts.len());
-        let (before, after) = elts.split_at(first);
+        let (before, after) = elts.split_at(first_starred(elts));
         let items = before
             .iter()
             .map(|elt| self.literal_item(elt, item))
@@ -833,13 +829,10 @@ impl<'a> Lowering<'a, '_> {
         };
         let item = self.array_arg(array).rep;
         let constant = set.elts.iter().all(is_constant);
-        let first = match set.elts.len() > BIG_SET && !constant {
-            true => 0,
-            false => set
-                .elts
-                .iter()
-                .position(ast::Expr::is_starred_expr)
-                .unwrap_or(set.elts.len()),
+        let first = if set.elts.len() > BIG_SET && !constant {
+            0
+        } else {
+            first_starred(&set.elts)
         };
         let (before, after) = set.elts.split_at(first);
         let items = before
@@ -2638,4 +2631,12 @@ fn is_pair(shape: &Shape) -> bool {
         Shape::Union(shapes) => shapes.iter().all(is_pair),
         _ => false,
     }
+}
+
+/// The index of the first starred item of `elts`, or its length when it
+/// has none.
+fn first_starred(elts: &[ast::Expr]) -> usize {
+    elts.iter()
+        .position(ast::Expr::is_starred_expr)
+        .unwrap_or(elts.len())
 }
