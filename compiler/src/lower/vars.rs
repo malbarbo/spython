@@ -118,7 +118,7 @@ impl<'a> Lowering<'a, '_> {
                 ));
             }
         }
-        let value = self.expr(&named.value)?;
+        let value = self.fresh_tuple_for(name, self.expr(&named.value)?)?;
         let rep = value.rep();
         let (place, held) = self.variable(name, rep)?;
         // A variable of a wider rep gets the value from a hidden variable of

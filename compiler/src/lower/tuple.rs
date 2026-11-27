@@ -707,14 +707,17 @@ impl Lowering<'_, '_> {
     }
 
     /// Returns `true` if `value` makes a new tuple of a class that is not a
-    /// `NamedTuple`, `false` otherwise. Such a tuple is no `NamedTuple`,
-    /// even when its class has a `NamedTuple` as a subclass.
+    /// `NamedTuple` in each case, `false` otherwise. Such a tuple is no
+    /// `NamedTuple`, even when its class has a `NamedTuple` as a subclass.
     pub(super) fn is_new_plain_tuple(&self, value: &Expr) -> bool {
-        let value = match value {
-            Expr::Block { value, .. } => value,
-            value => value,
-        };
-        matches!(value, Expr::New { class, .. } if self.is_tuple(*class) && !self.is_named_tuple_class(*class))
+        match value {
+            Expr::Block { value, .. } => self.is_new_plain_tuple(value),
+            Expr::IfElse { then, else_, .. } => {
+                self.is_new_plain_tuple(then) && self.is_new_plain_tuple(else_)
+            }
+            Expr::New { class, .. } => self.is_tuple(*class) && !self.is_named_tuple_class(*class),
+            _ => false,
+        }
     }
 
     /// Returns `true` if a tuple of `class` may be a `NamedTuple`, `false`

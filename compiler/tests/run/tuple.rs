@@ -796,6 +796,10 @@ fn a_new_tuple_converts_when_a_named_tuple_shares_its_class() {
             print(u, len(u), u[1])
             u = (2, 'b')
             print(u, p)
+            for c in [True, False]:
+                u = (3, 'c') if c else (4, 'd')
+                print(u)
+            print((u := (5, 'e')), u)
         "},
     );
 }
