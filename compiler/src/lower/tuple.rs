@@ -391,10 +391,10 @@ impl Lowering<'_, '_> {
     pub(super) fn tuple(&self, expr: &ast::Expr, tuple: &ast::ExprTuple) -> Result<Expr, Error> {
         let shape = expr_shape(self.model(), expr);
         let starred = tuple.elts.iter().any(ast::Expr::is_starred_expr);
+        let rep = self.rep_of(shape.clone());
         if starred && let Some(Shape::TupleOf(item)) = shape {
-            return self.starred_tuple(expr, tuple, *item);
+            return self.starred_tuple(expr, tuple, rep, *item);
         }
-        let rep = self.rep_of(shape);
         let Some(class) = rep.and_then(|rep| self.tuple_object(rep)) else {
             return Err(unsupported(tuple, "a tuple of this type"));
         };
@@ -412,18 +412,18 @@ impl Lowering<'_, '_> {
     }
 
     /// A literal of a tuple with a starred item, of a length that the
-    /// checker does not know and with items of `item`. As in CPython, the
-    /// items go in a list, and then the list becomes the tuple.
+    /// checker does not know, of `rep` and with items of `item`. As in
+    /// CPython, the items go in a list, and then the list becomes the
+    /// tuple.
     fn starred_tuple(
         &self,
         expr: &ast::Expr,
         tuple: &ast::ExprTuple,
+        rep: Option<Rep>,
         item: Shape,
     ) -> Result<Expr, Error> {
         let unsupported_here = || unsupported(tuple, "a tuple of this type");
-        let rep = self
-            .rep_of(Some(Shape::TupleOf(Box::new(item.clone()))))
-            .ok_or_else(unsupported_here)?;
+        let rep = rep.ok_or_else(unsupported_here)?;
         let list = self
             .rep_of(Some(Shape::List(Box::new(item))))
             .and_then(|rep| self.list_class(rep))
