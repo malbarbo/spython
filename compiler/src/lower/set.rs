@@ -21,23 +21,62 @@ pub(super) enum Other {
     Iter(Expr),
 }
 
+/// A method of a `set` that takes iterables. `update` says that the
+/// method changes the receiver, as `difference_update` does.
+#[derive(Clone, Copy)]
+enum SetMethod {
+    Update,
+    Union,
+    Intersection {
+        update: bool,
+    },
+    Difference {
+        update: bool,
+    },
+    SymmetricDifference {
+        update: bool,
+    },
+    /// `issubset`, `issuperset` or `isdisjoint`.
+    Test,
+}
+
+impl SetMethod {
+    fn of(name: &str) -> Option<SetMethod> {
+        Some(match name {
+            "update" => SetMethod::Update,
+            "union" => SetMethod::Union,
+            "intersection" => SetMethod::Intersection { update: false },
+            "intersection_update" => SetMethod::Intersection { update: true },
+            "difference" => SetMethod::Difference { update: false },
+            "difference_update" => SetMethod::Difference { update: true },
+            "symmetric_difference" => SetMethod::SymmetricDifference { update: false },
+            "symmetric_difference_update" => SetMethod::SymmetricDifference { update: true },
+            "issubset" | "issuperset" | "isdisjoint" => SetMethod::Test,
+            _ => return None,
+        })
+    }
+
+    /// Returns `true` if the method changes the receiver, `false`
+    /// otherwise.
+    fn updates(self) -> bool {
+        matches!(
+            self,
+            SetMethod::Update
+                | SetMethod::Intersection { update: true }
+                | SetMethod::Difference { update: true }
+                | SetMethod::SymmetricDifference { update: true }
+        )
+    }
+}
+
 impl Lowering<'_, '_> {
     /// Returns `true` if `name` is a method of `class`, a copy of `Set` or
     /// of `FrozenSet`, that takes iterables, `false` otherwise.
     pub(super) fn is_set_iterable_method(&self, class: ClassId, name: &str) -> bool {
-        match name {
-            "update"
-            | "intersection_update"
-            | "difference_update"
-            | "symmetric_difference_update" => self.is_copy(class, "set", "Set"),
-            "union"
-            | "intersection"
-            | "difference"
-            | "symmetric_difference"
-            | "issubset"
-            | "issuperset"
-            | "isdisjoint" => self.is_any_set(class),
-            _ => false,
+        match SetMethod::of(name) {
+            Some(method) if method.updates() => self.is_copy(class, "set", "Set"),
+            Some(_) => self.is_any_set(class),
+            None => false,
         }
     }
 
@@ -54,6 +93,7 @@ impl Lowering<'_, '_> {
         args: &[ast::Expr],
     ) -> Result<Expr, Error> {
         let site = self.site(call.range());
+        let method = SetMethod::of(name).expect("a method of Set that takes iterables");
         let class = receiver
             .rep()
             .class()
@@ -76,14 +116,11 @@ impl Lowering<'_, '_> {
             // runs the whole generator first.
             if arg.is_generator_expr()
                 && matches!(
-                    name,
-                    "update"
-                        | "difference_update"
-                        | "intersection"
-                        | "intersection_update"
-                        | "issubset"
-                        | "issuperset"
-                        | "isdisjoint"
+                    method,
+                    SetMethod::Update
+                        | SetMethod::Difference { update: true }
+                        | SetMethod::Intersection { .. }
+                        | SetMethod::Test
                 )
             {
                 return Err(unsupported(arg, "a generator in this method of set"));
@@ -93,7 +130,7 @@ impl Lowering<'_, '_> {
             stmts.extend(held);
             values.push((arg, value));
         }
-        if matches!(name, "issubset" | "issuperset" | "isdisjoint") {
+        if let SetMethod::Test = method {
             let Some((arg, value)) = values.pop().filter(|_| values.is_empty()) else {
                 return Err(unsupported(
                     call,
@@ -104,50 +141,47 @@ impl Lowering<'_, '_> {
             let value = self.each_other(set, (arg, value), &step)?;
             return Ok(Expr::block(stmts, value));
         }
-        let acc = match name {
-            "update" | "difference_update" | "symmetric_difference_update" => so,
-            "symmetric_difference" => {
+        let acc = match method {
+            SetMethod::Update
+            | SetMethod::Difference { update: true }
+            | SetMethod::SymmetricDifference { update: true } => so,
+            SetMethod::SymmetricDifference { .. } => {
                 let empty = self.new_copy(set, Vec::new(), site);
                 self.hold(&mut stmts, empty)
             }
-            "difference" if !values.is_empty() => {
+            SetMethod::Difference { .. } if !values.is_empty() => {
                 let (arg, value) = values.remove(0);
                 let step = |other| self.set_difference(set, read(so), (arg, other), site);
                 let value = self.each_other(set, (arg, value), &step)?;
                 self.hold(&mut stmts, value)
             }
-            "intersection" | "intersection_update" if !values.is_empty() => {
-                self.hold(&mut stmts, read(so))
-            }
+            SetMethod::Intersection { .. } if !values.is_empty() => self.hold(&mut stmts, read(so)),
             _ => {
                 let copy = self.call_own(self.set_method(set, "copy"), read(so), Vec::new(), site);
                 self.hold(&mut stmts, copy)
             }
         };
         for (arg, value) in values {
-            if matches!(name, "intersection" | "intersection_update") {
-                let step = |other| self.set_intersection(set, read(acc), (arg, other), site);
-                let value = self.each_other(set, (arg, value), &step)?;
-                stmts.push(Stmt::Assign {
-                    targets: vec![acc.0],
-                    value,
-                });
-                continue;
-            }
-            if name == "symmetric_difference_update" {
-                let step = |other| self.set_toggle(set, read(acc), (arg, other), site);
-                stmts.push(Stmt::Expr(self.each_other(set, (arg, value), &step)?));
-                continue;
-            }
-            if matches!(name, "difference" | "difference_update") {
-                let step = |other| self.set_remove(set, read(acc), (arg, other), site);
-                stmts.push(Stmt::Expr(self.each_other(set, (arg, value), &step)?));
-                continue;
-            }
-            let step = |other| match other {
+            let step = |other| match (method, other) {
+                (SetMethod::Intersection { .. }, other) => {
+                    let value = self.set_intersection(set, read(acc), (arg, other), site)?;
+                    Ok(Expr::block(
+                        vec![Stmt::Assign {
+                            targets: vec![acc.0],
+                            value,
+                        }],
+                        Expr::None,
+                    ))
+                }
+                (SetMethod::SymmetricDifference { update: true }, other) => {
+                    self.set_toggle(set, read(acc), (arg, other), site)
+                }
+                (SetMethod::Difference { .. }, other) => {
+                    self.set_remove(set, read(acc), (arg, other), site)
+                }
                 // `union` skips the receiver itself. A `set_merge` of it
                 // would make room for its items again and may grow the table.
-                Other::Set(other) if name == "union" => {
+                (SetMethod::Union, Other::Set(other)) => {
                     let mut stmts = Vec::new();
                     let other = self.hold(&mut stmts, other);
                     let put = Other::Set(read(other));
@@ -159,18 +193,25 @@ impl Lowering<'_, '_> {
                     });
                     Ok(Expr::block(stmts, Expr::None))
                 }
-                other => {
+                (_, other) => {
                     let put = self.set_update_from(set, read(acc), (arg, other), site)?;
                     Ok(Expr::after(put, Expr::None))
                 }
             };
             stmts.push(Stmt::Expr(self.each_other(set, (arg, value), &step)?));
         }
-        let value = match name {
-            "update" | "difference_update" | "symmetric_difference_update" => Expr::None,
+        let value = match method {
+            SetMethod::Intersection { update: true } => {
+                let swap = self.set_method(set, "become");
+                Expr::after(
+                    self.call_own(swap, read(so), vec![read(acc)], site),
+                    Expr::None,
+                )
+            }
+            _ if method.updates() => Expr::None,
             // The result takes the items of the argument, and then each
             // item of the receiver goes in or out of it.
-            "symmetric_difference" => {
+            SetMethod::SymmetricDifference { .. } => {
                 let toggle = self.set_method(set, "toggle_all");
                 stmts.push(Stmt::Expr(self.call_own(
                     toggle,
@@ -179,13 +220,6 @@ impl Lowering<'_, '_> {
                     site,
                 )));
                 self.frozen_if(frozen, class, read(acc), site)
-            }
-            "intersection_update" => {
-                let swap = self.set_method(set, "become");
-                Expr::after(
-                    self.call_own(swap, read(so), vec![read(acc)], site),
-                    Expr::None,
-                )
             }
             _ => self.frozen_if(frozen, class, read(acc), site),
         };
