@@ -112,6 +112,15 @@ against the tree on 2026-11-19, at the commit that edits this line.
   `NotImplemented` that the prelude has now. `first` and `operator_arm`
   in `lower/special.rs` then lose their rules for a container and for a
   tuple of a fixed length (the /simplify of 7b and 7c, S18, S20 and S21).
+- `list.extend` and `+=` on a list take only a list of the same type,
+  while a starred item of a display takes any iterable. A
+  `list_extend_with`, as `set_update_with` is for a `set`, would serve
+  the display, `extend` and `+=` (the /simplify of item 26, finding 12).
+- An empty tuple has no type of item, so `iter_from` refuses it. A
+  display and a `for` skip a starred or iterated `()` by hand, but
+  `s.update(())` and the other consumers still refuse it. The general fix
+  passes the type of item that the consumer wants to `iter_from` (the
+  /simplify of item 26, finding 10).
 - CPython 3.13.15 deletes `__file__` and `__cached__` before the
   traceback, so the NameError candidates change; when Debian moves past
   3.13.5, the two tests of the 750 limit and the table of globals change.
