@@ -156,6 +156,26 @@ fn a_set_display_takes_the_items_of_a_starred_iterable() {
     );
 }
 
+/// A starred value of a union puts its items in as `update` does for each
+/// of its types.
+#[test]
+fn a_set_display_takes_the_items_of_a_starred_union() {
+    same_as_cpython(
+        "a_set_display_takes_the_items_of_a_starred_union",
+        indoc! {"
+            def f(c: bool) -> list[int] | set[int]:
+                if c:
+                    return [3, 1, 3]
+                return {5, 6}
+
+
+            for c in [True, False]:
+                u = f(c)
+                print(sorted({0, *u, 7}))
+        "},
+    );
+}
+
 /// A display of more than 30 items puts each item in right after it runs,
 /// as CPython does past `STACK_USE_GUIDELINE`.
 #[test]

@@ -932,7 +932,10 @@ impl<'a> Lowering<'a, '_> {
             Ok(self.call_own(add, read(set), vec![value], site))
         };
         let spread = |stmts: &mut Vec<Stmt>, set, (node, value): (&ast::Expr, Expr)| {
-            let put = self.set_update_with(class, read(set), (node, value), site)?;
+            let put = self.each_other(class, (node, value), &|other| {
+                let put = self.set_update_from(class, read(set), (node, other), site)?;
+                Ok(Expr::after(put, Expr::None))
+            })?;
             stmts.push(Stmt::Expr(put));
             Ok(())
         };

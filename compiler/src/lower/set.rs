@@ -823,7 +823,7 @@ impl Lowering<'_, '_> {
     /// gives its slots and a `dict` gives its keys with the hashes that
     /// each one keeps, and another iterable gives each item to `hash` as it
     /// comes.
-    fn set_update_from(
+    pub(super) fn set_update_from(
         &self,
         class: ClassId,
         target: Expr,
