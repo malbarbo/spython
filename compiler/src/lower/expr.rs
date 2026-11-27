@@ -27,14 +27,10 @@ const INT_MAX: i64 = (1 << 30) - 1;
 /// in right after it runs.
 const BIG_SET: usize = 30;
 
-/// The most items of a `dict` that a display puts in at once. Each item
-/// takes two places on the stack of CPython.
-const BIG_RUN: usize = BIG_SET / 2;
-
-/// The most items of a run of a display of a `dict`. `compiler_dict`
-/// closes a run when it holds more than `BIG_RUN` items and one more
-/// comes.
-const DICT_RUN: usize = BIG_RUN + 2;
+/// The most items of a run of a display of a `dict`. Each item takes two
+/// places on the stack of CPython, and `compiler_dict` closes a run when
+/// it holds more than `BIG_SET / 2` items and one more comes.
+const DICT_RUN: usize = BIG_SET / 2 + 2;
 
 /// The statements that hold the arguments of a call that puts items in a
 /// `dict`, the positional argument with its value, and the arrays of the
@@ -715,7 +711,7 @@ impl<'a> Lowering<'a, '_> {
     /// none of them a `**` item. Each key and each value runs in order,
     /// and then the method `done` takes the array of the keys and the
     /// array of the values, and puts the items in the `dict`, as
-    /// `BUILD_MAP` does. When `seen` is `true`, more than `BIG_RUN` items
+    /// `BUILD_MAP` does. When `seen` is `true`, more than `BIG_SET / 2` items
     /// go in one at a time, right after their value runs, as `MAP_ADD`
     /// puts them.
     fn dict_of_items(
@@ -731,7 +727,7 @@ impl<'a> Lowering<'a, '_> {
         }
         let (setitem, key_rep, value_rep) = self.dict_setitem(class);
         let mut stmts = Vec::new();
-        let target = (seen && items.len() > BIG_RUN).then(|| self.hold(&mut stmts, empty()));
+        let target = (seen && items.len() * 2 > BIG_SET).then(|| self.hold(&mut stmts, empty()));
         // The keys and the values run in turns, and each array takes its
         // items from the locals that keep them.
         let (mut keys, mut values) = (Vec::new(), Vec::new());
@@ -881,9 +877,9 @@ impl<'a> Lowering<'a, '_> {
 
     /// `built`, a `set` of `class`, with the items of `elts` after it, the
     /// rest of a display from its first starred item on, or the whole of a
-    /// long display. As `SET_UPDATE`
-    /// and `SET_ADD` do, a starred item puts its items in the `set` as
-    /// `update` does, and another one goes in as `add` does.
+    /// long display. As `SET_UPDATE` and `SET_ADD` do, a starred item puts
+    /// its items in the `set` as `update` does, and another one goes in as
+    /// `add` does.
     fn starred_set(
         &self,
         class: ClassId,
