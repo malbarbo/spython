@@ -8,9 +8,9 @@ against the tree on 2026-11-19, at the commit that edits this line.
 ## Next
 
 - **Slice 7d, the iteration of the prelude**
-  (`docs/pt-br/plano-fatia-7-linguagem.md`, "7d"): items 21 to 25 are
-  done, and item 26, the unpacking and `*` and `**` in a literal and a
-  call, comes next. Slice 7c is done.
+  (`docs/pt-br/plano-fatia-7-linguagem.md`, "7d"): items 21 to 26 are
+  done, and item 27, `iter` and `next` over the iterators of the
+  prelude, comes next. Slice 7c is done.
 - **Slice 7b, tuples**: items 14 to 18 are done. The probe S2 of the plan
   still has to measure a tuple of a fixed length against a
   `tuple[T, ...]`. A union of tuples, as `t: tuple[int, str] |
