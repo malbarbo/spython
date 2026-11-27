@@ -684,8 +684,13 @@ impl<'a> Lowering<'a, '_> {
             unreachable!("done takes an array");
         };
         let item = self.array_arg(array).rep;
-        let items = set
+        let first = set
             .elts
+            .iter()
+            .position(ast::Expr::is_starred_expr)
+            .unwrap_or(set.elts.len());
+        let (before, after) = set.elts.split_at(first);
+        let items = before
             .iter()
             .map(|elt| self.literal_item(elt, item))
             .collect::<Result<_, _>>()?;
@@ -694,6 +699,9 @@ impl<'a> Lowering<'a, '_> {
             Expr::Array { array, items },
         ];
         let built = generated_call(done, args, Rep::Object(class), site);
+        if !after.is_empty() {
+            return self.starred_set(class, built, after, site);
+        }
         let constant = set.elts.iter().all(is_constant);
         let method = |name, value| {
             let func = self.method_func(class, name).expect("a method of Set");
@@ -705,6 +713,37 @@ impl<'a> Lowering<'a, '_> {
             None if constant && set.elts.len() > 2 => method("copy", method("frozen", built)),
             _ => built,
         })
+    }
+
+    /// `built`, a `set` of `class`, with the items of `elts` after it, the
+    /// rest of a display from its first starred item on. As `SET_UPDATE`
+    /// and `SET_ADD` do, a starred item puts its items in the `set` as
+    /// `update` does, and another one goes in as `add` does.
+    fn starred_set(
+        &self,
+        class: ClassId,
+        built: Expr,
+        elts: &[ast::Expr],
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let item = self.iterator_item(Rep::Object(class)).expect("a set");
+        let add = self.method_func(class, "add").expect("Set has add");
+        let mut stmts = Vec::new();
+        let set = self.hold(&mut stmts, built);
+        for elt in elts {
+            let put = match elt {
+                ast::Expr::Starred(starred) => {
+                    let value = self.expr(&starred.value)?;
+                    self.set_update_with(class, read(set), (&starred.value, value), site)?
+                }
+                elt => {
+                    let value = self.literal_item(elt, item)?;
+                    self.call_own(add, read(set), vec![value], site)
+                }
+            };
+            stmts.push(Stmt::Expr(put));
+        }
+        Ok(Expr::block(stmts, read(set)))
     }
 
     /// A call of `set`, which makes a `set` of the type that the checker

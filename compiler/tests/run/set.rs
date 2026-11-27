@@ -114,14 +114,45 @@ fn a_remove_of_a_missing_item_raises_key_error() {
     );
 }
 
+/// As `SET_UPDATE` and `SET_ADD` do, the items before the first starred
+/// one make the `set`, and the rest go in in order, so the first of two
+/// equal keys stays.
 #[test]
-fn a_set_literal_with_a_starred_item_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
-            a = {1, 2}
-            b = {*a, 3}
-        "}),
-        "a starred item"
+fn a_set_display_takes_the_items_of_a_starred_iterable() {
+    same_as_cpython(
+        "a_set_display_takes_the_items_of_a_starred_iterable",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, K) and other.n == self.n
+
+
+            def k(n: int, tag: str) -> K:
+                print('k', n, tag)
+                return K(n)
+
+
+            xs = [3, 1, 2]
+            print(sorted({*xs, 9}), sorted({0, *xs, *range(5)}), sorted({*{4: 1}, *{5, 6}}))
+            print(sorted({*frozenset([7]), *'ab'}))
+            u: set[int | str] = {*xs}
+            u.add('a')
+            print(len(u), 1 in {*xs}, {*xs} == {1, 2, 3})
+            for i in sorted({*xs}):
+                print(i)
+            r = {k(1, 'a'), k(2, 'a'), *[k(3, 'a'), k(1, 'b')], k(4, 'a'), k(2, 'b')}
+            print(len(r))
+        "},
     );
 }
 
