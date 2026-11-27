@@ -618,50 +618,53 @@ impl<'a> Lowering<'a, '_> {
             .copy_of(expr)
             .ok_or_else(|| unsupported(dict, "a dict of this type"))?;
         let site = self.site(expr.range());
-        let is_spread = |item: &ast::DictItem| item.key.is_none();
-        if dict.items.len() <= DICT_RUN && !dict.items.iter().any(is_spread) {
-            return self.dict_of_items(class, &dict.items, site);
-        }
         // As `compiler_dict` does, each run of at most `DICT_RUN` items
-        // makes a `dict`. The first run, or an empty `dict` when a `**`
-        // comes first, is the target, and then each `**` and each later
-        // run merge into it in turn, as `DICT_UPDATE` does.
-        let from_dict = self
-            .method_func(class, "from_dict")
-            .expect("Dict has from_dict");
-        let mut stmts = Vec::new();
-        let mut target = None;
+        // makes a `dict`. The first run, empty when a `**` comes first, is
+        // the target, and then each `**` and each later run merge into it
+        // in turn, as `DICT_UPDATE` does.
         let mut rest = &dict.items[..];
-        while let Some((item, tail)) = rest.split_first() {
-            if is_spread(item) {
-                rest = tail;
-                let target = match target {
-                    Some(target) => target,
-                    None => {
-                        let empty = self.new_copy(class, Vec::new(), site);
-                        *target.insert(self.hold(&mut stmts, empty))
-                    }
-                };
-                let put = self.dict_spread(class, read(target), &item.value, site)?;
-                stmts.push(Stmt::Expr(put));
-                continue;
-            }
-            let n = rest.iter().position(is_spread).unwrap_or(rest.len());
-            let (items, tail) = rest.split_at(n.min(DICT_RUN));
-            rest = tail;
-            let run = self.dict_of_items(class, items, site)?;
-            match target {
-                Some(target) => stmts.push(Stmt::Expr(generated_call(
-                    from_dict,
-                    vec![read(target), run],
-                    Rep::Object(class),
-                    site,
-                ))),
-                None => target = Some(self.hold(&mut stmts, run)),
-            }
+        let first = self.dict_run(class, &mut rest, site)?;
+        if rest.is_empty() {
+            return Ok(first);
         }
-        let target = target.expect("a dict with an item");
+        let mut stmts = Vec::new();
+        let target = self.hold(&mut stmts, first);
+        while let Some((item, tail)) = rest.split_first() {
+            let put = match item.key {
+                None => {
+                    rest = tail;
+                    self.dict_spread(class, read(target), &item.value, site)?
+                }
+                Some(_) => {
+                    let run = self.dict_run(class, &mut rest, site)?;
+                    let from_dict = self
+                        .method_func(class, "from_dict")
+                        .expect("Dict has from_dict");
+                    generated_call(from_dict, vec![read(target), run], Rep::Object(class), site)
+                }
+            };
+            stmts.push(Stmt::Expr(put));
+        }
         Ok(Expr::block(stmts, read(target)))
+    }
+
+    /// A new `dict` of `class` with the items at the start of `rest`, up
+    /// to its first `**` item and at most `DICT_RUN` of them, which `rest`
+    /// then leaves out.
+    fn dict_run(
+        &self,
+        class: ClassId,
+        rest: &mut &[ast::DictItem],
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let n = rest
+            .iter()
+            .take(DICT_RUN)
+            .take_while(|item| item.key.is_some())
+            .count();
+        let (items, tail) = rest.split_at(n);
+        *rest = tail;
+        self.dict_of_items(class, items, site)
     }
 
     /// The call that merges the mapping `node`, a `**` item of a display,
