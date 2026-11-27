@@ -728,7 +728,7 @@ impl<'a> Lowering<'a, '_> {
             .filter(|&class| self.is_copy(class, "dict", "Dict"))
             .ok_or_else(|| unsupported(call, "a dict of this type"))?;
         let site = self.site(call.range());
-        let (stmts, arg, keywords) = self.dict_args(call, class, &call.arguments.args)?;
+        let (stmts, arg, keywords) = self.dict_args((call, "dict"), class, &call.arguments.args)?;
         let mut dict = self.new_copy(class, Vec::new(), site);
         if let Some(arg) = arg {
             dict = self.dict_put(class, dict, arg, site)?;
@@ -764,7 +764,7 @@ impl<'a> Lowering<'a, '_> {
         let site = self.site(call.range());
         let mut stmts = Vec::new();
         let target = self.hold(&mut stmts, receiver);
-        let (held, arg, keywords) = self.dict_args(call, class, args)?;
+        let (held, arg, keywords) = self.dict_args((call, "update of dict"), class, args)?;
         stmts.extend(held);
         if let Some(arg) = arg {
             stmts.push(Stmt::Expr(self.dict_put(class, read(target), arg, site)?));
@@ -872,13 +872,13 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The values of `args` and of the keyword arguments of `call`, a call
-    /// that puts items in a `dict` of `class`, in the order of the call.
-    /// The positional argument comes as [`Self::dict_arg`] gives it, and
-    /// the keyword arguments come as an array of keys and an array of
-    /// values, which `Dict.put_items` takes.
+    /// of `name` that puts items in a `dict` of `class`, in the order of
+    /// the call. The positional argument comes as [`Self::dict_arg`] gives
+    /// it, and the keyword arguments come as an array of keys and an array
+    /// of values, which `Dict.put_items` and `Dict.update_items` take.
     fn dict_args<'n>(
         &self,
-        call: &ast::ExprCall,
+        (call, name): (&ast::ExprCall, &str),
         class: ClassId,
         args: &'n [ast::Expr],
     ) -> Result<DictArgs<'n>, Error> {
@@ -888,7 +888,10 @@ impl<'a> Lowering<'a, '_> {
                 let (stmts, value) = self.dict_arg(call, class, arg)?;
                 (stmts, Some((arg, value)))
             }
-            _ => return Err(unsupported(call, "a call of dict with these arguments")),
+            _ => {
+                let what = format!("a call of {name} with these arguments");
+                return Err(unsupported(call, &what));
+            }
         };
         let put = self
             .method_func(class, "put_items")
@@ -904,7 +907,8 @@ impl<'a> Lowering<'a, '_> {
         let (mut keys, mut values) = (Vec::new(), Vec::new());
         for keyword in &call.arguments.keywords {
             let Some(name) = &keyword.arg else {
-                return Err(unsupported(keyword, "a call of dict with ** arguments"));
+                let what = format!("a call of {name} with ** arguments");
+                return Err(unsupported(keyword, &what));
             };
             let key = self
                 .coerce(Expr::Str(name.id.to_string()), key_rep)

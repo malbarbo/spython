@@ -1427,6 +1427,27 @@ fn update_of_a_dict_that_changes_raises_runtime_error() {
     );
 }
 
+#[test]
+fn update_with_star_arguments_is_unsupported() {
+    let source = indoc! {"
+        d = {1: 0}
+        xs = [[(2, 0)]]
+        d.update(*xs)
+    "};
+    assert_eq!(
+        unsupported(source),
+        "a call of update of dict with these arguments"
+    );
+    let source = indoc! {"
+        d = {'a': 0}
+        d.update(**d)
+    "};
+    assert_eq!(
+        unsupported(source),
+        "a call of update of dict with ** arguments"
+    );
+}
+
 /// CPython changes the `dict` while the generator runs, and the generator
 /// may read the `dict`.
 #[test]
