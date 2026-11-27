@@ -614,12 +614,16 @@ impl<'a> Lowering<'a, '_> {
             .copy_of(expr)
             .ok_or_else(|| unsupported(dict, "a dict of this type"))?;
         let site = self.site(expr.range());
+        let seen = match expr_shape(self.model(), expr) {
+            Some(Shape::Dict(key, _)) => self.hash_may_call(*key),
+            _ => true,
+        };
         // As `compiler_dict` does, each run of at most `DICT_RUN` items
         // makes a `dict`. The first run, empty when a `**` comes first, is
         // the target, and then each `**` and each later run merge into it
         // in turn, as `DICT_UPDATE` does.
         let mut rest = &dict.items[..];
-        let first = self.dict_run(class, &mut rest, site)?;
+        let first = self.dict_run(class, &mut rest, seen, site)?;
         if rest.is_empty() {
             return Ok(first);
         }
@@ -632,7 +636,7 @@ impl<'a> Lowering<'a, '_> {
                     self.dict_spread(class, read(target), &item.value, site)?
                 }
                 Some(_) => {
-                    let run = self.dict_run(class, &mut rest, site)?;
+                    let run = self.dict_run(class, &mut rest, seen, site)?;
                     let from_dict = self
                         .method_func(class, "from_dict")
                         .expect("Dict has from_dict");
@@ -645,22 +649,32 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// A new `dict` of `class` with the items at the start of `rest`, up
-    /// to its first `**` item and at most `DICT_RUN` of them, which `rest`
-    /// then leaves out.
+    /// to its first `**` item, which `rest` then leaves out. When `seen`
+    /// is `true`, the `hash` of a key may show the order in which the keys
+    /// go in, and the run stops at `DICT_RUN` items. Otherwise the order
+    /// does not show, and the run takes all of them.
     fn dict_run(
         &self,
         class: ClassId,
         rest: &mut &[ast::DictItem],
+        seen: bool,
         site: Site,
     ) -> Result<Expr, Error> {
         let n = rest
             .iter()
-            .take(DICT_RUN)
+            .take(if seen { DICT_RUN } else { usize::MAX })
             .take_while(|item| item.key.is_some())
             .count();
         let (items, tail) = rest.split_at(n);
         *rest = tail;
-        self.dict_of_items(class, items, site)
+        self.dict_of_items(class, items, seen, site)
+    }
+
+    /// Returns `true` if the `hash` of a value of `shape`, or the `==` of
+    /// two of them, may call a method of the program, `false` otherwise.
+    /// Only such a method shows when an item of a display goes in.
+    fn hash_may_call(&self, shape: Shape) -> bool {
+        !self.classes_in(Some(shape)).is_empty()
     }
 
     /// The call that merges the mapping `node`, a `**` item of a display,
@@ -701,12 +715,14 @@ impl<'a> Lowering<'a, '_> {
     /// none of them a `**` item. Each key and each value runs in order,
     /// and then the method `done` takes the array of the keys and the
     /// array of the values, and puts the items in the `dict`, as
-    /// `BUILD_MAP` does. More than `BIG_RUN` items go in one at a time,
-    /// right after their value runs, as `MAP_ADD` puts them.
+    /// `BUILD_MAP` does. When `seen` is `true`, more than `BIG_RUN` items
+    /// go in one at a time, right after their value runs, as `MAP_ADD`
+    /// puts them.
     fn dict_of_items(
         &self,
         class: ClassId,
         items: &[ast::DictItem],
+        seen: bool,
         site: Site,
     ) -> Result<Expr, Error> {
         let empty = || self.new_copy(class, Vec::new(), site);
@@ -715,7 +731,7 @@ impl<'a> Lowering<'a, '_> {
         }
         let (setitem, key_rep, value_rep) = self.dict_setitem(class);
         let mut stmts = Vec::new();
-        let target = (items.len() > BIG_RUN).then(|| self.hold(&mut stmts, empty()));
+        let target = (seen && items.len() > BIG_RUN).then(|| self.hold(&mut stmts, empty()));
         // The keys and the values run in turns, and each array takes its
         // items from the locals that keep them.
         let (mut keys, mut values) = (Vec::new(), Vec::new());
@@ -810,7 +826,7 @@ impl<'a> Lowering<'a, '_> {
     /// the merge of the constants of the code does. A `for` takes that
     /// `frozenset`, and a display of more than two items puts its items in
     /// an empty `set`, as `set_merge` does. A display of more than
-    /// `BIG_SET` items that are not all constants starts from an empty
+    /// `BIG_SET` items whose `hash` may call a method starts from an empty
     /// `set`, and each item goes in right after it runs.
     fn set(&self, expr: &ast::Expr, set: &ast::ExprSet) -> Result<Expr, Error> {
         let used = self
@@ -829,7 +845,11 @@ impl<'a> Lowering<'a, '_> {
         };
         let item = self.array_arg(array).rep;
         let constant = set.elts.iter().all(is_constant);
-        let first = if set.elts.len() > BIG_SET && !constant {
+        let seen = match expr_shape(self.model(), expr) {
+            Some(Shape::Set(item)) => self.hash_may_call(*item),
+            _ => true,
+        };
+        let first = if set.elts.len() > BIG_SET && seen {
             0
         } else {
             first_starred(&set.elts)

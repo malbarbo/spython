@@ -1939,6 +1939,28 @@ fn a_view_of_a_dict_in_a_list_orders_as_a_set() {
     );
 }
 
+/// A long display of keys whose `hash` calls no method puts them in all at
+/// once, since no one can see the order.
+#[test]
+fn a_long_dict_display_of_str_keys_gives_the_dict_of_cpython() {
+    same_as_cpython(
+        "a_long_dict_display_of_str_keys_gives_the_dict_of_cpython",
+        indoc! {"
+            def k(n: int) -> str:
+                print('k', n)
+                return str(n)
+
+
+            d = {
+                k(0): 0, k(1): 1, k(2): 2, k(3): 3, k(4): 4, k(5): 5, k(6): 6, k(7): 7, k(8): 8,
+                k(9): 9, k(10): 10, k(11): 11, k(12): 12, k(13): 13, k(14): 14, k(15): 15,
+                k(16): 16, k(17): 17, k(18): 18, k(0): 19, k(20): 20, **{k(21): 21}, k(1): 22,
+            }
+            print(d)
+        "},
+    );
+}
+
 /// A run of more than 15 items puts each item in right after it runs, and
 /// a run ends at 17 items, as `compiler_dict` does in CPython.
 #[test]
