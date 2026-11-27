@@ -61,14 +61,45 @@ fn a_read_of_an_attribute_of_a_dict_is_unsupported() {
     );
 }
 
+/// As `BUILD_MAP` and `DICT_UPDATE` do, the items before the first `**`
+/// make the `dict`, and each run of items after a `**` makes a `dict` of
+/// its own, so all its keys run before the first `hash`.
 #[test]
-fn a_dict_literal_with_a_starred_item_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
-            a = {'a': 1}
-            b = {**a, 'b': 2}
-        "}),
-        "a starred item"
+fn a_dict_display_merges_each_mapping_of_a_double_star() {
+    same_as_cpython(
+        "a_dict_display_merges_each_mapping_of_a_double_star",
+        indoc! {"
+            class K:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, K) and other.n == self.n
+
+
+            def k(n: int) -> K:
+                print('k', n)
+                return K(n)
+
+
+            d = {'a': 1, 'b': 2}
+            e = {'b': 20, 'c': 30}
+            print({**d}, {**d, **e}, {'x': 0, **d, 'a': 10, 'z': 9, **e})
+            c = {**d}
+            c['a'] = 5
+            print(d, c)
+            m = {1: 'a'}
+            print({**d, **m}, {**m, 2: 'b', **m})
+            h = {k(1): 1, **{k(2): 2}, k(3): 3, k(1): 4}
+            print(len(h), [key.n for key in h], list(h.values()))
+        "},
     );
 }
 

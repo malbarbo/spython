@@ -65,7 +65,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("dict_get_key", Rejected, "the checker rejects it"),
     ("dict_methods", Unsupported, "part 7d"),
     ("dict_of_lists", Unsupported, "part 7d"),
-    ("dict_unpack", Unsupported, "part 7d"),
     ("dunder_call", Unsupported, "part 7f"),
     ("dunder_hash_identity", Unsupported, "part 7f"),
     ("e_bool_of_list", Rejected, "the checker rejects it"),

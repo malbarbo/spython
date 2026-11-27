@@ -580,17 +580,107 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// A literal of `dict`, an object of the copy of the class `Dict` of
-    /// the prelude. Each key and each value runs in order, and then the
-    /// method `done` takes the array of the keys and the array of the
-    /// values, and puts the items in the `dict`, as CPython does.
+    /// the prelude.
     fn dict(&self, expr: &ast::Expr, dict: &ast::ExprDict) -> Result<Expr, Error> {
         let class = self
             .copy_of(expr)
             .ok_or_else(|| unsupported(dict, "a dict of this type"))?;
-        let object = Rep::Object(class);
         let site = self.site(expr.range());
+        let is_spread = |item: &ast::DictItem| item.key.is_none();
+        let Some(first) = dict.items.iter().position(is_spread) else {
+            return self.dict_of_items(class, &dict.items, site);
+        };
+        // As `BUILD_MAP` and `DICT_UPDATE` do, the items before the first
+        // `**` make the `dict`, and then each `**` and each run of items
+        // after it, as a `dict` of its own, merge into it in turn.
+        let from_dict = self
+            .method_func(class, "from_dict")
+            .expect("Dict has from_dict");
+        let mut stmts = Vec::new();
+        let (before, mut rest) = dict.items.split_at(first);
+        let target = self.dict_of_items(class, before, site)?;
+        let target = self.hold(&mut stmts, target);
+        while let Some((item, tail)) = rest.split_first() {
+            let put = match is_spread(item) {
+                true => {
+                    rest = tail;
+                    self.dict_spread(class, read(target), &item.value, site)?
+                }
+                false => {
+                    let n = rest.iter().position(is_spread).unwrap_or(rest.len());
+                    let (items, tail) = rest.split_at(n);
+                    rest = tail;
+                    let run = self.dict_of_items(class, items, site)?;
+                    generated_call(from_dict, vec![read(target), run], Rep::Object(class), site)
+                }
+            };
+            stmts.push(Stmt::Expr(put));
+        }
+        Ok(Expr::block(stmts, read(target)))
+    }
+
+    /// The call that merges the mapping `node`, a `**` item of a display,
+    /// into `target`, a `dict` of `class`. A `dict` of `class` merges its
+    /// table. A `dict` of another type gives its items in turn, which
+    /// takes the `hash` of each key again, so its keys have to be values
+    /// whose `hash` calls no method.
+    fn dict_spread(
+        &self,
+        class: ClassId,
+        target: Expr,
+        node: &ast::Expr,
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let object = Rep::Object(class);
+        let method = |name| self.method_func(class, name).expect("a method of Dict");
+        let value = self.expr(node)?;
+        if value.rep() == object {
+            return Ok(generated_call(
+                method("from_dict"),
+                vec![target, value],
+                object,
+                site,
+            ));
+        }
+        let keys = match expr_shape(self.model(), node) {
+            Some(Shape::Dict(key, _)) => Some(*key),
+            _ => None,
+        };
+        let other = value
+            .rep()
+            .class()
+            .filter(|&other| self.is_copy(other, "dict", "Dict"));
+        let (Some(other), Some(keys)) = (other, keys) else {
+            return Err(unsupported(node, "a ** item of this type"));
+        };
+        if !self.classes_in(Some(keys)).is_empty() {
+            return Err(unsupported(node, "a ** item of a dict of objects"));
+        }
+        let items = self.method_func(other, "items").expect("Dict has items");
+        let items = self.call_own(items, value, Vec::new(), site);
+        let it = self.iter_from(node, items, site)?;
+        Ok(generated_call(
+            method("from_pairs"),
+            vec![target, it],
+            object,
+            site,
+        ))
+    }
+
+    /// A new `dict` of `class` with the keys and the values of `items`,
+    /// none of them a `**` item. Each key and each value runs in order,
+    /// and then the method `done` takes the array of the keys and the
+    /// array of the values, and puts the items in the `dict`, as CPython
+    /// does.
+    fn dict_of_items(
+        &self,
+        class: ClassId,
+        items: &[ast::DictItem],
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let object = Rep::Object(class);
         let value = self.new_copy(class, Vec::new(), site);
-        if dict.items.is_empty() {
+        if items.is_empty() {
             return Ok(value);
         }
         let done = self.method_func(class, "done").expect("Dict has done");
@@ -606,10 +696,8 @@ impl<'a> Lowering<'a, '_> {
         // items from the locals that keep them.
         let mut stmts = Vec::new();
         let (mut keys, mut values) = (Vec::new(), Vec::new());
-        for item in &dict.items {
-            let Some(key) = &item.key else {
-                return Err(unsupported(&item.value, "a starred item"));
-            };
+        for item in items {
+            let key = item.key.as_ref().expect("an item with a key");
             let key = self.literal_item(key, key_rep)?;
             keys.push(self.kept(&mut stmts, key));
             let value = self.literal_item(&item.value, value_rep)?;
