@@ -4,8 +4,9 @@ use indoc::indoc;
 
 use super::{same_as_cpython, unsupported};
 
-/// A test of an open class tests the exact type of each class that
-/// descends from it, and the checker narrows the value after the test.
+/// A test of an open class tests the range of the ids of the class and of
+/// the classes that descend from it, and the checker narrows the value
+/// after the test.
 #[test]
 fn isinstance_tests_a_class_of_the_program() {
     same_as_cpython(
