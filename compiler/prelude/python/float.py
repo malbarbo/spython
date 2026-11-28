@@ -123,7 +123,11 @@ def fromhex(string: str) -> float:
             return -inf
         return inf
     if word_at(s, i, end, "nan"):
-        return inf - inf
+        # The sign of the nan comes from the text, as in CPython.
+        nan = abs(inf - inf)
+        if negative:
+            return -nan
+        return nan
     if char_at(s, i) == 48 and (char_at(s, i + 1) == 120 or char_at(s, i + 1) == 88):
         i += 2
     # The value is the integer of `digits` times `2 ** exp`.
