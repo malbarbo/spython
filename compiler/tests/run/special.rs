@@ -344,6 +344,56 @@ fn a_comparison_calls_the_method_of_a_subclass_on_the_right_first() {
     );
 }
 
+/// The choice of the method of a comparison covers every pair of classes
+/// of a tree with two branches, each with a reflected method of its own.
+#[test]
+fn a_comparison_finds_the_reflected_method_for_each_pair_of_classes() {
+    same_as_cpython(
+        "a_comparison_finds_the_reflected_method_for_each_pair_of_classes",
+        indoc! {"
+            class B:
+                n: int
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __lt__(self, other: 'B') -> bool:
+                    print('B.lt', self.n, other.n)
+                    return self.n < other.n
+
+                def __gt__(self, other: 'B') -> bool:
+                    print('B.gt', self.n, other.n)
+                    return self.n > other.n
+
+
+            class D(B):
+                def __gt__(self, other: 'B') -> bool:
+                    print('D.gt', self.n, other.n)
+                    return self.n > other.n
+
+
+            class E(D):
+                pass
+
+
+            class F(B):
+                pass
+
+
+            class G(F):
+                def __gt__(self, other: 'B') -> bool:
+                    print('G.gt', self.n, other.n)
+                    return self.n > other.n
+
+
+            xs: list[B] = [B(1), D(2), E(3), F(4), G(5)]
+            for x in xs:
+                for y in xs:
+                    print(x < y)
+        "},
+    );
+}
+
 /// An arithmetic operator calls the method of the left object, or else
 /// the reflected method of the right object, which comes first for a
 /// subclass with a reflected method of its own.

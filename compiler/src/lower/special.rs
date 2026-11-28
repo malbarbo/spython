@@ -9,7 +9,7 @@ use super::class::{generated_call, param, switch, try_switch, widen};
 use super::{Lowering, arg_rep, unsupported};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{ClassId, CmpOp, Expr, FuncId, LogicOp, Rep, Site, Stmt};
+use crate::ir::{ClassId, CmpOp, Expr, FuncId, Rep, Site, Stmt};
 
 /// A lowered operand, with the type that the checker gives it.
 pub(super) type Operand = (Expr, Option<Shape>);
@@ -1521,29 +1521,24 @@ pub(super) fn same_pairs(lefts: &[ClassId], rights: &[ClassId]) -> Vec<(ClassId,
 
 /// The code of a function of two operands of `reps` that gives whether the
 /// class of the second one is one of `pairs` and the class of the first
-/// one is one that the pair gives with it.
+/// one is one that the pair gives with it. A switch on the second operand
+/// holds a switch on the first one.
 pub(super) fn class_pairs_body(reps: [Rep; 2], pairs: Vec<(ClassId, Vec<ClassId>)>) -> Vec<Stmt> {
-    let is_exact = |i, class| Expr::IsExact {
-        value: Box::new(operand_param(reps, i)),
-        class,
-    };
-    let mut body: Vec<Stmt> = pairs
-        .into_iter()
-        .map(|(right, lefts)| {
-            let left = lefts
-                .into_iter()
-                .map(|left| is_exact(0, left))
-                .reduce(|a, b| Expr::logic(LogicOp::Or, a, b))
-                .expect("a class on the left");
-            Stmt::If {
-                cond: Expr::logic(LogicOp::And, is_exact(1, right), left),
-                then: vec![Stmt::Return(Some(Expr::Bool(true)))],
-                else_: Vec::new(),
-            }
-        })
-        .collect();
-    body.push(Stmt::Return(Some(Expr::Bool(false))));
-    body
+    vec![
+        switch(
+            || operand_param(reps, 1),
+            pairs,
+            |lefts, _| {
+                let lefts = lefts.into_iter().map(|left| (left, ()));
+                vec![switch(
+                    || operand_param(reps, 0),
+                    lefts,
+                    |(), _| vec![Stmt::Return(Some(Expr::Bool(true)))],
+                )]
+            },
+        ),
+        Stmt::Return(Some(Expr::Bool(false))),
+    ]
 }
 
 /// The order that a method of `side` for `op` compares, with the operands
