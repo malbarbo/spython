@@ -152,9 +152,13 @@ impl<'a> Classes<'a> {
                         .statement
                         .is_some_and(|def| def.body.iter().any(ast::Stmt::is_ann_assign_stmt))
                 }))
-            || names::OBJECT_ATTRIBUTES.binary_search(&name).is_ok()
+            || (names::OBJECT_ATTRIBUTES.binary_search(&name).is_ok()
+                && !(declared.kind == Kind::NamedTuple
+                    && matches!(name, "__dict__" | "__weakref__")))
             || (declared.kind.is_dataclass()
                 && names::DATACLASS_ATTRIBUTES.binary_search(&name).is_ok())
+            || (declared.kind == Kind::NamedTuple
+                && names::NAMED_TUPLE_ATTRIBUTES.binary_search(&name).is_ok())
     }
 
     /// The index of the field `name` of `class`, when the field may have

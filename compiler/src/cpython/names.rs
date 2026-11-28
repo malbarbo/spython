@@ -121,6 +121,17 @@ pub const OBJECT_ATTRIBUTES: &[&str] = &[
     "__subclasshook__", "__weakref__",
 ];
 
+/// The attributes of an object of a `NamedTuple` besides those of an
+/// object, sorted for a binary search. The object has no `__dict__` and no
+/// `__weakref__`.
+#[rustfmt::skip]
+pub const NAMED_TUPLE_ATTRIBUTES: &[&str] = &[
+    "__add__", "__annotations__", "__class_getitem__", "__contains__", "__getitem__",
+    "__getnewargs__", "__iter__", "__len__", "__match_args__", "__mul__", "__orig_bases__",
+    "__replace__", "__rmul__", "__slots__", "_asdict", "_field_defaults", "_fields", "_make",
+    "_replace", "count", "index",
+];
+
 /// The attributes that the decorator `dataclass` adds to an object, sorted
 /// for a binary search.
 pub const DATACLASS_ATTRIBUTES: &[&str] = &[

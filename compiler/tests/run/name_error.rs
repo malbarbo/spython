@@ -293,6 +293,33 @@ fn the_name_error_suggests_an_attribute_of_the_class_of_self() {
 /// so CPython suggests an attribute of a captured `self` too, once the
 /// field has a value. A function that does not read `self` has no `self`.
 #[test]
+fn the_name_error_suggests_an_attribute_of_a_named_tuple() {
+    for (name, read) in [
+        ("the_name_error_suggests_index_of_a_named_tuple", "index"),
+        ("the_name_error_suggests_count_of_a_named_tuple", "count"),
+        ("the_name_error_suggests_asdict_of_a_named_tuple", "_asdict"),
+    ] {
+        same_as_cpython(
+            name,
+            &formatdoc! {"
+                from typing import NamedTuple
+
+
+                class P(NamedTuple):
+                    x: int
+
+                    def where(self) -> int:
+                        return {read}
+
+
+                print(P(1).where())
+                {read} = 3
+            "},
+        );
+    }
+}
+
+#[test]
 fn the_name_error_suggests_an_attribute_of_a_captured_self() {
     for (captura, cedo) in [
         ("alvo = self", "True"),
