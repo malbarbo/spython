@@ -82,8 +82,8 @@ class Enumerate[T](Iter[tuple[int, T]]):
     """The object of `enumerate`, which gives each item of `it` after its count."""
 
     it: Iter[T]
-    # The count of the last item, which the next item adds 1 to once `counted` is `True`. The
-    # count after the last item may not fit in an `int`.
+    # The count of the last item. Once `counted` is `True`, the next item adds 1 to the count.
+    # The count after the last item may not fit in an `int`.
     n: int
     counted: bool
 
