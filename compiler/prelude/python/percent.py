@@ -19,6 +19,7 @@ from __spython_prelude__.intrinsics import (
     type_name,
 )
 from __spython_prelude__.list import List
+from __spython_prelude__.range import Range
 from __spython_prelude__.str import chr_of, upper
 from __spython_prelude__.tuple import Tuple
 
@@ -572,6 +573,13 @@ def percent_list[T](text: str, xs: List[T]) -> str:
     raises at it."""
     return percent_one(
         text, xs, True, "list indices must be integers or slices, not str"
+    )
+
+
+def percent_range(text: str, r: Range) -> str:
+    """`text % r` for a `range`, which takes a key, as a `list` does."""
+    return percent_one(
+        text, r, True, "range indices must be integers or slices, not str"
     )
 
 

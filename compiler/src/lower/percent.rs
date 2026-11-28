@@ -134,8 +134,8 @@ impl Lowering<'_, '_> {
     }
 
     /// Returns `true` if an object of `class` gives the arguments of `%` in
-    /// a way of its own, as a tuple, a `dict` and a `list` do, `false`
-    /// otherwise.
+    /// a way of its own, as a tuple, a `dict`, a `list` and a `range` do,
+    /// `false` otherwise.
     fn percent_own(&self, class: ClassId) -> bool {
         self.is_tuple(class) || self.percent_copy(class).is_some()
     }
@@ -150,6 +150,8 @@ impl Lowering<'_, '_> {
             Some("percent_list")
         } else if self.is_copy(class, "dict", "Dict") {
             Some("percent_dict")
+        } else if self.is_copy(class, "range", "Range") {
+            Some("percent_range")
         } else {
             None
         }

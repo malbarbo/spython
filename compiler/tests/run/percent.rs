@@ -474,3 +474,22 @@ fn a_union_percent_raises_at_its_line() {
         "},
     );
 }
+
+#[test]
+fn a_range_takes_a_key_in_percent() {
+    same_as_cpython(
+        "a_range_takes_no_argument_in_percent",
+        indoc! {"
+            r: range = range(3)
+            print('x' % r)
+            print('%s' % r)
+        "},
+    );
+    same_as_cpython(
+        "a_range_raises_at_a_key_in_percent",
+        indoc! {"
+            r: range = range(3)
+            print('%(a)s' % r)
+        "},
+    );
+}
