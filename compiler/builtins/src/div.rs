@@ -22,6 +22,14 @@ pub extern "C" fn f64_fmod(x: f64, y: f64) -> f64 {
     fmod(x, y)
 }
 
+/// The nan that an invalid operation gives on x86-64, whose sign is set.
+const DEFAULT_NAN: f64 = f64::from_bits(0xfff8_0000_0000_0000);
+
+/// `x`, a nan, as a quiet nan, which an operation on it gives on x86-64.
+fn quiet(x: f64) -> f64 {
+    f64::from_bits(x.to_bits() | 1 << 51)
+}
+
 /// The `fmod` of C, ported from `src/math/fmod.c` of musl. It is exact,
 /// and gives the remainder of `x` by `y` with the sign of `x`.
 pub fn fmod(x: f64, y: f64) -> f64 {
@@ -33,9 +41,16 @@ pub fn fmod(x: f64, y: f64) -> f64 {
     let sx = ux >> 63;
 
     // A divisor of 0 or nan, or an infinite or nan dividend, has no
-    // remainder.
-    if uy << 1 == 0 || y.is_nan() || ex == 0x7ff {
-        return f64::NAN;
+    // remainder. The `fmod` of glibc on x86-64 gives the nan of its
+    // arguments, or the default nan, whose sign is set.
+    if x.is_nan() {
+        return quiet(x);
+    }
+    if y.is_nan() {
+        return quiet(y);
+    }
+    if uy << 1 == 0 || ex == 0x7ff {
+        return DEFAULT_NAN;
     }
     if ux << 1 <= uy << 1 {
         if ux << 1 == uy << 1 {
@@ -116,6 +131,10 @@ fn floor(x: f64) -> f64 {
 /// integral value.
 pub fn floor_div(a: f64, b: f64) -> f64 {
     let m = fmod(a, b);
+    // CPython carries the nan of the remainder through the quotient.
+    if m.is_nan() {
+        return m;
+    }
     let mut div = (a - m) / b;
     // The remainder takes the sign of the divisor.
     if m != 0.0 && (b < 0.0) != (m < 0.0) {
@@ -136,7 +155,9 @@ pub fn floor_div(a: f64, b: f64) -> f64 {
 /// `a % b`, which has the sign of `b`, also when it is 0.
 pub fn modulo(a: f64, b: f64) -> f64 {
     let m = fmod(a, b);
-    if m == 0.0 {
+    if m.is_nan() {
+        m
+    } else if m == 0.0 {
         0.0f64.copysign(b)
     } else if (b < 0.0) != (m < 0.0) {
         m + b
