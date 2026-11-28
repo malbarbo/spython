@@ -1394,3 +1394,21 @@ fn an_annotation_in_init_reads_its_value_alone() {
         "},
     );
 }
+
+/// An assignment with an annotation assigns the field in `__init__`.
+#[test]
+fn init_assigns_a_field_with_an_annotation() {
+    same_as_cpython(
+        "init_assigns_a_field_with_an_annotation",
+        indoc! {"
+            class C:
+                x: int
+
+                def __init__(self) -> None:
+                    self.x: int = 1
+
+
+            print(C().x)
+        "},
+    );
+}

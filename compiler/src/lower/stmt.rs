@@ -231,6 +231,9 @@ impl<'a> Lowering<'a, '_> {
                 let outer = self.annotation.replace(annotation);
                 let lowered = self.expr(value);
                 self.annotation.set(outer);
+                if let ast::Expr::Attribute(attr) = &**target {
+                    return self.assign_field(attr, lowered?).map(Some);
+                }
                 let (target, value) = self.target(target, lowered?)?;
                 Ok(Some(Stmt::Assign {
                     targets: vec![target],

@@ -103,11 +103,11 @@ impl<'a> Check<'a> {
                     self.assign(target, &mut assigned)?;
                 }
             }
-            // The lowering takes a name alone as the target, and an
-            // annotation without a value reads nothing.
+            // An annotation without a value reads and assigns nothing.
             ast::Stmt::AnnAssign(a) => {
                 if let Some(value) = &a.value {
                     self.reads(value, &assigned)?;
+                    self.assign(&a.target, &mut assigned)?;
                 }
             }
             // The update reads the field first.
