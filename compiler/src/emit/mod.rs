@@ -1097,6 +1097,9 @@ impl<'a> Emitter<'a> {
             .get(from.class.index())
             .expect("a class")
             .fields;
+        if to.is_none() {
+            self.reprs.class_id(f, from.class);
+        }
         for (i, (rep, sub)) in reps.iter().zip(&from.fields).enumerate() {
             if *rep == Rep::None {
                 continue;
@@ -1864,6 +1867,7 @@ impl<'a> Emitter<'a> {
                 self.reprs.pop_repr(f);
             }
             Expr::New { class, fields } => {
+                self.reprs.class_id(f, *class);
                 for field in fields {
                     self.expr(f, field);
                 }

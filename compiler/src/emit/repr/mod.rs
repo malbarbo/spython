@@ -71,6 +71,9 @@ pub(crate) struct Reprs {
     in_repr: Option<FuncIdx>,
     exc: Exceptions,
     layout: Layout,
+    /// The type of each field of each class, for an object whose fields
+    /// start with no value.
+    empty_fields: Vec<Vec<ValType>>,
     /// The global of each member of each class, which `_start` fills.
     members: Vec<Vec<GlobalIdx>>,
     /// The function that gives the `str` of an object of each class, when
@@ -158,6 +161,7 @@ impl Reprs {
             members: Vec::new(),
             class_strs: Vec::new(),
             class_reprs: Vec::new(),
+            empty_fields: Vec::new(),
             str_repr: None,
             copy_eqs: Vec::new(),
             tuple_eqs: Vec::new(),
@@ -165,37 +169,52 @@ impl Reprs {
             repr_stack: None,
             cells: cells.to_vec(),
         };
+        let field_type = |class: &UserClass, rep| {
+            let ty = if class.unset {
+                reprs.local_type(rep)
+            } else {
+                reprs.value_type(rep)
+            };
+            ty.expect("a field has a value")
+        };
         let structs: Vec<Composite> = classes
             .iter()
+            .map(|class| Layout::class_struct(class, |rep| field_type(class, rep)))
+            .collect();
+        let empty_fields = classes
+            .iter()
             .map(|class| {
-                Layout::class_struct(class, |rep| {
-                    let ty = if class.unset {
-                        reprs.local_type(rep)
-                    } else {
-                        reprs.value_type(rep)
-                    };
-                    ty.expect("a field has a value")
-                })
+                class
+                    .fields
+                    .iter()
+                    .filter(|&&rep| rep != Rep::None)
+                    .map(|&rep| field_type(class, rep))
+                    .collect()
             })
             .collect();
+        reprs.empty_fields = empty_fields;
+        let root = reprs.layout.root();
         let mut composites = Vec::new();
         for &class in reprs.layout.order() {
-            let base = reprs
-                .layout
-                .base(class)
-                .map(|base| reprs.layout.class(base));
+            let base = match reprs.layout.base(class) {
+                Some(base) => reprs.layout.class(base),
+                None => root,
+            };
             composites.push((class.index(), base, !reprs.layout.is_open(class)));
         }
         for i in 0..classes.len() {
             let class = ClassId::new(i);
             if reprs.layout.is_open(class) {
-                composites.push((i, Some(reprs.layout.class(class)), true));
+                composites.push((i, reprs.layout.class(class), true));
             }
         }
-        let mut composites: Vec<(&Composite, Option<TypeIdx>, bool)> = composites
-            .into_iter()
-            .map(|(i, base, is_final)| (structs.get(i).expect("a class"), base, is_final))
-            .collect();
+        let root_struct = Layout::root_struct();
+        let mut composites: Vec<(&Composite, Option<TypeIdx>, bool)> =
+            std::iter::once((&root_struct, None, false))
+                .chain(composites.into_iter().map(|(i, base, is_final)| {
+                    (structs.get(i).expect("a class"), Some(base), is_final)
+                }))
+                .collect();
         let mut others = Vec::new();
         for array in arrays {
             let item = reprs.local_type(array.item).expect("an item has a value");
@@ -274,9 +293,14 @@ impl Reprs {
         let mut group_arrays = group.split_off(reprs.layout.class_types());
         group_arrays.truncate(array_types.len());
         debug_assert_eq!(group_arrays, array_types, "the arrays in their rec group");
-        group.truncate(classes.len());
+        group.truncate(1 + classes.len());
         debug_assert_eq!(
-            group,
+            group.first(),
+            Some(&root),
+            "the root first in its rec group"
+        );
+        debug_assert_eq!(
+            group.get(1..).expect("the classes after the root"),
             reprs
                 .layout
                 .order()
@@ -289,21 +313,27 @@ impl Reprs {
             .iter()
             .enumerate()
             .map(|(i, class)| {
-                let ty = reprs.layout.class(ClassId::new(i));
+                let class_id = ClassId::new(i);
                 class
                     .members
                     .iter()
-                    .map(|fields| reprs.member_global(m, ty, fields))
+                    .map(|fields| reprs.member_global(m, class_id, fields))
                     .collect()
             })
             .collect();
         reprs
     }
 
-    /// The global of an object of the struct `ty` with the literals of
-    /// `fields`, which `_start` makes. A `str` is not a constant
-    /// expression, so the global is mutable and starts as null.
-    fn member_global(&mut self, m: &mut ModuleState, ty: TypeIdx, fields: &[Literal]) -> GlobalIdx {
+    /// The global of an object of `class` with the literals of `fields`,
+    /// which `_start` makes. A `str` is not a constant expression, so the
+    /// global is mutable and starts as null.
+    fn member_global(
+        &mut self,
+        m: &mut ModuleState,
+        class: ClassId,
+        fields: &[Literal],
+    ) -> GlobalIdx {
+        let ty = self.layout.class(class);
         let global = m.global(ty.ref_to(true), &ConstExpr::ref_null(ty.heap_type()));
         let texts: Vec<Option<GlobalIdx>> = fields
             .iter()
@@ -313,6 +343,7 @@ impl Reprs {
             })
             .collect();
         let mut ins = m.init_value();
+        ins.i32_const(self.layout.id(class));
         for (field, text) in fields.iter().zip(texts) {
             match (field, text) {
                 (Literal::Int(value), _) => self.int.init_literal(&mut ins, *value),
@@ -487,15 +518,42 @@ impl Reprs {
         }
     }
 
-    /// Pops a value for each field of `class` and pushes a new object of
-    /// `class` with them. A value of each rep is a value of its field.
+    /// Pushes the id of `class`, which a new object of `class` takes before
+    /// its fields.
+    pub fn class_id(&self, f: &mut FuncState, class: ClassId) {
+        f.ins().i32_const(self.layout.id(class));
+    }
+
+    /// Pops the id of `class` and a value for each field of `class`, and
+    /// pushes a new object of `class` with them. A value of each rep is a
+    /// value of its field.
     pub fn new_object(&self, f: &mut FuncState, class: ClassId) {
         f.ins().struct_new(self.layout.exact(class));
     }
 
-    /// Pushes a new object of `class` whose fields have no value.
+    /// Pushes a new object of `class` whose fields have no value, which are
+    /// the null or the zero of their types.
     pub fn empty_object(&self, f: &mut FuncState, class: ClassId) {
-        f.ins().struct_new_default(self.layout.exact(class));
+        self.class_id(f, class);
+        let fields = self.empty_fields.get(class.index()).expect("a class");
+        for ty in fields {
+            match ty {
+                ValType::Ref(ty) => {
+                    f.ins().ref_null(ty.heap_type);
+                }
+                ValType::I32 => {
+                    f.ins().i32_const(0);
+                }
+                ValType::I64 => {
+                    f.ins().i64_const(0);
+                }
+                ValType::F64 => {
+                    f.ins().f64_const(0.0.into());
+                }
+                ty => unreachable!("a field of the type {ty:?}"),
+            }
+        }
+        f.ins().struct_new(self.layout.exact(class));
     }
 
     /// The types of the classes of the program.

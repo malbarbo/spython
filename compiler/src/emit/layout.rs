@@ -6,8 +6,9 @@ use wasm_encoder::{StorageType, ValType};
 use super::module::{Composite, TypeIdx};
 use crate::ir::{ClassId, Rep, UserClass};
 
-/// The types of the rec group, from `first`. The struct of each class comes
-/// first, each after the struct of its base, which may have a greater id.
+/// The types of the rec group, from `first`. The root of every object comes
+/// first, with the id of its class. The struct of each class comes next,
+/// each after the struct of its base, which may have a greater id.
 /// Then come the exact type of each class with subclasses, each type of
 /// array, the struct of a value and the type of the code of each type of
 /// function, then the struct of the values of each function that
@@ -25,6 +26,9 @@ pub(crate) struct Layout {
     order: Vec<ClassId>,
     /// The number of classes with subclasses.
     exacts: usize,
+    /// The id of each class, by its [`ClassId`], and the last id of a class
+    /// that descends from it.
+    ids: Vec<(i32, i32)>,
     arrays: usize,
     funcs: usize,
     closures: usize,
@@ -94,11 +98,53 @@ impl Layout {
             funcs,
             closures,
             cells,
+            ids: Vec::new(),
         };
         for class in (0..layout.classes()).map(ClassId::new) {
             layout.place(class);
         }
+        layout.ids = layout.number();
         layout
+    }
+
+    /// The id of each class and the last id of its descendants, in a
+    /// preorder of the tree of the bases, so the ids of the classes that
+    /// descend from a class follow its own.
+    fn number(&self) -> Vec<(i32, i32)> {
+        let mut ids = vec![(0, 0); self.classes()];
+        let mut next = 0;
+        let roots: Vec<ClassId> = (0..self.classes())
+            .map(ClassId::new)
+            .filter(|class| self.base(*class).is_none())
+            .collect();
+        for root in roots {
+            self.number_from(root, &mut next, &mut ids);
+        }
+        ids
+    }
+
+    fn number_from(&self, class: ClassId, next: &mut i32, ids: &mut [(i32, i32)]) {
+        let id = *next;
+        *next += 1;
+        for child in (0..self.classes()).map(ClassId::new) {
+            if self.base(child) == Some(class) {
+                self.number_from(child, next, ids);
+            }
+        }
+        *ids.get_mut(class.index()).expect("a class of the program") = (id, *next - 1);
+    }
+
+    /// The id of `class`, which its objects hold in the root.
+    pub fn id(&self, class: ClassId) -> i32 {
+        self.ids
+            .get(class.index())
+            .expect("a class of the program")
+            .0
+    }
+
+    /// The root of every object, whose field holds the id of its class.
+    pub fn root(&self) -> TypeIdx {
+        self.first
     }
 
     /// Gives `class` the next place among the structs, after its base,
@@ -133,9 +179,10 @@ impl Layout {
         self.funcs
     }
 
-    /// The number of types of the classes, with the exact ones.
+    /// The number of types of the classes, with the root and the exact
+    /// ones.
     pub fn class_types(&self) -> usize {
-        self.classes() + self.exacts
+        1 + self.classes() + self.exacts
     }
 
     fn shape(&self, class: ClassId) -> &Shape {
@@ -174,25 +221,25 @@ impl Layout {
     /// the class.
     pub fn class(&self, class: ClassId) -> TypeIdx {
         self.first
-            .plus(self.shape(class).place.expect("a placed class"))
+            .plus(1 + self.shape(class).place.expect("a placed class"))
     }
 
     /// The final type of an object whose class is exactly `class`.
     pub fn exact(&self, class: ClassId) -> TypeIdx {
         match self.shape(class).exact {
-            Some(exact) => self.first.plus(self.classes() + exact),
+            Some(exact) => self.first.plus(1 + self.classes() + exact),
             None => self.class(class),
         }
     }
 
-    /// The place of the field at `field` of `class` in its struct, and
-    /// `None` for a field of `None`.
+    /// The place of the field at `field` of `class` in its struct, after
+    /// the id, and `None` for a field of `None`.
     pub fn slot(&self, class: ClassId, field: u32) -> Option<u32> {
-        *self
-            .shape(class)
+        self.shape(class)
             .slots
             .get(field as usize)
             .expect("a field of the class")
+            .map(|slot| slot + 1)
     }
 
     /// Returns `true` if `class` has subclasses, `false` otherwise.
@@ -236,15 +283,23 @@ impl Layout {
             .plus(self.class_types() + self.arrays + 2 * self.funcs + self.closures + self.cells)
     }
 
-    /// The struct of an object of `class`, with a field of the type that
-    /// `value_type` gives for the rep of each field.
+    /// The struct of the root of every object, with the id of its class.
+    pub fn root_struct() -> Composite {
+        Composite::Struct(vec![(StorageType::Val(ValType::I32), false)])
+    }
+
+    /// The struct of an object of `class`, with the id and then a field of
+    /// the type that `value_type` gives for the rep of each field.
     pub fn class_struct(class: &UserClass, value_type: impl Fn(Rep) -> ValType) -> Composite {
         Composite::Struct(
-            class
-                .fields
-                .iter()
-                .filter(|&&rep| rep != Rep::None)
-                .map(|&rep| (StorageType::Val(value_type(rep)), class.mutable))
+            std::iter::once((StorageType::Val(ValType::I32), false))
+                .chain(
+                    class
+                        .fields
+                        .iter()
+                        .filter(|&&rep| rep != Rep::None)
+                        .map(|&rep| (StorageType::Val(value_type(rep)), class.mutable)),
+                )
                 .collect(),
         )
     }
