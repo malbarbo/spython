@@ -652,42 +652,39 @@ impl Lowering<'_, '_> {
             value: Box::new(operand_param(reps, i)),
             class,
         };
-        let test = |i: usize, class: ClassId, then: Vec<Stmt>| Stmt::If {
-            cond: Expr::IsExact {
-                value: Box::new(operand_param(reps, i)),
-                class,
-            },
-            then,
-            else_: Vec::new(),
-        };
         let uniform = |value: Expr| widen(value, Rep::Uniform);
         let copy = self.uniform_copy().expect("the class Tuple of the prelude");
         let mut arms = Vec::new();
         for &class in classes {
+            let mut then = Vec::new();
             if self.list_object(Rep::Object(class)).is_some() && others.contains(&class) {
                 let args = vec![exact(0, class), exact(1, class)];
                 let value = self.list_call_at(node, name, args, Site::NONE)?;
-                let then = vec![Stmt::Return(Some(uniform(value)))];
-                arms.push(test(0, class, vec![test(1, class, then)]));
+                then.push((class, vec![Stmt::Return(Some(uniform(value)))]));
             }
-            if !self.is_tuple_like(class) {
-                continue;
-            }
-            let mut then = Vec::new();
-            for &other in others.iter().filter(|other| self.is_tuple_like(**other)) {
-                let items = |i, class| {
-                    self.items_as(exact(i, class), copy)
-                        .expect("a tuple converts to a tuple of uniform items")
-                };
-                let args = vec![items(0, class), items(1, other)];
-                let value = self.module_call_at("tuple", node, name, args, Site::NONE)?;
-                then.push(test(1, other, vec![Stmt::Return(Some(uniform(value)))]));
+            if self.is_tuple_like(class) {
+                for &other in others.iter().filter(|other| self.is_tuple_like(**other)) {
+                    let items = |i, class| {
+                        self.items_as(exact(i, class), copy)
+                            .expect("a tuple converts to a tuple of uniform items")
+                    };
+                    let args = vec![items(0, class), items(1, other)];
+                    let value = self.module_call_at("tuple", node, name, args, Site::NONE)?;
+                    then.push((other, vec![Stmt::Return(Some(uniform(value)))]));
+                }
             }
             if !then.is_empty() {
-                arms.push(test(0, class, then));
+                arms.push((class, then));
             }
         }
-        Ok(arms)
+        if arms.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(vec![switch(
+            || operand_param(reps, 0),
+            arms,
+            |then, _| vec![switch(|| operand_param(reps, 1), then, |then, _| then)],
+        )])
     }
 
     /// Returns `true` if the protocol of `op` may call the reflected method
