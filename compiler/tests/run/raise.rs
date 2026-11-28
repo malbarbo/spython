@@ -201,3 +201,61 @@ fn an_assert_with_a_text_that_is_not_a_str_is_unsupported() {
         "an exception with this argument"
     );
 }
+
+/// CPython starts the range of an attribute and of a method call that span
+/// lines at the name of the attribute.
+#[test]
+fn an_attribute_on_another_line_has_the_range_of_its_name() {
+    for (name, code) in [
+        (
+            "a_method_call_on_another_line_has_the_range_of_its_name",
+            indoc! {"
+                xs: list[int] = []
+                n = (xs
+                     .pop())
+                print(n)
+            "},
+        ),
+        (
+            "a_call_of_a_method_on_another_line_has_the_range_of_its_name",
+            indoc! {"
+                class A:
+                    def m(self) -> int:
+                        raise ValueError('m')
+
+
+                print(A()
+                      .m())
+            "},
+        ),
+        (
+            "a_call_of_a_function_of_a_module_keeps_its_range",
+            indoc! {"
+                import math
+
+                print(math
+                      .sqrt(-1))
+            "},
+        ),
+        (
+            "a_read_of_a_field_on_another_line_has_the_range_of_its_name",
+            indoc! {"
+                class P:
+                    x: int
+                    y: int
+
+                    def __init__(self, x: int) -> None:
+                        self.x = x
+                        if x > 0:
+                            self.y = x
+
+
+                p = P(0)
+                print(p
+                      .y)
+            "},
+        ),
+    ] {
+        same_as_cpython(name, code);
+    }
+}

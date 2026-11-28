@@ -37,6 +37,7 @@ use ruff_db::files::File;
 use ruff_db::parsed::{ParsedModuleRef, parsed_module};
 use ruff_db::source::{SourceText, source_text};
 use ruff_python_ast as ast;
+use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use ty_python_semantic::types::lowering::{
     DefId, Shape, class_info, declared_shape, expr_shape, function_info, named_shape, slot_shape,
@@ -252,6 +253,9 @@ struct Unit<'a, 'db> {
     /// The end of the first statement that binds each name in the code of
     /// the module.
     bound: HashMap<&'a str, TextSize>,
+    /// The range that CPython gives to each attribute and method call that
+    /// spans lines, by the range of the node.
+    attr_ranges: HashMap<TextRange, TextRange>,
 }
 
 impl<'a, 'db> Unit<'a, 'db> {
@@ -275,11 +279,16 @@ impl<'a, 'db> Unit<'a, 'db> {
             })
             .collect();
         let (imported, bound) = class::first_bindings(loaded.module.suite());
+        let lines = FileLines::new(loaded.source.as_str());
+        let attr_ranges = match prelude {
+            Some(_) => HashMap::new(),
+            None => attr_ranges(loaded.module.suite(), &lines),
+        };
         Unit {
             file: loaded.file,
             model: &loaded.model,
             source: loaded.source.as_str(),
-            lines: FileLines::new(loaded.source.as_str()),
+            lines,
             path,
             prelude,
             suite: loaded.module.suite(),
@@ -287,8 +296,91 @@ impl<'a, 'db> Unit<'a, 'db> {
             classes,
             imported,
             bound,
+            attr_ranges,
         }
     }
+}
+
+/// The range that CPython gives to each attribute of `suite` that spans
+/// lines, and to each call of a method on such an attribute, by the range
+/// of the node. The range starts at the name of the attribute, as
+/// `update_start_location_to_match_attr` does. A call of a function of an
+/// imported module keeps its range.
+fn attr_ranges(suite: &[ast::Stmt], lines: &FileLines) -> HashMap<TextRange, TextRange> {
+    struct Imports<'a>(HashSet<&'a str>);
+    impl<'a> Visitor<'a> for Imports<'a> {
+        fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
+            match stmt {
+                ast::Stmt::Import(i) => {
+                    let names = i
+                        .names
+                        .iter()
+                        .map(|alias| flow::imported_name(alias, false));
+                    self.0.extend(names);
+                }
+                ast::Stmt::ImportFrom(i) => {
+                    let names = i.names.iter().map(|alias| flow::imported_name(alias, true));
+                    self.0.extend(names);
+                }
+                ast::Stmt::FunctionDef(_) | ast::Stmt::ClassDef(_) => {}
+                stmt => walk_stmt(self, stmt),
+            }
+        }
+    }
+    struct Ranges<'a, 'b> {
+        lines: &'b FileLines<'a>,
+        imports: HashSet<&'b str>,
+        ranges: HashMap<TextRange, TextRange>,
+    }
+    impl<'b> Ranges<'_, 'b> {
+        fn moved(&self, range: TextRange, attr: &ast::ExprAttribute) -> Option<TextRange> {
+            let line = |at: TextSize| traceback::line(self.lines, TextRange::empty(at));
+            (line(range.start()) != line(attr.end()))
+                .then(|| TextRange::new(attr.attr.start(), range.end()))
+        }
+    }
+    impl<'b> Visitor<'b> for Ranges<'_, 'b> {
+        fn visit_expr(&mut self, expr: &'b ast::Expr) {
+            match expr {
+                ast::Expr::Attribute(attr) => {
+                    if let Some(moved) = self.moved(attr.range(), attr) {
+                        self.ranges.insert(attr.range(), moved);
+                    }
+                }
+                // CPython calls a method this way only with fewer than 30
+                // arguments, none of them `*` or `**`.
+                ast::Expr::Call(call) => {
+                    if let ast::Expr::Attribute(attr) = &*call.func
+                        && !attr
+                            .value
+                            .as_name_expr()
+                            .is_some_and(|name| self.imports.contains(name.id.as_str()))
+                        && let args = &call.arguments
+                        && args.args.len()
+                            + args.keywords.len()
+                            + usize::from(!args.keywords.is_empty())
+                            < 30
+                        && !args.args.iter().any(ast::Expr::is_starred_expr)
+                        && args.keywords.iter().all(|keyword| keyword.arg.is_some())
+                        && let Some(moved) = self.moved(call.range(), attr)
+                    {
+                        self.ranges.insert(call.range(), moved);
+                    }
+                }
+                _ => {}
+            }
+            walk_expr(self, expr);
+        }
+    }
+    let mut imports = Imports(HashSet::new());
+    imports.visit_body(suite);
+    let mut ranges = Ranges {
+        lines,
+        imports: imports.0,
+        ranges: HashMap::new(),
+    };
+    ranges.visit_body(suite);
+    ranges.ranges
 }
 
 struct Lowering<'a, 'db> {
@@ -2056,6 +2148,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Site::NONE;
         }
         let unit = self.unit.get();
+        let range = unit.attr_ranges.get(&range).copied().unwrap_or(range);
         let number = traceback::line(&unit.lines, range);
         let (path, name, number) = match self.scope.borrow().as_ref() {
             None => (unit.path.to_owned(), "<module>".to_owned(), number),
