@@ -287,18 +287,12 @@ impl Layout {
         Composite::Struct(vec![(StorageType::Val(ValType::I32), false)])
     }
 
-    /// The struct of an object of `class`, with the id and then a field of
-    /// the type that `value_type` gives for the rep of each field.
-    pub fn class_struct(class: &UserClass, value_type: impl Fn(Rep) -> ValType) -> Composite {
+    /// The struct of an object of a class, with the id and then a field of
+    /// each type of `fields`, mutable when `mutable` is `true`.
+    pub fn class_struct(fields: &[ValType], mutable: bool) -> Composite {
         Composite::Struct(
             std::iter::once((StorageType::Val(ValType::I32), false))
-                .chain(
-                    class
-                        .fields
-                        .iter()
-                        .filter(|&&rep| rep != Rep::None)
-                        .map(|&rep| (StorageType::Val(value_type(rep)), class.mutable)),
-                )
+                .chain(fields.iter().map(|&ty| (StorageType::Val(ty), mutable)))
                 .collect(),
         )
     }

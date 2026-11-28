@@ -177,11 +177,7 @@ impl Reprs {
             };
             ty.expect("a field has a value")
         };
-        let structs: Vec<Composite> = classes
-            .iter()
-            .map(|class| Layout::class_struct(class, |rep| field_type(class, rep)))
-            .collect();
-        let empty_fields = classes
+        let empty_fields: Vec<Vec<ValType>> = classes
             .iter()
             .map(|class| {
                 class
@@ -191,6 +187,9 @@ impl Reprs {
                     .map(|&rep| field_type(class, rep))
                     .collect()
             })
+            .collect();
+        let structs: Vec<Composite> = (classes.iter().zip(&empty_fields))
+            .map(|(class, fields)| Layout::class_struct(fields, class.mutable))
             .collect();
         reprs.empty_fields = empty_fields;
         let root = reprs.layout.root();
