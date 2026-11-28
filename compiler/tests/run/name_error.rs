@@ -189,6 +189,25 @@ fn the_name_error_suggests_an_attribute_of_self() {
     );
 }
 
+/// CPython suggests an attribute of the class of `self`, or of a base.
+#[test]
+fn the_name_error_suggests_an_attribute_of_the_class_of_self() {
+    same_as_cpython(
+        "the_name_error_suggests_an_attribute_of_the_class_of_self",
+        indoc! {"
+            class Base:
+                limite: int = 3
+
+            class Filho(Base):
+                def f(self) -> int:
+                    return limite
+
+            print(Filho().f())
+            limite = 0
+        "},
+    );
+}
+
 /// A number of the program is a uniform value, whose attributes depend on
 /// its class, so the compiler has no suggestion of an attribute of a
 /// `self` that holds one.

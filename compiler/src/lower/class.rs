@@ -141,9 +141,11 @@ impl<'a> Classes<'a> {
     pub fn has_attribute(&self, class: ClassId, name: &str) -> bool {
         let declared = self.get(class);
         declared.fields.iter().any(|(field, _)| field == name)
-            || self
-                .chain(class)
-                .any(|class| self.own_method(class, name).is_some())
+            || self.chain(class).any(|class| {
+                let declared = self.get(class);
+                self.own_method(class, name).is_some()
+                    || declared.attributes.iter().any(|a| a.name == name)
+            })
             || (name == "__annotations__"
                 && self.chain(class).any(|class| {
                     self.get(class)
