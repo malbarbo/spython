@@ -393,3 +393,58 @@ fn isinstance_tests_each_class_of_a_tuple() {
         "},
     );
 }
+
+/// The test of a class in the middle of a tree takes the class and the
+/// classes that descend from it, and no sibling. A call dispatches to the
+/// method of the nearest class that defines it.
+#[test]
+fn isinstance_tests_a_class_in_the_middle_of_a_tree() {
+    same_as_cpython(
+        "isinstance_tests_a_class_in_the_middle_of_a_tree",
+        indoc! {"
+            class A:
+                def nome(self) -> str:
+                    return 'A'
+
+
+            class B(A):
+                def nome(self) -> str:
+                    return 'B'
+
+
+            class C(B):
+                pass
+
+
+            class D(A):
+                def nome(self) -> str:
+                    return 'D'
+
+
+            class E(C):
+                def nome(self) -> str:
+                    return 'E'
+
+
+            def testa(x: object) -> None:
+                print(isinstance(x, A), isinstance(x, B), isinstance(x, C), isinstance(x, D))
+
+
+            def talvez(x: B | None) -> None:
+                print(isinstance(x, C), isinstance(x, E), x is None)
+
+
+            xs: list[A] = [A(), B(), C(), D(), E()]
+            for x in xs:
+                print(x.nome())
+                testa(x)
+            testa(1)
+            testa('a')
+            testa(None)
+            talvez(B())
+            talvez(C())
+            talvez(E())
+            talvez(None)
+        "},
+    );
+}
