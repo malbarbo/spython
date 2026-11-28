@@ -678,9 +678,9 @@ fn a_builtin_takes_the_iterators_after_its_arguments() {
     );
 }
 
-/// A `reversed` over a `dict` that a resize leaves with fewer entries
-/// raises `RuntimeError`, where CPython 3.13 reads past the end of its
-/// array.
+/// A `reversed` over a `dict` that a resize leaves with an array of
+/// entries shorter than the place of the loop raises `RuntimeError`, where
+/// CPython 3.13 reads past the end of its array.
 #[test]
 fn reversed_over_a_dict_that_a_resize_shrank_raises() {
     let output = run(
@@ -701,6 +701,27 @@ fn reversed_over_a_dict_that_a_resize_shrank_raises() {
     assert!(
         String::from_utf8_lossy(&output.stderr)
             .ends_with("RuntimeError: dictionary keys changed during iteration\n")
+    );
+}
+
+/// A `reversed` over a `dict` whose new table still has the place of the
+/// loop skips the empty entries, as CPython 3.13 does.
+#[test]
+fn reversed_over_a_dict_that_clear_emptied_skips_the_empty_entries() {
+    same_as_cpython(
+        "reversed_over_a_dict_that_clear_emptied_skips_the_empty_entries",
+        indoc! {"
+            d: dict[int, int] = {0: 0, 1: 1, 2: 2, 3: 3, 4: 4}
+            d.pop(0)
+            d.pop(1)
+            for k in reversed(d):
+                print(k)
+                if k == 4:
+                    d.clear()
+                    d[7] = 7
+                    d[8] = 8
+                    d[9] = 9
+        "},
     );
 }
 
