@@ -969,6 +969,47 @@ fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
             "},
             "a default that may be an object without a hash",
         ),
+        (
+            indoc! {"
+                from dataclasses import dataclass
+
+                class H:
+                    pass
+
+                class U(H):
+                    def __eq__(self, other: object) -> bool:
+                        return False
+
+                def make() -> H:
+                    return U()
+
+                @dataclass
+                class D:
+                    h: H = make()
+            "},
+            "a default that may be an object without a hash",
+        ),
+        (
+            indoc! {"
+                from dataclasses import dataclass
+
+                class V:
+                    def __eq__(self, other: object) -> bool:
+                        return False
+
+                class W(V):
+                    def __hash__(self) -> int:
+                        return 1
+
+                def make() -> V:
+                    return W()
+
+                @dataclass
+                class D:
+                    v: V = make()
+            "},
+            "a default that may be an object without a hash",
+        ),
     ] {
         assert_eq!(unsupported(source), what, "{source}");
     }
@@ -1070,6 +1111,10 @@ fn a_default_without_a_hash_raises_value_error() {
             "a_default_of_an_object_with_a_hash_is_a_value",
             "h: H = H()",
         ),
+        (
+            "a_default_of_a_call_of_a_class_with_a_subclass_is_a_value",
+            "g: G = G()",
+        ),
     ] {
         same_as_cpython(
             name,
@@ -1092,6 +1137,15 @@ fn a_default_without_a_hash_raises_value_error() {
 
                 class H:
                     pass
+
+
+                class G:
+                    pass
+
+
+                class G2(G):
+                    def __eq__(self, other: object) -> bool:
+                        return False
 
 
                 @dataclass

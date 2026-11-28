@@ -1569,7 +1569,32 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // A `NamedTuple` takes any default.
         let unhashable = match lowered.rep() {
             _ if self.dataclass(def).is_none() => None,
-            Rep::Object(class) if self.is_unhashable(class) => Some(class),
+            Rep::Object(class) => {
+                // CPython tests the class of the value, and only a call of
+                // the class itself fixes that class.
+                let exact = match value {
+                    ast::Expr::Call(call) => match &*call.func {
+                        ast::Expr::Name(name) => self.class_named(&call.func, name) == Some(class),
+                        _ => false,
+                    },
+                    _ => false,
+                };
+                let classes = if exact {
+                    vec![class]
+                } else {
+                    self.descendants(class)
+                };
+                match classes.iter().filter(|c| self.is_unhashable(**c)).count() {
+                    0 => None,
+                    1 if classes.len() == 1 => Some(class),
+                    _ => {
+                        return Err(unsupported(
+                            value,
+                            "a default that may be an object without a hash",
+                        ));
+                    }
+                }
+            }
             Rep::ObjectOrNone(_) | Rep::Uniform
                 if self.may_be_mutable(expr_shape(self.model(), value)) =>
             {
