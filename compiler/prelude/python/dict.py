@@ -601,7 +601,8 @@ class DictRevIterBase[K, V, T](Iter[T]):
             raise RuntimeError("dictionary changed size during iteration")
         i = self.pos
         # A resize that keeps the size may leave an array of entries shorter than `pos`, where
-        # CPython 3.13 reads past its end. An entry past the last one in the array is empty.
+        # CPython 3.13 reads past its end. An entry after the last one of the dict,
+        # inside the array, is empty.
         if i >= array_len(d.live):
             raise RuntimeError("dictionary keys changed during iteration")
         while i >= 0 and not array_get(d.live, i):
