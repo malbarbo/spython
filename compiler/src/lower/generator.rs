@@ -13,7 +13,7 @@ use super::class::generated_call;
 use super::flow::names_in;
 use super::{Lowering, Scope, ScopeCapture, Vars, read, unsupported};
 use crate::Error;
-use crate::ir::{Captured, Expr, Place, Rep, Site, Stmt};
+use crate::ir::{Captured, Expr, Place, Rep, Stmt};
 
 /// What the function of a generator does with each value.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -98,9 +98,7 @@ impl Lowering<'_, '_> {
                     .ok_or_else(|| unsupported(&*generator.elt, "a list of this type"))?
             }
             Consume::Any | Consume::All => Rep::Bool,
-            Consume::Fsum => self
-                .module_call_at("math", generator, "fsum_new", Vec::new(), Site::NONE)?
-                .rep(),
+            Consume::Fsum => Rep::Object(self.prelude_class_named("math", "Fsum")),
         };
 
         // The names that the loops bind are the locals of the frame, after
@@ -237,10 +235,11 @@ impl Lowering<'_, '_> {
                 read()
             }
             (Consume::Fsum, _) => {
+                let class = self.prelude_class_named("math", "Fsum");
                 let site = self.site(generator.range());
                 stmts.push(Stmt::Assign {
                     targets: vec![result],
-                    value: self.module_call_at("math", generator, "fsum_new", Vec::new(), site)?,
+                    value: self.new_copy(class, Vec::new(), site),
                 });
                 read()
             }

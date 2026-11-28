@@ -117,11 +117,6 @@ class Fsum:
         self.overflow = False
 
 
-def fsum_new() -> Fsum:
-    """A new state of `math.fsum`, for the values of a generator."""
-    return Fsum()
-
-
 def fsum_add(s: Fsum, item: object) -> bool:
     """Adds `item`, an `int`, a `bool` or a `float`, to the sum of `s`. Returns `False` when the
     finite sum overflows, which ends the sum, and `True` otherwise."""
