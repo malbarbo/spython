@@ -377,6 +377,10 @@ impl<'a> Emitter<'a> {
             self.m.define(index, f.finish());
             return;
         };
+        // A call that comes from code of the compiler, as the `str` of an
+        // object, tests the depth here. The exception goes to the caller,
+        // as the frame has yet to start.
+        self.check_recursion(&mut f);
         self.reprs.enter(&mut f);
         self.reprs.begin(&mut f);
         self.body(&mut f, &func.body);

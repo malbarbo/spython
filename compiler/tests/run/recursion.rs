@@ -117,3 +117,41 @@ fn without_repeat_count(traceback: &str) -> String {
         )
         .collect()
 }
+
+/// A frame that code of the compiler calls, as `__str__` from `print`,
+/// counts against the limit, and the exception has the line of the caller.
+#[test]
+fn a_recursion_through_str_raises_recursion_error() {
+    for (name, write) in [
+        (
+            "a_recursion_through_print_raises_recursion_error",
+            "print(self)",
+        ),
+        (
+            "a_recursion_through_str_raises_recursion_error",
+            "s = str(self)",
+        ),
+        (
+            "a_recursion_through_an_f_string_raises_recursion_error",
+            "s = f'{self}'",
+        ),
+    ] {
+        same_as_cpython(
+            name,
+            &formatdoc! {"
+                class Node:
+                    def __init__(self, depth: int) -> None:
+                        self.depth = depth
+
+                    def __str__(self) -> str:
+                        if self.depth > 0:
+                            self.depth -= 1
+                            {write}
+                        return 'n'
+
+
+                print(Node(1100))
+            "},
+        );
+    }
+}
