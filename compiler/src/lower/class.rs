@@ -1568,7 +1568,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // A `NamedTuple` takes any default.
         let unhashable = match lowered.rep() {
             _ if self.dataclass(def).is_none() => None,
-            Rep::Object(class) => {
+            // CPython raises for the first default without a hash, and
+            // the later defaults need no test.
+            Rep::Object(class) if mutable.is_none() => {
                 // CPython tests the class of the value, and only a call of
                 // the class itself fixes that class.
                 let exact = value
@@ -1601,7 +1603,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             _ => None,
         };
-        if let Some(class) = unhashable.filter(|_| mutable.is_none()) {
+        if let Some(class) = unhashable {
             let decorator = &self
                 .dataclass(def)
                 .expect("the decorator of a dataclass")
