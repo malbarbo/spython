@@ -81,6 +81,10 @@ pub fn log(x: f64) -> f64 {
         if x == f64::INFINITY {
             return x;
         }
+        // CPython gives back a nan `x`.
+        if x.is_nan() {
+            return x;
+        }
         if top & 0x8000 != 0 || top & 0x7ff0 == 0x7ff0 {
             return f64::NAN;
         }
