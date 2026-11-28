@@ -17,8 +17,8 @@ use crate::ir::{ClassId, Rep, UserClass};
 ///
 /// A struct of a class with subclasses is not final, and a `ref.cast` to
 /// such a type costs more than one to a final type. The exact type of the
-/// class is a final subtype with the same fields, which `struct.new`
-/// makes and each arm of a dispatch casts to.
+/// class is a final subtype with the same fields. `struct.new` makes it,
+/// and each arm of a dispatch casts the object to it.
 pub(crate) struct Layout {
     first: TypeIdx,
     classes: Vec<Shape>,
