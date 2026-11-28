@@ -1097,26 +1097,39 @@ impl<'a> Emitter<'a> {
             .get(from.class.index())
             .expect("a class")
             .fields;
-        if to.is_none() {
-            self.reprs.push_class_id(f, from.class);
-        }
-        for (i, (rep, sub)) in reps.iter().zip(&from.fields).enumerate() {
-            if *rep == Rep::None {
-                continue;
-            }
-            let wanted = to.and_then(|to| to.fields.get(i).expect("a field").as_ref());
-            match sub {
-                Some(sub) => self.rebuild(f, sub, wanted, locals),
-                None => {
-                    debug_assert!(wanted.is_none(), "a form that spreads more");
-                    let (rep, local) = locals.next().expect("a value for each field");
-                    self.reprs.load(f, rep, local);
+        let mut fields = |this: &mut Self, f: &mut FuncState| {
+            for (i, (rep, sub)) in reps.iter().zip(&from.fields).enumerate() {
+                if *rep == Rep::None {
+                    continue;
+                }
+                let wanted = to.and_then(|to| to.fields.get(i).expect("a field").as_ref());
+                match sub {
+                    Some(sub) => this.rebuild(f, sub, wanted, locals),
+                    None => {
+                        debug_assert!(wanted.is_none(), "a form that spreads more");
+                        let (rep, local) = locals.next().expect("a value for each field");
+                        this.reprs.load(f, rep, local);
+                    }
                 }
             }
+        };
+        match to {
+            Some(_) => fields(self, f),
+            None => self.object(f, from.class, fields),
         }
-        if to.is_none() {
-            self.reprs.new_object(f, from.class);
-        }
+    }
+
+    /// Pushes a new object of `class`, with the values of its fields that
+    /// `fields` pushes after the id of the class.
+    fn object(
+        &mut self,
+        f: &mut FuncState,
+        class: ClassId,
+        fields: impl FnOnce(&mut Self, &mut FuncState),
+    ) {
+        self.reprs.push_class_id(f, class);
+        fields(self, f);
+        self.reprs.new_object(f, class);
     }
 
     /// The call of `func`, which leaves the values that it returns.
@@ -1866,13 +1879,11 @@ impl<'a> Emitter<'a> {
                 self.expr(f, value);
                 self.reprs.pop_repr(f);
             }
-            Expr::New { class, fields } => {
-                self.reprs.push_class_id(f, *class);
+            Expr::New { class, fields } => self.object(f, *class, |this, f| {
                 for field in fields {
-                    self.expr(f, field);
+                    this.expr(f, field);
                 }
-                self.reprs.new_object(f, *class);
-            }
+            }),
             Expr::Empty(class) => self.reprs.empty_object(f, *class),
             Expr::Unset(rep) => self.reprs.unset(&mut self.m, f, *rep),
             Expr::IsExact { value, class } => {
