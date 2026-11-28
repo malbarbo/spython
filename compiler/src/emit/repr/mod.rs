@@ -487,7 +487,7 @@ impl Reprs {
         // subclass goes to its own class.
         f.ins().local_get(value);
         dispatch::class_id(&mut f, &self.layout, Rep::Uniform, false);
-        let ids: Vec<i32> = classes.iter().map(|class| self.layout.id(*class)).collect();
+        let ids = self.layout.ids_of(classes.iter().copied());
         dispatch::by_id(&mut f, &ids, false, &mut |f, i| {
             let class = *classes.get(i).expect("a class of an arm");
             f.ins().local_get(value);
@@ -1988,7 +1988,7 @@ impl Reprs {
         f.if_(BlockType::Empty);
         f.ins().local_get(id);
         f.free(id);
-        let ids: Vec<i32> = classes.iter().map(|class| self.layout.id(*class)).collect();
+        let ids = self.layout.ids_of(classes.iter().copied());
         dispatch::by_id(f, &ids, false, &mut |f, i| arm(self, f, i));
         f.end();
     }
@@ -2075,11 +2075,7 @@ impl Reprs {
         // another class with the same items is equal to it.
         f.ins().local_get(a);
         dispatch::class_id(&mut f, &self.layout, Rep::Uniform, false);
-        let ids: Vec<i32> = self
-            .tuple_eqs
-            .iter()
-            .map(|(class, _)| self.layout.id(*class))
-            .collect();
+        let ids = (self.layout).ids_of(self.tuple_eqs.iter().map(|(class, _)| *class));
         dispatch::by_id(&mut f, &ids, false, &mut |f, i| {
             let (class, eq) = *self.tuple_eqs.get(i).expect("a class of an arm");
             f.ins().local_get(a);

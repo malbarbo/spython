@@ -37,8 +37,7 @@ impl Emitter<'_> {
             }
             _ => {}
         }
-        let layout = self.reprs.layout();
-        let ids: Vec<i32> = arms.iter().map(|(class, _)| layout.id(*class)).collect();
+        let ids = (self.reprs.layout()).ids_of(arms.iter().map(|(class, _)| *class));
         self.expr(f, value);
         class_id(f, self.reprs.layout(), value.rep(), complete);
         by_id(f, &ids, complete, &mut |f, i| {

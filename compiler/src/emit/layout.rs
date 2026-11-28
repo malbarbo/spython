@@ -138,6 +138,11 @@ impl Layout {
             .0
     }
 
+    /// The id of each class of `classes`, in their order.
+    pub fn ids_of(&self, classes: impl IntoIterator<Item = ClassId>) -> Vec<i32> {
+        classes.into_iter().map(|class| self.id(class)).collect()
+    }
+
     /// The first and the last id of the classes that are `class` or descend
     /// from it.
     pub fn ids(&self, class: ClassId) -> (i32, i32) {
