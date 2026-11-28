@@ -1968,25 +1968,31 @@ impl Reprs {
         f.ins().call(func);
     }
 
+    /// A new temporary with the id of the class of the uniform value in
+    /// `value`, or -1 for a value that is no object.
+    fn uniform_id(&self, f: &mut FuncState, value: LocalIdx) -> LocalIdx {
+        let id = f.temp(ValType::I32);
+        f.ins().local_get(value);
+        dispatch::class_id(f, &self.layout, Rep::Uniform, false);
+        f.ins().local_set(id);
+        id
+    }
+
     /// Runs the arm of `arm` for the class at its place in `classes` when
-    /// the values in `a` and `b` are both objects of exactly that class, and
-    /// goes on otherwise.
+    /// the value in `b` is an object of the class whose id `id` holds, and
+    /// that class is exactly one of `classes`, and goes on otherwise.
     fn same_class(
         &self,
         f: &mut FuncState,
-        (a, b): (LocalIdx, LocalIdx),
+        (id, b): (LocalIdx, LocalIdx),
         classes: &[ClassId],
         arm: &mut dyn FnMut(&mut FuncState, usize),
     ) {
-        let id = f.temp(ValType::I32);
-        f.ins().local_get(a);
-        dispatch::class_id(f, &self.layout, Rep::Uniform, false);
-        f.ins().local_tee(id).local_get(b);
+        f.ins().local_get(id).local_get(b);
         dispatch::class_id(f, &self.layout, Rep::Uniform, false);
         f.ins().i32_eq();
         f.if_(BlockType::Empty);
         f.ins().local_get(id);
-        f.free(id);
         let ids = self.layout.ids_of(classes.iter().copied());
         dispatch::by_id(f, &ids, false, arm);
         f.end();
@@ -1998,7 +2004,8 @@ impl Reprs {
         let mut f = FuncState::new(2);
         let (a, b) = (f.param(0), f.param(1));
         let classes: Vec<ClassId> = eqs.iter().map(|(class, _)| *class).collect();
-        self.same_class(&mut f, (a, b), &classes, &mut |f, i| {
+        let id = self.uniform_id(&mut f, a);
+        self.same_class(&mut f, (id, b), &classes, &mut |f, i| {
             let (class, eq) = *eqs.get(i).expect("a class of an arm");
             for value in [a, b] {
                 f.ins().local_get(value);
@@ -2006,6 +2013,7 @@ impl Reprs {
             }
             f.ins().call(eq).return_();
         });
+        f.free(id);
         let compare = self.compare_uniform(m);
         f.ins().local_get(a).local_get(b).call(compare).i32_eqz();
         m.add_func(ty, f.finish())
@@ -2057,7 +2065,8 @@ impl Reprs {
         // Two objects of a copy, as two `dict`s of the same types, compare
         // with the `__eq__` of the copy.
         let classes: Vec<ClassId> = self.copy_eqs.iter().map(|(class, _)| *class).collect();
-        self.same_class(&mut f, (a, b), &classes, &mut |f, i| {
+        let id = self.uniform_id(&mut f, a);
+        self.same_class(&mut f, (id, b), &classes, &mut |f, i| {
             let (class, eq) = *self.copy_eqs.get(i).expect("a class of an arm");
             f.ins().local_get(a);
             dispatch::as_exact(f, &self.layout, class);
@@ -2071,8 +2080,8 @@ impl Reprs {
         });
         // A tuple on the left compares with any value, as a tuple of
         // another class with the same items is equal to it.
-        f.ins().local_get(a);
-        dispatch::class_id(&mut f, &self.layout, Rep::Uniform, false);
+        f.ins().local_get(id);
+        f.free(id);
         let ids = (self.layout).ids_of(self.tuple_eqs.iter().map(|(class, _)| *class));
         dispatch::by_id(&mut f, &ids, false, &mut |f, i| {
             let (class, eq) = *self.tuple_eqs.get(i).expect("a class of an arm");
