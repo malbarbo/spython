@@ -163,7 +163,7 @@ impl Lowering<'_, '_> {
         let name = match consume {
             Consume::Any => "any_of",
             Consume::All => "all_of",
-            Consume::List => unreachable!("any or all"),
+            Consume::List | Consume::Fsum => unreachable!("any or all"),
         };
         self.module_call(call, "consumers", name, vec![it])
     }

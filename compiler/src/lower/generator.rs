@@ -13,7 +13,7 @@ use super::class::generated_call;
 use super::flow::names_in;
 use super::{Lowering, Scope, ScopeCapture, Vars, read, unsupported};
 use crate::Error;
-use crate::ir::{Captured, Expr, Place, Rep, Stmt};
+use crate::ir::{Captured, Expr, Place, Rep, Site, Stmt};
 
 /// What the function of a generator does with each value.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -26,6 +26,9 @@ pub(super) enum Consume {
     Any,
     /// Gives `False` at the first value that is false, for `all`.
     All,
+    /// Adds each value to the state of `math.fsum`, which the consumer
+    /// takes, and stops at the first sum that overflows.
+    Fsum,
 }
 
 impl Lowering<'_, '_> {
@@ -95,6 +98,9 @@ impl Lowering<'_, '_> {
                     .ok_or_else(|| unsupported(&*generator.elt, "a list of this type"))?
             }
             Consume::Any | Consume::All => Rep::Bool,
+            Consume::Fsum => self
+                .module_call_at("math", generator, "fsum_new", Vec::new(), Site::NONE)?
+                .rep(),
         };
 
         // The names that the loops bind are the locals of the frame, after
@@ -230,6 +236,14 @@ impl Lowering<'_, '_> {
                 });
                 read()
             }
+            (Consume::Fsum, _) => {
+                let site = self.site(generator.range());
+                stmts.push(Stmt::Assign {
+                    targets: vec![result],
+                    value: self.module_call_at("math", generator, "fsum_new", Vec::new(), site)?,
+                });
+                read()
+            }
             (Consume::Any, _) => Expr::Bool(false),
             _ => Expr::Bool(true),
         };
@@ -241,6 +255,22 @@ impl Lowering<'_, '_> {
                     let append = self.method_func(list, "append").expect("List has append");
                     let site = self.site(generator.elt.range());
                     Stmt::Expr(generated_call(append, vec![read(), value], Rep::None, site))
+                }
+                (Consume::Fsum, _) => {
+                    let value = self.expr(&generator.elt)?;
+                    let site = self.site(generator.elt.range());
+                    let add = self.module_call_at(
+                        "math",
+                        generator,
+                        "fsum_add",
+                        vec![read(), value],
+                        site,
+                    )?;
+                    Stmt::If {
+                        cond: Expr::Not(Box::new(add)),
+                        then: vec![Stmt::Return(Some(read()))],
+                        else_: Vec::new(),
+                    }
                 }
                 (Consume::Any, _) => Stmt::If {
                     cond: self.truth_of(&generator.elt)?,

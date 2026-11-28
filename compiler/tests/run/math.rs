@@ -1008,6 +1008,36 @@ fn a_function_of_math_takes_a_union_of_numbers() {
 /// The cases of `testFsum` of CPython, with the rounding across partials,
 /// a sum that cancels, the infinities and NaN, and items of each number type.
 #[test]
+fn fsum_of_a_generator_takes_the_values_up_to_the_overflow() {
+    for (name, items) in [
+        (
+            "fsum_of_a_generator_takes_the_values_up_to_the_overflow",
+            "[1e308, 1e308, 2.0]",
+        ),
+        ("fsum_of_a_generator_takes_every_value", "[0.1, 0.2, 0.3]"),
+        (
+            "fsum_of_a_generator_of_infinities_raises",
+            "[math.inf, -math.inf, 1.0]",
+        ),
+    ] {
+        same_as_cpython(
+            name,
+            &formatdoc! {"
+                import math
+
+
+                def show(x: float) -> float:
+                    print(x)
+                    return x
+
+
+                print(math.fsum(show(x) for x in {items}))
+            "},
+        );
+    }
+}
+
+#[test]
 fn fsum_follows_python() {
     same_as_cpython(
         "fsum_follows_python",

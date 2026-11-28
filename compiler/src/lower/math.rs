@@ -6,6 +6,7 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::consumer::start_keyword;
 use super::expr::float_value;
+use super::generator::Consume;
 use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::ir::{Choice, Expr, FloatFunc2, MathFunc, MathFunc2, Rep, Tolerance};
@@ -172,10 +173,16 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// `math.fsum(xs)` of `arg`, an iterable of numbers. A generator gives
-    /// its first iterable first, and its values after.
+    /// its first iterable first, and its values one at a time, up to the
+    /// first sum that overflows.
     fn fsum(&self, call: &ast::ExprCall, arg: &ast::Expr) -> Result<Expr, Error> {
         if !self.is_number_shape(self.items_shape(arg)) {
             return Err(unsupported(arg, "fsum of an iterable of this type"));
+        }
+        if let ast::Expr::Generator(generator) = arg {
+            let (stmts, state) = self.generator_call(call, generator, Consume::Fsum)?;
+            let value = self.module_call(call, "math", "fsum_total", vec![state])?;
+            return Ok(Expr::block(stmts, value));
         }
         let (stmts, value) = self.held_iterable(call, arg)?;
         let it = self.iter_from(arg, value, self.site(arg.range()))?;
