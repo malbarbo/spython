@@ -1176,3 +1176,23 @@ fn a_set_reads_the_keys_of_a_dict_that_changes_during_an_update() {
         "},
     );
 }
+
+#[test]
+fn difference_copies_the_set_before_a_generator_runs() {
+    same_as_cpython(
+        "difference_copies_the_set_before_a_generator_runs",
+        indoc! {"
+            s: set[str] = {'a', 'b'}
+
+
+            def f(x: str) -> str:
+                s.add('z')
+                return x
+
+
+            print(sorted(s.difference(f(x) for x in ['b'])))
+            print(sorted(s.difference(['a'], (f(x) for x in ['q']))))
+            print(sorted(s.difference(x for x in ['a', 'q'])))
+        "},
+    );
+}

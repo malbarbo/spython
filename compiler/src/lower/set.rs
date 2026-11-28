@@ -149,7 +149,13 @@ impl Lowering<'_, '_> {
                 let empty = self.new_copy(set, Vec::new(), site);
                 self.hold(&mut stmts, empty)
             }
-            SetMethod::Difference { .. } if !values.is_empty() => {
+            // CPython copies the set before it runs a generator, which may
+            // change the set.
+            SetMethod::Difference { .. }
+                if values
+                    .first()
+                    .is_some_and(|(arg, _)| !arg.is_generator_expr()) =>
+            {
                 let (arg, value) = values.remove(0);
                 let step = |other| self.set_difference(set, read(so), (arg, other), site);
                 let value = self.each_other(set, (arg, value), &step)?;
