@@ -98,54 +98,83 @@ def modf(x: float) -> tuple[float, float]:
     return (fraction, x - fraction)
 
 
-def fsum(it: Iter[object]) -> float:
-    """`math.fsum(xs)`, as `math_fsum` of CPython 3.13 computes it. The partials are sums that
-    stay exact, and only the last step rounds. An infinity or a NaN goes to a sum of its own,
-    and a finite sum that overflows raises. The items are `int`, `bool` or `float`."""
-    partials: list[float] = []
-    n = 0
-    special_sum = 0.0
-    inf_sum = 0.0
-    lo = 0.0
-    found, item = it.next()
-    while found:
-        x = as_float(item)
-        xsave = x
-        i = 0
-        j = 0
-        while j < n:
-            y = partials[j]
-            if abs(x) < abs(y):
-                x, y = y, x
-            hi = x + y
-            lo = y - (hi - x)
-            if lo != 0.0:
-                partials[i] = lo
-                i += 1
-            x = hi
-            j += 1
-        n = i
-        if x != 0.0:
-            if not isfinite(x):
-                # The partials are finite, so a finite item gives an infinity by an overflow.
-                if isfinite(xsave):
-                    raise OverflowError("intermediate overflow in fsum")
-                if isinf(xsave):
-                    inf_sum += xsave
-                special_sum += xsave
-                n = 0
+class Fsum:
+    """The state of `math.fsum`, as `math_fsum` of CPython 3.13 keeps it. The partials are sums
+    that stay exact, and only the last step rounds. An infinity or a NaN goes to a sum of its own,
+    and a finite sum that overflows stops the sum."""
+
+    partials: list[float]
+    n: int
+    special_sum: float
+    inf_sum: float
+    overflow: bool
+
+    def __init__(self) -> None:
+        self.partials = []
+        self.n = 0
+        self.special_sum = 0.0
+        self.inf_sum = 0.0
+        self.overflow = False
+
+
+def fsum_new() -> Fsum:
+    """A new state of `math.fsum`, for the values of a generator."""
+    return Fsum()
+
+
+def fsum_add(s: Fsum, item: object) -> bool:
+    """Adds `item`, an `int`, a `bool` or a `float`, to the sum of `s`. Returns `False` when the
+    finite sum overflows, which ends the sum, and `True` otherwise."""
+    partials = s.partials
+    n = s.n
+    x = as_float(item)
+    xsave = x
+    i = 0
+    j = 0
+    while j < n:
+        y = partials[j]
+        if abs(x) < abs(y):
+            x, y = y, x
+        hi = x + y
+        lo = y - (hi - x)
+        if lo != 0.0:
+            partials[i] = lo
+            i += 1
+        x = hi
+        j += 1
+    n = i
+    if x != 0.0:
+        if not isfinite(x):
+            # The partials are finite, so a finite item gives an infinity by an overflow.
+            if isfinite(xsave):
+                s.overflow = True
+                return False
+            if isinf(xsave):
+                s.inf_sum += xsave
+            s.special_sum += xsave
+            n = 0
+        else:
+            if n < len(partials):
+                partials[n] = x
             else:
-                if n < len(partials):
-                    partials[n] = x
-                else:
-                    partials.append(x)
-                n += 1
-        found, item = it.next()
-    if special_sum != 0.0:
-        if isnan(inf_sum):
+                partials.append(x)
+            n += 1
+    s.n = n
+    return True
+
+
+def fsum_total(s: Fsum) -> float:
+    """The `float` of the sum of `s`, which raises as `math.fsum` does."""
+    if s.overflow:
+        raise OverflowError("intermediate overflow in fsum")
+    partials = s.partials
+    n = s.n
+    if s.special_sum != 0.0:
+        if isnan(s.inf_sum):
             raise ValueError("-inf + inf in fsum")
-        return special_sum
+        return s.special_sum
     hi = 0.0
+    lo = 0.0
     if n > 0:
         n -= 1
         hi = partials[n]
@@ -168,6 +197,15 @@ def fsum(it: Iter[object]) -> float:
             if y == x - hi:
                 hi = x
     return hi
+
+
+def fsum(it: Iter[object]) -> float:
+    """`math.fsum(xs)`, which takes the items one at a time and stops at an overflow."""
+    s = Fsum()
+    found, item = it.next()
+    while found and fsum_add(s, item):
+        found, item = it.next()
+    return fsum_total(s)
 
 
 def prod(it: Iter[object], start: Number) -> Number:
