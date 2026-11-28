@@ -1651,11 +1651,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let (var, rep) = self
                     .inherited_attribute(class, attr.attr.as_str())
                     .ok_or_else(|| unsupported(attr, "this attribute of a class"))?;
-                Expr::Load {
+                let load = Expr::Load {
                     place: Place::Global(var),
                     rep,
                     check: None,
-                }
+                };
+                // Any function may assign the attribute between the test of
+                // the value and the read.
+                let expr = ast::Expr::Attribute(attr.clone());
+                self.narrowed_place(&expr, load, "the attribute", attr.range())?
             }
         };
         self.after(Binding::Class(class), name, value)

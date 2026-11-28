@@ -747,6 +747,42 @@ fn an_assignment_through_the_class_changes_the_attribute() {
 /// The value runs before the read of the class, which raises `NameError`
 /// before the `class` statement.
 #[test]
+fn a_class_attribute_that_a_call_assigns_after_the_test_raises() {
+    for (ann, value, read) in [
+        ("int | None", "1", "A.x + 1"),
+        ("str | None", "'a'", "A.x.upper()"),
+    ] {
+        let name = "a_class_attribute_that_a_call_assigns_after_the_test_raises";
+        let output = run(
+            name,
+            &formatdoc! {"
+                class A:
+                    x: {ann} = {value}
+
+
+                def clear() -> None:
+                    A.x = None
+
+
+                if A.x is not None:
+                    print({read})
+                    clear()
+                    print({read})
+            "},
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let end = formatdoc! {"
+            \", line 12, in <module>
+                print({read})
+                      ^^^
+            TypeError: the attribute changed after the test that narrowed its type
+        "};
+        assert!(stderr.ends_with(&end), "{stderr}");
+        assert_eq!(output.stdout.iter().filter(|&&b| b == b'\n').count(), 1);
+    }
+}
+
+#[test]
 fn an_assignment_to_a_class_attribute_reads_the_class_after_the_value() {
     same_as_cpython(
         "an_assignment_to_a_class_attribute_reads_the_class_after_the_value",
