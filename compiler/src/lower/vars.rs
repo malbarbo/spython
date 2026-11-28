@@ -385,7 +385,7 @@ impl<'a> Lowering<'a, '_> {
         // compiler does not list.
         if name.id.starts_with('_')
             && let Some(scope) = self.scope.borrow().as_ref()
-            && let Some((_, Rep::Object(class))) = scope.vars.find("self")
+            && let Some((_, Rep::Object(class))) = scope.self_var()
             && self.is_enum(class)
         {
             return Err(unsupported(name, "a name with _ in a method of an Enum"));
@@ -394,7 +394,7 @@ impl<'a> Lowering<'a, '_> {
         // assigned the field `x` yet.
         if let Some(scope) = self.scope.borrow().as_ref()
             && scope.name == "__init__"
-            && let Some((_, Rep::Object(class))) = scope.vars.find("self")
+            && let Some((_, Rep::Object(class))) = scope.self_var()
             && self
                 .classes
                 .borrow()

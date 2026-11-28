@@ -45,8 +45,8 @@ use ty_python_semantic::{Db, HasType, SemanticModel};
 
 use crate::cpython::traceback::{self, FileLines};
 use crate::ir::{
-    ArrayId, ArrayType, ClassId, Expr, Func, FuncId, FuncType, FuncTypeId, Import, ImportId, Place,
-    Program, Rep, Site, SiteFrame, Stmt, Var, VarId,
+    ArrayId, ArrayType, Binding, ClassId, Expr, Func, FuncId, FuncType, FuncTypeId, Import,
+    ImportId, Place, Program, Rep, Site, SiteFrame, Stmt, Var, VarId,
 };
 use crate::{Docstring, Error, Unsupported};
 use capture::Captures;
@@ -679,6 +679,20 @@ impl Scope {
     /// the function reads it from the module.
     fn is_local(&self, name: &str) -> bool {
         self.locals.contains(name)
+    }
+
+    /// The variable `self` of the function, which may be a capture, as the
+    /// frame lists a captured variable among its locals.
+    fn self_var(&self) -> Option<(Binding, Rep)> {
+        let local = (self.vars.find("self"))
+            .filter(|_| self.is_local("self"))
+            .map(|(id, rep)| (Binding::Local(id), rep));
+        local.or_else(|| {
+            let mut captures = self.captures.iter().enumerate();
+            let (i, capture) = captures.find(|(_, capture)| capture.name == "self")?;
+            let index = u32::try_from(i).expect("fewer than 2^32 captures");
+            Some((Binding::Capture(index), capture.rep))
+        })
     }
 }
 

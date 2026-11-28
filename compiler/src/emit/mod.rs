@@ -882,12 +882,14 @@ impl<'a> Emitter<'a> {
                 self.suggest_if_bound(f, *binding, candidate, found, suggested);
             }
             (Some((binding, candidate)), Some((class, field))) => {
-                let Binding::Local(var) = *binding else {
-                    unreachable!("a self with fields outside a function");
-                };
                 self.bound(f, *binding);
                 f.if_(BlockType::Empty);
-                self.load(f, Place::Local(var), Rep::Object(class), None);
+                let rep = Rep::Object(class);
+                match *binding {
+                    Binding::Local(var) => self.load(f, Place::Local(var), rep, None),
+                    Binding::Capture(index) => self.capture(f, index, rep, None),
+                    _ => unreachable!("a self with fields outside a function"),
+                }
                 self.reprs.has_value(f, class, field);
                 f.if_(BlockType::Empty);
                 self.reprs.str_literal(&mut self.m, f, candidate);

@@ -124,20 +124,24 @@ impl<'a> Lowering<'a, '_> {
             }
         }
 
-        let self_attr = match scope.as_ref() {
-            Some(scope) => scope
-                .vars
-                .find("self")
-                .filter(|_| scope.is_local("self"))
-                .filter(|(_, rep)| match rep {
-                    Rep::Object(class) => classes.has_attribute(*class, name),
-                    rep => has_attribute(Some(*rep), name),
-                })
-                .map(|(id, _)| Binding::Local(id)),
+        let (self_attr, self_class) = match scope.as_ref() {
+            Some(scope) => match scope.self_var() {
+                Some((binding, Rep::Object(class))) if classes.has_attribute(class, name) => {
+                    (Some(binding), Some(class))
+                }
+                Some((binding, rep))
+                    if !matches!(rep, Rep::Object(_)) && has_attribute(Some(rep), name) =>
+                {
+                    (Some(binding), None)
+                }
+                _ => (None, None),
+            },
             None => match (module.find("self"), funcs.names.get("self")) {
-                (Some((id, rep)), _) if has_attribute(Some(rep), name) => Some(Binding::Global(id)),
-                (_, Some(id)) if has_attribute(None, name) => Some(Binding::Func(*id)),
-                _ => None,
+                (Some((id, rep)), _) if has_attribute(Some(rep), name) => {
+                    (Some(Binding::Global(id)), None)
+                }
+                (_, Some(id)) if has_attribute(None, name) => (Some(Binding::Func(*id)), None),
+                _ => (None, None),
             },
         };
 
@@ -185,10 +189,8 @@ impl<'a> Lowering<'a, '_> {
         if let Some(binding) = self_attr {
             flag(binding, false);
         }
-        let self_field = self_attr.map(|_| match scope.as_ref()?.vars.find("self")? {
-            (_, Rep::Object(class)) => Some((class, classes.optional_named(class, name)?)),
-            _ => None,
-        });
+        let self_field =
+            self_class.and_then(|class| Some((class, classes.optional_named(class, name)?)));
         let (import, or_import) = if names::STDLIB_MODULES.binary_search(&name).is_ok() {
             (
                 format!(". Did you forget to import '{name}'?"),
@@ -201,7 +203,7 @@ impl<'a> Lowering<'a, '_> {
             text: format!("{base}{import}"),
             suggested: (format!("{base}. Did you mean: '"), format!("'?{or_import}")),
             self_attr: self_attr.map(|binding| (binding, format!("self.{name}"))),
-            self_field: self_field.flatten(),
+            self_field,
             limit,
             groups,
         }

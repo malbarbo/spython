@@ -500,3 +500,26 @@ fn a_special_method_in_an_enum_is_unsupported() {
         "a special method in an Enum"
     );
 }
+
+/// CPython suggests `self._value_` for `_value_`, an attribute that the
+/// compiler does not list, also for a `self` that a function captures.
+#[test]
+fn a_name_with_an_underscore_in_a_method_of_an_enum_is_unsupported() {
+    for read in ["_value_", "(lambda: (self, _value_))()"] {
+        assert_eq!(
+            unsupported(&formatdoc! {"
+                from enum import Enum
+
+                class Cor(Enum):
+                    VERDE = 1
+
+                    def f(self) -> None:
+                        print({read})
+
+                Cor.VERDE.f()
+                _value_ = 0
+            "}),
+            "a name with _ in a method of an Enum"
+        );
+    }
+}

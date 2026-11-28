@@ -208,6 +208,51 @@ fn the_name_error_suggests_an_attribute_of_the_class_of_self() {
     );
 }
 
+/// The frame of a function lists a variable that the function captures,
+/// so CPython suggests an attribute of a captured `self` too, once the
+/// field has a value. A function that does not read `self` has no `self`.
+#[test]
+fn the_name_error_suggests_an_attribute_of_a_captured_self() {
+    for (captura, cedo) in [
+        ("alvo = self", "True"),
+        ("alvo = self", "False"),
+        ("alvo = 0", "False"),
+    ] {
+        same_as_cpython(
+            "the_name_error_suggests_an_attribute_of_a_captured_self",
+            &formatdoc! {"
+                class Conta:
+                    def __init__(self, inicial: int, cedo: bool) -> None:
+                        def g() -> int:
+                            {captura}
+                            return saldo
+
+                        if cedo:
+                            print(g())
+                        self.saldo = inicial
+                        print(g())
+
+                Conta(1, {cedo})
+                saldo = 0
+            "},
+        );
+    }
+    same_as_cpython(
+        "the_name_error_suggests_an_attribute_of_a_captured_self_in_a_method",
+        indoc! {"
+            class Conta:
+                def __init__(self, inicial: int) -> None:
+                    self.saldo = inicial
+
+                def f(self) -> None:
+                    print((lambda: (self, saldo))())
+
+            Conta(1).f()
+            saldo = 0
+        "},
+    );
+}
+
 /// A number of the program is a uniform value, whose attributes depend on
 /// its class, so the compiler has no suggestion of an attribute of a
 /// `self` that holds one.
