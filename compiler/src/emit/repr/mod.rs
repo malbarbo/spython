@@ -914,17 +914,17 @@ impl Reprs {
             }
             // An object may be null.
             (Rep::Uniform, Rep::Object(class) | Rep::ObjectOrNone(class)) => {
-                dispatch::test_class(f, &self.layout, class, true);
+                dispatch::test_class(f, &self.layout, class, from, true);
             }
             // Each object of `from` is an object of `to`.
             (Rep::ObjectOrNone(from), Rep::Object(to)) if self.layout.descends(from, to) => {
                 f.ins().ref_is_null().i32_eqz();
             }
             (Rep::Object(_) | Rep::ObjectOrNone(_), Rep::Object(class)) => {
-                dispatch::test_class(f, &self.layout, class, false);
+                dispatch::test_class(f, &self.layout, class, from, false);
             }
             (Rep::Object(_) | Rep::ObjectOrNone(_), Rep::ObjectOrNone(class)) => {
-                dispatch::test_class(f, &self.layout, class, true);
+                dispatch::test_class(f, &self.layout, class, from, true);
             }
             _ => unreachable!("a test of {from:?} for {to:?}"),
         }
@@ -944,7 +944,7 @@ impl Reprs {
                 f.free(value);
             }
             (Rep::Uniform, Rep::Object(class)) => {
-                dispatch::test_class(f, &self.layout, class, false)
+                dispatch::test_class(f, &self.layout, class, from, false)
             }
             _ => self.has(m, f, from, to),
         }

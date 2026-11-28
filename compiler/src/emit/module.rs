@@ -601,9 +601,18 @@ impl FuncState {
         self.raw().br_if(depth);
     }
 
-    /// Goes to `target` with the reference on the stack when it is null or
-    /// a reference to `to`, and leaves it there otherwise.
-    pub fn br_on_cast(&mut self, target: Label, to: TypeIdx) {
+    /// Pops an `i32` and goes to the target at that place in `targets`, or
+    /// to `default` past their end.
+    pub fn br_table(&mut self, targets: &[Label], default: Label) {
+        let targets: Vec<u32> = targets.iter().map(|target| self.depth(*target)).collect();
+        let default = self.depth(default);
+        self.raw().br_table(targets, default);
+    }
+
+    /// Goes to `target` with the reference on the stack when it is a
+    /// reference to `to`, or null when `nullable` is `true`, and leaves it
+    /// there otherwise.
+    pub fn br_on_cast(&mut self, target: Label, to: TypeIdx, nullable: bool) {
         let depth = self.depth(target);
         let any = RefType {
             nullable: true,
@@ -616,7 +625,7 @@ impl FuncState {
             depth,
             any,
             RefType {
-                nullable: true,
+                nullable,
                 heap_type: to.heap_type(),
             },
         );

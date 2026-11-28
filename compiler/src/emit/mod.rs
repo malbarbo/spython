@@ -1877,7 +1877,7 @@ impl<'a> Emitter<'a> {
             Expr::Unset(rep) => self.reprs.unset(&mut self.m, f, *rep),
             Expr::IsExact { value, class } => {
                 self.expr(f, value);
-                dispatch::is_exact(f, self.reprs.layout(), *class);
+                dispatch::is_exact(f, self.reprs.layout(), *class, value.rep());
             }
             Expr::IsInstance { value, rep, check } => {
                 self.expr(f, value);

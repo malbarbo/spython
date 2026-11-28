@@ -15,10 +15,10 @@ use crate::ir::{ClassId, Rep, UserClass};
 /// captures variables, then the struct of a cell of each rep, and then the
 /// node of the stack of the objects whose `repr` runs.
 ///
-/// A struct of a class with subclasses is not final, and a `ref.test` on
-/// such a type costs more than one on a final type. The exact type of the
+/// A struct of a class with subclasses is not final, and a `ref.cast` to
+/// such a type costs more than one to a final type. The exact type of the
 /// class is a final subtype with the same fields, which `struct.new`
-/// makes and each test names.
+/// makes and each arm of a dispatch casts to.
 pub(crate) struct Layout {
     first: TypeIdx,
     classes: Vec<Shape>,
@@ -142,6 +142,12 @@ impl Layout {
             .0
     }
 
+    /// The first and the last id of the classes that are `class` or descend
+    /// from it.
+    pub fn ids(&self, class: ClassId) -> (i32, i32) {
+        *self.ids.get(class.index()).expect("a class of the program")
+    }
+
     /// The root of every object, whose field holds the id of its class.
     pub fn root(&self) -> TypeIdx {
         self.first
@@ -207,14 +213,6 @@ impl Layout {
     /// otherwise.
     pub fn descends(&self, class: ClassId, ancestor: ClassId) -> bool {
         std::iter::successors(Some(class), |class| self.base(*class)).any(|c| c == ancestor)
-    }
-
-    /// The classes that are `class` or descend from it.
-    pub fn descendants(&self, class: ClassId) -> Vec<ClassId> {
-        (0..self.classes())
-            .map(ClassId::new)
-            .filter(|other| self.descends(*other, class))
-            .collect()
     }
 
     /// The struct of an object of `class`, the static type of a value of

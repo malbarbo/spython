@@ -1031,25 +1031,21 @@ fn an_object_of_a_subclass_is_a_value_of_its_base() {
     );
 }
 
-/// The number of `ref.test`s in `module`, after a check that no test and
-/// no cast names a type that is not final.
-fn tests_on_final_types(module: &compiler::Module) -> usize {
+/// The number of casts in `module` to a final type, which an arm of a
+/// dispatch makes to the exact type of its class.
+fn casts_to_final_types(module: &compiler::Module) -> usize {
     use wasmparser::{HeapType, Operator, Parser, Payload, UnpackedIndex};
 
-    let mut open = Vec::new();
+    let mut finals = Vec::new();
     let mut types = 0;
-    let mut tests = 0;
-    let named = |heap: HeapType| match heap {
-        HeapType::Concrete(UnpackedIndex::Module(index)) => Some(index),
-        _ => None,
-    };
+    let mut casts = 0;
     for payload in Parser::new(0).parse_all(&module.bytes) {
         match payload.expect("a valid module") {
             Payload::TypeSection(reader) => {
                 for group in reader {
                     for ty in group.expect("a rec group").types() {
-                        if !ty.is_final {
-                            open.push(types);
+                        if ty.is_final {
+                            finals.push(types);
                         }
                         types += 1;
                     }
@@ -1058,35 +1054,25 @@ fn tests_on_final_types(module: &compiler::Module) -> usize {
             Payload::CodeSectionEntry(body) => {
                 let mut ops = body.get_operators_reader().expect("the code");
                 while !ops.eof() {
-                    let heap = match ops.read().expect("an instruction") {
-                        Operator::RefTestNonNull { hty } | Operator::RefTestNullable { hty } => {
-                            tests += 1;
-                            Some(hty)
-                        }
-                        Operator::RefCastNonNull { hty } | Operator::RefCastNullable { hty } => {
-                            Some(hty)
-                        }
-                        Operator::BrOnCast { to_ref_type, .. }
-                        | Operator::BrOnCastFail { to_ref_type, .. } => {
-                            Some(to_ref_type.heap_type())
-                        }
-                        _ => None,
-                    };
-                    if let Some(index) = heap.and_then(named) {
-                        assert!(!open.contains(&index), "a test of the open type {index}");
+                    if let Operator::RefCastNonNull {
+                        hty: HeapType::Concrete(UnpackedIndex::Module(index)),
+                    } = ops.read().expect("an instruction")
+                        && finals.contains(&index)
+                    {
+                        casts += 1;
                     }
                 }
             }
             _ => {}
         }
     }
-    tests
+    casts
 }
 
-/// A call through a value of a class has a test for each class that the
+/// A call through a value of a class has an arm for each class that the
 /// program makes, and none for a class that it never makes.
 #[test]
-fn a_call_tests_the_classes_that_the_program_makes() {
+fn a_call_has_an_arm_for_each_class_that_the_program_makes() {
     let program = |made: &str| {
         formatdoc! {"
             class A:
@@ -1108,15 +1094,15 @@ fn a_call_tests_the_classes_that_the_program_makes() {
             {made}
         "}
     };
-    let tests = |made: &str| {
+    let arms = |made: &str| {
         let module =
             compile(&program(made), Path::new("tests.py")).expect("the program to compile");
-        tests_on_final_types(&module)
+        casts_to_final_types(&module)
     };
-    let one = tests("f(B())");
-    assert_eq!(tests("f(B())\nf(C())"), one + 1);
-    assert_eq!(tests("f(B())\nf(C())\nf(D())"), one + 2);
-    assert_eq!(tests("f(D())"), one);
+    let one = arms("f(B())");
+    assert_eq!(arms("f(B())\nf(C())"), one + 1);
+    assert_eq!(arms("f(B())\nf(C())\nf(D())"), one + 2);
+    assert_eq!(arms("f(D())"), one);
 }
 
 /// A method that a subclass overrides runs the body of the class of the
