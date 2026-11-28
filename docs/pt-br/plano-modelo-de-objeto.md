@@ -272,13 +272,13 @@ escolha se mede no V8.
 O mecanismo é o do item 32 da [fatia 7](plano-fatia-7-linguagem.md). A
 IR diz a intenção com o `Stmt::Switch`, que roda o braço da classe
 exata de um valor, e com os nós `IsInstance`, `Implements` e `ClassOf`.
-O módulo `emit/dispatch.rs` escolhe como cada ponto vira wasm. Com um corpo possível, a chamada é direta. Com poucos, é uma
-cadeia de `ref.test` contra os tipos exatos `final`. Com muitos, é um id
-de classe com um `br_table` que leva a chamadas diretas. A [fatia
-6](plano-fatia-6-classes.md) mediu essas formas no V8, sem o `wasm-opt`.
-A vtable perdeu em todos os casos, de 15% a 50%,
-porque o V8 só põe em linha um `call_ref` num ponto quase monomórfico, e
-um teste contra um tipo sem `final` custou o dobro do teste `final`.
+O módulo `emit/dispatch.rs` faz cada ponto virar wasm. Com um corpo
+possível, a chamada é direta. Com mais, é um `br_table` sobre o id de
+classe que todo objeto guarda, o mecanismo único que a sondagem S3 do
+item 32 mediu e o usuário escolheu. A [fatia
+6](plano-fatia-6-classes.md) mediu a vtable no V8, sem o `wasm-opt`, e
+ela perdeu em todos os casos, de 15% a 50%, porque o V8 só põe em linha
+um `call_ref` num ponto quase monomórfico.
 
 Os operadores e os métodos especiais usam o mesmo `Switch`, e uma
 operação binária numa união segue o protocolo do Python, com `__add__`,

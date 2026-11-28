@@ -291,7 +291,8 @@ números, e a ordem do que falta passa a ser esta:
 37. `type(x)`, `type(x).__name__`, `type(x) is C`, `issubclass`, o
     `print` de uma classe e a classe como valor geral, com `type[C]`, a
     chamada, o atributo de classe e o `isinstance` com a classe vinda de
-    uma variável.
+    uma variável. O descritor `$Class` do item 32 entra aqui, se o item 46
+    não o trouxer antes.
 38. `__call__`, `__abs__`, `__int__`, `__float__`, `__pos__`,
     `__invert__`, `__index__`, `__round__`, `__delitem__`, `__reversed__`,
     `__lshift__`, `__rshift__` e os refletidos, o `hash` e o `id` de
@@ -583,30 +584,25 @@ diz a intenção com quatro nós:
   `Sequence`, a `Mapping` e à base sem campos;
 - `ClassOf { valor }` serve a `type(x)`.
 
-Um módulo do emissor, `emit/dispatch.rs`, escolhe o mecanismo de cada
-ponto, junto com o cabeçalho do objeto em `emit/layout.rs`. Com um braço,
-a chamada é direta. Com poucos, é a cadeia de `ref.test` contra os tipos
-exatos `final` da fatia 6. Com muitos, é o id de classe. O limite é uma
-constante que a sondagem S3 mede. Hoje o mecanismo está em quatro
-lugares, o `dispatch_body` da lowering, o `test_class`, o
-`add_uniform_dispatch` e o `add_uniform_eq` do emissor, e depois da
-mudança ele fica num só. Trocar de mecanismo mexe nesse módulo e no
+O módulo do emissor `emit/dispatch.rs` guarda o mecanismo, junto com o
+cabeçalho do objeto em `emit/layout.rs`. O mecanismo é um só, o id de
+classe, como diz a seção "O item 32". Com um braço só, a chamada é
+direta, sem teste. Trocar de mecanismo mexe nesse módulo e no
 cabeçalho, sem tocar na lowering nem na IR.
 
-O id de classe é um campo `i32` imutável na raiz, numerado em pré-ordem
-na árvore das bases com campos, e só existe quando algum ponto do
-programa o usa. O `Dispatch` com muitos braços é um `br_table` sobre o id
-que leva a chamadas diretas. O `IsInstance` é o intervalo `lo <= id <=
-hi` da classe. O `ClassOf` lê um array global de `$Class` pelo id. O
-plano da fatia 6 refez a sondagem `dispatch.wat` do jwonder no deno, sem
-o `wasm-opt`: o id com `br_table` empatou com a cadeia até 16 corpos, e a
-vtable perdeu em todos os casos, de 15% a 50%, porque o V8 só põe em
-linha um `call_ref` quase monomórfico. O teste contra um tipo sem `final`
-custou o dobro, e por isso nenhum mecanismo o usa. A vtable fica como
-alternativa que o módulo pode adotar se uma medida futura a favorecer.
+O id de classe é um campo `i32` imutável numa raiz `$Obj`, de que todo
+struct de classe descende, numerado em pré-ordem na árvore das bases. O
+`Switch` é um `br_table` sobre o id que leva aos braços. O `IsInstance`
+é o intervalo `lo <= id <= hi` da classe. O `ClassOf` lê um array global
+de `$Class` pelo id. O braço faz `ref.cast` para o tipo exato `final` da
+classe. O plano da fatia 6 mediu a vtable, que perdeu em todos os casos,
+de 15% a 50%, porque o V8 só põe em linha um `call_ref` quase
+monomórfico. Ela fica como alternativa que o módulo pode adotar se uma
+medida futura a favorecer.
 
 Cada classe ganha o descritor `$Class`, um global imutável com o nome
-qualificado, a base e o intervalo do id. `type(x) is C` vira um `ref.eq`
+qualificado, a base e o intervalo do id. Ele entra com o primeiro uso, no
+item 37 ou no 46. `type(x) is C` vira um `ref.eq`
 contra o global de `C`. O jwonder guarda o objeto da classe do mesmo
 jeito. Uma classe local tem o
 nome `f.<locals>.Local`, como o CPython escreve no traceback e no
@@ -1494,6 +1490,50 @@ os de texto, então ele deixa de satisfazer `SupportsIndex` e
 e `SupportsFloat | SupportsIndex` num parâmetro de stub vale `float`,
 como no `math.sqrt`. O compilador perde o `BoolAsInt` e o `IntAsFloat`
 desses lugares, e os dois ficam só nas conversões explícitas.
+
+### O item 32
+
+O passo 4 do [plano do modelo de objeto](plano-modelo-de-objeto.md) já
+tinha posto o `Stmt::Switch` na IR e a cadeia de `ref.test` em
+`emit/dispatch.rs`. O item fechou com a sondagem S3 e o id de classe.
+
+A S3, de 27/nov/2026, no deno 2.9.6 com o V8 15.0 e sem o `wasm-opt`,
+pôs N classes `final` sob uma raiz com o id e mediu um `Switch`, um
+`isinstance` e um `Implements` sobre um valor uniforme, que paga um
+`ref.cast` para a raiz. Os padrões são o rodízio das classes, o sorteio
+por um gerador congruencial e o caso em que todo objeto é da última
+classe da cadeia. O tempo é em nanossegundos por operação, o melhor de 5,
+com 10^7 operações, cadeia contra id.
+
+| N | `Switch`, rodízio | `Switch`, sorteio | `Switch`, última | `isinstance`, sorteio | `isinstance`, última |
+|---:|---:|---:|---:|---:|---:|
+| 2 | 2,4 / 2,8 | 9,2 / 9,0 | 2,9 / 2,8 | 8,6 / 8,7 | 1,7 / 2,8 |
+| 4 | 3,4 / 4,0 | 13,3 / 13,4 | 4,4 / 3,4 | 10,2 / 8,7 | 2,5 / 2,8 |
+| 8 | 5,4 / 4,3 | 16,8 / 16,9 | 9,5 / 3,0 | 11,2 / 8,7 | 4,1 / 2,8 |
+| 16 | 9,3 / 4,2 | 21,1 / 18,3 | 15,5 / 3,0 | 13,9 / 8,7 | 8,1 / 2,8 |
+| 32 | 17,0 / 4,2 | 27,8 / 18,7 | 31,7 / 3,0 | 19,2 / 8,8 | 14,0 / 2,8 |
+| 64 | 35,4 / 4,5 | 50,8 / 20,0 | 73,3 / 3,3 | 27,9 / 8,9 | 26,3 / 2,8 |
+| 128 | 79,3 / 5,7 | 91,9 / 25,4 | 163,8 / 3,9 | 48,0 / 9,2 | 51,4 / 2,8 |
+
+No `isinstance`, a classe testada tem N/2 descendentes. O `Implements`
+com N/2 classes que implementam dá os mesmos números pela cadeia, e uma
+tabela de bits pelo id custa cerca de 2,8 ns com qualquer N. Até 4
+braços a cadeia empata ou ganha por até 1 ns, o custo do cast para a
+raiz, e de 8 em diante o id ganha sempre, por 3 vezes com 8 braços e por
+40 vezes com 128 no caso da última classe.
+
+O usuário decidiu por um mecanismo só, o id, em todo ponto e em todo
+programa. Todo objeto leva os 4 bytes do id. O `Switch`, o `IsExact`, o
+teste de classe e as funções uniformes do `repr`, do `str`, do `==` e da
+comparação leem o id, e o cast para o struct de uma classe com
+subclasses é um `ref.cast` só, no lugar da cadeia de `br_on_cast`. A
+regra da fatia 6, de nenhum teste nomear um tipo sem `final`, dá lugar a
+esta. O `Implements` e o `ClassOf` entram com o primeiro uso, e o
+`$Class` também, no item 37 ou no 46. Os commits são:
+
+1. `compiler: give each object the id of its class in a root struct`
+2. `compiler: dispatch and test the class of an object by its id`
+3. `compiler: dispatch the uniform functions of the emitter by the class id`
 
 ## Testes
 
