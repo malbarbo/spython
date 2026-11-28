@@ -61,15 +61,19 @@ impl Layout {
         classes: &[UserClass],
         (arrays, funcs, closures, cells): (usize, usize, usize, usize),
     ) -> Self {
+        let mut children = vec![Vec::new(); classes.len()];
+        for (i, class) in classes.iter().enumerate() {
+            if let Some(base) = class.base {
+                (children
+                    .get_mut(base.index())
+                    .expect("a class of the program"))
+                .push(ClassId::new(i));
+            }
+        }
         let mut exacts = 0;
-        let classes = classes
-            .iter()
-            .enumerate()
-            .map(|(i, class)| {
-                let open = classes
-                    .iter()
-                    .any(|other| other.base.is_some_and(|base| base.index() == i));
-                let exact = open.then(|| {
+        let classes = (classes.iter().zip(&children))
+            .map(|(class, children)| {
+                let exact = (!children.is_empty()).then(|| {
                     exacts += 1;
                     exacts - 1
                 });
@@ -107,29 +111,22 @@ impl Layout {
         for class in (0..layout.classes()).map(ClassId::new) {
             layout.place(class);
         }
-        layout.ids = layout.number();
+        layout.ids = layout.number(&children);
         layout
     }
 
     /// The id of each class and the last id of its descendants, in a
     /// preorder of the tree of the bases, so the ids of the classes that
-    /// descend from a class follow its own.
-    fn number(&self) -> Vec<(i32, i32)> {
-        let mut children = vec![Vec::new(); self.classes()];
-        let mut roots = Vec::new();
-        for class in (0..self.classes()).map(ClassId::new) {
-            match self.base(class) {
-                Some(base) => children
-                    .get_mut(base.index())
-                    .expect("a class of the program")
-                    .push(class),
-                None => roots.push(class),
-            }
-        }
+    /// descend from a class follow its own. `children` holds the classes
+    /// whose base is each class.
+    fn number(&self, children: &[Vec<ClassId>]) -> Vec<(i32, i32)> {
         let mut ids = vec![(0, 0); self.classes()];
         let mut next = 0;
+        let roots = (0..self.classes())
+            .map(ClassId::new)
+            .filter(|class| self.base(*class).is_none());
         for root in roots {
-            number_from(root, &children, &mut next, &mut ids);
+            number_from(root, children, &mut next, &mut ids);
         }
         ids
     }
