@@ -9,6 +9,11 @@ macro_rules! unary {
         $(
             #[unsafe(no_mangle)]
             pub extern "C" fn $export(x: f64) -> f64 {
+                // glibc gives back a nan `x`, and the arithmetic of wasm
+                // leaves the sign of a nan open.
+                if x.is_nan() {
+                    return x;
+                }
                 libm::$func(x)
             }
         )*

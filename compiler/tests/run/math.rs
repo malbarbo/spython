@@ -1032,6 +1032,10 @@ fn a_nan_keeps_the_sign_that_cpython_gives() {
                 print(sign(math.log1p(n)), sign(math.gamma(n)), sign(math.lgamma(n)), sign(math.exp(n)))
                 print(sign(math.sqrt(n)), sign(math.sin(n)), sign(math.atan2(n, 1.0)), sign(math.pow(n, 2.0)))
                 print(sign(math.erf(n)), sign(math.hypot(n, 1.0)), sign(math.floor(1.0) * n))
+                print(sign(math.expm1(n)), sign(math.cos(n)), sign(math.tan(n)), sign(math.asin(n)))
+                print(sign(math.acos(n)), sign(math.atan(n)), sign(math.sinh(n)), sign(math.cosh(n)))
+                print(sign(math.asinh(n)), sign(math.acosh(n)), sign(math.atanh(n)), sign(math.cbrt(n)))
+                print(sign(math.erfc(n)))
             print(sign(float.fromhex('nan')), sign(float.fromhex('-nan')), sign(float.fromhex('+nan')))
             print(sign(float('nan')), sign(float('-nan')))
         "},
