@@ -111,27 +111,23 @@ impl Layout {
     /// preorder of the tree of the bases, so the ids of the classes that
     /// descend from a class follow its own.
     fn number(&self) -> Vec<(i32, i32)> {
-        let mut ids = vec![(0, 0); self.classes()];
-        let mut next = 0;
-        let roots: Vec<ClassId> = (0..self.classes())
-            .map(ClassId::new)
-            .filter(|class| self.base(*class).is_none())
-            .collect();
-        for root in roots {
-            self.number_from(root, &mut next, &mut ids);
-        }
-        ids
-    }
-
-    fn number_from(&self, class: ClassId, next: &mut i32, ids: &mut [(i32, i32)]) {
-        let id = *next;
-        *next += 1;
-        for child in (0..self.classes()).map(ClassId::new) {
-            if self.base(child) == Some(class) {
-                self.number_from(child, next, ids);
+        let mut children = vec![Vec::new(); self.classes()];
+        let mut roots = Vec::new();
+        for class in (0..self.classes()).map(ClassId::new) {
+            match self.base(class) {
+                Some(base) => children
+                    .get_mut(base.index())
+                    .expect("a class of the program")
+                    .push(class),
+                None => roots.push(class),
             }
         }
-        *ids.get_mut(class.index()).expect("a class of the program") = (id, *next - 1);
+        let mut ids = vec![(0, 0); self.classes()];
+        let mut next = 0;
+        for root in roots {
+            number_from(root, &children, &mut next, &mut ids);
+        }
+        ids
     }
 
     /// The id of `class`, which its objects hold in the root.
@@ -301,4 +297,14 @@ impl Layout {
                 .collect(),
         )
     }
+}
+
+/// Numbers `class` and then the classes that descend from it, in preorder.
+fn number_from(class: ClassId, children: &[Vec<ClassId>], next: &mut i32, ids: &mut [(i32, i32)]) {
+    let id = *next;
+    *next += 1;
+    for child in children.get(class.index()).expect("a class of the program") {
+        number_from(*child, children, next, ids);
+    }
+    *ids.get_mut(class.index()).expect("a class of the program") = (id, *next - 1);
 }
