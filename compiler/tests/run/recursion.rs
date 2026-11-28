@@ -155,3 +155,49 @@ fn a_recursion_through_str_raises_recursion_error() {
         );
     }
 }
+
+/// The constructor of a dataclass and of a `NamedTuple` has a frame in
+/// CPython, which counts against the limit.
+#[test]
+fn a_constructor_at_the_limit_raises_recursion_error() {
+    for (name, class) in [
+        (
+            "a_dataclass_at_the_limit_raises_recursion_error",
+            indoc! {"
+                from dataclasses import dataclass
+
+
+                @dataclass
+                class P:
+                    x: int
+            "},
+        ),
+        (
+            "a_named_tuple_at_the_limit_raises_recursion_error",
+            indoc! {"
+                from typing import NamedTuple
+
+
+                class P(NamedTuple):
+                    x: int
+            "},
+        ),
+    ] {
+        for depth in [997, 998] {
+            same_as_cpython(
+                name,
+                &formatdoc! {"
+                    {class}
+
+                    def f(n: int) -> P:
+                        if n == 0:
+                            return P(0)
+                        return f(n - 1)
+
+
+                    print(f({depth}))
+                "},
+            );
+        }
+    }
+}

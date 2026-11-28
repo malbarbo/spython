@@ -3067,9 +3067,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .collect();
         let body = vec![Stmt::Return(Some(Expr::New { class, fields }))];
         let defaults = self.classes.borrow().get(class).defaults.clone();
-        // The function makes the object and raises nothing.
-        let func = self.reserve_with(reps, Rep::Object(class), defaults, false);
-        self.define(func, false, body);
+        // CPython runs the `__init__` or the `__new__` that the class gets
+        // in a frame, which counts against the limit of the recursion. The
+        // body raises nothing, so the frame never shows in a traceback.
+        let func = self.reserve_with(reps, Rep::Object(class), defaults, true);
+        self.define(func, true, body);
         self.classes.borrow_mut().get_mut(class).init = Some(func);
         func
     }
