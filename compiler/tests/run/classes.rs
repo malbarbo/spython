@@ -417,6 +417,98 @@ fn a_field_that_only_another_method_assigns_is_unsupported() {
     );
 }
 
+/// The body of the class gives each attribute its value, and a subclass
+/// reads the attribute of its base unless its own body assigns one.
+#[test]
+fn a_class_attribute_has_the_value_of_the_body() {
+    same_as_cpython(
+        "a_class_attribute_has_the_value_of_the_body",
+        indoc! {"
+            class C:
+                nome: str = 'c'
+                taxa: float = 0.5
+                ativo: bool = True
+                itens: list[int] = []
+                talvez: int | None = None
+
+            class D(C):
+                nome: str = 'd'
+
+            print(C.nome, D.nome, C.taxa, D.taxa, C.ativo, C.itens, D.talvez)
+            print(D.itens is C.itens)
+        "},
+    );
+}
+
+/// An assignment through the class changes the attribute that the class
+/// and its subclasses read, and the field of an object stays.
+#[test]
+fn an_assignment_through_the_class_changes_the_attribute() {
+    same_as_cpython(
+        "an_assignment_through_the_class_changes_the_attribute",
+        indoc! {"
+            class Conta:
+                total: int = 0
+                taxa: float = 0.5
+                saldo: float = 0.0
+
+                def __init__(self, saldo: float) -> None:
+                    self.saldo = saldo
+                    Conta.total += 1
+
+            class Poupanca(Conta):
+                pass
+
+            a = Conta(2.5)
+            b = Poupanca(1.0)
+            Conta.taxa = 0.75
+            Conta.saldo = 9.0
+            print(Conta.total, Poupanca.total, Poupanca.taxa)
+            print(a.saldo, b.saldo, Conta.saldo)
+        "},
+    );
+}
+
+/// The value runs before the read of the class, which raises `NameError`
+/// before the `class` statement.
+#[test]
+fn an_assignment_to_a_class_attribute_reads_the_class_after_the_value() {
+    same_as_cpython(
+        "an_assignment_to_a_class_attribute_reads_the_class_after_the_value",
+        indoc! {"
+            def valor() -> int:
+                print('valor')
+                return 1
+
+            def f() -> None:
+                C.n = valor()
+
+            f()
+
+            class C:
+                n: int = 0
+        "},
+    );
+}
+
+/// An assignment through a subclass gives the subclass an attribute of
+/// its own, which hides the one of the base.
+#[test]
+fn an_assignment_through_a_subclass_to_an_attribute_of_its_base_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class C:
+                n: int = 0
+
+            class D(C):
+                pass
+
+            D.n = 5
+        "}),
+        "an assignment to an attribute of a base of the class"
+    );
+}
+
 #[test]
 fn a_method_takes_self_and_the_arguments() {
     same_as_cpython(

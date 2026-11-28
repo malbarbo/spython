@@ -295,6 +295,8 @@ pub(super) struct Declared<'a> {
     /// The variable of the module that holds the default of each field of
     /// a dataclass that has one. The `class` statement gives it its value.
     pub defaults: Vec<Option<VarId>>,
+    /// The attributes that the body of a class of [`Kind::Plain`] assigns.
+    pub attributes: Vec<Attribute>,
     /// What the class copies, for a copy of a generic class of the prelude.
     pub copy: Option<ClassCopy>,
 }
@@ -327,9 +329,19 @@ impl Declared<'_> {
             str_or_none: None,
             repr_or_none: None,
             defaults: Vec::new(),
+            attributes: Vec::new(),
             copy: None,
         }
     }
+}
+
+/// An attribute that the body of a class assigns. The `class` statement
+/// gives `var`, a variable of the module, its value.
+#[derive(Clone)]
+pub(super) struct Attribute {
+    pub name: String,
+    pub rep: Rep,
+    pub var: VarId,
 }
 
 /// A field without an annotation, with the type that the checker gives
@@ -632,6 +644,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             implicit.is_empty(),
             "a class of the prelude annotates each field"
         );
+        assert!(
+            dataclass_fields(def).all(|node| node.value.is_none()),
+            "a class of the prelude without attributes of the class"
+        );
         // The fields of the base come first.
         let (mut fields, mut shapes) = base.map_or_else(Default::default, |base| {
             let classes = self.classes.borrow();
@@ -663,7 +679,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn declare_fields(&self) -> Result<(), Error> {
         let count = self.classes.borrow().list.len();
         for class in (0..count).map(ClassId::new) {
-            let (def, checked, implicit, base) = {
+            let (def, kind, checked, implicit, base) = {
                 let classes = self.classes.borrow();
                 let declared = classes.get(class);
                 if declared.kind == Kind::Enum || declared.copy.is_some() {
@@ -679,6 +695,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 });
                 (
                     declared.def(),
+                    declared.kind,
                     declared.checked.clone(),
                     declared.implicit.clone(),
                     base,
@@ -687,15 +704,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // The fields of the base come first, and a field that the class
             // declares again keeps its place, with the default of the class.
             let (mut fields, mut defaults, mut shapes) = base.unwrap_or_default();
-            for ((name, shape), node) in checked.into_iter().zip(dataclass_fields(def)) {
+            for (name, shape) in checked {
+                let node = annotation_of(def, &name);
                 let rep = self
                     .rep_of(Some(shape.clone()))
                     .filter(|rep| *rep != Rep::None)
                     .ok_or_else(|| unsupported(node, "a field of this type"))?;
-                let default = node
-                    .value
-                    .as_ref()
-                    .map(|_| self.vars.borrow_mut().add_unnamed(rep));
+                // The value of a field of a class of the plain form is an
+                // attribute of the class, which `__init__` does not read.
+                let default = (node.value.is_some() && kind != Kind::Plain)
+                    .then(|| self.vars.borrow_mut().add_unnamed(rep));
                 match fields.iter().position(|(field, _)| *field == name) {
                     Some(i) => {
                         let inherited = fields.get(i).expect("a field of the base").1;
@@ -730,16 +748,42 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let named = self.is_named_tuple_class(class);
             let tuple =
                 named.then(|| self.tuple_class(fields.iter().map(|(_, rep)| *rep).collect()));
+            let attributes = if kind == Kind::Plain {
+                self.class_attributes(def)?
+            } else {
+                Vec::new()
+            };
             let mut classes = self.classes.borrow_mut();
             let declared = classes.get_mut(class);
             declared.fields = fields;
             declared.defaults = defaults;
             declared.shapes = shapes;
+            declared.attributes = attributes;
             if tuple.is_some() {
                 declared.base = tuple;
             }
         }
         Ok(())
+    }
+
+    /// The attributes that the body of `def`, a class of [`Kind::Plain`],
+    /// assigns, each with the rep of its values and a new global that holds
+    /// its value.
+    fn class_attributes(&self, def: &ast::StmtClassDef) -> Result<Vec<Attribute>, Error> {
+        dataclass_fields(def)
+            .filter(|node| node.value.is_some())
+            .map(|node| {
+                let rep = self
+                    .rep_of(declared_shape(self.model(), node))
+                    .filter(|rep| *rep != Rep::None)
+                    .ok_or_else(|| unsupported(node, "an attribute of a class of this type"))?;
+                Ok(Attribute {
+                    name: node.target.as_name_expr().expect("a name").id.to_string(),
+                    rep,
+                    var: self.vars.borrow_mut().add_unnamed(rep),
+                })
+            })
+            .collect()
     }
 
     /// Declares each method of each class, once each field has its rep.
@@ -1167,13 +1211,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// for the first default that is an object of a dataclass.
     pub(super) fn class_body(&self, def: &ast::StmtClassDef) -> Result<Vec<Stmt>, Error> {
         let class = self.class_of(def)?;
-        let (kind, fields, defaults) = {
+        let (kind, fields, defaults, attributes) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
             (
                 declared.kind,
                 declared.fields.clone(),
                 declared.defaults.clone(),
+                declared.attributes.clone(),
             )
         };
         let mut namespace: Vec<String> = CLASS_NAMESPACE.map(str::to_owned).into();
@@ -1203,7 +1248,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             captures: Vec::new(),
             comprehension: Comprehension::default(),
         });
-        let body = self.class_statements(def, class, &fields, &defaults);
+        let body = self.class_statements(def, class, &fields, &defaults, &attributes);
         let scope = self.scope.take().expect("the scope of the class");
         let (body, mutable) = body?;
         let mut stmts = Vec::new();
@@ -1233,18 +1278,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(stmts)
     }
 
-    /// The code of the body of `def`, the class `class` with `fields` and
-    /// `defaults`, in the scope of the body. The body evaluates the default
-    /// and the annotation of each field, and the `def` of each method
-    /// evaluates the defaults and the annotations of its parameters. The
-    /// second value is the raise of the decorator of a dataclass for the
-    /// first default that is an object of a mutable dataclass.
+    /// The code of the body of `def`, the class `class` with `fields`,
+    /// `defaults` and `attributes`, in the scope of the body. The body
+    /// evaluates the default and the annotation of each field and the
+    /// value of each attribute, and the `def` of each method evaluates the
+    /// defaults and the annotations of its parameters. The second value is
+    /// the raise of the decorator of a dataclass for the first default that
+    /// is an object of a mutable dataclass.
     fn class_statements(
         &self,
         def: &ast::StmtClassDef,
         class: ClassId,
         fields: &[(String, Rep)],
         defaults: &[Option<VarId>],
+        attributes: &[Attribute],
     ) -> Result<(Vec<Stmt>, Option<Stmt>), Error> {
         let mut body = Vec::new();
         let mut mutable = None;
@@ -1263,6 +1310,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
                             .namespace
                             .push(name.id.to_string());
                     }
+                }
+                ast::Stmt::AnnAssign(node)
+                    if let Some(value) = node.value.as_deref()
+                        && let Some(attribute) = attributes.iter().find(|attribute| {
+                            node.target
+                                .as_name_expr()
+                                .is_some_and(|name| name.id == attribute.name)
+                        }) =>
+                {
+                    body.push(self.class_default(
+                        def,
+                        value,
+                        &attribute.name,
+                        attribute.rep,
+                        attribute.var,
+                        &mut mutable,
+                    )?);
+                    self.check_annotations(std::iter::once(&*node.annotation))?;
                 }
                 ast::Stmt::AnnAssign(node) => {
                     let target = node.target.as_name_expr().expect("a name").id.as_str();
@@ -1307,10 +1372,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok((body, mutable))
     }
 
-    /// The assignment of `value`, the default of the field `name` of `def`,
-    /// to `var`, which holds values of `rep`. `mutable` gets the raise of
-    /// the decorator of a dataclass when the default is the first that is
-    /// a list or an object of a mutable dataclass.
+    /// The assignment of `value`, the default of the field `name` of `def`
+    /// or the value of its attribute `name`, to `var`, which holds values
+    /// of `rep`. `mutable` gets the raise of the decorator of a dataclass
+    /// when the default is the first that is a list or an object of a
+    /// mutable dataclass.
     fn class_default(
         &self,
         def: &ast::StmtClassDef,
@@ -1390,7 +1456,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The value of `attr`, an attribute of a class, which has to be a
-    /// member of an `Enum`.
+    /// member of an `Enum` or an attribute that the body of the class or of
+    /// a base assigns.
     pub(super) fn class_attribute(
         &self,
         attr: &ast::ExprAttribute,
@@ -1403,13 +1470,105 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .get(class)
             .members
             .iter()
-            .position(|member| member.name == attr.attr.as_str())
-            .ok_or_else(|| unsupported(attr, "this attribute of a class"))?;
-        let member = Expr::Member {
-            class,
-            member: u32::try_from(member).expect("fewer than 2^32 members"),
+            .position(|member| member.name == attr.attr.as_str());
+        let value = match member {
+            Some(member) => Expr::Member {
+                class,
+                member: u32::try_from(member).expect("fewer than 2^32 members"),
+            },
+            None => {
+                let (var, rep) = self
+                    .inherited_attribute(class, attr.attr.as_str())
+                    .ok_or_else(|| unsupported(attr, "this attribute of a class"))?;
+                Expr::Load {
+                    place: Place::Global(var),
+                    rep,
+                    check: None,
+                }
+            }
         };
-        self.after(Binding::Class(class), name, member)
+        self.after(Binding::Class(class), name, value)
+    }
+
+    /// The global and the rep of the attribute `name` of the nearest class
+    /// among `class` and its bases whose body assigns it.
+    fn inherited_attribute(&self, class: ClassId, name: &str) -> Option<(VarId, Rep)> {
+        let classes = self.classes.borrow();
+        classes.chain(class).find_map(|class| {
+            (classes.get(class).attributes.iter())
+                .find(|attribute| attribute.name == name)
+                .map(|attribute| (attribute.var, attribute.rep))
+        })
+    }
+
+    /// The assignment of `value` to `attr`, an attribute that the body of
+    /// `class` assigns, which `name` reads. The class has to have a value
+    /// once `value` runs.
+    pub(super) fn assign_class_attribute(
+        &self,
+        attr: &ast::ExprAttribute,
+        name: &ast::ExprName,
+        class: ClassId,
+        value: Expr,
+    ) -> Result<Stmt, Error> {
+        let (var, rep) = self.own_attribute(attr, class)?;
+        let value = self
+            .coerce(value, rep)
+            .ok_or_else(|| unsupported(attr, "an attribute with values of two types"))?;
+        let value = match self.global_check(name)? {
+            // CPython reads the name of the class after the value.
+            Some(check) => {
+                let mut stmts = Vec::new();
+                let (held, rep) = self.hold(&mut stmts, value);
+                Expr::Block {
+                    stmts,
+                    value: Box::new(Expr::After {
+                        binding: Binding::Class(class),
+                        check,
+                        value: Box::new(Expr::Load {
+                            place: held,
+                            rep,
+                            check: None,
+                        }),
+                    }),
+                }
+            }
+            None => value,
+        };
+        Ok(Stmt::Assign {
+            targets: vec![Place::Global(var)],
+            value,
+        })
+    }
+
+    /// The global and the rep of `attr`, an attribute that the body of
+    /// `class` assigns. An assignment to an attribute that only a base
+    /// assigns gives the class an attribute of its own, which the compiler
+    /// does not do.
+    pub(super) fn own_attribute(
+        &self,
+        attr: &ast::ExprAttribute,
+        class: ClassId,
+    ) -> Result<(VarId, Rep), Error> {
+        let classes = self.classes.borrow();
+        let own = classes
+            .get(class)
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == attr.attr.as_str());
+        match own {
+            Some(attribute) => Ok((attribute.var, attribute.rep)),
+            None if self
+                .inherited_attribute(class, attr.attr.as_str())
+                .is_some() =>
+            {
+                Err(unsupported(
+                    attr,
+                    "an assignment to an attribute of a base of the class",
+                ))
+            }
+            None => Err(unsupported(attr, "this target")),
+        }
     }
 
     /// The value of `attr`, an attribute of an object of `class`, which
@@ -1451,6 +1610,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         attr: &ast::ExprAttribute,
         value: Expr,
     ) -> Result<Stmt, Error> {
+        if let ast::Expr::Name(name) = &*attr.value
+            && let Some(class) = self.class_named(&attr.value, name)
+        {
+            return self.assign_class_attribute(attr, name, class, value);
+        }
         if let Some(types) = self.uniform_union(&attr.value) {
             return self.assign_union_field(attr, value, types);
         }
@@ -3551,6 +3715,28 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         .ok_or_else(|| unsupported(stmt, "a field of this type"))?;
                     checked.push((name, shape));
                 }
+                // An annotation with a value gives the class an attribute,
+                // and it also declares a field when a method assigns the
+                // name on `self`.
+                ast::Stmt::AnnAssign(
+                    field @ ast::StmtAnnAssign {
+                        target,
+                        value: Some(_),
+                        simple: true,
+                        ..
+                    },
+                ) if target.is_name_expr() => {
+                    let name = target.as_name_expr().expect("a name").id.to_string();
+                    if info
+                        .instance_attributes
+                        .iter()
+                        .any(|attribute| attribute.name == name)
+                    {
+                        let shape = declared_shape(self.model(), field)
+                            .ok_or_else(|| unsupported(stmt, "a field of this type"))?;
+                        checked.push((name, shape));
+                    }
+                }
                 ast::Stmt::FunctionDef(method) if self.is_overload(method) => {}
                 // The compiler calls no special method other than `__init__`
                 // for an operator or a builtin yet.
@@ -3582,23 +3768,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .flat_map(|base| classes.chain(base))
                 .map(|class| {
                     let declared = classes.get(class);
-                    (declared.def(), declared.implicit.clone())
+                    (
+                        declared.def(),
+                        declared.checked.clone(),
+                        declared.implicit.clone(),
+                    )
                 })
                 .collect();
             chain.into_iter().rev().collect()
         };
-        for (ancestor, implicit) in ancestors {
-            for node in dataclass_fields(ancestor) {
-                let name = node.target.as_name_expr().expect("a name").id.as_str();
-                add(&mut fields, name, node.range());
+        for (ancestor, checked, implicit) in ancestors {
+            for (name, _) in checked {
+                add(&mut fields, &name, annotation_of(ancestor, &name).range());
             }
             for field in implicit {
                 add(&mut fields, &field.name, field.range);
             }
         }
         let inherited = fields.len();
-        for (node, (name, _)) in dataclass_fields(def).zip(&checked) {
-            add(&mut fields, name, node.range());
+        for (name, _) in &checked {
+            add(&mut fields, name, annotation_of(def, name).range());
         }
         let mut implicit = Vec::new();
         for attribute in &info.instance_attributes {
@@ -3948,14 +4137,22 @@ fn dataclass_fields(def: &ast::StmtClassDef) -> impl Iterator<Item = &ast::StmtA
 
 /// The range of the declaration of the field `name` in `def`, a dataclass.
 fn field_declaration(def: &ast::StmtClassDef, name: &str) -> Option<TextRange> {
-    dataclass_fields(def)
-        .find(|field| {
-            field
-                .target
-                .as_name_expr()
-                .is_some_and(|target| target.id == name)
-        })
-        .map(Ranged::range)
+    find_annotation(def, name).map(Ranged::range)
+}
+
+/// The annotation of `name` in the body of `def`.
+fn find_annotation<'d>(def: &'d ast::StmtClassDef, name: &str) -> Option<&'d ast::StmtAnnAssign> {
+    dataclass_fields(def).find(|field| {
+        field
+            .target
+            .as_name_expr()
+            .is_some_and(|target| target.id == name)
+    })
+}
+
+/// The annotation of `name` in the body of `def`, which annotates it.
+fn annotation_of<'d>(def: &'d ast::StmtClassDef, name: &str) -> &'d ast::StmtAnnAssign {
+    find_annotation(def, name).expect("an annotation in the body of the class")
 }
 
 /// Returns `true` if `expr` is an `int` literal, or the minus of one,

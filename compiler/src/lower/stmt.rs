@@ -242,6 +242,23 @@ impl<'a> Lowering<'a, '_> {
             }
             ast::Stmt::AugAssign(a)
                 if let ast::Expr::Attribute(attr) = &*a.target
+                    && let ast::Expr::Name(name) = &*attr.value
+                    && let Some(class) = self.class_named(&attr.value, name) =>
+            {
+                let (var, rep) = self.own_attribute(attr, class)?;
+                let left = self.class_attribute(attr, name, class)?;
+                let right = self.expr(&a.value)?;
+                let value = self.augmented(a, a.op, (left, &a.target), (right, &a.value))?;
+                let value = self
+                    .coerce(value, rep)
+                    .ok_or_else(|| unsupported(attr, "an attribute with values of two types"))?;
+                Ok(Some(Stmt::Assign {
+                    targets: vec![Place::Global(var)],
+                    value,
+                }))
+            }
+            ast::Stmt::AugAssign(a)
+                if let ast::Expr::Attribute(attr) = &*a.target
                     && let Some(types) = self.uniform_union(&attr.value) =>
             {
                 self.augmented_union_field(a, attr, types).map(Some)
