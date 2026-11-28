@@ -1972,11 +1972,11 @@ impl Reprs {
     /// the values in `a` and `b` are both objects of exactly that class, and
     /// goes on otherwise.
     fn same_class(
-        &mut self,
+        &self,
         f: &mut FuncState,
         (a, b): (LocalIdx, LocalIdx),
         classes: &[ClassId],
-        arm: &mut dyn FnMut(&mut Self, &mut FuncState, usize),
+        arm: &mut dyn FnMut(&mut FuncState, usize),
     ) {
         let id = f.temp(ValType::I32);
         f.ins().local_get(a);
@@ -1988,7 +1988,7 @@ impl Reprs {
         f.ins().local_get(id);
         f.free(id);
         let ids = self.layout.ids_of(classes.iter().copied());
-        dispatch::by_id(f, &ids, false, &mut |f, i| arm(self, f, i));
+        dispatch::by_id(f, &ids, false, arm);
         f.end();
     }
 
@@ -1998,11 +1998,11 @@ impl Reprs {
         let mut f = FuncState::new(2);
         let (a, b) = (f.param(0), f.param(1));
         let classes: Vec<ClassId> = eqs.iter().map(|(class, _)| *class).collect();
-        self.same_class(&mut f, (a, b), &classes, &mut |reprs, f, i| {
+        self.same_class(&mut f, (a, b), &classes, &mut |f, i| {
             let (class, eq) = *eqs.get(i).expect("a class of an arm");
             for value in [a, b] {
                 f.ins().local_get(value);
-                dispatch::as_exact(f, &reprs.layout, class);
+                dispatch::as_exact(f, &self.layout, class);
             }
             f.ins().call(eq).return_();
         });
@@ -2056,12 +2056,11 @@ impl Reprs {
         f.free(strs);
         // Two objects of a copy, as two `dict`s of the same types, compare
         // with the `__eq__` of the copy.
-        let copy_eqs = self.copy_eqs.clone();
-        let classes: Vec<ClassId> = copy_eqs.iter().map(|(class, _)| *class).collect();
-        self.same_class(&mut f, (a, b), &classes, &mut |reprs, f, i| {
-            let (class, eq) = *copy_eqs.get(i).expect("a class of an arm");
+        let classes: Vec<ClassId> = self.copy_eqs.iter().map(|(class, _)| *class).collect();
+        self.same_class(&mut f, (a, b), &classes, &mut |f, i| {
+            let (class, eq) = *self.copy_eqs.get(i).expect("a class of an arm");
             f.ins().local_get(a);
-            dispatch::as_exact(f, &reprs.layout, class);
+            dispatch::as_exact(f, &self.layout, class);
             f.ins()
                 .local_get(b)
                 .call(eq)
