@@ -348,6 +348,112 @@ fn a_field_of_each_type_may_have_no_value() {
     }
 }
 
+/// A `del` takes the value of a field of each type, which a read misses
+/// until an assignment gives the field a value again.
+#[test]
+fn a_del_takes_the_value_of_a_field_of_each_type() {
+    for field in [
+        "numero", "decimal", "logico", "texto", "talvez", "objeto", "opcional", "uniao", "extra",
+    ] {
+        same_as_cpython(
+            &format!("a_del_takes_the_value_of_a_field_of_each_type_{field}"),
+            &formatdoc! {"
+                class No:
+                    pass
+
+                class Base:
+                    numero: int
+                    decimal: float
+                    logico: bool
+                    texto: str
+                    talvez: str | None
+                    objeto: No
+                    opcional: No | None
+                    uniao: int | str | None
+
+                    def __init__(self) -> None:
+                        self.numero = -1073741824
+                        self.decimal = 0.0
+                        self.logico = False
+                        self.texto = ''
+                        self.talvez = None
+                        self.objeto = No()
+                        self.opcional = None
+                        self.uniao = None
+
+                class Filho(Base):
+                    extra: float
+
+                    def __init__(self) -> None:
+                        super().__init__()
+                        self.extra = -0.0
+
+                x = Filho()
+                del x.numero, x.decimal, x.logico, x.texto, x.talvez
+                del x.objeto, x.opcional, x.uniao, x.extra
+                x.numero = 1
+                x.decimal = 2.5
+                x.logico = True
+                x.texto = 'a'
+                x.talvez = 'b'
+                x.objeto = No()
+                x.opcional = No()
+                x.uniao = 'c'
+                x.extra = 3.5
+                print(x.numero, x.decimal, x.logico, x.texto, x.talvez, isinstance(x.objeto, No), isinstance(x.opcional, No), x.uniao, x.extra)
+                del x.{field}
+                print(x.{field})
+            "},
+        );
+    }
+}
+
+/// A `del` of a field without a value raises `AttributeError` without a
+/// suggestion.
+#[test]
+fn a_del_of_a_field_without_a_value_raises_attribute_error() {
+    same_as_cpython(
+        "a_del_of_a_field_without_a_value_raises_attribute_error",
+        indoc! {"
+            class Conta:
+                def __init__(self) -> None:
+                    self.saldo = 1
+
+                def zera(self) -> None:
+                    del self.saldo
+
+            def apaga(conta: Conta) -> None:
+                del  conta.saldo
+
+            c = Conta()
+            c.zera()
+            c.saldo = 2
+            apaga(c)
+            print(1)
+            apaga(c)
+        "},
+    );
+}
+
+/// A `del` of a field of a dataclass would reach a method that the
+/// dataclass writes, which reads the field.
+#[test]
+fn a_del_of_a_field_of_a_dataclass_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            from dataclasses import dataclass
+
+            @dataclass
+            class Ponto:
+                x: int
+
+            p = Ponto(1)
+            del p.x
+        "}),
+        "a del of this target"
+    );
+}
+
 /// A read in `__init__` of a field without a value yet raises
 /// `AttributeError`, as does the `__init__` of a subclass that reads a field
 /// of the base before the `__init__` of the base.

@@ -639,18 +639,24 @@ impl Reprs {
     pub fn empty_object(&self, f: &mut FuncState, class: ClassId) {
         self.push_class_id(f, class);
         let fields = self.empty_fields.get(class.index()).expect("a class");
-        for (ty, absent) in fields {
-            match (absent, ty) {
-                (Some(Absent::I32(value)), _) => {
-                    f.ins().i32_const(*value);
-                }
-                (Some(Absent::Sentinel(sentinel)), _) => {
-                    f.ins().global_get(*sentinel);
-                }
-                (Some(Absent::Null) | None, ty) => zero(&mut f.ins(), *ty, self.str.type_index()),
-            }
+        for place in fields {
+            self.push_absent(f, *place);
         }
         f.ins().struct_new(self.layout.exact(class));
+    }
+
+    /// Pushes the value of a place of `ty` that has no value, as `absent`
+    /// shows, or the null or the zero of `ty` without `absent`.
+    fn push_absent(&self, f: &mut FuncState, (ty, absent): (ValType, Option<Absent>)) {
+        match absent {
+            Some(Absent::I32(value)) => {
+                f.ins().i32_const(value);
+            }
+            Some(Absent::Sentinel(sentinel)) => {
+                f.ins().global_get(sentinel);
+            }
+            Some(Absent::Null) | None => zero(&mut f.ins(), ty, self.str.type_index()),
+        }
     }
 
     /// The types of the classes of the program.
@@ -683,6 +689,32 @@ impl Reprs {
             .struct_set(ty, flag);
         f.free(object);
         f.free(value);
+    }
+
+    /// Pops an object of `class` and takes the value of its field at
+    /// `field`, an optional field. A field with a flag drops its value too,
+    /// so the object keeps no reference alive.
+    pub fn clear_field(&self, f: &mut FuncState, class: ClassId, field: u32) {
+        let slot = self
+            .layout
+            .slot(class, field)
+            .expect("an optional field has a value");
+        let ty = self.class(class);
+        let place = *self.place(class, slot);
+        let Some(flag) = self.layout.flag(class, field) else {
+            self.push_absent(f, place);
+            f.ins().struct_set(ty, slot);
+            return;
+        };
+        let object = f.temp(ty.ref_to(true));
+        f.ins().local_tee(object);
+        self.push_absent(f, place);
+        f.ins()
+            .struct_set(ty, slot)
+            .local_get(object)
+            .i32_const(0)
+            .struct_set(ty, flag);
+        f.free(object);
     }
 
     /// Pops an object of `class` and pushes whether its field at `field`,

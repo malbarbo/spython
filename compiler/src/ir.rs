@@ -383,6 +383,13 @@ pub(crate) enum Stmt {
         field: u32,
         value: Expr,
     },
+    /// Takes the value of the field at `field` of an object of `class`, a
+    /// field that may have no value, as `del` does.
+    ClearField {
+        object: Expr,
+        class: ClassId,
+        field: u32,
+    },
     /// Sets the field at `field` of an object of `class` to the value, which
     /// reads the object again with [`Expr::Target`]. The object runs once,
     /// before the value, as in `t.x += v`.
@@ -1758,6 +1765,7 @@ impl Stmt {
                 v.expr(object);
                 v.expr(value);
             }
+            Stmt::ClearField { object, .. } => v.expr(object),
             Stmt::StrSet {
                 builder,
                 index,

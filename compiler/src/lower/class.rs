@@ -9,7 +9,7 @@ use std::convert::Infallible;
 
 use ruff_db::files::File;
 use ruff_python_ast as ast;
-use ruff_python_ast::visitor::{Visitor, walk_expr};
+use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use ty_module_resolver::KnownModule;
 use ty_python_semantic::types::KnownClass;
@@ -201,19 +201,32 @@ impl<'a> Classes<'a> {
             .any(|other| other != class && self.chain(other).any(|c| c == class))
     }
 
+    /// Returns `true` if the body of `class` declares the field `name`,
+    /// `false` otherwise.
+    fn declares(&self, class: ClassId, name: &str) -> bool {
+        let declared = self.get(class);
+        declared.checked.iter().any(|(field, _)| field == name)
+            || declared.implicit.iter().any(|field| field.name == name)
+    }
+
+    /// Returns `true` if a `del` may delete the field `name` of an object
+    /// of `class`, `false` otherwise. Only a class of [`Kind::Plain`] lets
+    /// a field have no value, and the object may be of a subclass.
+    pub fn deletable(&self, class: ClassId, name: &str) -> bool {
+        let plain = |class: ClassId| self.get(class).kind == Kind::Plain;
+        self.chain(class).all(plain)
+            && self.descendants(class).into_iter().all(plain)
+            && self.chain(class).any(|class| self.declares(class, name))
+    }
+
     /// The fields that may have no value, each with the class whose body
     /// declares it first, in the order of the classes and of the fields.
     fn unset_fields(&self) -> Vec<(ClassId, String)> {
-        let declares = |class: ClassId, name: &str| {
-            let declared = self.get(class);
-            declared.checked.iter().any(|(field, _)| field == name)
-                || declared.implicit.iter().any(|field| field.name == name)
-        };
         let mut found: Vec<(ClassId, String)> = Vec::new();
         for class in (0..self.list.len()).map(ClassId::new) {
             for name in &self.get(class).unset {
                 let owner = (self.chain(class))
-                    .filter(|class| declares(*class, name))
+                    .filter(|class| self.declares(*class, name))
                     .last()
                     .expect("a class that declares the field");
                 found.push((owner, name.clone()));
@@ -300,7 +313,7 @@ pub(super) struct Declared<'a> {
     pub implicit: Vec<Implicit>,
     /// The fields, of the class or of a base, that the `__init__` of a
     /// class of [`Kind::Plain`] may leave without a value where a read may
-    /// see them.
+    /// see them, or that a `del` deletes on an object of the class.
     pub unset: Vec<String>,
     /// The type of each field, in the order of `fields`.
     pub shapes: Vec<Shape>,
@@ -770,6 +783,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// checker gives the rep of its values, once every class of the module
     /// has an id.
     pub(super) fn declare_fields(&self) -> Result<(), Error> {
+        for attr in deleted_attributes(self.unit.get().suite) {
+            let name = attr.attr.as_str();
+            if let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), &*attr.value)) {
+                let mut classes = self.classes.borrow_mut();
+                if classes.deletable(class, name) {
+                    classes.get_mut(class).unset.push(name.to_owned());
+                }
+            }
+        }
         let unset = self.classes.borrow().unset_fields();
         let count = self.classes.borrow().list.len();
         for class in (0..count).map(ClassId::new) {
@@ -1740,6 +1762,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let mut stmts = Vec::new();
         let held = self.hold(&mut stmts, object);
+        stmts.push(self.with_value(attr, held, class, field, Vec::new())?);
+        Ok(Expr::Block {
+            stmts,
+            value: Box::new(self.field_at(read(held), class, field as usize)),
+        })
+    }
+
+    /// The statement that runs `then` when the field `attr` of the object
+    /// in `held`, the field at `field` of `class`, has a value, and raises
+    /// `AttributeError` otherwise.
+    fn with_value(
+        &self,
+        attr: &ast::ExprAttribute,
+        held: (Place, Rep),
+        class: ClassId,
+        field: u32,
+        then: Vec<Stmt>,
+    ) -> Result<Stmt, Error> {
         let site = self.site(attr.range());
         let text = Expr::Concat {
             left: Box::new(Expr::Concat {
@@ -1753,23 +1793,53 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ))),
             site,
         };
-        stmts.push(Stmt::If {
+        Ok(Stmt::If {
             cond: Expr::HasValue {
                 object: Box::new(read(held)),
                 class,
                 field,
             },
-            then: Vec::new(),
+            then,
             else_: vec![Stmt::Raise {
                 class: Class::AttributeError,
                 arg: Some(text),
                 site,
             }],
-        });
-        Ok(Expr::Block {
-            stmts,
-            value: Box::new(self.field_at(read(held), class, field as usize)),
         })
+    }
+
+    /// The `del` of `attr`, a field of an object of a class of
+    /// [`Kind::Plain`] that may have no value. The `AttributeError` of
+    /// CPython for a field without a value suggests no name here.
+    pub(super) fn delete_field(&self, attr: &ast::ExprAttribute) -> Result<Stmt, Error> {
+        let class = match self.rep_of(expr_shape(self.model(), &*attr.value)) {
+            Some(Rep::Object(class)) => class,
+            _ => return Err(unsupported(attr, "a del of this target")),
+        };
+        let (field, _) = self.field_of(attr, class)?;
+        // A field that the scan of the `del`s missed, as in a doctest, has
+        // no way to show that it has no value.
+        let deletable = self.classes.borrow().deletable(class, attr.attr.as_str());
+        if !deletable || !self.is_optional(class, field) {
+            return Err(unsupported(attr, "a del of this target"));
+        }
+        let text = format!(
+            "'NoneType' object has no attribute '{}' and no __dict__ for setting new attributes",
+            attr.attr
+        );
+        let object = self.not_none(self.expr(&attr.value)?, text, attr);
+        let mut stmts = Vec::new();
+        let held = self.hold(&mut stmts, object);
+        let clear = Stmt::ClearField {
+            object: read(held),
+            class,
+            field,
+        };
+        stmts.push(self.with_value(attr, held, class, field, vec![clear])?);
+        Ok(Stmt::Expr(Expr::Block {
+            stmts,
+            value: Box::new(Expr::None),
+        }))
     }
 
     /// Returns `true` if the field at `field` of `class` may have no
@@ -4055,6 +4125,23 @@ impl Lowering<'_, '_> {
             .get(name)
             .is_some_and(|end| *end <= start)
     }
+}
+
+/// The attributes that each `del` of `suite` deletes, in the functions and
+/// the classes of `suite` too.
+fn deleted_attributes(suite: &[ast::Stmt]) -> Vec<&ast::ExprAttribute> {
+    struct Deletes<'a>(Vec<&'a ast::ExprAttribute>);
+    impl<'a> Visitor<'a> for Deletes<'a> {
+        fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
+            if let ast::Stmt::Delete(d) = stmt {
+                (self.0).extend(d.targets.iter().filter_map(ast::Expr::as_attribute_expr));
+            }
+            walk_stmt(self, stmt);
+        }
+    }
+    let mut deletes = Deletes(Vec::new());
+    deletes.visit_body(suite);
+    deletes.0
 }
 
 /// The end of the first statement of `suite` that binds each name, out of

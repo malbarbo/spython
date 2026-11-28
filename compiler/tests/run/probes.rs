@@ -169,11 +169,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
         "a diagnostic of the checker, in 7k",
     ),
     (
-        "o_del_attr",
-        Unsupported,
-        "a diagnostic of the checker, in 7k",
-    ),
-    (
         "o_delattr",
         Unsupported,
         "a diagnostic of the checker, in 7k",

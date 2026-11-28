@@ -544,6 +544,14 @@ impl<'a> Emitter<'a> {
                 f.free(temp);
                 self.reprs.set_field(f, *class, *field);
             }
+            Stmt::ClearField {
+                object,
+                class,
+                field,
+            } => {
+                self.expr(f, object);
+                self.reprs.clear_field(f, *class, *field);
+            }
             Stmt::UpdateField {
                 object,
                 class,

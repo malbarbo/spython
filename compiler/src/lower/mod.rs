@@ -237,6 +237,8 @@ struct Unit<'a, 'db> {
     /// The name of the module of the prelude that the file is, and `None`
     /// for the file of the program.
     prelude: Option<&'a str>,
+    /// The statements of the module.
+    suite: &'a [ast::Stmt],
     /// The functions of a module of the prelude, by name.
     defs: HashMap<&'a str, &'a ast::StmtFunctionDef>,
     /// The classes of a module of the prelude, by name.
@@ -276,6 +278,7 @@ impl<'a, 'db> Unit<'a, 'db> {
             lines: FileLines::new(loaded.source.as_str()),
             path,
             prelude,
+            suite: loaded.module.suite(),
             defs,
             classes,
             imported,

@@ -397,6 +397,20 @@ impl<'a> Lowering<'a, '_> {
                 }
                 self.import(stmt, &i.names, true)
             }
+            // CPython deletes each target in order, after the targets
+            // before it.
+            ast::Stmt::Delete(d) => {
+                let stmts = (d.targets.iter())
+                    .map(|target| match target {
+                        ast::Expr::Attribute(attr) => self.delete_field(attr),
+                        target => Err(unsupported(target, "a del of this target")),
+                    })
+                    .collect::<Result<_, _>>()?;
+                Ok(Some(Stmt::Expr(Expr::Block {
+                    stmts,
+                    value: Box::new(Expr::None),
+                })))
+            }
             _ => Err(unsupported(stmt, "this statement")),
         }
     }
