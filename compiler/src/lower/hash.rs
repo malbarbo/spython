@@ -17,8 +17,9 @@ enum Source {
     /// The method `__hash__` of the program.
     Method(FuncId),
     /// The method `hash` of a copy of the class `Tuple` of the prelude,
-    /// which gives a `hash`.
-    Copy(FuncId),
+    /// which gives a `hash`. The copy declares its method when a call asks
+    /// for it, so the variant holds the class that has the method.
+    Copy(ClassId),
     /// The fields of a frozen dataclass or the items of a tuple, as a
     /// tuple of them.
     Fields(ClassId),
@@ -235,11 +236,8 @@ impl Lowering<'_, '_> {
             if let Some(method) = classes.own_method(class, "__hash__") {
                 return Source::Method(method.func());
             }
-            // A copy declares its method when a call asks for it.
             if classes.get(class).copy.is_some() && classes.own_method(class, "hash").is_some() {
-                drop(classes);
-                let func = self.method_func(class, "hash").expect("a method hash");
-                return Source::Copy(func);
+                return Source::Copy(class);
             }
             let eq = classes.own_method(class, "__eq__").is_some();
             match classes.get(class).kind {
@@ -282,8 +280,8 @@ impl Lowering<'_, '_> {
     /// Each class whose `hash` comes from the same class shares it.
     pub(super) fn exact_hash(&self, class: ClassId) -> Result<FuncId, Error> {
         let owner = match self.hash_source(class) {
-            Source::Method(func) | Source::Copy(func) => self.receiver(func),
-            Source::Fields(owner) | Source::Name(owner) => owner,
+            Source::Method(func) => self.receiver(func),
+            Source::Copy(owner) | Source::Fields(owner) | Source::Name(owner) => owner,
             // A field of a tuple in the `hash` of a uniform value may be an
             // object without a `hash`, which raises, or with the `hash` of
             // its identity.
@@ -324,8 +322,8 @@ impl Lowering<'_, '_> {
             Source::Method(func) => Expr::Hash(Box::new(
                 self.int_call(func, vec![param(0, Rep::Object(owner))]),
             )),
-            Source::Copy(func) => generated_call(
-                func,
+            Source::Copy(class) => generated_call(
+                self.method_func(class, "hash").expect("a method hash"),
                 vec![param(0, Rep::Object(owner))],
                 Rep::Hash,
                 Site::NONE,
