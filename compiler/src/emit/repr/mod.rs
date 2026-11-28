@@ -525,7 +525,7 @@ impl Reprs {
 
     /// Pushes the id of `class`, which a new object of `class` takes before
     /// its fields.
-    pub fn class_id(&self, f: &mut FuncState, class: ClassId) {
+    pub fn push_class_id(&self, f: &mut FuncState, class: ClassId) {
         f.ins().i32_const(self.layout.id(class));
     }
 
@@ -539,7 +539,7 @@ impl Reprs {
     /// Pushes a new object of `class` whose fields have no value, which are
     /// the null or the zero of their types.
     pub fn empty_object(&self, f: &mut FuncState, class: ClassId) {
-        self.class_id(f, class);
+        self.push_class_id(f, class);
         let fields = self.empty_fields.get(class.index()).expect("a class");
         for ty in fields {
             match ty {
