@@ -827,8 +827,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The name of the class of `value`, the argument at `node`, as
-    /// `type(x).__name__` gives it.
-    fn type_name(&self, value: Expr, node: &ast::Expr) -> Result<Expr, Error> {
+    /// `type(x).__name__` gives it. `site` is the site of the call of the
+    /// function that tests the class.
+    pub(super) fn type_name(
+        &self,
+        value: Expr,
+        node: &ast::Expr,
+        site: Site,
+    ) -> Result<Expr, Error> {
         let rep = value.rep();
         let fixed = match rep {
             Rep::Int => Some("int"),
@@ -850,7 +856,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         self.late_call(
             node,
-            (vec![value], Rep::Str, Site::NONE),
+            (vec![value], Rep::Str, site),
             found,
             classes,
             move |this, classes| Ok(this.type_name_body(rep, classes)),
@@ -1244,7 +1250,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .first()
                     .expect("type_name has an argument");
                 let value = arg().expect("type_name has an argument");
-                return self.type_name(*value, node);
+                return self.type_name(*value, node, Site::NONE);
             }
             "kind_of" => arg().map(|value| self.kind_of(*value)),
             "special" | "reflected" | "inplace" | "reflected_first" | "object_eq"

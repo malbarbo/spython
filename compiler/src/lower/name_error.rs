@@ -185,6 +185,10 @@ impl<'a> Lowering<'a, '_> {
         if let Some(binding) = self_attr {
             flag(binding, false);
         }
+        let self_field = self_attr.map(|_| match scope.as_ref()?.vars.find("self")? {
+            (_, Rep::Object(class)) => Some((class, classes.optional_named(class, name)?)),
+            _ => None,
+        });
         let (import, or_import) = if names::STDLIB_MODULES.binary_search(&name).is_ok() {
             (
                 format!(". Did you forget to import '{name}'?"),
@@ -197,6 +201,7 @@ impl<'a> Lowering<'a, '_> {
             text: format!("{base}{import}"),
             suggested: (format!("{base}. Did you mean: '"), format!("'?{or_import}")),
             self_attr: self_attr.map(|binding| (binding, format!("self.{name}"))),
+            self_field: self_field.flatten(),
             limit,
             groups,
         }

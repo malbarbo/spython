@@ -1,14 +1,12 @@
-//! The proof that an `__init__` assigns each field of its object before it
-//! reads the field and before `self` goes anywhere else, as the definite
-//! assignment of Java does. A field without a value raises
-//! `AttributeError` in CPython, and the struct has no such state.
+//! The fields that an `__init__` may leave without a value where a read
+//! may see them, as the definite assignment of Java finds. A read of such a
+//! field tests for a value and raises `AttributeError` without one.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
 use ruff_python_ast as ast;
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
-use ruff_text_size::{Ranged, TextRange};
 
 use super::flow::{is_pattern, pattern_elts};
 use super::unsupported;
@@ -20,25 +18,25 @@ use crate::Error;
 pub(super) struct Base<'f> {
     /// The fields that the `__init__` of the base assigns, which are the
     /// first fields of the subclass.
-    pub fields: &'f [(&'f str, TextRange)],
+    pub fields: &'f [&'f str],
     /// `true` when the `__init__` of the base lets `self` escape, where a
     /// method of the subclass may read a field of the subclass.
     pub escapes: bool,
 }
 
-/// Checks that `init` assigns each field of `fields`, each with the node
-/// of its annotation, in every path, before a read of the field and
-/// before `self` escapes. `self` escapes in an argument, in an assignment
-/// to another variable or field, in `super()`, and in any use other than
-/// the read or the assignment of a field. `super().__init__(...)` as a
-/// statement assigns the fields of `base`, and lets `self` escape when the
-/// `__init__` of the base does. Returns `true` if `self` may escape,
-/// `false` otherwise.
+/// Whether `self` may escape from `init`, and the fields of `fields` that
+/// `init` may leave without a value at a read of the field, where `self`
+/// escapes, or where `init` returns. `self` escapes in an argument, in an
+/// assignment to another variable or field, in `super()`, and in any use
+/// other than the read or the assignment of a field. `super().__init__(...)`
+/// as a statement assigns the fields of `base`, and lets `self` escape when
+/// the `__init__` of the base does. The fields come in the order of
+/// `fields`.
 pub(super) fn check_init(
     init: &ast::StmtFunctionDef,
-    fields: &[(&str, TextRange)],
+    fields: &[&str],
     base: Base,
-) -> Result<bool, Error> {
+) -> Result<(bool, Vec<String>), Error> {
     let receiver = init
         .parameters
         .args
@@ -51,19 +49,26 @@ pub(super) fn check_init(
         fields,
         base,
         escaped: Cell::new(false),
+        unset: RefCell::new(HashSet::new()),
     };
     let after = check.body(&init.body, Some(HashSet::new()))?;
-    check.all_assigned(after.as_ref())?;
-    Ok(check.escaped.get())
+    check.all_assigned(after.as_ref());
+    let unset = check.unset.borrow();
+    let unset = (fields.iter())
+        .filter(|name| unset.contains(*name))
+        .map(|name| (*name).to_owned());
+    Ok((check.escaped.get(), unset.collect()))
 }
 
 struct Check<'a> {
     /// The name of the first parameter of `__init__`.
     receiver: &'a str,
-    fields: &'a [(&'a str, TextRange)],
+    fields: &'a [&'a str],
     base: Base<'a>,
     /// Whether `self` escaped somewhere.
     escaped: Cell<bool>,
+    /// The fields that a read may see without a value.
+    unset: RefCell<HashSet<&'a str>>,
 }
 
 /// The fields that have a value at a point of the code, and `None` at a
@@ -91,9 +96,9 @@ impl<'a> Check<'a> {
                             .fields
                             .get(self.base.fields.len()..)
                             .unwrap_or_default();
-                        self.escapes_with(call.range(), &assigned, own)?;
+                        self.escapes_with(&assigned, own);
                     }
-                    assigned.extend(self.base.fields.iter().map(|(name, _)| *name));
+                    assigned.extend(self.base.fields);
                 }
                 None => self.reads(&e.value, &assigned)?,
             },
@@ -150,7 +155,7 @@ impl<'a> Check<'a> {
                 if let Some(value) = &r.value {
                     self.reads(value, &assigned)?;
                 }
-                self.all_assigned(Some(&assigned))?;
+                self.all_assigned(Some(&assigned));
                 return Ok(None);
             }
             ast::Stmt::Raise(r) => {
@@ -165,11 +170,11 @@ impl<'a> Check<'a> {
             stmt => {
                 let mut uses = Uses {
                     receiver: self.receiver,
-                    found: None,
+                    found: false,
                 };
                 uses.visit_stmt(stmt);
-                if let Some(range) = uses.found {
-                    self.escapes(range, &assigned)?;
+                if uses.found {
+                    self.escapes(&assigned);
                 }
             }
         }
@@ -204,7 +209,7 @@ impl<'a> Check<'a> {
         let is_self =
             matches!(&*attr.value, ast::Expr::Name(name) if name.id.as_str() == self.receiver);
         let field = attr.attr.as_str();
-        (is_self && self.fields.iter().any(|(name, _)| *name == field)).then_some(field)
+        (is_self && self.fields.contains(&field)).then_some(field)
     }
 
     /// Checks each use of `self` in `expr`, with the fields in `assigned`.
@@ -229,44 +234,29 @@ impl<'a> Check<'a> {
         Ok(())
     }
 
-    /// Checks that `self` may escape at `range`, with the fields in
-    /// `assigned`.
-    fn escapes(&self, range: TextRange, assigned: &HashSet<&str>) -> Result<(), Error> {
-        self.escapes_with(range, assigned, self.fields)
+    /// Notes that `self` escapes with the fields in `assigned`.
+    fn escapes(&self, assigned: &HashSet<&str>) {
+        self.escapes_with(assigned, self.fields);
     }
 
-    /// Checks that `self` may escape at `range` where a method may read
-    /// `fields`, with the fields in `assigned`.
-    fn escapes_with(
-        &self,
-        range: TextRange,
-        assigned: &HashSet<&str>,
-        fields: &[(&str, TextRange)],
-    ) -> Result<(), Error> {
+    /// Notes that `self` escapes where a method may read `fields`, with the
+    /// fields in `assigned`.
+    fn escapes_with(&self, assigned: &HashSet<&str>, fields: &'a [&'a str]) {
         self.escaped.set(true);
-        if fields.iter().all(|(name, _)| assigned.contains(name)) {
-            Ok(())
-        } else {
-            Err(unsupported(
-                &range,
-                "self before __init__ assigns each field",
-            ))
+        self.unset_but(assigned, fields);
+    }
+
+    /// Notes each field without a value where `__init__` returns.
+    fn all_assigned(&self, assigned: Option<&HashSet<&str>>) {
+        if let Some(assigned) = assigned {
+            self.unset_but(assigned, self.fields);
         }
     }
 
-    /// Checks that `assigned` has each field, where `__init__` returns.
-    fn all_assigned(&self, assigned: Option<&HashSet<&str>>) -> Result<(), Error> {
-        let Some(assigned) = assigned else {
-            return Ok(());
-        };
-        match self
-            .fields
-            .iter()
-            .find(|(name, _)| !assigned.contains(name))
-        {
-            Some((_, range)) => Err(unsupported(range, "a field that __init__ may not assign")),
-            None => Ok(()),
-        }
+    /// Notes each field of `fields` that `assigned` does not have.
+    fn unset_but(&self, assigned: &HashSet<&str>, fields: &'a [&'a str]) {
+        let missing = fields.iter().filter(|name| !assigned.contains(*name));
+        self.unset.borrow_mut().extend(missing);
     }
 }
 
@@ -292,37 +282,30 @@ impl<'a> Visitor<'a> for Reads<'_, 'a> {
             return;
         }
         match expr {
-            ast::Expr::Attribute(attr) if self.check.field_of(expr).is_some() => {
-                let field = attr.attr.as_str();
+            ast::Expr::Attribute(_) if let Some(field) = self.check.field_of(expr) => {
                 if !self.assigned.contains(field) {
-                    self.error = Some(unsupported(
-                        attr,
-                        "a field that __init__ may read before it assigns it",
-                    ));
+                    self.check.unset.borrow_mut().insert(field);
                 }
             }
             // `super()` reads `self` without its name.
-            ast::Expr::Call(call) if is_super(call) => {
-                self.error = self.check.escapes(call.range(), self.assigned).err();
-            }
+            ast::Expr::Call(call) if is_super(call) => self.check.escapes(self.assigned),
             ast::Expr::Name(name) if name.id.as_str() == self.check.receiver => {
-                let checked = if name.ctx.is_load() {
-                    self.check.escapes(name.range(), self.assigned)
+                if name.ctx.is_load() {
+                    self.check.escapes(self.assigned);
                 } else {
-                    Err(unsupported(name, "an assignment to self in __init__"))
-                };
-                self.error = checked.err();
+                    self.error = Some(unsupported(name, "an assignment to self in __init__"));
+                }
             }
             // The body of a `lambda` runs later, when its function may read
             // any field.
             ast::Expr::Lambda(_) => {
                 let mut uses = Uses {
                     receiver: self.check.receiver,
-                    found: None,
+                    found: false,
                 };
                 uses.visit_expr(expr);
-                if let Some(range) = uses.found {
-                    self.error = self.check.escapes(range, self.assigned).err();
+                if uses.found {
+                    self.check.escapes(self.assigned);
                 }
             }
             expr => walk_expr(self, expr),
@@ -330,27 +313,23 @@ impl<'a> Visitor<'a> for Reads<'_, 'a> {
     }
 }
 
-/// The visitor that finds the first use of `self` in a statement.
+/// The visitor that finds whether a statement uses `self`.
 struct Uses<'a> {
     receiver: &'a str,
-    found: Option<TextRange>,
+    found: bool,
 }
 
 impl<'a> Visitor<'a> for Uses<'_> {
     fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
-        if self.found.is_none() {
+        if !self.found {
             walk_stmt(self, stmt);
         }
     }
 
     fn visit_expr(&mut self, expr: &'a ast::Expr) {
         match expr {
-            ast::Expr::Name(name) if name.id.as_str() == self.receiver => {
-                self.found.get_or_insert(name.range());
-            }
-            ast::Expr::Call(call) if is_super(call) => {
-                self.found.get_or_insert(call.range());
-            }
+            ast::Expr::Name(name) if name.id.as_str() == self.receiver => self.found = true,
+            ast::Expr::Call(call) if is_super(call) => self.found = true,
             expr => walk_expr(self, expr),
         }
     }

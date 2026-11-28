@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use wasm_encoder::{BlockType, ConstExpr, ValType};
 
+use super::Absent;
 use super::str::StrRepr;
 use crate::cpython::{
     Class, DIVISION_BY_ZERO, INFINITY_TO_INT, MODULO_BY_ZERO, Message, NAN_TO_INT, NEGATIVE_K,
@@ -91,6 +92,14 @@ impl IntRepr {
     pub fn val_type(&self) -> ValType {
         match self {
             IntRepr::I31 { .. } => ValType::I32,
+        }
+    }
+
+    /// How a field of an `int` shows that it has no value.
+    pub fn absent(&self) -> Absent {
+        match self {
+            // The value is outside 31 bits.
+            IntRepr::I31 { .. } => Absent::I32(i32::MIN),
         }
     }
 

@@ -138,6 +138,10 @@ pub(crate) struct UserClass {
     /// `__init__` of the class assigns. A field of a reference is then
     /// nullable, and a read gives the value as one of its rep.
     pub unset: bool,
+    /// Whether each field may have no value, in the order of `fields`,
+    /// which only a class with `unset` allows. A read of such a field tests
+    /// for a value first.
+    pub optional: Vec<bool>,
     /// The objects that the class has from the start, as the members of an
     /// `Enum` are, with a literal for each field.
     pub members: Vec<Vec<Literal>>,
@@ -558,6 +562,13 @@ pub(crate) enum Expr {
         class: ClassId,
         field: u32,
         rep: Rep,
+    },
+    /// Whether the field at `field` of an object of `class` has a value,
+    /// for a field of [`UserClass::optional`].
+    HasValue {
+        object: Box<Expr>,
+        class: ClassId,
+        field: u32,
     },
     /// A new object of `class`, with a value of the rep of each field.
     New {
@@ -1075,6 +1086,10 @@ pub(crate) struct NameError {
     /// suggests before any candidate when it has a value, with the text of
     /// that suggestion.
     pub self_attr: Option<(Binding, String)>,
+    /// The class of the `self` of `self_attr` and the index of the field,
+    /// when the field may have no value. CPython suggests the field only
+    /// when it has one.
+    pub self_field: Option<(ClassId, u32)>,
     /// The candidates with a value count against the limit of CPython, when
     /// the frame may have that many.
     pub limit: Option<Limit>,
@@ -1627,6 +1642,7 @@ impl Expr {
             | Expr::IsNone(_)
             | Expr::Is(..)
             | Expr::IsExact { .. }
+            | Expr::HasValue { .. }
             | Expr::IsInstance { .. }
             | Expr::CodePointIs { .. }
             | Expr::IsClose { .. }
@@ -1804,6 +1820,7 @@ impl Expr {
             | Expr::NotNone { value, .. }
             | Expr::Expect { value, .. }
             | Expr::Field { object: value, .. }
+            | Expr::HasValue { object: value, .. }
             | Expr::IsExact { value, .. }
             | Expr::IsInstance { value, .. }
             | Expr::AsExact { value, .. }

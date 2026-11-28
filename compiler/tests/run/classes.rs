@@ -223,19 +223,12 @@ fn init_assigns_the_fields_in_each_path() {
     );
 }
 
+/// A field that `__init__` may leave without a value raises `AttributeError`
+/// at a read without one, with the name of the class of the object.
 #[test]
-fn a_field_that_init_may_not_assign_is_unsupported() {
-    let cases = [
-        indoc! {"
-            class Ponto:
-                x: int
-                y: int
-
-                def __init__(self, x: int) -> None:
-                    self.x = x
-                    if x > 0:
-                        self.y = x
-        "},
+fn a_read_of_a_field_without_a_value_raises_attribute_error() {
+    same_as_cpython(
+        "a_read_of_a_field_without_a_value_raises_attribute_error",
         indoc! {"
             class Ponto:
                 x: int
@@ -246,7 +239,27 @@ fn a_field_that_init_may_not_assign_is_unsupported() {
                     while x > 0:
                         self.y = x
                         x -= 1
+
+            class Ponto3(Ponto):
+                z: int
+
+                def __init__(self, x: int) -> None:
+                    super().__init__(x)
+                    if x > 1:
+                        return
+                    self.z = x
+
+            print(Ponto(2).y, Ponto3(1).z)
+            p: Ponto = Ponto3(0)
+            p.x += 1
+            p.y = 5
+            p.y += 1
+            print(p.x, p.y)
+            print(Ponto3(2).z)
         "},
+    );
+    same_as_cpython(
+        "a_read_of_a_field_without_a_value_raises_attribute_error_2",
         indoc! {"
             class Ponto:
                 x: int
@@ -255,23 +268,94 @@ fn a_field_that_init_may_not_assign_is_unsupported() {
                 def __init__(self, x: int) -> None:
                     self.x = x
                     if x > 0:
-                        return
-                    self.y = x
+                        self.y = x
+
+            class Ponto3(Ponto):
+                pass
+
+            p: Ponto = Ponto3(0)
+            print(p.x)
+            print(p.y)
         "},
+    );
+    same_as_cpython(
+        "a_read_of_a_field_without_a_value_raises_attribute_error_3",
         indoc! {"
             class Ponto:
                 x: int
+
+            print(Ponto().x)
         "},
-    ];
-    for source in cases {
-        assert_eq!(unsupported(source), "a field that __init__ may not assign");
+    );
+}
+
+/// A field of each type may have no value, and a value that a field
+/// of the type may hold is a value, as `False`, `0` and `None` are.
+#[test]
+fn a_field_of_each_type_may_have_no_value() {
+    for read in [
+        "", "numero", "decimal", "logico", "texto", "talvez", "objeto", "opcional", "uniao",
+        "extra",
+    ] {
+        let line = if read.is_empty() {
+            String::new()
+        } else {
+            format!("print(Filho(False).{read})")
+        };
+        same_as_cpython(
+            &format!("a_field_of_each_type_may_have_no_value_{read}"),
+            &formatdoc! {"
+                class No:
+                    pass
+
+                class Base:
+                    numero: int
+                    decimal: float
+                    logico: bool
+                    texto: str
+                    talvez: str | None
+                    objeto: No
+                    opcional: No | None
+                    uniao: int | str | None
+
+                    def __init__(self, tem: bool) -> None:
+                        if tem:
+                            self.numero = -1073741824
+                            self.decimal = 0.0
+                            self.logico = False
+                            self.texto = ''
+                            self.talvez = None
+                            self.objeto = No()
+                            self.opcional = None
+                            self.uniao = None
+
+                class Filho(Base):
+                    extra: float
+
+                    def __init__(self, tem: bool) -> None:
+                        super().__init__(tem)
+                        if tem:
+                            self.extra = -0.0
+
+                x = Filho(True)
+                print(x.numero, x.decimal, x.logico, repr(x.texto), x.talvez, isinstance(x.objeto, No), x.opcional, x.uniao, x.extra)
+                x.numero += 1
+                x.decimal += 1.5
+                print(x.numero, x.decimal)
+                {line}
+            "},
+        );
     }
 }
 
+/// A read in `__init__` of a field without a value yet raises
+/// `AttributeError`, as does the `__init__` of a subclass that reads a field
+/// of the base before the `__init__` of the base.
 #[test]
-fn a_read_of_a_field_before_its_assignment_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
+fn a_read_in_init_before_the_assignment_raises_attribute_error() {
+    same_as_cpython(
+        "a_read_in_init_before_the_assignment_raises_attribute_error",
+        indoc! {"
             class Ponto:
                 x: int
                 y: int
@@ -281,27 +365,53 @@ fn a_read_of_a_field_before_its_assignment_is_unsupported() {
                     if x > 0:
                         self.y = 1
                     self.x = self.y
-        "}),
-        "a field that __init__ may read before it assigns it"
+
+            print(Ponto(1).x)
+            Ponto(0)
+        "},
     );
-    assert_eq!(
-        unsupported(indoc! {"
+    same_as_cpython(
+        "a_read_in_init_before_the_assignment_raises_attribute_error_2",
+        indoc! {"
             class Ponto:
                 x: int
 
                 def __init__(self, x: int) -> None:
                     self.x += x
-        "}),
-        "a field that __init__ may read before it assigns it"
+
+            Ponto(1)
+        "},
+    );
+    same_as_cpython(
+        "a_read_in_init_before_the_assignment_raises_attribute_error_3",
+        indoc! {"
+            class A:
+                x: int
+
+                def __init__(self) -> None:
+                    self.x = 1
+
+            class B(A):
+                def __init__(self) -> None:
+                    print(self.x)
+                    self.x = 2
+
+            print(A().x)
+            B()
+        "},
     );
 }
 
+/// `self` may go elsewhere before `__init__` assigns each field, where a
+/// read of a field without a value raises `AttributeError`.
 #[test]
-fn self_before_each_field_has_a_value_is_unsupported() {
-    let cases = [
+fn a_read_through_self_before_each_field_has_a_value_raises() {
+    same_as_cpython(
+        "a_read_through_self_before_each_field_has_a_value_raises",
         indoc! {"
             def f(p: 'Ponto') -> None:
-                pass
+                print(p.x)
+                print(p.y)
 
             class Ponto:
                 x: int
@@ -311,7 +421,12 @@ fn self_before_each_field_has_a_value_is_unsupported() {
                     self.x = x
                     f(self)
                     self.y = x
+
+            Ponto(1)
         "},
+    );
+    same_as_cpython(
+        "a_read_through_self_before_each_field_has_a_value_raises_2",
         indoc! {"
             class Ponto:
                 x: int
@@ -321,14 +436,11 @@ fn self_before_each_field_has_a_value_is_unsupported() {
                     outro = self
                     self.x = x
                     self.proximo = None
+                    print(outro.x)
+
+            print(Ponto(1).proximo)
         "},
-    ];
-    for source in cases {
-        assert_eq!(
-            unsupported(source),
-            "self before __init__ assigns each field"
-        );
-    }
+    );
 }
 
 #[test]
@@ -400,20 +512,77 @@ fn a_subclass_adds_fields_without_an_annotation_to_those_of_its_base() {
     );
 }
 
-/// A field that only another method assigns may have no value, and the
-/// struct has no such state.
+/// CPython suggests `self.n` for the name `n` only when the field has a
+/// value.
 #[test]
-fn a_field_that_only_another_method_assigns_is_unsupported() {
+fn a_name_error_suggests_a_field_only_when_it_has_a_value() {
+    for (name, b) in [("with", "True"), ("without", "False")] {
+        same_as_cpython(
+            &format!("a_name_error_suggests_a_field_{name}_a_value"),
+            &formatdoc! {"
+                class C:
+                    def __init__(self, b: bool) -> None:
+                        if b:
+                            self.n = 1
+
+                    def f(self) -> int:
+                        return n
+
+                C({b}).f()
+                n = 2
+            "},
+        );
+    }
+}
+
+/// A read of a field without a value would read the attribute of the
+/// class with the name, and the traceback of CPython would suggest a close
+/// name.
+#[test]
+fn a_field_that_may_have_no_value_is_unsupported_with_some_names() {
     assert_eq!(
         unsupported(indoc! {"
+            class C:
+                n: int = 0
+
+                def f(self) -> None:
+                    self.n = 1
+        "}),
+        "a field that __init__ may not assign"
+    );
+    assert_eq!(
+        unsupported(indoc! {"
+            class C:
+                def __init__(self) -> None:
+                    self.saldos = 1
+
+            class D(C):
+                def f(self) -> None:
+                    self.saldo = 2
+        "}),
+        "a field that may have no value, with a name close to another attribute"
+    );
+}
+
+/// A field that only another method assigns has a value once the method
+/// runs.
+#[test]
+fn a_field_that_only_another_method_assigns_has_a_value_after_the_call() {
+    same_as_cpython(
+        "a_field_that_only_another_method_assigns_has_a_value_after_the_call",
+        indoc! {"
             class C:
                 def __init__(self) -> None:
                     self.n = 0
 
                 def reset(self) -> None:
                     self.m = 1
-        "}),
-        "a field that __init__ may not assign"
+
+            c = C()
+            c.reset()
+            print(c.n, c.m)
+            print(C().m)
+        "},
     );
 }
 
@@ -614,11 +783,13 @@ fn a_special_method_other_than_init_is_unsupported() {
     );
 }
 
-/// A method called in `__init__` may read any field.
+/// A method that `__init__` calls before it assigns each field may read a
+/// field without a value.
 #[test]
-fn a_method_call_in_init_before_each_field_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
+fn a_method_call_in_init_before_each_field_may_raise() {
+    same_as_cpython(
+        "a_method_call_in_init_before_each_field_may_raise",
+        indoc! {"
             class Ponto:
                 x: int
                 y: int
@@ -630,8 +801,9 @@ fn a_method_call_in_init_before_each_field_is_unsupported() {
 
                 def mostra(self) -> None:
                     print(self.x, self.y)
-        "}),
-        "self before __init__ assigns each field"
+
+            Ponto()
+        "},
     );
 }
 
@@ -916,34 +1088,6 @@ fn a_subclass_outside_the_accepted_form_is_unsupported() {
         ),
         (
             indoc! {"
-                class A:
-                    x: int
-
-                    def __init__(self) -> None:
-                        self.x = 1
-
-                class B(A):
-                    y: int
-            "},
-            "a field that __init__ may not assign",
-        ),
-        (
-            indoc! {"
-                class A:
-                    x: int
-
-                    def __init__(self) -> None:
-                        self.x = 1
-
-                class B(A):
-                    def __init__(self) -> None:
-                        print(self.x)
-                        self.x = 2
-            "},
-            "a field that __init__ may read before it assigns it",
-        ),
-        (
-            indoc! {"
                 from enum import Enum
 
                 class A(Enum):
@@ -1067,25 +1211,7 @@ fn super_outside_the_accepted_form_is_unsupported() {
                         print(super().__init__)
                         self.y = 2
             "},
-            "self before __init__ assigns each field",
-        ),
-        (
-            indoc! {"
-                class A:
-                    x: int
-
-                    def __init__(self) -> None:
-                        self.x = 1
-                        print(self)
-
-                class B(A):
-                    y: int
-
-                    def __init__(self) -> None:
-                        super().__init__()
-                        self.y = 2
-            "},
-            "self before __init__ assigns each field",
+            "this expression",
         ),
         (
             indoc! {"
@@ -1352,10 +1478,13 @@ fn the_init_of_the_base_calls_a_method_of_the_subclass() {
     );
 }
 
+/// The `__init__` of a base may call a method of the subclass, which reads
+/// a field that the `__init__` of the subclass assigns later.
 #[test]
-fn the_init_of_a_subclass_assigns_its_fields_before_an_escape_of_the_base() {
-    assert_eq!(
-        unsupported(indoc! {"
+fn a_method_that_the_init_of_the_base_calls_may_read_a_field_of_the_subclass() {
+    same_as_cpython(
+        "a_method_that_the_init_of_the_base_calls_may_read_a_field_of_the_subclass",
+        indoc! {"
             class Base:
                 texto: str
 
@@ -1375,8 +1504,10 @@ fn the_init_of_a_subclass_assigns_its_fields_before_an_escape_of_the_base() {
 
                 def descreve(self) -> str:
                     return str(self.n)
-        "}),
-        "self before __init__ assigns each field"
+
+            print(Base().texto)
+            Filha(3)
+        "},
     );
 }
 

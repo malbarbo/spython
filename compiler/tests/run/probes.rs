@@ -17,8 +17,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("abc_abstract", Rejected, "part 7f"),
     ("abs_special", Unsupported, "part 7f"),
     ("assert_never", Unsupported, "part 7e"),
-    ("attr_maybe_unset", Unsupported, "part 7f"),
-    ("attr_set_in_other_method", Unsupported, "part 7f"),
     ("big_int", Differs, "slice 8"),
     ("bound_method_ann", Unsupported, "part 7g"),
     ("bound_method_value", Unsupported, "part 7f"),
@@ -91,8 +89,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("exit_code_str", Unsupported, "part 7h"),
     ("exit_l0_print", Unsupported, "part 7h"),
     ("fact13", Differs, "slice 8"),
-    ("field_maybe_unassigned", Unsupported, "part 7f"),
-    ("field_never_assigned", Unsupported, "part 7f"),
     ("finally_break", Unsupported, "part 7h"),
     ("finally_return", Unsupported, "part 7h"),
     (

@@ -13,7 +13,7 @@ use wasm_encoder::{BlockType, ConstExpr, HeapType, StorageType, ValType};
 use super::dispatch;
 use super::layout::Layout;
 use super::module::{
-    Composite, FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TypeIdx,
+    Composite, FuncIdx, FuncState, GlobalIdx, Ins, Label, LocalIdx, ModuleState, TypeIdx,
 };
 use super::runtime::exc::Exceptions;
 use super::runtime::host::{Capture, Host};
@@ -36,6 +36,28 @@ const NONE_HASH: i64 = 4238894112;
 const XXPRIME_1: u64 = 11400714785074694791;
 const XXPRIME_2: u64 = 14029467366897019727;
 const XXPRIME_5: u64 = 2870177450012600261;
+
+/// How an optional field without a flag shows that it has no value. The
+/// field holds a value that no value of its rep is.
+#[derive(Clone, Copy)]
+pub(super) enum Absent {
+    /// Null, for a rep whose values are never null.
+    Null,
+    /// An `i32` outside the values of the rep.
+    I32(i32),
+    /// The object that the global holds, which nothing else holds.
+    Sentinel(GlobalIdx),
+}
+
+/// Returns `true` if an optional field of `rep` needs a flag beside it,
+/// because each value of its type may be a value of the rep, `false`
+/// otherwise.
+pub(super) fn needs_flag(rep: Rep) -> bool {
+    matches!(
+        rep,
+        Rep::Float | Rep::None | Rep::Hash | Rep::Array(_) | Rep::Func(_)
+    )
+}
 
 pub(crate) struct Reprs {
     int: IntRepr,
@@ -71,9 +93,10 @@ pub(crate) struct Reprs {
     in_repr: Option<FuncIdx>,
     exc: Exceptions,
     layout: Layout,
-    /// The type of each field of each class, for an object whose fields
-    /// start with no value.
-    empty_fields: Vec<Vec<ValType>>,
+    /// The type of each place of the struct of each class after the id,
+    /// with how the place of an optional field without a flag shows that
+    /// the field has no value.
+    empty_fields: Vec<Vec<(ValType, Option<Absent>)>>,
     /// The global of each member of each class, which `_start` fills.
     members: Vec<Vec<GlobalIdx>>,
     /// The function that gives the `str` of an object of each class, when
@@ -177,19 +200,24 @@ impl Reprs {
             };
             ty.expect("a field has a value")
         };
-        let empty_fields: Vec<Vec<ValType>> = classes
-            .iter()
-            .map(|class| {
-                class
-                    .fields
-                    .iter()
-                    .filter(|&&rep| rep != Rep::None)
-                    .map(|&rep| field_type(class, rep))
+        // A flag is an `i32`, 1 when its field has a value.
+        let empty_fields: Vec<Vec<(ValType, Option<Absent>)>> = (classes.iter().zip(0..))
+            .map(|(class, i)| {
+                let id = ClassId::new(i);
+                (class.fields.iter().zip(0..))
+                    .flat_map(|(&rep, field)| {
+                        let value = reprs.layout.slot(id, field).map(|_| field_type(class, rep));
+                        let flag = reprs.layout.flag(id, field).map(|_| ValType::I32);
+                        value.into_iter().chain(flag).map(|ty| (ty, None))
+                    })
                     .collect()
             })
             .collect();
         let structs: Vec<Composite> = (classes.iter().zip(&empty_fields))
-            .map(|(class, fields)| Layout::class_struct(fields, class.mutable))
+            .map(|(class, fields)| {
+                let types: Vec<ValType> = fields.iter().map(|(ty, _)| *ty).collect();
+                Layout::class_struct(&types, class.mutable)
+            })
             .collect();
         reprs.empty_fields = empty_fields;
         let root = reprs.layout.root();
@@ -320,7 +348,77 @@ impl Reprs {
                     .collect()
             })
             .collect();
+        reprs.mark_absent(m, classes);
         reprs
+    }
+
+    /// Gives the place of each optional field without a flag how it shows
+    /// that the field has no value.
+    fn mark_absent(&mut self, m: &mut ModuleState, classes: &[UserClass]) {
+        let mut sentinels = HashMap::new();
+        for (class, i) in classes.iter().zip(0..) {
+            let id = ClassId::new(i);
+            let optional = (class.fields.iter().zip(&class.optional).zip(0..))
+                .filter(|((_, optional), _)| **optional);
+            for ((&rep, _), field) in optional {
+                if self.layout.flag(id, field).is_some() {
+                    continue;
+                }
+                let absent = match rep {
+                    Rep::Str => Absent::Null,
+                    Rep::Int => self.int.absent(),
+                    // `False` and `True` are 0 and 1.
+                    Rep::Bool => Absent::I32(2),
+                    // A null object stands for a `None` that a field got
+                    // after the test that narrows it.
+                    _ => {
+                        let ty = self.local_type(rep).expect("a field has a value");
+                        let sentinel = match sentinels.get(&ty) {
+                            Some(sentinel) => *sentinel,
+                            None => {
+                                let sentinel = self.sentinel(m, rep);
+                                sentinels.insert(ty, sentinel);
+                                sentinel
+                            }
+                        };
+                        Absent::Sentinel(sentinel)
+                    }
+                };
+                let slot = self.layout.slot(id, field).expect("a field with a value");
+                let place = (self.empty_fields.get_mut(i))
+                    .and_then(|fields| fields.get_mut(slot as usize - 1))
+                    .expect("a place of the struct");
+                place.1 = Some(absent);
+            }
+        }
+    }
+
+    /// A global that holds a new value of `rep`, a rep of a reference whose
+    /// values may be null, which `_start` makes.
+    fn sentinel(&mut self, m: &mut ModuleState, rep: Rep) -> GlobalIdx {
+        let ty = self.local_type(rep).expect("a field has a value");
+        let global = m.global(ty, &ConstExpr::ref_null(self.null_type(rep)));
+        let str = self.str.type_index();
+        let mut ins = m.init_value();
+        match rep {
+            Rep::StrOrNone => {
+                ins.array_new_fixed(str, 0);
+            }
+            // No class has the id -1.
+            Rep::Uniform => {
+                ins.i32_const(-1).struct_new(self.layout.root());
+            }
+            Rep::Object(class) | Rep::ObjectOrNone(class) => {
+                ins.i32_const(self.layout.id(class));
+                for (ty, _) in self.empty_fields.get(class.index()).expect("a class") {
+                    zero(&mut ins, *ty, str);
+                }
+                ins.struct_new(self.layout.exact(class));
+            }
+            rep => unreachable!("a sentinel of {rep:?}"),
+        }
+        ins.global_set(global);
+        global
     }
 
     /// The global of an object of `class` with the literals of `fields`,
@@ -541,21 +639,15 @@ impl Reprs {
     pub fn empty_object(&self, f: &mut FuncState, class: ClassId) {
         self.push_class_id(f, class);
         let fields = self.empty_fields.get(class.index()).expect("a class");
-        for ty in fields {
-            match ty {
-                ValType::Ref(ty) => {
-                    f.ins().ref_null(ty.heap_type);
+        for (ty, absent) in fields {
+            match (absent, ty) {
+                (Some(Absent::I32(value)), _) => {
+                    f.ins().i32_const(*value);
                 }
-                ValType::I32 => {
-                    f.ins().i32_const(0);
+                (Some(Absent::Sentinel(sentinel)), _) => {
+                    f.ins().global_get(*sentinel);
                 }
-                ValType::I64 => {
-                    f.ins().i64_const(0);
-                }
-                ValType::F64 => {
-                    f.ins().f64_const(0.0.into());
-                }
-                ty => unreachable!("a field of the type {ty:?}"),
+                (Some(Absent::Null) | None, ty) => zero(&mut f.ins(), *ty, self.str.type_index()),
             }
         }
         f.ins().struct_new(self.layout.exact(class));
@@ -567,13 +659,65 @@ impl Reprs {
     }
 
     /// Pops an object of `class` and a value of the field at `field`, and
-    /// sets the field to the value.
+    /// sets the field to the value, and its flag when it has one.
     pub fn set_field(&self, f: &mut FuncState, class: ClassId, field: u32) {
         let slot = self
             .layout
             .slot(class, field)
             .expect("an assigned field has a value");
-        f.ins().struct_set(self.class(class), slot);
+        let ty = self.class(class);
+        let Some(flag) = self.layout.flag(class, field) else {
+            f.ins().struct_set(ty, slot);
+            return;
+        };
+        let (value_type, _) = *self.place(class, slot);
+        let value = f.temp(value_type);
+        let object = f.temp(ty.ref_to(true));
+        f.ins()
+            .local_set(value)
+            .local_tee(object)
+            .local_get(value)
+            .struct_set(ty, slot)
+            .local_get(object)
+            .i32_const(1)
+            .struct_set(ty, flag);
+        f.free(object);
+        f.free(value);
+    }
+
+    /// Pops an object of `class` and pushes whether its field at `field`,
+    /// an optional field, has a value.
+    pub fn has_value(&self, f: &mut FuncState, class: ClassId, field: u32) {
+        let ty = self.class(class);
+        if let Some(flag) = self.layout.flag(class, field) {
+            f.ins().struct_get(ty, flag);
+            return;
+        }
+        let slot = self
+            .layout
+            .slot(class, field)
+            .expect("an optional field without a flag has a value");
+        let absent = self.place(class, slot).1.expect("an optional field");
+        f.ins().struct_get(ty, slot);
+        match absent {
+            Absent::Null => {
+                f.ins().ref_is_null().i32_eqz();
+            }
+            Absent::I32(value) => {
+                f.ins().i32_const(value).i32_ne();
+            }
+            Absent::Sentinel(sentinel) => {
+                f.ins().global_get(sentinel).ref_eq().i32_eqz();
+            }
+        }
+    }
+
+    /// The type of the place `slot` of the struct of `class`, which counts
+    /// the id, and how the place shows that its field has no value.
+    fn place(&self, class: ClassId, slot: u32) -> &(ValType, Option<Absent>) {
+        (self.empty_fields.get(class.index()))
+            .and_then(|fields| fields.get(slot as usize - 1))
+            .expect("a place of the struct")
     }
 
     /// The node and the top of the stack of the objects whose `repr` runs.
@@ -2187,6 +2331,29 @@ impl Reprs {
 /// The index of the type of an array of `rep`.
 fn array_index(rep: Rep) -> usize {
     rep.array().expect("an array").index()
+}
+
+/// Pushes the null or the zero of `ty`, and an empty `str` of the array
+/// `str` for a reference that is never null, which only a `str` is.
+fn zero(ins: &mut Ins, ty: ValType, str: TypeIdx) {
+    match ty {
+        ValType::Ref(ty) if ty.nullable => {
+            ins.ref_null(ty.heap_type);
+        }
+        ValType::Ref(_) => {
+            ins.array_new_fixed(str, 0);
+        }
+        ValType::I32 => {
+            ins.i32_const(0);
+        }
+        ValType::I64 => {
+            ins.i64_const(0);
+        }
+        ValType::F64 => {
+            ins.f64_const(0.0.into());
+        }
+        ty => unreachable!("a field of the type {ty:?}"),
+    }
 }
 
 /// Pops a value of `rep` in the form of a local and pushes it in the form

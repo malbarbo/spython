@@ -4,6 +4,7 @@
 use wasm_encoder::{StorageType, ValType};
 
 use super::module::{Composite, TypeIdx};
+use super::repr::needs_flag;
 use crate::ir::{ClassId, Rep, UserClass};
 
 /// The field of the id of the class, first in the root and in the struct
@@ -53,6 +54,9 @@ struct Shape {
     /// The place of each field in the struct, and `None` for a field of
     /// `None`, which keeps no value.
     slots: Vec<Option<u32>>,
+    /// The place of the flag of each field, which tells whether the field
+    /// has a value, for an optional field of a rep that [`needs_flag`].
+    flags: Vec<Option<u32>>,
 }
 
 impl Layout {
@@ -77,23 +81,28 @@ impl Layout {
                     exacts += 1;
                     exacts - 1
                 });
+                // The flag of a field comes right after the field, so a
+                // subclass keeps the places of the struct of its base.
                 let mut next = 0;
-                let slots = class
-                    .fields
-                    .iter()
-                    .map(|rep| {
-                        (*rep != Rep::None).then(|| {
-                            next += 1;
-                            next - 1
-                        })
+                let mut take = |keeps: bool| {
+                    keeps.then(|| {
+                        next += 1;
+                        next - 1
                     })
-                    .collect();
+                };
+                let (slots, flags) = (class.fields.iter().zip(&class.optional))
+                    .map(|(rep, optional)| {
+                        let slot = take(*rep != Rep::None);
+                        (slot, take(*optional && needs_flag(*rep)))
+                    })
+                    .unzip();
                 Shape {
                     base: class.base,
                     unset: class.unset,
                     exact,
                     place: None,
                     slots,
+                    flags,
                 }
             })
             .collect();
@@ -234,6 +243,16 @@ impl Layout {
     pub fn slot(&self, class: ClassId, field: u32) -> Option<u32> {
         self.shape(class)
             .slots
+            .get(field as usize)
+            .expect("a field of the class")
+            .map(|slot| slot + 1)
+    }
+
+    /// The place of the flag of the field at `field` of `class` in its
+    /// struct, after the id, for a field with a flag.
+    pub fn flag(&self, class: ClassId, field: u32) -> Option<u32> {
+        self.shape(class)
+            .flags
             .get(field as usize)
             .expect("a field of the class")
             .map(|slot| slot + 1)

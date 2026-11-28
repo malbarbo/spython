@@ -869,8 +869,26 @@ impl<'a> Emitter<'a> {
         let found = f.temp(str_type);
         f.ins().ref_null(str_ref.heap_type).local_set(found);
         let suggested = f.block(BlockType::Empty);
-        if let Some((binding, candidate)) = &error.self_attr {
-            self.suggest_if_bound(f, *binding, candidate, found, suggested);
+        match (&error.self_attr, error.self_field) {
+            (Some((binding, candidate)), None) => {
+                self.suggest_if_bound(f, *binding, candidate, found, suggested);
+            }
+            (Some((binding, candidate)), Some((class, field))) => {
+                let Binding::Local(var) = *binding else {
+                    unreachable!("a self with fields outside a function");
+                };
+                self.bound(f, *binding);
+                f.if_(BlockType::Empty);
+                self.load(f, Place::Local(var), Rep::Object(class), None);
+                self.reprs.has_value(f, class, field);
+                f.if_(BlockType::Empty);
+                self.reprs.str_literal(&mut self.m, f, candidate);
+                f.ins().local_set(found);
+                f.br(suggested);
+                f.end();
+                f.end();
+            }
+            (None, _) => {}
         }
         if let Some(limit) = &error.limit {
             f.ins().i32_const(count(limit.always));
@@ -1930,6 +1948,14 @@ impl<'a> Emitter<'a> {
             } => {
                 self.expr(f, object);
                 self.reprs.field(f, *class, *field, *rep);
+            }
+            Expr::HasValue {
+                object,
+                class,
+                field,
+            } => {
+                self.expr(f, object);
+                self.reprs.has_value(f, *class, *field);
             }
             Expr::Logic {
                 op,
