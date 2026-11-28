@@ -610,9 +610,8 @@ impl FuncState {
     }
 
     /// Goes to `target` with the reference on the stack when it is a
-    /// reference to `to`, or null when `nullable` is `true`, and leaves it
-    /// there otherwise.
-    pub fn br_on_cast(&mut self, target: Label, to: TypeIdx, nullable: bool) {
+    /// reference to `to` that is not null, and leaves it there otherwise.
+    pub fn br_on_cast(&mut self, target: Label, to: TypeIdx) {
         let depth = self.depth(target);
         let any = RefType {
             nullable: true,
@@ -625,7 +624,7 @@ impl FuncState {
             depth,
             any,
             RefType {
-                nullable,
+                nullable: false,
                 heap_type: to.heap_type(),
             },
         );

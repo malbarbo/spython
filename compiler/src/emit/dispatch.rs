@@ -112,7 +112,7 @@ pub(super) fn class_id(f: &mut FuncState, layout: &Layout, from: Rep, object: bo
             let is_object = f.block(BlockType::Result(root.ref_to(false)));
             f.ins().local_get(value);
             f.free(value);
-            f.br_on_cast(is_object, root, false);
+            f.br_on_cast(is_object, root);
             f.ins().drop().i32_const(-1);
             f.br(done);
             f.end();
