@@ -142,12 +142,12 @@ impl<'a> Classes<'a> {
             || self
                 .chain(class)
                 .any(|class| self.own_method(class, name).is_some())
-            // A member of an `Enum` and a tuple have fields without an
-            // annotation in the body of the class.
             || (name == "__annotations__"
-                && self
-                    .chain(class)
-                    .any(|class| !self.get(class).checked.is_empty()))
+                && self.chain(class).any(|class| {
+                    self.get(class)
+                        .statement
+                        .is_some_and(|def| def.body.iter().any(ast::Stmt::is_ann_assign_stmt))
+                }))
             || names::OBJECT_ATTRIBUTES.binary_search(&name).is_ok()
             || (declared.kind.is_dataclass()
                 && names::DATACLASS_ATTRIBUTES.binary_search(&name).is_ok())
