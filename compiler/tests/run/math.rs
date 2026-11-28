@@ -1007,6 +1007,37 @@ fn a_function_of_math_takes_a_union_of_numbers() {
 
 /// The cases of `testFsum` of CPython, with the rounding across partials,
 /// a sum that cancels, the infinities and NaN, and items of each number type.
+/// The sign of a NaN shows in `copysign`. CPython keeps the NaN of the
+/// argument, and the `fmod` of glibc gives a NaN with the sign set for an
+/// infinite dividend.
+#[test]
+fn a_nan_keeps_the_sign_that_cpython_gives() {
+    same_as_cpython(
+        "a_nan_keeps_the_sign_that_cpython_gives",
+        indoc! {"
+            import math
+
+
+            def sign(x: float) -> float:
+                return math.copysign(1.0, x)
+
+
+            inf = 1e308 * 10.0
+            for n in [inf - inf, abs(inf - inf)]:
+                for x, y in [(inf, 2.0), (-inf, 2.0), (n, 2.0), (2.0, n), (inf, n)]:
+                    q, r = divmod(x, y)
+                    print(sign(x % y), sign(x // y), sign(q), sign(r))
+                print(sign(math.fmod(n, 2.0)), sign(math.fmod(2.0, n)), sign(math.remainder(n, 2.0)))
+                print(sign(math.log(n)), sign(math.log(n, 10.0)), sign(math.log2(n)), sign(math.log10(n)))
+                print(sign(math.log1p(n)), sign(math.gamma(n)), sign(math.lgamma(n)), sign(math.exp(n)))
+                print(sign(math.sqrt(n)), sign(math.sin(n)), sign(math.atan2(n, 1.0)), sign(math.pow(n, 2.0)))
+                print(sign(math.erf(n)), sign(math.hypot(n, 1.0)), sign(math.floor(1.0) * n))
+            print(sign(float.fromhex('nan')), sign(float.fromhex('-nan')), sign(float.fromhex('+nan')))
+            print(sign(float('nan')), sign(float('-nan')))
+        "},
+    );
+}
+
 #[test]
 fn fsum_of_a_generator_takes_the_values_up_to_the_overflow() {
     for (name, items) in [

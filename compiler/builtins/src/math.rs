@@ -107,5 +107,9 @@ pub extern "C" fn f64_fma(x: f64, y: f64, z: f64) -> f64 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn f64_atan2(y: f64, x: f64) -> f64 {
+    // `m_atan2` of CPython gives its own nan, whose sign is clear.
+    if x.is_nan() || y.is_nan() {
+        return f64::NAN;
+    }
     libm::atan2(y, x)
 }
