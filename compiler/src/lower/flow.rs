@@ -326,21 +326,36 @@ pub(super) fn names_in(expr: &ast::Expr) -> Vec<&ast::ExprName> {
     names.0
 }
 
-/// The names of each `global` statement of `body`, in the functions and
-/// the methods inside it too.
+/// The names of each `global` statement in a function, a method or a class
+/// body of `body`, the body of a module. A `global` of the module itself
+/// does nothing.
 pub(super) fn global_names(body: &[ast::Stmt]) -> HashSet<&str> {
-    struct Globals<'a>(HashSet<&'a str>);
+    struct Globals<'a> {
+        names: HashSet<&'a str>,
+        nested: bool,
+    }
     impl<'a> Visitor<'a> for Globals<'a> {
         fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
-            if let ast::Stmt::Global(g) = stmt {
-                self.0.extend(g.names.iter().map(|name| name.id.as_str()));
+            match stmt {
+                ast::Stmt::Global(g) if self.nested => {
+                    self.names
+                        .extend(g.names.iter().map(|name| name.id.as_str()));
+                }
+                ast::Stmt::FunctionDef(_) | ast::Stmt::ClassDef(_) if !self.nested => {
+                    self.nested = true;
+                    walk_stmt(self, stmt);
+                    self.nested = false;
+                }
+                _ => walk_stmt(self, stmt),
             }
-            walk_stmt(self, stmt);
         }
     }
-    let mut globals = Globals(HashSet::new());
+    let mut globals = Globals {
+        names: HashSet::new(),
+        nested: false,
+    };
     globals.visit_body(body);
-    globals.0
+    globals.names
 }
 
 /// The name that `named` assigns. The parser accepts no other target.

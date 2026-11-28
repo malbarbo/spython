@@ -388,6 +388,19 @@ fn a_narrowed_read_of_a_global_that_a_nested_function_or_a_method_assigns_is_uns
 }
 
 #[test]
+fn a_global_statement_of_the_module_leaves_a_narrowed_read_of_the_global() {
+    same_as_cpython(
+        "a_global_statement_of_the_module_leaves_a_narrowed_read_of_the_global",
+        indoc! {"
+            global g
+            g: str | None = 'a'
+            if g is not None:
+                print(g.upper())
+        "},
+    );
+}
+
+#[test]
 fn a_use_of_a_str_or_none_that_the_compiler_lacks_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"
