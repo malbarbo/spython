@@ -1196,3 +1196,27 @@ fn difference_copies_the_set_before_a_generator_runs() {
         "},
     );
 }
+
+#[test]
+fn a_frozenset_of_objects_without_a_hash_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class A:
+                pass
+
+
+            f = frozenset([A()])
+        "}),
+        "a frozenset of this type"
+    );
+    assert_eq!(
+        unsupported(indoc! {"
+            class A:
+                pass
+
+
+            f: frozenset[A | int] = frozenset([1])
+        "}),
+        "a variable of this type"
+    );
+}
