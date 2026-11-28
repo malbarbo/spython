@@ -1542,7 +1542,8 @@ impl<'a> Lowering<'a, '_> {
         }
         if value.rep().class().is_some() {
             let index = self.expr(&sub.slice)?;
-            return self.special_getitem(sub, value, index);
+            let item = self.special_getitem(sub, value, index)?;
+            return self.narrowed_place(expr, item, "the item", sub.range());
         }
         let structure = match value.rep() {
             Rep::Uniform => self.structure(&sub.value),

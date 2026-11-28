@@ -322,6 +322,32 @@ fn an_assignment_out_of_range_raises_index_error() {
 }
 
 #[test]
+fn an_item_of_a_dict_that_a_call_assigns_after_the_test_raises() {
+    let output = run(
+        "an_item_of_a_dict_that_a_call_assigns_after_the_test_raises",
+        indoc! {"
+            def clear(d: dict[str, int | None]) -> None:
+                d['k'] = None
+
+
+            d: dict[str, int | None] = {'k': 1}
+            if d['k'] is not None:
+                clear(d)
+                print(d['k'] + 1)
+        "},
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let end = indoc! {"
+        \", line 8, in <module>
+            print(d['k'] + 1)
+                  ~^^^^^
+        TypeError: the item changed after the test that narrowed its type
+    "};
+    assert!(stderr.ends_with(end), "{stderr}");
+}
+
+#[test]
 fn an_item_of_a_union_that_a_call_assigns_after_the_test_raises() {
     let output = run(
         "an_item_of_a_union_that_a_call_assigns_after_the_test_raises",
