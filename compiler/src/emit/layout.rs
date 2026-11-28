@@ -8,10 +8,10 @@ use crate::ir::{ClassId, Rep, UserClass};
 
 /// The types of the rec group, from `first`. The root of every object comes
 /// first, with the id of its class. The struct of each class comes next,
-/// each after the struct of its base, which may have a greater id.
-/// Then come the exact type of each class with subclasses, each type of
-/// array, the struct of a value and the type of the code of each type of
-/// function, then the struct of the values of each function that
+/// each after the struct of its base, which may have a greater
+/// [`ClassId`]. Then come the exact type of each class with subclasses,
+/// each type of array, the struct of a value and the type of the code of
+/// each type of function, then the struct of the values of each function that
 /// captures variables, then the struct of a cell of each rep, and then the
 /// node of the stack of the objects whose `repr` runs.
 ///
