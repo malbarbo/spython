@@ -43,15 +43,18 @@ impl<'a> Lowering<'a, '_> {
             let captured: HashSet<&str> = (scope.inner.funcs.values().flatten())
                 .map(|(name, _)| name.as_str())
                 .collect();
-            let (mut cells, locals): (Vec<_>, Vec<_>) = (scope.order.iter().enumerate())
+            let mut locals: Vec<_> = (scope.order.iter().enumerate())
                 .filter_map(|(i, local)| {
                     let id = scope.vars.find(local)?.0;
                     let cell = i >= scope.params && captured.contains(local.as_str());
                     Some((cell, (Binding::Local(id), local.clone())))
                 })
-                .partition(|(cell, _)| *cell);
-            cells.sort_by(|(_, (_, a)), (_, (_, b))| a.cmp(b));
-            (locals.into_iter().chain(cells))
+                .collect();
+            // The sort is stable, so the locals that are not cells keep
+            // their order.
+            locals.sort_by(|(a, (_, x)), (b, (_, y))| a.then_some(x).cmp(&b.then_some(y)));
+            locals
+                .into_iter()
                 .map(|(_, local)| local)
                 .chain(captures)
                 .collect()
