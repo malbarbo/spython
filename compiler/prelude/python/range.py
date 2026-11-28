@@ -38,7 +38,7 @@ class Range:
             i += self.length
         if i < 0 or i >= self.length:
             raise IndexError("range object index out of range")
-        return self.start + i * self.step
+        return item_at(self.start, i, self.step)
 
     def __contains__(self, x: int) -> bool:
         if self.step > 0:
@@ -46,12 +46,12 @@ class Range:
                 return False
         elif not (self.stop < x <= self.start):
             return False
-        return (x - self.start) % self.step == 0
+        return x % self.step == self.start % self.step
 
     def index(self, x: int) -> int:
         if x not in self:
             raise ValueError(str(x) + " is not in range")
-        return (x - self.start) // self.step
+        return x // self.step - self.start // self.step
 
     def count(self, x: int) -> int:
         if x in self:
@@ -72,7 +72,7 @@ class Range:
         k = kind_of(x)
         if k == 1 or k == 2:
             if int_of(x) in self:
-                return (int_of(x) - self.start) // self.step
+                return self.index(int_of(x))
             raise ValueError(repr(x) + " is not in range")
         i = self.find_object(x)
         if i < 0:
@@ -87,7 +87,7 @@ class Range:
         n = 0
         i = 0
         while i < self.length:
-            y: object = self.start + i * self.step
+            y: object = item_at(self.start, i, self.step)
             if y == x:
                 n += 1
             i += 1
@@ -97,7 +97,7 @@ class Range:
         """The index of the first item equal to `x`, a value that is not an `int`, or -1."""
         i = 0
         while i < self.length:
-            y: object = self.start + i * self.step
+            y: object = item_at(self.start, i, self.step)
             if y == x:
                 return i
             i += 1
@@ -146,25 +146,27 @@ class Range:
         )
 
     def iter(self) -> RangeIter:
-        return RangeIter(self.start, self.step, self.length)
+        return RangeIter(self.start, self.step, self.length, False)
 
     def reversed(self) -> RangeIter:
-        return RangeIter(
-            self.start + (self.length - 1) * self.step, -self.step, self.length
-        )
+        last = item_at(self.start, self.length - 1, self.step)
+        return RangeIter(last, self.step, self.length, True)
 
 
 class RangeIter(Iter[int]):
-    """The iterator of a `range`, which follows `rangeiter_next` of CPython 3.13."""
+    """The iterator of a `range`, which follows `rangeiter_next` of CPython 3.13. A reversed
+    iterator goes from the last item back by the step of the `range`."""
 
     next_item: int
     step: int
     left: int
+    back: bool
 
-    def __init__(self, start: int, step: int, length: int) -> None:
+    def __init__(self, start: int, step: int, length: int, back: bool) -> None:
         self.next_item = start
         self.step = step
         self.left = length
+        self.back = back
 
     def type_name(self) -> str:
         return "range_iterator"
@@ -173,22 +175,40 @@ class RangeIter(Iter[int]):
         if self.left <= 0:
             return False, 0
         x = self.next_item
-        self.next_item = x + self.step
         self.left -= 1
+        # The item after the last one may not fit in an `int`.
+        if self.left > 0:
+            if self.back:
+                self.next_item = x - self.step
+            else:
+                self.next_item = x + self.step
         return True, x
 
 
 def range_length(start: int, stop: int, step: int) -> int:
-    """The number of items of a `range`, as `compute_range_length` gives it."""
-    lo = start
-    hi = stop
-    if step < 0:
-        lo = stop
-        hi = start
-        step = -step
-    if lo >= hi:
-        return 0
-    return (hi - lo - 1) // step + 1
+    """The number of items of a `range`, as `compute_range_length` gives it. The quotients of
+    the bounds by the step keep each value in an `int` when the length fits."""
+    if step > 0:
+        if start >= stop:
+            return 0
+        last = stop - 1
+    else:
+        if start <= stop:
+            return 0
+        last = stop + 1
+    rest = (last % step - start % step) // step
+    return last // step - start // step + rest + 1
+
+
+def item_at(start: int, i: int, step: int) -> int:
+    """`start + i * step`, without the product, which may not fit in an `int` when the sum
+    does. Past the first item on the other side of 0, the sum starts from `start % step`."""
+    if (start < 0) == (step < 0):
+        return start + i * step
+    q = start // step
+    if i + q < 0:
+        return start + i * step
+    return start % step + (i + q) * step
 
 
 def slice_of(r: Range, start: int | None, stop: int | None) -> Range:
@@ -206,7 +226,9 @@ def slice_step(
         last = step_bound(stop, r.length, True, -1)
     else:
         last = step_bound(stop, r.length, False, r.length)
-    return Range(r.start + first * r.step, r.start + last * r.step, r.step * k)
+    return Range(
+        item_at(r.start, first, r.step), item_at(r.start, last, r.step), r.step * k
+    )
 
 
 def int_of(x: object) -> int:

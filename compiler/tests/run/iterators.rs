@@ -1801,3 +1801,25 @@ fn in_takes_the_items_of_an_iterator_up_to_the_one_it_finds() {
         "},
     );
 }
+
+/// A `range` whose items fit in an `int` gives them all, though a value
+/// that CPython computes on the way may not fit.
+#[test]
+fn a_range_near_the_int_limit_gives_its_items() {
+    same_as_cpython(
+        "a_range_near_the_int_limit_gives_its_items",
+        indoc! {"
+            r: range = range(-1, 1073741823, 2)
+            print(len(r), r[0], r[-1], r[536870911], 1073741821 in r, 1073741822 in r)
+            print(r.index(1073741821), r[-2:], r[::-1][0])
+            s: range = range(0, -1, -1073741824)
+            print(len(s), list(s), list(reversed(s)))
+            t: range = range(1073741820, 1073741823, 2)
+            for i in t:
+                print(i)
+            print(list(t), list(reversed(range(-1073741824, -1073741820, 2))))
+            u: range = range(1073741823, -1073741824, -1073741823)
+            print(len(u), list(u), list(reversed(u)), u.index(-1073741823))
+        "},
+    );
+}
