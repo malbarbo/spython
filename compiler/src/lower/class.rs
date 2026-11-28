@@ -1703,8 +1703,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 };
                 // Any function may assign the attribute between the test of
                 // the value and the read.
-                let expr = ast::Expr::Attribute(attr.clone());
-                self.narrowed_place(&expr, load, "the attribute", attr.range())?
+                self.narrowed_place(attr, load, "the attribute", attr.range())?
             }
         };
         self.after(Binding::Class(class), name, value)

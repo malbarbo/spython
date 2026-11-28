@@ -269,8 +269,7 @@ impl<'a> Lowering<'a, '_> {
             // A number keeps the uniform rep of the global, so the read
             // tests the value.
             if rep == Rep::Uniform {
-                let expr = ast::Expr::Name(name.clone());
-                return self.narrowed_place(&expr, load, "the global", name.range());
+                return self.narrowed_place(name, load, "the global", name.range());
             }
             let narrowed = self.narrowed_name(name, load)?;
             if narrowed.rep() != rep {

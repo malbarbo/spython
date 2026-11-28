@@ -708,7 +708,7 @@ impl<'a> Lowering<'a, '_> {
         let index = self.hold(&mut stmts, index);
         let item = self.special_getitem(target, read(container), read(index))?;
         let left = match list {
-            true => self.narrowed_place(&a.target, item, "the item", target.range())?,
+            true => self.narrowed_place(&*a.target, item, "the item", target.range())?,
             false => self.read_as_checked(&a.target, item),
         };
         let right = self.expr(&a.value)?;
