@@ -143,6 +143,8 @@ pub(super) fn test_class(
     from: Rep,
     nullable: bool,
 ) {
+    // An object is never null.
+    let nullable = nullable && !matches!(from, Rep::Object(_));
     let value = nullable.then(|| {
         let value = f.temp(UNIFORM);
         f.ins().local_tee(value);
