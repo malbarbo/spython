@@ -346,15 +346,74 @@ fn an_assignment_to_the_receiver_of_init_is_unsupported() {
     );
 }
 
+/// A field without an annotation in the body of the class has the type
+/// that the checker gives, and an annotation in `__init__` gives one.
 #[test]
-fn an_attribute_without_an_annotation_is_unsupported() {
+fn a_field_without_an_annotation_in_the_class_has_the_type_of_the_checker() {
+    same_as_cpython(
+        "a_field_without_an_annotation_in_the_class_has_the_type_of_the_checker",
+        indoc! {"
+            class Conta:
+                def __init__(self, saldo: float) -> None:
+                    self.saldo = saldo
+                    self.historico: list[float] = []
+
+                def deposita(self, v: float) -> None:
+                    self.saldo += v
+                    self.historico.append(v)
+
+
+            c = Conta(1.0)
+            c.deposita(2.5)
+            print(c.saldo, c.historico)
+        "},
+    );
+}
+
+/// A subclass has the fields without an annotation of its base first, and
+/// adds its own.
+#[test]
+fn a_subclass_adds_fields_without_an_annotation_to_those_of_its_base() {
+    same_as_cpython(
+        "a_subclass_adds_fields_without_an_annotation_to_those_of_its_base",
+        indoc! {"
+            class A:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+
+            class B(A):
+                m: str
+
+                def __init__(self, n: int) -> None:
+                    super().__init__(n)
+                    self.m = 'b'
+                    self.k = n * 2
+                    self.n = n + 1
+
+
+            b = B(1)
+            print(b.n, b.m, b.k)
+            a: A = b
+            print(a.n)
+        "},
+    );
+}
+
+/// A field that only another method assigns may have no value, and the
+/// struct has no such state.
+#[test]
+fn a_field_that_only_another_method_assigns_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"
-            class Ponto:
-                def __init__(self, x: int) -> None:
-                    self.x = x
+            class C:
+                def __init__(self) -> None:
+                    self.n = 0
+
+                def reset(self) -> None:
+                    self.m = 1
         "}),
-        "the attribute x without an annotation in the class"
+        "a field that __init__ may not assign"
     );
 }
 

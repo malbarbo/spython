@@ -9,6 +9,7 @@ use std::convert::Infallible;
 
 use ruff_db::files::File;
 use ruff_python_ast as ast;
+use ruff_python_ast::visitor::{Visitor, walk_expr};
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use ty_module_resolver::KnownModule;
 use ty_python_semantic::types::KnownClass;
@@ -245,6 +246,9 @@ pub(super) struct Declared<'a> {
     /// The fields that the body of a dataclass or of a class of
     /// [`Kind::Plain`] annotates, in the order of the body.
     pub checked: Checked,
+    /// The fields of a class of [`Kind::Plain`] that a method assigns on
+    /// `self` without an annotation in the body of the class or of a base.
+    pub implicit: Vec<Implicit>,
     /// The type of each field, in the order of `fields`.
     pub shapes: Vec<Shape>,
     /// The name and the rep of each field of an object of the class. A
@@ -306,6 +310,7 @@ impl Declared<'_> {
             base: None,
             init_escapes: false,
             checked: Vec::new(),
+            implicit: Vec::new(),
             shapes: Vec::new(),
             fields,
             members: Vec::new(),
@@ -325,6 +330,15 @@ impl Declared<'_> {
             copy: None,
         }
     }
+}
+
+/// A field without an annotation, with the type that the checker gives
+/// and the first assignment of the field in a method.
+#[derive(Clone)]
+pub(super) struct Implicit {
+    pub name: String,
+    pub shape: Shape,
+    pub range: TextRange,
 }
 
 /// What a copy of a generic class of the prelude has, with the types of
@@ -442,6 +456,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let info = class_info(self.model(), def).ok_or_else(|| unsupported(def, "this class"))?;
         let base = self.program_base(def, &info, frozen)?;
         let mut init_escapes = false;
+        let mut implicit = Vec::new();
         let (kind, checked, fields, members, methods) = if self.is_named_tuple(def) {
             if frozen.is_some() {
                 return Err(unsupported(def, "a NamedTuple with a decorator"));
@@ -453,8 +468,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let kind = Kind::Dataclass { frozen };
             (kind, checked, Vec::new(), Vec::new(), methods)
         } else if base.is_some() || self.has_no_base(def, &info) {
-            let (checked, methods, escapes) = self.plain_form(def, &info, base)?;
+            let (checked, found, methods, escapes) = self.plain_form(def, &info, base)?;
             init_escapes = escapes;
+            implicit = found;
             (Kind::Plain, checked, Vec::new(), Vec::new(), methods)
         } else {
             let (members, methods) =
@@ -472,6 +488,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             base,
             init_escapes,
             checked,
+            implicit,
             members,
             methods,
             ..Declared::new(kind, fields)
@@ -608,9 +625,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(Rep::Object(base)) if self.copy_file(base).is_some() => Some(base),
             _ => None,
         };
-        let (checked, methods, _) = self
+        let (checked, implicit, methods, _) = self
             .plain_form(def, &info, base)
             .expect("a class of the prelude of the plain form");
+        assert!(
+            implicit.is_empty(),
+            "a class of the prelude annotates each field"
+        );
         // The fields of the base come first.
         let (mut fields, mut shapes) = base.map_or_else(Default::default, |base| {
             let classes = self.classes.borrow();
@@ -642,7 +663,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn declare_fields(&self) -> Result<(), Error> {
         let count = self.classes.borrow().list.len();
         for class in (0..count).map(ClassId::new) {
-            let (def, checked, base) = {
+            let (def, checked, implicit, base) = {
                 let classes = self.classes.borrow();
                 let declared = classes.get(class);
                 if declared.kind == Kind::Enum || declared.copy.is_some() {
@@ -656,7 +677,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         base.shapes.clone(),
                     )
                 });
-                (declared.def(), declared.checked.clone(), base)
+                (
+                    declared.def(),
+                    declared.checked.clone(),
+                    declared.implicit.clone(),
+                    base,
+                )
             };
             // The fields of the base come first, and a field that the class
             // declares again keeps its place, with the default of the class.
@@ -690,6 +716,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         shapes.push(shape);
                     }
                 }
+            }
+            for Implicit { name, shape, range } in implicit {
+                let rep = self
+                    .rep_of(Some(shape.clone()))
+                    .filter(|rep| *rep != Rep::None)
+                    .ok_or_else(|| unsupported(&range, "a field of this type"))?;
+                fields.push((name, rep));
+                defaults.push(None);
+                shapes.push(shape);
             }
             // A `NamedTuple` goes where the tuple of its reps goes.
             let named = self.is_named_tuple_class(class);
@@ -3483,16 +3518,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The name and the type of each field of `def`, a class without a
     /// decorator, with `base` or without a base, together with its methods.
-    /// `info` is what the checker gives for the class. Each field has an
+    /// `info` is what the checker gives for the class. A field has an
     /// annotation in the body of the class or of a class that it descends
-    /// from, and [`check_init`] proves that the `__init__` assigns it. The
-    /// third value tells whether the `__init__` lets `self` escape.
+    /// from, or a method assigns it on `self`, and [`check_init`] proves
+    /// that the `__init__` assigns it. The first value has the fields that
+    /// the body annotates, and the second one the others. The last value
+    /// tells whether the `__init__` lets `self` escape.
     fn plain_form(
         &self,
         def: &'a ast::StmtClassDef,
         info: &ClassInfo,
         base: Option<ClassId>,
-    ) -> Result<(Checked, Vec<Method<'a>>, bool), Error> {
+    ) -> Result<(Checked, Vec<Implicit>, Vec<Method<'a>>, bool), Error> {
         if def.type_params.is_some() && !self.in_prelude() {
             return Err(unsupported(def, "a generic class"));
         }
@@ -3530,35 +3567,56 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         }
         // The fields of the classes that the class descends from come
-        // first, each with the node of its annotation.
-        let mut fields: Vec<(&str, TextRange)> = Vec::new();
-        for ancestor in self.ancestors(base) {
+        // first, each with the node of its annotation or its first
+        // assignment.
+        let mut fields: Vec<(String, TextRange)> = Vec::new();
+        let add = |fields: &mut Vec<(String, TextRange)>, name: &str, range: TextRange| {
+            if !fields.iter().any(|(field, _)| field == name) {
+                fields.push((name.to_owned(), range));
+            }
+        };
+        let ancestors: Vec<_> = {
+            let classes = self.classes.borrow();
+            let chain: Vec<_> = base
+                .into_iter()
+                .flat_map(|base| classes.chain(base))
+                .map(|class| {
+                    let declared = classes.get(class);
+                    (declared.def(), declared.implicit.clone())
+                })
+                .collect();
+            chain.into_iter().rev().collect()
+        };
+        for (ancestor, implicit) in ancestors {
             for node in dataclass_fields(ancestor) {
                 let name = node.target.as_name_expr().expect("a name").id.as_str();
-                if !fields.iter().any(|(field, _)| *field == name) {
-                    fields.push((name, node.range()));
-                }
+                add(&mut fields, name, node.range());
+            }
+            for field in implicit {
+                add(&mut fields, &field.name, field.range);
             }
         }
         let inherited = fields.len();
         for (node, (name, _)) in dataclass_fields(def).zip(&checked) {
-            if !fields.iter().any(|(field, _)| *field == name) {
-                fields.push((name.as_str(), node.range()));
+            add(&mut fields, name, node.range());
+        }
+        let mut implicit = Vec::new();
+        for attribute in &info.instance_attributes {
+            if fields.iter().any(|(name, _)| *name == attribute.name) {
+                continue;
             }
+            let range = first_assignment(&methods, &attribute.name).unwrap_or(def.name.range());
+            fields.push((attribute.name.clone(), range));
+            implicit.push(Implicit {
+                name: attribute.name.clone(),
+                shape: attribute.shape.clone(),
+                range,
+            });
         }
-        if let Some(attribute) = info
-            .instance_attributes
+        let fields: Vec<(&str, TextRange)> = fields
             .iter()
-            .find(|attribute| !fields.iter().any(|(name, _)| *name == attribute.name))
-        {
-            return Err(unsupported(
-                def,
-                &format!(
-                    "the attribute {} without an annotation in the class",
-                    attribute.name
-                ),
-            ));
-        }
+            .map(|(name, range)| (name.as_str(), *range))
+            .collect();
         let init = methods
             .iter()
             .find(|method| method.def.name.as_str() == "__init__");
@@ -3578,7 +3636,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             (None, None) => base_escapes,
         };
-        Ok((checked, methods, escapes))
+        Ok((checked, implicit, methods, escapes))
     }
 
     /// Returns `true` if `expr` reads the function `dataclass` of the
@@ -3841,6 +3899,43 @@ const REPRLIB: &str = "/usr/lib/python3.13/reprlib.py";
 /// The path of the module `collections` of CPython 3.13 on Linux, which
 /// writes the methods of a `NamedTuple`.
 const COLLECTIONS: &str = "/usr/lib/python3.13/collections/__init__.py";
+
+/// The target of the first assignment of the field `name` on the first
+/// parameter of a method of `methods`.
+fn first_assignment(methods: &[Method], name: &str) -> Option<TextRange> {
+    struct Finder<'n> {
+        receiver: &'n str,
+        name: &'n str,
+        found: Option<TextRange>,
+    }
+    impl<'a> Visitor<'a> for Finder<'_> {
+        fn visit_expr(&mut self, expr: &'a ast::Expr) {
+            if self.found.is_some() {
+                return;
+            }
+            match expr {
+                ast::Expr::Attribute(attr)
+                    if attr.ctx.is_store()
+                        && attr.attr.as_str() == self.name
+                        && matches!(&*attr.value, ast::Expr::Name(n) if n.id.as_str() == self.receiver) =>
+                {
+                    self.found = Some(attr.range());
+                }
+                expr => walk_expr(self, expr),
+            }
+        }
+    }
+    methods.iter().find_map(|method| {
+        let receiver = method.def.parameters.args.first()?.name().as_str();
+        let mut finder = Finder {
+            receiver,
+            name,
+            found: None,
+        };
+        finder.visit_body(&method.def.body);
+        finder.found
+    })
+}
 
 /// The node of each field of `def`, a dataclass of the accepted form, in
 /// order.
