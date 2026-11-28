@@ -74,12 +74,12 @@ pub(super) fn by_id(
         .rev()
         .collect();
     let default = none.unwrap_or(*labels.last().expect("an arm"));
-    let targets: Vec<Label> = (lo..=hi)
-        .map(|id| match ids.iter().position(|&other| other == id) {
-            Some(i) => *labels.get(i).expect("an arm"),
-            None => default,
-        })
-        .collect();
+    let mut targets = vec![default; (hi - lo) as usize + 1];
+    for (id, label) in ids.iter().zip(&labels) {
+        *targets
+            .get_mut((id - lo) as usize)
+            .expect("an id of the range") = *label;
+    }
     f.ins().local_get(id);
     f.free(id);
     if lo != 0 {
