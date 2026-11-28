@@ -320,6 +320,28 @@ fn the_name_error_suggests_an_attribute_of_a_named_tuple() {
 }
 
 #[test]
+fn the_name_error_suggests_another_member_of_an_enum() {
+    same_as_cpython(
+        "the_name_error_suggests_another_member_of_an_enum",
+        indoc! {"
+            from enum import Enum
+
+
+            class Color(Enum):
+                RED = 1
+                GREEN = 2
+
+                def other(self) -> int:
+                    return GREEN
+
+
+            print(Color.RED.other())
+            GREEN = 5
+        "},
+    );
+}
+
+#[test]
 fn the_name_error_suggests_an_attribute_of_a_captured_self() {
     for (captura, cedo) in [
         ("alvo = self", "True"),

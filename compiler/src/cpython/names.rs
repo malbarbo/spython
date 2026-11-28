@@ -121,6 +121,17 @@ pub const OBJECT_ATTRIBUTES: &[&str] = &[
     "__subclasshook__", "__weakref__",
 ];
 
+/// The attributes of a member of an `Enum` besides those of an object,
+/// sorted for a binary search.
+#[rustfmt::skip]
+pub const ENUM_ATTRIBUTES: &[&str] = &[
+    "__copy__", "__deepcopy__", "__objclass__", "__signature__", "_add_alias_",
+    "_add_value_alias_", "_generate_next_value_", "_hashable_values_", "_member_map_",
+    "_member_names_", "_member_type_", "_missing_", "_name_", "_new_member_", "_sort_order_",
+    "_unhashable_values_", "_unhashable_values_map_", "_use_args_", "_value2member_map_",
+    "_value_", "_value_repr_",
+];
+
 /// The attributes of an object of a `NamedTuple` besides those of an
 /// object, sorted for a binary search. The object has no `__dict__` and no
 /// `__weakref__`.

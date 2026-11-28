@@ -159,6 +159,10 @@ impl<'a> Classes<'a> {
                 && names::DATACLASS_ATTRIBUTES.binary_search(&name).is_ok())
             || (declared.kind == Kind::NamedTuple
                 && names::NAMED_TUPLE_ATTRIBUTES.binary_search(&name).is_ok())
+            // The members of an `Enum` are attributes of each member.
+            || (declared.kind == Kind::Enum
+                && (names::ENUM_ATTRIBUTES.binary_search(&name).is_ok()
+                    || declared.members.iter().any(|member| member.name == name)))
     }
 
     /// The index of the field `name` of `class`, when the field may have
