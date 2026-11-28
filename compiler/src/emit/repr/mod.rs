@@ -353,7 +353,7 @@ impl Reprs {
                 }
             }
         }
-        ins.struct_new(ty).global_set(global);
+        ins.struct_new(self.layout.exact(class)).global_set(global);
         global
     }
 
