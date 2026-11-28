@@ -66,12 +66,8 @@ pub(super) fn by_id(
     let none = (!complete).then(|| f.block(BlockType::Empty));
     // The block of the first arm is the innermost one, so its code comes
     // first after the `br_table`.
-    let labels: Vec<Label> = (0..ids.len())
-        .map(|_| f.block(BlockType::Empty))
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect();
+    let mut labels: Vec<Label> = (0..ids.len()).map(|_| f.block(BlockType::Empty)).collect();
+    labels.reverse();
     let default = none.unwrap_or(*labels.last().expect("an arm"));
     let mut targets = vec![default; (hi - lo) as usize + 1];
     for (id, label) in ids.iter().zip(&labels) {
