@@ -467,28 +467,34 @@ impl Reprs {
         on(self, m, &mut f, Rep::None);
         f.ins().return_();
         f.end();
-        let boxes = self.uniform.boxes(m).into_iter();
         let str = self.str.type_index().heap_type();
-        // Each test names the exact type of a class, so an object of a
-        // subclass goes to its own class.
-        let objects = classes
+        let tests: Vec<(Rep, HeapType)> = self
+            .uniform
+            .boxes(m)
             .into_iter()
-            .map(|class| (Rep::Object(class), self.layout.exact(class).heap_type()));
-        let tests: Vec<(Rep, HeapType)> = boxes.chain([(Rep::Str, str)]).chain(objects).collect();
+            .chain([(Rep::Str, str)])
+            .collect();
         for (rep, ty) in tests {
             f.ins().local_get(value).ref_test(ty);
             f.if_(BlockType::Empty);
             f.ins().local_get(value);
-            match rep {
-                Rep::Object(_) => {
-                    f.ins().ref_cast(ty, false);
-                }
-                rep => self.narrow(m, &mut f, Rep::Uniform, rep),
-            }
+            self.narrow(m, &mut f, Rep::Uniform, rep);
             on(self, m, &mut f, rep);
             f.ins().return_();
             f.end();
         }
+        // The arm of the exact class of an object, so an object of a
+        // subclass goes to its own class.
+        f.ins().local_get(value);
+        dispatch::class_id(&mut f, &self.layout, Rep::Uniform, false);
+        let ids: Vec<i32> = classes.iter().map(|class| self.layout.id(*class)).collect();
+        dispatch::by_id(&mut f, &ids, false, &mut |f, i| {
+            let class = *classes.get(i).expect("a class of an arm");
+            f.ins().local_get(value);
+            dispatch::as_exact(f, &self.layout, class);
+            on(self, m, f, Rep::Object(class));
+            f.ins().return_();
+        });
         // CPython writes a function with its address, which spython does
         // not give it.
         for i in 0..self.layout.funcs() {
@@ -1963,26 +1969,44 @@ impl Reprs {
         f.ins().call(func);
     }
 
+    /// Runs the arm of `arm` for the class at its place in `classes` when
+    /// the values in `a` and `b` are both objects of exactly that class, and
+    /// goes on otherwise.
+    fn same_class(
+        &mut self,
+        f: &mut FuncState,
+        (a, b): (LocalIdx, LocalIdx),
+        classes: &[ClassId],
+        arm: &mut dyn FnMut(&mut Self, &mut FuncState, usize),
+    ) {
+        let id = f.temp(ValType::I32);
+        f.ins().local_get(a);
+        dispatch::class_id(f, &self.layout, Rep::Uniform, false);
+        f.ins().local_tee(id).local_get(b);
+        dispatch::class_id(f, &self.layout, Rep::Uniform, false);
+        f.ins().i32_eq();
+        f.if_(BlockType::Empty);
+        f.ins().local_get(id);
+        f.free(id);
+        let ids: Vec<i32> = classes.iter().map(|class| self.layout.id(*class)).collect();
+        dispatch::by_id(f, &ids, false, &mut |f, i| arm(self, f, i));
+        f.end();
+    }
+
     fn add_uniform_eq(&mut self, m: &mut ModuleState, eqs: &[(ClassId, FuncIdx)]) -> FuncIdx {
         let uniform = UNIFORM;
         let ty = m.func_type(&[uniform, uniform], &[ValType::I32]);
         let mut f = FuncState::new(2);
         let (a, b) = (f.param(0), f.param(1));
-        for &(class, eq) in eqs {
-            let heap = self.layout.exact(class).heap_type();
-            f.ins()
-                .local_get(a)
-                .ref_test(heap)
-                .local_get(b)
-                .ref_test(heap)
-                .i32_and();
-            f.if_(BlockType::Empty);
+        let classes: Vec<ClassId> = eqs.iter().map(|(class, _)| *class).collect();
+        self.same_class(&mut f, (a, b), &classes, &mut |reprs, f, i| {
+            let (class, eq) = *eqs.get(i).expect("a class of an arm");
             for value in [a, b] {
-                f.ins().local_get(value).ref_cast(heap, false);
+                f.ins().local_get(value);
+                dispatch::as_exact(f, &reprs.layout, class);
             }
             f.ins().call(eq).return_();
-            f.end();
-        }
+        });
         let compare = self.compare_uniform(m);
         f.ins().local_get(a).local_get(b).call(compare).i32_eqz();
         m.add_func(ty, f.finish())
@@ -2033,43 +2057,41 @@ impl Reprs {
         f.free(strs);
         // Two objects of a copy, as two `dict`s of the same types, compare
         // with the `__eq__` of the copy.
-        for &(class, eq) in &self.copy_eqs {
-            let heap = self.layout.exact(class).heap_type();
+        let copy_eqs = self.copy_eqs.clone();
+        let classes: Vec<ClassId> = copy_eqs.iter().map(|(class, _)| *class).collect();
+        self.same_class(&mut f, (a, b), &classes, &mut |reprs, f, i| {
+            let (class, eq) = *copy_eqs.get(i).expect("a class of an arm");
+            f.ins().local_get(a);
+            dispatch::as_exact(f, &reprs.layout, class);
             f.ins()
-                .local_get(a)
-                .ref_test(heap)
-                .local_get(b)
-                .ref_test(heap)
-                .i32_and();
-            f.if_(BlockType::Empty);
-            f.ins()
-                .local_get(a)
-                .ref_cast(heap, false)
                 .local_get(b)
                 .call(eq)
                 .i32_eqz()
                 .i32_const(unordered)
                 .i32_mul()
                 .return_();
-            f.end();
-        }
+        });
         // A tuple on the left compares with any value, as a tuple of
         // another class with the same items is equal to it.
-        for &(class, eq) in &self.tuple_eqs {
-            let heap = self.layout.exact(class).heap_type();
-            f.ins().local_get(a).ref_test(heap);
-            f.if_(BlockType::Empty);
+        f.ins().local_get(a);
+        dispatch::class_id(&mut f, &self.layout, Rep::Uniform, false);
+        let ids: Vec<i32> = self
+            .tuple_eqs
+            .iter()
+            .map(|(class, _)| self.layout.id(*class))
+            .collect();
+        dispatch::by_id(&mut f, &ids, false, &mut |f, i| {
+            let (class, eq) = *self.tuple_eqs.get(i).expect("a class of an arm");
+            f.ins().local_get(a);
+            dispatch::as_exact(f, &self.layout, class);
             f.ins()
-                .local_get(a)
-                .ref_cast(heap, false)
                 .local_get(b)
                 .call(eq)
                 .i32_eqz()
                 .i32_const(unordered)
                 .i32_mul()
                 .return_();
-            f.end();
-        }
+        });
         // An object is equal to itself alone.
         let boxes = self.uniform.boxes(m);
         for value in [a, b] {
