@@ -1572,13 +1572,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Rep::Object(class) => {
                 // CPython tests the class of the value, and only a call of
                 // the class itself fixes that class.
-                let exact = match value {
-                    ast::Expr::Call(call) => match &*call.func {
-                        ast::Expr::Name(name) => self.class_named(&call.func, name) == Some(class),
-                        _ => false,
-                    },
-                    _ => false,
-                };
+                let exact = value
+                    .as_call_expr()
+                    .and_then(|call| self.class_named(&call.func, call.func.as_name_expr()?))
+                    == Some(class);
                 let classes = if exact {
                     vec![class]
                 } else {
