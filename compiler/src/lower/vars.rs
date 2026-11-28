@@ -266,6 +266,12 @@ impl<'a> Lowering<'a, '_> {
         // A call between the test of the value and the read may assign a
         // global that a function declares.
         if self.assigned_globals.borrow().contains(id) {
+            // A number keeps the uniform rep of the global, so the read
+            // tests the value.
+            if rep == Rep::Uniform {
+                let expr = ast::Expr::Name(name.clone());
+                return self.narrowed_place(&expr, load, "the global", name.range());
+            }
             let narrowed = self.narrowed_name(name, load)?;
             if narrowed.rep() != rep {
                 return Err(unsupported(

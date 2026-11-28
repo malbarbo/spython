@@ -310,6 +310,43 @@ fn a_value_of_a_union_compares_as_its_type_does() {
 }
 
 #[test]
+fn a_global_of_a_number_or_none_that_a_call_assigns_after_the_test_raises() {
+    let output = run(
+        "a_global_of_a_number_or_none_that_a_call_assigns_after_the_test_raises",
+        indoc! {"
+            def start() -> int | None:
+                return 1
+
+
+            x: int | None = start()
+            y: int | float = 2
+
+
+            def clear() -> None:
+                global x, y
+                x = None
+                y = 2.5
+
+
+            if x is not None:
+                print(y)
+                clear()
+                print(y)
+                print(x + 1)
+        "},
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "2\n2.5\n");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let end = indoc! {"
+        \", line 19, in <module>
+            print(x + 1)
+                  ^
+        TypeError: the global changed after the test that narrowed its type
+    "};
+    assert!(stderr.ends_with(end), "{stderr}");
+}
+
+#[test]
 fn a_narrowed_read_of_a_global_that_a_nested_function_or_a_method_assigns_is_unsupported() {
     for program in [
         indoc! {"
