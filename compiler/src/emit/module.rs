@@ -295,7 +295,7 @@ impl ModuleState {
     /// the code of `f`.
     pub fn define_frame(&mut self, index: FuncIdx, f: FuncState, prefix: &[u8]) {
         let shift = u32::try_from(prefix.len()).expect("a prefix shorter than 2^32 bytes");
-        let sites = f
+        let sites: Vec<SiteRange> = f
             .sites
             .iter()
             .map(|range| SiteRange {
@@ -304,8 +304,13 @@ impl ModuleState {
                 site: range.site,
             })
             .collect();
-        self.frames
-            .push(((index.0 - self.imported_funcs) as usize, sites));
+        // A function without a site never shows in a traceback. The
+        // constructor of a dataclass has a frame only for the limit of the
+        // recursion.
+        if !sites.is_empty() {
+            self.frames
+                .push(((index.0 - self.imported_funcs) as usize, sites));
+        }
         self.define(index, f.finish_with_prefix(prefix));
     }
 

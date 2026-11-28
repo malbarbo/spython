@@ -128,3 +128,24 @@ fn a_list_repeated_in_place_beyond_an_int_raises_memory_error() {
          xs *= 1_000_000_000\n",
     );
 }
+
+#[test]
+fn a_memory_error_in_the_constructor_of_a_dataclass_has_the_frame_of_the_call() {
+    runs_out_of_memory(
+        "a_memory_error_in_the_constructor_of_a_dataclass_has_the_frame_of_the_call",
+        indoc! {"
+            from dataclasses import dataclass
+
+
+            @dataclass
+            class N:
+                nxt: 'N | None'
+
+
+            n: N | None = None
+            while True:
+                n = N(n)
+        "},
+        "  File \"{file}\", line 11, in <module>\n    n = N(n)\n",
+    );
+}
