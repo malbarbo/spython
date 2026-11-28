@@ -1554,8 +1554,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The assignment of `value`, the default of the field `name` of `def`
     /// or the value of its attribute `name`, to `var`, which holds values
     /// of `rep`. `mutable` gets the raise of the decorator of a dataclass
-    /// when the default is the first that is a list or an object of a
-    /// mutable dataclass.
+    /// when the default is the first that is an object without a hash.
     fn class_default(
         &self,
         def: &ast::StmtClassDef,
@@ -1593,7 +1592,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
             }
             Rep::ObjectOrNone(_) | Rep::Uniform
-                if self.may_be_mutable(expr_shape(self.model(), value)) =>
+                if self.may_be_unhashable(expr_shape(self.model(), value)) =>
             {
                 return Err(unsupported(
                     value,
@@ -1655,9 +1654,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         })
     }
 
-    /// Returns `true` if a value of `shape` may be a list or an object of a
-    /// class that [`Self::is_unhashable`] accepts, `false` otherwise.
-    fn may_be_mutable(&self, shape: Option<Shape>) -> bool {
+    /// Returns `true` if a value of `shape` may be a list or another object
+    /// without a hash, `false` otherwise.
+    fn may_be_unhashable(&self, shape: Option<Shape>) -> bool {
         let list = match &shape {
             Some(Shape::List(_)) => true,
             Some(Shape::Union(shapes)) => {
