@@ -1535,13 +1535,11 @@ impl<'a> Lowering<'a, '_> {
             let index = self.int_operand(&sub.slice)?;
             return self.special_getitem(sub, value, index);
         }
-        if self.list_object(value.rep()).is_some() {
-            let index = self.int_operand(&sub.slice)?;
-            let item = self.special_getitem(sub, value, index)?;
-            return self.narrowed_place(expr, item, "the item", sub.range());
-        }
         if value.rep().class().is_some() {
-            let index = self.expr(&sub.slice)?;
+            let index = match self.list_object(value.rep()) {
+                Some(_) => self.int_operand(&sub.slice)?,
+                None => self.expr(&sub.slice)?,
+            };
             let item = self.special_getitem(sub, value, index)?;
             return self.narrowed_place(expr, item, "the item", sub.range());
         }
