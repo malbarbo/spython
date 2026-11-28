@@ -85,6 +85,39 @@ fn the_name_error_suggests_the_first_local_in_the_order_of_the_code() {
     );
 }
 
+/// A generator expression and a `lambda` run in frames of their own, so
+/// their names do not count in the order of the locals.
+#[test]
+fn the_name_error_leaves_the_names_of_a_genexpr_and_a_lambda_out_of_the_order() {
+    for (name, head, line) in [
+        (
+            "the_name_error_leaves_the_names_of_a_genexpr_out_of_the_order",
+            "",
+            "s = sum(abd * 2 for abd in xs)",
+        ),
+        (
+            "the_name_error_leaves_the_names_of_a_lambda_out_of_the_order",
+            "from typing import Callable\n\n\n",
+            "inc: Callable[[int], int] = lambda abd: abd + xs[0]\n    s = inc(1)",
+        ),
+    ] {
+        same_as_cpython(
+            name,
+            &formatdoc! {"
+                {head}def f(xs: list[int]) -> int:
+                    {line}
+                    abe = 1
+                    abd = 2
+                    return abc + s + abe + abd
+
+
+                print(f([1, 2]))
+                abc = 0
+            "},
+        );
+    }
+}
+
 /// CPython lists the globals in the order of their first binding, and
 /// skips a global without a value.
 #[test]

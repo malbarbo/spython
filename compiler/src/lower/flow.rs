@@ -291,13 +291,32 @@ pub(super) fn target_names(target: &ast::Expr) -> Vec<&ast::Expr> {
     }
 }
 
-/// Each name that `expr` reads, in the order of the code.
+/// Each name of `expr` in the order of the code, out of the frames of its
+/// `lambda`s and generator expressions. The defaults of a `lambda` and the
+/// first iterable of a generator expression run in the frame of `expr`.
 pub(super) fn names_in(expr: &ast::Expr) -> Vec<&ast::ExprName> {
     struct Names<'a>(Vec<&'a ast::ExprName>);
     impl<'a> Visitor<'a> for Names<'a> {
         fn visit_expr(&mut self, expr: &'a ast::Expr) {
-            if let ast::Expr::Name(name) = expr {
-                self.0.push(name);
+            match expr {
+                ast::Expr::Name(name) => self.0.push(name),
+                ast::Expr::Lambda(lambda) => {
+                    let params = lambda
+                        .parameters
+                        .iter()
+                        .flat_map(|p| p.iter_non_variadic_params());
+                    for default in params.filter_map(|param| param.default.as_deref()) {
+                        self.visit_expr(default);
+                    }
+                    return;
+                }
+                ast::Expr::Generator(generator) => {
+                    if let Some(first) = generator.generators.first() {
+                        self.visit_expr(&first.iter);
+                    }
+                    return;
+                }
+                _ => {}
             }
             walk_expr(self, expr);
         }
