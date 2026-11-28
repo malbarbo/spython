@@ -85,6 +85,54 @@ fn the_name_error_suggests_the_first_local_in_the_order_of_the_code() {
     );
 }
 
+/// CPython lists a local in a cell after the other locals, in the order
+/// of the names. A parameter in a cell keeps its place.
+#[test]
+fn the_name_error_suggests_a_local_in_a_cell_after_the_other_locals() {
+    for (name, params, args, body, inner) in [
+        (
+            "the_name_error_suggests_a_local_in_a_cell_after_the_other_locals",
+            "",
+            "",
+            "abd = 1\n    abe = 2",
+            "def g() -> int:\n        return abd",
+        ),
+        (
+            "the_name_error_suggests_a_parameter_in_a_cell_in_its_place",
+            "abd: int",
+            "1",
+            "abe = 2",
+            "def g() -> int:\n        return abd",
+        ),
+        (
+            "the_name_error_suggests_a_local_that_a_lambda_captures_after_the_others",
+            "",
+            "",
+            "abd = 1\n    abe = 2",
+            "g: Callable[[], int] = lambda: abd",
+        ),
+    ] {
+        same_as_cpython(
+            name,
+            &formatdoc! {"
+                from typing import Callable
+
+
+                def f({params}) -> int:
+                    {body}
+
+                    {inner}
+
+                    return abc + g() + abe
+
+
+                print(f({args}))
+                abc = 0
+            "},
+        );
+    }
+}
+
 /// A generator expression and a `lambda` run in frames of their own, so
 /// their names do not count in the order of the locals.
 #[test]

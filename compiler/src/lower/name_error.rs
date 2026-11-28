@@ -1,7 +1,7 @@
 //! The `NameError` and the `UnboundLocalError` of a name without a value,
 //! with the suggestion of CPython.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use super::Lowering;
 use crate::cpython::{names, suggest};
@@ -36,12 +36,23 @@ impl<'a> Lowering<'a, '_> {
                 })
                 .collect();
             captures.sort_by(|(_, a), (_, b)| a.cmp(b));
-            scope
-                .order
-                .iter()
-                .filter_map(|local| {
-                    Some((Binding::Local(scope.vars.find(local)?.0), local.clone()))
+            // CPython keeps each local that a function inside captures in a
+            // cell, even where the compiler keeps a copy. A cell that is not
+            // a parameter comes after the other locals, in the order of the
+            // names.
+            let captured: HashSet<&str> = (scope.inner.funcs.values().flatten())
+                .map(|(name, _)| name.as_str())
+                .collect();
+            let (mut cells, locals): (Vec<_>, Vec<_>) = (scope.order.iter().enumerate())
+                .filter_map(|(i, local)| {
+                    let id = scope.vars.find(local)?.0;
+                    let cell = i >= scope.params && captured.contains(local.as_str());
+                    Some((cell, (Binding::Local(id), local.clone())))
                 })
+                .partition(|(cell, _)| *cell);
+            cells.sort_by(|(_, (_, a)), (_, (_, b))| a.cmp(b));
+            (locals.into_iter().chain(cells))
+                .map(|(_, local)| local)
                 .chain(captures)
                 .collect()
         });
