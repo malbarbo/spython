@@ -967,7 +967,7 @@ fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
                 class Q:
                     p: P | None = f()
             "},
-            "a default that may be a list or an object of a dataclass",
+            "a default that may be an object without a hash",
         ),
     ] {
         assert_eq!(unsupported(source), what, "{source}");
@@ -1044,6 +1044,66 @@ fn a_default_of_a_list_raises_value_error() {
                 ys: list[int] = [1]
         "},
     );
+}
+
+#[test]
+fn a_default_without_a_hash_raises_value_error() {
+    for (name, field) in [
+        (
+            "a_default_of_a_dict_raises_value_error",
+            "d: dict[str, int] = {'a': 1}",
+        ),
+        ("a_default_of_a_set_raises_value_error", "s: set[int] = {1}"),
+        (
+            "a_default_of_an_object_with_eq_raises_value_error",
+            "v: V = V(1)",
+        ),
+        (
+            "a_default_of_a_subclass_with_eq_raises_value_error",
+            "w: W = W(1)",
+        ),
+        (
+            "a_default_of_dict_keys_raises_value_error",
+            "k: KeysView[int] = {1: 2}.keys()",
+        ),
+        (
+            "a_default_of_an_object_with_a_hash_is_a_value",
+            "h: H = H()",
+        ),
+    ] {
+        same_as_cpython(
+            name,
+            &formatdoc! {"
+                from dataclasses import dataclass
+                from typing import KeysView
+
+
+                class V:
+                    def __init__(self, n: int) -> None:
+                        self.n = n
+
+                    def __eq__(self, other: object) -> bool:
+                        return isinstance(other, V) and other.n == self.n
+
+
+                class W(V):
+                    pass
+
+
+                class H:
+                    pass
+
+
+                @dataclass
+                class D:
+                    x: int = 0
+                    {field}
+
+
+                print(D().x)
+            "},
+        );
+    }
 }
 
 #[test]

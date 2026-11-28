@@ -1567,33 +1567,55 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Stmt, Error> {
         let lowered = self.expr(value)?;
         // A `NamedTuple` takes any default.
-        let object = match lowered.rep() {
+        let unhashable = match lowered.rep() {
             _ if self.dataclass(def).is_none() => None,
-            rep if self.list_object(rep).is_some() => Some("list".to_owned()),
-            Rep::Object(class) if self.is_mutable(class) => Some(format!(
-                "__main__.{}",
-                self.classes.borrow().get(class).name()
-            )),
+            Rep::Object(class) if self.is_unhashable(class) => Some(class),
             Rep::ObjectOrNone(_) | Rep::Uniform
                 if self.may_be_mutable(expr_shape(self.model(), value)) =>
             {
                 return Err(unsupported(
                     value,
-                    "a default that may be a list or an object of a dataclass",
+                    "a default that may be an object without a hash",
                 ));
             }
             _ => None,
         };
-        if let Some(object) = object.filter(|_| mutable.is_none()) {
+        if let Some(class) = unhashable.filter(|_| mutable.is_none()) {
             let decorator = &self
                 .dataclass(def)
                 .expect("the decorator of a dataclass")
                 .expression;
             let frames = mutable_default_frames(decorator.is_call_expr());
+            let site = self.site_with(decorator.range(), &frames);
+            // CPython names a class of the program with its module.
+            let class_name = match self.copy_file(class) {
+                Some(_) => {
+                    let load = Expr::Load {
+                        place: Place::Global(var),
+                        rep,
+                        check: None,
+                    };
+                    self.type_name(load, value, site)?
+                }
+                None => Expr::Str(format!(
+                    "__main__.{}",
+                    self.classes.borrow().get(class).name()
+                )),
+            };
+            let (before, after) = mutable_default(name);
+            let text = Expr::Concat {
+                left: Box::new(Expr::Concat {
+                    left: Box::new(Expr::Str(before)),
+                    right: Box::new(class_name),
+                    site,
+                }),
+                right: Box::new(Expr::Str(after)),
+                site,
+            };
             *mutable = Some(Stmt::Raise {
                 class: Class::ValueError,
-                arg: Some(Expr::Str(mutable_default(&object, name))),
-                site: self.site_with(decorator.range(), &frames),
+                arg: Some(text),
+                site,
             });
         }
         let lowered = self
@@ -1612,7 +1634,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// Returns `true` if a value of `shape` may be a list or an object of a
-    /// class that [`Self::is_mutable`] accepts, `false` otherwise.
+    /// class that [`Self::is_unhashable`] accepts, `false` otherwise.
     fn may_be_mutable(&self, shape: Option<Shape>) -> bool {
         let list = match &shape {
             Some(Shape::List(_)) => true,
@@ -1624,14 +1646,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         list || self
             .classes_in(shape)
             .into_iter()
-            .any(|class| self.is_mutable(class))
-    }
-
-    /// Returns `true` if `class` is a dataclass whose fields a program may
-    /// assign, `false` otherwise. CPython calls a default of such a class
-    /// mutable, because the `__eq__` of the class takes its hash away.
-    fn is_mutable(&self, class: ClassId) -> bool {
-        self.classes.borrow().get(class).kind == Kind::Dataclass { frozen: false }
+            .any(|class| self.is_unhashable(class))
     }
 
     /// The value of `attr`, an attribute of a class, which has to be a

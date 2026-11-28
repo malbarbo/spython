@@ -255,6 +255,13 @@ impl Lowering<'_, '_> {
         Source::Identity
     }
 
+    /// Returns `true` if an object of exactly `class` has no `hash`, `false`
+    /// otherwise. The decorator of a dataclass calls a default of such a
+    /// class mutable.
+    pub(super) fn is_unhashable(&self, class: ClassId) -> bool {
+        matches!(self.hash_source(class), Source::Unhashable)
+    }
+
     /// The function of the `hash` of an object of `owner`, which stops the
     /// program.
     fn limit_hash(&self, owner: ClassId) -> FuncId {
