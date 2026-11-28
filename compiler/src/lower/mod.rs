@@ -52,7 +52,7 @@ use crate::{Docstring, Error, Unsupported};
 use capture::Captures;
 use class::Classes;
 use doctest::{DoctestScope, Tests};
-use flow::{Assigned, Bindings, Declared, always_returns, is_pattern, pattern_elts};
+use flow::{Assigned, Bindings, Declared, always_returns, global_names, is_pattern, pattern_elts};
 use name_error::unbound_local;
 use special::{Op, Side};
 
@@ -123,6 +123,10 @@ pub(crate) fn lower(
         program_node: Cell::new(None),
     };
     let suite = main.module.suite().as_slice();
+    lowering
+        .assigned_globals
+        .borrow_mut()
+        .extend(global_names(suite).into_iter().map(str::to_owned));
     lowering.declare_vars(&Bindings::of(suite))?;
     let body = lowering.body(suite)?;
     let tests = match &lowering.tests {
@@ -753,9 +757,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// code of the module may read it.
     fn declare_globals(&self, def: &'a ast::StmtFunctionDef) -> Result<Nones<'a>, Error> {
         let bindings = Bindings::of(&def.body);
-        self.assigned_globals
-            .borrow_mut()
-            .extend(bindings.globals.iter().map(|name| (*name).to_owned()));
         let keep = |name: &str| bindings.globals.contains(name);
         let nones = self.declare_assigned(&bindings.assignments, keep)?;
         self.declare_loops(&bindings.loops, keep)?;

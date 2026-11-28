@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use ruff_python_ast as ast;
-use ruff_python_ast::visitor::{Visitor, walk_expr};
+use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 
 /// The name that `alias` binds, in a `from` import or not. `import a.b`
 /// binds `a`.
@@ -305,6 +305,23 @@ pub(super) fn names_in(expr: &ast::Expr) -> Vec<&ast::ExprName> {
     let mut names = Names(Vec::new());
     names.visit_expr(expr);
     names.0
+}
+
+/// The names of each `global` statement of `body`, in the functions and
+/// the methods inside it too.
+pub(super) fn global_names(body: &[ast::Stmt]) -> HashSet<&str> {
+    struct Globals<'a>(HashSet<&'a str>);
+    impl<'a> Visitor<'a> for Globals<'a> {
+        fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
+            if let ast::Stmt::Global(g) = stmt {
+                self.0.extend(g.names.iter().map(|name| name.id.as_str()));
+            }
+            walk_stmt(self, stmt);
+        }
+    }
+    let mut globals = Globals(HashSet::new());
+    globals.visit_body(body);
+    globals.0
 }
 
 /// The name that `named` assigns. The parser accepts no other target.

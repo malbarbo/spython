@@ -310,6 +310,47 @@ fn a_value_of_a_union_compares_as_its_type_does() {
 }
 
 #[test]
+fn a_narrowed_read_of_a_global_that_a_nested_function_or_a_method_assigns_is_unsupported() {
+    for program in [
+        indoc! {"
+            g: str | None = 'a'
+
+
+            def run() -> None:
+                def reset() -> None:
+                    global g
+                    g = None
+
+                if g is not None:
+                    reset()
+                    print(g.upper())
+
+
+            run()
+        "},
+        indoc! {"
+            g: str | None = 'a'
+
+
+            class C:
+                def reset(self) -> None:
+                    global g
+                    g = None
+
+
+            if g is not None:
+                C().reset()
+                print(g.upper())
+        "},
+    ] {
+        assert_eq!(
+            unsupported(program),
+            "a read of a global of a union that a test narrows"
+        );
+    }
+}
+
+#[test]
 fn a_use_of_a_str_or_none_that_the_compiler_lacks_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"
