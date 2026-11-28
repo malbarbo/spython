@@ -1205,19 +1205,16 @@ impl<'a> Emitter<'a> {
     /// The call of `func` on the arguments that the stack holds.
     fn invoke(&mut self, f: &mut FuncState, func: FuncId, site: Option<Site>) {
         let index = self.func_slots(func).index;
-        let Some(site) = site else {
-            f.ins().call(index);
-            return;
-        };
-        let frame = self.program_func(func).frame;
-        self.at(f, site, |e, f| {
-            // A function without a frame does not count against the limit
-            // of the recursion.
-            if frame {
-                e.check_recursion(f);
+        // A function with a frame tests the limit of the recursion at its
+        // entry, and the exception goes to the site of the call.
+        match site {
+            Some(site) => self.at(f, site, |_, f| {
+                f.ins().call(index);
+            }),
+            None => {
+                f.ins().call(index);
             }
-            f.ins().call(index);
-        });
+        }
     }
 
     /// The call of the value of `callee` with `args`, through the code that
@@ -1247,16 +1244,13 @@ impl<'a> Emitter<'a> {
             .struct_get(self.reprs.func_value(ty), 0);
         f.free(value);
         let code = self.reprs.func_code(ty);
-        if site == limit {
-            self.at(f, site, |e, f| {
+        // The entry of the function tests the limit of the recursion, and
+        // a test here gives the exception the other site.
+        if site != limit {
+            self.at(f, limit, |e, f| {
                 e.check_recursion(f);
-                f.ins().call_ref(code);
             });
-            return;
         }
-        self.at(f, limit, |e, f| {
-            e.check_recursion(f);
-        });
         self.at(f, site, |_, f| {
             f.ins().call_ref(code);
         });
