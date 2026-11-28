@@ -1823,3 +1823,16 @@ fn a_range_near_the_int_limit_gives_its_items() {
         "},
     );
 }
+
+#[test]
+fn enumerate_from_the_int_limit_gives_its_first_item() {
+    same_as_cpython(
+        "enumerate_from_the_int_limit_gives_its_first_item",
+        indoc! {"
+            names: list[str] = ['a']
+            for i, x in enumerate(names, 1073741823):
+                print(i, x)
+            print(list(enumerate(['b', 'c'], 1073741822)))
+        "},
+    );
+}

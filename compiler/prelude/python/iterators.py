@@ -82,11 +82,15 @@ class Enumerate[T](Iter[tuple[int, T]]):
     """The object of `enumerate`, which gives each item of `it` after its count."""
 
     it: Iter[T]
+    # The count of the last item, which the next item adds 1 to once `counted` is `True`. The
+    # count after the last item may not fit in an `int`.
     n: int
+    counted: bool
 
     def __init__(self, it: Iter[T], start: int) -> None:
         self.it = it
         self.n = start
+        self.counted = False
 
     def type_name(self) -> str:
         return "enumerate"
@@ -95,9 +99,10 @@ class Enumerate[T](Iter[tuple[int, T]]):
         found, x = self.it.next()
         if not found:
             return False, unset()
-        n = self.n
-        self.n = n + 1
-        return True, (n, x)
+        if self.counted:
+            self.n += 1
+        self.counted = True
+        return True, (self.n, x)
 
 
 def has_next[T](it: Iter[T]) -> bool:
