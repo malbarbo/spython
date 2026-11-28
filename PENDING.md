@@ -74,6 +74,11 @@ against the tree on 2026-11-27, at the commit that edits this line.
 - A recursion that fills the stack becomes `RecursionError` under
   wasmtime only (`compiler/src/trap.rs`); deno and the browser do not
   translate the trap.
+- `operator_arm` in `compiler/src/lower/special.rs` refuses a method of
+  an operator of a builtin type of the prelude whose parameter is a class
+  with subclasses, since it tests a uniform operand with `IsExact`. No
+  such method exists today. The range test of the class id, `IsInstance`
+  with `Rep::Object(class)`, would take the subclasses too.
 
 ## The compiler, left for later
 
