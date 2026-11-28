@@ -147,8 +147,7 @@ impl Lowering<'_, '_> {
             Source::Fields(owner) => {
                 let fields: Vec<Shape> = {
                     let classes = self.classes.borrow();
-                    let nodes = &classes.get(owner).nodes;
-                    nodes.iter().map(|(_, shape)| shape.clone()).collect()
+                    classes.get(owner).shapes.clone()
                 };
                 !seen.insert(owner) || fields.iter().all(|shape| self.hashable_in(shape, seen))
             }

@@ -240,9 +240,8 @@ pub(super) struct Declared<'a> {
     /// The fields that the body of a dataclass or of a class of
     /// [`Kind::Plain`] annotates, in the order of the body.
     pub checked: Checked,
-    /// The node of the annotation and the type of each field, in the
-    /// order of `fields`.
-    pub nodes: Vec<(&'a ast::StmtAnnAssign, Shape)>,
+    /// The type of each field, in the order of `fields`.
+    pub shapes: Vec<Shape>,
     /// The name and the rep of each field of an object of the class. A
     /// member of an `Enum` has `name` and `value`.
     pub fields: Vec<(String, Rep)>,
@@ -302,7 +301,7 @@ impl Declared<'_> {
             base: None,
             init_escapes: false,
             checked: Vec::new(),
-            nodes: Vec::new(),
+            shapes: Vec::new(),
             fields,
             members: Vec::new(),
             own_str: None,
@@ -330,7 +329,7 @@ struct CopyForm<'a> {
     base: Option<ClassId>,
     checked: Checked,
     methods: Vec<Method<'a>>,
-    nodes: Vec<(&'a ast::StmtAnnAssign, Shape)>,
+    shapes: Vec<Shape>,
     fields: Vec<(String, Rep)>,
 }
 
@@ -533,7 +532,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             base,
             checked,
             methods,
-            nodes,
+            shapes,
             fields,
         } = form;
         let mut classes = self.classes.borrow_mut();
@@ -542,7 +541,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             statement: Some(def),
             base,
             checked,
-            nodes,
+            shapes,
             methods,
             copy: Some(ClassCopy {
                 file: unit.file,
@@ -607,12 +606,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (checked, methods, _) = self
             .plain_form(def, &info, base)
             .expect("a class of the prelude of the plain form");
-        let nodes = dataclass_fields(def)
-            .zip(checked.iter().map(|(_, shape)| shape.clone()))
-            .collect();
         // The fields of the base come first.
-        let mut fields = base.map_or_else(Vec::new, |base| {
-            self.classes.borrow().get(base).fields.clone()
+        let (mut fields, mut shapes) = base.map_or_else(Default::default, |base| {
+            let classes = self.classes.borrow();
+            let base = classes.get(base);
+            (base.fields.clone(), base.shapes.clone())
         });
         for (name, shape) in &checked {
             if fields.iter().any(|(field, _)| field == name) {
@@ -622,12 +620,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .rep_of(Some(shape.clone()))
                 .expect("a field of a class of the prelude with a rep");
             fields.push((name.clone(), rep));
+            shapes.push(shape.clone());
         }
         CopyForm {
             base,
             checked,
             methods,
-            nodes,
+            shapes,
             fields,
         }
     }
@@ -649,14 +648,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     (
                         base.fields.clone(),
                         base.defaults.clone(),
-                        base.nodes.clone(),
+                        base.shapes.clone(),
                     )
                 });
                 (declared.def(), declared.checked.clone(), base)
             };
             // The fields of the base come first, and a field that the class
             // declares again keeps its place, with the default of the class.
-            let (mut fields, mut defaults, mut nodes) = base.unwrap_or_default();
+            let (mut fields, mut defaults, mut shapes) = base.unwrap_or_default();
             for ((name, shape), node) in checked.into_iter().zip(dataclass_fields(def)) {
                 let rep = self
                     .rep_of(Some(shape.clone()))
@@ -678,12 +677,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                             ));
                         }
                         *defaults.get_mut(i).expect("a field of the base") = default;
-                        *nodes.get_mut(i).expect("a field of the base") = (node, shape);
+                        *shapes.get_mut(i).expect("a field of the base") = shape;
                     }
                     None => {
                         fields.push((name, rep));
                         defaults.push(default);
-                        nodes.push((node, shape));
+                        shapes.push(shape);
                     }
                 }
             }
@@ -695,7 +694,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let declared = classes.get_mut(class);
             declared.fields = fields;
             declared.defaults = defaults;
-            declared.nodes = nodes;
+            declared.shapes = shapes;
             if tuple.is_some() {
                 declared.base = tuple;
             }
@@ -2891,10 +2890,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(func) = self.classes.borrow().get(class).eq {
             return Ok(func);
         }
-        let (fields, nodes) = {
+        let (fields, shapes) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
-            (declared.fields.clone(), declared.nodes.clone())
+            (declared.fields.clone(), declared.shapes.clone())
         };
         let object = Rep::Object(class);
         let func = self.reserve(vec![object, object], Rep::Bool);
@@ -2905,9 +2904,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let other = || param(1, object);
         let same = fields
             .iter()
-            .zip(nodes)
+            .zip(shapes)
             .enumerate()
-            .map(|(i, (_, (_, shape)))| {
+            .map(|(i, (_, shape))| {
                 let theirs = self.field_at(other(), class, i);
                 let field = u32::try_from(i).expect("fewer than 2^32 fields");
                 self.field_eq(self.own_field(class, field), theirs, site, shape)

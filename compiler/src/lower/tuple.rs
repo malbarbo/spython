@@ -120,13 +120,7 @@ impl Lowering<'_, '_> {
                     .map(|id| classes.get(*id))
                     .filter(|declared| declared.kind == Kind::NamedTuple);
                 Some(match named {
-                    Some(declared) => Shape::Tuple(
-                        declared
-                            .nodes
-                            .iter()
-                            .map(|(_, shape)| shape.clone())
-                            .collect(),
-                    ),
+                    Some(declared) => Shape::Tuple(declared.shapes.clone()),
                     None => Shape::Instance(class, args),
                 })
             }
