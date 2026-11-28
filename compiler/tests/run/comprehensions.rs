@@ -171,6 +171,33 @@ fn a_lambda_that_reads_a_name_of_a_comprehension_is_unsupported() {
 }
 
 #[test]
+fn a_lambda_that_reads_a_name_of_a_generator_expression_is_unsupported() {
+    for source in [
+        indoc! {"
+            fs = list((lambda: x) for x in [1, 2, 3])
+        "},
+        indoc! {"
+            fs = [list((lambda: x) for _ in range(1)) for x in range(3)]
+        "},
+    ] {
+        assert_eq!(
+            unsupported(source),
+            "a lambda that reads a name of a generator expression"
+        );
+    }
+    same_as_cpython(
+        "a_lambda_in_the_first_iterable_of_a_generator_expression_is_a_value",
+        indoc! {"
+            from typing import Callable
+
+            n = 2
+            f: Callable[[], int] = lambda: n
+            print(list(x for x in [f(), (lambda: n)()]))
+        "},
+    );
+}
+
+#[test]
 fn sum_min_max_any_and_all_consume_a_list() {
     same_as_cpython(
         "sum_min_max_any_and_all_consume_a_list",

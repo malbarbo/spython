@@ -4,10 +4,11 @@
 //! the iterable. The consumer runs in the frame of the code around it too.
 
 use ruff_python_ast as ast;
+use ruff_python_ast::visitor::{Visitor, walk_expr};
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
-use super::capture::free_names_of_generator;
+use super::capture::{free_names_of_generator, free_names_of_lambda};
 use super::class::generated_call;
 use super::flow::names_in;
 use super::{Lowering, Scope, ScopeCapture, Vars, read, unsupported};
@@ -122,6 +123,21 @@ impl Lowering<'_, '_> {
                 vars.add(id, rep);
                 order.push(id.to_owned());
             }
+        }
+        // Each value of a `lambda` in the generator shares the cell of a
+        // name of the generator or of a comprehension around it, which the
+        // compiler does not make.
+        let shared = lambdas_of_generator(generator)
+            .into_iter()
+            .flat_map(free_names_of_lambda)
+            .any(|name| {
+                order.iter().any(|known| known == name) || self.comprehension_var(name).is_some()
+            });
+        if shared {
+            return Err(unsupported(
+                generator,
+                "a lambda that reads a name of a generator expression",
+            ));
         }
         let (param, _) = vars.find(".0").expect("the parameter .0");
         let mut substitutes = vec![(
@@ -311,4 +327,30 @@ impl Lowering<'_, '_> {
             .position(|(range, _)| *range == node.range())?;
         Some(substitutes.swap_remove(i).1)
     }
+}
+
+/// The `lambda`s in the code of the frame of `generator`, which leaves out
+/// its first iterable.
+fn lambdas_of_generator(generator: &ast::ExprGenerator) -> Vec<&ast::ExprLambda> {
+    struct Lambdas<'a>(Vec<&'a ast::ExprLambda>);
+    impl<'a> Visitor<'a> for Lambdas<'a> {
+        fn visit_expr(&mut self, expr: &'a ast::Expr) {
+            if let ast::Expr::Lambda(lambda) = expr {
+                self.0.push(lambda);
+            }
+            walk_expr(self, expr);
+        }
+    }
+    let mut lambdas = Lambdas(Vec::new());
+    lambdas.visit_expr(&generator.elt);
+    for (i, clause) in generator.generators.iter().enumerate() {
+        lambdas.visit_expr(&clause.target);
+        if i > 0 {
+            lambdas.visit_expr(&clause.iter);
+        }
+        for test in &clause.ifs {
+            lambdas.visit_expr(test);
+        }
+    }
+    lambdas.0
 }
