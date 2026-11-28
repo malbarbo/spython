@@ -744,8 +744,6 @@ fn an_assignment_through_the_class_changes_the_attribute() {
     );
 }
 
-/// The value runs before the read of the class, which raises `NameError`
-/// before the `class` statement.
 #[test]
 fn a_class_attribute_that_a_call_assigns_after_the_test_raises() {
     for (ann, value, read) in [
@@ -782,6 +780,8 @@ fn a_class_attribute_that_a_call_assigns_after_the_test_raises() {
     }
 }
 
+/// The value runs before the read of the class, which raises `NameError`
+/// before the `class` statement.
 #[test]
 fn an_assignment_to_a_class_attribute_reads_the_class_after_the_value() {
     same_as_cpython(
