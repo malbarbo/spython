@@ -129,7 +129,7 @@ fn lanczos_sum(x: f64) -> f64 {
 /// `math.gamma(x)`, or nan at a pole.
 pub fn gamma(x: f64) -> f64 {
     if !x.is_finite() {
-        return if x > 0.0 { x } else { f64::NAN };
+        return if x.is_nan() || x > 0.0 { x } else { f64::NAN };
     }
     if x == 0.0 {
         return f64::NAN;
@@ -191,6 +191,9 @@ pub fn gamma(x: f64) -> f64 {
 
 /// `math.lgamma(x)`, the log of `|gamma(x)|`, or nan at a pole.
 pub fn lgamma(x: f64) -> f64 {
+    if x.is_nan() {
+        return x;
+    }
     if !x.is_finite() {
         return fabs(x);
     }
