@@ -1820,6 +1820,9 @@ fn a_range_near_the_int_limit_gives_its_items() {
             print(list(t), list(reversed(range(-1073741824, -1073741820, 2))))
             u: range = range(1073741823, -1073741824, -1073741823)
             print(len(u), list(u), list(reversed(u)), u.index(-1073741823))
+            print(list(reversed(range(-1073741824, -1073741824))))
+            for i in reversed(range(1073741823, 1073741823, -1)):
+                print(i)
         "},
     );
 }

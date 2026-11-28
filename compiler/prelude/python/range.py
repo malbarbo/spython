@@ -149,6 +149,9 @@ class Range:
         return RangeIter(self.start, self.step, self.length, False)
 
     def reversed(self) -> RangeIter:
+        # The last item of an empty range may not fit in an int.
+        if self.length == 0:
+            return RangeIter(self.start, self.step, 0, True)
         last = item_at(self.start, self.length - 1, self.step)
         return RangeIter(last, self.step, self.length, True)
 
