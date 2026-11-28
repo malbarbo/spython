@@ -6,6 +6,10 @@ use wasm_encoder::{StorageType, ValType};
 use super::module::{Composite, TypeIdx};
 use crate::ir::{ClassId, Rep, UserClass};
 
+/// The field of the id of the class, first in the root and in the struct
+/// of each class, so each struct of a class is a subtype of the root.
+const ID_FIELD: (StorageType, bool) = (StorageType::Val(ValType::I32), false);
+
 /// The types of the rec group, from `first`. The root of every object comes
 /// first, with the id of its class. The struct of each class comes next,
 /// each after the struct of its base, which may have a greater
@@ -132,10 +136,7 @@ impl Layout {
 
     /// The id of `class`, which its objects hold in the root.
     pub fn id(&self, class: ClassId) -> i32 {
-        self.ids
-            .get(class.index())
-            .expect("a class of the program")
-            .0
+        self.ids(class).0
     }
 
     /// The id of each class of `classes`, in their order.
@@ -284,14 +285,14 @@ impl Layout {
 
     /// The struct of the root of every object, with the id of its class.
     pub fn root_struct() -> Composite {
-        Composite::Struct(vec![(StorageType::Val(ValType::I32), false)])
+        Composite::Struct(vec![ID_FIELD])
     }
 
     /// The struct of an object of a class, with the id and then a field of
     /// each type of `fields`, mutable when `mutable` is `true`.
     pub fn class_struct(fields: &[ValType], mutable: bool) -> Composite {
         Composite::Struct(
-            std::iter::once((StorageType::Val(ValType::I32), false))
+            std::iter::once(ID_FIELD)
                 .chain(fields.iter().map(|&ty| (StorageType::Val(ty), mutable)))
                 .collect(),
         )
