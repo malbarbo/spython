@@ -154,7 +154,7 @@ impl<'a> Classes<'a> {
         let declared = self.get(class);
         (self.field_index(class, name)).is_some_and(|field| !self.is_optional(class, field))
             || self.has_class_attribute(class, name)
-            || self.chain(class).any(|class| self.own_method(class, name).is_some())
+            || self.find_method(class, name).is_some()
             || (name == "__annotations__"
                 && self.chain(class).any(|class| {
                     self.get(class)
@@ -285,8 +285,21 @@ impl<'a> Classes<'a> {
     /// class in the chain of `class` with a method `name` defines, and
     /// `None` when that method is no `property` or has no setter.
     pub fn setter(&self, class: ClassId, name: &str) -> Option<Method<'a>> {
-        let owner = (self.chain(class)).find(|class| self.own_method(*class, name).is_some())?;
+        let (owner, _) = self.find_method(class, name)?;
         self.own_setter(owner, name)
+    }
+
+    /// The method `name` of the nearest class in the chain of `class` that
+    /// defines one, together with that class.
+    pub fn find_method(&self, class: ClassId, name: &str) -> Option<(ClassId, Method<'a>)> {
+        (self.chain(class)).find_map(|class| Some((class, self.own_method(class, name)?)))
+    }
+
+    /// Returns `true` if the method `name` of `class` is a `property`,
+    /// `false` otherwise.
+    pub fn is_property(&self, class: ClassId, name: &str) -> bool {
+        (self.find_method(class, name))
+            .is_some_and(|(_, method)| method.kind == MethodKind::Property)
     }
 
     /// `class` and then each class that it descends from, in order.
@@ -1658,12 +1671,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// the nearest class that it descends from, and `None` when no such
     /// class has a method of the name.
     pub(super) fn method(&self, class: ClassId, name: &str) -> Option<Method<'a>> {
-        let (owner, method) = {
-            let classes = self.classes.borrow();
-            classes
-                .chain(class)
-                .find_map(|class| Some((class, classes.own_method(class, name)?)))?
-        };
+        let (owner, method) = self.classes.borrow().find_method(class, name)?;
         let copy = self.classes.borrow().get(owner).copy.clone();
         match copy {
             // A generic method waits for the types of a call.
@@ -2649,8 +2657,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), &*attr.value)) else {
             return None;
         };
-        let method = self.method(class, &attr.attr)?;
-        (method.kind == MethodKind::Property).then_some(class)
+        (self.classes.borrow().is_property(class, &attr.attr)).then_some(class)
     }
 
     /// `a`, the augmented assignment of `attr`, a `property` of an object
@@ -5146,10 +5153,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .iter()
                 .find(|method| method.def.name.as_str() == name))
             .copied()
-            .or_else(|| {
-                let mut chain = base.into_iter().flat_map(|base| classes.chain(base));
-                chain.find_map(|class| classes.own_method(class, name))
-            })
+            .or_else(|| Some(classes.find_method(base?, name)?.1))
             .is_some_and(|method| method.kind == MethodKind::Property)
         };
         let mut implicit = Vec::new();

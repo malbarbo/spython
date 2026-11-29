@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use ruff_python_ast as ast;
 
-use super::{Lowering, MethodKind, read, unsupported};
+use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::cpython::{names, suggest};
 use crate::ir::{Binding, ClassId, Expr, Group, Limit, NameError, Place, Rep, VarId};
@@ -32,11 +32,9 @@ impl<'a> Lowering<'a, '_> {
             && let Some((_, Rep::Object(class))) = scope.self_var()
         {
             let classes = self.classes.borrow();
-            if (classes.descendants(class).into_iter()).any(|object| {
-                (classes.chain(object))
-                    .find_map(|class| classes.own_method(class, name))
-                    .is_some_and(|method| method.kind == MethodKind::Property)
-            }) {
+            if (classes.descendants(class).into_iter())
+                .any(|object| classes.is_property(object, name))
+            {
                 return Err(unsupported(
                     node,
                     "a name without a value that names a property of self",
