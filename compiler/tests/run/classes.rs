@@ -1115,6 +1115,36 @@ fn an_assignment_through_the_class_changes_the_attribute() {
     );
 }
 
+/// A `ClassVar` is an attribute of the class, which an object and a
+/// subclass read.
+#[test]
+fn a_class_var_is_an_attribute_of_the_class() {
+    same_as_cpython(
+        "a_class_var_is_an_attribute_of_the_class",
+        indoc! {"
+            from typing import ClassVar
+
+            class Conta:
+                total: ClassVar[int] = 0
+                taxa: ClassVar[float] = 0.5
+                nome: str
+
+                def __init__(self, nome: str) -> None:
+                    self.nome = nome
+                    Conta.total += 1
+
+            class Poupanca(Conta):
+                pass
+
+            a = Conta('a')
+            b = Poupanca('b')
+            print(Conta.total, Poupanca.total, a.total, b.total, b.taxa)
+            Poupanca.total = 10
+            print(Conta.total, Poupanca.total, a.total, b.total)
+        "},
+    );
+}
+
 #[test]
 fn a_class_attribute_that_a_call_assigns_after_the_test_raises() {
     for (ann, value, read) in [

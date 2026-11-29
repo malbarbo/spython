@@ -20,8 +20,9 @@ const MODULES: [&str; 4] = ["math", "enum", "dataclasses", "typing"];
 const FROM_ONLY: [&str; 1] = ["typing"];
 
 /// The names of `typing` that the program reads in an annotation alone.
-const ANNOTATION_NAMES: [&str; 20] = [
+const ANNOTATION_NAMES: [&str; 21] = [
     "Callable",
+    "ClassVar",
     "Dict",
     "Final",
     "Iterable",
