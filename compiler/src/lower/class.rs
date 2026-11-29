@@ -168,6 +168,49 @@ impl<'a> Classes<'a> {
         (self.chain(class)).any(|class| self.get(class).attributes.iter().any(|a| a.name == name))
     }
 
+    /// The attribute `name` of `class`, from the nearest class among
+    /// `class` and its bases that has one.
+    pub fn inherited(&self, class: ClassId, name: &str) -> Option<Inherited> {
+        let mut chain = Vec::new();
+        for class in self.chain(class) {
+            let attribute = (self.get(class).attributes.iter()).find(|a| a.name == name);
+            if let Some(attribute) = attribute {
+                chain.push(attribute.var);
+                if !attribute.flagged {
+                    return Some(Inherited {
+                        chain,
+                        rep: attribute.rep,
+                    });
+                }
+            }
+        }
+        None
+    }
+
+    /// Returns `true` if the traceback of CPython may suggest another name
+    /// for an `AttributeError` of `name` on `class`, on a descendant, or on
+    /// an object of one of them, `false` otherwise. A class with an
+    /// attribute of the name raises no such error.
+    pub fn suggests_another(&self, class: ClassId, name: &str) -> bool {
+        self.descendants(class).into_iter().any(|object| {
+            if self.has_class_attribute(object, name) {
+                return false;
+            }
+            let chain = || self.chain(object).map(|class| self.get(class));
+            let fields = (self.get(object).fields.iter()).map(|(field, _)| field.as_str());
+            let methods =
+                chain().flat_map(|class| class.methods.iter().map(|m| m.def.name.as_str()));
+            let attributes =
+                chain().flat_map(|class| class.attributes.iter().map(|a| a.name.as_str()));
+            fields
+                .chain(methods)
+                .chain(attributes)
+                .chain(names::OBJECT_ATTRIBUTES.iter().copied())
+                .chain(["__annotations__"])
+                .any(|candidate| may_suggest(name, candidate))
+        })
+    }
+
     /// The index of the field `name` of `class`.
     pub fn field_index(&self, class: ClassId, name: &str) -> Option<u32> {
         let field = (self.get(class).fields.iter()).position(|(field, _)| field == name)?;
@@ -980,7 +1023,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 {
                     continue;
                 }
-                if let Some(inherited) = base.and_then(|base| self.inherited_attribute(base, name))
+                if let Some(inherited) =
+                    base.and_then(|base| self.classes.borrow().inherited(base, name))
                 {
                     let mut vars = self.vars.borrow_mut();
                     let var = vars.add_unnamed(inherited.rep);
@@ -1105,27 +1149,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .expect("a field of the class")
                 .range
         });
-        for object in classes.descendants(class) {
-            let chain = || classes.chain(object).map(|class| classes.get(class));
-            if classes.has_class_attribute(object, name) {
-                continue;
-            }
-            let fields = (classes.get(object).fields.iter()).map(|(field, _)| field.as_str());
-            let methods =
-                chain().flat_map(|class| class.methods.iter().map(|m| m.def.name.as_str()));
-            let attributes =
-                chain().flat_map(|class| class.attributes.iter().map(|a| a.name.as_str()));
-            let mut names = fields
-                .chain(methods)
-                .chain(attributes)
-                .chain(names::OBJECT_ATTRIBUTES.iter().copied())
-                .chain(["__annotations__"]);
-            if names.any(|candidate| may_suggest(name, candidate)) {
-                return Err(unsupported(
-                    &range,
-                    "a field that may have no value, with a name close to another attribute",
-                ));
-            }
+        if classes.suggests_another(class, name) {
+            return Err(unsupported(
+                &range,
+                "a field that may have no value, with a name close to another attribute",
+            ));
         }
         Ok(())
     }
@@ -1887,8 +1915,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 member: u32::try_from(member).expect("fewer than 2^32 members"),
             },
             None => {
-                let inherited = self
-                    .inherited_attribute(class, attr.attr.as_str())
+                let inherited = (self.classes.borrow())
+                    .inherited(class, attr.attr.as_str())
                     .ok_or_else(|| unsupported(attr, "this attribute of a class"))?;
                 // Any function may assign the attribute between the test of
                 // the value and the read.
@@ -1896,26 +1924,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         };
         self.after(Binding::Class(class), name, value)
-    }
-
-    /// The attribute `name` of `class`, from the nearest class among
-    /// `class` and its bases that has one.
-    pub(super) fn inherited_attribute(&self, class: ClassId, name: &str) -> Option<Inherited> {
-        let classes = self.classes.borrow();
-        let mut chain = Vec::new();
-        for class in classes.chain(class) {
-            let attribute = (classes.get(class).attributes.iter()).find(|a| a.name == name);
-            if let Some(attribute) = attribute {
-                chain.push(attribute.var);
-                if !attribute.flagged {
-                    return Some(Inherited {
-                        chain,
-                        rep: attribute.rep,
-                    });
-                }
-            }
-        }
-        None
     }
 
     /// The assignment of `value` to `attr`, an attribute that the body of
@@ -1973,15 +1981,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .find(|attribute| attribute.name == attr.attr.as_str());
         match own {
             Some(attribute) => Ok((attribute.var, attribute.rep)),
-            None if self
-                .inherited_attribute(class, attr.attr.as_str())
-                .is_some() =>
-            {
-                Err(unsupported(
-                    attr,
-                    "an assignment to an attribute of a base of the class",
-                ))
-            }
+            None if classes.inherited(class, attr.attr.as_str()).is_some() => Err(unsupported(
+                attr,
+                "an assignment to an attribute of a base of the class",
+            )),
             None => Err(unsupported(attr, "this target")),
         }
     }
@@ -2000,7 +2003,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let name = attr.attr.as_str();
         let (own, rep) = match self.field_of(attr, class) {
             Ok((field, rep)) => (Some(field), rep),
-            Err(error) => match self.inherited_attribute(class, name) {
+            Err(error) => match self.classes.borrow().inherited(class, name) {
                 Some(inherited) => (None, inherited.rep),
                 None => return Err(error),
             },
@@ -2115,7 +2118,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .map(|object| Found {
                 class: object,
                 field: self.classes.borrow().field_index(object, name),
-                attribute: self.inherited_attribute(object, name),
+                attribute: self.classes.borrow().inherited(object, name),
             })
             .collect()
     }
