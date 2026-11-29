@@ -2002,11 +2002,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         }
         // Each object gives the same value when no object holds the
-        // attribute and no subclass assigns it again.
-        if let [first, rest @ ..] = arms.as_slice()
-            && first.field.is_none()
-            && (rest.iter()).all(|arm| arm.field.is_none() && arm.attribute == first.attribute)
-        {
+        // attribute and no subclass assigns it again. The one arm left then
+        // runs for an object of any of the classes.
+        let one = matches!(arms.as_slice(), [first, rest @ ..]
+            if first.field.is_none()
+                && (rest.iter()).all(|arm| arm.field.is_none() && arm.attribute == first.attribute));
+        if one {
             arms.truncate(1);
         }
         let mut stmts = Vec::new();
@@ -2029,7 +2030,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
              _| {
                 let fallback = || match &attribute {
                     Some(inherited) => assign(inherited.load()),
-                    None => Ok(vec![self.no_attribute(attr, held)?]),
+                    None => Ok(vec![self.no_attribute(
+                        attr,
+                        held,
+                        (!one).then_some(object),
+                    )?]),
                 };
                 let Some(field) = field else {
                     return fallback();
@@ -2107,18 +2112,34 @@ impl<'a, 'db> Lowering<'a, 'db> {
             read(held),
             (class, field),
             then,
-            vec![self.no_attribute(attr, held)?],
+            vec![self.no_attribute(attr, held, None)?],
         ))
     }
 
     /// The `AttributeError` of CPython for the attribute `attr` of the
-    /// object in `held`, which has no attribute of the name.
-    fn no_attribute(&self, attr: &ast::ExprAttribute, held: (Place, Rep)) -> Result<Stmt, Error> {
+    /// object in `held`, which has no attribute of the name. The object is
+    /// of exactly the class of `exact`, when the caller knows it.
+    fn no_attribute(
+        &self,
+        attr: &ast::ExprAttribute,
+        held: (Place, Rep),
+        exact: Option<ClassId>,
+    ) -> Result<Stmt, Error> {
         let site = self.site(attr.range());
+        let type_name = match exact {
+            Some(class) => self.type_name_of(
+                class,
+                Expr::AsExact {
+                    value: Box::new(read(held)),
+                    class,
+                },
+            ),
+            None => self.type_name(read(held), &attr.value, site)?,
+        };
         let text = Expr::Concat {
             left: Box::new(Expr::Concat {
                 left: Box::new(Expr::Str("'".to_owned())),
-                right: Box::new(self.type_name(read(held), &attr.value, site)?),
+                right: Box::new(type_name),
                 site,
             }),
             right: Box::new(Expr::Str(format!(

@@ -408,6 +408,51 @@ fn a_del_takes_the_value_of_a_field_of_each_type() {
     }
 }
 
+/// A read through a base of a field without a value raises `AttributeError`
+/// with the name of the class of the object.
+#[test]
+fn a_read_through_a_base_of_a_field_without_a_value_names_the_class() {
+    same_as_cpython(
+        "a_read_through_a_base_of_a_field_without_a_value_names_the_class",
+        indoc! {"
+            class A:
+                def __init__(self, n: int) -> None:
+                    if n > 0:
+                        self.x = n
+
+            class B(A):
+                pass
+
+            def get(a: A) -> int:
+                return a.x
+
+            print(get(B(1)))
+            print(get(B(0)))
+        "},
+    );
+    same_as_cpython(
+        "a_read_through_a_base_of_a_field_without_a_value_names_the_class_2",
+        indoc! {"
+            class A:
+                def __init__(self, n: int) -> None:
+                    if n > 0:
+                        self.x = n
+
+            class B(A):
+                pass
+
+            class C(A):
+                x = 7
+
+            def get(a: A) -> int:
+                return a.x
+
+            print(get(C(0)), get(B(1)))
+            print(get(B(0)))
+        "},
+    );
+}
+
 /// A `del` of a field without a value raises `AttributeError` without a
 /// suggestion.
 #[test]
