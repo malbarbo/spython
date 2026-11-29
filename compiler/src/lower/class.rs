@@ -967,16 +967,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let named = self.is_named_tuple_class(class);
             let tuple =
                 named.then(|| self.tuple_class(fields.iter().map(|(_, rep)| *rep).collect()));
-            let mut attributes = if kind == Kind::Plain {
-                self.class_attributes(def)?
-            } else {
-                Vec::new()
+            let mut attributes = match kind {
+                Kind::Plain | Kind::Dataclass { .. } => self.class_attributes(def, kind)?,
+                _ => Vec::new(),
             };
             // An assignment through the class to an attribute of a base gives
             // the class an attribute of its own from then on.
             let base = self.classes.borrow().get(class).base;
             for name in class_stores.get(&class).into_iter().flatten() {
-                if kind != Kind::Plain || attributes.iter().any(|a| a.name == *name) {
+                if !matches!(kind, Kind::Plain | Kind::Dataclass { .. })
+                    || attributes.iter().any(|a| a.name == *name)
+                {
                     continue;
                 }
                 if let Some(inherited) = base.and_then(|base| self.inherited_attribute(base, name))
@@ -1039,15 +1040,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
         declared.unset.push(name.to_owned());
     }
 
-    /// The attributes that the body of `def`, a class of [`Kind::Plain`],
-    /// assigns, each with the rep of its values and a new global that holds
-    /// its value.
-    fn class_attributes(&self, def: &ast::StmtClassDef) -> Result<Vec<Attribute>, Error> {
+    /// The attributes that the body of `def`, a class of `kind`, assigns,
+    /// each with the rep of its values and a new global that holds its
+    /// value. The other assignments in the body of a dataclass give the
+    /// defaults of its fields, so a dataclass has the `ClassVar`s alone.
+    fn class_attributes(
+        &self,
+        def: &ast::StmtClassDef,
+        kind: Kind,
+    ) -> Result<Vec<Attribute>, Error> {
         let mut attributes: Vec<Attribute> = Vec::new();
         for stmt in &def.body {
             let Some(name) = attribute_name(stmt) else {
                 continue;
             };
+            if kind != Kind::Plain
+                && !matches!(stmt, ast::Stmt::AnnAssign(node) if self.is_class_var(node))
+            {
+                continue;
+            }
             if attributes
                 .iter()
                 .any(|attribute| attribute.name == name.id.as_str())
@@ -1675,6 +1686,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         attribute.var,
                         &mut mutable,
                     )?);
+                    self.check_annotations(std::iter::once(&*node.annotation))?;
+                }
+                // A `ClassVar` without a value gives a dataclass neither a
+                // field nor an attribute.
+                ast::Stmt::AnnAssign(node)
+                    if node.value.is_none()
+                        && self.is_class_var(node)
+                        && !(fields.iter()).any(|(name, _)| {
+                            node.target
+                                .as_name_expr()
+                                .is_some_and(|target| target.id == name.as_str())
+                        }) =>
+                {
                     self.check_annotations(std::iter::once(&*node.annotation))?;
                 }
                 ast::Stmt::AnnAssign(node) => {
@@ -4107,6 +4131,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
                 ast::Stmt::FunctionDef(method) => push_method(&mut methods, method)?,
                 _ if is_filler(i, stmt) => {}
+                // A `ClassVar` gives the class an attribute, not a field.
+                ast::Stmt::AnnAssign(node) if self.is_class_var(node) => {}
                 ast::Stmt::AnnAssign(ast::StmtAnnAssign {
                     target,
                     value,
@@ -4129,7 +4155,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // declares again keeps its place with the default of the class.
         let mut merged: Vec<(&str, bool)> = Vec::new();
         for ancestor in self.ancestors(base) {
-            for node in dataclass_fields(ancestor) {
+            for node in dataclass_fields(ancestor).filter(|node| !self.is_class_var(node)) {
                 let name = node.target.as_name_expr().expect("a name").id.as_str();
                 merge_field(&mut merged, name, node.value.is_some());
             }
@@ -4160,6 +4186,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
             })
             .collect();
         Ok((own, methods))
+    }
+
+    /// Returns `true` if the annotation of `node` is `ClassVar` of
+    /// `typing`, alone or with a type, through a name that an import binds
+    /// before `node`, `false` otherwise.
+    fn is_class_var(&self, node: &ast::StmtAnnAssign) -> bool {
+        let annotation = match &*node.annotation {
+            ast::Expr::Subscript(subscript) => &*subscript.value,
+            annotation => annotation,
+        };
+        self.member_of("typing", annotation)
+            .is_some_and(|(imported, member)| {
+                member == "ClassVar" && self.imported_before(imported, node.start())
+            })
     }
 
     /// Returns `true` if the one base of `def` is `NamedTuple` of `typing`,

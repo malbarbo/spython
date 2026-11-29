@@ -1440,3 +1440,40 @@ fn super_init_of_a_frozen_dataclass_is_unsupported() {
         "super().__init__ of a frozen dataclass"
     );
 }
+
+/// A `ClassVar` in a dataclass is an attribute of the class and not a
+/// field, so `__init__`, `repr` and `==` leave it out.
+#[test]
+fn a_class_var_of_a_dataclass_is_not_a_field() {
+    same_as_cpython(
+        "a_class_var_of_a_dataclass_is_not_a_field",
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import ClassVar
+
+            @dataclass
+            class P:
+                contador: ClassVar[int] = 0
+                x: int
+                limite: ClassVar[int]
+                y: int = 2
+
+                def conta(self) -> int:
+                    P.contador += self.x
+                    return self.contador
+
+            @dataclass
+            class Q(P):
+                nome: ClassVar[str] = 'q'
+                z: int = 3
+
+            a = P(1)
+            b = Q(5, 6, 7)
+            print(a, b, a == P(1, 2), b.conta(), a.conta())
+            print(P.contador, Q.contador, Q.nome, b.nome)
+            Q.contador = 100
+            print(P.contador, Q.contador, a.contador, b.contador)
+            print(b.conta(), P.contador, Q.contador)
+        "},
+    );
+}
