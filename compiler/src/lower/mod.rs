@@ -686,6 +686,9 @@ struct Sig<'a, 'db> {
     /// The operator of each parameter of the type `Op` of a copy of a
     /// function of the prelude, by the name of the parameter.
     ops: Vec<(String, Op)>,
+    /// The class that `cls` stands for in the copy of a `classmethod` for
+    /// the class, whose function has no parameter for `cls`.
+    cls: Option<ClassId>,
 }
 
 struct Scope {
@@ -718,6 +721,9 @@ struct Scope {
     /// it, in the order of [`Func::captures`].
     captures: Vec<ScopeCapture>,
     comprehension: Comprehension,
+    /// The name of `cls` in the copy of a `classmethod`, which has no
+    /// variable, and the class that it stands for.
+    cls: Option<(String, ClassId)>,
 }
 
 /// The comprehensions around the code that the lowering is in, in the
@@ -768,6 +774,7 @@ impl Scope {
             inner: Captures::default(),
             captures,
             comprehension: Comprehension::default(),
+            cls: None,
         }
     }
 
@@ -1248,6 +1255,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ret,
                 types: Vec::new(),
                 ops: Vec::new(),
+                cls: None,
             },
         );
         if let Some(first) = funcs.names.insert(name.to_owned(), func) {
@@ -1305,8 +1313,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The id of `def`, a function of the file that the lowering is in,
     /// with the rep of each parameter and of the result. A `method` of a
-    /// class has its kind, and the first parameter of a method of
-    /// [`MethodKind::Instance`] holds an object of the class.
+    /// class has its kind. The first parameter of a method of
+    /// [`MethodKind::Instance`] holds an object of the class, and a
+    /// `classmethod` has no parameter for `cls`.
     fn signature(
         &self,
         def: &ast::StmtFunctionDef,
@@ -1315,14 +1324,21 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let receiver = method
             .filter(|(_, kind)| *kind == MethodKind::Instance)
             .map(|(class, _)| class);
-        let is_static = method.is_some_and(|(_, kind)| kind == MethodKind::Static);
+        let kind = method.map(|(_, kind)| kind);
         // Only the prelude has generic functions, whose copy has a rep for
         // each type variable.
         let generic = def.type_params.is_some() && !self.in_prelude();
-        let (statics, others): (Vec<_>, Vec<_>) = (def.decorator_list.iter())
+        let mut decorators = (def.decorator_list.iter())
             .filter(|decorator| !self.is_marker(decorator))
-            .partition(|decorator| self.is_staticmethod(decorator));
-        let decorated = !others.is_empty() || statics.len() != usize::from(is_static);
+            .map(|decorator| self.builtin_name(&decorator.expression));
+        let decorator = kind.and_then(MethodKind::decorator);
+        let decorated = match decorator {
+            Some(expected) => {
+                decorators.next().flatten().as_deref() != Some(expected)
+                    || decorators.next().is_some()
+            }
+            None => decorators.next().is_some(),
+        };
         if def.is_async || decorated || generic {
             return Err(unsupported(def, "this def"));
         }
@@ -1331,17 +1347,27 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(param) = params_of(def).nth(MAX_PARAMS) {
             return Err(unsupported(param, "a def with more than 1000 parameters"));
         }
-        if receiver.is_some()
-            && parameters
-                .args
-                .first()
-                .is_none_or(|param| param.default.is_some())
-        {
+        let first = parameters.args.first();
+        if receiver.is_some() && first.is_none_or(|param| param.default.is_some()) {
             return Err(unsupported(&**parameters, "a method without self"));
+        }
+        let hidden = kind.map_or(0, MethodKind::hidden);
+        if hidden > 0 {
+            let Some(cls) = first.filter(|param| param.default.is_none()) else {
+                return Err(unsupported(&**parameters, "a classmethod without cls"));
+            };
+            // The copies of the method take `cls` for the class of each.
+            if Bindings::of(&def.body)
+                .assigned
+                .contains(cls.name().as_str())
+            {
+                return Err(unsupported(cls, "an assignment to cls"));
+            }
         }
         let info = function_info(self.model(), def).ok_or_else(|| unsupported(def, "this def"))?;
         let params = params_of(def)
             .zip(&info.params)
+            .skip(hidden)
             .enumerate()
             .map(|(i, (param, info))| {
                 if let Some(class) = receiver.filter(|_| i == 0) {
@@ -1439,6 +1465,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn func_of(&self, sig: &Sig<'a, 'db>) -> Result<Func, Error> {
         let def = sig.def.expect("a function with a def");
         let (mut scope, bindings) = self.def_scope(def, &sig.params, sig.ret, Vec::new());
+        // `cls` is a local without a variable, and `class_of_cls` reads it.
+        if let Some(class) = sig.cls {
+            let cls = params_of(def).next().expect("a classmethod has cls");
+            let name = cls.name().to_string();
+            scope.locals.insert(name.clone());
+            scope.cls = Some((name, class));
+        }
         scope.doctest = sig.doctest.map(|docstring| DoctestScope {
             owner: docstring.owner.clone(),
             example: None,
@@ -1468,7 +1501,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut vars = Vars::default();
         let mut locals = HashSet::new();
         let mut order = Vec::new();
-        for (param, rep) in params_of(def).zip(params) {
+        // The function of a `classmethod` has no parameter for `cls`.
+        let hidden = params_of(def).count() - params.len();
+        for (param, rep) in params_of(def).skip(hidden).zip(params) {
             let name = param.parameter.name.as_str();
             vars.add(name, *rep);
             locals.insert(name.to_owned());
@@ -1807,6 +1842,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ret,
                 types: Vec::new(),
                 ops: Vec::new(),
+                cls: None,
             },
             raises,
         )

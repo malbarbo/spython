@@ -39,6 +39,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             return self.new_type_call(call, name, var);
         }
+        if let Some(class) = self.class_of_cls(name) {
+            return self.construct(call, name, class);
+        }
         if self.is_variable(callee) {
             return self.call_value(call);
         }

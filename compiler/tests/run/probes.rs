@@ -27,8 +27,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("cast_lie", Rejected, "the checker rejects it"),
     ("class_docstring_ellipsis", Unsupported, "part 7f"),
     ("class_in_func", Unsupported, "part 7f"),
-    ("classmethod", Unsupported, "part 7f"),
-    ("classmethod_ann", Unsupported, "part 7f"),
     ("comparison_objects_chain", Unsupported, "part 7f"),
     ("dataclass_default_list", Unsupported, "part 7f"),
     ("dataclass_field", Unsupported, "part 7f"),

@@ -1449,7 +1449,7 @@ fn an_override_of_a_method_by_a_staticmethod_is_unsupported() {
                     {sub}
                         return x
             "}),
-            "an override of a method by a staticmethod or the reverse"
+            "an override of a method by a method of another kind"
         );
     }
 }
@@ -1494,6 +1494,279 @@ fn a_staticmethod_outside_a_class_is_unsupported() {
         unsupported(indoc! {"
             @staticmethod
             def f() -> int:
+                return 0
+        "}),
+        "this def"
+    );
+}
+
+#[test]
+fn a_classmethod_runs_through_the_class_and_through_an_object() {
+    same_as_cpython(
+        "a_classmethod_runs_through_the_class_and_through_an_object",
+        indoc! {r#"
+            class Ponto:
+                origens = 0
+
+                def __init__(self, x: int, y: int) -> None:
+                    self.x = x
+                    self.y = y
+
+                @classmethod
+                def de_texto(cls, texto: str, sep: str = ",") -> "Ponto":
+                    x, y = texto.split(sep)
+                    return cls(int(x), int(y))
+
+                @classmethod
+                def total(cls) -> int:
+                    return cls.origens + 1
+
+                def copia(self) -> "Ponto":
+                    return self.de_texto(f"{self.x},{self.y}")
+
+
+            class Ponto3(Ponto):
+                origens = 10
+
+
+            def objeto(tres: bool) -> Ponto:
+                return Ponto3(1, 2) if tres else Ponto(1, 2)
+
+
+            p = Ponto.de_texto("3,4")
+            print(p.x, p.y, Ponto.de_texto(sep=";", texto="5;6").x)
+            print(isinstance(Ponto3.de_texto("1;2", ";"), Ponto3))
+            print(Ponto.total(), Ponto3.total(), p.total())
+            for tres in [True, False]:
+                o = objeto(tres)
+                print(o.total(), isinstance(o.copia(), Ponto3))
+        "#},
+    );
+}
+
+#[test]
+fn a_classmethod_runs_through_cls() {
+    same_as_cpython(
+        "a_classmethod_runs_through_cls",
+        indoc! {r#"
+            class A:
+                x = 1
+
+                @classmethod
+                def nome(cls) -> str:
+                    return "A"
+
+                @classmethod
+                def fala(cls) -> str:
+                    return cls.nome() + str(cls.x)
+
+                @staticmethod
+                def dobro(x: int) -> int:
+                    return 2 * x
+
+                @classmethod
+                def usa(cls, x: int) -> int:
+                    return cls.dobro(x)
+
+                @classmethod
+                def fat(cls, n: int) -> int:
+                    return 1 if n <= 1 else n * cls.fat(n - 1)
+
+
+            class B(A):
+                x = 2
+
+                @classmethod
+                def nome(cls) -> str:
+                    return "B"
+
+
+            def objeto() -> A:
+                return B()
+
+
+            print(A.fala(), B.fala(), objeto().fala(), A.usa(3), B.fat(5))
+        "#},
+    );
+}
+
+#[test]
+fn a_classmethod_of_a_dataclass_and_of_an_enum_runs() {
+    same_as_cpython(
+        "a_classmethod_of_a_dataclass_and_of_an_enum_runs",
+        indoc! {r#"
+            from dataclasses import dataclass
+            from enum import Enum
+            from typing import Self
+
+
+            @dataclass
+            class A:
+                x: int
+
+                @classmethod
+                def zero(cls) -> Self:
+                    return cls(0)
+
+                @classmethod
+                def muitos(cls, n: int) -> list["A"]:
+                    return [cls(i) for i in range(n)]
+
+
+            @dataclass
+            class B(A):
+                y: int = 7
+
+
+            class Cor(Enum):
+                VERDE = 1
+
+                @classmethod
+                def primeira(cls) -> "Cor":
+                    return cls.VERDE
+
+
+            print(B.zero(), A.zero(), B.muitos(2), Cor.primeira())
+        "#},
+    );
+}
+
+#[test]
+fn an_error_in_a_classmethod_raises() {
+    same_as_cpython(
+        "an_error_in_a_classmethod_raises",
+        indoc! {"
+            class A:
+                @classmethod
+                def f(cls, x: int) -> int:
+                    return 10 // x
+
+
+            class B(A):
+                pass
+
+
+            def objeto() -> A:
+                return B()
+
+
+            print(objeto().f(2))
+            print(objeto().f(0))
+        "},
+    );
+}
+
+#[test]
+fn a_call_of_a_classmethod_before_the_class_raises() {
+    same_as_cpython(
+        "a_call_of_a_classmethod_before_the_class_raises",
+        indoc! {"
+            def usa() -> int:
+                return C.f(1)
+
+
+            print(usa())
+
+
+            class C:
+                @classmethod
+                def f(cls, x: int) -> int:
+                    return x
+        "},
+    );
+}
+
+#[test]
+fn cls_as_a_value_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class A:
+                @classmethod
+                def f(cls) -> None:
+                    print(cls)
+
+
+            A.f()
+        "}),
+        "a variable of this type"
+    );
+}
+
+#[test]
+fn an_assignment_to_an_attribute_of_cls_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class A:
+                n = 0
+
+                @classmethod
+                def f(cls) -> None:
+                    cls.n = 5
+
+
+            A.f()
+        "}),
+        "this target"
+    );
+}
+
+#[test]
+fn an_assignment_to_cls_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class A:
+                @classmethod
+                def f(cls) -> None:
+                    cls = 3
+                    print(cls)
+
+
+            A.f()
+        "}),
+        "an assignment to cls"
+    );
+}
+
+#[test]
+fn an_override_of_a_method_by_a_classmethod_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class A:
+                def f(self) -> int:
+                    return 1
+
+
+            class B(A):
+                @classmethod
+                def f(cls) -> int:
+                    return 2
+
+
+            print(B.f())
+        "}),
+        "an override of a method by a method of another kind"
+    );
+}
+
+#[test]
+fn a_special_method_that_is_a_classmethod_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class A:
+                @classmethod
+                def __len__(cls) -> int:
+                    return 1
+        "}),
+        "a special method that is a classmethod"
+    );
+}
+
+#[test]
+fn a_classmethod_outside_a_class_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            @classmethod
+            def f(cls: type) -> int:
                 return 0
         "}),
         "this def"

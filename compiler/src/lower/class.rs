@@ -93,6 +93,12 @@ pub(super) struct Classes<'a> {
     /// The function of each generic method of a copy, by the copy, the
     /// name of the method and what each of its type variables stands for.
     pub generic_methods: HashMap<(ClassId, String, Vec<TypeArg>), FuncId>,
+    /// The copy of each `classmethod` for a class that `cls` stands for,
+    /// by the class and the function of the class that defines it.
+    pub class_methods: HashMap<(ClassId, FuncId), FuncId>,
+    /// The function that a slot calls for the copy of a `classmethod`, by
+    /// the copy.
+    pub bound_class_methods: HashMap<FuncId, FuncId>,
 }
 
 /// What a call through a value of a class calls.
@@ -697,6 +703,28 @@ pub(super) enum MethodKind {
     Instance,
     /// Nothing, in a `staticmethod`, whose function has no `self`.
     Static,
+    /// The class, as `cls`, in a `classmethod`. Its function has no
+    /// parameter for `cls` and has a copy for each class that `cls` may
+    /// stand for.
+    Class,
+}
+
+impl MethodKind {
+    /// The name of the decorator of the kind, and `None` for
+    /// [`MethodKind::Instance`], which has none.
+    pub fn decorator(self) -> Option<&'static str> {
+        match self {
+            MethodKind::Instance => None,
+            MethodKind::Static => Some("staticmethod"),
+            MethodKind::Class => Some("classmethod"),
+        }
+    }
+
+    /// The number of parameters of the `def` before the ones of its
+    /// function, which a `classmethod` has for `cls`.
+    pub fn hidden(self) -> usize {
+        usize::from(self == MethodKind::Class)
+    }
 }
 
 impl Method<'_> {
@@ -1291,11 +1319,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 self.check_special(class, *method)?;
             }
             // A field or an attribute of the class with the name would hide
-            // the `staticmethod`, or the `staticmethod` would hide it.
-            for method in methods
-                .iter()
-                .filter(|method| method.kind == MethodKind::Static)
-            {
+            // the method, or the method would hide it.
+            for method in &methods {
+                let Some(decorator) = method.kind.decorator() else {
+                    continue;
+                };
                 let name = method.def.name.as_str();
                 let classes = self.classes.borrow();
                 if (classes.descendants(class).into_iter()).any(|object| {
@@ -1305,7 +1333,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }) {
                     return Err(unsupported(
                         method.def,
-                        "a staticmethod with the name of an attribute",
+                        &format!("a {decorator} with the name of an attribute"),
                     ));
                 }
             }
@@ -1322,14 +1350,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 // class, and a call through an object checks the classes
                 // that descend from the class of the object.
                 match (method.kind, overridden.kind) {
-                    (MethodKind::Instance, MethodKind::Instance) => {
-                        self.check_override(*method, overridden)?;
-                    }
                     (MethodKind::Static, MethodKind::Static) => {}
+                    (ours, theirs) if ours == theirs => self.check_override(*method, overridden)?,
                     _ => {
                         return Err(unsupported(
                             method.def,
-                            "an override of a method by a staticmethod or the reverse",
+                            "an override of a method by a method of another kind",
                         ));
                     }
                 }
@@ -1363,8 +1389,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let ret = ours.ret == theirs.ret
             || (ours.ret.class().is_some() && self.holds(theirs.ret, ours.ret));
+        // The function of a `classmethod` has no parameter for `cls`.
+        let skip = usize::from(method.kind == MethodKind::Instance);
         if names(method.def) != names(overridden.def)
-            || ours.params.get(1..) != theirs.params.get(1..)
+            || ours.params.get(skip..) != theirs.params.get(skip..)
             || !ret
         {
             return Err(unsupported(
@@ -1467,20 +1495,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(())
     }
 
-    /// Returns `true` if `decorator` reads the builtin `staticmethod`,
-    /// `false` otherwise.
-    pub(super) fn is_staticmethod(&self, decorator: &ast::Decorator) -> bool {
-        self.builtin_name(&decorator.expression).as_deref() == Some("staticmethod")
-    }
-
-    /// The kind of `def`, a method, which a decorator `staticmethod`
-    /// gives.
+    /// The kind of `def`, a method, which a decorator `staticmethod` or
+    /// `classmethod` gives.
     fn method_kind(&self, def: &ast::StmtFunctionDef) -> MethodKind {
-        if (def.decorator_list.iter()).any(|decorator| self.is_staticmethod(decorator)) {
-            MethodKind::Static
-        } else {
-            MethodKind::Instance
-        }
+        [MethodKind::Static, MethodKind::Class]
+            .into_iter()
+            .find(|kind| {
+                (def.decorator_list.iter()).any(|decorator| {
+                    self.builtin_name(&decorator.expression).as_deref() == kind.decorator()
+                })
+            })
+            .unwrap_or(MethodKind::Instance)
     }
 
     /// Declares `method`, a method of `class`.
@@ -1490,6 +1515,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let defaults = {
             let mut vars = self.vars.borrow_mut();
             params_of(def)
+                .skip(method.kind.hidden())
                 .zip(&params)
                 .map(|(param, rep)| param.default.as_ref().map(|_| vars.add_unnamed(*rep)))
                 .collect()
@@ -1505,6 +1531,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ret,
                 types: Vec::new(),
                 ops: Vec::new(),
+                cls: (method.kind == MethodKind::Class).then_some(class),
             },
         ))
     }
@@ -1580,6 +1607,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ret,
             types,
             ops: Vec::new(),
+            cls: None,
         };
         self.funcs.borrow_mut().add_generated(sig, true)
     }
@@ -1782,6 +1810,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             inner: Default::default(),
             captures: Vec::new(),
             comprehension: Comprehension::default(),
+            cls: None,
         });
         let body = self.class_statements(def, class, &fields, &defaults, &attributes);
         let scope = self.scope.take().expect("the scope of the class");
@@ -2703,10 +2732,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .into_iter()
                 .map(|exact| {
                     let body = match &key {
-                        Key::Method(name) => self
-                            .method(exact, name)
-                            .expect("a method of a class that descends from the class of the call")
-                            .func(),
+                        Key::Method(name) => {
+                            let method = self.method(exact, name).expect(
+                                "a method of a class that descends from the class of the call",
+                            );
+                            match method.kind {
+                                MethodKind::Class => self.bound_class_method(exact, method.func()),
+                                _ => method.func(),
+                            }
+                        }
                         Key::Str => self.exact_str(exact)?,
                         Key::Repr => self.exact_repr(exact)?,
                         Key::Truth => self.exact_truth(exact)?,
@@ -3265,6 +3299,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Expr, Error> {
         let text = format!("'NoneType' object has no attribute '{}'", attr.attr);
         let class = receiver.rep().class().expect("an object");
+        if method.kind == MethodKind::Class {
+            let key = Key::Method(attr.attr.to_string());
+            let func = self.class_method_slot(class, key, method.func());
+            return self.call_with(call, self.not_none(receiver, text, attr), method, func);
+        }
         if method.kind == MethodKind::Static {
             if (self.descendants(class).into_iter()).any(|object| {
                 (self.method(object, &attr.attr))
@@ -3276,7 +3315,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ));
             }
             let receiver = Stmt::Expr(self.not_none(receiver, text, attr));
-            return Ok(Expr::block(vec![receiver], self.static_call(call, method)?));
+            return Ok(Expr::block(
+                vec![receiver],
+                self.class_call(call, method, class)?,
+            ));
         }
         if method.def.name.as_str() == "__init__" {
             self.check_init_overrides(call, class, method)?;
@@ -3285,15 +3327,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.call_with(call, self.not_none(receiver, text, attr), method, func)
     }
 
-    /// The call `call` of `method`, a `staticmethod`, with the arguments of
-    /// the call.
-    pub(super) fn static_call(
+    /// The call `call` of `method`, a `staticmethod` or a `classmethod`
+    /// with `cls` for `class`, with the arguments of the call.
+    pub(super) fn class_call(
         &self,
         call: &ast::ExprCall,
         method: Method<'a>,
+        class: ClassId,
     ) -> Result<Expr, Error> {
-        let func = method.func();
+        let func = match method.kind {
+            MethodKind::Class => self.class_method(class, method.func()),
+            _ => method.func(),
+        };
         let names: Vec<&str> = params_of(method.def)
+            .skip(method.kind.hidden())
             .map(|param| param.name().as_str())
             .collect();
         let bindings = self.bindings_by_name(call, &names)?;
@@ -3308,6 +3355,59 @@ impl<'a, 'db> Lowering<'a, 'db> {
             check: None,
         };
         self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)))
+    }
+
+    /// The copy of `func`, the function of a `classmethod`, with `cls` for
+    /// `class`.
+    pub(super) fn class_method(&self, class: ClassId, func: FuncId) -> FuncId {
+        let mut sig = self.funcs.borrow().get(func).clone();
+        if sig.cls == Some(class) {
+            return func;
+        }
+        if let Some(&copy) = self.classes.borrow().class_methods.get(&(class, func)) {
+            return copy;
+        }
+        sig.cls = Some(class);
+        let copy = self.funcs.borrow_mut().add_generated(sig, true);
+        let mut classes = self.classes.borrow_mut();
+        classes.class_methods.insert((class, func), copy);
+        copy
+    }
+
+    /// The function that a slot calls for the `classmethod` of `func` on
+    /// an object of exactly `class`. It takes the object before the
+    /// arguments and calls the copy of the method for `class`.
+    fn bound_class_method(&self, class: ClassId, func: FuncId) -> FuncId {
+        let copy = self.class_method(class, func);
+        if let Some(&bound) = self.classes.borrow().bound_class_methods.get(&copy) {
+            return bound;
+        }
+        let (params, ret) = {
+            let funcs = self.funcs.borrow();
+            let sig = funcs.get(copy);
+            (sig.params.clone(), sig.ret)
+        };
+        let args = (params.iter().enumerate())
+            .map(|(i, rep)| param(i + 1, *rep))
+            .collect();
+        let body = return_body(generated_call(copy, args, ret, Site::NONE), ret);
+        let params = std::iter::once(Rep::Object(class)).chain(params).collect();
+        let bound = self.generated(params, ret, body);
+        let mut classes = self.classes.borrow_mut();
+        classes.bound_class_methods.insert(copy, bound);
+        bound
+    }
+
+    /// The slot of `key` for a `classmethod`, whose function is `func`,
+    /// through an object of `class`. The slot takes the object before the
+    /// arguments of `func`.
+    fn class_method_slot(&self, class: ClassId, key: Key, func: FuncId) -> FuncId {
+        let sig = self.funcs.borrow().get(func).clone();
+        let params = std::iter::once(Rep::Object(class))
+            .chain(sig.params)
+            .collect();
+        let defaults = std::iter::once(None).chain(sig.defaults).collect();
+        self.slot(class, key, params, sig.ret, defaults)
     }
 
     /// Checks that each `__init__` of a class that descends from `class`
@@ -3426,17 +3526,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (class, def) = self
             .enclosing_method(call)
             .ok_or_else(|| unsupported(sup, "super() outside a method"))?;
-        // CPython takes the first argument of a `staticmethod` for `self`.
-        if self.method_kind(def) == MethodKind::Static {
-            return Err(unsupported(sup, "super() in a staticmethod"));
+        match self.method_kind(def) {
+            // CPython takes the first argument of a `staticmethod` for `self`.
+            MethodKind::Static => return Err(unsupported(sup, "super() in a staticmethod")),
+            MethodKind::Class => return Err(unsupported(sup, "super() in a classmethod")),
+            MethodKind::Instance => {}
         }
         let base = self.classes.borrow().get(class).base;
+        let found = base.and_then(|base| self.method(base, attr.attr.as_str()));
         // `super()` reads the first variable of the frame, which no
         // method assigns, as `check_self` tells.
         let object = param(0, Rep::Object(class));
-        match base.and_then(|base| self.method(base, attr.attr.as_str())) {
+        match found {
             // The call drops `self`, whose read has no effect.
-            Some(method) if method.kind == MethodKind::Static => self.static_call(call, method),
+            Some(method) if method.kind == MethodKind::Static => {
+                self.class_call(call, method, class)
+            }
+            Some(method) if method.kind == MethodKind::Class => {
+                Err(unsupported(attr, "a classmethod of super()"))
+            }
             Some(method) => self.call_with(call, object, method, method.func()),
             None if attr.attr.as_str() == "__init__" => match base {
                 Some(base) if self.is_dataclass(base) => self.dataclass_reinit(call, object, base),
@@ -4114,6 +4222,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
             _ if classes.list.iter().filter(|c| c.name() == id).count() > 1 => None,
             _ => Some(named),
         }
+    }
+
+    /// The class that `name` reads, which is the name of a class, as
+    /// [`Self::class_named`] tells, or the `cls` of the copy of a
+    /// `classmethod` that the lowering is in.
+    pub(super) fn class_read(&self, value: &ast::Expr, name: &ast::ExprName) -> Option<ClassId> {
+        self.class_named(value, name)
+            .or_else(|| self.class_of_cls(name))
+    }
+
+    /// The class that `name` stands for when it is the `cls` of the copy
+    /// of a `classmethod` that the lowering is in, and `None` otherwise.
+    pub(super) fn class_of_cls(&self, name: &ast::ExprName) -> Option<ClassId> {
+        let id = name.id.as_str();
+        if self.comprehension_var(id).is_some() {
+            return None;
+        }
+        let scope = self.scope.borrow();
+        let (cls, class) = scope.as_ref()?.cls.as_ref()?;
+        (cls == id).then_some(*class)
     }
 
     /// Refuses an annotation of `annotations` that reads a class before its
@@ -4854,10 +4982,12 @@ fn push_method<'a>(
     if methods.iter().any(|known| known.def.name == method.name) {
         return Err(unsupported(method, "two methods of the same name"));
     }
-    if kind == MethodKind::Static && is_special(&method.name) {
+    if let Some(decorator) = kind.decorator()
+        && is_special(&method.name)
+    {
         return Err(unsupported(
             method,
-            "a special method that is a staticmethod",
+            &format!("a special method that is a {decorator}"),
         ));
     }
     methods.push(Method {

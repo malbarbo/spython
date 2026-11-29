@@ -126,7 +126,9 @@ impl<'a> Lowering<'a, '_> {
         id: FuncId,
     ) -> Result<Vec<Stmt>, Error> {
         let sig = self.funcs.borrow().get(id).clone();
+        // The function of a `classmethod` has no parameter for `cls`.
         params_of(def)
+            .skip(usize::from(sig.cls.is_some()))
             .zip(&sig.defaults)
             .filter_map(|(param, var)| Some((param.default.as_deref()?, (*var)?)))
             .map(|(default, var)| {

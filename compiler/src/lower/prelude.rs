@@ -138,13 +138,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .ok_or_else(|| unsupported(call, "a call of this method"))?;
             return self.bound_call(call, (unit, name), None);
         }
-        // A `staticmethod` through its class, as `Conta.taxa(x)`.
+        // A `staticmethod` or a `classmethod` through its class, as
+        // `Conta.taxa(x)`, or through `cls`.
         if let ast::Expr::Name(name) = &*attr.value
-            && let Some(class) = self.class_named(&attr.value, name)
+            && let Some(class) = self.class_read(&attr.value, name)
             && let Some(method) = self.method(class, &attr.attr)
-            && method.kind == MethodKind::Static
+            && method.kind != MethodKind::Instance
         {
-            let value = self.static_call(call, method)?;
+            let value = self.class_call(call, method, class)?;
             return self.after(Binding::Class(class), name, value);
         }
         let receiver = self.expr(&attr.value)?;
@@ -1123,6 +1124,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ret,
             types,
             ops,
+            cls: None,
         };
         // Each copy of a generic function is a function of its own, which
         // no id of the checker names, and so is each copy for an operator.

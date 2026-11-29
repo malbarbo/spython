@@ -348,6 +348,10 @@ impl<'a> Lowering<'a, '_> {
     /// `None` when the read always finds a value. A function may run before
     /// the module assigns the global, so every read in a function checks.
     pub(super) fn global_check(&self, name: &ast::ExprName) -> Result<Option<Check>, Error> {
+        // `cls` is a parameter, which always has a value.
+        if self.class_of_cls(name).is_some() {
+            return Ok(None);
+        }
         if self.scope.borrow().is_none() && is_definitely_bound(self.model(), name) {
             return Ok(None);
         }

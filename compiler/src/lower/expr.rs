@@ -234,7 +234,7 @@ impl<'a> Lowering<'a, '_> {
                     ast::Expr::Name(name) => self.load(name),
                     ast::Expr::Attribute(attr) => match &*attr.value {
                         ast::Expr::Name(name)
-                            if let Some(class) = self.class_named(&attr.value, name) =>
+                            if let Some(class) = self.class_read(&attr.value, name) =>
                         {
                             self.class_attribute(attr, name, class)
                         }
