@@ -439,6 +439,9 @@ pub(crate) enum Expr {
     },
     /// Whether a value is `None`, as a `bool`.
     IsNone(Box<Expr>),
+    /// Whether the global `var`, a flagged variable, has a value, as a
+    /// `bool`.
+    Defined(VarId),
     /// Whether two objects, each of a class, of a type of array or `None`,
     /// are the same object, as a `bool`.
     Is(Box<Expr>, Box<Expr>),
@@ -1647,6 +1650,7 @@ impl Expr {
             | Expr::HashShift(_) => Rep::Hash,
             Expr::Bool(_)
             | Expr::IsNone(_)
+            | Expr::Defined(_)
             | Expr::Is(..)
             | Expr::IsExact { .. }
             | Expr::HasValue { .. }
@@ -1800,6 +1804,7 @@ impl Expr {
             | Expr::Int(_)
             | Expr::Float(_)
             | Expr::Bool(_)
+            | Expr::Defined(_)
             | Expr::None
             | Expr::NotImplemented
             | Expr::Load { .. }

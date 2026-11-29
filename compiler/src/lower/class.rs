@@ -442,38 +442,39 @@ impl Declared<'_> {
 
 /// An attribute that the body of a class assigns. The `class` statement
 /// gives `var`, a variable of the module, its value. An attribute that only
-/// an assignment through the class gives it, when a base has one, has
-/// `flag`, a `bool` of the module that tells whether `var` has a value.
+/// an assignment through the class gives it, when a base has one, is
+/// `flagged`, and so is its `var`, which has no value until then.
 #[derive(Clone)]
 pub(super) struct Attribute {
     pub name: String,
     pub rep: Rep,
     pub var: VarId,
-    pub flag: Option<VarId>,
+    pub flagged: bool,
 }
 
-/// The attribute of a name that a class has, as the global and the flag of
-/// each [`Attribute`] of the name among the class and its bases, up to the
-/// first without a flag, and the rep of their values.
+/// The attribute of a name that a class has, as the global of each
+/// [`Attribute`] of the name among the class and its bases, up to the first
+/// that is not flagged, and the rep of their values.
 #[derive(Clone, PartialEq)]
 pub(super) struct Inherited {
-    chain: Vec<(VarId, Option<VarId>)>,
+    chain: Vec<VarId>,
     rep: Rep,
 }
 
 impl Inherited {
-    /// The value of the attribute, from the first class whose flag is set.
+    /// The value of the attribute, from the first class whose global has a
+    /// value.
     fn load(&self) -> Expr {
-        let load = |var: VarId, rep: Rep| Expr::Load {
+        let load = |var: VarId| Expr::Load {
             place: Place::Global(var),
-            rep,
+            rep: self.rep,
             check: None,
         };
         let mut chain = self.chain.iter().rev();
-        let (last, _) = chain.next().expect("an attribute without a flag");
-        chain.fold(load(*last, self.rep), |value, (var, flag)| Expr::IfElse {
-            cond: Box::new(load(flag.expect("a flag"), Rep::Bool)),
-            then: Box::new(load(*var, self.rep)),
+        let last = chain.next().expect("an attribute that is not flagged");
+        chain.fold(load(*last), |value, var| Expr::IfElse {
+            cond: Box::new(Expr::Defined(*var)),
+            then: Box::new(load(*var)),
             else_: Box::new(value),
         })
     }
@@ -979,12 +980,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 {
                     let mut vars = self.vars.borrow_mut();
                     let var = vars.add_unnamed(inherited.rep);
-                    let flag = vars.add_unnamed(Rep::Bool);
+                    vars.get_mut(var).flagged = true;
                     attributes.push(Attribute {
                         name: (*name).to_owned(),
                         rep: inherited.rep,
                         var,
-                        flag: Some(flag),
+                        flagged: true,
                     });
                 }
             }
@@ -1058,7 +1059,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 name: name.id.to_string(),
                 rep,
                 var: self.vars.borrow_mut().add_unnamed(rep),
-                flag: None,
+                flagged: false,
             });
         }
         Ok(attributes)
@@ -1622,15 +1623,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         defaults: &[Option<VarId>],
         attributes: &[Attribute],
     ) -> Result<(Vec<Stmt>, Option<Stmt>), Error> {
-        // An attribute with a flag has no value of its own until an
-        // assignment through the class.
-        let mut body: Vec<Stmt> = (attributes.iter())
-            .filter_map(|attribute| attribute.flag)
-            .map(|flag| Stmt::Assign {
-                targets: vec![Place::Global(flag)],
-                value: Expr::Bool(false),
-            })
-            .collect();
+        let mut body = Vec::new();
         let mut mutable = None;
         for (i, stmt) in def.body.iter().enumerate() {
             match stmt {
@@ -1886,8 +1879,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         for class in classes.chain(class) {
             let attribute = (classes.get(class).attributes.iter()).find(|a| a.name == name);
             if let Some(attribute) = attribute {
-                chain.push((attribute.var, attribute.flag));
-                if attribute.flag.is_none() {
+                chain.push(attribute.var);
+                if !attribute.flagged {
                     return Some(Inherited {
                         chain,
                         rep: attribute.rep,
@@ -1908,7 +1901,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         class: ClassId,
         value: Expr,
     ) -> Result<Stmt, Error> {
-        let (var, rep, flag) = self.own_attribute(attr, class)?;
+        let (var, rep) = self.own_attribute(attr, class)?;
         let value = self.coerced(attr, value, rep)?;
         let value = match self.global_check(name)? {
             // CPython reads the name of the class after the value.
@@ -1930,10 +1923,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             None => value,
         };
-        Ok(own_assignment(var, flag, value))
+        Ok(Stmt::Assign {
+            targets: vec![Place::Global(var)],
+            value,
+        })
     }
 
-    /// The global, the rep and the flag of `attr`, an attribute of `class`
+    /// The global and the rep of `attr`, an attribute of `class`
     /// itself. An assignment that the scan of the module missed, as in a
     /// doctest, to an attribute that only a base assigns has no attribute of
     /// the class to go to.
@@ -1941,7 +1937,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         &self,
         attr: &ast::ExprAttribute,
         class: ClassId,
-    ) -> Result<(VarId, Rep, Option<VarId>), Error> {
+    ) -> Result<(VarId, Rep), Error> {
         let classes = self.classes.borrow();
         let own = classes
             .get(class)
@@ -1949,7 +1945,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .iter()
             .find(|attribute| attribute.name == attr.attr.as_str());
         match own {
-            Some(attribute) => Ok((attribute.var, attribute.rep, attribute.flag)),
+            Some(attribute) => Ok((attribute.var, attribute.rep)),
             None if self
                 .inherited_attribute(class, attr.attr.as_str())
                 .is_some() =>
@@ -4465,28 +4461,6 @@ impl Lowering<'_, '_> {
             .get(name)
             .is_some_and(|end| *end <= start)
     }
-}
-
-/// The assignment of `value` to `var`, the global of an attribute of a
-/// class, which sets `flag` too when the attribute has one.
-pub(super) fn own_assignment(var: VarId, flag: Option<VarId>, value: Expr) -> Stmt {
-    let assign = Stmt::Assign {
-        targets: vec![Place::Global(var)],
-        value,
-    };
-    let Some(flag) = flag else {
-        return assign;
-    };
-    Stmt::Expr(Expr::Block {
-        stmts: vec![
-            assign,
-            Stmt::Assign {
-                targets: vec![Place::Global(flag)],
-                value: Expr::Bool(true),
-            },
-        ],
-        value: Box::new(Expr::None),
-    })
 }
 
 /// The attributes that each assignment or `del` of `suite` assigns or

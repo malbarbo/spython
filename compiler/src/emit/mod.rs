@@ -1322,6 +1322,7 @@ impl<'a> Emitter<'a> {
             Expr::Int(value) => self.reprs.int_literal(f, *value),
             Expr::Float(value) => self.reprs.float_literal(f, *value),
             Expr::Bool(value) => self.reprs.bool_literal(f, *value),
+            Expr::Defined(var) => self.bound(f, Binding::Global(*var)),
             Expr::None => {}
             Expr::NotImplemented => self.reprs.not_implemented(&mut self.m, f),
             Expr::Widen { value, rep } => {
