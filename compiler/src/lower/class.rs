@@ -2156,13 +2156,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if !deletable || !self.is_optional(class, field) {
             return Err(unsupported(attr, "a del of this target"));
         }
-        let text = format!(
-            "'NoneType' object has no attribute '{}' and no __dict__ for setting new attributes",
-            attr.attr
-        );
-        let object = self.not_none(self.expr(&attr.value)?, text, attr);
         let mut stmts = Vec::new();
-        let held = self.hold(&mut stmts, object);
+        let held = self.hold(&mut stmts, self.expr(&attr.value)?);
         let clear = Stmt::ClearField {
             object: read(held),
             class,
