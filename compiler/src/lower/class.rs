@@ -860,14 +860,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (deletes, stores): (Vec<_>, Vec<_>) = written_attributes(self.unit.get().suite)
             .into_iter()
             .partition(|attr| attr.ctx.is_del());
-        let mut class_stores: Vec<(ClassId, &str)> = Vec::new();
+        let mut class_stores: HashMap<ClassId, Vec<&str>> = HashMap::new();
         for attr in stores {
             if let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), &*attr.value)) {
                 self.declare_object_attribute(class, attr);
             } else if let Some(name) = attr.value.as_name_expr()
                 && let Some(class) = self.class_named(&attr.value, name)
             {
-                class_stores.push((class, attr.attr.as_str()));
+                class_stores
+                    .entry(class)
+                    .or_default()
+                    .push(attr.attr.as_str());
             }
         }
         // A store may give a field that a `del` then deletes, so the `del`s
@@ -972,7 +975,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // An assignment through the class to an attribute of a base gives
             // the class an attribute of its own from then on.
             let base = self.classes.borrow().get(class).base;
-            for (_, name) in class_stores.iter().filter(|(store, _)| *store == class) {
+            for name in class_stores.get(&class).into_iter().flatten() {
                 if kind != Kind::Plain || attributes.iter().any(|a| a.name == *name) {
                     continue;
                 }
