@@ -262,7 +262,7 @@ impl<'a> Classes<'a> {
                 found.push((owner, name.clone()));
             }
         }
-        found.sort_by_key(|(class, name)| {
+        found.sort_by_cached_key(|(class, name)| {
             let fields = &self.get(*class).checked;
             let at = fields.iter().position(|(field, _)| field == name);
             (class.index(), at.unwrap_or(usize::MAX), name.clone())
