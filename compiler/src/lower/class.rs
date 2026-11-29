@@ -165,19 +165,26 @@ impl<'a> Classes<'a> {
                     || declared.members.iter().any(|member| member.name == name)))
     }
 
+    /// The index of the field `name` of `class`.
+    pub fn field_index(&self, class: ClassId, name: &str) -> Option<u32> {
+        let field = (self.get(class).fields.iter()).position(|(field, _)| field == name)?;
+        Some(u32::try_from(field).expect("fewer than 2^32 fields"))
+    }
+
+    /// Returns `true` if the field at `field` of `class` may have no
+    /// value, `false` otherwise.
+    pub fn is_optional(&self, class: ClassId, field: u32) -> bool {
+        let optional = &self.get(class).optional;
+        optional
+            .get(usize::try_from(field).expect("a field"))
+            .is_some_and(|optional| *optional)
+    }
+
     /// The index of the field `name` of `class`, when the field may have
     /// no value.
     pub fn optional_named(&self, class: ClassId, name: &str) -> Option<u32> {
-        let declared = self.get(class);
-        let field = declared
-            .fields
-            .iter()
-            .position(|(field, _)| field == name)?;
-        declared
-            .optional
-            .get(field)
-            .is_some_and(|optional| *optional)
-            .then(|| u32::try_from(field).expect("fewer than 2^32 fields"))
+        self.field_index(class, name)
+            .filter(|field| self.is_optional(class, *field))
     }
 
     /// The method `name` that the body of `class` defines.
@@ -1978,7 +1985,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let text = format!("'NoneType' object has no attribute '{name}'");
         let object = self.not_none(object, text, attr);
         if let Some(field) = own
-            && !self.is_optional(class, field)
+            && !self.classes.borrow().is_optional(class, field)
         {
             return Ok(Expr::Field {
                 object: Box::new(object),
@@ -2044,7 +2051,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     class: object,
                 };
                 let value = self.field_at(exact(), object, field as usize);
-                if !self.is_optional(object, field) {
+                if !self.classes.borrow().is_optional(object, field) {
                     return assign(value);
                 }
                 Ok(vec![Stmt::If {
@@ -2097,9 +2104,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (descendants.into_iter())
             .map(|object| Found {
                 class: object,
-                field: (self.classes.borrow().get(object).fields.iter())
-                    .position(|(field, _)| field == name)
-                    .map(|field| u32::try_from(field).expect("fewer than 2^32 fields")),
+                field: self.classes.borrow().field_index(object, name),
                 attribute: self.inherited_attribute(object, name),
             })
             .collect()
@@ -2164,7 +2169,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(attr, "a del of this target"));
         }
         let (field, _) = self.field_of(attr, class)?;
-        if !self.is_optional(class, field) {
+        if !self.classes.borrow().is_optional(class, field) {
             return Err(unsupported(attr, "a del of this target"));
         }
         let mut stmts = Vec::new();
@@ -2179,16 +2184,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             stmts,
             value: Box::new(Expr::None),
         }))
-    }
-
-    /// Returns `true` if the field at `field` of `class` may have no
-    /// value, `false` otherwise.
-    fn is_optional(&self, class: ClassId, field: u32) -> bool {
-        let classes = self.classes.borrow();
-        let optional = &classes.get(class).optional;
-        optional
-            .get(usize::try_from(field).expect("a field"))
-            .is_some_and(|optional| *optional)
     }
 
     /// `object`, which raises `AttributeError` with `text` at the site of
@@ -2367,13 +2362,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if declared.copy.is_some() && !self.in_prelude() && !property {
             return Err(unsupported(attr, "this attribute of an object"));
         }
-        let (field, (_, rep)) = declared
-            .fields
-            .iter()
-            .enumerate()
-            .find(|(_, (name, _))| *name == attr.attr.as_str())
+        let field = (classes.field_index(class, attr.attr.as_str()))
             .ok_or_else(|| unsupported(attr, "this attribute of an object"))?;
-        Ok((u32::try_from(field).expect("fewer than 2^32 fields"), *rep))
+        let (_, rep) = (declared
+            .fields
+            .get(usize::try_from(field).expect("a field")))
+        .expect("a field of the class");
+        Ok((field, *rep))
     }
 
     /// The function that gives the `repr` of a value of `class` when
