@@ -53,7 +53,17 @@ pub(super) enum Absent {
 /// because each value of its type may be a value of the rep, `false`
 /// otherwise.
 pub(super) fn needs_flag(rep: Rep) -> bool {
-    matches!(rep, Rep::Float | Rep::Hash | Rep::Array(_) | Rep::Func(_))
+    match rep {
+        Rep::Float | Rep::Hash | Rep::Array(_) | Rep::Func(_) => true,
+        Rep::Int
+        | Rep::Bool
+        | Rep::Str
+        | Rep::None
+        | Rep::StrOrNone
+        | Rep::Uniform
+        | Rep::Object(_)
+        | Rep::ObjectOrNone(_) => false,
+    }
 }
 
 pub(crate) struct Reprs {
@@ -368,11 +378,14 @@ impl Reprs {
                     Rep::Bool => Absent::I32(2),
                     // A null object stands for a `None` that a field got
                     // after the test that narrows it.
-                    _ => {
+                    Rep::StrOrNone | Rep::Uniform | Rep::Object(_) | Rep::ObjectOrNone(_) => {
                         let ty = self.local_type(rep).expect("a field has a value");
                         Absent::Sentinel(
                             *sentinels.entry(ty).or_insert_with(|| self.sentinel(m, rep)),
                         )
+                    }
+                    Rep::None | Rep::Float | Rep::Hash | Rep::Array(_) | Rep::Func(_) => {
+                        unreachable!("a field of {rep:?} without a flag")
                     }
                 };
                 let slot = self.layout.slot(id, field).expect("a field with a value");
