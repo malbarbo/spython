@@ -231,30 +231,30 @@ impl<'a> Lowering<'a, '_> {
 
     /// The read `name` of a variable that the function that the lowering
     /// is in captures, and `None` for a name that it does not capture.
-    pub(super) fn captured(&self, name: &ast::ExprName) -> Option<Expr> {
+    pub(super) fn captured(&self, name: &ast::ExprName) -> Result<Option<Expr>, Error> {
         let id = name.id.as_str();
-        let (index, capture) = {
-            let scope = self.scope.borrow();
-            let (index, capture) = scope
-                .as_ref()?
-                .captures
-                .iter()
-                .enumerate()
-                .find(|(_, capture)| capture.name == id)?;
-            (index, capture.clone())
+        let found = (self.scope.borrow().as_ref()).and_then(|scope| {
+            let (index, capture) =
+                (scope.captures.iter().enumerate()).find(|(_, capture)| capture.name == id)?;
+            Some((index, capture.clone()))
+        });
+        let Some((index, capture)) = found else {
+            return Ok(None);
         };
-        let check = capture.unbound.then(|| {
-            let error = self.name_error_with(id, free_variable(id));
-            Check {
+        let check = if capture.unbound {
+            let error = self.name_error_with(name, free_variable(id))?;
+            Some(Check {
                 site: self.site(name.range()),
                 error: Undefined::Global(Box::new(error)),
-            }
-        });
-        Some(Expr::Capture {
+            })
+        } else {
+            None
+        };
+        Ok(Some(Expr::Capture {
             index: u32::try_from(index).expect("fewer than 2^32 captures"),
             rep: capture.rep,
             check,
-        })
+        }))
     }
 
     /// Returns `true` if the function that the lowering is in captures

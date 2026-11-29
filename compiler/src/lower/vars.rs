@@ -198,7 +198,7 @@ impl<'a> Lowering<'a, '_> {
             };
             return self.narrowed_name(name, load);
         }
-        if let Some(capture) = self.captured(name) {
+        if let Some(capture) = self.captured(name)? {
             return self.narrowed_name(name, capture);
         }
         let local = match self.scope.borrow().as_ref() {
@@ -222,7 +222,7 @@ impl<'a> Lowering<'a, '_> {
                     scope.vars.get_mut(var).flagged = true;
                 }
                 let error = if doctest {
-                    Undefined::Global(Box::new(self.name_error(id)))
+                    Undefined::Global(Box::new(self.name_error(name)?))
                 } else {
                     Undefined::Local(unbound_local(id))
                 };
@@ -416,7 +416,7 @@ impl<'a> Lowering<'a, '_> {
         }
         Ok(Some(Check {
             site: self.site(name.range()),
-            error: Undefined::Global(Box::new(self.name_error(name.id.as_str()))),
+            error: Undefined::Global(Box::new(self.name_error(name)?)),
         }))
     }
 }

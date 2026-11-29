@@ -3,7 +3,10 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use super::{Lowering, read};
+use ruff_python_ast as ast;
+
+use super::{Lowering, MethodKind, read, unsupported};
+use crate::Error;
 use crate::cpython::{names, suggest};
 use crate::ir::{Binding, ClassId, Expr, Group, Limit, NameError, Place, Rep, VarId};
 
@@ -11,12 +14,35 @@ impl<'a> Lowering<'a, '_> {
     /// The `NameError` of `name` in the frame that the lowering is in, with
     /// the candidates of the suggestion of CPython. Each candidate that the
     /// program asks about gets a flag.
-    pub(super) fn name_error(&self, name: &str) -> NameError {
-        self.name_error_with(name, format!("name '{name}' is not defined"))
+    pub(super) fn name_error(&self, name: &ast::ExprName) -> Result<NameError, Error> {
+        let id = name.id.as_str();
+        self.name_error_with(name, format!("name '{id}' is not defined"))
     }
 
     /// [`Self::name_error`] with `base` as the text before the suggestion.
-    pub(super) fn name_error_with(&self, name: &str, base: String) -> NameError {
+    pub(super) fn name_error_with(
+        &self,
+        node: &ast::ExprName,
+        base: String,
+    ) -> Result<NameError, Error> {
+        let name = node.id.as_str();
+        // CPython suggests `self.x` when `hasattr(self, "x")`, which runs
+        // the getter of a `property` as it prints the traceback.
+        if let Some(scope) = self.scope.borrow().as_ref()
+            && let Some((_, Rep::Object(class))) = scope.self_var()
+        {
+            let classes = self.classes.borrow();
+            if (classes.descendants(class).into_iter()).any(|object| {
+                (classes.chain(object))
+                    .find_map(|class| classes.own_method(class, name))
+                    .is_some_and(|method| method.kind == MethodKind::Property)
+            }) {
+                return Err(unsupported(
+                    node,
+                    "a name without a value that names a property of self",
+                ));
+            }
+        }
         let mut scope = self.scope.borrow_mut();
         let mut module = self.vars.borrow_mut();
         let mut funcs = self.funcs.borrow_mut();
@@ -281,14 +307,14 @@ impl<'a> Lowering<'a, '_> {
         } else {
             (String::new(), String::new())
         };
-        NameError {
+        Ok(NameError {
             text: format!("{base}{import}"),
             suggested: (format!("{base}. Did you mean: '"), format!("'?{or_import}")),
             self_attr: self_attr.map(|binding| (binding, format!("self.{name}"))),
             self_has,
             limit,
             groups,
-        }
+        })
     }
 }
 

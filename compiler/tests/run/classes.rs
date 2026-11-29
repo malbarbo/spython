@@ -1848,6 +1848,32 @@ fn two_methods_of_the_same_name_are_unsupported() {
     );
 }
 
+/// The suggestion `self.valor` of CPython runs the getter of `valor` as
+/// the traceback prints.
+#[test]
+fn a_name_without_a_value_of_a_property_of_self_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class A:
+                def __init__(self) -> None:
+                    self.v = 0
+
+                @property
+                def valor(self) -> int:
+                    print('getter')
+                    return self.v
+
+                def f(self) -> int:
+                    return valor
+
+
+            A().f()
+            valor = 3
+        "}),
+        "a name without a value that names a property of self"
+    );
+}
+
 #[test]
 fn a_classmethod_outside_a_class_is_unsupported() {
     assert_eq!(
