@@ -1013,12 +1013,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         else {
             return;
         };
-        let shape = match stmt {
-            ast::Stmt::AnnAssign(node) => declared_shape(self.model(), node),
-            ast::Stmt::Assign(node) => expr_shape(self.model(), &*node.value),
-            _ => None,
-        };
-        let Some(shape) = shape else {
+        let Some(shape) = self.attribute_shape(stmt) else {
             return;
         };
         let declared = classes.get_mut(owner);
@@ -1033,19 +1028,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The attributes that the body of `def`, a class of [`Kind::Plain`],
     /// assigns, each with the rep of its values and a new global that holds
     /// its value.
-    /// An assignment without an annotation takes the type of its value.
     fn class_attributes(&self, def: &ast::StmtClassDef) -> Result<Vec<Attribute>, Error> {
         let mut attributes: Vec<Attribute> = Vec::new();
         for stmt in &def.body {
-            let (name, shape) = match stmt {
-                ast::Stmt::AnnAssign(node) if node.value.is_some() => (
-                    node.target.as_name_expr().expect("a name"),
-                    declared_shape(self.model(), node),
-                ),
-                ast::Stmt::Assign(node) if let [ast::Expr::Name(name)] = &*node.targets => {
-                    (name, expr_shape(self.model(), &*node.value))
-                }
-                _ => continue,
+            let Some(name) = attribute_name(stmt) else {
+                continue;
             };
             if attributes
                 .iter()
@@ -1054,7 +1041,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 continue;
             }
             let rep = self
-                .rep_of(shape)
+                .rep_of(self.attribute_shape(stmt))
                 .filter(|rep| *rep != Rep::None)
                 .ok_or_else(|| unsupported(stmt, "an attribute of a class of this type"))?;
             attributes.push(Attribute {
@@ -1065,6 +1052,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
             });
         }
         Ok(attributes)
+    }
+
+    /// The type of the attribute that `stmt`, a statement of the body of a
+    /// class that [`attribute_name`] accepts, gives the class. An assignment
+    /// without an annotation takes the type of its value.
+    fn attribute_shape(&self, stmt: &ast::Stmt) -> Option<Shape> {
+        match stmt {
+            ast::Stmt::AnnAssign(node) => declared_shape(self.model(), node),
+            ast::Stmt::Assign(node) => expr_shape(self.model(), &*node.value),
+            _ => None,
+        }
     }
 
     /// Checks the field `name` that `class` declares first and that may
@@ -4513,17 +4511,20 @@ fn written_attributes(suite: &[ast::Stmt]) -> Vec<&ast::ExprAttribute> {
 }
 
 /// The statement of the body of `def` that gives the class the attribute
-/// `name`, with an annotation and a value or with a value alone.
+/// `name`.
 fn body_attribute<'d>(def: &'d ast::StmtClassDef, name: &str) -> Option<&'d ast::Stmt> {
-    def.body.iter().find(|stmt| match stmt {
-        ast::Stmt::AnnAssign(node) => {
-            node.value.is_some() && node.target.as_name_expr().is_some_and(|n| n.id == name)
-        }
-        ast::Stmt::Assign(node) => {
-            matches!(&*node.targets, [ast::Expr::Name(n)] if n.id == name)
-        }
-        _ => false,
-    })
+    (def.body.iter()).find(|stmt| attribute_name(stmt).is_some_and(|n| n.id == name))
+}
+
+/// The name of the attribute that `stmt`, a statement of the body of a
+/// class, gives the class, with an annotation and a value or with a value
+/// alone.
+fn attribute_name(stmt: &ast::Stmt) -> Option<&ast::ExprName> {
+    match stmt {
+        ast::Stmt::AnnAssign(node) if node.value.is_some() => node.target.as_name_expr(),
+        ast::Stmt::Assign(node) if let [ast::Expr::Name(name)] = &*node.targets => Some(name),
+        _ => None,
+    }
 }
 
 /// The end of the first statement of `suite` that binds each name, out of
