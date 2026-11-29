@@ -1145,6 +1145,34 @@ fn a_class_var_is_an_attribute_of_the_class() {
     );
 }
 
+/// The decorator of a dataclass tests the defaults of the fields, and an
+/// attribute of the class may hold a list or an object without a hash.
+#[test]
+fn an_attribute_of_a_dataclass_may_be_mutable() {
+    same_as_cpython(
+        "an_attribute_of_a_dataclass_may_be_mutable",
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import ClassVar
+
+            class K:
+                def __eq__(self, other: object) -> bool:
+                    return True
+
+            @dataclass
+            class P:
+                x: int
+                nomes: ClassVar[list[str]] = []
+                notas: ClassVar[dict[str, int]] = {}
+                k: ClassVar[K] = K()
+
+            P.nomes.append('a')
+            P.notas['a'] = 1
+            print(P(1), P.nomes, P.notas, P.k == P.k)
+        "},
+    );
+}
+
 /// An annotation without a value declares an attribute that an assignment
 /// through the class gives. A read before the assignment raises
 /// `AttributeError`, through the class and through an object.

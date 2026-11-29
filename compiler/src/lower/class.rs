@@ -1994,7 +1994,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         &attribute.name,
                         attribute.rep,
                         attribute.var,
-                        &mut mutable,
+                        None,
                     )?);
                 }
                 // A member of an `Enum` joins the namespace.
@@ -2022,7 +2022,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         &attribute.name,
                         attribute.rep,
                         attribute.var,
-                        &mut mutable,
+                        None,
                     )?);
                     self.check_annotations(std::iter::once(&*node.annotation))?;
                 }
@@ -2054,7 +2054,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                             name,
                             *rep,
                             *var,
-                            &mut mutable,
+                            Some(&mut mutable),
                         )?);
                     }
                     self.check_annotations(std::iter::once(&*node.annotation))?;
@@ -2084,8 +2084,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The assignment of `value`, the default of the field `name` of `def`
     /// or the value of its attribute `name`, to `var`, which holds values
-    /// of `rep`. `mutable` gets the raise of the decorator of a dataclass
-    /// when the default is the first that is an object without a hash.
+    /// of `rep`. For a field, `mutable` gets the raise of the decorator of
+    /// a dataclass when the default is the first that is an object without
+    /// a hash. An attribute has `None`, since the decorator skips it.
     fn class_default(
         &self,
         def: &ast::StmtClassDef,
@@ -2093,12 +2094,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         name: &str,
         rep: Rep,
         var: VarId,
-        mutable: &mut Option<Stmt>,
+        mutable: Option<&mut Option<Stmt>>,
     ) -> Result<Stmt, Error> {
         let lowered = self.expr(value)?;
         // A `NamedTuple` takes any default.
+        let Some(mutable) = mutable.filter(|_| self.dataclass(def).is_some()) else {
+            return self.assign_default(value, lowered, name, rep, var);
+        };
         let unhashable = match lowered.rep() {
-            _ if self.dataclass(def).is_none() => None,
             // CPython raises for the first default without a hash, and
             // the later defaults need no test.
             Rep::Object(class) if mutable.is_none() => {
@@ -2172,6 +2175,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 site,
             });
         }
+        self.assign_default(value, lowered, name, rep, var)
+    }
+
+    /// The assignment of `lowered`, the value of `value`, to `var`, which
+    /// holds values of `rep` for the name `name` of the class body.
+    fn assign_default(
+        &self,
+        value: &ast::Expr,
+        lowered: Expr,
+        name: &str,
+        rep: Rep,
+        var: VarId,
+    ) -> Result<Stmt, Error> {
         let lowered = self
             .coerce(lowered, rep)
             .ok_or_else(|| unsupported(value, "a default of this type"))?;
