@@ -1084,15 +1084,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn check_unset_field(&self, class: ClassId, name: &str) -> Result<(), Error> {
         let classes = self.classes.borrow();
         let declared = classes.get(class);
-        let range = match find_annotation(declared.def(), name) {
-            Some(node) => node.range(),
-            None => {
-                (declared.implicit.iter())
-                    .find(|field| field.name == name)
-                    .expect("a field of the class")
-                    .range
-            }
-        };
+        let range = field_declaration(declared.def(), name).unwrap_or_else(|| {
+            (declared.implicit.iter())
+                .find(|field| field.name == name)
+                .expect("a field of the class")
+                .range
+        });
         for object in classes.descendants(class) {
             let chain = || classes.chain(object).map(|class| classes.get(class));
             if classes.has_class_attribute(object, name) {
@@ -4795,7 +4792,7 @@ fn dataclass_fields(def: &ast::StmtClassDef) -> impl Iterator<Item = &ast::StmtA
     })
 }
 
-/// The range of the declaration of the field `name` in `def`, a dataclass.
+/// The range of the annotation of the field `name` in `def`.
 fn field_declaration(def: &ast::StmtClassDef, name: &str) -> Option<TextRange> {
     find_annotation(def, name).map(Ranged::range)
 }
