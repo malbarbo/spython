@@ -426,6 +426,16 @@ pub(super) struct Attribute {
     pub var: VarId,
 }
 
+/// What an object of `class` has with a name: the index of its field of
+/// the name, and the global and the rep of the attribute of the name of its
+/// class or of a base.
+#[derive(Clone, Copy)]
+struct Found {
+    class: ClassId,
+    field: Option<u32>,
+    attribute: Option<(VarId, Rep)>,
+}
+
 /// A field without an annotation, with the type that the checker gives
 /// and the first assignment of the field in a method.
 #[derive(Clone)]
@@ -1793,17 +1803,28 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The value of `attr`, an attribute of an object of `class`, which
     /// `object` gives. A member of an `Enum` has `name` and `value`, and an
-    /// object of a dataclass has its fields.
+    /// object of a dataclass has its fields. A field without a value, or an
+    /// object without the field, gives the attribute of the class of the
+    /// object.
     pub(super) fn object_attribute(
         &self,
         attr: &ast::ExprAttribute,
         object: Expr,
         class: ClassId,
     ) -> Result<Expr, Error> {
-        let (field, rep) = self.field_of(attr, class)?;
-        let text = format!("'NoneType' object has no attribute '{}'", attr.attr);
+        let name = attr.attr.as_str();
+        let (own, rep) = match self.field_of(attr, class) {
+            Ok((field, rep)) => (Some(field), rep),
+            Err(error) => match self.inherited_attribute(class, name) {
+                Some((_, rep)) => (None, rep),
+                None => return Err(error),
+            },
+        };
+        let text = format!("'NoneType' object has no attribute '{name}'");
         let object = self.not_none(object, text, attr);
-        if !self.is_optional(class, field) {
+        if let Some(field) = own
+            && !self.is_optional(class, field)
+        {
             return Ok(Expr::Field {
                 object: Box::new(object),
                 class,
@@ -1811,68 +1832,125 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 rep,
             });
         }
+        let mut arms = self.attribute_arms(class, name);
+        if own.is_none()
+            && let [first, rest @ ..] = arms.as_slice()
+            && let (None, Some((var, from))) = (first.field, first.attribute)
+            && (rest.iter()).all(|arm| arm.field.is_none() && arm.attribute == first.attribute)
+        {
+            // No object holds the attribute, and no subclass assigns it again.
+            let value = Expr::Load {
+                place: Place::Global(var),
+                rep: from,
+                check: None,
+            };
+            return Ok(Expr::Block {
+                stmts: vec![Stmt::Expr(object)],
+                value: Box::new(self.coerced(attr, value, rep)?),
+            });
+        }
         let mut stmts = Vec::new();
         let held = self.hold(&mut stmts, object);
-        let fallbacks = self.class_fallbacks(class, attr.attr.as_str());
-        if fallbacks.iter().all(|(_, fallback)| fallback.is_none()) {
+        if let Some(field) = own
+            && arms.iter().all(|arm| arm.attribute.is_none())
+        {
             stmts.push(self.with_value(attr, held, class, field, Vec::new())?);
             return Ok(Expr::Block {
                 stmts,
                 value: Box::new(self.field_at(read(held), class, field as usize)),
             });
         }
-        // A field without a value gives the attribute of the class of the
-        // object, which a subclass may assign again.
+        if own.is_some() {
+            // The test of the field comes before the switch.
+            for arm in &mut arms {
+                arm.field = None;
+            }
+        }
         let result = self.hidden_var(rep);
+        let assign = |value: Expr| -> Result<Vec<Stmt>, Error> {
+            Ok(vec![Stmt::Assign {
+                targets: vec![result],
+                value: self.coerced(attr, value, rep)?,
+            }])
+        };
         let mut switch = try_switch(
             || read(held),
-            fallbacks,
-            |fallback, _| {
-                let value = match fallback {
-                    Some((var, from)) => Expr::Load {
+            arms.into_iter().map(|arm| (arm.class, arm)),
+            |Found {
+                 class: object,
+                 field,
+                 attribute,
+             },
+             _| {
+                let fallback = || match attribute {
+                    Some((var, from)) => assign(Expr::Load {
                         place: Place::Global(var),
                         rep: from,
                         check: None,
-                    },
-                    None => return Ok(vec![self.no_attribute(attr, held)?]),
+                    }),
+                    None => Ok(vec![self.no_attribute(attr, held)?]),
                 };
-                let value = self
-                    .coerce(value, rep)
-                    .ok_or_else(|| unsupported(attr, "a field with values of two types"))?;
-                Ok(vec![Stmt::Assign {
-                    targets: vec![result],
-                    value,
+                let Some(field) = field else {
+                    return fallback();
+                };
+                let exact = || Expr::AsExact {
+                    value: Box::new(read(held)),
+                    class: object,
+                };
+                let value = self.field_at(exact(), object, field as usize);
+                if !self.is_optional(object, field) {
+                    return assign(value);
+                }
+                Ok(vec![Stmt::If {
+                    cond: Expr::HasValue {
+                        object: Box::new(exact()),
+                        class: object,
+                        field,
+                    },
+                    then: assign(value)?,
+                    else_: fallback()?,
                 }])
             },
         )?;
         if let Stmt::Switch { complete, .. } = &mut switch {
             *complete = true;
         }
-        stmts.push(Stmt::If {
-            cond: Expr::HasValue {
-                object: Box::new(read(held)),
-                class,
-                field,
-            },
-            then: vec![Stmt::Assign {
-                targets: vec![result],
-                value: self.field_at(read(held), class, field as usize),
-            }],
-            else_: vec![switch],
-        });
+        match own {
+            Some(field) => stmts.push(Stmt::If {
+                cond: Expr::HasValue {
+                    object: Box::new(read(held)),
+                    class,
+                    field,
+                },
+                then: assign(self.field_at(read(held), class, field as usize))?,
+                else_: vec![switch],
+            }),
+            None => stmts.push(switch),
+        }
         Ok(Expr::Block {
             stmts,
             value: Box::new(read((result, rep))),
         })
     }
 
-    /// Each class that is `class` or descends from it, with the global and
-    /// the rep of its attribute `name`, when its body or the body of a base
-    /// assigns one.
-    fn class_fallbacks(&self, class: ClassId, name: &str) -> Vec<(ClassId, Option<(VarId, Rep)>)> {
+    /// `value` as a value of `rep`, the rep of the attribute `attr`.
+    fn coerced(&self, attr: &ast::ExprAttribute, value: Expr, rep: Rep) -> Result<Expr, Error> {
+        self.coerce(value, rep)
+            .ok_or_else(|| unsupported(attr, "an attribute with values of two types"))
+    }
+
+    /// What each class that is `class` or descends from it has with the
+    /// name `name`.
+    fn attribute_arms(&self, class: ClassId, name: &str) -> Vec<Found> {
         let descendants = self.classes.borrow().descendants(class);
         (descendants.into_iter())
-            .map(|object| (object, self.inherited_attribute(object, name)))
+            .map(|object| Found {
+                class: object,
+                field: (self.classes.borrow().get(object).fields.iter())
+                    .position(|(field, _)| field == name)
+                    .map(|field| u32::try_from(field).expect("fewer than 2^32 fields")),
+                attribute: self.inherited_attribute(object, name),
+            })
             .collect()
     }
 

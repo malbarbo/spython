@@ -25,7 +25,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("callable_ellipsis", Rejected, "the checker rejects it"),
     ("cast", Rejected, "the checker rejects it"),
     ("cast_lie", Rejected, "the checker rejects it"),
-    ("class_attr_mutated_via_class", Unsupported, "part 7f"),
     ("class_counter_classvar", Unsupported, "part 7f"),
     ("class_docstring_ellipsis", Unsupported, "part 7f"),
     ("class_in_func", Unsupported, "part 7f"),

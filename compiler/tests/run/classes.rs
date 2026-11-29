@@ -713,6 +713,52 @@ fn a_read_of_a_field_without_a_value_gives_the_attribute_of_the_class() {
     );
 }
 
+/// An object without a field of the name reads the attribute of its
+/// class, which a subclass may assign again or hold as a field.
+#[test]
+fn a_read_through_an_object_gives_the_attribute_of_its_class() {
+    same_as_cpython(
+        "a_read_through_an_object_gives_the_attribute_of_its_class",
+        indoc! {"
+            class Conta:
+                taxa: float = 0.5
+                nomes: list[str] = []
+
+                def descreve(self) -> str:
+                    self.nomes.append('c')
+                    return str(self.taxa)
+
+            class Poupanca(Conta):
+                taxa: float = 0.25
+
+            class Corrente(Conta):
+                def __init__(self, taxa: float) -> None:
+                    if taxa > 0:
+                        self.taxa = taxa
+
+            c = Conta()
+            print(c.taxa, c.descreve())
+            Conta.taxa = 0.75
+            contas: list[Conta] = [c, Poupanca(), Corrente(0), Corrente(2)]
+            for conta in contas:
+                print(conta.taxa, conta.descreve())
+            print(Conta.nomes, Poupanca().nomes is Conta.nomes)
+        "},
+    );
+    same_as_cpython(
+        "a_read_through_an_object_gives_the_attribute_of_its_class_2",
+        indoc! {"
+            class C:
+                n: int = 0
+
+            def le(c: C | None) -> int:
+                return c.n if c is not None else -1
+
+            print(le(C()), le(None))
+        "},
+    );
+}
+
 /// The traceback of CPython suggests the field to a name of a method of a
 /// class whose attribute has the name, also when the field has no value.
 #[test]
