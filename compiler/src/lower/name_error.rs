@@ -214,9 +214,8 @@ impl<'a> Lowering<'a, '_> {
             let objects: Vec<_> = (descendants.into_iter())
                 .filter(|object| classes.has_attribute(*object, name))
                 .map(|object| {
-                    let attribute = (classes.chain(object))
-                        .any(|class| classes.get(class).attributes.iter().any(|a| a.name == name));
-                    let field = classes.optional_named(object, name).filter(|_| !attribute);
+                    let field = (classes.optional_named(object, name))
+                        .filter(|_| !classes.has_class_attribute(object, name));
                     (object, field)
                 })
                 .collect();

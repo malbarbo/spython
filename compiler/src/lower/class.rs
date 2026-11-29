@@ -141,11 +141,8 @@ impl<'a> Classes<'a> {
     pub fn has_attribute(&self, class: ClassId, name: &str) -> bool {
         let declared = self.get(class);
         declared.fields.iter().any(|(field, _)| field == name)
-            || self.chain(class).any(|class| {
-                let declared = self.get(class);
-                self.own_method(class, name).is_some()
-                    || declared.attributes.iter().any(|a| a.name == name)
-            })
+            || self.has_class_attribute(class, name)
+            || self.chain(class).any(|class| self.own_method(class, name).is_some())
             || (name == "__annotations__"
                 && self.chain(class).any(|class| {
                     self.get(class)
@@ -163,6 +160,12 @@ impl<'a> Classes<'a> {
             || (declared.kind == Kind::Enum
                 && (names::ENUM_ATTRIBUTES.binary_search(&name).is_ok()
                     || declared.members.iter().any(|member| member.name == name)))
+    }
+
+    /// Returns `true` if the body of `class` or of a base gives the class
+    /// the attribute `name`, `false` otherwise.
+    pub fn has_class_attribute(&self, class: ClassId, name: &str) -> bool {
+        (self.chain(class)).any(|class| self.get(class).attributes.iter().any(|a| a.name == name))
     }
 
     /// The index of the field `name` of `class`.
@@ -1092,7 +1095,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         for object in classes.descendants(class) {
             let chain = || classes.chain(object).map(|class| classes.get(class));
-            if chain().any(|class| class.attributes.iter().any(|a| a.name == name)) {
+            if classes.has_class_attribute(object, name) {
                 continue;
             }
             let fields = (classes.get(object).fields.iter()).map(|(field, _)| field.as_str());
