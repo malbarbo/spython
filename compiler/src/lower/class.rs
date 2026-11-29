@@ -915,21 +915,37 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The attributes that the body of `def`, a class of [`Kind::Plain`],
     /// assigns, each with the rep of its values and a new global that holds
     /// its value.
+    /// An assignment without an annotation takes the type of its value.
     fn class_attributes(&self, def: &ast::StmtClassDef) -> Result<Vec<Attribute>, Error> {
-        dataclass_fields(def)
-            .filter(|node| node.value.is_some())
-            .map(|node| {
-                let rep = self
-                    .rep_of(declared_shape(self.model(), node))
-                    .filter(|rep| *rep != Rep::None)
-                    .ok_or_else(|| unsupported(node, "an attribute of a class of this type"))?;
-                Ok(Attribute {
-                    name: node.target.as_name_expr().expect("a name").id.to_string(),
-                    rep,
-                    var: self.vars.borrow_mut().add_unnamed(rep),
-                })
-            })
-            .collect()
+        let mut attributes: Vec<Attribute> = Vec::new();
+        for stmt in &def.body {
+            let (name, shape) = match stmt {
+                ast::Stmt::AnnAssign(node) if node.value.is_some() => (
+                    node.target.as_name_expr().expect("a name"),
+                    declared_shape(self.model(), node),
+                ),
+                ast::Stmt::Assign(node) if let [ast::Expr::Name(name)] = &*node.targets => {
+                    (name, expr_shape(self.model(), &*node.value))
+                }
+                _ => continue,
+            };
+            if attributes
+                .iter()
+                .any(|attribute| attribute.name == name.id.as_str())
+            {
+                continue;
+            }
+            let rep = self
+                .rep_of(shape)
+                .filter(|rep| *rep != Rep::None)
+                .ok_or_else(|| unsupported(stmt, "an attribute of a class of this type"))?;
+            attributes.push(Attribute {
+                name: name.id.to_string(),
+                rep,
+                var: self.vars.borrow_mut().add_unnamed(rep),
+            });
+        }
+        Ok(attributes)
     }
 
     /// Checks the field `name` that `class` declares first and that may
@@ -1488,6 +1504,21 @@ impl<'a, 'db> Lowering<'a, 'db> {
             match stmt {
                 ast::Stmt::FunctionDef(method) if self.is_overload(method) => {
                     body.extend(self.overload(method, def.body.get(i + 1))?);
+                }
+                ast::Stmt::Assign(node)
+                    if let [ast::Expr::Name(name)] = &*node.targets
+                        && let Some(attribute) = attributes
+                            .iter()
+                            .find(|attribute| name.id == attribute.name) =>
+                {
+                    body.push(self.class_default(
+                        def,
+                        &node.value,
+                        &attribute.name,
+                        attribute.rep,
+                        attribute.var,
+                        &mut mutable,
+                    )?);
                 }
                 // A member of an `Enum` joins the namespace.
                 ast::Stmt::Assign(member) => {
@@ -4188,6 +4219,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         checked.push((name, shape));
                     }
                 }
+                // An assignment without an annotation gives the class an
+                // attribute, and the checker gives the type of a field when
+                // a method assigns the name on `self`.
+                ast::Stmt::Assign(node) if matches!(&*node.targets, [ast::Expr::Name(_)]) => {}
                 ast::Stmt::FunctionDef(method) if self.is_overload(method) => {}
                 // The compiler calls no special method other than `__init__`
                 // for an operator or a builtin yet.

@@ -759,6 +759,39 @@ fn a_read_through_an_object_gives_the_attribute_of_its_class() {
     );
 }
 
+/// An assignment without an annotation in the body of a class gives the
+/// class an attribute of the type of its value, which a method may also
+/// assign on `self`.
+#[test]
+fn an_attribute_without_an_annotation_has_the_type_of_its_value() {
+    same_as_cpython(
+        "an_attribute_without_an_annotation_has_the_type_of_its_value",
+        indoc! {"
+            class Contador:
+                total = 0
+                passo = 1.5
+                nome = 'contador'
+                n = 0
+
+                def conta(self) -> None:
+                    Contador.total += 1
+                    self.n += 1
+
+            class Dobro(Contador):
+                passo = 3.0
+
+            a = Contador()
+            b = Dobro()
+            a.conta()
+            b.conta()
+            b.conta()
+            print(Contador.total, a.n, b.n, Contador.n)
+            print(a.passo, b.passo, Dobro.passo, a.nome, Dobro.total)
+            print(Contador.total + 1, Contador.passo * 2)
+        "},
+    );
+}
+
 /// The traceback of CPython suggests the field to a name of a method of a
 /// class whose attribute has the name, also when the field has no value.
 #[test]

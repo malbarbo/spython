@@ -318,7 +318,7 @@ fn an_enum_outside_the_accepted_form_has_its_own_message() {
         (
             indoc! {"
                 class P:
-                    x = 1
+                    x = y = 1
             "},
             "this statement in a class",
         ),
