@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use super::{Lowering, read};
 use crate::cpython::{names, suggest};
-use crate::ir::{Binding, ClassId, Expr, Group, Limit, NameError, Place, Rep};
+use crate::ir::{Binding, ClassId, Expr, Group, Limit, NameError, Place, Rep, VarId};
 
 impl<'a> Lowering<'a, '_> {
     /// The `NameError` of `name` in the frame that the lowering is in, with
@@ -138,19 +138,23 @@ impl<'a> Lowering<'a, '_> {
             }
         }
 
-        // The objects of a `self` of a class that have the attribute, each
-        // with the index of its field of the name when the object has the
-        // attribute only while the field has a value.
+        // The objects of a `self` of a class that may have the attribute.
+        // An object that has the attribute only while its field of the name
+        // has a value has the index of the field, and one that has it only
+        // while a global of the class has a value has the globals.
         let self_objects = scope.as_ref().and_then(|scope| match scope.self_var() {
             Some((binding, Rep::Object(class))) => {
                 let descendants = classes.descendants(class);
                 let count = descendants.len();
-                let objects: Vec<(ClassId, Option<u32>)> = (descendants.into_iter())
-                    .filter(|object| classes.has_attribute(*object, name))
-                    .map(|object| {
-                        let field = (classes.optional_named(object, name))
-                            .filter(|_| !classes.has_class_attribute(object, name));
-                        (object, field)
+                let objects: Vec<(ClassId, Option<u32>, Vec<VarId>)> = (descendants.into_iter())
+                    .filter_map(|object| {
+                        if classes.has_attribute(object, name) {
+                            return Some((object, None, Vec::new()));
+                        }
+                        let field = classes.optional_named(object, name);
+                        let globals = (classes.inherited(object, name))
+                            .map_or_else(Vec::new, |inherited| inherited.chain);
+                        (field.is_some() || !globals.is_empty()).then_some((object, field, globals))
                     })
                     .collect();
                 Some((binding, class, count, objects))
@@ -222,7 +226,9 @@ impl<'a> Lowering<'a, '_> {
         // An object of a subclass may have a field that the class of `self`
         // lacks, and a field without a value hides no attribute of the class.
         let self_has = self_objects.and_then(|(binding, class, count, objects)| {
-            if objects.len() == count && objects.iter().all(|(_, field)| field.is_none()) {
+            if objects.len() == count
+                && (objects.iter()).all(|(_, field, globals)| field.is_none() && globals.is_empty())
+            {
                 return None;
             }
             let rep = Rep::Object(class);
@@ -235,17 +241,26 @@ impl<'a> Lowering<'a, '_> {
                 },
                 _ => unreachable!("a self of a class outside a function"),
             };
-            let test = |else_, (object, field)| {
-                let then = match field {
-                    Some(field) => Expr::HasValue {
-                        object: Box::new(Expr::AsExact {
-                            value: Box::new(load()),
-                            class: object,
-                        }),
+            let test = |else_, (object, field, globals): (ClassId, Option<u32>, Vec<VarId>)| {
+                let tests = (field.map(|field| Expr::HasValue {
+                    object: Box::new(Expr::AsExact {
+                        value: Box::new(load()),
                         class: object,
-                        field,
-                    },
-                    None => Expr::Bool(true),
+                    }),
+                    class: object,
+                    field,
+                }))
+                .into_iter()
+                .chain(globals.into_iter().map(Expr::Defined));
+                let then = match tests.collect::<Vec<_>>() {
+                    tests if tests.is_empty() => Expr::Bool(true),
+                    tests => (tests.into_iter().rev())
+                        .reduce(|rest, test| Expr::IfElse {
+                            cond: Box::new(test),
+                            then: Box::new(Expr::Bool(true)),
+                            else_: Box::new(rest),
+                        })
+                        .expect("a test"),
                 };
                 Expr::IfElse {
                     cond: Box::new(Expr::IsExact {

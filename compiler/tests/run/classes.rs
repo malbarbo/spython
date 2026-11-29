@@ -1145,6 +1145,122 @@ fn a_class_var_is_an_attribute_of_the_class() {
     );
 }
 
+/// An annotation without a value declares an attribute that an assignment
+/// through the class gives. A read before the assignment raises
+/// `AttributeError`, through the class and through an object.
+#[test]
+fn an_annotation_without_a_value_gives_an_attribute_on_an_assignment() {
+    for read in [
+        "Conta.limite",
+        "Poupanca.limite",
+        "Conta('a').limite",
+        "Poupanca('b').limite",
+        "Conta('a').dobro()",
+        "Conta.taxa",
+        "Poupanca('b').taxa",
+    ] {
+        same_as_cpython(
+            "an_annotation_without_a_value_gives_an_attribute_on_an_assignment",
+            &formatdoc! {"
+                from typing import ClassVar
+
+                class Conta:
+                    limite: ClassVar[int]
+                    taxa: float
+                    nome: str
+
+                    def __init__(self, nome: str) -> None:
+                        self.nome = nome
+
+                    def dobro(self) -> int:
+                        return 2 * self.limite
+
+                class Poupanca(Conta):
+                    pass
+
+                def ajusta() -> None:
+                    Conta.limite = 3
+                    Conta.taxa = 0.5
+
+                def mostra() -> None:
+                    print({read})
+
+                ajusta()
+                mostra()
+                Poupanca.limite = 7
+                Conta.limite += 1
+                print(Conta.limite, Poupanca.limite, Conta('a').limite, Poupanca('b').dobro())
+                print(Conta('a').nome, Poupanca('b').taxa)
+            "},
+        );
+    }
+}
+
+/// A read of an attribute that only an assignment through the class gives
+/// raises `AttributeError` with the name of the class of the object.
+#[test]
+fn a_read_before_the_assignment_through_the_class_raises() {
+    for read in [
+        "Conta.limite",
+        "Poupanca.limite",
+        "Conta('a').limite",
+        "Poupanca('b').limite",
+        "Poupanca('b').dobro()",
+        "Conta('a').taxa",
+    ] {
+        same_as_cpython(
+            "a_read_before_the_assignment_through_the_class_raises",
+            &formatdoc! {"
+                from typing import ClassVar
+
+                class Conta:
+                    limite: ClassVar[int]
+                    taxa: float
+
+                    def __init__(self, nome: str) -> None:
+                        self.nome = nome
+
+                    def dobro(self) -> int:
+                        return 2 * self.limite
+
+                class Poupanca(Conta):
+                    pass
+
+                def ajusta() -> None:
+                    Conta.limite = 3
+                    Conta.taxa = 0.5
+
+                print({read})
+                ajusta()
+            "},
+        );
+    }
+}
+
+/// An object whose field has a value reads the field, and one without
+/// reads the attribute that the assignment through the class gives.
+#[test]
+fn a_field_hides_the_attribute_of_an_assignment_through_the_class() {
+    same_as_cpython(
+        "a_field_hides_the_attribute_of_an_assignment_through_the_class",
+        indoc! {"
+            class Conta:
+                taxa: float
+
+                def __init__(self, propria: bool) -> None:
+                    if propria:
+                        self.taxa = 0.25
+
+            a = Conta(True)
+            b = Conta(False)
+            print(a.taxa)
+            Conta.taxa = 0.5
+            print(a.taxa, b.taxa, Conta.taxa)
+            print(Conta(False).taxa)
+        "},
+    );
+}
+
 #[test]
 fn a_class_attribute_that_a_call_assigns_after_the_test_raises() {
     for (ann, value, read) in [

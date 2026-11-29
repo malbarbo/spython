@@ -1474,6 +1474,8 @@ fn a_class_var_of_a_dataclass_is_not_a_field() {
             Q.contador = 100
             print(P.contador, Q.contador, a.contador, b.contador)
             print(b.conta(), P.contador, Q.contador)
+            P.limite = 4
+            print(P.limite, b.limite)
         "},
     );
 }

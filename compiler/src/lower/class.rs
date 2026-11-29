@@ -136,11 +136,12 @@ impl<'a> Classes<'a> {
     }
 
     /// Returns `true` if an object of `class` has the attribute `name`
-    /// once its `__init__` returns, `false` otherwise. An optional field
-    /// may have no value.
+    /// once its `__init__` returns, whatever the program does, `false`
+    /// otherwise. An optional field and an attribute that only an
+    /// assignment through the class gives may have no value.
     pub fn has_attribute(&self, class: ClassId, name: &str) -> bool {
         let declared = self.get(class);
-        declared.fields.iter().any(|(field, _)| field == name)
+        (self.field_index(class, name)).is_some_and(|field| !self.is_optional(class, field))
             || self.has_class_attribute(class, name)
             || self.chain(class).any(|class| self.own_method(class, name).is_some())
             || (name == "__annotations__"
@@ -163,34 +164,44 @@ impl<'a> Classes<'a> {
     }
 
     /// Returns `true` if the body of `class` or of a base gives the class
-    /// the attribute `name`, `false` otherwise.
+    /// the attribute `name`, `false` otherwise. An attribute that only an
+    /// assignment through the class gives may have no value, and does not
+    /// count.
     pub fn has_class_attribute(&self, class: ClassId, name: &str) -> bool {
-        (self.chain(class)).any(|class| self.get(class).attributes.iter().any(|a| a.name == name))
+        self.inherited(class, name)
+            .is_some_and(|inherited| inherited.complete)
     }
 
     /// The attribute `name` of `class`, from the nearest class among
     /// `class` and its bases that has one.
     pub fn inherited(&self, class: ClassId, name: &str) -> Option<Inherited> {
         let mut chain = Vec::new();
+        let mut rep = None;
         for class in self.chain(class) {
             let attribute = (self.get(class).attributes.iter()).find(|a| a.name == name);
             if let Some(attribute) = attribute {
                 chain.push(attribute.var);
+                rep.get_or_insert(attribute.rep);
                 if !attribute.flagged {
                     return Some(Inherited {
                         chain,
                         rep: attribute.rep,
+                        complete: true,
                     });
                 }
             }
         }
-        None
+        rep.map(|rep| Inherited {
+            chain,
+            rep,
+            complete: false,
+        })
     }
 
     /// Returns `true` if the traceback of CPython may suggest another name
     /// for an `AttributeError` of `name` on `class`, on a descendant, or on
     /// an object of one of them, `false` otherwise. A class with an
-    /// attribute of the name raises no such error.
+    /// attribute of the name that always has a value raises no such error.
     pub fn suggests_another(&self, class: ClassId, name: &str) -> bool {
         self.descendants(class).into_iter().any(|object| {
             if self.has_class_attribute(object, name) {
@@ -202,10 +213,16 @@ impl<'a> Classes<'a> {
                 chain().flat_map(|class| class.methods.iter().map(|m| m.def.name.as_str()));
             let attributes =
                 chain().flat_map(|class| class.attributes.iter().map(|a| a.name.as_str()));
+            let dataclass = if self.get(object).kind.is_dataclass() {
+                names::DATACLASS_ATTRIBUTES
+            } else {
+                &[]
+            };
             fields
                 .chain(methods)
                 .chain(attributes)
                 .chain(names::OBJECT_ATTRIBUTES.iter().copied())
+                .chain(dataclass.iter().copied())
                 .chain(["__annotations__"])
                 .any(|candidate| may_suggest(name, candidate))
         })
@@ -497,28 +514,55 @@ pub(super) struct Attribute {
 
 /// The attribute of a name that a class has, as the global of each
 /// [`Attribute`] of the name among the class and its bases, up to the first
-/// that is not flagged, and the rep of their values.
+/// that is not flagged, and the rep of their values. `complete` is `false`
+/// when each global is flagged, so the class may have no attribute of the
+/// name.
 #[derive(Clone, PartialEq)]
 pub(super) struct Inherited {
-    chain: Vec<VarId>,
+    pub chain: Vec<VarId>,
     rep: Rep,
+    complete: bool,
 }
 
 impl Inherited {
-    /// The value of the attribute, from the first class whose global has a
-    /// value.
-    fn load(&self) -> Expr {
-        let load = |var: VarId| Expr::Load {
+    fn load_var(&self, var: VarId) -> Expr {
+        Expr::Load {
             place: Place::Global(var),
             rep: self.rep,
             check: None,
-        };
+        }
+    }
+
+    /// The value of the attribute, from the first class whose global has a
+    /// value. The chain has to be complete.
+    fn load(&self) -> Expr {
+        assert!(self.complete, "an attribute that is not flagged");
         let mut chain = self.chain.iter().rev();
         let last = chain.next().expect("an attribute that is not flagged");
-        chain.fold(load(*last), |value, var| Expr::IfElse {
+        chain.fold(self.load_var(*last), |value, var| Expr::IfElse {
             cond: Box::new(Expr::Defined(*var)),
-            then: Box::new(load(*var)),
+            then: Box::new(self.load_var(*var)),
             else_: Box::new(value),
+        })
+    }
+
+    /// The statements that run `found` with the value of the attribute,
+    /// from the first class whose global has a value, and `missing` when no
+    /// global has one.
+    fn select<E>(
+        &self,
+        found: impl Fn(Expr) -> Result<Vec<Stmt>, E>,
+        missing: impl FnOnce() -> Result<Vec<Stmt>, E>,
+    ) -> Result<Vec<Stmt>, E> {
+        if self.complete {
+            return found(self.load());
+        }
+        (self.chain.iter().rev()).try_fold(missing()?, |else_, var| {
+            Ok(vec![Stmt::If {
+                cond: Expr::Defined(*var),
+                then: found(self.load_var(*var))?,
+                else_,
+            }])
         })
     }
 }
@@ -928,6 +972,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         }
         let unset = self.classes.borrow().unset_fields();
+        let mut missing = Vec::new();
         let count = self.classes.borrow().list.len();
         for class in (0..count).map(ClassId::new) {
             let (def, kind, checked, implicit, base) = {
@@ -1014,28 +1059,36 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Kind::Plain | Kind::Dataclass { .. } => self.class_attributes(def, kind)?,
                 _ => Vec::new(),
             };
-            // An assignment through the class to an attribute of a base gives
+            // An assignment through the class to an attribute of a base, or
+            // to a name that an annotation without a value declares, gives
             // the class an attribute of its own from then on.
             let base = self.classes.borrow().get(class).base;
-            for name in class_stores.get(&class).into_iter().flatten() {
+            for name in class_stores.get(&class).into_iter().flatten().copied() {
                 if !matches!(kind, Kind::Plain | Kind::Dataclass { .. })
                     || attributes.iter().any(|a| a.name == *name)
                 {
                     continue;
                 }
-                if let Some(inherited) =
-                    base.and_then(|base| self.classes.borrow().inherited(base, name))
-                {
-                    let mut vars = self.vars.borrow_mut();
-                    let var = vars.add_unnamed(inherited.rep);
-                    vars.get_mut(var).flagged = true;
-                    attributes.push(Attribute {
-                        name: (*name).to_owned(),
-                        rep: inherited.rep,
-                        var,
-                        flagged: true,
-                    });
-                }
+                let inherited = base.and_then(|base| self.classes.borrow().inherited(base, name));
+                let rep = match inherited {
+                    Some(inherited) => inherited.rep,
+                    None => match self.declared_attribute(class, name)? {
+                        Some(rep) => {
+                            missing.push((class, name));
+                            rep
+                        }
+                        None => continue,
+                    },
+                };
+                let mut vars = self.vars.borrow_mut();
+                let var = vars.add_unnamed(rep);
+                vars.get_mut(var).flagged = true;
+                attributes.push(Attribute {
+                    name: name.to_owned(),
+                    rep,
+                    var,
+                    flagged: true,
+                });
             }
             let mut classes = self.classes.borrow_mut();
             let declared = classes.get_mut(class);
@@ -1051,7 +1104,36 @@ impl<'a, 'db> Lowering<'a, 'db> {
         for (class, name) in unset {
             self.check_unset_field(class, &name)?;
         }
+        for (class, name) in missing {
+            self.check_missing_attribute(class, name)?;
+        }
         Ok(())
+    }
+
+    /// The rep of the attribute `name` that an assignment through `class`
+    /// gives the class, when an annotation without a value in the body of
+    /// `class` or of a base declares the name, and `None` otherwise. The
+    /// class may then have no attribute of the name. A dataclass makes the
+    /// value of an annotation an attribute of the class, which the compiler
+    /// does not keep, so a value in any class of the chain gives `None`.
+    fn declared_attribute(&self, class: ClassId, name: &str) -> Result<Option<Rep>, Error> {
+        let defs: Vec<_> = {
+            let classes = self.classes.borrow();
+            (classes.chain(class))
+                .map(|class| classes.get(class).statement)
+                .collect::<Option<_>>()
+                .unwrap_or_default()
+        };
+        if defs.is_empty() || defs.iter().any(|def| body_attribute(def, name).is_some()) {
+            return Ok(None);
+        }
+        let Some(node) = (defs.iter()).find_map(|def| find_annotation(def, name)) else {
+            return Ok(None);
+        };
+        self.rep_of(declared_shape(self.model(), node))
+            .filter(|rep| *rep != Rep::None)
+            .map(Some)
+            .ok_or_else(|| unsupported(node, "an attribute of a class of this type"))
     }
 
     /// Makes the attribute `attr` of an object of `class` a field without a
@@ -1153,6 +1235,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(
                 &range,
                 "a field that may have no value, with a name close to another attribute",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Checks the attribute `name` that only an assignment through `class`
+    /// gives the class, as [`Self::check_unset_field`] checks a field. A
+    /// read through the class or through an object then raises
+    /// `AttributeError` until the assignment runs.
+    fn check_missing_attribute(&self, class: ClassId, name: &str) -> Result<(), Error> {
+        let classes = self.classes.borrow();
+        if classes.suggests_another(class, name) {
+            let node = (classes.chain(class))
+                .find_map(|class| find_annotation(classes.get(class).def(), name))
+                .expect("an annotation of the attribute");
+            return Err(unsupported(
+                node,
+                "an attribute that may have no value, with a name close to another attribute",
             ));
         }
         Ok(())
@@ -1716,8 +1816,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     )?);
                     self.check_annotations(std::iter::once(&*node.annotation))?;
                 }
-                // A `ClassVar` without a value gives a dataclass neither a
-                // field nor an attribute.
+                // A `ClassVar` without a value gives the class neither a
+                // field nor a value.
                 ast::Stmt::AnnAssign(node)
                     if node.value.is_none()
                         && self.is_class_var(node)
@@ -1918,9 +2018,38 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let inherited = (self.classes.borrow())
                     .inherited(class, attr.attr.as_str())
                     .ok_or_else(|| unsupported(attr, "this attribute of a class"))?;
+                let value = if inherited.complete {
+                    inherited.load()
+                } else {
+                    let result = self.hidden_var(inherited.rep);
+                    let site = self.site(attr.range());
+                    let class_name = self.classes.borrow().get(class).def().name.to_string();
+                    let stmts = inherited.select(
+                        |value| {
+                            Ok::<_, Error>(vec![Stmt::Assign {
+                                targets: vec![result],
+                                value,
+                            }])
+                        },
+                        || {
+                            Ok(vec![Stmt::Raise {
+                                class: Class::AttributeError,
+                                arg: Some(Expr::Str(format!(
+                                    "type object '{class_name}' has no attribute '{}'",
+                                    attr.attr
+                                ))),
+                                site,
+                            }])
+                        },
+                    )?;
+                    Expr::Block {
+                        stmts,
+                        value: Box::new(read((result, inherited.rep))),
+                    }
+                };
                 // Any function may assign the attribute between the test of
                 // the value and the read.
-                self.narrowed_place(attr, inherited.load(), "the attribute", attr.range())?
+                self.narrowed_place(attr, value, "the attribute", attr.range())?
             }
         };
         self.after(Binding::Class(class), name, value)
@@ -2054,13 +2183,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
                  attribute,
              },
              _| {
-                let fallback = || match &attribute {
-                    Some(inherited) => assign(inherited.load()),
-                    None => Ok(vec![self.no_attribute(
+                let missing = || {
+                    Ok(vec![self.no_attribute(
                         attr,
                         held,
                         (!one).then_some(object),
-                    )?]),
+                    )?])
+                };
+                let fallback = || match &attribute {
+                    Some(inherited) => inherited.select(assign, missing),
+                    None => missing(),
                 };
                 let Some(field) = field else {
                     return fallback();

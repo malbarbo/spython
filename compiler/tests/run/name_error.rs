@@ -383,6 +383,31 @@ fn the_name_error_suggests_an_attribute_of_a_captured_self() {
     );
 }
 
+/// The suggestion of `self.limite` holds once the assignment through the
+/// class gives the class the attribute.
+#[test]
+fn the_name_error_suggests_an_attribute_that_the_class_gets_later() {
+    for cedo in ["True", "False"] {
+        same_as_cpython(
+            "the_name_error_suggests_an_attribute_that_the_class_gets_later",
+            &formatdoc! {"
+                from typing import ClassVar
+
+                class Conta:
+                    limite: ClassVar[int]
+
+                    def f(self) -> int:
+                        return limite
+
+                if not {cedo}:
+                    Conta.limite = 1
+                print(Conta().f())
+                limite = 0
+            "},
+        );
+    }
+}
+
 /// A number of the program is a uniform value, whose attributes depend on
 /// its class, so the compiler has no suggestion of an attribute of a
 /// `self` that holds one.
