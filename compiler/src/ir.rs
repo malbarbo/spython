@@ -1080,6 +1080,14 @@ pub(crate) enum Undefined {
     Global(Box<NameError>),
 }
 
+/// The objects of a `self` of `class` that have an attribute of a name,
+/// each as its class and the index of its field of the name when the
+/// object has the attribute only while the field has a value.
+pub(crate) struct SelfField {
+    pub class: ClassId,
+    pub objects: Vec<(ClassId, Option<u32>)>,
+}
+
 /// A `NameError`, whose message suggests a name that the frame has at the
 /// raise, as CPython does. The candidates are the locals of the frame, the
 /// globals in the order of their first binding, and the builtins.
@@ -1093,11 +1101,10 @@ pub(crate) struct NameError {
     /// suggests before any candidate when it has a value, with the text of
     /// that suggestion.
     pub self_attr: Option<(Binding, String)>,
-    /// The class of the `self` of `self_attr`, the index of the field and
-    /// the classes of an object with an attribute of the name, when the
-    /// field may have no value. CPython suggests the field only when it has
-    /// one or when the class of the object is among those classes.
-    pub self_field: Option<(ClassId, u32, Vec<ClassId>)>,
+    /// The objects of `self_attr` with the attribute, and `None` when every
+    /// object of the class of `self` has it. CPython suggests the attribute
+    /// only when the object has it.
+    pub self_field: Option<SelfField>,
     /// The candidates with a value count against the limit of CPython, when
     /// the frame may have that many.
     pub limit: Option<Limit>,

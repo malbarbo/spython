@@ -931,6 +931,37 @@ fn a_name_error_suggests_a_field_without_a_value_that_the_class_has() {
     }
 }
 
+/// CPython suggests `self.n` in a method of a class whose subclass has
+/// the field, when the object is of the subclass and the field has a value.
+#[test]
+fn a_name_error_suggests_a_field_of_a_subclass() {
+    for (i, object) in ["C()", "D(True)", "D(False)", "E()"]
+        .into_iter()
+        .enumerate()
+    {
+        same_as_cpython(
+            &format!("a_name_error_suggests_a_field_of_a_subclass_{i}"),
+            &formatdoc! {"
+                class C:
+                    def f(self) -> int:
+                        return n
+
+                class D(C):
+                    def __init__(self, b: bool) -> None:
+                        if b:
+                            self.n = 1
+
+                class E(C):
+                    def __init__(self) -> None:
+                        self.n = 2
+
+                {object}.f()
+                n = 2
+            "},
+        );
+    }
+}
+
 /// The traceback of CPython would suggest a close name for a read of a
 /// field without a value.
 #[test]

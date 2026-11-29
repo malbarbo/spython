@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use super::Lowering;
 use crate::cpython::{names, suggest};
-use crate::ir::{Binding, Group, Limit, NameError, Rep};
+use crate::ir::{Binding, Group, Limit, NameError, Rep, SelfField};
 
 impl<'a> Lowering<'a, '_> {
     /// The `NameError` of `name` in the frame that the lowering is in, with
@@ -140,7 +140,10 @@ impl<'a> Lowering<'a, '_> {
 
         let (self_attr, self_class) = match scope.as_ref() {
             Some(scope) => match scope.self_var() {
-                Some((binding, Rep::Object(class))) if classes.has_attribute(class, name) => {
+                Some((binding, Rep::Object(class)))
+                    if (classes.descendants(class).into_iter())
+                        .any(|object| classes.has_attribute(object, name)) =>
+                {
                     (Some(binding), Some(class))
                 }
                 Some((binding, rep))
@@ -203,17 +206,22 @@ impl<'a> Lowering<'a, '_> {
         if let Some(binding) = self_attr {
             flag(binding, false);
         }
+        // An object of a subclass may have a field that the class of `self`
+        // lacks, and a field without a value hides no attribute of the class.
         let self_field = self_class.and_then(|class| {
-            let field = classes.optional_named(class, name)?;
             let descendants = classes.descendants(class);
             let count = descendants.len();
-            let with_attribute: Vec<_> = (descendants.into_iter())
-                .filter(|object| {
-                    (classes.chain(*object))
-                        .any(|class| classes.get(class).attributes.iter().any(|a| a.name == name))
+            let objects: Vec<_> = (descendants.into_iter())
+                .filter(|object| classes.has_attribute(*object, name))
+                .map(|object| {
+                    let attribute = (classes.chain(object))
+                        .any(|class| classes.get(class).attributes.iter().any(|a| a.name == name));
+                    let field = classes.optional_named(object, name).filter(|_| !attribute);
+                    (object, field)
                 })
                 .collect();
-            (with_attribute.len() < count).then_some((class, field, with_attribute))
+            let always = objects.len() == count && objects.iter().all(|(_, field)| field.is_none());
+            (!always).then_some(SelfField { class, objects })
         });
         let (import, or_import) = if names::STDLIB_MODULES.binary_search(&name).is_ok() {
             (
