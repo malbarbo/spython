@@ -8,11 +8,11 @@ against the tree on 2026-11-27, at the commit that edits this line.
 ## Next
 
 - **Slice 7f, classes** (`docs/pt-br/plano-fatia-7-linguagem.md`, "O que
-  a fatia entrega"): item 32, the dispatch by the class id, is done, and
-  item 33, the attributes that `__init__` assigns and the ones with a
-  value in the body, comes next. The classes, the functions and the
-  exceptions go before item 27, which waits for `StopIteration`, and
-  before `match`. Items 21 to 26 are done.
+  a fatia entrega"): items 32 and 33 are done, and item 34, `ClassVar`,
+  `@staticmethod`, `@classmethod` and `@property`, comes next. A read of
+  `C.n` for a default of a dataclass waits for item 35. The classes, the
+  functions and the exceptions go before item 27, which waits for
+  `StopIteration`, and before `match`. Items 21 to 26 are done.
 - **Slice 7b, tuples**: items 14 to 18 are done. The probe S2 of the plan
   still has to measure a tuple of a fixed length against a
   `tuple[T, ...]`. A union of tuples, as `t: tuple[int, str] |
