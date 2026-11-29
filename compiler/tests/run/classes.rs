@@ -2038,6 +2038,42 @@ fn a_property_runs_through_super() {
 }
 
 #[test]
+fn a_setter_reads_the_property_through_super() {
+    same_as_cpython(
+        "a_setter_reads_the_property_through_super",
+        indoc! {"
+            class A:
+                def __init__(self) -> None:
+                    self._x = 0
+
+                @property
+                def x(self) -> int:
+                    return self._x
+
+                @x.setter
+                def x(self, v: int) -> None:
+                    self._x = v
+
+
+            class B(A):
+                @property
+                def x(self) -> int:
+                    return super().x + 100
+
+                @x.setter
+                def x(self, v: int) -> None:
+                    print('B', super().x)
+                    self._x = v * 2
+
+
+            b = B()
+            b.x = 3
+            print(b.x)
+        "},
+    );
+}
+
+#[test]
 fn an_error_in_a_property_raises() {
     same_as_cpython(
         "an_error_in_a_property_raises",

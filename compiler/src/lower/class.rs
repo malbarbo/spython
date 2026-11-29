@@ -267,18 +267,14 @@ impl<'a> Classes<'a> {
         self.get(class)
             .methods
             .iter()
-            .find(|method| method.def.name.as_str() == name && method.kind != MethodKind::Setter)
+            .find(|method| method.def.name.as_str() == name)
             .copied()
     }
 
     /// The setter of the `property` `name` that the body of `class`
     /// defines.
     pub fn own_setter(&self, class: ClassId, name: &str) -> Option<Method<'a>> {
-        self.get(class)
-            .methods
-            .iter()
-            .find(|method| method.def.name.as_str() == name && method.kind == MethodKind::Setter)
-            .copied()
+        self.own_method(class, name)?.setter()
     }
 
     /// The setter of the `property` `name` of `class`, which the nearest
@@ -738,6 +734,8 @@ pub(super) struct Method<'a> {
     pub def: &'a ast::StmtFunctionDef,
     pub func: Option<FuncId>,
     pub kind: MethodKind,
+    /// The setter of a `property`, with its function.
+    pub setter: Option<(&'a ast::StmtFunctionDef, Option<FuncId>)>,
 }
 
 /// What a method takes as its first parameter.
@@ -787,9 +785,25 @@ impl MethodKind {
     }
 }
 
-impl Method<'_> {
+impl<'a> Method<'a> {
     pub fn func(&self) -> FuncId {
         self.func.expect("a declared method")
+    }
+
+    /// The setter of a `property`, as a method of its own.
+    pub fn setter(&self) -> Option<Method<'a>> {
+        let (def, func) = self.setter?;
+        Some(Method {
+            def,
+            func,
+            kind: MethodKind::Setter,
+            setter: None,
+        })
+    }
+
+    /// The method, and then its setter when it has one.
+    pub fn accessors(&self) -> impl Iterator<Item = Method<'a>> {
+        std::iter::once(*self).chain(self.setter())
     }
 }
 
@@ -1376,10 +1390,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let mut methods = self.classes.borrow().get(class).methods.clone();
             for method in &mut methods {
                 method.func = Some(self.declare_method(*method, class)?);
+                if let Some(setter) = method.setter() {
+                    let func = self.declare_method(setter, class)?;
+                    method.setter = Some((setter.def, Some(func)));
+                }
             }
             self.classes.borrow_mut().get_mut(class).methods = methods.clone();
-            for method in &methods {
-                self.check_special(class, *method)?;
+            for method in methods.iter().flat_map(Method::accessors) {
+                self.check_special(class, method)?;
             }
             // A field or an attribute of the class with the name would hide
             // the method, or the method would hide it.
@@ -1401,13 +1419,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
             }
             let base = self.classes.borrow().get(class).base;
-            for method in methods
-                .iter()
+            for method in (methods.iter().flat_map(Method::accessors))
                 .filter(|method| method.def.name.as_str() != "__init__")
             {
                 let name = method.def.name.as_str();
-                if let Some(base) = base {
-                    self.check_init_setters(class, base, *method)?;
+                if let Some(base) = base
+                    && method.kind != MethodKind::Setter
+                {
+                    self.check_init_setters(base, method)?;
                 }
                 // A setter overrides the nearest setter, even past a getter
                 // without one, so each setter of a slot takes the same rep.
@@ -1426,7 +1445,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 // that descend from the class of the object.
                 match (method.kind, overridden.kind) {
                     (MethodKind::Static, MethodKind::Static) => {}
-                    (ours, theirs) if ours == theirs => self.check_override(*method, overridden)?,
+                    (ours, theirs) if ours == theirs => self.check_override(method, overridden)?,
                     _ => {
                         return Err(unsupported(
                             method.def,
@@ -1439,23 +1458,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(())
     }
 
-    /// Checks that `method`, a method of `class`, may run in the place of
-    /// the setter that an `__init__` of `base` or of a class that it
-    /// descends from calls on `self`, which the check of the `__init__`
-    /// took for the one that runs. A getter of `class` without a setter
-    /// leaves the call none.
-    fn check_init_setters(
-        &self,
-        class: ClassId,
-        base: ClassId,
-        method: Method<'a>,
-    ) -> Result<(), Error> {
+    /// Checks that the setter of `method`, a method of a class with the
+    /// base `base`, may run in the place of the setter that an `__init__`
+    /// of `base` or of a class that it descends from calls on `self`,
+    /// which the check of the `__init__` took for the one that runs. A
+    /// method without a setter leaves the call none.
+    fn check_init_setters(&self, base: ClassId, method: Method<'a>) -> Result<(), Error> {
         let name = method.def.name.as_str();
-        let setter = match method.kind {
-            MethodKind::Property => self.classes.borrow().own_setter(class, name),
-            MethodKind::Setter => return Ok(()),
-            _ => None,
-        };
+        let setter = method.setter();
         let classes = self.classes.borrow();
         for owner in classes.chain(base) {
             let declared = classes.get(owner);
@@ -3891,12 +3901,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if !sup.arguments.is_empty() {
             return Err(unsupported(sup, "super with arguments"));
         }
-        let (class, def) = self
+        let (class, method) = self
             .enclosing_method(attr)
             .ok_or_else(|| unsupported(sup, "super() outside a method"))?;
         let base = self.classes.borrow().get(class).base;
         let found = base.and_then(|base| self.method(base, attr.attr.as_str()));
-        Ok((class, self.method_kind(def), found))
+        Ok((class, method.kind, found))
     }
 
     /// The call `call` of the `__init__` of `class`, a dataclass, with
@@ -3948,25 +3958,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
         func
     }
 
-    /// The class and the `def` of the method of the program whose code
-    /// `node` is in, when the lowering is in the code of that method.
-    fn enclosing_method(&self, node: &impl Ranged) -> Option<(ClassId, &'a ast::StmtFunctionDef)> {
+    /// The class and the method of the program whose code `node` is in,
+    /// when the lowering is in the code of that method. The setter of a
+    /// `property` is a method of its own.
+    fn enclosing_method(&self, node: &impl Ranged) -> Option<(ClassId, Method<'a>)> {
         if self.in_prelude() {
             return None;
         }
         let classes = self.classes.borrow();
         let (class, method) = classes.list.iter().enumerate().find_map(|(i, declared)| {
-            declared
-                .methods
-                .iter()
+            (declared.methods.iter().flat_map(Method::accessors))
                 .find(|method| method.def.range().contains_range(node.range()))
-                .map(|method| (ClassId::new(i), method.def))
+                .map(|method| (ClassId::new(i), method))
         })?;
         let scope = self.scope.borrow();
         let scope = scope.as_ref()?;
         // The code of an example of a docstring is in the range of the
         // `def` too.
-        (scope.doctest.is_none() && scope.name == method.name.as_str()).then_some((class, method))
+        (scope.doctest.is_none() && scope.name == method.def.name.as_str())
+            .then_some((class, method))
     }
 
     /// The bindings of the checker for the arguments of `call`, a call of
@@ -5173,18 +5183,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // with a getter of the name.
         let setters = |name: &str| {
             let classes = self.classes.borrow();
-            let own = |kind| {
-                (methods.iter())
-                    .find(|method| method.def.name.as_str() == name && method.kind == kind)
-            };
-            let setter = match own(MethodKind::Property) {
-                Some(_) => own(MethodKind::Setter).copied(),
-                None if methods
-                    .iter()
-                    .any(|method| method.def.name.as_str() == name) =>
-                {
-                    None
-                }
+            let setter = match methods
+                .iter()
+                .find(|method| method.def.name.as_str() == name)
+            {
+                Some(method) => method.setter(),
                 None => base.and_then(|base| classes.setter(base, name)),
             };
             setter.map(|setter| setter.def)
@@ -5359,16 +5362,23 @@ fn push_method<'a>(
     method: &'a ast::StmtFunctionDef,
     kind: MethodKind,
 ) -> Result<(), Error> {
-    let mut known =
-        (methods.iter()).filter(|known| known.def.name.as_str() == method.name.as_str());
-    let setter = kind == MethodKind::Setter;
+    let known = (methods.iter_mut()).find(|known| known.def.name.as_str() == method.name.as_str());
     // The setter takes the place of the `property` of its getter, the
     // method of the name before it.
-    match (known.next(), known.next()) {
-        (None, _) if setter => return Err(unsupported(method, "a setter without its getter")),
-        (Some(getter), None) if setter && getter.kind == MethodKind::Property => {}
-        (None, _) => {}
-        _ => return Err(unsupported(method, "two methods of the same name")),
+    match known {
+        None if kind == MethodKind::Setter => {
+            return Err(unsupported(method, "a setter without its getter"));
+        }
+        None => {}
+        Some(getter)
+            if kind == MethodKind::Setter
+                && getter.kind == MethodKind::Property
+                && getter.setter.is_none() =>
+        {
+            getter.setter = Some((method, None));
+            return Ok(());
+        }
+        Some(_) => return Err(unsupported(method, "two methods of the same name")),
     }
     if let Some(decorator) = kind.decorator()
         && is_special(&method.name)
@@ -5382,6 +5392,7 @@ fn push_method<'a>(
         def: method,
         func: None,
         kind,
+        setter: None,
     });
     Ok(())
 }
@@ -5584,16 +5595,19 @@ fn first_assignment(methods: &[Method], name: &str) -> Option<TextRange> {
             }
         }
     }
-    methods.iter().find_map(|method| {
-        let receiver = method.def.parameters.args.first()?.name().as_str();
-        let mut finder = Finder {
-            receiver,
-            name,
-            found: None,
-        };
-        finder.visit_body(&method.def.body);
-        finder.found
-    })
+    methods
+        .iter()
+        .flat_map(Method::accessors)
+        .find_map(|method| {
+            let receiver = method.def.parameters.args.first()?.name().as_str();
+            let mut finder = Finder {
+                receiver,
+                name,
+                found: None,
+            };
+            finder.visit_body(&method.def.body);
+            finder.found
+        })
 }
 
 /// The node of each field of `def`, a dataclass of the accepted form, in
