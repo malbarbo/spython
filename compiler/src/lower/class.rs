@@ -219,14 +219,24 @@ impl<'a> Classes<'a> {
             || declared.implicit.iter().any(|field| field.name == name)
     }
 
-    /// Returns `true` if a `del` may delete the field `name` of an object
-    /// of `class`, `false` otherwise. Only a class of [`Kind::Plain`] lets
-    /// a field have no value, and the object may be of a subclass.
-    pub fn deletable(&self, class: ClassId, name: &str) -> bool {
+    /// Returns `true` if `class` or a base declares the field `name`,
+    /// `false` otherwise.
+    fn chain_declares(&self, class: ClassId, name: &str) -> bool {
+        self.chain(class).any(|class| self.declares(class, name))
+    }
+
+    /// Returns `true` if `class`, its bases and its subclasses are all of
+    /// [`Kind::Plain`], `false` otherwise. Only such a class lets a field
+    /// have no value, and an object of the class may be of a subclass.
+    fn plain_hierarchy(&self, class: ClassId) -> bool {
         let plain = |class: ClassId| self.get(class).kind == Kind::Plain;
-        self.chain(class).all(plain)
-            && self.descendants(class).into_iter().all(plain)
-            && self.chain(class).any(|class| self.declares(class, name))
+        self.chain(class).all(plain) && self.descendants(class).into_iter().all(plain)
+    }
+
+    /// Returns `true` if a `del` may delete the field `name` of an object
+    /// of `class`, `false` otherwise.
+    pub fn deletable(&self, class: ClassId, name: &str) -> bool {
+        self.chain_declares(class, name) && self.plain_hierarchy(class)
     }
 
     /// The fields that may have no value, each with the class whose body
@@ -994,12 +1004,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn declare_object_attribute(&self, class: ClassId, attr: &ast::ExprAttribute) {
         let name = attr.attr.as_str();
         let mut classes = self.classes.borrow_mut();
-        let plain = |class: ClassId| classes.get(class).kind == Kind::Plain;
-        if !(classes.chain(class).all(plain) && classes.descendants(class).into_iter().all(plain))
-            || classes
-                .chain(class)
-                .any(|class| classes.declares(class, name))
-        {
+        if classes.chain_declares(class, name) || !classes.plain_hierarchy(class) {
             return;
         }
         let Some((owner, stmt)) = (classes.chain(class))
