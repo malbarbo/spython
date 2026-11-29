@@ -957,7 +957,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             optional.extend(
                 (fields.get(inherited..).unwrap_or_default().iter())
-                    .map(|(name, _)| unset.contains(&(class, name.clone()))),
+                    .map(|(name, _)| unset.iter().any(|(c, n)| *c == class && n == name)),
             );
             // A `NamedTuple` goes where the tuple of its reps goes.
             let named = self.is_named_tuple_class(class);
