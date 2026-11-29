@@ -803,6 +803,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// checker gives the rep of its values, once every class of the module
     /// has an id.
     pub(super) fn declare_fields(&self) -> Result<(), Error> {
+        for attr in stored_attributes(self.unit.get().suite) {
+            if let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), &*attr.value)) {
+                self.declare_object_attribute(class, attr);
+            }
+        }
         for attr in deleted_attributes(self.unit.get().suite) {
             let name = attr.attr.as_str();
             if let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), &*attr.value)) {
@@ -874,6 +879,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
             }
             for Implicit { name, shape, range } in implicit {
+                // A base may hold the field for an assignment through an
+                // object of the base.
+                if fields.iter().any(|(field, _)| *field == name) {
+                    continue;
+                }
                 let rep = self
                     .rep_of(Some(shape.clone()))
                     .filter(|rep| *rep != Rep::None)
@@ -910,6 +920,46 @@ impl<'a, 'db> Lowering<'a, 'db> {
             self.check_unset_field(class, &name)?;
         }
         Ok(())
+    }
+
+    /// Makes the attribute `attr` of an object of `class` a field without a
+    /// value, when the object has no field of the name and the body of a
+    /// class of the object assigns the name. The assignment gives the object
+    /// an attribute that hides the one of the class, and the field goes in
+    /// the first class among the bases that assigns the name. A dataclass
+    /// keeps the attribute of its class.
+    fn declare_object_attribute(&self, class: ClassId, attr: &ast::ExprAttribute) {
+        let name = attr.attr.as_str();
+        let mut classes = self.classes.borrow_mut();
+        let plain = |class: ClassId| classes.get(class).kind == Kind::Plain;
+        if !(classes.chain(class).all(plain) && classes.descendants(class).into_iter().all(plain))
+            || classes
+                .chain(class)
+                .any(|class| classes.declares(class, name))
+        {
+            return;
+        }
+        let Some((owner, stmt)) = (classes.chain(class))
+            .filter_map(|class| Some((class, body_attribute(classes.get(class).def(), name)?)))
+            .last()
+        else {
+            return;
+        };
+        let shape = match stmt {
+            ast::Stmt::AnnAssign(node) => declared_shape(self.model(), node),
+            ast::Stmt::Assign(node) => expr_shape(self.model(), &*node.value),
+            _ => None,
+        };
+        let Some(shape) = shape else {
+            return;
+        };
+        let declared = classes.get_mut(owner);
+        declared.implicit.push(Implicit {
+            name: name.to_owned(),
+            shape,
+            range: attr.range(),
+        });
+        declared.unset.push(name.to_owned());
     }
 
     /// The attributes that the body of `def`, a class of [`Kind::Plain`],
@@ -4353,6 +4403,39 @@ impl Lowering<'_, '_> {
             .get(name)
             .is_some_and(|end| *end <= start)
     }
+}
+
+/// The attributes that each assignment of `suite` assigns, in the functions
+/// and the classes of `suite` too.
+fn stored_attributes(suite: &[ast::Stmt]) -> Vec<&ast::ExprAttribute> {
+    struct Stores<'a>(Vec<&'a ast::ExprAttribute>);
+    impl<'a> Visitor<'a> for Stores<'a> {
+        fn visit_expr(&mut self, expr: &'a ast::Expr) {
+            if let ast::Expr::Attribute(attr) = expr
+                && attr.ctx.is_store()
+            {
+                self.0.push(attr);
+            }
+            walk_expr(self, expr);
+        }
+    }
+    let mut stores = Stores(Vec::new());
+    stores.visit_body(suite);
+    stores.0
+}
+
+/// The statement of the body of `def` that gives the class the attribute
+/// `name`, with an annotation and a value or with a value alone.
+fn body_attribute<'d>(def: &'d ast::StmtClassDef, name: &str) -> Option<&'d ast::Stmt> {
+    def.body.iter().find(|stmt| match stmt {
+        ast::Stmt::AnnAssign(node) => {
+            node.value.is_some() && node.target.as_name_expr().is_some_and(|n| n.id == name)
+        }
+        ast::Stmt::Assign(node) => {
+            matches!(&*node.targets, [ast::Expr::Name(n)] if n.id == name)
+        }
+        _ => false,
+    })
 }
 
 /// The attributes that each `del` of `suite` deletes, in the functions and

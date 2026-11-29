@@ -792,6 +792,71 @@ fn an_attribute_without_an_annotation_has_the_type_of_its_value() {
     );
 }
 
+/// An assignment to an attribute of the class through an object gives the
+/// object an attribute of its own, which hides the one of the class.
+#[test]
+fn an_assignment_through_an_object_hides_the_attribute_of_the_class() {
+    same_as_cpython(
+        "an_assignment_through_an_object_hides_the_attribute_of_the_class",
+        indoc! {"
+            class Conta:
+                taxa: float = 0.5
+                limite = 10
+
+            class Poupanca(Conta):
+                pass
+
+            def zera(c: Conta) -> None:
+                c.taxa = 0.0
+
+            a = Conta()
+            b = Conta()
+            p = Poupanca()
+            a.taxa = 0.25
+            zera(p)
+            print(a.taxa, b.taxa, p.taxa, Conta.taxa)
+            Conta.taxa = 0.75
+            print(a.taxa, b.taxa, p.taxa)
+            b.limite += 5
+            for p.limite in [1, 2]:
+                pass
+            a.limite, x = 3, 4
+            print(a.limite, b.limite, p.limite, Conta.limite, x)
+            del a.taxa
+            print(a.taxa)
+            del a.taxa
+        "},
+    );
+    same_as_cpython(
+        "an_assignment_through_an_object_hides_the_attribute_of_the_class_2",
+        indoc! {"
+            class C:
+                n: int = 0
+
+            class D(C):
+                def __init__(self, n: int) -> None:
+                    self.n = n
+                    self.m = 1
+
+            class E(D):
+                pass
+
+            def poe(c: C, n: int) -> None:
+                c.n = n
+
+            objetos: list[C] = [C(), D(2), E(3)]
+            for c in objetos:
+                print(c.n)
+            poe(objetos[0], 5)
+            poe(objetos[2], 6)
+            for c in objetos:
+                print(c.n)
+            e = E(4)
+            print(e.n, e.m)
+        "},
+    );
+}
+
 /// The traceback of CPython suggests the field to a name of a method of a
 /// class whose attribute has the name, also when the field has no value.
 #[test]

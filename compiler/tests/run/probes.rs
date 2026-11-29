@@ -217,7 +217,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
         Unsupported,
         "a diagnostic of the checker, in 7k",
     ),
-    ("o_shadow_class_attr", Unsupported, "part 7f"),
     ("o_slots", Rejected, "the checker rejects it"),
     ("o_super_args", Unsupported, "part 7f"),
     (
