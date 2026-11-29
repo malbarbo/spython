@@ -1995,34 +1995,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
             });
         }
         let mut arms = self.attribute_arms(class, name);
-        if own.is_none()
-            && let [first, rest @ ..] = arms.as_slice()
-            && let (None, Some(inherited)) = (first.field, &first.attribute)
-            && (rest.iter()).all(|arm| arm.field.is_none() && arm.attribute == first.attribute)
-        {
-            // No object holds the attribute, and no subclass assigns it again.
-            return Ok(Expr::Block {
-                stmts: vec![Stmt::Expr(object)],
-                value: Box::new(self.coerced(attr, inherited.load(), rep)?),
-            });
-        }
-        let mut stmts = Vec::new();
-        let held = self.hold(&mut stmts, object);
-        if let Some(field) = own
-            && arms.iter().all(|arm| arm.attribute.is_none())
-        {
-            stmts.push(self.with_value(attr, held, class, field, Vec::new())?);
-            return Ok(Expr::Block {
-                stmts,
-                value: Box::new(self.field_at(read(held), class, field as usize)),
-            });
-        }
         if own.is_some() {
             // The test of the field comes before the switch.
             for arm in &mut arms {
                 arm.field = None;
             }
         }
+        // Each object gives the same value when no object holds the
+        // attribute and no subclass assigns it again.
+        if let [first, rest @ ..] = arms.as_slice()
+            && first.field.is_none()
+            && (rest.iter()).all(|arm| arm.field.is_none() && arm.attribute == first.attribute)
+        {
+            arms.truncate(1);
+        }
+        let mut stmts = Vec::new();
+        let held = self.hold(&mut stmts, object);
         let result = self.hidden_var(rep);
         let assign = |value: Expr| -> Result<Vec<Stmt>, Error> {
             Ok(vec![Stmt::Assign {
