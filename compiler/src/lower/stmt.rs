@@ -5,6 +5,7 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, declared_shape, expr_shape};
 
 use super::call::is_builtins;
+use super::class::own_assignment;
 use super::flow::{Declared, imported_name, is_pattern};
 use super::{Lowering, dict_part, params_of, read, unsupported};
 use crate::Error;
@@ -245,17 +246,14 @@ impl<'a> Lowering<'a, '_> {
                     && let ast::Expr::Name(name) = &*attr.value
                     && let Some(class) = self.class_named(&attr.value, name) =>
             {
-                let (var, rep) = self.own_attribute(attr, class)?;
+                let (var, rep, flag) = self.own_attribute(attr, class)?;
                 let left = self.class_attribute(attr, name, class)?;
                 let right = self.expr(&a.value)?;
                 let value = self.augmented(a, a.op, (left, &a.target), (right, &a.value))?;
                 let value = self
                     .coerce(value, rep)
                     .ok_or_else(|| unsupported(attr, "an attribute with values of two types"))?;
-                Ok(Some(Stmt::Assign {
-                    targets: vec![Place::Global(var)],
-                    value,
-                }))
+                Ok(Some(own_assignment(var, flag, value)))
             }
             ast::Stmt::AugAssign(a)
                 if let ast::Expr::Attribute(attr) = &*a.target

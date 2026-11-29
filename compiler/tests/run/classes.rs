@@ -857,6 +857,44 @@ fn an_assignment_through_an_object_hides_the_attribute_of_the_class() {
     );
 }
 
+/// An assignment through a subclass to an attribute of a base gives the
+/// subclass an attribute of its own, which its objects and subclasses read
+/// from then on. Before it, the subclass reads the attribute of the base.
+#[test]
+fn an_assignment_through_a_subclass_gives_it_an_attribute_of_its_own() {
+    same_as_cpython(
+        "an_assignment_through_a_subclass_gives_it_an_attribute_of_its_own",
+        indoc! {"
+            class Animal:
+                som: str = '...'
+                patas = 4
+
+            class Ave(Animal):
+                pass
+
+            class Pato(Ave):
+                pass
+
+            def mostra() -> None:
+                print(Animal.som, Ave.som, Pato.som, Pato().som, Ave.patas)
+                bichos: list[Animal] = [Animal(), Ave(), Pato()]
+                print([b.som for b in bichos])
+
+            mostra()
+            Animal.som = 'oi'
+            mostra()
+            Ave.som = 'piu'
+            mostra()
+            Animal.som = 'grr'
+            Ave.patas -= 2
+            mostra()
+            Pato.som += '!'
+            mostra()
+            print(Animal().patas, Pato().patas)
+        "},
+    );
+}
+
 /// The traceback of CPython suggests the field to a name of a method of a
 /// class whose attribute has the name, also when the field has no value.
 #[test]
@@ -1040,24 +1078,6 @@ fn an_assignment_to_a_class_attribute_reads_the_class_after_the_value() {
             class C:
                 n: int = 0
         "},
-    );
-}
-
-/// An assignment through a subclass gives the subclass an attribute of
-/// its own, which hides the one of the base.
-#[test]
-fn an_assignment_through_a_subclass_to_an_attribute_of_its_base_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
-            class C:
-                n: int = 0
-
-            class D(C):
-                pass
-
-            D.n = 5
-        "}),
-        "an assignment to an attribute of a base of the class"
     );
 }
 

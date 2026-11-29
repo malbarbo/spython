@@ -418,22 +418,51 @@ impl Declared<'_> {
 }
 
 /// An attribute that the body of a class assigns. The `class` statement
-/// gives `var`, a variable of the module, its value.
+/// gives `var`, a variable of the module, its value. An attribute that only
+/// an assignment through the class gives it, when a base has one, has
+/// `flag`, a `bool` of the module that tells whether `var` has a value.
 #[derive(Clone)]
 pub(super) struct Attribute {
     pub name: String,
     pub rep: Rep,
     pub var: VarId,
+    pub flag: Option<VarId>,
+}
+
+/// The attribute of a name that a class has, as the global and the flag of
+/// each [`Attribute`] of the name among the class and its bases, up to the
+/// first without a flag, and the rep of their values.
+#[derive(Clone, PartialEq)]
+pub(super) struct Inherited {
+    chain: Vec<(VarId, Option<VarId>)>,
+    rep: Rep,
+}
+
+impl Inherited {
+    /// The value of the attribute, from the first class whose flag is set.
+    fn load(&self) -> Expr {
+        let load = |var: VarId, rep: Rep| Expr::Load {
+            place: Place::Global(var),
+            rep,
+            check: None,
+        };
+        let mut chain = self.chain.iter().rev();
+        let (last, _) = chain.next().expect("an attribute without a flag");
+        chain.fold(load(*last, self.rep), |value, (var, flag)| Expr::IfElse {
+            cond: Box::new(load(flag.expect("a flag"), Rep::Bool)),
+            then: Box::new(load(*var, self.rep)),
+            else_: Box::new(value),
+        })
+    }
 }
 
 /// What an object of `class` has with a name: the index of its field of
 /// the name, and the global and the rep of the attribute of the name of its
 /// class or of a base.
-#[derive(Clone, Copy)]
 struct Found {
     class: ClassId,
     field: Option<u32>,
-    attribute: Option<(VarId, Rep)>,
+    attribute: Option<Inherited>,
 }
 
 /// A field without an annotation, with the type that the checker gives
@@ -817,6 +846,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
             }
         }
+        let class_stores: Vec<(ClassId, &str)> = stored_attributes(self.unit.get().suite)
+            .into_iter()
+            .filter_map(|attr| {
+                let name = attr.value.as_name_expr()?;
+                Some((self.class_named(&attr.value, name)?, attr.attr.as_str()))
+            })
+            .collect();
         let unset = self.classes.borrow().unset_fields();
         let count = self.classes.borrow().list.len();
         for class in (0..count).map(ClassId::new) {
@@ -900,11 +936,31 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let named = self.is_named_tuple_class(class);
             let tuple =
                 named.then(|| self.tuple_class(fields.iter().map(|(_, rep)| *rep).collect()));
-            let attributes = if kind == Kind::Plain {
+            let mut attributes = if kind == Kind::Plain {
                 self.class_attributes(def)?
             } else {
                 Vec::new()
             };
+            // An assignment through the class to an attribute of a base gives
+            // the class an attribute of its own from then on.
+            let base = self.classes.borrow().get(class).base;
+            for (_, name) in class_stores.iter().filter(|(store, _)| *store == class) {
+                if kind != Kind::Plain || attributes.iter().any(|a| a.name == *name) {
+                    continue;
+                }
+                if let Some(inherited) = base.and_then(|base| self.inherited_attribute(base, name))
+                {
+                    let mut vars = self.vars.borrow_mut();
+                    let var = vars.add_unnamed(inherited.rep);
+                    let flag = vars.add_unnamed(Rep::Bool);
+                    attributes.push(Attribute {
+                        name: (*name).to_owned(),
+                        rep: inherited.rep,
+                        var,
+                        flag: Some(flag),
+                    });
+                }
+            }
             let mut classes = self.classes.borrow_mut();
             let declared = classes.get_mut(class);
             declared.fields = fields;
@@ -993,6 +1049,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 name: name.id.to_string(),
                 rep,
                 var: self.vars.borrow_mut().add_unnamed(rep),
+                flag: None,
             });
         }
         Ok(attributes)
@@ -1548,7 +1605,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         defaults: &[Option<VarId>],
         attributes: &[Attribute],
     ) -> Result<(Vec<Stmt>, Option<Stmt>), Error> {
-        let mut body = Vec::new();
+        // An attribute with a flag has no value of its own until an
+        // assignment through the class.
+        let mut body: Vec<Stmt> = (attributes.iter())
+            .filter_map(|attribute| attribute.flag)
+            .map(|flag| Stmt::Assign {
+                targets: vec![Place::Global(flag)],
+                value: Expr::Bool(false),
+            })
+            .collect();
         let mut mutable = None;
         for (i, stmt) in def.body.iter().enumerate() {
             match stmt {
@@ -1785,31 +1850,35 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 member: u32::try_from(member).expect("fewer than 2^32 members"),
             },
             None => {
-                let (var, rep) = self
+                let inherited = self
                     .inherited_attribute(class, attr.attr.as_str())
                     .ok_or_else(|| unsupported(attr, "this attribute of a class"))?;
-                let load = Expr::Load {
-                    place: Place::Global(var),
-                    rep,
-                    check: None,
-                };
                 // Any function may assign the attribute between the test of
                 // the value and the read.
-                self.narrowed_place(attr, load, "the attribute", attr.range())?
+                self.narrowed_place(attr, inherited.load(), "the attribute", attr.range())?
             }
         };
         self.after(Binding::Class(class), name, value)
     }
 
-    /// The global and the rep of the attribute `name` of the nearest class
-    /// among `class` and its bases whose body assigns it.
-    fn inherited_attribute(&self, class: ClassId, name: &str) -> Option<(VarId, Rep)> {
+    /// The attribute `name` of `class`, from the nearest class among
+    /// `class` and its bases that has one.
+    pub(super) fn inherited_attribute(&self, class: ClassId, name: &str) -> Option<Inherited> {
         let classes = self.classes.borrow();
-        classes.chain(class).find_map(|class| {
-            (classes.get(class).attributes.iter())
-                .find(|attribute| attribute.name == name)
-                .map(|attribute| (attribute.var, attribute.rep))
-        })
+        let mut chain = Vec::new();
+        for class in classes.chain(class) {
+            let attribute = (classes.get(class).attributes.iter()).find(|a| a.name == name);
+            if let Some(attribute) = attribute {
+                chain.push((attribute.var, attribute.flag));
+                if attribute.flag.is_none() {
+                    return Some(Inherited {
+                        chain,
+                        rep: attribute.rep,
+                    });
+                }
+            }
+        }
+        None
     }
 
     /// The assignment of `value` to `attr`, an attribute that the body of
@@ -1822,7 +1891,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         class: ClassId,
         value: Expr,
     ) -> Result<Stmt, Error> {
-        let (var, rep) = self.own_attribute(attr, class)?;
+        let (var, rep, flag) = self.own_attribute(attr, class)?;
         let value = self
             .coerce(value, rep)
             .ok_or_else(|| unsupported(attr, "an attribute with values of two types"))?;
@@ -1846,21 +1915,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             None => value,
         };
-        Ok(Stmt::Assign {
-            targets: vec![Place::Global(var)],
-            value,
-        })
+        Ok(own_assignment(var, flag, value))
     }
 
-    /// The global and the rep of `attr`, an attribute that the body of
-    /// `class` assigns. An assignment to an attribute that only a base
-    /// assigns gives the class an attribute of its own, which the compiler
-    /// does not do.
+    /// The global, the rep and the flag of `attr`, an attribute of `class`
+    /// itself. An assignment that the scan of the module missed, as in a
+    /// doctest, to an attribute that only a base assigns has no attribute of
+    /// the class to go to.
     pub(super) fn own_attribute(
         &self,
         attr: &ast::ExprAttribute,
         class: ClassId,
-    ) -> Result<(VarId, Rep), Error> {
+    ) -> Result<(VarId, Rep, Option<VarId>), Error> {
         let classes = self.classes.borrow();
         let own = classes
             .get(class)
@@ -1868,7 +1934,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .iter()
             .find(|attribute| attribute.name == attr.attr.as_str());
         match own {
-            Some(attribute) => Ok((attribute.var, attribute.rep)),
+            Some(attribute) => Ok((attribute.var, attribute.rep, attribute.flag)),
             None if self
                 .inherited_attribute(class, attr.attr.as_str())
                 .is_some() =>
@@ -1897,7 +1963,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (own, rep) = match self.field_of(attr, class) {
             Ok((field, rep)) => (Some(field), rep),
             Err(error) => match self.inherited_attribute(class, name) {
-                Some((_, rep)) => (None, rep),
+                Some(inherited) => (None, inherited.rep),
                 None => return Err(error),
             },
         };
@@ -1916,18 +1982,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut arms = self.attribute_arms(class, name);
         if own.is_none()
             && let [first, rest @ ..] = arms.as_slice()
-            && let (None, Some((var, from))) = (first.field, first.attribute)
+            && let (None, Some(inherited)) = (first.field, &first.attribute)
             && (rest.iter()).all(|arm| arm.field.is_none() && arm.attribute == first.attribute)
         {
             // No object holds the attribute, and no subclass assigns it again.
-            let value = Expr::Load {
-                place: Place::Global(var),
-                rep: from,
-                check: None,
-            };
             return Ok(Expr::Block {
                 stmts: vec![Stmt::Expr(object)],
-                value: Box::new(self.coerced(attr, value, rep)?),
+                value: Box::new(self.coerced(attr, inherited.load(), rep)?),
             });
         }
         let mut stmts = Vec::new();
@@ -1963,12 +2024,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                  attribute,
              },
              _| {
-                let fallback = || match attribute {
-                    Some((var, from)) => assign(Expr::Load {
-                        place: Place::Global(var),
-                        rep: from,
-                        check: None,
-                    }),
+                let fallback = || match &attribute {
+                    Some(inherited) => assign(inherited.load()),
                     None => Ok(vec![self.no_attribute(attr, held)?]),
                 };
                 let Some(field) = field else {
@@ -4403,6 +4460,28 @@ impl Lowering<'_, '_> {
             .get(name)
             .is_some_and(|end| *end <= start)
     }
+}
+
+/// The assignment of `value` to `var`, the global of an attribute of a
+/// class, which sets `flag` too when the attribute has one.
+pub(super) fn own_assignment(var: VarId, flag: Option<VarId>, value: Expr) -> Stmt {
+    let assign = Stmt::Assign {
+        targets: vec![Place::Global(var)],
+        value,
+    };
+    let Some(flag) = flag else {
+        return assign;
+    };
+    Stmt::Expr(Expr::Block {
+        stmts: vec![
+            assign,
+            Stmt::Assign {
+                targets: vec![Place::Global(flag)],
+                value: Expr::Bool(true),
+            },
+        ],
+        value: Box::new(Expr::None),
+    })
 }
 
 /// The attributes that each assignment of `suite` assigns, in the functions
