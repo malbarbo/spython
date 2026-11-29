@@ -925,9 +925,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Checks the field `name` that `class` declares first and that may
     /// have no value. A read of the field without a value raises
     /// `AttributeError` only when the class of the object has no attribute
-    /// of the name. The traceback of CPython suggests a close name that the
-    /// object has, which the compiler does not write, so it refuses a field
-    /// with such a name.
+    /// of the name. The traceback of CPython then suggests a close name that
+    /// the object has, which the compiler does not write, so it refuses a
+    /// field with such a name.
     fn check_unset_field(&self, class: ClassId, name: &str) -> Result<(), Error> {
         let classes = self.classes.borrow();
         let declared = classes.get(class);
@@ -943,7 +943,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         for object in classes.descendants(class) {
             let chain = || classes.chain(object).map(|class| classes.get(class));
             if chain().any(|class| class.attributes.iter().any(|a| a.name == name)) {
-                return Err(unsupported(&range, "a field that __init__ may not assign"));
+                continue;
             }
             let fields = (classes.get(object).fields.iter()).map(|(field, _)| field.as_str());
             let methods =
@@ -1813,11 +1813,67 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let mut stmts = Vec::new();
         let held = self.hold(&mut stmts, object);
-        stmts.push(self.with_value(attr, held, class, field, Vec::new())?);
+        let fallbacks = self.class_fallbacks(class, attr.attr.as_str());
+        if fallbacks.iter().all(|(_, fallback)| fallback.is_none()) {
+            stmts.push(self.with_value(attr, held, class, field, Vec::new())?);
+            return Ok(Expr::Block {
+                stmts,
+                value: Box::new(self.field_at(read(held), class, field as usize)),
+            });
+        }
+        // A field without a value gives the attribute of the class of the
+        // object, which a subclass may assign again.
+        let result = self.hidden_var(rep);
+        let mut switch = try_switch(
+            || read(held),
+            fallbacks,
+            |fallback, _| {
+                let value = match fallback {
+                    Some((var, from)) => Expr::Load {
+                        place: Place::Global(var),
+                        rep: from,
+                        check: None,
+                    },
+                    None => return Ok(vec![self.no_attribute(attr, held)?]),
+                };
+                let value = self
+                    .coerce(value, rep)
+                    .ok_or_else(|| unsupported(attr, "a field with values of two types"))?;
+                Ok(vec![Stmt::Assign {
+                    targets: vec![result],
+                    value,
+                }])
+            },
+        )?;
+        if let Stmt::Switch { complete, .. } = &mut switch {
+            *complete = true;
+        }
+        stmts.push(Stmt::If {
+            cond: Expr::HasValue {
+                object: Box::new(read(held)),
+                class,
+                field,
+            },
+            then: vec![Stmt::Assign {
+                targets: vec![result],
+                value: self.field_at(read(held), class, field as usize),
+            }],
+            else_: vec![switch],
+        });
         Ok(Expr::Block {
             stmts,
-            value: Box::new(self.field_at(read(held), class, field as usize)),
+            value: Box::new(read((result, rep))),
         })
+    }
+
+    /// Each class that is `class` or descends from it, with the global and
+    /// the rep of its attribute `name`, when its body or the body of a base
+    /// assigns one.
+    fn class_fallbacks(&self, class: ClassId, name: &str) -> Vec<(ClassId, Option<(VarId, Rep)>)> {
+        let descendants = self.classes.borrow().descendants(class);
+        (descendants.into_iter())
+            .map(|object| (object, self.inherited_attribute(object, name)))
+            .collect()
     }
 
     /// The statement that runs `then` when the field `attr` of the object
@@ -1831,6 +1887,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
         field: u32,
         then: Vec<Stmt>,
     ) -> Result<Stmt, Error> {
+        Ok(Stmt::If {
+            cond: Expr::HasValue {
+                object: Box::new(read(held)),
+                class,
+                field,
+            },
+            then,
+            else_: vec![self.no_attribute(attr, held)?],
+        })
+    }
+
+    /// The `AttributeError` of CPython for the attribute `attr` of the
+    /// object in `held`, which has no attribute of the name.
+    fn no_attribute(&self, attr: &ast::ExprAttribute, held: (Place, Rep)) -> Result<Stmt, Error> {
         let site = self.site(attr.range());
         let text = Expr::Concat {
             left: Box::new(Expr::Concat {
@@ -1844,18 +1914,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ))),
             site,
         };
-        Ok(Stmt::If {
-            cond: Expr::HasValue {
-                object: Box::new(read(held)),
-                class,
-                field,
-            },
-            then,
-            else_: vec![Stmt::Raise {
-                class: Class::AttributeError,
-                arg: Some(text),
-                site,
-            }],
+        Ok(Stmt::Raise {
+            class: Class::AttributeError,
+            arg: Some(text),
+            site,
         })
     }
 

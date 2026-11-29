@@ -881,20 +881,26 @@ impl<'a> Emitter<'a> {
         let found = f.temp(str_type);
         f.ins().ref_null(str_ref.heap_type).local_set(found);
         let suggested = f.block(BlockType::Empty);
-        match (&error.self_attr, error.self_field) {
+        match (&error.self_attr, &error.self_field) {
             (Some((binding, candidate)), None) => {
                 self.suggest_if_bound(f, *binding, candidate, found, suggested);
             }
-            (Some((binding, candidate)), Some((class, field))) => {
+            (Some((binding, candidate)), Some((class, field, with_attribute))) => {
                 self.bound(f, *binding);
                 f.if_(BlockType::Empty);
-                let rep = Rep::Object(class);
-                match *binding {
-                    Binding::Local(var) => self.load(f, Place::Local(var), rep, None),
-                    Binding::Capture(index) => self.capture(f, index, rep, None),
+                let rep = Rep::Object(*class);
+                let load = |this: &mut Self, f: &mut FuncState| match *binding {
+                    Binding::Local(var) => this.load(f, Place::Local(var), rep, None),
+                    Binding::Capture(index) => this.capture(f, index, rep, None),
                     _ => unreachable!("a self with fields outside a function"),
+                };
+                load(self, f);
+                self.reprs.has_value(f, *class, *field);
+                for object in with_attribute {
+                    load(self, f);
+                    dispatch::is_exact(f, self.reprs.layout(), *object, rep);
+                    f.ins().i32_or();
                 }
-                self.reprs.has_value(f, class, field);
                 f.if_(BlockType::Empty);
                 self.reprs.str_literal(&mut self.m, f, candidate);
                 f.ins().local_set(found);

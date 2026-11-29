@@ -1093,10 +1093,11 @@ pub(crate) struct NameError {
     /// suggests before any candidate when it has a value, with the text of
     /// that suggestion.
     pub self_attr: Option<(Binding, String)>,
-    /// The class of the `self` of `self_attr` and the index of the field,
-    /// when the field may have no value. CPython suggests the field only
-    /// when it has one.
-    pub self_field: Option<(ClassId, u32)>,
+    /// The class of the `self` of `self_attr`, the index of the field and
+    /// the classes of an object with an attribute of the name, when the
+    /// field may have no value. CPython suggests the field only when it has
+    /// one or when the class of the object is among those classes.
+    pub self_field: Option<(ClassId, u32, Vec<ClassId>)>,
     /// The candidates with a value count against the limit of CPython, when
     /// the frame may have that many.
     pub limit: Option<Limit>,

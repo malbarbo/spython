@@ -203,8 +203,18 @@ impl<'a> Lowering<'a, '_> {
         if let Some(binding) = self_attr {
             flag(binding, false);
         }
-        let self_field =
-            self_class.and_then(|class| Some((class, classes.optional_named(class, name)?)));
+        let self_field = self_class.and_then(|class| {
+            let field = classes.optional_named(class, name)?;
+            let descendants = classes.descendants(class);
+            let count = descendants.len();
+            let with_attribute: Vec<_> = (descendants.into_iter())
+                .filter(|object| {
+                    (classes.chain(*object))
+                        .any(|class| classes.get(class).attributes.iter().any(|a| a.name == name))
+                })
+                .collect();
+            (with_attribute.len() < count).then_some((class, field, with_attribute))
+        });
         let (import, or_import) = if names::STDLIB_MODULES.binary_search(&name).is_ok() {
             (
                 format!(". Did you forget to import '{name}'?"),

@@ -641,21 +641,118 @@ fn a_name_error_suggests_a_field_only_when_it_has_a_value() {
     }
 }
 
-/// A read of a field without a value would read the attribute of the
-/// class with the name, and the traceback of CPython would suggest a close
-/// name.
+/// A read of a field without a value gives the attribute of the class of
+/// the object with the name, and raises `AttributeError` for a class without
+/// one.
+#[test]
+fn a_read_of_a_field_without_a_value_gives_the_attribute_of_the_class() {
+    same_as_cpython(
+        "a_read_of_a_field_without_a_value_gives_the_attribute_of_the_class",
+        indoc! {"
+            class Conta:
+                saldo: float = 0.5
+                nome: str = 'conta'
+
+                def __init__(self, saldo: float) -> None:
+                    if saldo > 0:
+                        self.saldo = saldo
+
+                def depositar(self, valor: float) -> None:
+                    self.saldo += valor
+                    self.nome = 'nova'
+
+            class Poupanca(Conta):
+                saldo: float = 2.5
+
+            class Corrente(Conta):
+                pass
+
+            contas: list[Conta] = [Conta(0), Conta(3), Poupanca(0), Corrente(0)]
+            for c in contas:
+                print(c.saldo, c.nome)
+            Conta.saldo = 1.25
+            for c in contas:
+                print(c.saldo)
+                c.depositar(1)
+                print(c.saldo, c.nome, Conta.saldo)
+            p = Poupanca(4)
+            del p.saldo
+            print(p.saldo)
+        "},
+    );
+    same_as_cpython(
+        "a_read_of_a_field_without_a_value_gives_the_attribute_of_the_class_2",
+        indoc! {"
+            class A:
+                def __init__(self, n: int) -> None:
+                    if n > 0:
+                        self.n = n
+
+            class B(A):
+                n: int = 7
+
+            class C:
+                talvez: int | None = None
+                uniao: int | str = 'u'
+                outro: A | None = None
+
+                def __init__(self, b: bool) -> None:
+                    if b:
+                        self.talvez = 1
+                        self.uniao = 2
+                        self.outro = A(3)
+
+            a: A = B(0)
+            print(a.n)
+            print(A(1).n)
+            for b in [False, True]:
+                c = C(b)
+                print(c.talvez, c.uniao, c.outro is None)
+            A(0).n
+        "},
+    );
+}
+
+/// The traceback of CPython suggests the field to a name of a method of a
+/// class whose attribute has the name, also when the field has no value.
+#[test]
+fn a_name_error_suggests_a_field_without_a_value_that_the_class_has() {
+    for (i, object) in ["A(0)", "B(0)", "A(1)", "C(0)"].into_iter().enumerate() {
+        same_as_cpython(
+            &format!("a_name_error_suggests_a_field_without_a_value_that_the_class_has_{i}"),
+            &formatdoc! {"
+                class A:
+                    def __init__(self, n: int) -> None:
+                        if n > 0:
+                            self.n = n
+
+                    def f(self) -> int:
+                        return n
+
+                class B(A):
+                    n: int = 7
+
+                class C:
+                    n: int = 3
+
+                    def __init__(self, n: int) -> None:
+                        if n > 0:
+                            self.n = n
+
+                    def f(self) -> int:
+                        return n
+
+                {object}.f()
+                n = 2
+            "},
+        );
+    }
+}
+
+/// The traceback of CPython would suggest a close name for a read of a
+/// field without a value.
 #[test]
 fn a_field_that_may_have_no_value_is_unsupported_with_some_names() {
-    assert_eq!(
-        unsupported(indoc! {"
-            class C:
-                n: int = 0
-
-                def f(self) -> None:
-                    self.n = 1
-        "}),
-        "a field that __init__ may not assign"
-    );
     assert_eq!(
         unsupported(indoc! {"
             class C:
