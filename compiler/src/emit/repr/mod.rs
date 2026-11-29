@@ -389,10 +389,7 @@ impl Reprs {
                     }
                 };
                 let slot = self.layout.slot(id, field).expect("a field with a value");
-                let place = (self.empty_fields.get_mut(i))
-                    .and_then(|fields| fields.get_mut(slot as usize - 1))
-                    .expect("a place of the struct");
-                place.1 = Some(absent);
+                self.place_mut(id, slot).1 = Some(absent);
             }
         }
     }
@@ -753,6 +750,13 @@ impl Reprs {
     fn place(&self, class: ClassId, slot: u32) -> &(ValType, Option<Absent>) {
         (self.empty_fields.get(class.index()))
             .and_then(|fields| fields.get(slot as usize - 1))
+            .expect("a place of the struct")
+    }
+
+    /// [`Self::place`], to change.
+    fn place_mut(&mut self, class: ClassId, slot: u32) -> &mut (ValType, Option<Absent>) {
+        (self.empty_fields.get_mut(class.index()))
+            .and_then(|fields| fields.get_mut(slot as usize - 1))
             .expect("a place of the struct")
     }
 
