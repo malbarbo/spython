@@ -459,9 +459,9 @@ impl Inherited {
     }
 }
 
-/// What an object of `class` has with a name: the index of its field of
-/// the name, and the global and the rep of the attribute of the name of its
-/// class or of a base.
+/// What an object of `class` has with a name. `field` is the index of its
+/// field of the name, and `attribute` is the attribute of the name that its
+/// class has.
 struct Found {
     class: ClassId,
     field: Option<u32>,
