@@ -146,30 +146,27 @@ class Range:
         )
 
     def iter(self) -> RangeIter:
-        return RangeIter(self.start, self.step, self.length, False)
+        return RangeIter(self.start, self.step, self.length)
 
-    def reversed(self) -> RangeIter:
+    def reversed(self) -> RangeRevIter:
         # The last item of an empty range may not fit in an int.
         if self.length == 0:
-            return RangeIter(self.start, self.step, 0, True)
+            return RangeRevIter(self.start, self.step, 0)
         last = item_at(self.start, self.length - 1, self.step)
-        return RangeIter(last, self.step, self.length, True)
+        return RangeRevIter(last, self.step, self.length)
 
 
 class RangeIter(Iter[int]):
-    """The iterator of a `range`, which follows `rangeiter_next` of CPython 3.13. A reversed
-    iterator goes from the last item back by the step of the `range`."""
+    """The iterator of a `range`, which follows `rangeiter_next` of CPython 3.13."""
 
     next_item: int
     step: int
     left: int
-    back: bool
 
-    def __init__(self, start: int, step: int, length: int, back: bool) -> None:
+    def __init__(self, start: int, step: int, length: int) -> None:
         self.next_item = start
         self.step = step
         self.left = length
-        self.back = back
 
     def type_name(self) -> str:
         return "range_iterator"
@@ -181,10 +178,33 @@ class RangeIter(Iter[int]):
         self.left -= 1
         # The item after the last one may not fit in an `int`.
         if self.left > 0:
-            if self.back:
-                self.next_item = x - self.step
-            else:
-                self.next_item = x + self.step
+            self.next_item = x + self.step
+        return True, x
+
+
+class RangeRevIter(Iter[int]):
+    """The iterator of `reversed` of a `range`, which goes from the last item back by the step."""
+
+    next_item: int
+    step: int
+    left: int
+
+    def __init__(self, last: int, step: int, length: int) -> None:
+        self.next_item = last
+        self.step = step
+        self.left = length
+
+    def type_name(self) -> str:
+        return "range_iterator"
+
+    def next(self) -> tuple[bool, int]:
+        if self.left <= 0:
+            return False, 0
+        x = self.next_item
+        self.left -= 1
+        # The item before the first one may not fit in an `int`.
+        if self.left > 0:
+            self.next_item = x - self.step
         return True, x
 
 
