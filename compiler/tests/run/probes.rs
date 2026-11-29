@@ -251,7 +251,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("slice_obj", Rejected, "the checker rejects it"),
     ("star_args", Unsupported, "part 7g"),
     ("star_print", Unsupported, "part 7g"),
-    ("staticmethod", Unsupported, "part 7f"),
     ("stopiter_value", Rejected, "the checker rejects it"),
     ("str_iter_join_map", Unsupported, "part 7d"),
     ("systemexit_code", Unsupported, "part 7h"),

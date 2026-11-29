@@ -1285,6 +1285,197 @@ fn an_attribute_without_a_value_with_a_close_name_is_unsupported() {
 }
 
 #[test]
+fn a_staticmethod_runs_through_the_class_and_through_an_object() {
+    same_as_cpython(
+        "a_staticmethod_runs_through_the_class_and_through_an_object",
+        indoc! {"
+            class Temperatura:
+                def __init__(self, c: float) -> None:
+                    self.c = c
+
+                @staticmethod
+                def para_f(c: float, soma: float = 32.0) -> float:
+                    return c * 9 / 5 + soma
+
+                def em_f(self) -> float:
+                    return self.para_f(self.c) + Temperatura.para_f(0.0, soma=1.0)
+
+
+            class Sub(Temperatura):
+                pass
+
+
+            def eco(texto: str, valor: float) -> float:
+                print(texto)
+                return valor
+
+
+            def falha(x: int) -> int:
+                return x // (x - x)
+
+
+            class Divide:
+                @staticmethod
+                def por_zero(x: int) -> int:
+                    return falha(x)
+
+
+            t = Temperatura(10.0)
+            print(Temperatura.para_f(100.0), t.para_f(1.0), t.em_f())
+            print(Sub.para_f(soma=eco('soma', 1.0), c=eco('c', 2.0)), Sub(3.0).para_f(3.0))
+            Divide().por_zero(1)
+        "},
+    );
+}
+
+#[test]
+fn a_staticmethod_of_a_dataclass_runs() {
+    same_as_cpython(
+        "a_staticmethod_of_a_dataclass_runs",
+        indoc! {"
+            from dataclasses import dataclass
+
+
+            @dataclass
+            class P:
+                x: int
+
+                @staticmethod
+                def origem() -> 'P':
+                    return P(0)
+
+                def mais(self) -> 'P':
+                    return P(self.x + self.origem().x + 1)
+
+
+            print(P.origem(), P(2).mais())
+        "},
+    );
+}
+
+#[test]
+fn a_call_of_a_staticmethod_before_the_class_raises() {
+    same_as_cpython(
+        "a_call_of_a_staticmethod_before_the_class_raises",
+        indoc! {"
+            def usa() -> int:
+                return C.f(1)
+
+
+            print(usa())
+
+
+            class C:
+                @staticmethod
+                def f(x: int) -> int:
+                    return x
+        "},
+    );
+}
+
+/// A call through an object calls the `staticmethod` of the exact class of
+/// the object, which the compiler does not test.
+#[test]
+fn a_call_of_a_staticmethod_that_a_subclass_overrides_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class A:
+                @staticmethod
+                def f(x: int) -> int:
+                    return x
+
+
+            class B(A):
+                @staticmethod
+                def f(x: int) -> int:
+                    return x + 1
+
+
+            def objeto() -> A:
+                return B()
+
+
+            print(A.f(1), B.f(1), objeto().f(1))
+        "}),
+        "a call of a staticmethod that a subclass overrides"
+    );
+}
+
+#[test]
+fn an_override_of_a_method_by_a_staticmethod_is_unsupported() {
+    for (base, sub) in [
+        (
+            "def f(self, x: int) -> int:",
+            "@staticmethod\n    def f(x: int) -> int:",
+        ),
+        (
+            "@staticmethod\n    def f(x: int) -> int:",
+            "def f(self, x: int) -> int:",
+        ),
+    ] {
+        assert_eq!(
+            unsupported(&formatdoc! {"
+                class A:
+                    {base}
+                        return x
+
+
+                class B(A):
+                    {sub}
+                        return x
+            "}),
+            "an override of a method by a staticmethod or the reverse"
+        );
+    }
+}
+
+#[test]
+fn a_special_method_that_is_a_staticmethod_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class A:
+                @staticmethod
+                def __len__() -> int:
+                    return 0
+        "}),
+        "a special method that is a staticmethod"
+    );
+}
+
+#[test]
+fn super_in_a_staticmethod_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class A:
+                def f(self) -> int:
+                    return 0
+
+
+            class B(A):
+                @staticmethod
+                def g(b: 'B') -> int:
+                    return super().f()
+
+
+            print(B.g(B()))
+        "}),
+        "super() in a staticmethod"
+    );
+}
+
+#[test]
+fn a_staticmethod_outside_a_class_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            @staticmethod
+            def f() -> int:
+                return 0
+        "}),
+        "this def"
+    );
+}
+
+#[test]
 fn a_class_attribute_that_a_call_assigns_after_the_test_raises() {
     for (ann, value, read) in [
         ("int | None", "1", "A.x + 1"),

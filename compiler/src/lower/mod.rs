@@ -1214,7 +1214,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     fn declare_func(&self, def: &'a ast::StmtFunctionDef) -> Result<(), Error> {
-        let (id, params, ret) = self.signature(def, None)?;
+        let (id, params, ret) = self.signature(def, None, false)?;
         let name = def.name.as_str();
         if self.vars.borrow().ids.contains_key(name) {
             return Err(unsupported(def, "a name of a function and of a variable"));
@@ -1273,7 +1273,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Declares the variable of `def`, a `def` inside a function, which
     /// holds a value of the function.
     fn declare_inner(&self, def: &'a ast::StmtFunctionDef) -> Result<(), Error> {
-        let (id, params, ret) = self.signature(def, None)?;
+        let (id, params, ret) = self.signature(def, None, false)?;
         let ty = self.func_type(params, ret);
         self.inner_defs.borrow_mut().insert(id, ty);
         let local = self
@@ -1305,19 +1305,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The id of `def`, a function of the file that the lowering is in,
     /// with the rep of each parameter and of the result. The first
-    /// parameter of a method of `receiver` holds an object of the class.
+    /// parameter of a method of `receiver` holds an object of the class,
+    /// and `is_static` says that `def` is a `staticmethod`, with one
+    /// decorator `staticmethod`.
     fn signature(
         &self,
         def: &ast::StmtFunctionDef,
         receiver: Option<ClassId>,
+        is_static: bool,
     ) -> Result<(DefId, Vec<Rep>, Rep), Error> {
         // Only the prelude has generic functions, whose copy has a rep for
         // each type variable.
         let generic = def.type_params.is_some() && !self.in_prelude();
-        let decorated = def
-            .decorator_list
-            .iter()
-            .any(|decorator| !self.is_marker(decorator));
+        let (statics, others): (Vec<_>, Vec<_>) = (def.decorator_list.iter())
+            .filter(|decorator| !self.is_marker(decorator))
+            .partition(|decorator| self.is_staticmethod(decorator));
+        let decorated = !others.is_empty() || statics.len() != usize::from(is_static);
         if def.is_async || decorated || generic {
             return Err(unsupported(def, "this def"));
         }

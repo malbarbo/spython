@@ -20,7 +20,7 @@ use super::{
 };
 use crate::Error;
 use crate::cpython::{Class, names};
-use crate::ir::{ArrayId, Case, ClassId, CodePointSet, Expr, FuncId, Rep, Site, Stmt};
+use crate::ir::{ArrayId, Binding, Case, ClassId, CodePointSet, Expr, FuncId, Rep, Site, Stmt};
 
 /// A method of a `dict`, a `set` or a view of a `dict` whose calls the
 /// compiler lowers itself.
@@ -137,6 +137,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .and_then(|module| self.prelude_unit(module))
                 .ok_or_else(|| unsupported(call, "a call of this method"))?;
             return self.bound_call(call, (unit, name), None);
+        }
+        // A `staticmethod` through its class, as `Conta.taxa(x)`.
+        if let ast::Expr::Name(name) = &*attr.value
+            && let Some(class) = self.class_named(&attr.value, name)
+            && let Some(method) = self.method(class, &attr.attr)
+            && method.is_static
+        {
+            let value = self.static_call(call, method)?;
+            return self.after(Binding::Class(class), name, value);
         }
         let receiver = self.expr(&attr.value)?;
         self.method_call_on(call, attr, receiver)
@@ -1102,7 +1111,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Ok(Some(*func));
         }
         let signature = self.in_context(unit, types.clone(), ops.clone(), || {
-            self.signature(def, None)
+            self.signature(def, None, false)
         });
         let (id, params, ret) = self.mark_prelude_error(signature)?;
         let sig = Sig {
