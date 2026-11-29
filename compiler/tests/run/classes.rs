@@ -2077,6 +2077,129 @@ fn a_setter_in_init_reads_a_field_before_its_value() {
     );
 }
 
+/// The setter that `__init__` calls gives a value to the fields that it
+/// assigns, and a `return` ends the setter alone.
+#[test]
+fn a_setter_in_init_gives_a_value_to_its_fields() {
+    same_as_cpython(
+        "a_setter_in_init_gives_a_value_to_its_fields",
+        indoc! {r#"
+            class Conta:
+                def __init__(self, titular: str, saldo: float) -> None:
+                    self.titular = titular
+                    self.saldo = saldo
+
+                @property
+                def saldo(self) -> float:
+                    return self._saldo
+
+                @saldo.setter
+                def saldo(self, valor: float) -> None:
+                    if valor < 0:
+                        raise ValueError("saldo negativo")
+                    self._saldo = valor
+
+
+            class Poupanca(Conta):
+                def __init__(self, titular: str) -> None:
+                    super().__init__(titular, 0.0)
+                    self.saldo += 10
+
+
+            class Temp:
+                def __init__(self, c: float) -> None:
+                    self.celsius = c
+
+                @property
+                def celsius(self) -> float:
+                    return self._c
+
+                @celsius.setter
+                def celsius(self, c: float) -> None:
+                    if c < -273.15:
+                        self._c = -273.15
+                        return
+                    self._c = c
+
+
+            c = Conta("ana", 10.0)
+            print(c.titular, c.saldo)
+            print(Poupanca("bia").saldo)
+            print(Temp(-300.0).celsius, Temp(20.0).celsius)
+            Conta("caio", -1.0)
+        "#},
+    );
+}
+
+#[test]
+fn an_override_of_a_setter_that_init_calls_runs() {
+    same_as_cpython(
+        "an_override_of_a_setter_that_init_calls_runs",
+        indoc! {r#"
+            class A:
+                def __init__(self) -> None:
+                    self.x = 1
+
+                @property
+                def x(self) -> int:
+                    return self._x
+
+                @x.setter
+                def x(self, v: int) -> None:
+                    self._x = v
+
+
+            class B(A):
+                @property
+                def x(self) -> int:
+                    return self._x * 10
+
+                @x.setter
+                def x(self, v: int) -> None:
+                    print("B", v)
+                    self._x = v + 1
+
+
+            print(A().x, B().x)
+        "#},
+    );
+}
+
+/// The check of `__init__` takes the fields that the setter of the class
+/// assigns, which the setter of a subclass has to assign too.
+#[test]
+fn an_override_of_a_setter_that_init_calls_with_other_fields_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class A:
+                def __init__(self) -> None:
+                    self.x = 1
+
+                @property
+                def x(self) -> int:
+                    return self._x
+
+                @x.setter
+                def x(self, v: int) -> None:
+                    self._x = v
+
+
+            class B(A):
+                @property
+                def x(self) -> int:
+                    return 2
+
+                @x.setter
+                def x(self, v: int) -> None:
+                    pass
+
+
+            print(B().x)
+        "}),
+        "an override of a setter that an __init__ of a base calls, with other fields"
+    );
+}
+
 #[test]
 fn a_setter_outside_the_accepted_form_is_unsupported() {
     for (source, what) in [

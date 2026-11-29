@@ -22,7 +22,7 @@ use super::call::is_module;
 use super::closure::return_body;
 use super::expr::int_literal;
 use super::flow::{imported_name, names_in};
-use super::init::{Base, check_init};
+use super::init::{Base, Init, SetterCall, check_init, may_override};
 use super::name_error::may_suggest;
 use super::{
     Comprehension, HashSet, Held, Lowering, Scope, Sig, TypeArg, Unit, Vars, params_of, read,
@@ -425,6 +425,9 @@ pub(super) struct Declared<'a> {
     /// `true` when the `__init__` of a class of [`Kind::Plain`], its own
     /// or the one that it takes, lets `self` escape.
     pub init_escapes: bool,
+    /// Each call of a setter on `self` in the own `__init__` of a class of
+    /// [`Kind::Plain`], with the fields that the `__init__` sees.
+    pub init_calls: (Vec<SetterCall>, Vec<String>),
     /// The fields that the body of a dataclass or of a class of
     /// [`Kind::Plain`] annotates, in the order of the body.
     pub checked: Checked,
@@ -504,6 +507,7 @@ impl Declared<'_> {
             kind,
             base: None,
             init_escapes: false,
+            init_calls: (Vec::new(), Vec::new()),
             checked: Vec::new(),
             implicit: Vec::new(),
             unset: Vec::new(),
@@ -639,6 +643,9 @@ struct PlainForm<'a> {
     /// The fields, of the class or of a base, that the `__init__` may
     /// leave without a value where a read may see them.
     unset: Vec<String>,
+    /// Each call of a setter on `self` in the own `__init__`, with the
+    /// fields that the `__init__` sees.
+    calls: (Vec<SetterCall>, Vec<String>),
 }
 
 /// A generic class of the prelude, in the file of its module, with what
@@ -794,6 +801,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let info = class_info(self.model(), def).ok_or_else(|| unsupported(def, "this class"))?;
         let base = self.program_base(def, &info, frozen)?;
         let mut init_escapes = false;
+        let mut init_calls = (Vec::new(), Vec::new());
         let mut implicit = Vec::new();
         let mut unset = Vec::new();
         let (kind, checked, fields, members, methods) = if self.is_named_tuple(def) {
@@ -809,6 +817,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         } else if base.is_some() || self.has_no_base(def, &info) {
             let form = self.plain_form(def, &info, base)?;
             init_escapes = form.escapes;
+            init_calls = form.calls;
             implicit = form.implicit;
             unset = form.unset;
             (
@@ -833,6 +842,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             statement: Some(def),
             base,
             init_escapes,
+            init_calls,
             checked,
             implicit,
             unset,
@@ -1383,6 +1393,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .filter(|method| method.def.name.as_str() != "__init__")
             {
                 let name = method.def.name.as_str();
+                if let Some(base) = base {
+                    self.check_init_setters(class, base, *method)?;
+                }
                 // A setter overrides the nearest setter, even past a getter
                 // without one, so each setter of a slot takes the same rep.
                 let overridden = match method.kind {
@@ -1407,6 +1420,45 @@ impl<'a, 'db> Lowering<'a, 'db> {
                             "an override of a method by a method of another kind",
                         ));
                     }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks that `method`, a method of `class`, may run in the place of
+    /// the setter that an `__init__` of `base` or of a class that it
+    /// descends from calls on `self`, which the check of the `__init__`
+    /// took for the one that runs. A getter of `class` without a setter
+    /// leaves the call none.
+    fn check_init_setters(
+        &self,
+        class: ClassId,
+        base: ClassId,
+        method: Method<'a>,
+    ) -> Result<(), Error> {
+        let name = method.def.name.as_str();
+        let setter = match method.kind {
+            MethodKind::Property => self.classes.borrow().own_setter(class, name),
+            MethodKind::Setter => return Ok(()),
+            _ => None,
+        };
+        let classes = self.classes.borrow();
+        for owner in classes.chain(base) {
+            let declared = classes.get(owner);
+            let (calls, fields) = &declared.init_calls;
+            let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
+            for call in calls.iter().filter(|call| call.name == name) {
+                let unset = (&declared.unset[..], declared.init_escapes);
+                let fits = match setter {
+                    Some(setter) => may_override(setter.def, call, &fields, unset)?,
+                    None => false,
+                };
+                if !fits {
+                    return Err(unsupported(
+                        method.def,
+                        "an override of a setter that an __init__ of a base calls, with other fields",
+                    ));
                 }
             }
         }
@@ -5097,6 +5149,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 range,
             });
         }
+        // The setter of the class, or of the nearest class in the chain
+        // with a getter of the name.
+        let setters = |name: &str| {
+            let classes = self.classes.borrow();
+            let own = |kind| {
+                (methods.iter())
+                    .find(|method| method.def.name.as_str() == name && method.kind == kind)
+            };
+            let setter = match own(MethodKind::Property) {
+                Some(_) => own(MethodKind::Setter).copied(),
+                None if methods
+                    .iter()
+                    .any(|method| method.def.name.as_str() == name) =>
+                {
+                    None
+                }
+                None => base.and_then(|base| classes.setter(base, name)),
+            };
+            setter.map(|setter| setter.def)
+        };
         let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
         let init = methods
             .iter()
@@ -5109,22 +5181,27 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         // A class without `__init__` takes the one of its base, which
         // assigns the fields of the base alone.
-        let (escapes, unset) = match init {
-            Some(init) => check_init(init.def, &fields, base)?,
+        let init = match init {
+            Some(init) => check_init(init.def, &fields, base, &setters)?,
             None => {
                 let own = fields.get(inherited..).unwrap_or_default();
-                (
-                    base_escapes,
-                    own.iter().map(|name| (*name).to_owned()).collect(),
-                )
+                Init {
+                    escapes: base_escapes,
+                    unset: own.iter().map(|name| (*name).to_owned()).collect(),
+                    calls: Vec::new(),
+                }
             }
         };
         Ok(PlainForm {
             checked,
             implicit,
             methods,
-            escapes,
-            unset,
+            escapes: init.escapes,
+            unset: init.unset,
+            calls: (
+                init.calls,
+                fields.iter().map(|name| (*name).to_owned()).collect(),
+            ),
         })
     }
 

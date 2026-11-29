@@ -24,58 +24,139 @@ pub(super) struct Base<'f> {
     pub escapes: bool,
 }
 
-/// Whether `self` may escape from `init`, and the fields of `fields` that
-/// `init` may leave without a value at a read of the field, where `self`
-/// escapes, or where `init` returns. `self` escapes in an argument, in an
-/// assignment to another variable or field, in `super()`, and in any use
-/// other than the read or the assignment of a field. `super().__init__(...)`
-/// as a statement assigns the fields of `base`, and lets `self` escape when
-/// the `__init__` of the base does. The fields come in the order of
-/// `fields`.
-pub(super) fn check_init(
-    init: &ast::StmtFunctionDef,
-    fields: &[&str],
-    base: Base,
-) -> Result<(bool, Vec<String>), Error> {
-    let receiver = init
-        .parameters
-        .args
-        .first()
-        .expect("a method with self")
-        .name()
-        .as_str();
-    let check = Check {
-        receiver,
-        fields,
-        base,
-        escaped: Cell::new(false),
-        unset: RefCell::new(HashSet::new()),
-    };
+/// What [`check_init`] finds in an `__init__`.
+pub(super) struct Init {
+    /// `true` when `self` may escape.
+    pub escapes: bool,
+    /// The fields that the `__init__` may leave without a value at a read
+    /// of the field, where `self` escapes, or where the `__init__` returns,
+    /// in the order of the fields.
+    pub unset: Vec<String>,
+    /// Each call of a setter through an assignment on `self`.
+    pub calls: Vec<SetterCall>,
+}
+
+/// A call of the setter of a `property` in an `__init__`.
+#[derive(Clone)]
+pub(super) struct SetterCall {
+    pub name: String,
+    /// The fields that have a value before the call.
+    pub before: Vec<String>,
+    /// The fields that the code after the call takes to have a value.
+    pub after: Vec<String>,
+}
+
+/// The setter of the `property` of a name on `self`, and `None` for a name
+/// of no `property` with a setter.
+pub(super) type Setters<'s, 'a> = &'s dyn Fn(&str) -> Option<&'a ast::StmtFunctionDef>;
+
+/// What `init` does with `fields`, as [`Init`] says. `self` escapes in an
+/// argument, in an assignment to another variable or field, in `super()`,
+/// and in any use other than the read or the assignment of a field.
+/// `super().__init__(...)` as a statement assigns the fields of `base`, and
+/// lets `self` escape when the `__init__` of the base does. An assignment
+/// to a `property` on `self` runs the code of the setter that `setters`
+/// gives, with the fields that have a value there.
+pub(super) fn check_init<'a>(
+    init: &'a ast::StmtFunctionDef,
+    fields: &'a [&'a str],
+    base: Base<'a>,
+    setters: Setters<'_, 'a>,
+) -> Result<Init, Error> {
+    let check = Check::new(init, fields, Some((base, setters)));
     let after = check.body(&init.body, Some(HashSet::new()))?;
     check.all_assigned(after.as_ref());
     let unset = check.unset.borrow();
     let unset = (fields.iter())
         .filter(|name| unset.contains(*name))
         .map(|name| (*name).to_owned());
-    Ok((check.escaped.get(), unset.collect()))
+    Ok(Init {
+        escapes: check.escaped.get(),
+        unset: unset.collect(),
+        calls: check.calls.take(),
+    })
 }
 
-struct Check<'a> {
-    /// The name of the first parameter of `__init__`.
+/// Returns `true` if `setter` may run in the place of the setter of
+/// `call`, a call in an `__init__` with `fields`, `false` otherwise. The
+/// `__init__` leaves `unset` without a value where a read may see them,
+/// and lets `self` escape when `escapes`. The setter has to read no field
+/// that the `__init__` takes to have a value, let `self` escape only where
+/// the `__init__` does, and give a value to the fields that the code after
+/// the call reads.
+pub(super) fn may_override(
+    setter: &ast::StmtFunctionDef,
+    call: &SetterCall,
+    fields: &[&str],
+    (unset, escapes): (&[String], bool),
+) -> Result<bool, Error> {
+    let before: HashSet<&str> = (call.before.iter()).map(String::as_str).collect();
+    let check = Check::new(setter, fields, None);
+    let after = check.setter_body(setter, before.clone())?;
+    let optional = |field: &&str| unset.iter().any(|name| name == field);
+    let reads = check.unset.borrow().iter().all(optional);
+    let escape = !check.escaped.get()
+        || escapes && (fields.iter()).all(|field| before.contains(field) || optional(field));
+    let assigns =
+        after.is_none_or(|after| (call.after.iter()).all(|field| after.contains(field.as_str())));
+    Ok(reads && escape && assigns)
+}
+
+struct Check<'s, 'a> {
+    /// The name of the first parameter of the method.
     receiver: &'a str,
     fields: &'a [&'a str],
-    base: Base<'a>,
+    /// The base and the setters of `__init__`, and `None` in the code of a
+    /// setter, where `super()` and an assignment to a `property` let
+    /// `self` escape.
+    init: Option<(Base<'a>, Setters<'s, 'a>)>,
     /// Whether `self` escaped somewhere.
     escaped: Cell<bool>,
     /// The fields that a read may see without a value.
     unset: RefCell<HashSet<&'a str>>,
+    /// Each call of a setter in the code.
+    calls: RefCell<Vec<SetterCall>>,
+    /// The fields that have a value where the code of a setter returns,
+    /// which ends the setter alone.
+    returned: RefCell<Assigned<'a>>,
 }
 
 /// The fields that have a value at a point of the code, and `None` at a
 /// point that the code never reaches.
 type Assigned<'a> = Option<HashSet<&'a str>>;
 
-impl<'a> Check<'a> {
+impl<'s, 'a> Check<'s, 'a> {
+    fn new(
+        method: &'a ast::StmtFunctionDef,
+        fields: &'a [&'a str],
+        init: Option<(Base<'a>, Setters<'s, 'a>)>,
+    ) -> Self {
+        let receiver = (method.parameters.args.first())
+            .expect("a method with self")
+            .name()
+            .as_str();
+        Check {
+            receiver,
+            fields,
+            init,
+            escaped: Cell::new(false),
+            unset: RefCell::new(HashSet::new()),
+            calls: RefCell::new(Vec::new()),
+            returned: RefCell::new(None),
+        }
+    }
+
+    /// The fields that have a value after the code of `setter`, the method
+    /// of the check, which runs with the fields in `assigned`.
+    fn setter_body(
+        &self,
+        setter: &'a ast::StmtFunctionDef,
+        assigned: HashSet<&'a str>,
+    ) -> Result<Assigned<'a>, Error> {
+        let after = self.body(&setter.body, Some(assigned))?;
+        Ok(meet(after, self.returned.take()))
+    }
+
     fn body(&self, body: &'a [ast::Stmt], mut state: Assigned<'a>) -> Result<Assigned<'a>, Error> {
         for stmt in body {
             state = self.stmt(stmt, state)?;
@@ -88,17 +169,14 @@ impl<'a> Check<'a> {
             return Ok(None);
         };
         match stmt {
-            ast::Stmt::Expr(e) => match super_init(&e.value) {
-                Some(call) => {
+            ast::Stmt::Expr(e) => match super_init(&e.value).zip(self.init) {
+                Some((call, (base, _))) => {
                     self.reads_all(call, &assigned)?;
-                    if self.base.escapes {
-                        let own = self
-                            .fields
-                            .get(self.base.fields.len()..)
-                            .unwrap_or_default();
+                    if base.escapes {
+                        let own = self.fields.get(base.fields.len()..).unwrap_or_default();
                         self.escapes_with(&assigned, own);
                     }
-                    assigned.extend(self.base.fields);
+                    assigned.extend(base.fields);
                 }
                 None => self.reads(&e.value, &assigned)?,
             },
@@ -155,7 +233,13 @@ impl<'a> Check<'a> {
                 if let Some(value) = &r.value {
                     self.reads(value, &assigned)?;
                 }
-                self.all_assigned(Some(&assigned));
+                match self.init {
+                    Some(_) => self.all_assigned(Some(&assigned)),
+                    None => {
+                        let returned = self.returned.take();
+                        self.returned.replace(meet(returned, Some(assigned)));
+                    }
+                }
                 return Ok(None);
             }
             ast::Stmt::Raise(r) => {
@@ -189,6 +273,19 @@ impl<'a> Check<'a> {
             assigned.insert(field);
             return Ok(());
         }
+        if let Some((name, setter)) = self.setter_of(target) {
+            let before = names(assigned);
+            // A setter that always raises leaves code that never runs.
+            if let Some(after) = self.setter(setter, assigned.clone())? {
+                *assigned = after;
+            }
+            self.calls.borrow_mut().push(SetterCall {
+                name: name.to_owned(),
+                before,
+                after: names(assigned),
+            });
+            return Ok(());
+        }
         match target {
             ast::Expr::Starred(starred) => self.assign(&starred.value, assigned),
             target if is_pattern(target) => {
@@ -210,6 +307,36 @@ impl<'a> Check<'a> {
             matches!(&*attr.value, ast::Expr::Name(name) if name.id.as_str() == self.receiver);
         let field = attr.attr.as_str();
         (is_self && self.fields.contains(&field)).then_some(field)
+    }
+
+    /// The name of the `property` that `target` names on `self`, with its
+    /// setter, when the code is the one of `__init__`.
+    fn setter_of(&self, target: &'a ast::Expr) -> Option<(&'a str, &'a ast::StmtFunctionDef)> {
+        let ast::Expr::Attribute(attr) = target else {
+            return None;
+        };
+        let is_self =
+            matches!(&*attr.value, ast::Expr::Name(name) if name.id.as_str() == self.receiver);
+        let name = attr.attr.as_str();
+        let (_, setters) = self.init?;
+        let setter = setters(name).filter(|_| is_self)?;
+        Some((name, setter))
+    }
+
+    /// The fields that have a value after the code of `setter`, which runs
+    /// with the fields in `assigned`.
+    fn setter(
+        &self,
+        setter: &'a ast::StmtFunctionDef,
+        assigned: HashSet<&'a str>,
+    ) -> Result<Assigned<'a>, Error> {
+        let check = Check::new(setter, self.fields, None);
+        let after = check.setter_body(setter, assigned)?;
+        if check.escaped.get() {
+            self.escaped.set(true);
+        }
+        self.unset.borrow_mut().extend(check.unset.take());
+        Ok(after)
     }
 
     /// Checks each use of `self` in `expr`, with the fields in `assigned`.
@@ -260,6 +387,11 @@ impl<'a> Check<'a> {
     }
 }
 
+/// The fields of `assigned`, in no order.
+fn names(assigned: &HashSet<&str>) -> Vec<String> {
+    assigned.iter().map(|name| (*name).to_owned()).collect()
+}
+
 /// The fields that have a value after two paths that join.
 fn meet<'a>(a: Assigned<'a>, b: Assigned<'a>) -> Assigned<'a> {
     match (a, b) {
@@ -270,13 +402,13 @@ fn meet<'a>(a: Assigned<'a>, b: Assigned<'a>) -> Assigned<'a> {
 }
 
 /// The visitor of the uses of `self` in an expression.
-struct Reads<'c, 'a> {
-    check: &'c Check<'a>,
+struct Reads<'c, 's, 'a> {
+    check: &'c Check<'s, 'a>,
     assigned: &'c HashSet<&'a str>,
     error: Option<Error>,
 }
 
-impl<'a> Visitor<'a> for Reads<'_, 'a> {
+impl<'a> Visitor<'a> for Reads<'_, '_, 'a> {
     fn visit_expr(&mut self, expr: &'a ast::Expr) {
         if self.error.is_some() {
             return;
