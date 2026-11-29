@@ -3565,15 +3565,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         attr: &ast::ExprAttribute,
         sup: &ast::ExprCall,
     ) -> Result<Expr, Error> {
-        if !sup.arguments.is_empty() {
-            return Err(unsupported(sup, "super with arguments"));
-        }
-        let (class, def) = self
-            .enclosing_method(call)
-            .ok_or_else(|| unsupported(sup, "super() outside a method"))?;
+        let (class, kind, found) = self.super_method(attr, sup)?;
         let base = self.classes.borrow().get(class).base;
-        let found = base.and_then(|base| self.method(base, attr.attr.as_str()));
-        match self.method_kind(def) {
+        match kind {
             // CPython takes the first argument of a `staticmethod` for `self`.
             MethodKind::Static => return Err(unsupported(sup, "super() in a staticmethod")),
             // `cls` stays the class of the call. The scope of a function
@@ -3619,6 +3613,49 @@ impl<'a, 'db> Lowering<'a, 'db> {
             },
             None => Err(unsupported(attr, "this attribute of super()")),
         }
+    }
+
+    /// The read of `attr`, an attribute of `sup`, a call of `super()`. The
+    /// read of a `property` of the base calls its getter with `self`.
+    pub(super) fn super_attribute(
+        &self,
+        attr: &ast::ExprAttribute,
+        sup: &ast::ExprCall,
+    ) -> Result<Expr, Error> {
+        let (class, kind, found) = self.super_method(attr, sup)?;
+        match found {
+            Some(method) if kind.takes_self() && method.kind == MethodKind::Property => {
+                let func = method.func();
+                Ok(Expr::Call {
+                    func,
+                    args: vec![widen(param(0, Rep::Object(class)), self.self_rep(func))],
+                    order: None,
+                    rep: self.funcs.borrow().get(func).ret,
+                    site: self.call_site(func, attr),
+                    check: None,
+                })
+            }
+            _ => Err(unsupported(attr, "this attribute of super()")),
+        }
+    }
+
+    /// The class of the method around `sup`, a call of `super()` whose
+    /// attribute is `attr`, with the kind of the method and the method of
+    /// the name of `attr` that the base of the class has or takes.
+    fn super_method(
+        &self,
+        attr: &ast::ExprAttribute,
+        sup: &ast::ExprCall,
+    ) -> Result<(ClassId, MethodKind, Option<Method<'a>>), Error> {
+        if !sup.arguments.is_empty() {
+            return Err(unsupported(sup, "super with arguments"));
+        }
+        let (class, def) = self
+            .enclosing_method(attr)
+            .ok_or_else(|| unsupported(sup, "super() outside a method"))?;
+        let base = self.classes.borrow().get(class).base;
+        let found = base.and_then(|base| self.method(base, attr.attr.as_str()));
+        Ok((class, self.method_kind(def), found))
     }
 
     /// The call `call` of the `__init__` of `class`, a dataclass, with

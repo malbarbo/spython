@@ -1906,6 +1906,32 @@ fn a_property_runs_the_getter_of_the_class_of_the_object() {
 }
 
 #[test]
+fn a_property_runs_through_super() {
+    same_as_cpython(
+        "a_property_runs_through_super",
+        indoc! {"
+            class A:
+                @property
+                def x(self) -> int:
+                    return 1
+
+
+            class B(A):
+                @property
+                def x(self) -> int:
+                    return super().x + 1
+
+
+            class C(B):
+                pass
+
+
+            print(B().x, C().x)
+        "},
+    );
+}
+
+#[test]
 fn an_error_in_a_property_raises() {
     same_as_cpython(
         "an_error_in_a_property_raises",
@@ -2561,7 +2587,7 @@ fn super_outside_the_accepted_form_is_unsupported() {
                         print(super().__init__)
                         self.y = 2
             "},
-            "this expression",
+            "this attribute of super()",
         ),
         (
             indoc! {"

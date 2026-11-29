@@ -238,6 +238,11 @@ impl<'a> Lowering<'a, '_> {
                         {
                             self.class_attribute(attr, name, class)
                         }
+                        ast::Expr::Call(sup)
+                            if self.builtin_name(&sup.func).as_deref() == Some("super") =>
+                        {
+                            self.super_attribute(attr, sup)
+                        }
                         value if let Some(types) = self.uniform_union(value) => {
                             self.union_attribute(expr, attr, types)
                         }
