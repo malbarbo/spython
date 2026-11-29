@@ -13,8 +13,8 @@ use wasm_encoder::{BlockType, ConstExpr, ValType};
 use crate::cpython::{Class, Message, RANGE_STEP_ZERO, RECURSION_ERROR};
 use crate::ir::{
     Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncTypeId, ImportId,
-    LogicOp, MinMaxOp, NameError, Place, Program, Rep, SelfField, Site, Spread, Stmt, Tolerance,
-    Undefined, VarId,
+    LogicOp, MinMaxOp, NameError, Place, Program, Rep, Site, Spread, Stmt, Tolerance, Undefined,
+    VarId,
 };
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TypeIdx};
 use repr::{Reprs, Types};
@@ -881,37 +881,19 @@ impl<'a> Emitter<'a> {
         let found = f.temp(str_type);
         f.ins().ref_null(str_ref.heap_type).local_set(found);
         let suggested = f.block(BlockType::Empty);
-        match (&error.self_attr, &error.self_field) {
+        match (&error.self_attr, &error.self_has) {
             (Some((binding, candidate)), None) => {
                 self.suggest_if_bound(f, *binding, candidate, found, suggested);
             }
-            (Some((binding, candidate)), Some(SelfField { class, objects })) => {
+            (Some((binding, candidate)), Some(has)) => {
                 self.bound(f, *binding);
                 f.if_(BlockType::Empty);
-                let rep = Rep::Object(*class);
-                let load = |this: &mut Self, f: &mut FuncState| match *binding {
-                    Binding::Local(var) => this.load(f, Place::Local(var), rep, None),
-                    Binding::Capture(index) => this.capture(f, index, rep, None),
-                    _ => unreachable!("a self with fields outside a function"),
-                };
-                for (object, field) in objects {
-                    load(self, f);
-                    dispatch::is_exact(f, self.reprs.layout(), *object, rep);
-                    f.if_(BlockType::Empty);
-                    if let Some(field) = field {
-                        load(self, f);
-                        dispatch::as_exact(f, self.reprs.layout(), *object);
-                        self.reprs.has_value(f, *object, *field);
-                        f.if_(BlockType::Empty);
-                    }
-                    self.reprs.str_literal(&mut self.m, f, candidate);
-                    f.ins().local_set(found);
-                    f.br(suggested);
-                    if field.is_some() {
-                        f.end();
-                    }
-                    f.end();
-                }
+                self.expr(f, has);
+                f.if_(BlockType::Empty);
+                self.reprs.str_literal(&mut self.m, f, candidate);
+                f.ins().local_set(found);
+                f.br(suggested);
+                f.end();
                 f.end();
             }
             (None, _) => {}

@@ -3,9 +3,9 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use super::Lowering;
+use super::{Lowering, read};
 use crate::cpython::{names, suggest};
-use crate::ir::{Binding, Group, Limit, NameError, Rep, SelfField};
+use crate::ir::{Binding, ClassId, Expr, Group, Limit, NameError, Place, Rep};
 
 impl<'a> Lowering<'a, '_> {
     /// The `NameError` of `name` in the frame that the lowering is in, with
@@ -138,27 +138,40 @@ impl<'a> Lowering<'a, '_> {
             }
         }
 
-        let (self_attr, self_class) = match scope.as_ref() {
-            Some(scope) => match scope.self_var() {
-                Some((binding, Rep::Object(class)))
-                    if (classes.descendants(class).into_iter())
-                        .any(|object| classes.has_attribute(object, name)) =>
-                {
-                    (Some(binding), Some(class))
-                }
-                Some((binding, rep))
+        // The objects of a `self` of a class that have the attribute, each
+        // with the index of its field of the name when the object has the
+        // attribute only while the field has a value.
+        let self_objects = scope.as_ref().and_then(|scope| match scope.self_var() {
+            Some((binding, Rep::Object(class))) => {
+                let descendants = classes.descendants(class);
+                let count = descendants.len();
+                let objects: Vec<(ClassId, Option<u32>)> = (descendants.into_iter())
+                    .filter(|object| classes.has_attribute(*object, name))
+                    .map(|object| {
+                        let field = (classes.optional_named(object, name))
+                            .filter(|_| !classes.has_class_attribute(object, name));
+                        (object, field)
+                    })
+                    .collect();
+                Some((binding, class, count, objects))
+            }
+            _ => None,
+        });
+        let self_objects = self_objects.filter(|(_, _, _, objects)| !objects.is_empty());
+        let self_attr = match scope.as_ref() {
+            Some(scope) => match (scope.self_var(), &self_objects) {
+                (_, Some((binding, ..))) => Some(*binding),
+                (Some((binding, rep)), None)
                     if !matches!(rep, Rep::Object(_)) && has_attribute(Some(rep), name) =>
                 {
-                    (Some(binding), None)
+                    Some(binding)
                 }
-                _ => (None, None),
+                _ => None,
             },
             None => match (module.find("self"), funcs.names.get("self")) {
-                (Some((id, rep)), _) if has_attribute(Some(rep), name) => {
-                    (Some(Binding::Global(id)), None)
-                }
-                (_, Some(id)) if has_attribute(None, name) => (Some(Binding::Func(*id)), None),
-                _ => (None, None),
+                (Some((id, rep)), _) if has_attribute(Some(rep), name) => Some(Binding::Global(id)),
+                (_, Some(id)) if has_attribute(None, name) => Some(Binding::Func(*id)),
+                _ => None,
             },
         };
 
@@ -208,19 +221,42 @@ impl<'a> Lowering<'a, '_> {
         }
         // An object of a subclass may have a field that the class of `self`
         // lacks, and a field without a value hides no attribute of the class.
-        let self_field = self_class.and_then(|class| {
-            let descendants = classes.descendants(class);
-            let count = descendants.len();
-            let objects: Vec<_> = (descendants.into_iter())
-                .filter(|object| classes.has_attribute(*object, name))
-                .map(|object| {
-                    let field = (classes.optional_named(object, name))
-                        .filter(|_| !classes.has_class_attribute(object, name));
-                    (object, field)
-                })
-                .collect();
-            let always = objects.len() == count && objects.iter().all(|(_, field)| field.is_none());
-            (!always).then_some(SelfField { class, objects })
+        let self_has = self_objects.and_then(|(binding, class, count, objects)| {
+            if objects.len() == count && objects.iter().all(|(_, field)| field.is_none()) {
+                return None;
+            }
+            let rep = Rep::Object(class);
+            let load = || match binding {
+                Binding::Local(var) => read((Place::Local(var), rep)),
+                Binding::Capture(index) => Expr::Capture {
+                    index,
+                    rep,
+                    check: None,
+                },
+                _ => unreachable!("a self of a class outside a function"),
+            };
+            let test = |else_, (object, field)| {
+                let then = match field {
+                    Some(field) => Expr::HasValue {
+                        object: Box::new(Expr::AsExact {
+                            value: Box::new(load()),
+                            class: object,
+                        }),
+                        class: object,
+                        field,
+                    },
+                    None => Expr::Bool(true),
+                };
+                Expr::IfElse {
+                    cond: Box::new(Expr::IsExact {
+                        value: Box::new(load()),
+                        class: object,
+                    }),
+                    then: Box::new(then),
+                    else_: Box::new(else_),
+                }
+            };
+            Some((objects.into_iter().rev()).fold(Expr::Bool(false), test))
         });
         let (import, or_import) = if names::STDLIB_MODULES.binary_search(&name).is_ok() {
             (
@@ -234,7 +270,7 @@ impl<'a> Lowering<'a, '_> {
             text: format!("{base}{import}"),
             suggested: (format!("{base}. Did you mean: '"), format!("'?{or_import}")),
             self_attr: self_attr.map(|binding| (binding, format!("self.{name}"))),
-            self_field,
+            self_has,
             limit,
             groups,
         }
