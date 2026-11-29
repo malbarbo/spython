@@ -2042,30 +2042,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 if !self.classes.borrow().is_optional(object, field) {
                     return assign(value);
                 }
-                Ok(vec![Stmt::If {
-                    cond: Expr::HasValue {
-                        object: Box::new(exact()),
-                        class: object,
-                        field,
-                    },
-                    then: assign(value)?,
-                    else_: fallback()?,
-                }])
+                Ok(vec![if_has_value(
+                    exact(),
+                    (object, field),
+                    assign(value)?,
+                    fallback()?,
+                )])
             },
         )?;
         if let Stmt::Switch { complete, .. } = &mut switch {
             *complete = true;
         }
         match own {
-            Some(field) => stmts.push(Stmt::If {
-                cond: Expr::HasValue {
-                    object: Box::new(read(held)),
-                    class,
-                    field,
-                },
-                then: assign(self.field_at(read(held), class, field as usize))?,
-                else_: vec![switch],
-            }),
+            Some(field) => stmts.push(if_has_value(
+                read(held),
+                (class, field),
+                assign(self.field_at(read(held), class, field as usize))?,
+                vec![switch],
+            )),
             None => stmts.push(switch),
         }
         Ok(Expr::Block {
@@ -2109,15 +2103,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         field: u32,
         then: Vec<Stmt>,
     ) -> Result<Stmt, Error> {
-        Ok(Stmt::If {
-            cond: Expr::HasValue {
-                object: Box::new(read(held)),
-                class,
-                field,
-            },
+        Ok(if_has_value(
+            read(held),
+            (class, field),
             then,
-            else_: vec![self.no_attribute(attr, held)?],
-        })
+            vec![self.no_attribute(attr, held)?],
+        ))
     }
 
     /// The `AttributeError` of CPython for the attribute `attr` of the
@@ -4703,6 +4694,25 @@ pub(super) fn switch<T>(
         Ok::<_, Infallible>(arm(item, object))
     });
     stmt
+}
+
+/// The statement that runs `then` when the field at `field` of `object`,
+/// an object of `class`, has a value, and `else_` otherwise.
+fn if_has_value(
+    object: Expr,
+    (class, field): (ClassId, u32),
+    then: Vec<Stmt>,
+    else_: Vec<Stmt>,
+) -> Stmt {
+    Stmt::If {
+        cond: Expr::HasValue {
+            object: Box::new(object),
+            class,
+            field,
+        },
+        then,
+        else_,
+    }
 }
 
 /// [`switch`] with an `arm` that may fail.
