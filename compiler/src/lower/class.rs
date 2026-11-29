@@ -116,6 +116,9 @@ pub(super) enum Key {
     Hash,
     /// The `format` of the object, with a format.
     Format,
+    /// The `classmethod` of a class, by its function, with `cls` for the
+    /// class of the object, which `super()` calls in a method.
+    ClassMethod(FuncId),
 }
 
 /// The function that a call of `key` through a value of `class` calls,
@@ -2741,6 +2744,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                                 _ => method.func(),
                             }
                         }
+                        Key::ClassMethod(func) => self.bound_class_method(exact, *func),
                         Key::Str => self.exact_str(exact)?,
                         Key::Repr => self.exact_repr(exact)?,
                         Key::Truth => self.exact_truth(exact)?,
@@ -3526,14 +3530,30 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (class, def) = self
             .enclosing_method(call)
             .ok_or_else(|| unsupported(sup, "super() outside a method"))?;
+        let base = self.classes.borrow().get(class).base;
+        let found = base.and_then(|base| self.method(base, attr.attr.as_str()));
         match self.method_kind(def) {
             // CPython takes the first argument of a `staticmethod` for `self`.
             MethodKind::Static => return Err(unsupported(sup, "super() in a staticmethod")),
-            MethodKind::Class => return Err(unsupported(sup, "super() in a classmethod")),
+            // `cls` stays the class of the call. The scope of a function
+            // inside the method has no `cls`.
+            MethodKind::Class => {
+                let cls = (self.scope.borrow().as_ref())
+                    .and_then(|scope| scope.cls.as_ref())
+                    .map(|(_, cls)| *cls);
+                return match (cls, found) {
+                    (None, _) => Err(unsupported(sup, "super() in a function in a classmethod")),
+                    (Some(cls), Some(method)) if method.kind != MethodKind::Instance => {
+                        self.class_call(call, method, cls)
+                    }
+                    _ => Err(unsupported(
+                        attr,
+                        "this attribute of super() in a classmethod",
+                    )),
+                };
+            }
             MethodKind::Instance => {}
         }
-        let base = self.classes.borrow().get(class).base;
-        let found = base.and_then(|base| self.method(base, attr.attr.as_str()));
         // `super()` reads the first variable of the frame, which no
         // method assigns, as `check_self` tells.
         let object = param(0, Rep::Object(class));
@@ -3542,8 +3562,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(method) if method.kind == MethodKind::Static => {
                 self.class_call(call, method, class)
             }
+            // `cls` is the class of `self`, which the slot finds.
             Some(method) if method.kind == MethodKind::Class => {
-                Err(unsupported(attr, "a classmethod of super()"))
+                let key = Key::ClassMethod(method.func());
+                let func = self.class_method_slot(class, key, method.func());
+                self.call_with(call, object, method, func)
             }
             Some(method) => self.call_with(call, object, method, method.func()),
             None if attr.attr.as_str() == "__init__" => match base {

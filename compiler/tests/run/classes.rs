@@ -1591,6 +1591,54 @@ fn a_classmethod_runs_through_cls() {
 }
 
 #[test]
+fn a_classmethod_runs_through_super() {
+    same_as_cpython(
+        "a_classmethod_runs_through_super",
+        indoc! {r#"
+            class A:
+                x = 1
+
+                @classmethod
+                def nome(cls) -> str:
+                    return "A"
+
+                @classmethod
+                def fala(cls) -> str:
+                    return cls.nome() + str(cls.x)
+
+                @staticmethod
+                def dobro(x: int) -> int:
+                    return 2 * x
+
+
+            class B(A):
+                @classmethod
+                def nome(cls) -> str:
+                    return "B"
+
+                @classmethod
+                def fala(cls) -> str:
+                    return super().fala() + "?" + str(super().dobro(2))
+
+                def metodo(self) -> str:
+                    return super().fala()
+
+
+            class C(B):
+                x = 3
+
+
+            def objeto() -> A:
+                return C()
+
+
+            print(B.fala(), C.fala(), objeto().fala())
+            print(B().metodo(), C().metodo())
+        "#},
+    );
+}
+
+#[test]
 fn a_classmethod_of_a_dataclass_and_of_an_enum_runs() {
     same_as_cpython(
         "a_classmethod_of_a_dataclass_and_of_an_enum_runs",
@@ -1758,6 +1806,27 @@ fn a_special_method_that_is_a_classmethod_is_unsupported() {
                     return 1
         "}),
         "a special method that is a classmethod"
+    );
+}
+
+#[test]
+fn a_method_through_super_in_a_classmethod_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class A:
+                def g(self) -> int:
+                    return 1
+
+
+            class B(A):
+                @classmethod
+                def f(cls, b: 'B') -> int:
+                    return super().g(b)
+
+
+            print(B.f(B()))
+        "}),
+        "this attribute of super() in a classmethod"
     );
 }
 
