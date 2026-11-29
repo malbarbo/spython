@@ -1867,6 +1867,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
+    /// The rep of an object of the class `name` of the prelude `module`,
+    /// for the type arguments `args`. CPython raises `TypeError` for a key
+    /// or an item without a `hash` when it runs, and the compiler refuses
+    /// the type of such a `dict`, `set` or `frozenset`.
+    fn prelude_object(&self, module: &str, name: &str, args: Vec<Shape>) -> Option<Rep> {
+        let hashed = matches!(name, "Dict" | "Set" | "FrozenSet");
+        if hashed && !args.first().is_some_and(|key| self.hashable(key)) {
+            return None;
+        }
+        let unit = self.prelude_unit(module)?;
+        self.prelude_class(unit, name, args).map(Rep::Object)
+    }
+
     /// The rep of the values of `shape`, and `None` when the compiler has no
     /// rep for them.
     fn rep_of(&self, shape: Option<Shape>) -> Option<Rep> {
@@ -1907,9 +1920,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Shape::Instance(ref class, ref args)
                 if let Some((module, name, args)) = self.builtin_iterator(class, args) =>
             {
-                let unit = self.prelude_unit(module)?;
-                self.prelude_class(unit, name, args.to_vec())
-                    .map(Rep::Object)
+                self.prelude_object(module, name, args.to_vec())
             }
             Shape::Instance(class, _) if self.is_structural(&class) => Some(Rep::Uniform),
             Shape::Instance(class, args)
@@ -1917,24 +1928,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             {
                 self.prelude_class(unit, &class.name, args).map(Rep::Object)
             }
-            // CPython raises `TypeError` for a key without a `hash` when
-            // it runs, and the compiler refuses the type.
-            Shape::Dict(key, value) => {
-                let unit = self.prelude_unit("dict")?;
-                if !self.hashable(&key) {
-                    return None;
-                }
-                self.prelude_class(unit, "Dict", vec![*key, *value])
-                    .map(Rep::Object)
-            }
-            Shape::Set(item) => {
-                let unit = self.prelude_unit("set")?;
-                if !self.hashable(&item) {
-                    return None;
-                }
-                self.prelude_class(unit, "Set", vec![*item])
-                    .map(Rep::Object)
-            }
+            Shape::Dict(key, value) => self.prelude_object("dict", "Dict", vec![*key, *value]),
+            Shape::Set(item) => self.prelude_object("set", "Set", vec![*item]),
             Shape::Instance(class, _) if self.is_object(&class) => Some(Rep::Uniform),
             Shape::Instance(class, _) | Shape::EnumMember(class, _) => self
                 .classes

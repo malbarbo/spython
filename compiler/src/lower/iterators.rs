@@ -40,9 +40,6 @@ impl<'a> Lowering<'a, '_> {
         }
         match (class.name.as_str(), args) {
             ("reversed", _) => Some(("iterators", "Iter", args)),
-            // The compiler refuses the type of a `frozenset` of items without
-            // a `hash`, as it does for a `set`.
-            ("frozenset", [item]) if !self.hashable(item) => None,
             (name, _) if let Some((module, class)) = builtin_collection(name) => {
                 Some((module, class, args))
             }
