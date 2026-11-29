@@ -319,11 +319,14 @@ pub(super) struct Declared<'a> {
     /// [`Kind::Plain`] annotates, in the order of the body.
     pub checked: Checked,
     /// The fields of a class of [`Kind::Plain`] that a method assigns on
-    /// `self` without an annotation in the body of the class or of a base.
+    /// `self` without an annotation in the body of the class or of a base,
+    /// and the fields that an assignment through an object gives to an
+    /// attribute of the class.
     pub implicit: Vec<Implicit>,
     /// The fields, of the class or of a base, that the `__init__` of a
     /// class of [`Kind::Plain`] may leave without a value where a read may
-    /// see them, or that a `del` deletes on an object of the class.
+    /// see them, that a `del` deletes on an object of the class, or that an
+    /// assignment through an object gives to an attribute of the class.
     pub unset: Vec<String>,
     /// The type of each field, in the order of `fields`.
     pub shapes: Vec<Shape>,
@@ -465,8 +468,9 @@ struct Found {
     attribute: Option<Inherited>,
 }
 
-/// A field without an annotation, with the type that the checker gives
-/// and the first assignment of the field in a method.
+/// A field that the body of no class annotates, or that an assignment
+/// through an object gives to an attribute of the class, with the type
+/// that the checker gives and the first assignment of the field.
 #[derive(Clone)]
 pub(super) struct Implicit {
     pub name: String,
