@@ -1902,9 +1902,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         value: Expr,
     ) -> Result<Stmt, Error> {
         let (var, rep, flag) = self.own_attribute(attr, class)?;
-        let value = self
-            .coerce(value, rep)
-            .ok_or_else(|| unsupported(attr, "an attribute with values of two types"))?;
+        let value = self.coerced(attr, value, rep)?;
         let value = match self.global_check(name)? {
             // CPython reads the name of the class after the value.
             Some(check) => {
@@ -2082,7 +2080,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// `value` as a value of `rep`, the rep of the attribute `attr`.
-    fn coerced(&self, attr: &ast::ExprAttribute, value: Expr, rep: Rep) -> Result<Expr, Error> {
+    pub(super) fn coerced(
+        &self,
+        attr: &ast::ExprAttribute,
+        value: Expr,
+        rep: Rep,
+    ) -> Result<Expr, Error> {
         self.coerce(value, rep)
             .ok_or_else(|| unsupported(attr, "an attribute with values of two types"))
     }

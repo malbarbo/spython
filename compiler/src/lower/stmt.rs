@@ -250,9 +250,7 @@ impl<'a> Lowering<'a, '_> {
                 let left = self.class_attribute(attr, name, class)?;
                 let right = self.expr(&a.value)?;
                 let value = self.augmented(a, a.op, (left, &a.target), (right, &a.value))?;
-                let value = self
-                    .coerce(value, rep)
-                    .ok_or_else(|| unsupported(attr, "an attribute with values of two types"))?;
+                let value = self.coerced(attr, value, rep)?;
                 Ok(Some(own_assignment(var, flag, value)))
             }
             ast::Stmt::AugAssign(a)
