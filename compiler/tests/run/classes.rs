@@ -454,6 +454,22 @@ fn a_del_of_a_field_of_a_dataclass_is_unsupported() {
     );
 }
 
+/// A `del` through an object of an attribute that only the class has would
+/// raise `AttributeError` in CPython.
+#[test]
+fn a_del_of_an_attribute_of_the_class_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class C:
+                taxa = 0.5
+
+            c = C()
+            del c.taxa
+        "}),
+        "a del of this target"
+    );
+}
+
 /// A read in `__init__` of a field without a value yet raises
 /// `AttributeError`, as does the `__init__` of a subclass that reads a field
 /// of the base before the `__init__` of the base.

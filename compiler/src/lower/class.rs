@@ -2149,11 +2149,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(Rep::Object(class)) => class,
             _ => return Err(unsupported(attr, "a del of this target")),
         };
-        let (field, _) = self.field_of(attr, class)?;
         // A field that the scan of the `del`s missed, as in a doctest, has
         // no way to show that it has no value.
-        let deletable = self.classes.borrow().deletable(class, attr.attr.as_str());
-        if !deletable || !self.is_optional(class, field) {
+        if !self.classes.borrow().deletable(class, attr.attr.as_str()) {
+            return Err(unsupported(attr, "a del of this target"));
+        }
+        let (field, _) = self.field_of(attr, class)?;
+        if !self.is_optional(class, field) {
             return Err(unsupported(attr, "a del of this target"));
         }
         let mut stmts = Vec::new();
