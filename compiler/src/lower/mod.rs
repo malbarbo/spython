@@ -1330,12 +1330,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let generic = def.type_params.is_some() && !self.in_prelude();
         let mut decorators = (def.decorator_list.iter())
             .filter(|decorator| !self.is_marker(decorator))
-            .map(|decorator| self.builtin_name(&decorator.expression));
-        let decorator = kind.and_then(MethodKind::decorator);
-        let decorated = match decorator {
+            .map(|decorator| self.decorator_kind(def, &decorator.expression));
+        let decorated = match kind.filter(|kind| *kind != MethodKind::Instance) {
             Some(expected) => {
-                decorators.next().flatten().as_deref() != Some(expected)
-                    || decorators.next().is_some()
+                decorators.next().flatten() != Some(expected) || decorators.next().is_some()
             }
             None => decorators.next().is_some(),
         };
@@ -1353,6 +1351,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         if kind == Some(MethodKind::Property) && params_of(def).nth(1).is_some() {
             return Err(unsupported(&**parameters, "a property with parameters"));
+        }
+        if kind == Some(MethodKind::Setter)
+            && (params_of(def).count() != 2 || params_of(def).any(|param| param.default.is_some()))
+        {
+            return Err(unsupported(
+                &**parameters,
+                "a setter without exactly self and a value",
+            ));
         }
         let hidden = kind.map_or(0, MethodKind::hidden);
         if hidden > 0 {

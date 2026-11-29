@@ -264,6 +264,12 @@ impl<'a> Lowering<'a, '_> {
             {
                 self.augmented_union_field(a, attr, types).map(Some)
             }
+            ast::Stmt::AugAssign(a)
+                if let ast::Expr::Attribute(attr) = &*a.target
+                    && let Some(class) = self.property_class(attr) =>
+            {
+                self.augmented_property(a, attr, class).map(Some)
+            }
             ast::Stmt::AugAssign(ast::StmtAugAssign {
                 target, op, value, ..
             }) if let ast::Expr::Attribute(attr) = &**target => {

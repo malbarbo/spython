@@ -1970,6 +1970,148 @@ fn an_error_in_a_property_raises() {
 }
 
 #[test]
+fn an_assignment_to_a_property_runs_its_setter() {
+    same_as_cpython(
+        "an_assignment_to_a_property_runs_its_setter",
+        indoc! {r#"
+            class Conta:
+                def __init__(self, saldo: float) -> None:
+                    self._saldo = 0.0
+                    self.saldo = saldo
+
+                @property
+                def saldo(self) -> float:
+                    return self._saldo
+
+                @saldo.setter
+                def saldo(self, valor: float) -> None:
+                    if valor < 0:
+                        raise ValueError("saldo negativo")
+                    self._saldo = valor
+
+
+            c = Conta(10.0)
+            print(c.saldo)
+            c.saldo = 5.5
+            print(c.saldo)
+            c.saldo += 1
+            print(c.saldo)
+            c.saldo = -1.0
+        "#},
+    );
+}
+
+#[test]
+fn an_assignment_to_a_property_runs_the_setter_of_the_class_of_the_object() {
+    same_as_cpython(
+        "an_assignment_to_a_property_runs_the_setter_of_the_class_of_the_object",
+        indoc! {r#"
+            class C:
+                def __init__(self, v: int) -> None:
+                    self._y = 10
+                    self._x = 0
+                    self.x = v
+
+                @property
+                def x(self) -> int:
+                    return self._x
+
+                @x.setter
+                def x(self, v: int) -> None:
+                    self._x = v + self._y
+
+
+            class D(C):
+                def __init__(self) -> None:
+                    super().__init__(1)
+                    self.x += 5
+                    self.x = self.x * 2
+
+                @property
+                def x(self) -> int:
+                    return self._x + 1000
+
+                @x.setter
+                def x(self, v: int) -> None:
+                    print("D.x =", v)
+                    self._x = v
+
+
+            def mexe(c: C) -> None:
+                c.x = 3
+                c.x += 1
+                print(c.x)
+
+
+            c = C(1)
+            print(c.x)
+            mexe(c)
+            mexe(D())
+        "#},
+    );
+}
+
+/// A setter that `__init__` calls may read a field that has no value yet.
+#[test]
+fn a_setter_in_init_reads_a_field_before_its_value() {
+    same_as_cpython(
+        "a_setter_in_init_reads_a_field_before_its_value",
+        indoc! {"
+            class C:
+                def __init__(self, v: int) -> None:
+                    self._x = 0
+                    self.x = v
+                    self.limite = 10
+
+                @property
+                def x(self) -> int:
+                    return self._x
+
+                @x.setter
+                def x(self, v: int) -> None:
+                    self._x = min(v, self.limite)
+
+
+            print(C(1).x)
+        "},
+    );
+}
+
+#[test]
+fn a_setter_outside_the_accepted_form_is_unsupported() {
+    for (source, what) in [
+        (
+            indoc! {"
+                class A:
+                    @property
+                    def x(self) -> int:
+                        return 1
+
+                    @x.setter
+                    def x(self, v: int, w: int = 0) -> None:
+                        pass
+            "},
+            "a setter without exactly self and a value",
+        ),
+        (
+            indoc! {"
+                class A:
+                    @property
+                    def x(self) -> int:
+                        return 1
+
+                    @x.deleter
+                    def x(self) -> None:
+                        pass
+            "},
+            "two methods of the same name",
+        ),
+    ] {
+        assert_eq!(unsupported(source), what, "{source}");
+    }
+}
+
+#[test]
 fn a_property_with_parameters_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"

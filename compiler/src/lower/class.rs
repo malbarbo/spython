@@ -119,6 +119,8 @@ pub(super) enum Key {
     /// The `classmethod` of a class, by its function, with `cls` for the
     /// class of the object, which `super()` calls in a method.
     ClassMethod(FuncId),
+    /// The setter of a `property`, by its name.
+    Setter(String),
 }
 
 /// The function that a call of `key` through a value of `class` calls,
@@ -259,13 +261,32 @@ impl<'a> Classes<'a> {
             .filter(|field| self.is_optional(class, *field))
     }
 
-    /// The method `name` that the body of `class` defines.
+    /// The method `name` that the body of `class` defines, which for a
+    /// `property` is its getter.
     pub fn own_method(&self, class: ClassId, name: &str) -> Option<Method<'a>> {
         self.get(class)
             .methods
             .iter()
-            .find(|method| method.def.name.as_str() == name)
+            .find(|method| method.def.name.as_str() == name && method.kind != MethodKind::Setter)
             .copied()
+    }
+
+    /// The setter of the `property` `name` that the body of `class`
+    /// defines.
+    pub fn own_setter(&self, class: ClassId, name: &str) -> Option<Method<'a>> {
+        self.get(class)
+            .methods
+            .iter()
+            .find(|method| method.def.name.as_str() == name && method.kind == MethodKind::Setter)
+            .copied()
+    }
+
+    /// The setter of the `property` `name` of `class`, which the nearest
+    /// class in the chain of `class` with a method `name` defines, and
+    /// `None` when that method is no `property` or has no setter.
+    pub fn setter(&self, class: ClassId, name: &str) -> Option<Method<'a>> {
+        let owner = (self.chain(class)).find(|class| self.own_method(*class, name).is_some())?;
+        self.own_setter(owner, name)
     }
 
     /// `class` and then each class that it descends from, in order.
@@ -713,6 +734,9 @@ pub(super) enum MethodKind {
     /// The object, as `self`, in the getter of a `property`, which a read
     /// of the attribute calls.
     Property,
+    /// The object, as `self`, and the value, in the setter of a
+    /// `property`, which an assignment to the attribute calls.
+    Setter,
 }
 
 impl MethodKind {
@@ -723,14 +747,17 @@ impl MethodKind {
             MethodKind::Instance => None,
             MethodKind::Static => Some("staticmethod"),
             MethodKind::Class => Some("classmethod"),
-            MethodKind::Property => Some("property"),
+            MethodKind::Property | MethodKind::Setter => Some("property"),
         }
     }
 
     /// Returns `true` if the function of the kind takes the object as
     /// `self`, `false` otherwise.
     pub fn takes_self(self) -> bool {
-        matches!(self, MethodKind::Instance | MethodKind::Property)
+        matches!(
+            self,
+            MethodKind::Instance | MethodKind::Property | MethodKind::Setter
+        )
     }
 
     /// The number of parameters of the `def` before the ones of its
@@ -1355,8 +1382,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .iter()
                 .filter(|method| method.def.name.as_str() != "__init__")
             {
-                let Some(overridden) = base.and_then(|base| self.method(base, &method.def.name))
-                else {
+                let name = method.def.name.as_str();
+                // A setter overrides the nearest setter, even past a getter
+                // without one, so each setter of a slot takes the same rep.
+                let overridden = match method.kind {
+                    MethodKind::Setter => base.and_then(|base| {
+                        let classes = self.classes.borrow();
+                        (classes.chain(base)).find_map(|class| classes.own_setter(class, name))
+                    }),
+                    _ => base.and_then(|base| self.method(base, name)),
+                };
+                let Some(overridden) = overridden else {
                     continue;
                 };
                 // A call through the class takes the `staticmethod` of the
@@ -1509,16 +1545,33 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The kind of `def`, a method, which a decorator `staticmethod`,
-    /// `classmethod` or `property` gives.
+    /// `classmethod`, `property` or `setter` gives.
     fn method_kind(&self, def: &ast::StmtFunctionDef) -> MethodKind {
-        [MethodKind::Static, MethodKind::Class, MethodKind::Property]
-            .into_iter()
-            .find(|kind| {
-                (def.decorator_list.iter()).any(|decorator| {
-                    self.builtin_name(&decorator.expression).as_deref() == kind.decorator()
-                })
-            })
+        (def.decorator_list.iter())
+            .find_map(|decorator| self.decorator_kind(def, &decorator.expression))
             .unwrap_or(MethodKind::Instance)
+    }
+
+    /// The kind that `decorator`, a decorator of `def`, gives the method,
+    /// and `None` for a decorator of no kind. The setter of a `property`
+    /// reads the getter by the name of `def`.
+    pub(super) fn decorator_kind(
+        &self,
+        def: &ast::StmtFunctionDef,
+        decorator: &ast::Expr,
+    ) -> Option<MethodKind> {
+        if let ast::Expr::Attribute(attr) = decorator
+            && let ast::Expr::Name(name) = &*attr.value
+        {
+            return (name.id == def.name.id && attr.attr.as_str() == "setter")
+                .then_some(MethodKind::Setter);
+        }
+        match self.builtin_name(decorator)?.as_str() {
+            "staticmethod" => Some(MethodKind::Static),
+            "classmethod" => Some(MethodKind::Class),
+            "property" => Some(MethodKind::Property),
+            _ => None,
+        }
     }
 
     /// Declares `method`, a method of `class`.
@@ -2505,8 +2558,111 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(types) = self.uniform_union(&attr.value) {
             return self.assign_union_field(attr, value, types);
         }
+        if let Some(class) = self.property_class(attr) {
+            // The value runs before the object, as in CPython.
+            let mut stmts = Vec::new();
+            let held = self.hold_value(&mut stmts, value);
+            let object = self.expr(&attr.value)?;
+            stmts.push(Stmt::Expr(self.setter_call(
+                attr,
+                object,
+                class,
+                read_held(held),
+            )?));
+            return Ok(Stmt::Expr(Expr::block(stmts, Expr::None)));
+        }
         let target = self.updated_field(attr)?;
         self.set_field(attr, target, value)
+    }
+
+    /// The class of the object of `attr` when `attr` is a `property` of
+    /// an object of the class, and `None` otherwise.
+    pub(super) fn property_class(&self, attr: &ast::ExprAttribute) -> Option<ClassId> {
+        let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), &*attr.value)) else {
+            return None;
+        };
+        let method = self.method(class, &attr.attr)?;
+        (method.kind == MethodKind::Property).then_some(class)
+    }
+
+    /// `a`, the augmented assignment of `attr`, a `property` of an object
+    /// of `class`. The object runs once, then the getter, the value, the
+    /// operator and the setter, as in CPython.
+    pub(super) fn augmented_property(
+        &self,
+        a: &ast::StmtAugAssign,
+        attr: &ast::ExprAttribute,
+        class: ClassId,
+    ) -> Result<Stmt, Error> {
+        let mut stmts = Vec::new();
+        let object = self.hold(&mut stmts, self.expr(&attr.value)?);
+        let left = self.object_attribute(attr, read(object), class)?;
+        let left = self.narrowed_field(&a.target, attr, left)?;
+        let right = self.expr(&a.value)?;
+        let value = self.augmented(a, a.op, (left, &a.target), (right, &a.value))?;
+        stmts.push(Stmt::Expr(self.setter_call(
+            attr,
+            read(object),
+            class,
+            value,
+        )?));
+        Ok(Stmt::Expr(Expr::block(stmts, Expr::None)))
+    }
+
+    /// The call of the setter of `attr`, a `property` of `object`, an
+    /// object of `class`, with `value`. The call runs the setter of the
+    /// exact class of the object.
+    fn setter_call(
+        &self,
+        attr: &ast::ExprAttribute,
+        object: Expr,
+        class: ClassId,
+        value: Expr,
+    ) -> Result<Expr, Error> {
+        let name = attr.attr.as_str();
+        let setter = (self.classes.borrow().setter(class, name))
+            .ok_or_else(|| unsupported(attr, "an assignment to a property without a setter"))?;
+        let rep = *(self.funcs.borrow().get(setter.func()).params.get(1))
+            .expect("a setter takes a value");
+        let value = self.coerced(attr, value, rep)?;
+        let text = format!(
+            "'NoneType' object has no attribute '{name}' and no __dict__ for setting new attributes"
+        );
+        let params = vec![Rep::Object(class), rep];
+        let func = self.slot(
+            class,
+            Key::Setter(name.to_owned()),
+            params,
+            Rep::None,
+            Vec::new(),
+        );
+        Ok(Expr::Call {
+            func,
+            args: vec![self.not_none(object, text, attr), value],
+            order: None,
+            rep: Rep::None,
+            site: self.call_site(func, attr),
+            check: None,
+        })
+    }
+
+    /// The function that an assignment to the `property` `name` of an
+    /// object of exactly `class` calls when its getter has no setter. It
+    /// takes a value of `rep` and raises the `AttributeError` of CPython.
+    fn no_setter(&self, class: ClassId, name: &str, rep: Rep) -> FuncId {
+        let text = format!(
+            "property '{name}' of '{}' object has no setter",
+            self.classes.borrow().get(class).name()
+        );
+        self.generated(
+            vec![Rep::Object(class), rep],
+            Rep::None,
+            vec![Stmt::Raise {
+                class: Class::AttributeError,
+                arg: Some(Expr::Str(text)),
+                site: Site::NONE,
+            }],
+        )
     }
 
     /// The assignment of `value` to the field `attr` of `object`, the field
@@ -2769,6 +2925,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 continue;
             };
             changed = true;
+            let sig = self.funcs.borrow().get(func).clone();
             let arms = made
                 .into_iter()
                 .map(|exact| {
@@ -2783,6 +2940,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
                             }
                         }
                         Key::ClassMethod(func) => self.bound_class_method(exact, *func),
+                        Key::Setter(name) => {
+                            let setter = self.classes.borrow().setter(exact, name);
+                            match setter {
+                                Some(setter) => setter.func(),
+                                None => {
+                                    let rep = sig.params.get(1).expect("a setter takes a value");
+                                    self.no_setter(exact, name, *rep)
+                                }
+                            }
+                        }
                         Key::Str => self.exact_str(exact)?,
                         Key::Repr => self.exact_repr(exact)?,
                         Key::Truth => self.exact_truth(exact)?,
@@ -2792,7 +2959,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     Ok((exact, body))
                 })
                 .collect::<Result<Vec<_>, Error>>()?;
-            let sig = self.funcs.borrow().get(func).clone();
             let Some(&(_, first)) = arms.first() else {
                 self.define(func, false, vec![Stmt::Unreachable]);
                 continue;
@@ -3587,7 +3753,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     )),
                 };
             }
-            MethodKind::Instance | MethodKind::Property => {}
+            MethodKind::Instance | MethodKind::Property | MethodKind::Setter => {}
         }
         // `super()` reads the first variable of the frame, which no
         // method assigns, as `check_self` tells.
@@ -4905,9 +5071,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
         for (name, _) in &checked {
             add(&mut fields, name);
         }
+        // An assignment to a `property` on `self` calls its setter.
+        let property = |name: &str| {
+            let classes = self.classes.borrow();
+            (methods
+                .iter()
+                .find(|method| method.def.name.as_str() == name))
+            .copied()
+            .or_else(|| {
+                let mut chain = base.into_iter().flat_map(|base| classes.chain(base));
+                chain.find_map(|class| classes.own_method(class, name))
+            })
+            .is_some_and(|method| method.kind == MethodKind::Property)
+        };
         let mut implicit = Vec::new();
         for attribute in &info.instance_attributes {
-            if fields.contains(&attribute.name) {
+            if fields.contains(&attribute.name) || property(&attribute.name) {
                 continue;
             }
             let range = first_assignment(&methods, &attribute.name).unwrap_or(def.name.range());
@@ -5083,8 +5262,16 @@ fn push_method<'a>(
     method: &'a ast::StmtFunctionDef,
     kind: MethodKind,
 ) -> Result<(), Error> {
-    if (methods.iter()).any(|known| known.def.name.as_str() == method.name.as_str()) {
-        return Err(unsupported(method, "two methods of the same name"));
+    let mut known =
+        (methods.iter()).filter(|known| known.def.name.as_str() == method.name.as_str());
+    let setter = kind == MethodKind::Setter;
+    // The setter takes the place of the `property` of its getter, the
+    // method of the name before it.
+    match (known.next(), known.next()) {
+        (None, _) if setter => return Err(unsupported(method, "a setter without its getter")),
+        (Some(getter), None) if setter && getter.kind == MethodKind::Property => {}
+        (None, _) => {}
+        _ => return Err(unsupported(method, "two methods of the same name")),
     }
     if let Some(decorator) = kind.decorator()
         && is_special(&method.name)
