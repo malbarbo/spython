@@ -53,10 +53,7 @@ pub(super) enum Absent {
 /// because each value of its type may be a value of the rep, `false`
 /// otherwise.
 pub(super) fn needs_flag(rep: Rep) -> bool {
-    matches!(
-        rep,
-        Rep::Float | Rep::None | Rep::Hash | Rep::Array(_) | Rep::Func(_)
-    )
+    matches!(rep, Rep::Float | Rep::Hash | Rep::Array(_) | Rep::Func(_))
 }
 
 pub(crate) struct Reprs {
