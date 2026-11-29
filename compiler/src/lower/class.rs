@@ -682,13 +682,21 @@ impl Kind {
 }
 
 /// A method of a class, with its function once
-/// [`Lowering::declare_methods`] declares it. The function of a
-/// `staticmethod` has no `self`.
+/// [`Lowering::declare_methods`] declares it.
 #[derive(Clone, Copy)]
 pub(super) struct Method<'a> {
     pub def: &'a ast::StmtFunctionDef,
     pub func: Option<FuncId>,
-    pub is_static: bool,
+    pub kind: MethodKind,
+}
+
+/// What a method takes as its first parameter.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum MethodKind {
+    /// The object, as `self`.
+    Instance,
+    /// Nothing, in a `staticmethod`, whose function has no `self`.
+    Static,
 }
 
 impl Method<'_> {
@@ -1284,7 +1292,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             // A field or an attribute of the class with the name would hide
             // the `staticmethod`, or the `staticmethod` would hide it.
-            for method in methods.iter().filter(|method| method.is_static) {
+            for method in methods
+                .iter()
+                .filter(|method| method.kind == MethodKind::Static)
+            {
                 let name = method.def.name.as_str();
                 let classes = self.classes.borrow();
                 if (classes.descendants(class).into_iter()).any(|object| {
@@ -1310,9 +1321,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 // A call through the class takes the `staticmethod` of the
                 // class, and a call through an object checks the classes
                 // that descend from the class of the object.
-                match (method.is_static, overridden.is_static) {
-                    (false, false) => self.check_override(*method, overridden)?,
-                    (true, true) => {}
+                match (method.kind, overridden.kind) {
+                    (MethodKind::Instance, MethodKind::Instance) => {
+                        self.check_override(*method, overridden)?;
+                    }
+                    (MethodKind::Static, MethodKind::Static) => {}
                     _ => {
                         return Err(unsupported(
                             method.def,
@@ -1460,17 +1473,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.builtin_name(&decorator.expression).as_deref() == Some("staticmethod")
     }
 
-    /// Returns `true` if a decorator of `def` reads the builtin
-    /// `staticmethod`, `false` otherwise.
-    fn is_static(&self, def: &ast::StmtFunctionDef) -> bool {
-        (def.decorator_list.iter()).any(|decorator| self.is_staticmethod(decorator))
+    /// The kind of `def`, a method, which a decorator `staticmethod`
+    /// gives.
+    fn method_kind(&self, def: &ast::StmtFunctionDef) -> MethodKind {
+        if (def.decorator_list.iter()).any(|decorator| self.is_staticmethod(decorator)) {
+            MethodKind::Static
+        } else {
+            MethodKind::Instance
+        }
     }
 
     /// Declares `method`, a method of `class`.
     fn declare_method(&self, method: Method<'a>, class: ClassId) -> Result<FuncId, Error> {
         let def = method.def;
-        let receiver = (!method.is_static).then_some(class);
-        let (id, params, ret) = self.signature(def, receiver, method.is_static)?;
+        let (id, params, ret) = self.signature(def, Some((class, method.kind)))?;
         let defaults = {
             let mut vars = self.vars.borrow_mut();
             params_of(def)
@@ -1550,7 +1566,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> FuncId {
         let unit = self.prelude_unit_of(file);
         let signature = self.in_context(unit, types.clone(), Vec::new(), || {
-            self.signature(def, Some(class), false)
+            self.signature(def, Some((class, MethodKind::Instance)))
         });
         // The prelude joins a type variable only with `None`, which every
         // rep joins, or with another type variable.
@@ -3249,7 +3265,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Expr, Error> {
         let text = format!("'NoneType' object has no attribute '{}'", attr.attr);
         let class = receiver.rep().class().expect("an object");
-        if method.is_static {
+        if method.kind == MethodKind::Static {
             if (self.descendants(class).into_iter()).any(|object| {
                 (self.method(object, &attr.attr))
                     .is_some_and(|own| !std::ptr::eq(own.def, method.def))
@@ -3411,7 +3427,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .enclosing_method(call)
             .ok_or_else(|| unsupported(sup, "super() outside a method"))?;
         // CPython takes the first argument of a `staticmethod` for `self`.
-        if self.is_static(def) {
+        if self.method_kind(def) == MethodKind::Static {
             return Err(unsupported(sup, "super() in a staticmethod"));
         }
         let base = self.classes.borrow().get(class).base;
@@ -3420,7 +3436,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let object = param(0, Rep::Object(class));
         match base.and_then(|base| self.method(base, attr.attr.as_str())) {
             // The call drops `self`, whose read has no effect.
-            Some(method) if method.is_static => self.static_call(call, method),
+            Some(method) if method.kind == MethodKind::Static => self.static_call(call, method),
             Some(method) => self.call_with(call, object, method, method.func()),
             None if attr.attr.as_str() == "__init__" => match base {
                 Some(base) if self.is_dataclass(base) => self.dataclass_reinit(call, object, base),
@@ -4166,7 +4182,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     return Err(unsupported(method, "a special method in an Enum"));
                 }
                 ast::Stmt::FunctionDef(method) => {
-                    push_method(&mut methods, method, self.is_static(method))?;
+                    push_method(&mut methods, method, self.method_kind(method))?;
                     continue;
                 }
                 _ if is_filler(i, stmt) => continue,
@@ -4356,7 +4372,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     return Err(unsupported(method, "a special method in a dataclass"));
                 }
                 ast::Stmt::FunctionDef(method) => {
-                    push_method(&mut methods, method, self.is_static(method))?
+                    push_method(&mut methods, method, self.method_kind(method))?
                 }
                 _ if is_filler(i, stmt) => {}
                 // A `ClassVar` gives the class an attribute, not a field.
@@ -4470,7 +4486,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     return Err(unsupported(method, "a special method in a NamedTuple"));
                 }
                 ast::Stmt::FunctionDef(method) => {
-                    push_method(&mut methods, method, self.is_static(method))?
+                    push_method(&mut methods, method, self.method_kind(method))?
                 }
                 _ if is_filler(i, stmt) => {}
                 ast::Stmt::AnnAssign(
@@ -4619,7 +4635,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     return Err(unsupported(method, "this special method"));
                 }
                 ast::Stmt::FunctionDef(method) => {
-                    push_method(&mut methods, method, self.is_static(method))?
+                    push_method(&mut methods, method, self.method_kind(method))?
                 }
                 _ => return Err(unsupported(stmt, "this statement in a class")),
             }
@@ -4833,12 +4849,12 @@ fn merge_field<'n>(fields: &mut Vec<(&'n str, bool)>, name: &'n str, default: bo
 fn push_method<'a>(
     methods: &mut Vec<Method<'a>>,
     method: &'a ast::StmtFunctionDef,
-    is_static: bool,
+    kind: MethodKind,
 ) -> Result<(), Error> {
     if methods.iter().any(|known| known.def.name == method.name) {
         return Err(unsupported(method, "two methods of the same name"));
     }
-    if is_static && is_special(&method.name) {
+    if kind == MethodKind::Static && is_special(&method.name) {
         return Err(unsupported(
             method,
             "a special method that is a staticmethod",
@@ -4847,7 +4863,7 @@ fn push_method<'a>(
     methods.push(Method {
         def: method,
         func: None,
-        is_static,
+        kind,
     });
     Ok(())
 }

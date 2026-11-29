@@ -12,7 +12,7 @@ use ty_python_semantic::types::lowering::{
 
 use std::rc::Rc;
 
-use super::class::{generated_call, if_exact, param, switch};
+use super::class::{MethodKind, generated_call, if_exact, param, switch};
 use super::special::{class_pairs_body, same_pairs};
 use super::{
     CopyArgs, Loaded, Lowering, Op, PreludeParams, Side, Sig, TypeArg, Unit, arg_rep, is_plain,
@@ -142,7 +142,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let ast::Expr::Name(name) = &*attr.value
             && let Some(class) = self.class_named(&attr.value, name)
             && let Some(method) = self.method(class, &attr.attr)
-            && method.is_static
+            && method.kind == MethodKind::Static
         {
             let value = self.static_call(call, method)?;
             return self.after(Binding::Class(class), name, value);
@@ -1111,7 +1111,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Ok(Some(*func));
         }
         let signature = self.in_context(unit, types.clone(), ops.clone(), || {
-            self.signature(def, None, false)
+            self.signature(def, None)
         });
         let (id, params, ret) = self.mark_prelude_error(signature)?;
         let sig = Sig {

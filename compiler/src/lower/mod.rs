@@ -51,7 +51,7 @@ use crate::ir::{
 };
 use crate::{Docstring, Error, Unsupported};
 use capture::Captures;
-use class::Classes;
+use class::{Classes, MethodKind};
 use doctest::{DoctestScope, Tests};
 use flow::{Assigned, Bindings, Declared, always_returns, global_names, is_pattern, pattern_elts};
 use name_error::unbound_local;
@@ -1214,7 +1214,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     fn declare_func(&self, def: &'a ast::StmtFunctionDef) -> Result<(), Error> {
-        let (id, params, ret) = self.signature(def, None, false)?;
+        let (id, params, ret) = self.signature(def, None)?;
         let name = def.name.as_str();
         if self.vars.borrow().ids.contains_key(name) {
             return Err(unsupported(def, "a name of a function and of a variable"));
@@ -1273,7 +1273,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Declares the variable of `def`, a `def` inside a function, which
     /// holds a value of the function.
     fn declare_inner(&self, def: &'a ast::StmtFunctionDef) -> Result<(), Error> {
-        let (id, params, ret) = self.signature(def, None, false)?;
+        let (id, params, ret) = self.signature(def, None)?;
         let ty = self.func_type(params, ret);
         self.inner_defs.borrow_mut().insert(id, ty);
         let local = self
@@ -1304,16 +1304,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The id of `def`, a function of the file that the lowering is in,
-    /// with the rep of each parameter and of the result. The first
-    /// parameter of a method of `receiver` holds an object of the class,
-    /// and `is_static` says that `def` is a `staticmethod`, with one
-    /// decorator `staticmethod`.
+    /// with the rep of each parameter and of the result. A `method` of a
+    /// class has its kind, and the first parameter of a method of
+    /// [`MethodKind::Instance`] holds an object of the class.
     fn signature(
         &self,
         def: &ast::StmtFunctionDef,
-        receiver: Option<ClassId>,
-        is_static: bool,
+        method: Option<(ClassId, MethodKind)>,
     ) -> Result<(DefId, Vec<Rep>, Rep), Error> {
+        let receiver = method
+            .filter(|(_, kind)| *kind == MethodKind::Instance)
+            .map(|(class, _)| class);
+        let is_static = method.is_some_and(|(_, kind)| kind == MethodKind::Static);
         // Only the prelude has generic functions, whose copy has a rep for
         // each type variable.
         let generic = def.type_params.is_some() && !self.in_prelude();
