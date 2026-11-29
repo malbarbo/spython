@@ -370,15 +370,9 @@ impl Reprs {
                     // after the test that narrows it.
                     _ => {
                         let ty = self.local_type(rep).expect("a field has a value");
-                        let sentinel = match sentinels.get(&ty) {
-                            Some(sentinel) => *sentinel,
-                            None => {
-                                let sentinel = self.sentinel(m, rep);
-                                sentinels.insert(ty, sentinel);
-                                sentinel
-                            }
-                        };
-                        Absent::Sentinel(sentinel)
+                        Absent::Sentinel(
+                            *sentinels.entry(ty).or_insert_with(|| self.sentinel(m, rep)),
+                        )
                     }
                 };
                 let slot = self.layout.slot(id, field).expect("a field with a value");
