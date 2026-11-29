@@ -1329,6 +1329,31 @@ fn a_staticmethod_runs_through_the_class_and_through_an_object() {
 }
 
 #[test]
+fn a_staticmethod_runs_through_super() {
+    same_as_cpython(
+        "a_staticmethod_runs_through_super",
+        indoc! {"
+            class A:
+                @staticmethod
+                def dobro(x: int) -> int:
+                    return 2 * x
+
+
+            class B(A):
+                @staticmethod
+                def dobro(x: int) -> int:
+                    return 3 * x
+
+                def calcula(self, x: int) -> int:
+                    return super().dobro(x) + B.dobro(x)
+
+
+            print(B().calcula(5))
+        "},
+    );
+}
+
+#[test]
 fn a_staticmethod_of_a_dataclass_runs() {
     same_as_cpython(
         "a_staticmethod_of_a_dataclass_runs",

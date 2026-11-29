@@ -3419,7 +3419,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // method assigns, as `check_self` tells.
         let object = param(0, Rep::Object(class));
         match base.and_then(|base| self.method(base, attr.attr.as_str())) {
-            Some(method) if method.is_static => Err(unsupported(attr, "a staticmethod of super()")),
+            // The call drops `self`, whose read has no effect.
+            Some(method) if method.is_static => self.static_call(call, method),
             Some(method) => self.call_with(call, object, method, method.func()),
             None if attr.attr.as_str() == "__init__" => match base {
                 Some(base) if self.is_dataclass(base) => self.dataclass_reinit(call, object, base),
