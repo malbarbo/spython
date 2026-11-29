@@ -1207,6 +1207,8 @@ fn a_read_before_the_assignment_through_the_class_raises() {
         "Poupanca('b').limite",
         "Poupanca('b').dobro()",
         "Conta('a').taxa",
+        "Conta.nunca",
+        "Poupanca('b').nunca",
     ] {
         same_as_cpython(
             "a_read_before_the_assignment_through_the_class_raises",
@@ -1216,6 +1218,7 @@ fn a_read_before_the_assignment_through_the_class_raises() {
                 class Conta:
                     limite: ClassVar[int]
                     taxa: float
+                    nunca: ClassVar[str]
 
                     def __init__(self, nome: str) -> None:
                         self.nome = nome
@@ -1258,6 +1261,26 @@ fn a_field_hides_the_attribute_of_an_assignment_through_the_class() {
             print(a.taxa, b.taxa, Conta.taxa)
             print(Conta(False).taxa)
         "},
+    );
+}
+
+/// The `AttributeError` of CPython for an attribute that may have no value
+/// suggests a close name, which the compiler does not write.
+#[test]
+fn an_attribute_without_a_value_with_a_close_name_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            from typing import ClassVar
+
+            class Conta:
+                limite: ClassVar[int]
+
+                def limites(self) -> int:
+                    return 0
+
+            Conta.limite = 1
+        "}),
+        "an attribute that may have no value, with a name close to another attribute"
     );
 }
 

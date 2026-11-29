@@ -1061,9 +1061,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
             };
             // An assignment through the class to an attribute of a base, or
             // to a name that an annotation without a value declares, gives
-            // the class an attribute of its own from then on.
+            // the class an attribute of its own from then on. A `ClassVar`
+            // without a value declares such an attribute even when no
+            // assignment comes.
             let base = self.classes.borrow().get(class).base;
-            for name in class_stores.get(&class).into_iter().flatten().copied() {
+            let class_vars = (dataclass_fields(def))
+                .filter(|node| node.value.is_none() && self.is_class_var(node))
+                .filter_map(|node| Some(node.target.as_name_expr()?.id.as_str()));
+            let stores = class_stores.get(&class).into_iter().flatten().copied();
+            for name in class_vars.chain(stores) {
                 if !matches!(kind, Kind::Plain | Kind::Dataclass { .. })
                     || attributes.iter().any(|a| a.name == *name)
                 {
@@ -4470,6 +4476,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         for (i, stmt) in def.body.iter().enumerate() {
             match stmt {
                 _ if is_filler(i, stmt) => {}
+                // A `ClassVar` without a value declares an attribute of the
+                // class, which no object holds.
+                ast::Stmt::AnnAssign(node) if node.value.is_none() && self.is_class_var(node) => {}
                 ast::Stmt::AnnAssign(
                     field @ ast::StmtAnnAssign {
                         target,
