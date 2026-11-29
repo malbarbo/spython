@@ -1843,6 +1843,134 @@ fn a_classmethod_outside_a_class_is_unsupported() {
 }
 
 #[test]
+fn a_property_runs_the_getter_of_the_class_of_the_object() {
+    same_as_cpython(
+        "a_property_runs_the_getter_of_the_class_of_the_object",
+        indoc! {r#"
+            from dataclasses import dataclass
+            from enum import Enum
+
+
+            class Forma:
+                @property
+                def area(self) -> float:
+                    return 0.0
+
+                def descreve(self) -> str:
+                    return "area " + str(self.area)
+
+
+            class Ret(Forma):
+                def __init__(self, a: float, b: float) -> None:
+                    self.a = a
+                    self.b = b
+
+                @property
+                def area(self) -> float:
+                    return self.a * self.b
+
+
+            class Cor(Enum):
+                RED = 1
+                BLUE = 2
+
+                @property
+                def dobro(self) -> int:
+                    return self.value * 2
+
+
+            @dataclass(frozen=True)
+            class P:
+                a: int
+
+                @property
+                def b(self) -> int:
+                    return self.a + 1
+
+
+            class Q:
+                @property
+                def b(self) -> int:
+                    return 7
+
+
+            def g(v: P | Q) -> int:
+                return v.b
+
+
+            for forma in [Ret(2.0, 3.0), Forma()]:
+                print(forma.area, forma.descreve())
+            print(Cor.RED.dobro, Cor.BLUE.dobro, g(P(3)), g(Q()))
+        "#},
+    );
+}
+
+#[test]
+fn an_error_in_a_property_raises() {
+    same_as_cpython(
+        "an_error_in_a_property_raises",
+        indoc! {"
+            class P:
+                def __init__(self, d: int) -> None:
+                    self.d = d
+
+                @property
+                def boom(self) -> int:
+                    return 1 // self.d
+
+
+            print(P(1).boom)
+            print(P(0).boom)
+        "},
+    );
+}
+
+#[test]
+fn a_property_with_parameters_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class A:
+                @property
+                def x(self, y: int = 0) -> int:
+                    return y
+
+
+            print(A().x)
+        "}),
+        "a property with parameters"
+    );
+}
+
+#[test]
+fn a_special_method_that_is_a_property_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class A:
+                @property
+                def __len__(self) -> int:
+                    return 1
+        "}),
+        "a special method that is a property"
+    );
+}
+
+#[test]
+fn a_property_through_its_class_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class A:
+                @property
+                def x(self) -> int:
+                    return 1
+
+
+            print(A.x)
+        "}),
+        "this attribute of a class"
+    );
+}
+
+#[test]
 fn a_class_attribute_that_a_call_assigns_after_the_test_raises() {
     for (ann, value, read) in [
         ("int | None", "1", "A.x + 1"),

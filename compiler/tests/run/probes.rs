@@ -234,8 +234,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("print_sep", Unsupported, "part 7g"),
     ("print_sep_end", Unsupported, "part 7g"),
     ("print_star", Unsupported, "part 7g"),
-    ("property", Unsupported, "part 7f"),
-    ("property_ann", Unsupported, "part 7f"),
     ("protocol", Unsupported, "part 7i"),
     ("protocol_ellipsis", Unsupported, "part 7i"),
     ("protocol_fixed", Unsupported, "part 7i"),

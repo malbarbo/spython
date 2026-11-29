@@ -1313,8 +1313,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The id of `def`, a function of the file that the lowering is in,
     /// with the rep of each parameter and of the result. A `method` of a
-    /// class has its kind. The first parameter of a method of
-    /// [`MethodKind::Instance`] holds an object of the class, and a
+    /// class has its kind. The first parameter of a method whose kind
+    /// [`MethodKind::takes_self`] holds an object of the class, and a
     /// `classmethod` has no parameter for `cls`.
     fn signature(
         &self,
@@ -1322,7 +1322,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         method: Option<(ClassId, MethodKind)>,
     ) -> Result<(DefId, Vec<Rep>, Rep), Error> {
         let receiver = method
-            .filter(|(_, kind)| *kind == MethodKind::Instance)
+            .filter(|(_, kind)| kind.takes_self())
             .map(|(class, _)| class);
         let kind = method.map(|(_, kind)| kind);
         // Only the prelude has generic functions, whose copy has a rep for
@@ -1350,6 +1350,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let first = parameters.args.first();
         if receiver.is_some() && first.is_none_or(|param| param.default.is_some()) {
             return Err(unsupported(&**parameters, "a method without self"));
+        }
+        if kind == Some(MethodKind::Property) && params_of(def).nth(1).is_some() {
+            return Err(unsupported(&**parameters, "a property with parameters"));
         }
         let hidden = kind.map_or(0, MethodKind::hidden);
         if hidden > 0 {

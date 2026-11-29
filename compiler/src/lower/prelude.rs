@@ -12,7 +12,7 @@ use ty_python_semantic::types::lowering::{
 
 use std::rc::Rc;
 
-use super::class::{MethodKind, generated_call, if_exact, param, switch};
+use super::class::{generated_call, if_exact, param, switch};
 use super::special::{class_pairs_body, same_pairs};
 use super::{
     CopyArgs, Loaded, Lowering, Op, PreludeParams, Side, Sig, TypeArg, Unit, arg_rep, is_plain,
@@ -143,7 +143,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let ast::Expr::Name(name) = &*attr.value
             && let Some(class) = self.class_read(&attr.value, name)
             && let Some(method) = self.method(class, &attr.attr)
-            && method.kind != MethodKind::Instance
+            && !method.kind.takes_self()
         {
             let value = self.class_call(call, method, class)?;
             return self.after(Binding::Class(class), name, value);

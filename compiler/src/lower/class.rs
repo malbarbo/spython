@@ -710,6 +710,9 @@ pub(super) enum MethodKind {
     /// parameter for `cls` and has a copy for each class that `cls` may
     /// stand for.
     Class,
+    /// The object, as `self`, in the getter of a `property`, which a read
+    /// of the attribute calls.
+    Property,
 }
 
 impl MethodKind {
@@ -720,7 +723,14 @@ impl MethodKind {
             MethodKind::Instance => None,
             MethodKind::Static => Some("staticmethod"),
             MethodKind::Class => Some("classmethod"),
+            MethodKind::Property => Some("property"),
         }
+    }
+
+    /// Returns `true` if the function of the kind takes the object as
+    /// `self`, `false` otherwise.
+    pub fn takes_self(self) -> bool {
+        matches!(self, MethodKind::Instance | MethodKind::Property)
     }
 
     /// The number of parameters of the `def` before the ones of its
@@ -1393,7 +1403,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let ret = ours.ret == theirs.ret
             || (ours.ret.class().is_some() && self.holds(theirs.ret, ours.ret));
         // The function of a `classmethod` has no parameter for `cls`.
-        let skip = usize::from(method.kind == MethodKind::Instance);
+        let skip = usize::from(method.kind.takes_self());
         if names(method.def) != names(overridden.def)
             || ours.params.get(skip..) != theirs.params.get(skip..)
             || !ret
@@ -1498,10 +1508,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(())
     }
 
-    /// The kind of `def`, a method, which a decorator `staticmethod` or
-    /// `classmethod` gives.
+    /// The kind of `def`, a method, which a decorator `staticmethod`,
+    /// `classmethod` or `property` gives.
     fn method_kind(&self, def: &ast::StmtFunctionDef) -> MethodKind {
-        [MethodKind::Static, MethodKind::Class]
+        [MethodKind::Static, MethodKind::Class, MethodKind::Property]
             .into_iter()
             .find(|kind| {
                 (def.decorator_list.iter()).any(|decorator| {
@@ -2225,6 +2235,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         class: ClassId,
     ) -> Result<Expr, Error> {
         let name = attr.attr.as_str();
+        if let Some(method) = self.method(class, name)
+            && method.kind == MethodKind::Property
+        {
+            return Ok(self.getter_call(attr, object, class, method));
+        }
         let (own, rep) = match self.field_of(attr, class) {
             Ok((field, rep)) => (Some(field), rep),
             Err(error) => match self.classes.borrow().inherited(class, name) {
@@ -2324,6 +2339,29 @@ impl<'a, 'db> Lowering<'a, 'db> {
             stmts,
             value: Box::new(read((result, rep))),
         })
+    }
+
+    /// The read of `attr`, the `property` of `method`, on `object`, an
+    /// object of `class`. The read calls the getter of the exact class of
+    /// the object.
+    fn getter_call(
+        &self,
+        attr: &ast::ExprAttribute,
+        object: Expr,
+        class: ClassId,
+        method: Method<'a>,
+    ) -> Expr {
+        let text = format!("'NoneType' object has no attribute '{}'", attr.attr);
+        let object = self.not_none(object, text, attr);
+        let func = self.method_slot(class, method);
+        Expr::Call {
+            func,
+            args: vec![object],
+            order: None,
+            rep: self.funcs.borrow().get(func).ret,
+            site: self.call_site(func, attr),
+            check: None,
+        }
     }
 
     /// `value` as a value of `rep`, the rep of the attribute `attr`.
@@ -3301,6 +3339,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         receiver: Expr,
         method: Method<'a>,
     ) -> Result<Expr, Error> {
+        if method.kind == MethodKind::Property {
+            return Err(unsupported(call, "a call of a property"));
+        }
         let text = format!("'NoneType' object has no attribute '{}'", attr.attr);
         let class = receiver.rep().class().expect("an object");
         if method.kind == MethodKind::Class {
@@ -3543,7 +3584,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .map(|(_, cls)| *cls);
                 return match (cls, found) {
                     (None, _) => Err(unsupported(sup, "super() in a function in a classmethod")),
-                    (Some(cls), Some(method)) if method.kind != MethodKind::Instance => {
+                    (Some(cls), Some(method)) if !method.kind.takes_self() => {
                         self.class_call(call, method, cls)
                     }
                     _ => Err(unsupported(
@@ -3552,7 +3593,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     )),
                 };
             }
-            MethodKind::Instance => {}
+            MethodKind::Instance | MethodKind::Property => {}
         }
         // `super()` reads the first variable of the frame, which no
         // method assigns, as `check_self` tells.
@@ -3567,6 +3608,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let key = Key::ClassMethod(method.func());
                 let func = self.class_method_slot(class, key, method.func());
                 self.call_with(call, object, method, func)
+            }
+            Some(method) if method.kind == MethodKind::Property => {
+                Err(unsupported(attr, "a property of super()"))
             }
             Some(method) => self.call_with(call, object, method, method.func()),
             None if attr.attr.as_str() == "__init__" => match base {
