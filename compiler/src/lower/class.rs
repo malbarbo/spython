@@ -985,9 +985,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Makes the attribute `attr` of an object of `class` a field without a
     /// value, when the object has no field of the name and the body of a
     /// class of the object assigns the name. The assignment gives the object
-    /// an attribute that hides the one of the class, and the field goes in
-    /// the first class among the bases that assigns the name. A dataclass
-    /// keeps the attribute of its class.
+    /// an attribute that hides the one of the class. The field goes in the
+    /// class nearest to the root, among `class` and its bases, whose body
+    /// assigns the name. A dataclass keeps the attribute of its class.
     fn declare_object_attribute(&self, class: ClassId, attr: &ast::ExprAttribute) {
         let name = attr.attr.as_str();
         let mut classes = self.classes.borrow_mut();
