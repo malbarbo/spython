@@ -9,7 +9,7 @@ use std::convert::Infallible;
 
 use ruff_db::files::File;
 use ruff_python_ast as ast;
-use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
+use ruff_python_ast::visitor::{Visitor, walk_expr};
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use ty_module_resolver::KnownModule;
 use ty_python_semantic::types::KnownClass;
@@ -836,12 +836,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// checker gives the rep of its values, once every class of the module
     /// has an id.
     pub(super) fn declare_fields(&self) -> Result<(), Error> {
-        for attr in stored_attributes(self.unit.get().suite) {
+        let (deletes, stores): (Vec<_>, Vec<_>) = written_attributes(self.unit.get().suite)
+            .into_iter()
+            .partition(|attr| attr.ctx.is_del());
+        let mut class_stores: Vec<(ClassId, &str)> = Vec::new();
+        for attr in stores {
             if let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), &*attr.value)) {
                 self.declare_object_attribute(class, attr);
+            } else if let Some(name) = attr.value.as_name_expr()
+                && let Some(class) = self.class_named(&attr.value, name)
+            {
+                class_stores.push((class, attr.attr.as_str()));
             }
         }
-        for attr in deleted_attributes(self.unit.get().suite) {
+        // A store may give a field that a `del` then deletes, so the `del`s
+        // come after the stores.
+        for attr in deletes {
             let name = attr.attr.as_str();
             if let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), &*attr.value)) {
                 let mut classes = self.classes.borrow_mut();
@@ -850,13 +860,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
             }
         }
-        let class_stores: Vec<(ClassId, &str)> = stored_attributes(self.unit.get().suite)
-            .into_iter()
-            .filter_map(|attr| {
-                let name = attr.value.as_name_expr()?;
-                Some((self.class_named(&attr.value, name)?, attr.attr.as_str()))
-            })
-            .collect();
         let unset = self.classes.borrow().unset_fields();
         let count = self.classes.borrow().list.len();
         for class in (0..count).map(ClassId::new) {
@@ -4485,23 +4488,23 @@ pub(super) fn own_assignment(var: VarId, flag: Option<VarId>, value: Expr) -> St
     })
 }
 
-/// The attributes that each assignment of `suite` assigns, in the functions
-/// and the classes of `suite` too.
-fn stored_attributes(suite: &[ast::Stmt]) -> Vec<&ast::ExprAttribute> {
-    struct Stores<'a>(Vec<&'a ast::ExprAttribute>);
-    impl<'a> Visitor<'a> for Stores<'a> {
+/// The attributes that each assignment or `del` of `suite` assigns or
+/// deletes, in the functions and the classes of `suite` too.
+fn written_attributes(suite: &[ast::Stmt]) -> Vec<&ast::ExprAttribute> {
+    struct Writes<'a>(Vec<&'a ast::ExprAttribute>);
+    impl<'a> Visitor<'a> for Writes<'a> {
         fn visit_expr(&mut self, expr: &'a ast::Expr) {
             if let ast::Expr::Attribute(attr) = expr
-                && attr.ctx.is_store()
+                && (attr.ctx.is_store() || attr.ctx.is_del())
             {
                 self.0.push(attr);
             }
             walk_expr(self, expr);
         }
     }
-    let mut stores = Stores(Vec::new());
-    stores.visit_body(suite);
-    stores.0
+    let mut writes = Writes(Vec::new());
+    writes.visit_body(suite);
+    writes.0
 }
 
 /// The statement of the body of `def` that gives the class the attribute
@@ -4516,23 +4519,6 @@ fn body_attribute<'d>(def: &'d ast::StmtClassDef, name: &str) -> Option<&'d ast:
         }
         _ => false,
     })
-}
-
-/// The attributes that each `del` of `suite` deletes, in the functions and
-/// the classes of `suite` too.
-fn deleted_attributes(suite: &[ast::Stmt]) -> Vec<&ast::ExprAttribute> {
-    struct Deletes<'a>(Vec<&'a ast::ExprAttribute>);
-    impl<'a> Visitor<'a> for Deletes<'a> {
-        fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
-            if let ast::Stmt::Delete(d) = stmt {
-                (self.0).extend(d.targets.iter().filter_map(ast::Expr::as_attribute_expr));
-            }
-            walk_stmt(self, stmt);
-        }
-    }
-    let mut deletes = Deletes(Vec::new());
-    deletes.visit_body(suite);
-    deletes.0
 }
 
 /// The end of the first statement of `suite` that binds each name, out of
