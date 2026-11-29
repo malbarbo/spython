@@ -1831,6 +1831,24 @@ fn a_method_through_super_in_a_classmethod_is_unsupported() {
 }
 
 #[test]
+fn two_methods_of_the_same_name_are_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class A:
+                def f(self) -> int:
+                    return 1
+
+                def f(self) -> int:
+                    return 2
+
+
+            print(A().f())
+        "}),
+        "two methods of the same name"
+    );
+}
+
+#[test]
 fn a_classmethod_outside_a_class_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"

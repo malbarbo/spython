@@ -5083,7 +5083,7 @@ fn push_method<'a>(
     method: &'a ast::StmtFunctionDef,
     kind: MethodKind,
 ) -> Result<(), Error> {
-    if methods.iter().any(|known| known.def.name == method.name) {
+    if (methods.iter()).any(|known| known.def.name.as_str() == method.name.as_str()) {
         return Err(unsupported(method, "two methods of the same name"));
     }
     if let Some(decorator) = kind.decorator()
