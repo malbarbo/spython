@@ -275,7 +275,7 @@ impl<'a> Lowering<'a, '_> {
             }) if let ast::Expr::Attribute(attr) = &**target => {
                 let (object, class, field, rep) = self.updated_field(attr)?;
                 let left = self.object_attribute(attr, Expr::Target(class), class)?;
-                let left = self.narrowed_field(target, attr, left)?;
+                let left = self.narrowed_field(target, attr, class, left)?;
                 let right = self.expr(value)?;
                 let value = self.augmented(stmt, *op, (left, &**target), (right, &**value))?;
                 let value = self

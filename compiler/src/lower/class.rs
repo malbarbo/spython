@@ -2665,7 +2665,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut stmts = Vec::new();
         let object = self.hold(&mut stmts, self.expr(&attr.value)?);
         let left = self.object_attribute(attr, read(object), class)?;
-        let left = self.narrowed_field(&a.target, attr, left)?;
+        let left = self.narrowed_field(&a.target, attr, class, left)?;
         let right = self.expr(&a.value)?;
         let value = self.augmented(a, a.op, (left, &a.target), (right, &a.value))?;
         stmts.push(Stmt::Expr(self.setter_call(

@@ -1876,6 +1876,40 @@ fn two_methods_of_the_same_name_are_unsupported() {
     );
 }
 
+/// A getter that gives another type after the test that narrowed the
+/// property makes the read raise `TypeError`, where CPython goes on with
+/// the value.
+#[test]
+fn a_property_that_changes_after_the_test_raises() {
+    let output = run(
+        "a_property_that_changes_after_the_test_raises",
+        indoc! {"
+            class A:
+                def __init__(self) -> None:
+                    self.n = 0
+
+                @property
+                def x(self) -> int | None:
+                    self.n += 1
+                    return None if self.n % 2 == 0 else self.n
+
+
+            a = A()
+            if a.x is not None:
+                print(a.x + 1)
+        "},
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let end = indoc! {"
+        \", line 13, in <module>
+            print(a.x + 1)
+                  ^^^
+        TypeError: the property 'x' changed after the test that narrowed its type
+    "};
+    assert!(stderr.ends_with(end), "{stderr}");
+}
+
 /// The suggestion `self.valor` of CPython runs the getter of `valor` as
 /// the traceback prints.
 #[test]
