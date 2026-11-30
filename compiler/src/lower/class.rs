@@ -4282,8 +4282,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .collect();
         let post_init = self.post_init_call(class, param(0, Rep::Object(class)), init_vars);
         let raises = post_init.is_some()
-            || (self.classes.borrow().get(class).field_options.iter())
-                .any(|options| options.factory);
+            || !self
+                .fields_where(class, |options| options.factory)
+                .is_empty();
         body.extend(post_init.map(Stmt::Expr));
         body.push(Stmt::Return(Some(Expr::None)));
         // The function assigns the fields, and raises only in the call of a
@@ -4342,10 +4343,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
         class: ClassId,
         keep: impl Fn(FieldOptions) -> bool,
     ) -> Vec<usize> {
+        (self.classes.borrow().get(class).field_options.iter())
+            .enumerate()
+            .filter(|(_, options)| keep(**options))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// The index of each field of `class`, a dataclass, that its `__init__`
+    /// leaves alone, which has a default in the class when `default` is
+    /// `true` and has none when `default` is `false`.
+    fn left_alone(&self, class: ClassId, default: bool) -> Vec<usize> {
+        let fields = self.fields_where(class, |options| !options.init && !options.factory);
         let classes = self.classes.borrow();
-        let options = &classes.get(class).field_options;
-        (0..options.len())
-            .filter(|i| keep(*options.get(*i).expect("the options of a field")))
+        let defaults = &classes.get(class).defaults;
+        (fields.into_iter())
+            .filter(|i| defaults.get(*i).expect("a field").is_some() == default)
             .collect()
     }
 
@@ -4500,18 +4513,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 value: Box::new(object()),
                 class: exact,
             };
-            let (fields, init_vars, factories) = {
+            let init = self.fields_where(exact, |options| options.init);
+            let factories = self
+                .fields_where(exact, |options| options.init && options.factory)
+                .len();
+            let (fields, init_vars) = {
                 let classes = self.classes.borrow();
                 let declared = classes.get(exact);
-                let fields: Vec<(usize, String, Rep)> = (declared.fields.iter().enumerate())
-                    .zip(&declared.field_options)
-                    .filter(|(_, options)| options.init)
-                    .map(|((i, (name, rep)), _)| (i, name.clone(), *rep))
+                let fields: Vec<(usize, String, Rep)> = (init.into_iter())
+                    .map(|i| {
+                        let (name, rep) = declared.fields.get(i).expect("a field");
+                        (i, name.clone(), *rep)
+                    })
                     .collect();
-                let factories = (declared.field_options.iter())
-                    .filter(|options| options.init && options.factory)
-                    .count();
-                (fields, declared.init_vars.clone(), factories)
+                (fields, declared.init_vars.clone())
             };
             let known = |name: &&str| {
                 fields.iter().any(|(_, field, _)| field == name)
@@ -4599,9 +4614,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `dataclasses` writes for `class` assigns, each on a line of its
     /// own.
     fn assigned_fields(&self, class: ClassId) -> usize {
-        (self.classes.borrow().get(class).field_options.iter())
-            .filter(|options| options.init || options.factory)
-            .count()
+        self.fields_where(class, |options| options.init || options.factory)
+            .len()
     }
 
     /// The site of the line `line` of the code of the `__init__` that the
@@ -4664,7 +4678,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 *order.get(param).expect("an argument of each parameter") as usize
             })
         };
-        let flags = (0..factories.len()).filter(|param| factories.get(*param) == Some(&true));
+        let flags = (factories.iter().enumerate())
+            .filter(|(_, factory)| **factory)
+            .map(|(param, _)| param);
         for (k, param) in flags.enumerate() {
             let flag = arg(factories.len() + init_vars + k);
             *args.get_mut(flag).expect("an argument") = Expr::Bool(arg(param) < given);
@@ -4771,12 +4787,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let names: Vec<String> = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
-            (declared.fields.iter().zip(&declared.defaults))
-                .zip(&declared.field_options)
-                .filter(|((_, default), options)| {
-                    !options.init && !options.factory && default.is_none()
-                })
-                .map(|(((name, _), _), _)| name.clone())
+            (self.left_alone(class, false).into_iter())
+                .map(|i| declared.fields.get(i).expect("a field").0.clone())
                 .collect()
         };
         let Some(first) = names.first() else {
@@ -4919,21 +4931,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// that a dataclass of the chain of the class declares and its
     /// `__init__` leaves alone, of the default that the class holds.
     fn class_values(&self, class: ClassId, object: impl Fn() -> Expr) -> Vec<Stmt> {
-        let fields: Vec<usize> = {
-            let classes = self.classes.borrow();
-            let declared = classes.get(class);
-            (declared
-                .field_options
-                .iter()
-                .zip(&declared.defaults)
-                .enumerate())
-            .filter(|(_, (options, default))| {
-                !options.init && !options.factory && default.is_some()
-            })
-            .map(|(i, _)| i)
-            .collect()
-        };
-        (fields.into_iter())
+        (self.left_alone(class, true).into_iter())
             .map(|i| Stmt::SetField {
                 object: object(),
                 class,
