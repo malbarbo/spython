@@ -9,7 +9,7 @@ use super::class::{generated_call, widen};
 use super::generator::Consume;
 use super::set::Other;
 use super::structural::{Kind, Method, Structure};
-use super::{Lowering, MethodKind, read, unsupported};
+use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::cpython::constants::is_constant;
@@ -249,8 +249,7 @@ impl<'a> Lowering<'a, '_> {
                         value => match self.rep_of(expr_shape(self.model(), value)) {
                             Some(Rep::Object(class)) => {
                                 let object = self.expr(value)?;
-                                let field = self.object_attribute(attr, object, class)?;
-                                self.narrowed_field(expr, attr, class, field)
+                                self.object_attribute(expr, attr, object, class)
                             }
                             Some(Rep::Int | Rep::Float) => {
                                 self.number_property(expr, attr, self.expr(value)?)
@@ -1509,20 +1508,16 @@ impl<'a> Lowering<'a, '_> {
     /// narrows the field and the read may assign the field. An object may
     /// be null, a read that the checker narrows to `None` keeps the rep of
     /// the field, and the read of another type raises `TypeError` when the
-    /// field no longer has the type of the test. `attr` is an attribute of
-    /// an object of `class`, and a `property` gets a new value from each
-    /// call of its getter.
+    /// field no longer has the type of the test. `noun` names the kind of
+    /// the attribute in the text, since a `property` gets a new value from
+    /// each call of its getter.
     pub(super) fn narrowed_field(
         &self,
         expr: &ast::Expr,
         attr: &ast::ExprAttribute,
-        class: ClassId,
+        noun: &str,
         field: Expr,
     ) -> Result<Expr, Error> {
-        let noun = match self.method(class, &attr.attr) {
-            Some(method) if method.kind == MethodKind::Property => "property",
-            _ => "field",
-        };
         let what = format!("the {noun} '{}'", attr.attr);
         self.narrowed_place(expr, field, &what, attr.range())
     }
@@ -1748,8 +1743,7 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         self.by_reps_as(expr, [(object, reps)], &|[object]| {
             let class = object.rep().class().expect("an object");
-            let field = self.object_attribute(attr, object, class)?;
-            self.narrowed_field(expr, attr, class, field)
+            self.object_attribute(expr, attr, object, class)
         })
     }
 

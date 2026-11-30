@@ -2418,23 +2418,37 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
-    /// The value of `attr`, an attribute of an object of `class`, which
-    /// `object` gives. A member of an `Enum` has `name` and `value`, and an
-    /// object of a dataclass has its fields. A field without a value, or an
-    /// object without the field, gives the attribute of the class of the
-    /// object.
+    /// `expr`, the read of `attr`, an attribute of an object of `class`,
+    /// which `object` gives, as [`Self::narrowed_field`] says. A `property`
+    /// calls its getter.
     pub(super) fn object_attribute(
+        &self,
+        expr: &ast::Expr,
+        attr: &ast::ExprAttribute,
+        object: Expr,
+        class: ClassId,
+    ) -> Result<Expr, Error> {
+        let (value, noun) = match self.method(class, &attr.attr) {
+            Some(method) if method.kind == MethodKind::Property => {
+                (self.getter_call(attr, object, class, method), "property")
+            }
+            _ => (self.stored_attribute(attr, object, class)?, "field"),
+        };
+        self.narrowed_field(expr, attr, noun, value)
+    }
+
+    /// The value of `attr`, an attribute of an object of `class` other
+    /// than a `property`, which `object` gives. A member of an `Enum` has
+    /// `name` and `value`, and an object of a dataclass has its fields. A
+    /// field without a value, or an object without the field, gives the
+    /// attribute of the class of the object.
+    fn stored_attribute(
         &self,
         attr: &ast::ExprAttribute,
         object: Expr,
         class: ClassId,
     ) -> Result<Expr, Error> {
         let name = attr.attr.as_str();
-        if let Some(method) = self.method(class, name)
-            && method.kind == MethodKind::Property
-        {
-            return Ok(self.getter_call(attr, object, class, method));
-        }
         let (own, rep) = match self.field_of(attr, class) {
             Ok((field, rep)) => (Some(field), rep),
             Err(error) => match self.classes.borrow().inherited(class, name) {
@@ -2737,8 +2751,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Stmt, Error> {
         let mut stmts = Vec::new();
         let object = self.hold(&mut stmts, self.expr(&attr.value)?);
-        let left = self.object_attribute(attr, read(object), class)?;
-        let left = self.narrowed_field(&a.target, attr, class, left)?;
+        let left = self.object_attribute(&a.target, attr, read(object), class)?;
         let right = self.expr(&a.value)?;
         let value = self.augmented(a, a.op, (left, &a.target), (right, &a.value))?;
         stmts.push(Stmt::Expr(self.setter_call(
