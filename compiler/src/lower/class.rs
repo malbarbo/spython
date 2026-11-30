@@ -5117,9 +5117,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let def = self.classes.borrow().get(owner).def();
         // A subclass puts its own fields after the fields of the owner.
         let fields = self.fields_where(owner, |options| options.compare);
+        // The checker rejects an order of tuples whose items may be `None`,
+        // so a field that may be `None` goes in the tuple as a uniform value.
+        let item_rep = |rep| match rep {
+            Rep::StrOrNone | Rep::ObjectOrNone(_) => Rep::Uniform,
+            rep => rep,
+        };
         let reps = self.field_reps(class);
         let reps = (fields.iter())
-            .map(|i| *reps.get(*i).expect("a field of the owner"))
+            .map(|i| item_rep(*reps.get(*i).expect("a field of the owner")))
             .collect();
         let tuple = self.tuple_class(reps);
         let other = || param(1, Rep::Uniform);
@@ -5127,12 +5133,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
             value: Box::new(other()),
             class,
         };
-        let ours = (fields.iter())
-            .map(|i| self.field_at(own(class), class, *i))
-            .collect();
-        let theirs = (fields.iter())
-            .map(|i| self.field_at(theirs(), class, *i))
-            .collect();
+        let items = |object: &dyn Fn() -> Expr| {
+            (fields.iter())
+                .map(|i| {
+                    let value = self.field_at(object(), class, *i);
+                    let rep = item_rep(value.rep());
+                    self.coerce(value, rep)
+                        .expect("a uniform value holds any value")
+                })
+                .collect()
+        };
+        let (ours, theirs) = (items(&|| own(class)), items(&theirs));
         let order = self.tuple_order(def, tuple, tuple, op)?;
         let test = generated_call(
             order,
