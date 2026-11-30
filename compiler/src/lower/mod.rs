@@ -7,6 +7,7 @@ mod closure;
 mod comprehension;
 mod consumer;
 mod doctest;
+mod enums;
 mod expr;
 mod flow;
 mod format;
@@ -1964,6 +1965,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Shape::Dict(key, value) => self.prelude_object("dict", "Dict", vec![*key, *value]),
             Shape::Set(item) => self.prelude_object("set", "Set", vec![*item]),
             Shape::Instance(class, _) if self.is_object(&class) => Some(Rep::Uniform),
+            Shape::Class(class)
+                if (self.classes.borrow().ids.get(&class)).is_some_and(|id| self.is_enum(*id)) =>
+            {
+                Some(Rep::Object(self.enum_type()))
+            }
             Shape::Instance(class, _) | Shape::EnumMember(class, _) => self
                 .classes
                 .borrow()

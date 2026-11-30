@@ -527,6 +527,9 @@ pub(super) struct Declared<'a> {
     /// member of an `Enum` has `name` and `value`.
     pub fields: Vec<(String, Rep)>,
     pub members: Vec<Member>,
+    /// The function that gives an `Enum` as a value, once a read of the
+    /// class needs it.
+    pub value: Option<FuncId>,
     /// The `str` that the compiler writes for an object of exactly the
     /// class, as the one of a member of an `Enum`.
     pub own_str: Option<FuncId>,
@@ -602,6 +605,7 @@ impl Declared<'_> {
             optional: Vec::new(),
             fields,
             members: Vec::new(),
+            value: None,
             own_str: None,
             own_repr: None,
             own_format: None,

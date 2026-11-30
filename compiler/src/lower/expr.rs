@@ -241,6 +241,11 @@ impl<'a> Lowering<'a, '_> {
                         {
                             self.super_attribute(attr, sup)
                         }
+                        value
+                            if let Some(Shape::Class(class)) = expr_shape(self.model(), value) =>
+                        {
+                            self.class_value_attribute(attr, value, &class)
+                        }
                         value if let Some(types) = self.uniform_union(value) => {
                             self.union_attribute(expr, attr, types)
                         }

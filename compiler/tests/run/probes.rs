@@ -107,7 +107,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("l0_print_end", Unsupported, "part 7g"),
     ("l0_sorted_keylen", Unsupported, "part 7g"),
     ("l2_enum_len", Unsupported, "part 7f"),
-    ("l2_for_enum", Unsupported, "part 7f"),
     ("l2_match_split", Unsupported, "part 7e"),
     ("l2_match_tuple_subject", Unsupported, "part 7e"),
     ("lambda_default", Rejected, "the checker rejects it"),

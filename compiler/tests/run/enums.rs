@@ -405,8 +405,20 @@ fn an_enum_outside_the_accepted_form_has_its_own_message() {
                     A = 1
 
                 x = Cor
+                print(x.name)
             "},
-            "a class as a value",
+            "this attribute of a class",
+        ),
+        (
+            indoc! {"
+                from enum import Enum
+
+                class Cor(Enum):
+                    A = 1
+
+                print(Cor.__len__())
+            "},
+            "a call of a method of a class",
         ),
         (
             indoc! {"
@@ -522,4 +534,76 @@ fn a_name_with_an_underscore_in_a_method_of_an_enum_is_unsupported() {
             "a name with _ in a method of an Enum"
         );
     }
+}
+
+/// The class is one object, which iterates over its members in the order
+/// of the class.
+#[test]
+fn the_class_of_an_enum_is_a_value() {
+    same_as_cpython(
+        "the_class_of_an_enum_is_a_value",
+        indoc! {"
+            from enum import Enum
+
+            class Cor(Enum):
+                A = 1
+                B = 2
+
+            class Vazio(Enum):
+                pass
+
+            def tamanho(e: type[Cor]) -> int:
+                return len(e)
+
+            print(Cor, repr(Cor), str(Cor), f'{Cor}', f'{Cor!r:>20}')
+            print(len(Cor), tamanho(Cor), list(Vazio), len(Vazio), Vazio)
+            for c in Cor:
+                print(c, c.value)
+            x = Cor
+            print(x is Cor, x == Cor, x != Cor, x.B, list(x), tuple(Cor))
+            print(bool(Cor), bool(Vazio), [Cor, Vazio], (Cor,))
+            print(sorted(Cor, key=lambda c: -c.value), max(Cor, key=lambda c: c.value))
+            print({c: c.value for c in Cor}, set(Cor) == {Cor.A, Cor.B})
+        "},
+    );
+}
+
+/// A read of the class before the `class` statement raises `NameError`.
+#[test]
+fn the_class_of_an_enum_before_its_statement_raises_name_error() {
+    same_as_cpython(
+        "the_class_of_an_enum_before_its_statement_raises_name_error",
+        indoc! {"
+            from enum import Enum
+
+            def f() -> int:
+                return len(Cor)
+
+            print(f())
+
+            class Cor(Enum):
+                A = 1
+        "},
+    );
+}
+
+#[test]
+fn the_class_of_an_enum_is_an_iterable() {
+    same_as_cpython(
+        "the_class_of_an_enum_is_an_iterable",
+        indoc! {"
+            from enum import Enum
+            from typing import Iterable
+
+            class Cor(Enum):
+                A = 1
+                B = 2
+
+            def f(xs: Iterable[Cor]) -> list[Cor]:
+                return [x for x in xs]
+
+            print(f(Cor), sum(c.value for c in Cor), 'A' in [c.name for c in Cor])
+            print(list(enumerate(Cor)), list(zip(Cor, Cor)), list(reversed(list(Cor))))
+        "},
+    );
 }

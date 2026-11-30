@@ -148,6 +148,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let value = self.class_call(call, method, class)?;
             return self.after(Binding::Class(class), name, value);
         }
+        // The class of an `Enum` as a value has the methods of `type`,
+        // which the compiler does not have.
+        if let Some(Shape::Class(_)) = expr_shape(self.model(), &*attr.value) {
+            return Err(unsupported(call, "a call of a method of a class"));
+        }
         let receiver = self.expr(&attr.value)?;
         self.method_call_on(call, attr, receiver)
     }

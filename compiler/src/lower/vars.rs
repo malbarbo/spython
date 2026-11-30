@@ -249,6 +249,13 @@ impl<'a> Lowering<'a, '_> {
             if self.funcs.borrow().names.contains_key(id) {
                 return self.func_value(name);
             }
+            if let Some(class) = self.class_named(name) {
+                if !self.is_enum(class) {
+                    return Err(unsupported(name, "a class as a value"));
+                }
+                let value = self.enum_value(class, self.site(name.range()));
+                return self.after(Binding::Class(class), name, value);
+            }
             if self.classes.borrow().names.contains_key(id) {
                 return Err(unsupported(name, "a class as a value"));
             }
