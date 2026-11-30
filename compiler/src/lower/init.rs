@@ -77,6 +77,29 @@ pub(super) fn check_init<'a>(
     })
 }
 
+/// The fields of `unset` that `post_init`, the `__post_init__` of a
+/// dataclass with `fields`, may leave without a value at a read of the
+/// field, where `self` escapes, or where it returns. The other fields have
+/// a value when it starts, and `super()` lets `self` escape.
+pub(super) fn check_post_init<'a>(
+    post_init: &'a ast::StmtFunctionDef,
+    fields: &'a [&'a str],
+    unset: &[&str],
+) -> Result<Vec<String>, Error> {
+    let check = Check::new(post_init, fields, None);
+    let assigned = (fields.iter())
+        .filter(|field| !unset.contains(field))
+        .copied()
+        .collect();
+    let after = check.setter_body(post_init, assigned)?;
+    check.all_assigned(after.as_ref());
+    let found = check.unset.borrow();
+    Ok((unset.iter())
+        .filter(|name| found.contains(*name))
+        .map(|name| (*name).to_owned())
+        .collect())
+}
+
 /// Returns `true` if `setter` may run in the place of the setter of
 /// `call`, a call in an `__init__` with `fields`, `false` otherwise. The
 /// `__init__` leaves `unset` without a value where a read may see them,

@@ -1209,6 +1209,45 @@ fn the_init_of_a_dataclass_calls_post_init() {
     );
 }
 
+/// A field with `init=False` and without a default gets its value from
+/// the `__post_init__` that the class finds.
+#[test]
+fn post_init_gives_a_value_to_a_field_without_a_default() {
+    same_as_cpython(
+        "post_init_gives_a_value_to_a_field_without_a_default",
+        indoc! {"
+            from dataclasses import dataclass, field
+
+            @dataclass
+            class Ret:
+                larg: float
+                alt: float
+                area: float = field(init=False)
+                nome: str = field(init=False, repr=False)
+
+                def __post_init__(self) -> None:
+                    if self.larg < 0:
+                        self.area = 0.0
+                    else:
+                        self.area = self.larg * self.alt
+                    self.nome = 'r'
+
+            @dataclass(order=True)
+            class Q(Ret):
+                lado: float = 1.0
+
+                def __post_init__(self) -> None:
+                    self.area = self.lado ** 2
+                    self.nome = 'q'
+                    print(self)
+
+            r = Ret(2.0, 3.0)
+            print(r, r.area, r.nome, Ret(-1, 2) == Ret(-1, 2), Ret(1, 2) == Ret(2, 1))
+            print(Q(0, 0, 3.0) < Q(0, 0, 2.0), Q(0, 0).nome)
+        "},
+    );
+}
+
 /// A mutable default through `field()` raises the `ValueError` of the
 /// decorator.
 #[test]
@@ -1317,7 +1356,23 @@ fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
                 class P:
                     x: int = field(init=False)
             "},
-            "a field with init=False and without a default",
+            "a field with init=False and without a default that __post_init__ may leave \
+             without a value",
+        ),
+        (
+            indoc! {"
+                from dataclasses import dataclass, field
+
+                @dataclass
+                class P:
+                    x: int = field(init=False)
+
+                    def __post_init__(self) -> None:
+                        print(self)
+                        self.x = 1
+            "},
+            "a field with init=False and without a default that __post_init__ may leave \
+             without a value",
         ),
         (
             indoc! {"

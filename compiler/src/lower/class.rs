@@ -22,7 +22,7 @@ use super::call::is_module;
 use super::closure::return_body;
 use super::expr::int_literal;
 use super::flow::{imported_name, names_in};
-use super::init::{Base, Init, SetterCall, check_init, may_override};
+use super::init::{Base, Init, SetterCall, check_init, check_post_init, may_override};
 use super::name_error::may_suggest;
 use super::special::order_methods;
 use super::{
@@ -1325,6 +1325,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         for (class, name) in missing {
             self.check_missing_attribute(class, name)?;
+        }
+        for class in self.all_classes() {
+            if self.is_dataclass(class) {
+                self.check_post_init_of(class)?;
+            }
         }
         Ok(())
     }
@@ -4396,15 +4401,71 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The first value of the field at `field` of an object of `class`, a
     /// dataclass, which the `__init__` leaves alone: the default that the
-    /// class holds.
+    /// class holds. A field without a default gets its value from the
+    /// `__post_init__`, as [`Self::check_post_init_of`] proves, and no read
+    /// sees the first one.
     fn class_value(&self, class: ClassId, field: usize) -> Expr {
-        let classes = self.classes.borrow();
-        let declared = classes.get(class);
-        let var = declared.defaults.get(field).copied().flatten();
-        Expr::Load {
-            place: Place::Global(var.expect("a field with init=False has a default")),
-            rep: declared.fields.get(field).expect("a field").1,
-            check: None,
+        let (var, rep) = {
+            let classes = self.classes.borrow();
+            let declared = classes.get(class);
+            let var = declared.defaults.get(field).copied().flatten();
+            (var, declared.fields.get(field).expect("a field").1)
+        };
+        match var {
+            Some(var) => Expr::Load {
+                place: Place::Global(var),
+                rep,
+                check: None,
+            },
+            None => self.unset(rep),
+        }
+    }
+
+    /// Checks that the `__post_init__` of `class`, a dataclass, gives a
+    /// value to each field with `init=False` and without a default before
+    /// a read of the field and before `self` escapes. Without a value, a
+    /// read of the field raises `AttributeError` in CPython.
+    fn check_post_init_of(&self, class: ClassId) -> Result<(), Error> {
+        let (def, names): (_, Vec<String>) = {
+            let classes = self.classes.borrow();
+            let declared = classes.get(class);
+            let names = (declared.fields.iter().zip(&declared.defaults))
+                .zip(&declared.field_options)
+                .filter(|((_, default), options)| {
+                    !options.init && !options.factory && default.is_none()
+                })
+                .map(|(((name, _), _), _)| name.clone())
+                .collect();
+            (declared.def(), names)
+        };
+        let Some(first) = names.first() else {
+            return Ok(());
+        };
+        let refuse = |name: &str| {
+            let node = (self.ancestors(Some(class)).into_iter())
+                .find_map(|def| find_annotation(def, name))
+                .map_or(def.range(), Ranged::range);
+            unsupported(
+                &node,
+                "a field with init=False and without a default that __post_init__ may leave \
+                 without a value",
+            )
+        };
+        let Some(post_init) = self.method(class, "__post_init__") else {
+            return Err(refuse(first));
+        };
+        let fields: Vec<String> = {
+            let classes = self.classes.borrow();
+            (classes.get(class).fields.iter())
+                .map(|(name, _)| name.clone())
+                .collect()
+        };
+        let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let unset = check_post_init(post_init.def, &fields, &names)?;
+        match unset.first() {
+            Some(name) => Err(refuse(name)),
+            None => Ok(()),
         }
     }
 
@@ -5492,12 +5553,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 _ => return Err(refuse()),
             };
             *option = flag.value;
-        }
-        if !options.init && default.is_none() && !options.factory {
-            return Err(unsupported(
-                call,
-                "a field with init=False and without a default",
-            ));
         }
         Ok((default, options))
     }
