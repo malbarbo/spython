@@ -30,7 +30,9 @@ use super::{
     params_of, read, read_held, unsupported,
 };
 use crate::Error;
-use crate::cpython::dataclasses::{CLASS_NAMESPACE, mutable_default, mutable_default_frames};
+use crate::cpython::dataclasses::{
+    CLASS_NAMESPACE, DATACLASSES, REPLACE_FRAMES, mutable_default, mutable_default_frames,
+};
 use crate::cpython::{Class, names};
 use crate::ir::{
     Binding, ClassId, CmpOp, Expr, Func, FuncId, Literal, LogicOp, Place, Rep, Site, Stmt,
@@ -4359,6 +4361,146 @@ impl<'a, 'db> Lowering<'a, 'db> {
             values,
             init_vars,
         }
+    }
+
+    /// The call `call` of the member `member` of `dataclasses`, through
+    /// `imported`. The compiler takes `replace`.
+    pub(super) fn dataclasses_call(
+        &self,
+        call: &ast::ExprCall,
+        imported: &ast::ExprName,
+        member: &str,
+    ) -> Result<Expr, Error> {
+        let value = match member {
+            "replace" => self.dataclass_replace(call)?,
+            _ => return Err(unsupported(call, "a call of this name of dataclasses")),
+        };
+        self.after_import(imported, value)
+    }
+
+    /// `replace(obj, **changes)`, a new object of the class of `obj`, a
+    /// dataclass, whose `__init__` takes each `InitVar` and each field
+    /// with `init` from `changes`, or else the field from `obj` and the
+    /// `InitVar` from its default. As in CPython, the `__init__` runs in
+    /// the frames of `replace` and `_replace` of `dataclasses.py`. The
+    /// compiler refuses a change that `_replace` or the `__init__` of a
+    /// class that `obj` may be rejects with `TypeError`.
+    fn dataclass_replace(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let refuse = || unsupported(call, "a call of replace with these arguments");
+        let [obj] = &*call.arguments.args else {
+            return Err(refuse());
+        };
+        let names: Vec<&str> = (call.arguments.keywords.iter())
+            .map(|keyword| keyword.arg.as_ref().map(ast::Identifier::as_str))
+            .collect::<Option<_>>()
+            .ok_or_else(refuse)?;
+        let target = self.expr(obj)?;
+        let class = match target.rep() {
+            Rep::Object(class) if self.is_dataclass(class) => class,
+            _ => {
+                return Err(unsupported(
+                    obj,
+                    "a call of replace on a value of this type",
+                ));
+            }
+        };
+        let values = (call.arguments.keywords.iter())
+            .map(|keyword| self.expr(&keyword.value))
+            .collect::<Result<Vec<_>, _>>()?;
+        let reps: Vec<Rep> = std::iter::once(Rep::Object(class))
+            .chain(values.iter().map(Expr::rep))
+            .collect();
+        let change = |name: &str, rep: Rep| -> Result<Option<Expr>, Error> {
+            let Some(k) = names.iter().position(|n| *n == name) else {
+                return Ok(None);
+            };
+            let value = param(1 + k, *reps.get(1 + k).expect("a change"));
+            let value = self.coerce(value, rep).ok_or_else(refuse)?;
+            Ok(Some(value))
+        };
+        let [(_, replace_line, replace_text), (_, inner_line, inner_text)] = REPLACE_FRAMES;
+        let outer_site = self.add_site(
+            format!("{DATACLASSES}\nreplace"),
+            replace_line,
+            replace_text.to_owned(),
+        );
+        let inner_site = self.add_site(
+            format!("{DATACLASSES}\n_replace"),
+            inner_line,
+            inner_text.to_owned(),
+        );
+        let object = || param(0, Rep::Object(class));
+        let arms = (self.descendants(class).into_iter()).map(|exact| (exact, exact));
+        let switch = try_switch(object, arms, |exact, _| {
+            let own = || Expr::AsExact {
+                value: Box::new(object()),
+                class: exact,
+            };
+            let (fields, init_vars, factories) = {
+                let classes = self.classes.borrow();
+                let declared = classes.get(exact);
+                let fields: Vec<(usize, String, Rep)> = (declared.fields.iter().enumerate())
+                    .zip(&declared.field_options)
+                    .filter(|(_, options)| options.init)
+                    .map(|((i, (name, rep)), _)| (i, name.clone(), *rep))
+                    .collect();
+                let factories = (declared.field_options.iter())
+                    .filter(|options| options.init && options.factory)
+                    .count();
+                (fields, declared.init_vars.clone(), factories)
+            };
+            let known = |name: &&str| {
+                fields.iter().any(|(_, field, _)| field == name)
+                    || init_vars.iter().any(|(init_var, _, _)| init_var == name)
+            };
+            // `_replace` raises for a field with `init=False` and for an
+            // `InitVar` without a default, and the `__init__` for any other
+            // name.
+            if !names.iter().all(known)
+                || (init_vars.iter())
+                    .any(|(name, _, default)| default.is_none() && !names.contains(&name.as_str()))
+            {
+                return Err(refuse());
+            }
+            let mut args = Vec::new();
+            for (i, name, rep) in &fields {
+                let value = match change(name, *rep)? {
+                    Some(value) => value,
+                    None => self.field_at(own(), exact, *i),
+                };
+                args.push(value);
+            }
+            for (name, rep, default) in &init_vars {
+                let value = match change(name, *rep)? {
+                    Some(value) => value,
+                    None => Expr::Load {
+                        place: Place::Global(default.expect("an InitVar with a default")),
+                        rep: *rep,
+                        check: None,
+                    },
+                };
+                args.push(value);
+            }
+            // The call gives each field with `init`.
+            args.extend((0..factories).map(|_| Expr::Bool(true)));
+            let init = self.class_init(exact);
+            let new = generated_call(init, args, Rep::Object(exact), inner_site);
+            Ok(vec![Stmt::Return(Some(widen(new, Rep::Object(class))))])
+        })?;
+        let inner = self.reserve(reps.clone(), Rep::Object(class));
+        self.define(inner, true, vec![switch]);
+        let outer = self.reserve(reps.clone(), Rep::Object(class));
+        let args = (reps.iter().enumerate())
+            .map(|(i, rep)| param(i, *rep))
+            .collect();
+        let forward = generated_call(inner, args, Rep::Object(class), outer_site);
+        self.define(outer, true, vec![Stmt::Return(Some(forward))]);
+        Ok(generated_call(
+            outer,
+            std::iter::once(target).chain(values).collect(),
+            Rep::Object(class),
+            self.site(call.range()),
+        ))
     }
 
     /// The call at the end of the `__init__` of `class`, a dataclass, of

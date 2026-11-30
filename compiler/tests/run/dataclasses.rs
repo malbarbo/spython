@@ -1305,6 +1305,69 @@ fn an_init_var_goes_to_post_init() {
     );
 }
 
+/// `replace` makes a new object of the class of the object, whose
+/// `__init__` takes the changes and the other fields of the object.
+#[test]
+fn replace_makes_a_new_object_of_the_class_of_the_object() {
+    same_as_cpython(
+        "replace_makes_a_new_object_of_the_class_of_the_object",
+        indoc! {"
+            from dataclasses import dataclass, field, replace, InitVar
+            import dataclasses
+
+            def v(x: int) -> int:
+                print('v', x)
+                return x
+
+            @dataclass(frozen=True)
+            class P:
+                x: int
+                y: int = 0
+                k: InitVar[int] = 1
+                n: int = field(default=0, init=False)
+                xs: list[int] = field(default_factory=list)
+
+                def __post_init__(self, k: int) -> None:
+                    print('post', k, self.x)
+
+            @dataclass(frozen=True)
+            class Q(P):
+                z: str = 'z'
+
+            p = P(1, 2)
+            print(replace(p, y=v(5), x=v(4)), replace(p) == p, replace(p) is p, replace(p).xs is p.xs)
+            q: P = Q(1, z='w')
+            print(replace(q, x=9), dataclasses.replace(q, k=3))
+            r = replace(p, x=-1)
+            print(r)
+        "},
+    );
+}
+
+/// An exception in the `__init__` that `replace` calls has the frames
+/// of `dataclasses.py`.
+#[test]
+fn replace_runs_the_init_in_the_frames_of_dataclasses() {
+    same_as_cpython(
+        "replace_runs_the_init_in_the_frames_of_dataclasses",
+        indoc! {"
+            from dataclasses import dataclass, replace
+
+            @dataclass
+            class P:
+                x: int
+                y: int = 0
+
+                def __post_init__(self) -> None:
+                    if self.x < 0:
+                        raise ValueError('neg')
+
+            p = P(1)
+            print(replace(p, x=-1))
+        "},
+    );
+}
+
 /// A mutable default through `field()` raises the `ValueError` of the
 /// decorator.
 #[test]
@@ -1433,6 +1496,47 @@ fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
         ),
         (
             indoc! {"
+                from dataclasses import dataclass, replace
+
+                @dataclass
+                class P:
+                    x: int
+
+                print(replace(P(1), z=2))
+            "},
+            "a call of replace with these arguments",
+        ),
+        (
+            indoc! {"
+                from dataclasses import dataclass, field, replace
+
+                @dataclass
+                class P:
+                    x: int
+                    n: int = field(default=0, init=False)
+
+                print(replace(P(1), n=2))
+            "},
+            "a call of replace with these arguments",
+        ),
+        (
+            indoc! {"
+                from dataclasses import dataclass, replace, InitVar
+
+                @dataclass
+                class P:
+                    x: int
+                    k: InitVar[int]
+
+                    def __post_init__(self, k: int) -> None:
+                        pass
+
+                print(replace(P(1, 2)))
+            "},
+            "a call of replace with these arguments",
+        ),
+        (
+            indoc! {"
                 from dataclasses import dataclass, InitVar
 
                 @dataclass
@@ -1475,7 +1579,7 @@ fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
                 class P:
                     x: int = field(default=1)
             "},
-            "a call of a function that the module does not define",
+            "a call of this name of dataclasses",
         ),
         (
             indoc! {"

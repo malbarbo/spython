@@ -407,6 +407,9 @@ impl<'a> Lowering<'a, '_> {
                 Some((imported, module, member)) if module == "typing" => {
                     self.typing_call(call, imported, &member)
                 }
+                Some((imported, module, member)) if module == "dataclasses" => {
+                    self.dataclasses_call(call, imported, &member)
+                }
                 _ => self.call(call),
             },
         }

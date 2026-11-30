@@ -39,6 +39,32 @@ pub(crate) fn mutable_default(field: &str) -> (String, String) {
     )
 }
 
+/// The path of the module `dataclasses` of CPython 3.13 on Linux.
+pub(crate) const DATACLASSES: &str = "/usr/lib/python3.13/dataclasses.py";
+
+/// The frames of `dataclasses.py` that a call of `replace` runs the
+/// `__init__` of the class under, each as the name of its function, its
+/// line and its text.
+pub(crate) const REPLACE_FRAMES: [(&str, usize, &str); 2] = [
+    (
+        "replace",
+        1596,
+        concat!(
+            "  File \"/usr/lib/python3.13/dataclasses.py\", line 1596, in replace\n",
+            "    return _replace(obj, **changes)\n",
+        ),
+    ),
+    (
+        "_replace",
+        1630,
+        concat!(
+            "  File \"/usr/lib/python3.13/dataclasses.py\", line 1630, in _replace\n",
+            "    return self.__class__(**changes)\n",
+            "           ~~~~~~~~~~~~~~^^^^^^^^^^^\n",
+        ),
+    ),
+];
+
 /// The names that the namespace of a class has before its first
 /// statement, and `__annotations__` and `__doc__` after them when the
 /// class has an annotation and a docstring.
