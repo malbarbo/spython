@@ -7,7 +7,7 @@ use ruff_text_size::{Ranged, TextRange};
 
 use ty_python_semantic::types::lowering::Shape;
 
-use super::class::{Kind, generated_call, param, try_switch, widen};
+use super::class::{Kind, Options, generated_call, param, try_switch, widen};
 use super::{Error, Lowering, unsupported};
 use crate::cpython::Class;
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
@@ -241,10 +241,10 @@ impl Lowering<'_, '_> {
             }
             let eq = classes.own_method(class, "__eq__").is_some();
             match classes.get(class).kind {
-                Kind::Dataclass { frozen: true } | Kind::Tuple | Kind::NamedTuple => {
+                Kind::Dataclass(Options { frozen: true }) | Kind::Tuple | Kind::NamedTuple => {
                     return Source::Fields(class);
                 }
-                Kind::Dataclass { frozen: false } => return Source::Unhashable,
+                Kind::Dataclass(Options { frozen: false }) => return Source::Unhashable,
                 Kind::Enum | Kind::Plain if eq => return Source::Unhashable,
                 Kind::Enum => return Source::Name(class),
                 Kind::Plain => {}

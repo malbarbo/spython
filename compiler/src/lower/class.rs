@@ -706,11 +706,7 @@ impl<'a> Declared<'a> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
     Enum,
-    /// `frozen` is `true` for `frozen=True`, whose fields keep their first
-    /// value.
-    Dataclass {
-        frozen: bool,
-    },
+    Dataclass(Options),
     /// A class without a decorator, with the fields that its body
     /// annotates or that a method assigns on `self`, and with a base of the
     /// same form or none.
@@ -724,7 +720,7 @@ pub(super) enum Kind {
 
 impl Kind {
     pub fn is_dataclass(self) -> bool {
-        matches!(self, Kind::Dataclass { .. })
+        matches!(self, Kind::Dataclass(_))
     }
 
     /// Returns `true` if an object of the class is a tuple, `false`
@@ -736,8 +732,18 @@ impl Kind {
     /// Returns `true` if a program may assign the fields of an object of
     /// the class, `false` otherwise.
     fn is_assignable(self) -> bool {
-        matches!(self, Kind::Dataclass { frozen: false } | Kind::Plain)
+        matches!(
+            self,
+            Kind::Dataclass(Options { frozen: false, .. }) | Kind::Plain
+        )
     }
+}
+
+/// The arguments of the decorator of a dataclass that the compiler takes.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub(super) struct Options {
+    /// `true` for `frozen=True`, whose fields keep their first value.
+    pub frozen: bool,
 }
 
 /// A method of a class, with its function once
@@ -834,22 +840,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         // A decorator other than `dataclass` may make the class something
         // else, which the checker does not describe.
-        let frozen = self.dataclass_decorator(def)?;
+        let options = self.dataclass_decorator(def)?;
         let info = class_info(self.model(), def).ok_or_else(|| unsupported(def, "this class"))?;
-        let base = self.program_base(def, &info, frozen)?;
+        let base = self.program_base(def, &info, options)?;
         let mut init_escapes = false;
         let mut init_calls = InitCalls::default();
         let mut implicit = Vec::new();
         let mut unset = Vec::new();
         let (kind, checked, fields, members, methods) = if self.is_named_tuple(def) {
-            if frozen.is_some() {
+            if options.is_some() {
                 return Err(unsupported(def, "a NamedTuple with a decorator"));
             }
             let (checked, methods) = self.named_tuple_form(def)?;
             (Kind::NamedTuple, checked, Vec::new(), Vec::new(), methods)
-        } else if let Some(frozen) = frozen {
+        } else if let Some(options) = options {
             let (checked, methods) = self.dataclass_form(def, &info, base)?;
-            let kind = Kind::Dataclass { frozen };
+            let kind = Kind::Dataclass(options);
             (kind, checked, Vec::new(), Vec::new(), methods)
         } else if base.is_some() || self.has_no_base(def, &info) {
             let form = self.plain_form(def, &info, base)?;
@@ -1180,7 +1186,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let named = self.is_named_tuple_class(class);
             let tuple =
                 named.then(|| self.tuple_class(fields.iter().map(|(_, rep)| *rep).collect()));
-            let has_attributes = matches!(kind, Kind::Plain | Kind::Dataclass { .. });
+            let has_attributes = matches!(kind, Kind::Plain | Kind::Dataclass(_));
             let mut attributes = if has_attributes {
                 self.class_attributes(def, kind)?
             } else {
@@ -3670,7 +3676,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 };
                 (init, self.param_bindings(call, def, 1)?)
             }
-            Kind::Dataclass { .. } | Kind::NamedTuple => {
+            Kind::Dataclass(_) | Kind::NamedTuple => {
                 (self.class_init(class), self.field_bindings(call, class)?)
             }
             Kind::Tuple => unreachable!("the class of a tuple has no name"),
@@ -4015,7 +4021,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         class: ClassId,
     ) -> Result<Expr, Error> {
         // The struct of a frozen dataclass keeps its fields immutable.
-        if self.classes.borrow().get(class).kind != (Kind::Dataclass { frozen: false }) {
+        if !self.classes.borrow().get(class).kind.is_assignable() {
             return Err(unsupported(call, "super().__init__ of a frozen dataclass"));
         }
         let bindings = self.field_bindings(call, class)?;
@@ -4886,9 +4892,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Checks that the one decorator of `def` other than the markers of
     /// `typing` is `dataclass`, which the compiler takes without arguments
-    /// or with `frozen=True`, and returns `true` for `frozen=True`. `None`
-    /// when `def` has no decorator other than the markers.
-    fn dataclass_decorator(&self, def: &ast::StmtClassDef) -> Result<Option<bool>, Error> {
+    /// or with `frozen=True`, and returns its options. `None` when `def`
+    /// has no decorator other than the markers.
+    fn dataclass_decorator(&self, def: &ast::StmtClassDef) -> Result<Option<Options>, Error> {
         let mut decorators = def
             .decorator_list
             .iter()
@@ -4920,7 +4926,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if !self.names_dataclass(def, func) {
             return Err(unsupported(decorator, "this decorator of a class"));
         }
-        Ok(Some(frozen))
+        Ok(Some(Options { frozen }))
     }
 
     /// Checks that `def`, a class with a decorator, with `base` or without
@@ -5100,15 +5106,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The class of the program that `def` extends, when its one base is a
     /// name of such a class, and `None` otherwise. `info` is what the
-    /// checker gives for the class, and `frozen` tells whether a dataclass
-    /// is frozen, and `None` stands for a class without a decorator. A
+    /// checker gives for the class, and `options` are the options of a
+    /// dataclass, and `None` stands for a class without a decorator. A
     /// dataclass extends a dataclass, frozen as it is, and a class without
     /// a decorator extends one without a decorator.
     fn program_base(
         &self,
         def: &ast::StmtClassDef,
         info: &ClassInfo,
-        frozen: Option<bool>,
+        options: Option<Options>,
     ) -> Result<Option<ClassId>, Error> {
         let Some(arguments) = def.arguments.as_deref() else {
             return Ok(None);
@@ -5120,19 +5126,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let Some(&base) = info.mro.get(1).and_then(|class| classes.ids.get(class)) else {
             return Ok(None);
         };
-        match (classes.get(base).kind, frozen) {
+        match (classes.get(base).kind, options) {
             (Kind::Plain, None) => Ok(Some(base)),
-            (Kind::Dataclass { frozen: theirs }, Some(ours)) if theirs == ours => Ok(Some(base)),
+            (Kind::Dataclass(theirs), Some(ours)) if theirs.frozen == ours.frozen => Ok(Some(base)),
             (Kind::Enum, _) => Err(unsupported(name, "an Enum as a base")),
             (Kind::NamedTuple, _) => Err(unsupported(name, "a NamedTuple as a base")),
             (Kind::Tuple, _) => unreachable!("the class of a tuple has no class of the checker"),
-            (Kind::Dataclass { .. }, None) => Err(unsupported(name, "a dataclass as a base")),
+            (Kind::Dataclass(_), None) => Err(unsupported(name, "a dataclass as a base")),
             (Kind::Plain, Some(_)) => Err(unsupported(
                 name,
                 "a class without a decorator as the base of a dataclass",
             )),
             // The checker rejects such a base, which raises `TypeError`.
-            (Kind::Dataclass { .. }, Some(_)) => Err(unsupported(
+            (Kind::Dataclass(_), Some(_)) => Err(unsupported(
                 name,
                 "a dataclass with a base that is frozen otherwise",
             )),
