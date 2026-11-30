@@ -1011,6 +1011,95 @@ fn a_dataclass_with_kw_only_takes_its_fields_by_name() {
     );
 }
 
+/// `field()` gives a field its default and leaves it out of the
+/// `__init__`, of the `repr` or of the comparisons and the `hash`.
+#[test]
+fn a_field_of_a_dataclass_takes_the_options_of_field() {
+    same_as_cpython(
+        "a_field_of_a_dataclass_takes_the_options_of_field",
+        indoc! {"
+            from dataclasses import dataclass, field
+            import dataclasses
+
+            @dataclass(order=True, unsafe_hash=True)
+            class P:
+                x: int = field(default=1, init=False, repr=False)
+                y: int = field(default=2, compare=False, kw_only=True)
+                z: int = 3
+                w: str = dataclasses.field(default='w', repr=True)
+
+            @dataclass(unsafe_hash=True)
+            class Q(P):
+                x: int = 7
+                v: int = field(default=0, init=False)
+
+                def zera(self) -> None:
+                    super().__init__(z=0)
+
+            print(P(), P(z=4, y=5), P() == P(y=9), P(z=1) < P(z=2), P(y=1) < P(y=2))
+            print({P(y=1): 1}[P(y=2)], Q(), Q(x=1, z=2), Q(1) == Q(1, y=5))
+            q = Q(5)
+            q.v = 3
+            print(q, q.v)
+            q.zera()
+            print(q)
+        "},
+    );
+}
+
+/// The `__init__` that the module `dataclasses` writes leaves out a
+/// field with `init=False`, which moves the lines of the other methods.
+#[test]
+fn a_field_without_init_moves_the_lines_of_the_methods() {
+    for (name, last) in [
+        ("eq", "print(P(1, V()) == P(1, V()))"),
+        ("repr", "print(P(1, V()))"),
+    ] {
+        same_as_cpython(
+            &format!("a_field_without_init_moves_the_lines_of_the_methods_{name}"),
+            &formatdoc! {"
+                from dataclasses import dataclass, field
+
+                class V:
+                    def __eq__(self, other: object) -> bool:
+                        raise ValueError('eq')
+
+                    def __repr__(self) -> str:
+                        raise ValueError('repr')
+
+                @dataclass
+                class P:
+                    a: int
+                    b: int = field(default=0, init=False)
+                    c: int = field(default=5, init=False, repr=False)
+                    d: V | None = None
+
+                print(P(1) == P(2))
+                {last}
+            "},
+        );
+    }
+}
+
+/// A mutable default through `field()` raises the `ValueError` of the
+/// decorator.
+#[test]
+fn a_mutable_default_of_field_raises_value_error() {
+    same_as_cpython(
+        "a_mutable_default_of_field_raises_value_error",
+        indoc! {"
+            from dataclasses import dataclass, field
+
+            @dataclass
+            class P:
+                x: int = field(default=1)
+                y: list[int] = field(default=[])
+
+            print(P())
+        "},
+    );
+}
+
 #[test]
 fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
     for (source, what) in [
@@ -1081,6 +1170,35 @@ fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
                     self: int
             "},
             "a field named self",
+        ),
+        (
+            indoc! {"
+                from dataclasses import dataclass, field
+
+                @dataclass
+                class P:
+                    x: int = field(default=1, hash=True)
+            "},
+            "a field with these arguments",
+        ),
+        (
+            indoc! {"
+                from dataclasses import dataclass, field
+
+                @dataclass
+                class P:
+                    x: int = field(init=False)
+            "},
+            "a field with init=False and without a default",
+        ),
+        (
+            indoc! {"
+                from dataclasses import field
+
+                class P:
+                    x: int = field(default=1)
+            "},
+            "a call of a function that the module does not define",
         ),
         (
             indoc! {"

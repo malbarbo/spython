@@ -146,11 +146,14 @@ impl Lowering<'_, '_> {
                 .into_iter()
                 .all(|rep| self.rep_hashable(rep, seen)),
             Source::Fields(owner) => {
-                let fields: Vec<Shape> = {
+                let shapes: Vec<Shape> = {
                     let classes = self.classes.borrow();
-                    classes.get(owner).shapes.clone()
+                    let shapes = &classes.get(owner).shapes;
+                    (self.hashed_fields(owner).into_iter())
+                        .map(|i| shapes.get(i).expect("a field").clone())
+                        .collect()
                 };
-                !seen.insert(owner) || fields.iter().all(|shape| self.hashable_in(shape, seen))
+                !seen.insert(owner) || shapes.iter().all(|shape| self.hashable_in(shape, seen))
             }
             Source::Unhashable | Source::Identity => false,
         }
@@ -314,11 +317,8 @@ impl Lowering<'_, '_> {
         if let Some(func) = self.classes.borrow().get(owner).own_hash {
             return Ok(func);
         }
-        let (def, fields) = {
-            let classes = self.classes.borrow();
-            let declared = classes.get(owner);
-            (declared.statement, declared.fields.len())
-        };
+        let def = self.classes.borrow().get(owner).statement;
+        let fields = self.hashed_fields(owner);
         let field = |field: usize| {
             let field = u32::try_from(field).expect("fewer than 2^32 fields");
             self.own_field(owner, field)
@@ -338,12 +338,12 @@ impl Lowering<'_, '_> {
             // A class whose `hash` the compiler cannot write, as a tuple
             // with a function, stops the program only when the program
             // asks for its `hash`.
-            _ if (0..fields).any(|i| !has_hash(field(i).rep())) => {
+            _ if fields.iter().any(|i| !has_hash(field(*i).rep())) => {
                 return Ok(self.limit_hash(owner));
             }
             _ => Expr::HashTuple(
-                (0..fields)
-                    .map(|i| {
+                (fields.iter())
+                    .map(|&i| {
                         let node = def.map_or(TextRange::default(), Ranged::range);
                         self.hash_value(&node, field(i), Site::NONE)
                     })
@@ -357,6 +357,17 @@ impl Lowering<'_, '_> {
         );
         self.classes.borrow_mut().get_mut(owner).own_hash = Some(func);
         Ok(func)
+    }
+
+    /// The index of each field of `owner` whose value the `hash` of the
+    /// fields of an object takes. A dataclass leaves out a field with
+    /// `compare=False`.
+    fn hashed_fields(&self, owner: ClassId) -> Vec<usize> {
+        if self.is_dataclass(owner) {
+            self.fields_where(owner, |options| options.compare)
+        } else {
+            (0..self.field_count(owner)).collect()
+        }
     }
 }
 

@@ -514,6 +514,8 @@ pub(super) struct Declared<'a> {
     /// The variable of the module that holds the default of each field of
     /// a dataclass that has one. The `class` statement gives it its value.
     pub defaults: Vec<Option<VarId>>,
+    /// The options of each field, which `field()` gives in a dataclass.
+    pub field_options: Vec<FieldOptions>,
     /// The attributes that the body of a class of [`Kind::Plain`] assigns.
     pub attributes: Vec<Attribute>,
     /// What the class copies, for a copy of a generic class of the prelude.
@@ -552,6 +554,7 @@ impl Declared<'_> {
             str_or_none: None,
             repr_or_none: None,
             defaults: Vec::new(),
+            field_options: Vec::new(),
             attributes: Vec::new(),
             copy: None,
         }
@@ -764,6 +767,33 @@ pub(super) struct Options {
     /// `true` for `kw_only=True`, whose `__init__` takes the fields of the
     /// body by name alone.
     pub kw_only: bool,
+}
+
+/// The rep and the default of each parameter of the `__init__` of a
+/// dataclass, together with the value that its code gives each field.
+type InitParams = (Vec<(Rep, Option<VarId>)>, Vec<Option<Expr>>);
+
+/// The options of a field of a dataclass, which `field()` gives.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct FieldOptions {
+    /// `false` for `init=False`, which leaves the field out of the
+    /// parameters of the `__init__`.
+    pub init: bool,
+    /// `false` for `repr=False`, which leaves the field out of the `repr`.
+    pub repr: bool,
+    /// `false` for `compare=False`, which leaves the field out of `==`, of
+    /// the order and of the `hash`.
+    pub compare: bool,
+}
+
+impl Default for FieldOptions {
+    fn default() -> Self {
+        FieldOptions {
+            init: true,
+            repr: true,
+            compare: true,
+        }
+    }
 }
 
 impl Default for Options {
@@ -1149,6 +1179,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     (
                         base.fields.clone(),
                         base.defaults.clone(),
+                        base.field_options.clone(),
                         base.shapes.clone(),
                         base.optional.clone(),
                     )
@@ -1163,7 +1194,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             };
             // The fields of the base come first, and a field that the class
             // declares again keeps its place, with the default of the class.
-            let (mut fields, mut defaults, mut shapes, mut optional) = base.unwrap_or_default();
+            let (mut fields, mut defaults, mut field_options, mut shapes, mut optional) =
+                base.unwrap_or_default();
             let inherited = fields.len();
             for (name, shape) in checked {
                 let node = annotation_of(def, &name);
@@ -1173,7 +1205,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .ok_or_else(|| unsupported(node, "a field of this type"))?;
                 // The value of a field of a class of the plain form is an
                 // attribute of the class, which `__init__` does not read.
-                let default = (node.value.is_some() && kind != Kind::Plain)
+                let (value, options) = match kind {
+                    Kind::Dataclass(_) => self.field_spec(node)?,
+                    _ => (node.value.as_deref(), FieldOptions::default()),
+                };
+                let default = (value.is_some() && kind != Kind::Plain)
                     .then(|| self.vars.borrow_mut().add_unnamed(rep));
                 match fields.iter().position(|(field, _)| *field == name) {
                     Some(i) => {
@@ -1187,11 +1223,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                             ));
                         }
                         *defaults.get_mut(i).expect("a field of the base") = default;
+                        *field_options.get_mut(i).expect("a field of the base") = options;
                         *shapes.get_mut(i).expect("a field of the base") = shape;
                     }
                     None => {
                         fields.push((name, rep));
                         defaults.push(default);
+                        field_options.push(options);
                         shapes.push(shape);
                     }
                 }
@@ -1208,6 +1246,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .ok_or_else(|| unsupported(&range, "a field of this type"))?;
                 fields.push((name, rep));
                 defaults.push(None);
+                field_options.push(FieldOptions::default());
                 shapes.push(shape);
             }
             optional.extend(
@@ -1263,6 +1302,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let declared = classes.get_mut(class);
             declared.fields = fields;
             declared.defaults = defaults;
+            declared.field_options = field_options;
             declared.shapes = shapes;
             declared.optional = optional;
             declared.attributes = attributes;
@@ -2198,7 +2238,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         .expect("a field of the class");
                     let (name, rep) = fields.get(i).expect("a field of the class");
                     let var = defaults.get(i).expect("a field of the class");
-                    if let (Some(value), Some(var)) = (node.value.as_deref(), var) {
+                    let value = if self.is_dataclass(class) {
+                        self.field_spec(node)?.0
+                    } else {
+                        node.value.as_deref()
+                    };
+                    if let (Some(value), Some(var)) = (value, var) {
                         body.push(self.class_default(
                             def,
                             value,
@@ -3540,10 +3585,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }))],
         );
         let mut parts = vec![Expr::Str(format!("{}(", def.name))];
-        for (i, (name, _)) in fields.iter().enumerate() {
-            if i > 0 {
+        let shown = self.fields_where(class, |options| options.repr);
+        for (n, i) in shown.into_iter().enumerate() {
+            if n > 0 {
                 parts.push(Expr::Str(", ".to_owned()));
             }
+            let name = &fields.get(i).expect("a field").0;
             parts.push(Expr::Str(format!("{name}=")));
             let field = u32::try_from(i).expect("fewer than 2^32 fields");
             // A field of a base class has no declaration in `def`.
@@ -3684,8 +3731,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let Kind::Dataclass(options) = declared.kind else {
                 unreachable!("a dataclass")
             };
+            let assigned = (declared.field_options.iter())
+                .filter(|options| options.init)
+                .count();
             // The `__init__` has `pass` when it assigns no field.
-            (declared.fields.len().max(1), options)
+            (assigned.max(1), options)
         };
         // Each method with its number of lines and the place of its code
         // among them.
@@ -4098,24 +4148,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(func) = self.classes.borrow().get(class).reinit {
             return func;
         }
-        let (reps, defaults): (Vec<Rep>, Vec<Option<VarId>>) = {
-            let classes = self.classes.borrow();
-            let declared = classes.get(class);
-            let reps = declared.fields.iter().map(|(_, rep)| *rep);
-            let defaults = declared.defaults.iter().copied();
+        // The object comes before the parameters of the fields.
+        let (params, values) = self.init_params(class, |i, rep| param(i + 1, rep));
+        let (reps, defaults): (Vec<Rep>, Vec<Option<VarId>>) =
             std::iter::once((Rep::Object(class), None))
-                .chain(reps.zip(defaults))
-                .unzip()
-        };
-        let mut body: Vec<Stmt> = reps
-            .iter()
-            .enumerate()
-            .skip(1)
-            .map(|(i, rep)| Stmt::SetField {
-                object: param(0, Rep::Object(class)),
-                class,
-                field: u32::try_from(i - 1).expect("a field of a struct"),
-                value: param(i, *rep),
+                .chain(params)
+                .unzip();
+        let mut body: Vec<Stmt> = (values.into_iter().enumerate())
+            .filter_map(|(i, value)| {
+                Some(Stmt::SetField {
+                    object: param(0, Rep::Object(class)),
+                    class,
+                    field: u32::try_from(i).expect("a field of a struct"),
+                    value: value?,
+                })
             })
             .collect();
         body.push(Stmt::Return(Some(Expr::None)));
@@ -4155,16 +4201,66 @@ impl<'a, 'db> Lowering<'a, 'db> {
         call: &ast::ExprCall,
         class: ClassId,
     ) -> Result<Vec<ArgBinding>, Error> {
-        let names: Vec<String> = self
-            .classes
-            .borrow()
-            .get(class)
-            .fields
-            .iter()
-            .map(|(name, _)| name.clone())
-            .collect();
+        let names: Vec<String> = {
+            let classes = self.classes.borrow();
+            let declared = classes.get(class);
+            (self.fields_where(class, |options| options.init).into_iter())
+                .map(|i| declared.fields.get(i).expect("a field").0.clone())
+                .collect()
+        };
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         self.bindings_by_name(call, &names)
+    }
+
+    /// The index of each field of `class`, a dataclass, whose options
+    /// `keep` takes.
+    pub(super) fn fields_where(
+        &self,
+        class: ClassId,
+        keep: impl Fn(FieldOptions) -> bool,
+    ) -> Vec<usize> {
+        let classes = self.classes.borrow();
+        let options = &classes.get(class).field_options;
+        (0..options.len())
+            .filter(|i| keep(*options.get(*i).expect("the options of a field")))
+            .collect()
+    }
+
+    /// The parameters of the `__init__` of `class`, a dataclass, as the
+    /// rep and the default of each one, together with the value that the
+    /// code of the `__init__` gives each field, where `param` gives the
+    /// parameter at an index. The code leaves a field with `init=False`
+    /// alone, and `None` stands for it. Such a field reads the default
+    /// from the class, which an object takes as the first value.
+    fn init_params(&self, class: ClassId, param: impl Fn(usize, Rep) -> Expr) -> InitParams {
+        let classes = self.classes.borrow();
+        let declared = classes.get(class);
+        let mut params = Vec::new();
+        let mut values = Vec::new();
+        let fields = declared.fields.iter().zip(&declared.defaults);
+        for (((_, rep), default), options) in fields.zip(&declared.field_options) {
+            if options.init {
+                values.push(Some(param(params.len(), *rep)));
+                params.push((*rep, *default));
+            } else {
+                values.push(None);
+            }
+        }
+        (params, values)
+    }
+
+    /// The first value of the field at `field` of an object of `class`, a
+    /// dataclass, which the `__init__` leaves alone: the default that the
+    /// class holds.
+    fn class_value(&self, class: ClassId, field: usize) -> Expr {
+        let classes = self.classes.borrow();
+        let declared = classes.get(class);
+        let var = declared.defaults.get(field).copied().flatten();
+        Expr::Load {
+            place: Place::Global(var.expect("a field with init=False has a default")),
+            rep: declared.fields.get(field).expect("a field").1,
+            check: None,
+        }
     }
 
     /// The bindings of the checker for the arguments of `call`, with the
@@ -4253,21 +4349,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(func) = self.classes.borrow().get(class).init {
             return func;
         }
-        let reps: Vec<Rep> = self
-            .classes
-            .borrow()
-            .get(class)
-            .fields
-            .iter()
-            .map(|(_, rep)| *rep)
-            .collect();
-        let fields = reps
-            .iter()
-            .enumerate()
-            .map(|(i, rep)| param(i, *rep))
+        let (params, values) = self.init_params(class, param);
+        let (reps, defaults) = params.into_iter().unzip();
+        let fields = (values.into_iter().enumerate())
+            .map(|(i, value)| value.unwrap_or_else(|| self.class_value(class, i)))
             .collect();
         let body = vec![Stmt::Return(Some(Expr::New { class, fields }))];
-        let defaults = self.classes.borrow().get(class).defaults.clone();
         // CPython runs the `__init__` or the `__new__` that the class gets
         // in a frame, which counts against the limit of the recursion. The
         // body has no site, so the frame never shows in a traceback.
@@ -4427,25 +4514,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// [`Self::order_owner`], and any other value gives `NotImplemented`.
     fn order_body(&self, class: ClassId, op: CmpOp) -> Result<Vec<Stmt>, Error> {
         let owner = self.order_owner(class).expect("a class with an order");
-        let (def, fields) = {
-            let classes = self.classes.borrow();
-            let declared = classes.get(owner);
-            (declared.def(), declared.fields.len())
-        };
-        let mut reps = self.field_reps(class);
+        let def = self.classes.borrow().get(owner).def();
         // A subclass puts its own fields after the fields of the owner.
-        reps.truncate(fields);
+        let fields = self.fields_where(owner, |options| options.compare);
+        let reps = self.field_reps(class);
+        let reps = (fields.iter())
+            .map(|i| *reps.get(*i).expect("a field of the owner"))
+            .collect();
         let tuple = self.tuple_class(reps);
         let other = || param(1, Rep::Uniform);
         let theirs = || Expr::AsExact {
             value: Box::new(other()),
             class,
         };
-        let ours = (0..fields)
-            .map(|i| self.field_at(own(class), class, i))
+        let ours = (fields.iter())
+            .map(|i| self.field_at(own(class), class, *i))
             .collect();
-        let theirs = (0..fields)
-            .map(|i| self.field_at(theirs(), class, i))
+        let theirs = (fields.iter())
+            .map(|i| self.field_at(theirs(), class, *i))
             .collect();
         let order = self.tuple_order(def, tuple, tuple, op)?;
         let name = order_methods(op).expect("an order").0;
@@ -4705,9 +4791,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let shapes = self.classes.borrow().get(owner).shapes.clone();
         let site = self.dataclass_site(owner, "__eq__");
-        let equal = shapes
+        let compared = self.fields_where(owner, |options| options.compare);
+        let equal = compared
             .into_iter()
-            .enumerate()
+            .map(|i| (i, shapes.get(i).expect("a field").clone()))
             .map(|(i, shape)| {
                 let theirs = self.field_at(other(), class, i);
                 let field = u32::try_from(i).expect("fewer than 2^32 fields");
@@ -5134,12 +5221,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 _ if is_filler(i, stmt) => {}
                 // A `ClassVar` gives the class an attribute, not a field.
                 ast::Stmt::AnnAssign(node) if self.is_class_var(node) => {}
-                ast::Stmt::AnnAssign(ast::StmtAnnAssign {
-                    target,
-                    value,
-                    simple: true,
-                    ..
-                }) => {
+                ast::Stmt::AnnAssign(
+                    node @ ast::StmtAnnAssign {
+                        target,
+                        simple: true,
+                        ..
+                    },
+                ) => {
                     let ast::Expr::Name(name) = &**target else {
                         return Err(unsupported(stmt, "this statement in a dataclass"));
                     };
@@ -5147,7 +5235,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     if name.id.as_str() == "self" {
                         return Err(unsupported(stmt, "a field named self"));
                     }
-                    fields.push((name.id.as_str(), value.is_some()));
+                    fields.push((name.id.as_str(), self.has_default(node)?));
                 }
                 _ => return Err(unsupported(stmt, "this statement in a dataclass")),
             }
@@ -5158,7 +5246,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         for ancestor in self.ancestors(base) {
             for node in dataclass_fields(ancestor).filter(|node| !self.is_class_var(node)) {
                 let name = node.target.as_name_expr().expect("a name").id.as_str();
-                merge_field(&mut merged, name, node.value.is_some());
+                merge_field(&mut merged, name, self.has_default(node)?);
             }
         }
         for (name, default) in &fields {
@@ -5187,6 +5275,73 @@ impl<'a, 'db> Lowering<'a, 'db> {
             })
             .collect();
         Ok((own, methods))
+    }
+
+    /// The default of the field that `node` declares in the body of a
+    /// dataclass, together with its options. A call of `field` of
+    /// `dataclasses` gives them by its arguments, and any other value is
+    /// the default.
+    fn field_spec<'n>(
+        &self,
+        node: &'n ast::StmtAnnAssign,
+    ) -> Result<(Option<&'n ast::Expr>, FieldOptions), Error> {
+        let mut options = FieldOptions::default();
+        let Some(value) = node.value.as_deref() else {
+            return Ok((None, options));
+        };
+        let Some(call) = self.field_call(value) else {
+            return Ok((Some(value), options));
+        };
+        let refuse = || unsupported(call, "a field with these arguments");
+        if !call.arguments.args.is_empty() {
+            return Err(refuse());
+        }
+        let mut default = None;
+        for keyword in &call.arguments.keywords {
+            let name = keyword.arg.as_ref().map(ast::Identifier::as_str);
+            if name == Some("default") {
+                default = Some(&keyword.value);
+                continue;
+            }
+            let ast::Expr::BooleanLiteral(flag) = &keyword.value else {
+                return Err(refuse());
+            };
+            let option = match name {
+                Some("init") => &mut options.init,
+                Some("repr") => &mut options.repr,
+                Some("compare") => &mut options.compare,
+                // The checker reads `kw_only`, which changes the parameters
+                // of the `__init__` alone.
+                Some("kw_only") => continue,
+                _ => return Err(refuse()),
+            };
+            *option = flag.value;
+        }
+        if !options.init && default.is_none() {
+            return Err(unsupported(
+                call,
+                "a field with init=False and without a default",
+            ));
+        }
+        Ok((default, options))
+    }
+
+    /// The call of `field` of `dataclasses` that `value` is, through a name
+    /// that an import binds before it, and `None` for another value.
+    pub(super) fn field_call<'v>(&self, value: &'v ast::Expr) -> Option<&'v ast::ExprCall> {
+        let call = value.as_call_expr()?;
+        self.member_of("dataclasses", &call.func)
+            .is_some_and(|(imported, member)| {
+                member == "field" && self.imported_before(imported, value.start())
+            })
+            .then_some(call)
+    }
+
+    /// Returns `true` if the `__init__` of a dataclass may leave out the
+    /// field that `node` declares, `false` otherwise.
+    fn has_default(&self, node: &ast::StmtAnnAssign) -> Result<bool, Error> {
+        let (default, options) = self.field_spec(node)?;
+        Ok(default.is_some() || !options.init)
     }
 
     /// Returns `true` if the annotation of `node` is `ClassVar` of
