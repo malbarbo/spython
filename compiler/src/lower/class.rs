@@ -3491,7 +3491,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let repr = self.reserve(params, Rep::Str);
         // A field may hold an object of the class itself.
         self.classes.borrow_mut().get_mut(class).own_repr = Some(wrapper);
-        let (wrapper_site, repr_site) = self.repr_sites(fields.len());
+        let (wrapper_site, repr_site) = self.repr_sites(class);
         // The `wrapper` of `reprlib.recursive_repr` gives `...` for an
         // object whose `repr` runs.
         let call = generated_call(repr, vec![own(class)], Rep::Str, wrapper_site);
@@ -3628,11 +3628,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The site of the call in the function `wrapper` of `reprlib`, and the
-    /// site of the code of the `__repr__` of a dataclass with `fields`
-    /// fields. The module `dataclasses` writes the `__init__` and then the
-    /// `__repr__` in the same text, which puts the code of the `__repr__`
-    /// on the line 5 plus the number of lines of the code of `__init__`.
-    fn repr_sites(&self, fields: usize) -> (Site, Site) {
+    /// site of the code of the `__repr__` of `class`, a dataclass.
+    fn repr_sites(&self, class: ClassId) -> (Site, Site) {
         let wrapper = self.add_site(
             format!("{REPRLIB}\nwrapper"),
             21,
@@ -3640,14 +3637,39 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 "  File \"{REPRLIB}\", line 21, in wrapper\n    result = user_function(self)\n"
             ),
         );
-        let line = 5 + fields.max(1);
-        let repr = self.dataclass_site("__repr__", line);
+        let repr = self.dataclass_site(class, "__repr__");
         (wrapper, repr)
     }
 
-    /// The site at `line` of the function `name` that the module
-    /// `dataclasses` writes, whose text has the file `<string>`.
-    fn dataclass_site(&self, name: &str, line: usize) -> Site {
+    /// The line of the code of the method `name` in the text that the
+    /// module `dataclasses` writes for `class`. The text defines
+    /// `__create_fn__` on its first line, and then each method that the
+    /// decorator writes, in order.
+    fn dataclass_line(&self, class: ClassId, name: &str) -> usize {
+        // The `__init__` has `pass` when it assigns no field.
+        let init = self.classes.borrow().get(class).fields.len().max(1);
+        // Each method with its number of lines and the place of its code
+        // among them.
+        let methods = [
+            ("__init__", 1 + init, 2),
+            ("__repr__", 3, 3),
+            ("__eq__", 6, 5),
+        ];
+        let mut line = 1;
+        for (method, lines, code) in methods {
+            if method == name {
+                return line + code;
+            }
+            line += lines;
+        }
+        unreachable!("a method that the decorator writes")
+    }
+
+    /// The site of the code of the method `name` that the module
+    /// `dataclasses` writes for `class`, whose text has the file
+    /// `<string>`.
+    fn dataclass_site(&self, class: ClassId, name: &str) -> Site {
+        let line = self.dataclass_line(class, name);
         self.add_site(
             format!("<string>\n{name}"),
             line,
@@ -4517,8 +4539,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The function `__eq__` of `class`, a dataclass, as CPython 3.13
     /// writes it. Two objects are equal when they are the same object, or
     /// when each field of one is equal to the field of the other, in order.
-    /// The code is on the line 10 plus the number of lines of the code of
-    /// `__init__`, after the `__init__` and the `__repr__`.
     fn class_eq(&self, class: ClassId) -> Result<FuncId, Error> {
         if let Some(func) = self.classes.borrow().get(class).eq {
             return Ok(func);
@@ -4532,8 +4552,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let func = self.reserve(vec![object, object], Rep::Bool);
         // A field may hold an object of the class itself.
         self.classes.borrow_mut().get_mut(class).eq = Some(func);
-        let line = 10 + fields.len().max(1);
-        let site = self.dataclass_site("__eq__", line);
+        let site = self.dataclass_site(class, "__eq__");
         let other = || param(1, object);
         let same = fields
             .iter()
