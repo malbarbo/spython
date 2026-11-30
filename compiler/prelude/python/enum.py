@@ -6,8 +6,9 @@ from __spython_prelude__.list import List, ListIter
 
 
 class EnumType[M]:
-    """The class `name` of the program, with its members in the order of the class. The members
-    have the names of `names` and the values of `values`, in the same order."""
+    """The class `name` of the program, with its members in the order of the class and their
+    values in `values`. Each name of `names` gives the member of `named` in the same place, and a
+    member has a name for each later assignment of its value in the class."""
 
     name: str
     members: List[M]
@@ -16,7 +17,12 @@ class EnumType[M]:
     by_value: Dict[object, M]
 
     def __init__(
-        self, name: str, members: List[M], names: List[str], values: List[object]
+        self,
+        name: str,
+        members: List[M],
+        values: List[object],
+        names: List[str],
+        named: List[M],
     ) -> None:
         self.name = name
         self.members = members
@@ -24,8 +30,9 @@ class EnumType[M]:
         by_name: Dict[str, M] = Dict()
         by_value: Dict[object, M] = Dict()
         for i in range(len(members)):
-            by_name[names[i]] = members[i]
             by_value[values[i]] = members[i]
+        for i in range(len(names)):
+            by_name[names[i]] = named[i]
         self.by_name = by_name
         self.by_value = by_value
 

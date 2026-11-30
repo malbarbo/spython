@@ -180,7 +180,7 @@ impl<'a> Classes<'a> {
             // The members of an `Enum` are attributes of each member.
             || (declared.kind == Kind::Enum
                 && (names::ENUM_ATTRIBUTES.binary_search(&name).is_ok()
-                    || declared.members.iter().any(|member| member.name == name)))
+                    || declared.members.iter().any(|member| member.is_named(name))))
     }
 
     /// Returns `true` if the body of `class` or of a base gives the class
@@ -1000,6 +1000,17 @@ impl<'a> Method<'a> {
 pub(super) struct Member {
     pub name: String,
     pub value: Literal,
+    /// The names of the later assignments of the value in the class, which
+    /// give the member too.
+    pub aliases: Vec<String>,
+}
+
+impl Member {
+    /// Returns `true` if the class gives the member under `name`, `false`
+    /// otherwise.
+    pub fn is_named(&self, name: &str) -> bool {
+        self.name == name || self.aliases.iter().any(|alias| alias == name)
+    }
 }
 
 impl<'a, 'db> Lowering<'a, 'db> {
@@ -1648,7 +1659,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                             (classes.get(class).attributes.iter())
                                 .any(|attribute| attribute.name == name)
                         })
-                        || (classes.get(object).members.iter()).any(|member| member.name == name)
+                        || (classes.get(object).members.iter()).any(|member| member.is_named(name))
                 }) {
                     return Err(unsupported(
                         method.def,
@@ -2588,7 +2599,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .get(class)
             .members
             .iter()
-            .position(|member| member.name == attr.attr.as_str());
+            .position(|member| member.is_named(&attr.attr));
         let value = match member {
             Some(member) => Expr::Member {
                 class,
@@ -5696,15 +5707,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
             {
                 return Err(unsupported(stmt, "an Enum with values of two types"));
             }
-            if members.iter().any(|member| member.value == value) {
-                return Err(unsupported(
-                    stmt,
-                    "two members of an Enum with the same value",
-                ));
+            // A later name of a value is another name of the member.
+            if let Some(member) = members.iter_mut().find(|member| member.value == value) {
+                member.aliases.push(target.id.to_string());
+                continue;
             }
             members.push(Member {
                 name: target.id.to_string(),
                 value,
+                aliases: Vec::new(),
             });
         }
         // The checker reasons about another Enum when it computes a value

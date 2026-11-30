@@ -359,16 +359,6 @@ fn an_enum_outside_the_accepted_form_has_its_own_message() {
         ),
         (
             indoc! {"
-                from enum import Enum
-
-                class Cor(Enum):
-                    A = 1
-                    B = 1
-            "},
-            "two members of an Enum with the same value",
-        ),
-        (
-            indoc! {"
                 from enum import Enum, auto
 
                 class Cor(Enum):
@@ -749,4 +739,32 @@ fn a_call_of_an_enum_without_a_member_raises_in_enum_py() {
             "},
         );
     }
+}
+
+/// A later assignment of the value of a member gives the member another
+/// name, which the iteration, `len` and the `repr` leave out.
+#[test]
+fn an_alias_is_another_name_of_a_member() {
+    same_as_cpython(
+        "an_alias_is_another_name_of_a_member",
+        indoc! {"
+            from enum import Enum
+
+            class Cor(Enum):
+                A = 1
+                B = 2
+                C = 1
+                D = 3
+                E = 2
+
+            class Letra(Enum):
+                X = 'x'
+                Y = 'x'
+
+            print(Cor.C, repr(Cor.C), Cor.C is Cor.A, Cor.C.name, Cor.C.value)
+            print(list(Cor), len(Cor), Cor['C'], Cor(1), Cor.D, Letra.Y, list(Letra))
+            x = Cor
+            print(x.C, {Cor.A: 1, Cor.C: 2}, Cor.C == Cor.A, Cor.C in Cor)
+        "},
+    );
 }

@@ -45,32 +45,31 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.vars.borrow_mut().get_mut(var).flagged = true;
         let func = self.reserve(Vec::new(), rep);
         self.classes.borrow_mut().get_mut(class).value = Some(func);
-        let (name, count) = {
-            let classes = self.classes.borrow();
-            let declared = classes.get(class);
-            (declared.name().to_owned(), declared.members.len())
-        };
-        let uniform = |value| {
-            self.coerce(value, Rep::Uniform)
-                .expect("a member or a value as a uniform value")
-        };
-        let members = (0..count)
-            .map(|member| Expr::Member {
+        let name = self.classes.borrow().get(class).name().to_owned();
+        let member = |i: usize| {
+            let member = Expr::Member {
                 class,
-                member: u32::try_from(member).expect("fewer than 2^32 members"),
-            })
-            .map(uniform)
-            .collect();
-        let (names, values): (Vec<_>, Vec<_>) = (self.classes.borrow().get(class).members.iter())
-            .map(|member| {
-                (
-                    Expr::Str(member.name.clone()),
-                    uniform(literal(&member.value)),
-                )
-            })
-            .unzip();
+                member: u32::try_from(i).expect("fewer than 2^32 members"),
+            };
+            self.coerce(member, Rep::Uniform)
+                .expect("a member as a uniform value")
+        };
+        let (mut members, mut values, mut names, mut named) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for (i, declared) in self.classes.borrow().get(class).members.iter().enumerate() {
+            members.push(member(i));
+            values.push(
+                self.coerce(literal(&declared.value), Rep::Uniform)
+                    .expect("a value as a uniform value"),
+            );
+            for name in std::iter::once(&declared.name).chain(&declared.aliases) {
+                names.push(Expr::Str(name.clone()));
+                named.push(member(i));
+            }
+        }
         let list = self.prelude_class_named("list", "List");
-        let lists = [members, names, values].map(|items| self.list_from(list, items, Site::NONE));
+        let lists =
+            [members, values, names, named].map(|items| self.list_from(list, items, Site::NONE));
         let value = self.new_copy(
             self.enum_type(),
             std::iter::once(Expr::Str(name)).chain(lists).collect(),
@@ -108,7 +107,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let members = &classes.get(*id).members;
             let member = members
                 .iter()
-                .position(|member| member.name == attr.attr.as_str())?;
+                .position(|member| member.is_named(&attr.attr))?;
             Some((*id, member))
         });
         let Some((class, member)) = member else {
