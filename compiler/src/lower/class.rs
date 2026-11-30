@@ -48,6 +48,9 @@ pub(super) struct Classes<'a> {
     /// The class of each class of the checker.
     pub ids: HashMap<CheckerClass, ClassId>,
     pub list: Vec<Declared<'a>>,
+    /// `true` once the program declares a dataclass with `eq`, without
+    /// which no object compares by the `__eq__` of a decorator.
+    pub eq_dataclasses: bool,
     /// The classes whose objects the program makes, in a call of the class
     /// or as the members of an `Enum`.
     pub instantiated: HashSet<ClassId>,
@@ -1066,6 +1069,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             methods,
             ..Declared::new(kind, fields)
         });
+        if matches!(kind, Kind::Dataclass(options) if options.eq) {
+            classes.eq_dataclasses = true;
+        }
         if kind == Kind::Enum && !classes.get(id).members.is_empty() {
             classes.instantiated.insert(id);
         }
@@ -5062,6 +5068,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         rep: Rep,
         shape: impl FnOnce() -> Option<Shape>,
     ) -> Vec<ClassId> {
+        if !self.classes.borrow().eq_dataclasses {
+            return Vec::new();
+        }
         match rep {
             Rep::Object(class) | Rep::ObjectOrNone(class) => {
                 let mut classes = self.classes.borrow().descendants(class);
