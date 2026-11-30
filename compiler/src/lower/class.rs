@@ -566,6 +566,10 @@ pub(super) struct Declared<'a> {
     pub defaults: Vec<Option<VarId>>,
     /// The options of each field, which `field()` gives in a dataclass.
     pub field_options: Vec<FieldOptions>,
+    /// The name of each field and of each `InitVar` of a dataclass, those
+    /// of its bases first, as the `__init__` takes them, and whether the
+    /// `__init__` may leave it out.
+    pub init_order: Vec<(&'a str, bool)>,
     /// The attributes that the body of a class of [`Kind::Plain`] assigns.
     pub attributes: Vec<Attribute>,
     /// What the class copies, for a copy of a generic class of the prelude.
@@ -607,6 +611,7 @@ impl Declared<'_> {
             repr_or_none: None,
             defaults: Vec::new(),
             field_options: Vec::new(),
+            init_order: Vec::new(),
             attributes: Vec::new(),
             copy: None,
         }
@@ -842,6 +847,17 @@ impl Options {
     }
 }
 
+/// The form of a dataclass, as [`Lowering::dataclass_form`] gives it.
+struct DataclassForm<'a> {
+    /// The name and the type of each field of the body.
+    checked: Checked,
+    /// The name and the type of each `InitVar` of the body.
+    init_vars: Checked,
+    methods: Vec<Method<'a>>,
+    /// What [`Declared::init_order`] holds.
+    init_order: Vec<(&'a str, bool)>,
+}
+
 /// The parameters of the `__init__` of a dataclass, as
 /// [`Lowering::init_params`] gives them.
 struct InitParams {
@@ -995,6 +1011,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut implicit = Vec::new();
         let mut unset = Vec::new();
         let mut own_init_vars = Vec::new();
+        let mut init_order = Vec::new();
         let (kind, checked, fields, members, methods) = if self.is_named_tuple(def) {
             if options.is_some() {
                 return Err(unsupported(def, "a NamedTuple with a decorator"));
@@ -1002,8 +1019,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let (checked, methods) = self.named_tuple_form(def)?;
             (Kind::NamedTuple, checked, Vec::new(), Vec::new(), methods)
         } else if let Some(options) = options {
-            let (checked, init_vars, methods) = self.dataclass_form(def, &info, base, options)?;
-            own_init_vars = init_vars;
+            let form = self.dataclass_form(def, &info, base, options)?;
+            own_init_vars = form.init_vars;
+            init_order = form.init_order;
+            let (checked, methods) = (form.checked, form.methods);
             let kind = Kind::Dataclass(options);
             (kind, checked, Vec::new(), Vec::new(), methods)
         } else if base.is_some() || self.has_no_base(def, &info) {
@@ -1037,6 +1056,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             init_calls,
             checked,
             own_init_vars,
+            init_order,
             implicit,
             unset,
             members,
@@ -5782,17 +5802,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Checks that `def`, a class with a decorator, with `base` or without
     /// a base, has the form of a dataclass that the compiler takes, and
-    /// gives the name and the type of each field of its body, the name and
-    /// the type of each `InitVar` of its body, and its methods. `info` is
-    /// what the checker gives for the class, and `options` are the options
-    /// of its decorator.
+    /// gives its fields, its `InitVar`s and its methods. `info` is what the
+    /// checker gives for the class, and `options` are the options of its
+    /// decorator.
     fn dataclass_form(
         &self,
         def: &'a ast::StmtClassDef,
         info: &ClassInfo,
         base: Option<ClassId>,
         options: Options,
-    ) -> Result<(Checked, Checked, Vec<Method<'a>>), Error> {
+    ) -> Result<DataclassForm<'a>, Error> {
         if def.type_params.is_some() || (base.is_none() && !self.has_no_base(def, info)) {
             return Err(unsupported(def, "a dataclass with a base"));
         }
@@ -5863,21 +5882,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         }
         // The fields of the base come first, and a field that the class
-        // declares again keeps its place with the default of the class.
-        let mut merged: Vec<(&str, bool)> = Vec::new();
-        let dataclasses = (base.into_iter())
-            .flat_map(|base| self.classes.borrow().chain(base).collect::<Vec<_>>())
-            .filter(|class| self.is_dataclass(*class))
-            .map(|class| self.classes.borrow().get(class).def())
-            .collect::<Vec<_>>();
-        for ancestor in dataclasses.into_iter().rev() {
-            for node in dataclass_fields(ancestor)
-                .filter(|node| !self.is_class_var(node) && !self.is_kw_only(node))
-            {
-                let name = node.target.as_name_expr().expect("a name").id.as_str();
-                merge_field(&mut merged, name, self.has_default(node)?);
-            }
-        }
+        // declares again keeps its place with the default of the class. A
+        // class without a decorator takes the fields of its base.
+        let mut merged = {
+            let classes = self.classes.borrow();
+            (base.into_iter())
+                .flat_map(|base| classes.chain(base))
+                .find(|class| classes.get(*class).kind.is_dataclass())
+                .map(|class| classes.get(class).init_order.clone())
+                .unwrap_or_default()
+        };
         for (name, default) in &fields {
             merge_field(&mut merged, name, *default);
         }
@@ -5904,7 +5918,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .map(|(name, _)| shape(name))
             .collect();
         let init_vars = init_vars.into_iter().map(shape).collect();
-        Ok((own, init_vars, methods))
+        Ok(DataclassForm {
+            checked: own,
+            init_vars,
+            methods,
+            init_order: merged,
+        })
     }
 
     /// The default of the field that `node` declares in the body of a
