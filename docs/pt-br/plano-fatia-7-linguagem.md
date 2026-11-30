@@ -1716,17 +1716,33 @@ testa se um operando é um `IntFlag` e chama o operador do `enum.py`. Só
 um programa com `IntFlag` emite o teste. O resto do `IntFlag` é o do
 `IntEnum`.
 
-O `auto()` de um `Flag` dá as potências de 2. O fork do `ty` dá a
-contagem mais 1, e o compilador recusa o `auto()` num `Flag` até a
-correção do fork, que espera a decisão do usuário.
+O `auto()` de um `Flag` dá as potências de 2. O usuário decidiu corrigir
+o fork do `ty`, que dava a contagem mais 1 e dava ao `Self` de um método
+de um pseudo-membro o tipo do membro. Os dois commits do fork estão em
+`spython-0.5`.
+
+O compilador recusa um membro negativo num `Flag`, um bit que só um
+membro de vários bits tem, e um operador entre flags de duas classes.
+Entre `IntFlag`s de duas classes que passam por um `int`, o programa
+para ao rodar.
 
 #### O resto do item
 
 Um membro com valor de tupla e `__init__`, como `TERRA = (5.97e24,
 6.37e6)`, tem os campos que o `__init__` atribui, e o `value` é a tupla.
+O valor de tupla é um literal que o emissor monta num global. O
+`__init__` só entra num `Enum` simples, e roda para cada membro no
+comando `class`, com os quadros do `enum.py`. Os campos vêm dos
+atributos que o `__init__` atribui, e o compilador recusa um apelido
+numa classe com `__init__`, um `__init__` que pode deixar um campo sem
+valor e os nomes `name` e `value`.
 
 O `TypedDict` é, ao rodar, um `dict` com chaves `str` e valores na forma
-uniforme. A leitura de uma chave usa o tipo que o `ty` dá a ela.
+uniforme. O usuário decidiu que o fork do `ty` dá ao `TypedDict` a forma
+`dict[str, object]`, e a leitura de uma chave estreita para o tipo que o
+`ty` dá a ela. O comando `class` dá um global de tipo, como o `NewType`,
+e a chamada da classe faz um `dict` como a chamada de `dict`. A classe
+como valor fica recusada até o item 37.
 
 #### Os commits
 
@@ -1739,6 +1755,11 @@ uniforme. A leitura de uma chave usa o tipo que o `ty` dá a ela.
 7. `compiler: dispatch the bit operators of a uniform to IntFlag`
 8. `compiler: take a member of an Enum with a tuple and __init__`
 9. `compiler: take TypedDict as a dict with keys of str`
+
+O commit 8 virou dois, um para o valor de tupla e outro para o
+`__init__`. O 6 veio depois do commit do lock que traz o fork corrigido
+para o `Flag`, e o 9 depois do commit do lock que traz a forma do
+`TypedDict`.
 
 O commit 2 vem antes do 3, porque a descida sozinha emitiria membros que
 o `unbox_int` lê como 0. Cada commit tira das sondas as que passam a dar
