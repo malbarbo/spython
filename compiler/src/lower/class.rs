@@ -3849,7 +3849,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 "  File \"{REPRLIB}\", line 21, in wrapper\n    result = user_function(self)\n"
             ),
         );
-        let repr = self.dataclass_site(class, "__repr__");
+        let repr = self.dataclass_site(class, "__repr__", 0);
         (wrapper, repr)
     }
 
@@ -3874,11 +3874,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         unreachable!("a method that the decorator writes")
     }
 
-    /// The site of the code of the method `name` that the module
-    /// `dataclasses` writes for `class`, whose text has the file
-    /// `<string>`.
-    pub(super) fn dataclass_site(&self, class: ClassId, name: &str) -> Site {
-        let line = self.dataclass_line(class, name);
+    /// The site of the line `line` of the code of the method `name` that
+    /// the module `dataclasses` writes for `class`, from 0. The text of the
+    /// method has the file `<string>`.
+    pub(super) fn dataclass_site(&self, class: ClassId, name: &str, line: usize) -> Site {
+        let line = self.dataclass_line(class, name) + line;
         self.add_site(
             format!("<string>\n{name}"),
             line,
@@ -4408,7 +4408,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut values = Vec::new();
         let mut line = 0;
         for (rep, default, options) in fields {
-            let site = || self.init_site(class, line);
+            let site = || self.dataclass_site(class, "__init__", line);
             let value = match (options.init, options.factory) {
                 (true, false) => Some(param(params.len(), rep)),
                 (true, true) => {
@@ -4601,7 +4601,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn post_init_call(&self, class: ClassId, object: Expr, init_vars: Vec<Expr>) -> Option<Expr> {
         let method = self.method(class, "__post_init__")?;
         let func = self.method_slot(class, method);
-        let site = self.init_site(class, self.assigned_fields(class));
+        let site = self.dataclass_site(class, "__init__", self.assigned_fields(class));
         // The checker proves that each parameter after the `InitVar`s has a
         // default.
         let sig = self.funcs.borrow().get(func).clone();
@@ -4628,17 +4628,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn assigned_fields(&self, class: ClassId) -> usize {
         self.fields_where(class, |options| options.init || options.factory)
             .len()
-    }
-
-    /// The site of the line `line` of the code of the `__init__` that the
-    /// module `dataclasses` writes for `class`, from 0.
-    fn init_site(&self, class: ClassId, line: usize) -> Site {
-        let line = self.dataclass_line(class, "__init__") + line;
-        self.add_site(
-            "<string>\n__init__".to_owned(),
-            line,
-            format!("  File \"<string>\", line {line}, in __init__\n"),
-        )
     }
 
     /// The class of the `list`, the `dict` or the `set` that a factory of
@@ -5165,7 +5154,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             order,
             vec![self.new_tuple(tuple, ours), self.new_tuple(tuple, theirs)],
             Rep::Bool,
-            self.dataclass_site(owner, name),
+            self.dataclass_site(owner, name, 0),
         );
         Ok(vec![
             Stmt::If {
@@ -5416,7 +5405,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Ok(func);
         };
         let shapes = self.classes.borrow().get(owner).shapes.clone();
-        let site = self.dataclass_site(owner, "__eq__");
+        let site = self.dataclass_site(owner, "__eq__", 0);
         let compared = self.fields_where(owner, |options| options.compare);
         let equal = compared
             .into_iter()

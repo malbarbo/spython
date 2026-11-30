@@ -321,7 +321,7 @@ impl Lowering<'_, '_> {
         // The `__hash__` that the module `dataclasses` writes has a frame.
         let frame = self.is_dataclass(owner);
         let site = if frame {
-            self.dataclass_site(owner, "__hash__")
+            self.dataclass_site(owner, "__hash__", 0)
         } else {
             Site::NONE
         };
