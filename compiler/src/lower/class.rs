@@ -328,6 +328,10 @@ impl<'a> Classes<'a> {
             "__init__" | "__repr__" => true,
             "__eq__" => options.eq,
             "__lt__" | "__le__" | "__gt__" | "__ge__" => options.order,
+            "__setattr__" | "__delattr__" => options.frozen,
+            // With `eq` and without `frozen`, the decorator sets `__hash__`
+            // to `None`.
+            "__hash__" => options.eq || options.unsafe_hash,
             _ => false,
         }
     }

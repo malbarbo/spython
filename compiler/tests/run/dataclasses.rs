@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{run, same_as_cpython, unsupported};
+use super::{run, same_as_cpython, unsupported, unsupported_at};
 
 #[test]
 fn a_dataclass_of_the_accepted_form_runs() {
@@ -2413,5 +2413,28 @@ fn a_class_var_of_a_dataclass_is_not_a_field() {
             P.limite = 4
             print(P.limite, b.limite)
         "},
+    );
+}
+
+/// The decorator writes `__hash__` in the place of the one of a base, so
+/// the compiler refuses a call of it rather than call the one of the base.
+#[test]
+fn the_decorator_hides_the_hash_of_a_base() {
+    let source = indoc! {"
+        from dataclasses import dataclass
+
+        class B:
+            def __hash__(self) -> int:
+                return 5
+
+        @dataclass(frozen=True)
+        class A(B):
+            x: int
+
+        print(A(1).__hash__() == 5)
+    "};
+    assert_eq!(
+        unsupported_at(source),
+        ("a call of this method".to_owned(), "A(1).__hash__()")
     );
 }
