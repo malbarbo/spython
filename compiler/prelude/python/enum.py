@@ -1,7 +1,7 @@
 """The class of an `Enum` as a value, which follows `EnumType` of `enum.py` in CPython 3.13."""
 
 from __spython_prelude__.dict import Dict
-from __spython_prelude__.intrinsics import same_class
+from __spython_prelude__.intrinsics import same_class, widen
 from __spython_prelude__.list import List, ListIter
 
 
@@ -13,6 +13,7 @@ class EnumType[M]:
     members: List[M]
     values: List[object]
     by_name: Dict[str, M]
+    by_value: Dict[object, M]
 
     def __init__(
         self, name: str, members: List[M], names: List[str], values: List[object]
@@ -21,9 +22,12 @@ class EnumType[M]:
         self.members = members
         self.values = values
         by_name: Dict[str, M] = Dict()
+        by_value: Dict[object, M] = Dict()
         for i in range(len(members)):
             by_name[names[i]] = members[i]
+            by_value[values[i]] = members[i]
         self.by_name = by_name
+        self.by_value = by_value
 
     def __bool__(self) -> bool:
         """A class is true, even an `Enum` without members."""
@@ -44,6 +48,20 @@ class EnumType[M]:
 
     def __getitem__(self, name: str) -> M:
         return self.by_name[name]
+
+    def call(self, value: object) -> M:
+        """The member that `Cor(value)` gives. The class has members."""
+        return self.new(value)
+
+    def new(self, value: object) -> M:
+        """The member that is `value` or whose value `value` is, as `Enum.__new__` gives it. The
+        compiler passes no value without a `hash`."""
+        if same_class(self.members[0], value):
+            return widen(value)
+        member = self.by_value.get_or_none(value)
+        if member is None:
+            raise ValueError(repr(value) + " is not a valid " + self.name)
+        return member
 
     def __repr__(self) -> str:
         return "<enum '" + self.name + "'>"

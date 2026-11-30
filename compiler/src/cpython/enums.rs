@@ -7,12 +7,24 @@ pub(crate) const ENUM: &str = "/usr/lib/python3.13/enum.py";
 /// function of `enum.py`, by its name in the prelude, with the name of the
 /// function of `enum.py`, the line of the frame and the code of the line.
 /// A method of the prelude raises only at that line.
-pub(crate) const FRAMES: [(&str, &str, usize, &str); 1] = [(
-    "__getitem__",
-    "__getitem__",
-    793,
-    concat!(
-        "    return cls._member_map_[name]\n",
-        "           ~~~~~~~~~~~~~~~~^^^^^^\n",
+pub(crate) const FRAMES: [(&str, &str, usize, &str); 3] = [
+    (
+        "call",
+        "__call__",
+        726,
+        concat!(
+            "    return cls.__new__(cls, value)\n",
+            "           ~~~~~~~~~~~^^^^^^^^^^^^\n",
+        ),
     ),
-)];
+    ("new", "__new__", 1203, "    raise ve_exc\n"),
+    (
+        "__getitem__",
+        "__getitem__",
+        793,
+        concat!(
+            "    return cls._member_map_[name]\n",
+            "           ~~~~~~~~~~~~~~~~^^^^^^\n",
+        ),
+    ),
+];

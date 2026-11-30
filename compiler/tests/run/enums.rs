@@ -424,6 +424,28 @@ fn an_enum_outside_the_accepted_form_has_its_own_message() {
             indoc! {"
                 from enum import Enum
 
+                class Vazio(Enum):
+                    pass
+
+                print(Vazio(1))
+            "},
+            "this call of an Enum",
+        ),
+        (
+            indoc! {"
+                from enum import Enum
+
+                class Cor(Enum):
+                    A = 1
+
+                print(Cor([1]))
+            "},
+            "an argument of this type for an Enum",
+        ),
+        (
+            indoc! {"
+                from enum import Enum
+
                 class Cor(Enum):
                     A = 1
 
@@ -674,4 +696,57 @@ fn brackets_without_a_member_raise_in_enum_py() {
             print(f())
         "},
     );
+}
+
+/// A call of the class gives the member that is its argument or whose
+/// value is equal to it.
+#[test]
+fn a_call_of_an_enum_finds_a_member_by_its_value() {
+    same_as_cpython(
+        "a_call_of_an_enum_finds_a_member_by_its_value",
+        indoc! {"
+            from enum import Enum
+
+            class Cor(Enum):
+                A = 1
+                B = 2
+
+            class Letra(Enum):
+                X = 'x'
+
+            def letra(v: int | str) -> Letra:
+                return Letra(v)
+
+            print(Cor(2), Cor(Cor.A), Cor(1.0), Cor(True), Letra('x'), letra('x'))
+            x = Cor
+            print(x(1), Cor(2) is Cor.B)
+        "},
+    );
+}
+
+/// The `ValueError` of a value without a member has the frames of
+/// `enum.py`.
+#[test]
+fn a_call_of_an_enum_without_a_member_raises_in_enum_py() {
+    for (name, call) in [
+        ("a_call_of_an_enum_without_the_int_raises", "Cor(5)"),
+        ("a_call_of_an_enum_without_the_str_raises", "Cor('a')"),
+        ("a_call_of_an_enum_without_the_bool_raises", "Cor(False)"),
+        ("a_call_of_an_enum_with_none_raises", "Cor(None)"),
+    ] {
+        same_as_cpython(
+            name,
+            &formatdoc! {"
+                from enum import Enum
+
+                class Cor(Enum):
+                    A = 1
+
+                def f() -> Cor:
+                    return {call}
+
+                print(f())
+            "},
+        );
+    }
 }

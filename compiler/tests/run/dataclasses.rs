@@ -1779,17 +1779,6 @@ fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
         ),
         (
             indoc! {"
-                from enum import Enum
-
-                class Cor(Enum):
-                    A = 1
-
-                print(Cor(1) is Cor.A)
-            "},
-            "a call of this class",
-        ),
-        (
-            indoc! {"
                 from dataclasses import dataclass
 
                 x = 1

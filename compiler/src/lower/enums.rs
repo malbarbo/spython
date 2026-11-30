@@ -2,7 +2,8 @@
 //! prelude.
 
 use ruff_python_ast as ast;
-use ty_python_semantic::types::lowering::ClassId as CheckerClass;
+use ruff_text_size::Ranged;
+use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
 use super::class::{generated_call, load_global};
 use super::{Error, Lowering, unsupported};
@@ -120,6 +121,66 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 member: u32::try_from(member).expect("fewer than 2^32 members"),
             }),
         })
+    }
+
+    /// The `Enum` that `func`, the callee of a call, reads as a value, and
+    /// `None` for another callee.
+    pub(super) fn enum_class_of(&self, func: &ast::Expr) -> Option<ClassId> {
+        let Some(Shape::Class(class)) = expr_shape(self.model(), func) else {
+            return None;
+        };
+        let class = self.classes.borrow().ids.get(&class).copied()?;
+        self.is_enum(class).then_some(class)
+    }
+
+    /// `call`, a call of `class`, an `Enum`, which gives the member that
+    /// is its argument or whose value is equal to it. The compiler takes an
+    /// argument of a builtin type with a `hash` or a member of the class,
+    /// which `Enum.__new__` finds in a `dict`. An `Enum` without members
+    /// makes a new class, which the compiler does not do.
+    pub(super) fn enum_call(&self, call: &ast::ExprCall, class: ClassId) -> Result<Expr, Error> {
+        let what = "this call of an Enum";
+        let ([arg], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
+            return Err(unsupported(call, what));
+        };
+        if arg.is_starred_expr() || self.classes.borrow().get(class).members.is_empty() {
+            return Err(unsupported(call, what));
+        }
+        if !expr_shape(self.model(), arg).is_some_and(|shape| self.finds_member(&shape, class)) {
+            return Err(unsupported(arg, "an argument of this type for an Enum"));
+        }
+        let receiver = self.expr(&call.func)?;
+        let value = self.expr(arg)?;
+        let value = self
+            .coerce(value, Rep::Uniform)
+            .expect("a value of a builtin type or a member as a uniform value");
+        let func = self
+            .method_func(self.enum_type(), "call")
+            .expect("EnumType has call");
+        let site = self.site(call.range());
+        let member = self.call_own(func, receiver, vec![value], site);
+        Ok(self.narrow(member, Rep::Object(class), site))
+    }
+
+    /// Returns `true` if each value of `shape` is a value of `int`,
+    /// `float`, `bool` or `str`, `None` or a member of `class`, `false`
+    /// otherwise.
+    fn finds_member(&self, shape: &Shape, class: ClassId) -> bool {
+        match shape {
+            Shape::Int
+            | Shape::IntLit(_)
+            | Shape::Float
+            | Shape::Bool
+            | Shape::BoolLit(_)
+            | Shape::Str
+            | Shape::StrLit(_)
+            | Shape::None => true,
+            Shape::Instance(member, _) | Shape::EnumMember(member, _) => {
+                self.classes.borrow().ids.get(member) == Some(&class)
+            }
+            Shape::Union(shapes) => shapes.iter().all(|shape| self.finds_member(shape, class)),
+            _ => false,
+        }
     }
 }
 

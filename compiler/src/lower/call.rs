@@ -26,6 +26,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let ast::Expr::Attribute(attr) = &*call.func {
             return self.method_call(call, attr);
         }
+        if let Some(class) = self.enum_class_of(&call.func) {
+            return self.enum_call(call, class);
+        }
         let ast::Expr::Name(name) = &*call.func else {
             return self.call_value(call);
         };
