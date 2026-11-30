@@ -740,10 +740,21 @@ impl Kind {
 }
 
 /// The arguments of the decorator of a dataclass that the compiler takes.
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Options {
+    /// `false` for `eq=False`, whose objects compare by their identity.
+    pub eq: bool,
     /// `true` for `frozen=True`, whose fields keep their first value.
     pub frozen: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            eq: true,
+            frozen: false,
+        }
+    }
 }
 
 /// A method of a class, with its function once
@@ -3646,17 +3657,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `__create_fn__` on its first line, and then each method that the
     /// decorator writes, in order.
     fn dataclass_line(&self, class: ClassId, name: &str) -> usize {
-        // The `__init__` has `pass` when it assigns no field.
-        let init = self.classes.borrow().get(class).fields.len().max(1);
+        let (init, options) = {
+            let classes = self.classes.borrow();
+            let declared = classes.get(class);
+            let Kind::Dataclass(options) = declared.kind else {
+                unreachable!("a dataclass")
+            };
+            // The `__init__` has `pass` when it assigns no field.
+            (declared.fields.len().max(1), options)
+        };
         // Each method with its number of lines and the place of its code
         // among them.
         let methods = [
-            ("__init__", 1 + init, 2),
-            ("__repr__", 3, 3),
-            ("__eq__", 6, 5),
+            Some(("__init__", 1 + init, 2)),
+            Some(("__repr__", 3, 3)),
+            options.eq.then_some(("__eq__", 6, 5)),
         ];
         let mut line = 1;
-        for (method, lines, code) in methods {
+        for (method, lines, code) in methods.into_iter().flatten() {
             if method == name {
                 return line + code;
             }
@@ -4304,8 +4322,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.dataclasses_in(lowered.rep(), || expr_shape(self.model(), *node))
     }
 
-    /// The dataclasses whose objects a value of `rep` may be, where `shape`
-    /// gives the type of a uniform value.
+    /// The dataclasses with an `__eq__` of the decorator whose objects a
+    /// value of `rep` may be, where `shape` gives the type of a uniform
+    /// value.
     pub(super) fn dataclasses_in(
         &self,
         rep: Rep,
@@ -4313,11 +4332,23 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Vec<ClassId> {
         match rep {
             Rep::Object(class) | Rep::ObjectOrNone(class) if self.is_dataclass(class) => {
-                self.descendants(class)
+                let mut classes = self.descendants(class);
+                classes.retain(|class| self.eq_owner(*class).is_some());
+                classes
             }
             Rep::Uniform => self.uniform_dataclasses(shape()),
             _ => Vec::new(),
         }
+    }
+
+    /// The dataclass whose `__eq__` an object of exactly `class` takes,
+    /// the first class of its chain whose decorator writes one, and `None`
+    /// when the object compares by its identity.
+    pub(super) fn eq_owner(&self, class: ClassId) -> Option<ClassId> {
+        let classes = self.classes.borrow();
+        classes.chain(class).find(
+            |class| matches!(classes.get(*class).kind, Kind::Dataclass(options) if options.eq),
+        )
     }
 
     /// Returns `true` if `class` is the `object` of the builtins, `false`
@@ -4421,10 +4452,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
-    /// The dataclasses that a uniform value of `shape` may be, in the order
-    /// of their ids.
+    /// The dataclasses with an `__eq__` of the decorator that a uniform
+    /// value of `shape` may be, in the order of their ids.
     pub(super) fn uniform_dataclasses(&self, shape: Option<Shape>) -> Vec<ClassId> {
-        self.uniform_classes(shape, |class| self.is_dataclass(class))
+        self.uniform_classes(shape, |class| self.eq_owner(class).is_some())
     }
 
     /// Declares the `__eq__` of each copy of a generic class of the prelude
@@ -4536,29 +4567,31 @@ impl<'a, 'db> Lowering<'a, 'db> {
         })
     }
 
-    /// The function `__eq__` of `class`, a dataclass, as CPython 3.13
-    /// writes it. Two objects are equal when they are the same object, or
-    /// when each field of one is equal to the field of the other, in order.
+    /// The function `__eq__` of an object of exactly `class`, a dataclass,
+    /// as CPython 3.13 writes it. Two objects are equal when they are the
+    /// same object, or when each field of the class of [`Self::eq_owner`]
+    /// is equal in both, in order. Without that class, two objects are
+    /// equal when they are the same object.
     fn class_eq(&self, class: ClassId) -> Result<FuncId, Error> {
         if let Some(func) = self.classes.borrow().get(class).eq {
             return Ok(func);
         }
-        let (fields, shapes) = {
-            let classes = self.classes.borrow();
-            let declared = classes.get(class);
-            (declared.fields.clone(), declared.shapes.clone())
-        };
         let object = Rep::Object(class);
         let func = self.reserve(vec![object, object], Rep::Bool);
         // A field may hold an object of the class itself.
         self.classes.borrow_mut().get_mut(class).eq = Some(func);
-        let site = self.dataclass_site(class, "__eq__");
         let other = || param(1, object);
-        let same = fields
-            .iter()
-            .zip(shapes)
+        let same = Expr::Is(Box::new(own(class)), Box::new(other()));
+        let Some(owner) = self.eq_owner(class) else {
+            self.define(func, false, vec![Stmt::Return(Some(same))]);
+            return Ok(func);
+        };
+        let shapes = self.classes.borrow().get(owner).shapes.clone();
+        let site = self.dataclass_site(owner, "__eq__");
+        let equal = shapes
+            .into_iter()
             .enumerate()
-            .map(|(i, (_, shape))| {
+            .map(|(i, shape)| {
                 let theirs = self.field_at(other(), class, i);
                 let field = u32::try_from(i).expect("fewer than 2^32 fields");
                 self.field_eq(self.own_field(class, field), theirs, site, shape)
@@ -4566,11 +4599,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .collect::<Result<Vec<_>, Error>>()?
             .into_iter()
             .reduce(|before, eq| Expr::logic(LogicOp::And, before, eq));
-        let body = Expr::logic(
-            LogicOp::Or,
-            Expr::Is(Box::new(own(class)), Box::new(other())),
-            same.unwrap_or(Expr::Bool(true)),
-        );
+        let body = Expr::logic(LogicOp::Or, same, equal.unwrap_or(Expr::Bool(true)));
         self.define(func, true, vec![Stmt::Return(Some(body))]);
         Ok(func)
     }
@@ -4911,8 +4940,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Checks that the one decorator of `def` other than the markers of
     /// `typing` is `dataclass`, which the compiler takes without arguments
-    /// or with `frozen=True`, and returns its options. `None` when `def`
-    /// has no decorator other than the markers.
+    /// or with options of [`Options`] that are `True` or `False`, and
+    /// returns its options. `None` when `def` has no decorator other than
+    /// the markers.
     fn dataclass_decorator(&self, def: &ast::StmtClassDef) -> Result<Option<Options>, Error> {
         let mut decorators = def
             .decorator_list
@@ -4923,29 +4953,33 @@ impl<'a, 'db> Lowering<'a, 'db> {
             (Some(decorator), None) => &decorator.expression,
             _ => return Err(unsupported(def, "a class with these decorators")),
         };
-        let (func, frozen) = match decorator {
-            ast::Expr::Call(call) => match (&*call.arguments.args, &*call.arguments.keywords) {
-                ([], []) => (&*call.func, false),
-                ([], [keyword])
-                    if keyword
-                        .arg
-                        .as_ref()
-                        .is_some_and(|arg| arg.as_str() == "frozen")
-                        && matches!(
-                            keyword.value,
-                            ast::Expr::BooleanLiteral(ast::ExprBooleanLiteral { value: true, .. })
-                        ) =>
-                {
-                    (&*call.func, true)
-                }
-                _ => return Err(unsupported(decorator, "a dataclass with these arguments")),
-            },
-            func => (func, false),
+        let (func, arguments) = match decorator {
+            ast::Expr::Call(call) => (&*call.func, Some(&call.arguments)),
+            func => (func, None),
         };
         if !self.names_dataclass(def, func) {
             return Err(unsupported(decorator, "this decorator of a class"));
         }
-        Ok(Some(Options { frozen }))
+        let mut options = Options::default();
+        let Some(arguments) = arguments else {
+            return Ok(Some(options));
+        };
+        let refuse = || unsupported(decorator, "a dataclass with these arguments");
+        if !arguments.args.is_empty() {
+            return Err(refuse());
+        }
+        for keyword in &arguments.keywords {
+            let ast::Expr::BooleanLiteral(value) = &keyword.value else {
+                return Err(refuse());
+            };
+            let option = match keyword.arg.as_ref().map(ast::Identifier::as_str) {
+                Some("eq") => &mut options.eq,
+                Some("frozen") => &mut options.frozen,
+                _ => return Err(refuse()),
+            };
+            *option = value.value;
+        }
+        Ok(Some(options))
     }
 
     /// Checks that `def`, a class with a decorator, with `base` or without

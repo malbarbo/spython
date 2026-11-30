@@ -225,8 +225,8 @@ impl Lowering<'_, '_> {
 
     /// Where the `hash` of an object of exactly `class` comes from, the
     /// first class of its chain that says it. A `__hash__` of the body
-    /// says it. The decorator of a dataclass gives a frozen one the `hash`
-    /// of its fields and takes it away from the others, and an `Enum`
+    /// says it. The decorator of a dataclass with `eq` gives a frozen one
+    /// the `hash` of its fields and takes it away from the others, and an `Enum`
     /// gives its members the `hash` of their names. A body with `__eq__`
     /// and without `__hash__` takes the `hash` away.
     fn hash_source(&self, class: ClassId) -> Source {
@@ -241,10 +241,12 @@ impl Lowering<'_, '_> {
             }
             let eq = classes.own_method(class, "__eq__").is_some();
             match classes.get(class).kind {
-                Kind::Dataclass(Options { frozen: true }) | Kind::Tuple | Kind::NamedTuple => {
-                    return Source::Fields(class);
-                }
-                Kind::Dataclass(Options { frozen: false }) => return Source::Unhashable,
+                Kind::Tuple | Kind::NamedTuple => return Source::Fields(class),
+                // The table `_hash_action` of the module `dataclasses`. A
+                // class with `eq=False` keeps the `hash` of its base.
+                Kind::Dataclass(Options { eq: false, .. }) => {}
+                Kind::Dataclass(Options { frozen: true, .. }) => return Source::Fields(class),
+                Kind::Dataclass(_) => return Source::Unhashable,
                 Kind::Enum | Kind::Plain if eq => return Source::Unhashable,
                 Kind::Enum => return Source::Name(class),
                 Kind::Plain => {}

@@ -1249,7 +1249,7 @@ impl Lowering<'_, '_> {
         let dataclasses = |value: &Expr, classes: Vec<ClassId>| match value.rep() {
             Rep::Uniform => classes
                 .into_iter()
-                .filter(|class| self.is_dataclass(*class))
+                .filter(|class| self.eq_owner(*class).is_some())
                 .collect(),
             rep => self.dataclasses_in(rep, || None),
         };

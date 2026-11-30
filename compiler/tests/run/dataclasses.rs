@@ -810,6 +810,49 @@ fn a_frozen_dataclass_runs() {
     );
 }
 
+/// A dataclass with `eq=False` compares by identity, and a subclass takes
+/// the `__eq__` of the nearest dataclass that has one, with its fields and
+/// the line of its text.
+#[test]
+fn a_dataclass_with_eq_false_compares_by_identity() {
+    same_as_cpython(
+        "a_dataclass_with_eq_false_compares_by_identity",
+        indoc! {"
+            from dataclasses import dataclass
+
+            class V:
+                def __eq__(self, other: object) -> bool:
+                    raise ValueError('v')
+
+            @dataclass(eq=False)
+            class P:
+                x: int
+
+            @dataclass(frozen=False)
+            class Q(P):
+                v: V | None = None
+
+            @dataclass(eq=False)
+            class R(Q):
+                z: int = 0
+
+            @dataclass(eq=False, frozen=True)
+            class F:
+                x: int
+
+            p = P(1)
+            print(p == P(1), p == p, p != P(1), F(1) == F(1))
+            print(Q(1) == Q(1), R(1, None, 3) == R(1, None, 4), R(1) == R(2))
+            print(Q(1) == R(1), P(1) == Q(1))
+            xs: list[P] = [P(1), Q(1), R(1)]
+            print(xs[1] == Q(1), xs[2] == R(1), P(1) in xs, R(1, None, 5) in xs)
+            r = R(1, V())
+            print(r == r, R(1, V()) == R(2, V()))
+            print(R(1, V()) == R(1, V()))
+        "},
+    );
+}
+
 #[test]
 fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
     for (source, what) in [
@@ -838,7 +881,7 @@ fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
             indoc! {"
                 from dataclasses import dataclass
 
-                @dataclass(frozen=False)
+                @dataclass(repr=False)
                 class P:
                     x: int
             "},
