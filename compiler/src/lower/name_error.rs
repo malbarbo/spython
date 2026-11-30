@@ -28,18 +28,18 @@ impl<'a> Lowering<'a, '_> {
         let name = node.id.as_str();
         // CPython suggests `self.x` when `hasattr(self, "x")`, which runs
         // the getter of a `property` as it prints the traceback.
-        if let Some(scope) = self.scope.borrow().as_ref()
-            && let Some((_, Rep::Object(class))) = scope.self_var()
+        let self_class = (self.scope.borrow().as_ref()).and_then(|scope| match scope.self_var() {
+            Some((_, Rep::Object(class))) => Some(class),
+            _ => None,
+        });
+        let descendants = self_class.map(|class| self.classes.borrow().descendants(class));
+        if (descendants.iter().flatten())
+            .any(|object| self.classes.borrow().is_property(*object, name))
         {
-            let classes = self.classes.borrow();
-            if (classes.descendants(class).into_iter())
-                .any(|object| classes.is_property(object, name))
-            {
-                return Err(unsupported(
-                    node,
-                    "a name without a value that names a property of self",
-                ));
-            }
+            return Err(unsupported(
+                node,
+                "a name without a value that names a property of self",
+            ));
         }
         let mut scope = self.scope.borrow_mut();
         let mut module = self.vars.borrow_mut();
@@ -168,7 +168,7 @@ impl<'a> Lowering<'a, '_> {
         // while a global of the class has a value has the globals.
         let self_objects = scope.as_ref().and_then(|scope| match scope.self_var() {
             Some((binding, Rep::Object(class))) => {
-                let descendants = classes.descendants(class);
+                let descendants = descendants.expect("the classes of self");
                 let count = descendants.len();
                 let objects: Vec<(ClassId, Option<u32>, Vec<VarId>)> = (descendants.into_iter())
                     .filter_map(|object| {
