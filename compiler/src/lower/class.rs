@@ -980,7 +980,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let (checked, methods) = self.named_tuple_form(def)?;
             (Kind::NamedTuple, checked, Vec::new(), Vec::new(), methods)
         } else if let Some(options) = options {
-            let (checked, init_vars, methods) = self.dataclass_form(def, &info, base)?;
+            let (checked, init_vars, methods) = self.dataclass_form(def, &info, base, options)?;
             own_init_vars = init_vars;
             let kind = Kind::Dataclass(options);
             (kind, checked, Vec::new(), Vec::new(), methods)
@@ -5809,12 +5809,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// a base, has the form of a dataclass that the compiler takes, and
     /// gives the name and the type of each field of its body, the name and
     /// the type of each `InitVar` of its body, and its methods. `info` is
-    /// what the checker gives for the class.
+    /// what the checker gives for the class, and `options` are the options
+    /// of its decorator.
     fn dataclass_form(
         &self,
         def: &'a ast::StmtClassDef,
         info: &ClassInfo,
         base: Option<ClassId>,
+        options: Options,
     ) -> Result<(Checked, Checked, Vec<Method<'a>>), Error> {
         if def.type_params.is_some() || (base.is_none() && !self.has_no_base(def, info)) {
             return Err(unsupported(def, "a dataclass with a base"));
@@ -5843,10 +5845,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
                 // CPython raises `TypeError` for a `__hash__` of the body.
                 ast::Stmt::FunctionDef(method)
-                    if method.name.as_str() == "__hash__"
-                        && self
-                            .dataclass_decorator(def)?
-                            .is_some_and(|o| o.unsafe_hash) =>
+                    if method.name.as_str() == "__hash__" && options.unsafe_hash =>
                 {
                     return Err(unsupported(
                         method,
