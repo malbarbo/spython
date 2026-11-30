@@ -34,6 +34,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let callee = name.id.as_str();
         if let Some(var) = self.type_form(name) {
+            if self.typed_dicts.borrow().contains(callee) {
+                return self.typed_dict_call(call, name, var);
+            }
             // The alias of a class makes an object of the class, as
             // `list[int](xs)` copies `xs`, where a `NewType` gives back its
             // argument.
@@ -158,7 +161,27 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let value = self
             .coerce(value, rep)
             .ok_or_else(|| unsupported(arg, "an argument of this type"))?;
-        Ok(match check {
+        Ok(self.after_type_form(var, check, value))
+    }
+
+    /// `call` of `name`, a `TypedDict` in the global `var`, which makes a
+    /// `dict` from its arguments, as `dict` does. The read of `name`
+    /// raises `NameError` before the `class` statement.
+    fn typed_dict_call(
+        &self,
+        call: &ast::ExprCall,
+        name: &ast::ExprName,
+        var: VarId,
+    ) -> Result<Expr, Error> {
+        let check = self.global_check(name)?;
+        let value = self.dict_call(call)?;
+        Ok(self.after_type_form(var, check, value))
+    }
+
+    /// `value`, which runs after `check` of the global `var` of a type
+    /// form, or `value` alone when the global has a value there.
+    fn after_type_form(&self, var: VarId, check: Option<Check>, value: Expr) -> Expr {
+        match check {
             Some(check) => {
                 self.vars.borrow_mut().get_mut(var).flagged = true;
                 Expr::After {
@@ -168,7 +191,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
             }
             None => value,
-        })
+        }
     }
 
     /// `value`, the result of `call`, as a value of the type that the

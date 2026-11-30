@@ -1046,7 +1046,7 @@ impl<'a> Lowering<'a, '_> {
     /// checker gives the call. The arguments run first. Then the `dict`
     /// takes the items of `x` and the keyword arguments, in order, as
     /// `dict_vectorcall` does.
-    fn dict_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+    pub(super) fn dict_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let class = self
             .copy_of(call)
             .filter(|&class| self.is_copy(class, "dict", "Dict"))

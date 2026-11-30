@@ -197,7 +197,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ),
     ("o_type3", Rejected, "the checker rejects it"),
     ("o_type_param_value", Unsupported, "part 7f"),
-    ("o_typeddict", Unsupported, "part 7f"),
     ("o_vars", Rejected, "the checker rejects it"),
     ("object_sentinel", Rejected, "the checker rejects it"),
     ("pow_big_l0", Differs, "slice 8"),

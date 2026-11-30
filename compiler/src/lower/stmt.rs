@@ -20,7 +20,7 @@ const MODULES: [&str; 4] = ["math", "enum", "dataclasses", "typing"];
 const FROM_ONLY: [&str; 1] = ["typing"];
 
 /// The names of `typing` that the program reads in an annotation alone.
-const ANNOTATION_NAMES: [&str; 21] = [
+const ANNOTATION_NAMES: [&str; 23] = [
     "Callable",
     "ClassVar",
     "Dict",
@@ -34,8 +34,10 @@ const ANNOTATION_NAMES: [&str; 21] = [
     "Mapping",
     "Never",
     "NoReturn",
+    "NotRequired",
     "Optional",
     "Self",
+    "Required",
     "Sequence",
     "Set",
     "Tuple",
@@ -69,7 +71,9 @@ impl<'a> Lowering<'a, '_> {
             {
                 self.check_annotations(std::iter::once(&*a.annotation))?;
             }
-            if let ast::Stmt::ClassDef(def) = stmt {
+            if let ast::Stmt::ClassDef(def) = stmt
+                && !self.is_typed_dict(def)
+            {
                 lowered.extend(self.class_body(def)?);
             }
             match stmt {
@@ -336,6 +340,7 @@ impl<'a> Lowering<'a, '_> {
                 }
                 Ok(Some(Stmt::Def(self.def_func(def))))
             }
+            ast::Stmt::ClassDef(def) if self.is_typed_dict(def) => self.typed_dict_stmt(def),
             ast::Stmt::ClassDef(def) => Ok(Some(Stmt::Class(self.class_of(def)?))),
             ast::Stmt::Return(r) => self.return_(r).map(Some),
             ast::Stmt::Raise(r) => self.raise(r).map(Some),
@@ -393,6 +398,7 @@ impl<'a> Lowering<'a, '_> {
                             || [
                                 "NamedTuple",
                                 "NewType",
+                                "TypedDict",
                                 "assert_never",
                                 "final",
                                 "overload",

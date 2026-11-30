@@ -6466,6 +6466,86 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.member_before("typing", base, def.start()).as_deref() == Some("NamedTuple")
     }
 
+    /// Returns `true` if `def` is a `TypedDict`, whose objects are `dict`s,
+    /// `false` otherwise. Each base is `TypedDict` or a `TypedDict` that
+    /// comes before.
+    pub(super) fn is_typed_dict(&self, def: &ast::StmtClassDef) -> bool {
+        let Some(arguments) = def.arguments.as_deref() else {
+            return false;
+        };
+        !arguments.args.is_empty()
+            && arguments.args.iter().all(|base| {
+                self.member_before("typing", base, def.start()).as_deref() == Some("TypedDict")
+                    || base
+                        .as_name_expr()
+                        .is_some_and(|name| self.typed_dicts.borrow().contains(name.id.as_str()))
+            })
+    }
+
+    /// Declares the global of `def`, a `TypedDict`, which is a type form.
+    /// Its body has the annotations of the keys alone, and a docstring.
+    pub(super) fn declare_typed_dict(&self, def: &'a ast::StmtClassDef) -> Result<(), Error> {
+        if def.type_params.is_some() {
+            return Err(unsupported(def, "a generic TypedDict"));
+        }
+        if let Some(decorator) = def.decorator_list.first() {
+            return Err(unsupported(decorator, "this decorator of a class"));
+        }
+        let keywords = def.arguments.as_deref().map_or(&[][..], |a| &a.keywords);
+        if let Some(keyword) = keywords
+            .iter()
+            .find(|keyword| keyword.arg.as_deref() != Some("total"))
+        {
+            return Err(unsupported(keyword, "this keyword of a TypedDict"));
+        }
+        for (i, stmt) in def.body.iter().enumerate() {
+            match stmt {
+                ast::Stmt::AnnAssign(ann) if ann.value.is_none() && ann.target.is_name_expr() => {}
+                ast::Stmt::Expr(e) if i == 0 && e.value.is_string_literal_expr() => {}
+                ast::Stmt::Pass(_) => {}
+                _ => return Err(unsupported(stmt, "this statement in a TypedDict")),
+            }
+        }
+        let name = def.name.as_str();
+        self.declare_var(name, Rep::Bool, def)?;
+        self.type_forms.borrow_mut().insert(name.to_owned());
+        self.typed_dicts.borrow_mut().insert(name.to_owned());
+        Ok(())
+    }
+
+    /// The `class` statement of `def`, a `TypedDict`, which evaluates its
+    /// bases and the annotations of its keys, and then gives its global a
+    /// value.
+    pub(super) fn typed_dict_stmt(&self, def: &ast::StmtClassDef) -> Result<Option<Stmt>, Error> {
+        if self.scope.borrow().is_some() {
+            return Err(unsupported(def, "a class in a function"));
+        }
+        let bases = def.arguments.as_deref().map_or(&[][..], |a| &a.args);
+        for base in bases.iter().filter_map(ast::Expr::as_name_expr) {
+            if self.type_form(base).is_some() && self.global_check(base)?.is_some() {
+                return Err(unsupported(
+                    base,
+                    "a TypedDict before its `class` statement",
+                ));
+            }
+        }
+        let annotations = def.body.iter().filter_map(|stmt| match stmt {
+            ast::Stmt::AnnAssign(ann) => Some(&*ann.annotation),
+            _ => None,
+        });
+        self.check_annotations(annotations)?;
+        let place = match self.find_var(def.name.as_str()) {
+            Some((place, Rep::Bool)) if self.typed_dicts.borrow().contains(def.name.as_str()) => {
+                place
+            }
+            _ => return Err(unsupported(def, "a class in an if or a while")),
+        };
+        Ok(Some(Stmt::Assign {
+            targets: vec![place],
+            value: Expr::Bool(true),
+        }))
+    }
+
     /// Checks that `def`, a class with the base `NamedTuple`, has the form
     /// that the compiler takes, and gives the name and the type of each
     /// field of its body, together with its methods. The checker rejects a

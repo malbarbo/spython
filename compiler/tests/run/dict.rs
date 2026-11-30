@@ -2011,3 +2011,116 @@ fn a_long_dict_display_puts_its_items_in_by_runs() {
         "},
     );
 }
+
+#[test]
+fn a_typed_dict_is_a_dict_with_keys_of_str() {
+    same_as_cpython(
+        "a_typed_dict_is_a_dict_with_keys_of_str",
+        indoc! {r#"
+            from typing import NotRequired, TypedDict
+
+
+            class P(TypedDict):
+                """Um ponto com nome."""
+
+                x: int
+                nome: str
+
+
+            class Q(P, total=False):
+                z: float
+                tags: NotRequired[list[str]]
+
+
+            def mostra(p: P) -> str:
+                return p["nome"] + "=" + str(p["x"] + 1)
+
+
+            p: P = {"x": 1, "nome": "a"}
+            print(p["x"], p["nome"], mostra(p))
+            q = P(x=2, nome="b")
+            print(q, q == {"x": 2, "nome": "b"}, q == p)
+            q["x"] += 3
+            print(q["x"] * 2, len(q), "x" in q, list(q), q.get("nome"))
+            r = Q(x=5, nome="c", z=1.5)
+            print(r, mostra(r), r["z"] / 2, "tags" in r)
+            r["tags"] = ["t"]
+            print(r["tags"][0].upper(), r)
+            ps: list[P] = [p, q, {"x": 9, "nome": "z"}]
+            print(sorted(pp["x"] for pp in ps), [pp["nome"] for pp in ps])
+            for k, v in p.items():
+                print(k, v)
+            print(Q(p, z=2.0), dict(p))
+        "#},
+    );
+}
+
+#[test]
+fn a_typed_dict_without_a_key_raises_key_error() {
+    same_as_cpython(
+        "a_typed_dict_without_a_key_raises_key_error",
+        indoc! {r#"
+            from typing import TypedDict
+
+
+            class Q(TypedDict, total=False):
+                x: int
+
+
+            def f(q: Q) -> int:
+                return q["x"]
+
+
+            print(f(Q()))
+        "#},
+    );
+}
+
+#[test]
+fn a_call_of_a_typed_dict_before_its_class_raises_name_error() {
+    same_as_cpython(
+        "a_call_of_a_typed_dict_before_its_class_raises_name_error",
+        indoc! {"
+            from typing import TypedDict
+
+
+            def f() -> None:
+                print(P(x=1))
+
+
+            f()
+
+
+            class P(TypedDict):
+                x: int
+        "},
+    );
+}
+
+#[test]
+fn a_typed_dict_as_a_value_is_unsupported() {
+    let what = unsupported(indoc! {"
+        from typing import TypedDict
+
+
+        class P(TypedDict):
+            x: int
+
+
+        print(P)
+    "});
+    assert_eq!(what, "a type as a value");
+}
+
+#[test]
+fn a_typed_dict_in_a_function_is_unsupported() {
+    let what = unsupported(indoc! {"
+        from typing import TypedDict
+
+
+        def f() -> None:
+            class P(TypedDict):
+                x: int
+    "});
+    assert_eq!(what, "a class in a function");
+}
