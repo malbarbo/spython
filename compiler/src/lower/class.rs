@@ -4111,16 +4111,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
         func: FuncId,
     ) -> Result<Expr, Error> {
         let bindings = self.param_bindings(call, method.def, 1)?;
-        self.call_self(call, receiver, (func, None), &bindings)
+        self.call_self(call, receiver, func, None, &bindings)
     }
 
     /// The call of `func`, a method, with `receiver` as `self` and the
-    /// arguments of `call` after it, which `bindings` binds.
+    /// arguments of `call` after it, which `bindings` binds. `dataclass` is
+    /// the dataclass whose `__init__` `func` is, whose factories need the
+    /// flags of the arguments that the call gives.
     fn call_self(
         &self,
         call: &ast::ExprCall,
         receiver: Expr,
-        (func, dataclass): (FuncId, Option<ClassId>),
+        func: FuncId,
+        dataclass: Option<ClassId>,
         bindings: &[ArgBinding],
     ) -> Result<Expr, Error> {
         let sig = self.funcs.borrow().get(func).clone();
@@ -4276,7 +4279,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(call, "super().__init__ of a frozen dataclass"));
         }
         let bindings = self.field_bindings(call, class)?;
-        self.call_self(call, object, (self.reinit(class), Some(class)), &bindings)
+        self.call_self(call, object, self.reinit(class), Some(class), &bindings)
     }
 
     /// The function [`Declared::reinit`] of `class`.
@@ -4914,11 +4917,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let object = self.hold(&mut stmts, Expr::Empty(class));
         stmts.extend(self.class_values(class, || read(object)));
         let bindings = self.field_bindings(call, owner)?;
-        let init = (self.reinit(owner), Some(owner));
+        let init = self.reinit(owner);
         stmts.push(Stmt::Expr(self.call_self(
             call,
             read(object),
             init,
+            Some(owner),
             &bindings,
         )?));
         Ok(Expr::block(stmts, read(object)))
