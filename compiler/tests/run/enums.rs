@@ -638,3 +638,40 @@ fn in_finds_a_member_or_its_value() {
         "},
     );
 }
+
+/// `[]` gives the member of a name.
+#[test]
+fn brackets_read_a_member_by_its_name() {
+    same_as_cpython(
+        "brackets_read_a_member_by_its_name",
+        indoc! {"
+            from enum import Enum
+
+            class Cor(Enum):
+                A = 1
+                B = 2
+
+            x = Cor
+            print(Cor['B'], x['A'], Cor['A'] is Cor.A)
+        "},
+    );
+}
+
+/// The `KeyError` of a name without a member has the frame of `enum.py`.
+#[test]
+fn brackets_without_a_member_raise_in_enum_py() {
+    same_as_cpython(
+        "brackets_without_a_member_raise_in_enum_py",
+        indoc! {"
+            from enum import Enum
+
+            class Cor(Enum):
+                A = 1
+
+            def f() -> Cor:
+                return Cor['Z']
+
+            print(f())
+        "},
+    );
+}

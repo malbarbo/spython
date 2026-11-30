@@ -3,6 +3,7 @@
 
 pub(crate) mod constants;
 pub(crate) mod dataclasses;
+pub(crate) mod enums;
 pub(crate) mod exception;
 pub(crate) mod names;
 pub(crate) mod suggest;

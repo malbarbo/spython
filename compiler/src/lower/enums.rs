@@ -6,6 +6,7 @@ use ty_python_semantic::types::lowering::ClassId as CheckerClass;
 
 use super::class::{generated_call, load_global};
 use super::{Error, Lowering, unsupported};
+use crate::cpython::enums::{ENUM, FRAMES};
 use crate::ir::{ClassId, Expr, Literal, Place, Rep, Site, Stmt};
 
 impl<'a, 'db> Lowering<'a, 'db> {
@@ -13,6 +14,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `Enum`.
     pub(super) fn enum_type(&self) -> ClassId {
         self.prelude_class_named("enum", "EnumType")
+    }
+
+    /// The site of every instruction of `def` when it is a method of
+    /// `EnumType` that a traceback shows as a function of `enum.py`, and
+    /// `None` otherwise.
+    pub(super) fn library_frame(&self, def: &ast::StmtFunctionDef) -> Option<Site> {
+        let unit = self.prelude_unit("enum")?;
+        if unit.file != self.unit.get().file {
+            return None;
+        }
+        let (_, name, line, code) = FRAMES.iter().find(|(own, ..)| *own == def.name.as_str())?;
+        Some(self.add_site(
+            format!("{ENUM}\n{name}"),
+            *line,
+            format!("  File \"{ENUM}\", line {line}, in {name}\n{code}"),
+        ))
     }
 
     /// The value of `class`, an `Enum`, which the first read makes. Each
@@ -43,11 +60,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
             })
             .map(uniform)
             .collect();
-        let values = (self.classes.borrow().get(class).members.iter())
-            .map(|member| uniform(literal(&member.value)))
-            .collect();
+        let (names, values): (Vec<_>, Vec<_>) = (self.classes.borrow().get(class).members.iter())
+            .map(|member| {
+                (
+                    Expr::Str(member.name.clone()),
+                    uniform(literal(&member.value)),
+                )
+            })
+            .unzip();
         let list = self.prelude_class_named("list", "List");
-        let lists = [members, values].map(|items| self.list_from(list, items, Site::NONE));
+        let lists = [members, names, values].map(|items| self.list_from(list, items, Site::NONE));
         let value = self.new_copy(
             self.enum_type(),
             std::iter::once(Expr::Str(name)).chain(lists).collect(),

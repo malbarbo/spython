@@ -1,21 +1,29 @@
 """The class of an `Enum` as a value, which follows `EnumType` of `enum.py` in CPython 3.13."""
 
+from __spython_prelude__.dict import Dict
 from __spython_prelude__.intrinsics import same_class
 from __spython_prelude__.list import List, ListIter
 
 
 class EnumType[M]:
     """The class `name` of the program, with its members in the order of the class. The members
-    have the values of `values`, in the same order."""
+    have the names of `names` and the values of `values`, in the same order."""
 
     name: str
     members: List[M]
     values: List[object]
+    by_name: Dict[str, M]
 
-    def __init__(self, name: str, members: List[M], values: List[object]) -> None:
+    def __init__(
+        self, name: str, members: List[M], names: List[str], values: List[object]
+    ) -> None:
         self.name = name
         self.members = members
         self.values = values
+        by_name: Dict[str, M] = Dict()
+        for i in range(len(members)):
+            by_name[names[i]] = members[i]
+        self.by_name = by_name
 
     def __bool__(self) -> bool:
         """A class is true, even an `Enum` without members."""
@@ -33,6 +41,9 @@ class EnumType[M]:
         if len(self.members) > 0 and same_class(self.members[0], x):
             return True
         return x in self.values
+
+    def __getitem__(self, name: str) -> M:
+        return self.by_name[name]
 
     def __repr__(self) -> str:
         return "<enum '" + self.name + "'>"

@@ -725,6 +725,10 @@ struct Scope {
     /// The name of `cls` in the copy of a `classmethod`, which has no
     /// variable, and the class that it stands for.
     cls: Option<(String, ClassId)>,
+    /// The site of every instruction of a function of the prelude that
+    /// stands for a function of the standard library, whose frame a
+    /// traceback shows.
+    frame: Option<Site>,
 }
 
 /// The comprehensions around the code that the lowering is in, in the
@@ -776,6 +780,7 @@ impl Scope {
             captures,
             comprehension: Comprehension::default(),
             cls: None,
+            frame: None,
         }
     }
 
@@ -1469,11 +1474,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             owner: docstring.owner.clone(),
             example: None,
         });
+        scope.frame = self.library_frame(def);
         *self.scope.borrow_mut() = Some(scope);
         let body = self.def_body(def, &bindings, sig.ret, sig.doctest)?;
         let scope = self.scope.take().expect("the scope of the function");
         Ok(Func::new(
-            !self.in_prelude(),
+            !self.in_prelude() || scope.frame.is_some(),
             sig.params.len(),
             scope.vars.list,
             sig.ret,
@@ -2179,7 +2185,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn site(&self, range: TextRange) -> Site {
         if self.in_prelude() {
             self.raises.set(true);
-            return Site::NONE;
+            let scope = self.scope.borrow();
+            return scope
+                .as_ref()
+                .and_then(|scope| scope.frame)
+                .unwrap_or(Site::NONE);
         }
         let unit = self.unit.get();
         let range = unit.attr_ranges.get(&range).copied().unwrap_or(range);
