@@ -1415,7 +1415,7 @@ impl<'a> Lowering<'a, '_> {
             }
         }
         let site = self.site(node.range());
-        Ok(new_str(joined(parts, site), site))
+        Ok(joined(parts, site))
     }
 
     /// Pushes to `parts` the text of each of `elements`, the literals and
@@ -1501,7 +1501,7 @@ impl<'a> Lowering<'a, '_> {
         range: TextRange,
     ) -> Result<Expr, Error> {
         match lowered.rep() {
-            Rep::Str => Ok(lowered),
+            Rep::Str => Ok(copied(lowered, self.site(range))),
             Rep::Int | Rep::Float | Rep::Bool => Ok(Expr::StrOf {
                 operand: Box::new(lowered),
                 site: self.site(range),
@@ -2745,21 +2745,40 @@ pub(super) fn push_literal(parts: &mut Vec<Expr>, text: &str) {
     }
 }
 
-/// The `str` that `parts` give together, which may raise at `site`.
+/// The `str` that `parts` give together, which may raise at `site`. An
+/// empty literal adds nothing, and a join of more than one part makes a new
+/// `str`, so each part goes without the copy of [`copied`]. A part alone
+/// is the result, as a field alone is in CPython.
 pub(super) fn joined(mut parts: Vec<Expr>, site: Site) -> Expr {
+    parts.retain(|part| !matches!(part, Expr::Str(text) if text.is_empty()));
     if parts.len() > 1 {
+        let parts = (parts.into_iter())
+            .map(|part| match part {
+                Expr::Slice {
+                    value,
+                    start: None,
+                    stop: None,
+                    ..
+                } => *value,
+                part => part,
+            })
+            .collect();
         return Expr::Join { parts, site };
     }
     parts.pop().unwrap_or_else(|| Expr::Str(String::new()))
 }
 
-/// `value`, a `str` that `str()`, `format` or a join of one part gives, as
-/// a new `str`. A literal, a join and the `str` of a number or of a
-/// uniform value are new, and another `str` gets a copy, since the `str`
-/// of a member of a `StrEnum` is not the member.
-pub(super) fn new_str(value: Expr, site: Site) -> Expr {
+/// A copy of `value`, a `str`, which may raise at `site`. The `str` of a
+/// member of a `StrEnum` is a plain `str`, not the member. A literal and a
+/// copy need no copy.
+fn copied(value: Expr, site: Site) -> Expr {
     match value {
-        Expr::Str(_) | Expr::Join { .. } | Expr::StrOf { .. } | Expr::UniformStr { .. } => value,
+        Expr::Str(_)
+        | Expr::Slice {
+            start: None,
+            stop: None,
+            ..
+        } => value,
         value => Expr::Slice {
             value: Box::new(value),
             start: None,

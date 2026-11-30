@@ -1022,6 +1022,7 @@ fn a_member_of_a_str_enum_keeps_its_identity() {
             print(repr(s.lower()), repr(s + ''), repr(''.join([s])), repr(f'{s}'), repr(s[:]))
             print(repr(format(s)), repr('{}'.format(s)), repr(s.removeprefix('x')), repr(s * 1))
             print(repr(ident(s)), D(s), repr(D(s).t), [S.Q, s], s.partition('z'))
+            print(repr(format(s, '1')), repr(f'{s:1}'), repr('{:1}'.format(s)), repr(f'{s:1}{s}'))
             pick(S.Q)
             pick('q')
             pick(3)

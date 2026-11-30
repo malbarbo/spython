@@ -7,7 +7,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 
 use super::class::{generated_call, param, switch};
-use super::expr::{joined, new_str, push_literal};
+use super::expr::{joined, push_literal};
 use super::prelude::{PRIMITIVES, primitive_tests};
 use super::{Error, Held, Lowering, expr_shape, read_held, unsupported};
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
@@ -27,14 +27,7 @@ impl Lowering<'_, '_> {
         if spec.rep() != Rep::Str {
             return Err(unsupported(call, "a format that is not a str"));
         }
-        let empty = matches!(&spec, Expr::Str(text) if text.is_empty());
-        let (rep, site) = (lowered.rep(), self.site(call.range()));
-        let format = self.format_of(value, lowered, spec, call.range())?;
-        Ok(if empty && rep == Rep::Str {
-            new_str(format, site)
-        } else {
-            format
-        })
+        self.format_of(value, lowered, spec, call.range())
     }
 
     /// The `format` of `lowered`, the value of `node`, with `spec`, a
@@ -265,7 +258,7 @@ impl<'n> Lowering<'_, '_> {
         self.template(call, &chars, 2, &args, &mut numbering, &mut parts)?;
         Ok(Expr::Block {
             stmts,
-            value: Box::new(new_str(joined(parts, site), site)),
+            value: Box::new(joined(parts, site)),
         })
     }
 

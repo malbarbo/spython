@@ -10,7 +10,7 @@ use ty_python_semantic::types::lowering::{
 use ty_python_semantic::{Db, SemanticModel};
 
 use super::class::{generated_call, param};
-use super::expr::{float_value, new_str};
+use super::expr::float_value;
 use super::iterators::builtin_collection;
 use super::structural::Method;
 use super::{Lowering, Sig, Unit, params_of, read, read_held, unsupported};
@@ -864,13 +864,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn str(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         match (&*call.arguments.args, &*call.arguments.keywords) {
             ([], []) => Ok(Expr::Str(String::new())),
-            ([arg], []) => {
-                let value = self.expr(arg)?;
-                if value.rep() == Rep::Str {
-                    return Ok(new_str(value, self.site(call.range())));
-                }
-                self.str_of(value, arg, call.range())
-            }
+            ([arg], []) => self.str_of(self.expr(arg)?, arg, call.range()),
             _ => Err(unsupported(call, "this call of str")),
         }
     }
