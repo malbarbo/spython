@@ -164,6 +164,9 @@ pub(crate) struct UserClass {
     /// uniform value, for the class of a tuple, which the `==` of two
     /// uniform values calls when the left one is a tuple of the class.
     pub tuple_eq: Option<FuncId>,
+    /// `true` for the base of each `IntEnum`, whose objects are `int`s of
+    /// the uniform value with the value of their field `value`.
+    pub int: bool,
 }
 
 /// A type of array of the program, which the rep of its items tells apart.

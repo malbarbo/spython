@@ -128,6 +128,9 @@ pub(crate) struct Reprs {
     repr_stack: Option<(TypeIdx, GlobalIdx)>,
     /// The rep of each cell, in the order of their structs.
     cells: Vec<Rep>,
+    /// The base of each `IntEnum`, whose objects are `int`s of the uniform
+    /// value.
+    int_member: Option<ClassId>,
 }
 
 /// The types of the program that the module lays out.
@@ -142,6 +145,9 @@ pub(crate) struct Types<'p> {
     /// The rep of each cell.
     pub cells: &'p [Rep],
 }
+
+/// The field `value` of a member of an `IntEnum`, after `name`.
+const INT_MEMBER_VALUE: u32 = 1;
 
 /// The text of the stop of a program that writes a function, which CPython
 /// writes with its address.
@@ -198,6 +204,7 @@ impl Reprs {
             array_items: arrays.iter().map(|array| array.item).collect(),
             repr_stack: None,
             cells: cells.to_vec(),
+            int_member: (classes.iter().position(|class| class.int)).map(ClassId::new),
         };
         let field_type = |class: &UserClass, rep| {
             let ty = if class.unset {
@@ -943,6 +950,50 @@ impl Reprs {
         self.layout.class(class)
     }
 
+    /// Pushes the `bool` of whether the uniform value in `value` is a value
+    /// of `rep`, whose box or array has the type `ty`.
+    fn test_uniform(
+        &mut self,
+        m: &mut ModuleState,
+        f: &mut FuncState,
+        value: LocalIdx,
+        rep: Rep,
+        ty: HeapType,
+    ) {
+        match rep {
+            Rep::Int | Rep::Float | Rep::Bool => self.test_box(m, f, value, rep),
+            _ => {
+                f.ins().local_get(value).ref_test(ty);
+            }
+        }
+    }
+
+    /// Pops a uniform value and pushes the `bool` of whether it is an
+    /// object of `class`, the base of each `IntEnum`.
+    fn is_int_member(&self, f: &mut FuncState, class: ClassId) {
+        f.ins().ref_test(self.class(class).heap_type());
+    }
+
+    /// The type of an `int` on the stack.
+    fn int_type(&self) -> ValType {
+        self.value_type(Rep::Int).expect("an int has a value")
+    }
+
+    /// Pushes the `bool` of whether the uniform value in `value` is a value
+    /// of `rep`, an `int`, a `float` or a `bool`. A member of an `IntEnum`
+    /// is an `int`, and a `bool` is not.
+    fn test_box(&mut self, m: &mut ModuleState, f: &mut FuncState, value: LocalIdx, rep: Rep) {
+        let ty = self.uniform.box_type(m, rep);
+        f.ins().local_get(value).ref_test(ty);
+        if let Some(class) = self.int_member
+            && rep == Rep::Int
+        {
+            f.ins().local_get(value);
+            self.is_int_member(f, class);
+            f.ins().i32_or();
+        }
+    }
+
     /// The type of a value of `rep` on the stack, and `None` for a rep that
     /// has no value. An object may be null, which stands for a `None` that
     /// a field got after the test that narrows it.
@@ -1064,10 +1115,27 @@ impl Reprs {
                 f.ins()
                     .ref_cast(self.str.type_index().heap_type(), to == Rep::StrOrNone);
             }
-            (Rep::Uniform, Rep::Int) => {
-                self.uniform.unbox_int(m, f);
-                self.int.small_as_int(f);
-            }
+            (Rep::Uniform, Rep::Int) => match self.int_member {
+                Some(class) => {
+                    let value = f.temp(UNIFORM);
+                    f.ins().local_tee(value);
+                    self.is_int_member(f, class);
+                    f.if_(BlockType::Result(self.int_type()));
+                    f.ins().local_get(value);
+                    dispatch::cast_class(f, &self.layout, class);
+                    self.field(f, class, INT_MEMBER_VALUE, Rep::Int);
+                    f.else_();
+                    f.ins().local_get(value);
+                    self.uniform.unbox_int(m, f);
+                    self.int.small_as_int(f);
+                    f.end();
+                    f.free(value);
+                }
+                None => {
+                    self.uniform.unbox_int(m, f);
+                    self.int.small_as_int(f);
+                }
+            },
             (Rep::Uniform, Rep::Float) => self.uniform.unbox_float(m, f),
             (Rep::Uniform, Rep::Bool) => self.uniform.unbox_bool(m, f),
             (Rep::Uniform, Rep::Func(ty)) => {
@@ -1089,8 +1157,10 @@ impl Reprs {
                 f.ins().ref_is_null();
             }
             (Rep::Uniform, Rep::Int | Rep::Float | Rep::Bool) => {
-                let ty = self.uniform.box_type(m, to);
-                f.ins().ref_test(ty);
+                let value = f.temp(UNIFORM);
+                f.ins().local_set(value);
+                self.test_box(m, f, value, to);
+                f.free(value);
             }
             (Rep::Uniform, Rep::Str) => {
                 f.ins().ref_test(str);
@@ -1251,7 +1321,7 @@ impl Reprs {
         f.end();
         let str = (Rep::Str, self.str.type_index().heap_type());
         for (rep, ty) in self.uniform.boxes(m).into_iter().chain([str]) {
-            f.ins().local_get(value).ref_test(ty);
+            self.test_uniform(m, &mut f, value, rep, ty);
             f.if_(BlockType::Empty);
             f.ins().local_get(value);
             self.narrow(m, &mut f, Rep::Uniform, rep);
@@ -1786,7 +1856,7 @@ impl Reprs {
         f.end();
         let str = (Rep::Str, self.str.type_index().heap_type());
         for (rep, ty) in self.uniform.boxes(m).into_iter().chain([str]) {
-            f.ins().local_get(value).ref_test(ty);
+            self.test_uniform(m, &mut f, value, rep, ty);
             f.if_(BlockType::Empty);
             f.ins().local_get(value);
             self.narrow(m, &mut f, Rep::Uniform, rep);
@@ -2282,8 +2352,8 @@ impl Reprs {
         // An object is equal to itself alone.
         let boxes = self.uniform.boxes(m);
         for value in [a, b] {
-            for (i, (_, box_type)) in boxes.iter().enumerate() {
-                f.ins().local_get(value).ref_test(*box_type);
+            for (i, (rep, _)) in boxes.iter().enumerate() {
+                self.test_box(m, &mut f, value, *rep);
                 if i > 0 {
                     f.ins().i32_or();
                 }
@@ -2327,11 +2397,11 @@ impl Reprs {
     /// an `f64`.
     fn uniform_as_f64(&mut self, m: &mut ModuleState, f: &mut FuncState, value: LocalIdx) {
         let mut ends = 0;
-        for (rep, box_type) in self.uniform.boxes(m) {
+        for (rep, _) in self.uniform.boxes(m) {
             if rep == Rep::Float {
                 continue;
             }
-            f.ins().local_get(value).ref_test(box_type);
+            self.test_box(m, f, value, rep);
             f.if_(BlockType::Result(ValType::F64));
             f.ins().local_get(value);
             self.narrow(m, f, Rep::Uniform, rep);
