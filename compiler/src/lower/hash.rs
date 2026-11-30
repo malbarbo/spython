@@ -248,13 +248,10 @@ impl Lowering<'_, '_> {
                 Kind::Tuple | Kind::NamedTuple => return Source::Fields(class),
                 // The table `_hash_action` of the module `dataclasses`. A
                 // class with `eq=False` keeps the `hash` of its base.
-                Kind::Dataclass(Options {
-                    unsafe_hash: true, ..
-                }) => return Source::Fields(class),
+                Kind::Dataclass(options) if options.hashes() => return Source::Fields(class),
                 // A body with `__eq__` takes the `hash` away.
                 Kind::Dataclass(Options { eq: false, .. }) if eq => return Source::Unhashable,
                 Kind::Dataclass(Options { eq: false, .. }) => {}
-                Kind::Dataclass(Options { frozen: true, .. }) => return Source::Fields(class),
                 Kind::Dataclass(_) => return Source::Unhashable,
                 Kind::Enum | Kind::Plain if eq => return Source::Unhashable,
                 Kind::Enum => return Source::Name(class),

@@ -324,16 +324,10 @@ impl<'a> Classes<'a> {
         let Kind::Dataclass(options) = self.get(class).kind else {
             return false;
         };
-        match name {
-            "__init__" | "__repr__" => true,
-            "__eq__" => options.eq,
-            "__lt__" | "__le__" | "__gt__" | "__ge__" => options.order,
-            "__setattr__" | "__delattr__" => options.frozen,
-            // With `eq` and without `frozen`, the decorator sets `__hash__`
-            // to `None`.
-            "__hash__" => options.eq || options.unsafe_hash,
-            _ => false,
-        }
+        // With `eq` and without `frozen`, the decorator sets `__hash__` to
+        // `None`.
+        options.methods(0).any(|(method, _, _)| method == name)
+            || (name == "__hash__" && options.eq)
     }
 
     /// Returns `true` if the method `name` of `class` is a `property`,
@@ -825,6 +819,35 @@ pub(super) struct Options {
     /// `true` for `kw_only=True`, whose `__init__` takes the fields of the
     /// body by name alone.
     pub kw_only: bool,
+}
+
+impl Options {
+    /// Returns `true` if the decorator writes a `__hash__` of the fields,
+    /// `false` otherwise.
+    pub fn hashes(self) -> bool {
+        self.unsafe_hash || self.eq && self.frozen
+    }
+
+    /// Each method that the decorator writes, in the order of the text
+    /// that the module `dataclasses` writes, with its count of lines and
+    /// the place of its code among them. The code of the `__init__` has
+    /// `init` lines.
+    pub fn methods(self, init: usize) -> impl Iterator<Item = (&'static str, usize, usize)> {
+        [
+            Some(("__init__", 1 + init, 2)),
+            Some(("__repr__", 3, 3)),
+            self.eq.then_some(("__eq__", 6, 5)),
+            self.order.then_some(("__lt__", 4, 3)),
+            self.order.then_some(("__le__", 4, 3)),
+            self.order.then_some(("__gt__", 4, 3)),
+            self.order.then_some(("__ge__", 4, 3)),
+            self.frozen.then_some(("__setattr__", 4, 3)),
+            self.frozen.then_some(("__delattr__", 4, 3)),
+            self.hashes().then_some(("__hash__", 2, 2)),
+        ]
+        .into_iter()
+        .flatten()
+    }
 }
 
 /// The parameters of the `__init__` of a dataclass, as
@@ -3841,22 +3864,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let post_init = usize::from(self.method(class, "__post_init__").is_some());
         // The `__init__` has `pass` when it has no other line.
         let init = (self.assigned_fields(class) + post_init).max(1);
-        // Each method with its number of lines and the place of its code
-        // among them.
-        let methods = [
-            Some(("__init__", 1 + init, 2)),
-            Some(("__repr__", 3, 3)),
-            options.eq.then_some(("__eq__", 6, 5)),
-            options.order.then_some(("__lt__", 4, 3)),
-            options.order.then_some(("__le__", 4, 3)),
-            options.order.then_some(("__gt__", 4, 3)),
-            options.order.then_some(("__ge__", 4, 3)),
-            options.frozen.then_some(("__setattr__", 4, 3)),
-            options.frozen.then_some(("__delattr__", 4, 3)),
-            (options.unsafe_hash || options.eq && options.frozen).then_some(("__hash__", 2, 2)),
-        ];
         let mut line = 1;
-        for (method, lines, code) in methods.into_iter().flatten() {
+        for (method, lines, code) in options.methods(init) {
             if method == name {
                 return line + code;
             }
