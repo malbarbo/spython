@@ -1334,3 +1334,23 @@ fn a_flag_with_a_bit_of_no_single_member_is_unsupported() {
         "a Flag with a bit that only a member of more bits has"
     );
 }
+
+/// An operator of an `IntFlag` keeps a member of another `IntFlag` as the
+/// value of its result, which the compiler does not do.
+#[test]
+fn an_operator_on_int_flags_of_two_classes_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            from enum import IntFlag
+
+            class Q(IntFlag):
+                R = 4
+
+            class T(IntFlag):
+                A = 8
+
+            print(Q.R | T.A)
+        "}),
+        "an operator on flags of two classes"
+    );
+}

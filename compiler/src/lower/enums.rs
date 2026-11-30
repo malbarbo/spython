@@ -460,6 +460,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (left, left_node): (Expr, &ast::Expr),
         (right, right_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
+        // An operator of an `IntFlag` keeps a member of another `IntFlag`
+        // as the value of its result.
+        for node in [left_node, right_node] {
+            if self.flag_of(node).is_some_and(|other| other != class) {
+                return Err(unsupported(node, "an operator on flags of two classes"));
+            }
+        }
         let bits = Expr::Bits {
             op,
             left: Box::new(self.flag_bits(left, left_node)?),
