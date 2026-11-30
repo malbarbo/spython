@@ -6,7 +6,7 @@ use ty_python_semantic::types::lowering::{Shape, declared_shape, expr_shape};
 
 use super::call::is_builtins;
 use super::flow::{Declared, imported_name, is_pattern};
-use super::{Lowering, dict_part, params_of, read, unsupported};
+use super::{Lowering, dict_part, func_params, params_of, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ArithOp, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
@@ -126,9 +126,7 @@ impl<'a> Lowering<'a, '_> {
         id: FuncId,
     ) -> Result<Vec<Stmt>, Error> {
         let sig = self.funcs.borrow().get(id).clone();
-        // The function of a `classmethod` has no parameter for `cls`.
-        params_of(def)
-            .skip(usize::from(sig.cls.is_some()))
+        func_params(def, sig.cls.is_some())
             .zip(&sig.defaults)
             .filter_map(|(param, var)| Some((param.default.as_deref()?, (*var)?)))
             .map(|(default, var)| {

@@ -25,8 +25,8 @@ use super::flow::{imported_name, names_in};
 use super::init::{Base, Init, SetterCall, check_init, may_override};
 use super::name_error::may_suggest;
 use super::{
-    Comprehension, HashSet, Held, Lowering, Scope, Sig, TypeArg, Unit, Vars, params_of, read,
-    read_held, unsupported,
+    Comprehension, HashSet, Held, Lowering, Scope, Sig, TypeArg, Unit, Vars, func_params,
+    params_of, read, read_held, unsupported,
 };
 use crate::Error;
 use crate::cpython::dataclasses::{CLASS_NAMESPACE, mutable_default, mutable_default_frames};
@@ -776,12 +776,6 @@ impl MethodKind {
             self,
             MethodKind::Instance | MethodKind::Property | MethodKind::Setter
         )
-    }
-
-    /// The number of parameters of the `def` before the ones of its
-    /// function, which a `classmethod` has for `cls`.
-    pub fn hidden(self) -> usize {
-        usize::from(self == MethodKind::Class)
     }
 }
 
@@ -1655,8 +1649,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (id, params, ret) = self.signature(def, Some((class, method.kind)))?;
         let defaults = {
             let mut vars = self.vars.borrow_mut();
-            params_of(def)
-                .skip(method.kind.hidden())
+            func_params(def, method.kind == MethodKind::Class)
                 .zip(&params)
                 .map(|(param, rep)| param.default.as_ref().map(|_| vars.add_unnamed(*rep)))
                 .collect()
@@ -3635,8 +3628,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             MethodKind::Class => self.class_method(class, method.func()),
             _ => method.func(),
         };
-        let names: Vec<&str> = params_of(method.def)
-            .skip(method.kind.hidden())
+        let names: Vec<&str> = func_params(method.def, method.kind == MethodKind::Class)
             .map(|param| param.name().as_str())
             .collect();
         let bindings = self.bindings_by_name(call, &names)?;

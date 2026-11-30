@@ -121,7 +121,7 @@ impl<'a> Lowering<'a, '_> {
         let FuncType { params, ret } = self.func_type_of(ty);
         let (captured, captures) =
             self.closure_captures(def, def.range(), free_names_of_def(def))?;
-        let (scope, bindings) = self.def_scope(def, &params, ret, captures);
+        let (scope, bindings) = self.def_scope(def, false, &params, ret, captures);
         let (scope, body) = self.in_scope(scope, || self.def_body(def, &bindings, ret, None));
         let code = self.define_code(ty, scope, body?);
         Ok(Stmt::Assign {

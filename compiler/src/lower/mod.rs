@@ -1360,8 +1360,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 "a setter without exactly self and a value",
             ));
         }
-        let hidden = kind.map_or(0, MethodKind::hidden);
-        if hidden > 0 {
+        let classmethod = kind == Some(MethodKind::Class);
+        if classmethod {
             let Some(cls) = first.filter(|param| param.default.is_none()) else {
                 return Err(unsupported(&**parameters, "a classmethod without cls"));
             };
@@ -1374,9 +1374,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         }
         let info = function_info(self.model(), def).ok_or_else(|| unsupported(def, "this def"))?;
-        let params = params_of(def)
-            .zip(&info.params)
-            .skip(hidden)
+        let params = func_params(def, classmethod)
+            .zip(info.params.iter().skip(usize::from(classmethod)))
             .enumerate()
             .map(|(i, (param, info))| {
                 if let Some(class) = receiver.filter(|_| i == 0) {
@@ -1473,7 +1472,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     fn func_of(&self, sig: &Sig<'a, 'db>) -> Result<Func, Error> {
         let def = sig.def.expect("a function with a def");
-        let (mut scope, bindings) = self.def_scope(def, &sig.params, sig.ret, Vec::new());
+        let (mut scope, bindings) =
+            self.def_scope(def, sig.cls.is_some(), &sig.params, sig.ret, Vec::new());
         // `cls` is a local without a variable, and `class_of_cls` reads it.
         if let Some(class) = sig.cls {
             let cls = params_of(def).next().expect("a classmethod has cls");
@@ -1499,10 +1499,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The scope of the body of `def`, a function with parameters of
     /// `params`, a result of `ret` and the captures `captures`, together
-    /// with what the body binds.
+    /// with what the body binds. `classmethod` tells whether `def` is a
+    /// `classmethod`.
     fn def_scope(
         &self,
         def: &'a ast::StmtFunctionDef,
+        classmethod: bool,
         params: &[Rep],
         ret: Rep,
         captures: Vec<ScopeCapture>,
@@ -1510,9 +1512,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut vars = Vars::default();
         let mut locals = HashSet::new();
         let mut order = Vec::new();
-        // The function of a `classmethod` has no parameter for `cls`.
-        let hidden = params_of(def).count() - params.len();
-        for (param, rep) in params_of(def).skip(hidden).zip(params) {
+        for (param, rep) in func_params(def, classmethod).zip(params) {
             let name = param.parameter.name.as_str();
             vars.add(name, *rep);
             locals.insert(name.to_owned());
@@ -2246,6 +2246,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
 fn params_of(def: &ast::StmtFunctionDef) -> impl Iterator<Item = &ast::ParameterWithDefault> {
     let parameters = &def.parameters;
     parameters.args.iter().chain(&parameters.kwonlyargs)
+}
+
+/// The parameters of `def` that its function takes. The function of a
+/// `classmethod` has no parameter for `cls`.
+fn func_params(
+    def: &ast::StmtFunctionDef,
+    classmethod: bool,
+) -> impl Iterator<Item = &ast::ParameterWithDefault> {
+    params_of(def).skip(usize::from(classmethod))
 }
 
 /// The most parameters that a wasm engine accepts in a function.
