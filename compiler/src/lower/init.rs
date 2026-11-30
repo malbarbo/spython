@@ -298,29 +298,28 @@ impl<'s, 'a> Check<'s, 'a> {
         }
     }
 
-    /// The field that `target` names, when it is a field of `self`.
-    fn field_of(&self, target: &'a ast::Expr) -> Option<&'a str> {
+    /// The name of the attribute that `target` names, when it is an
+    /// attribute of `self`.
+    fn self_attribute(&self, target: &'a ast::Expr) -> Option<&'a str> {
         let ast::Expr::Attribute(attr) = target else {
             return None;
         };
-        let is_self =
-            matches!(&*attr.value, ast::Expr::Name(name) if name.id.as_str() == self.receiver);
-        let field = attr.attr.as_str();
-        (is_self && self.fields.contains(&field)).then_some(field)
+        matches!(&*attr.value, ast::Expr::Name(name) if name.id.as_str() == self.receiver)
+            .then_some(attr.attr.as_str())
+    }
+
+    /// The field that `target` names, when it is a field of `self`.
+    fn field_of(&self, target: &'a ast::Expr) -> Option<&'a str> {
+        self.self_attribute(target)
+            .filter(|field| self.fields.contains(field))
     }
 
     /// The name of the `property` that `target` names on `self`, with its
     /// setter, when the code is the one of `__init__`.
     fn setter_of(&self, target: &'a ast::Expr) -> Option<(&'a str, &'a ast::StmtFunctionDef)> {
-        let ast::Expr::Attribute(attr) = target else {
-            return None;
-        };
-        let is_self =
-            matches!(&*attr.value, ast::Expr::Name(name) if name.id.as_str() == self.receiver);
-        let name = attr.attr.as_str();
+        let name = self.self_attribute(target)?;
         let (_, setters) = self.init?;
-        let setter = setters(name).filter(|_| is_self)?;
-        Some((name, setter))
+        Some((name, setters(name)?))
     }
 
     /// The fields that have a value after the code of `setter`, which runs
