@@ -6,6 +6,7 @@ use ty_python_semantic::HasType;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, widen};
+use super::enums::OWN;
 use super::generator::Consume;
 use super::set::Other;
 use super::structural::{Kind, Method, Structure};
@@ -196,14 +197,20 @@ impl<'a> Lowering<'a, '_> {
     /// the checker gives `expr`. A generic of the prelude gives a uniform
     /// value for each value of a type variable.
     pub(super) fn read_as_checked(&self, expr: &ast::Expr, value: Expr) -> Expr {
-        // A member of an `IntEnum` and `self` in one of its methods are
-        // objects of the class, and the program reads them as `int`s.
+        // A member of an `IntEnum` or of a `StrEnum` and `self` in one of
+        // its methods are objects of the class, and the program reads them
+        // as `int`s and `str`s.
         if let Rep::Object(class) = value.rep()
             && self.is_int_enum(class)
         {
             return self
                 .coerce(value, Rep::Uniform)
                 .expect("an object as a uniform value");
+        }
+        if let Rep::Object(class) = value.rep()
+            && self.is_str_enum(class)
+        {
+            return self.field_at(value, class, OWN);
         }
         if value.rep() != Rep::Uniform {
             return value;
@@ -256,16 +263,16 @@ impl<'a> Lowering<'a, '_> {
                             self.class_value_attribute(attr, value, &class)
                         }
                         // The other attributes of a member of an `IntEnum`
-                        // are those of its `int`.
+                        // or of a `StrEnum` are those of its `int` or `str`.
                         value
                             if let Some(class) = expr_shape(self.model(), value)
-                                .and_then(|shape| self.int_enum_of(&shape))
+                                .and_then(|shape| self.primitive_enum_of(&shape))
                                 && (matches!(attr.attr.as_str(), "name" | "value")
                                     || self.method(class, &attr.attr).is_some()) =>
                         {
                             let object = self.expr(value)?;
                             let site = self.site(value.range());
-                            let object = self.narrow(object, Rep::Object(class), site);
+                            let object = self.member_object(object, class, site);
                             self.object_attribute(expr, attr, object, class)
                         }
                         value if let Some(types) = self.uniform_union(value) => {
@@ -1695,7 +1702,7 @@ impl<'a> Lowering<'a, '_> {
     /// may be a `bool`, and a `float` may be an `int` or a `bool`, as the
     /// checker accepts.
     pub(super) fn members(&self, shape: Shape) -> Option<Vec<Shape>> {
-        let shape = self.int_shape(shape);
+        let shape = self.primitive_shape(shape);
         if matches!(shape, Shape::IntLit(_)) {
             return Some(vec![Shape::Int]);
         }
@@ -1727,7 +1734,7 @@ impl<'a> Lowering<'a, '_> {
         types: Vec<Shape>,
     ) -> Result<Option<Vec<Rep>>, Error> {
         let mut reps = Vec::new();
-        for shape in types.into_iter().map(|shape| self.int_shape(shape)) {
+        for shape in types.into_iter().map(|shape| self.primitive_shape(shape)) {
             if matches!(shape, Shape::Tuple(_) | Shape::TupleOf(_)) {
                 return Err(unsupported(node, "a union with a tuple"));
             }
@@ -1880,11 +1887,12 @@ impl<'a> Lowering<'a, '_> {
                     let (left_value, right_value) = (self.expr(left)?, self.expr(right)?);
                     // `NotImplemented` is no other value, so a uniform value
                     // is it when it is the same reference.
-                    // A member of an `IntEnum` is an object of its own, and
-                    // so is the value on the other side when it is the member.
+                    // A member of an `IntEnum` or of a `StrEnum` is an object
+                    // of its own, and so is the value on the other side when
+                    // it is the member.
                     let member = |node: &ast::Expr| {
                         expr_shape(self.model(), node)
-                            .is_some_and(|shape| self.int_enum_of(&shape).is_some())
+                            .is_some_and(|shape| self.primitive_enum_of(&shape).is_some())
                     };
                     let pair = if [&left_value, &right_value]
                         .iter()
@@ -2419,7 +2427,7 @@ impl<'a> Lowering<'a, '_> {
     /// Returns `true` if `shape` is a type of numbers, as `int`, `float`,
     /// `bool` or a union of them, `false` otherwise.
     pub(super) fn is_number_shape(&self, shape: Option<Shape>) -> bool {
-        let shape = shape.map(|shape| self.int_shape(shape));
+        let shape = shape.map(|shape| self.primitive_shape(shape));
         let number = |shape: &Shape| {
             matches!(
                 shape,
@@ -2581,23 +2589,29 @@ impl<'a> Lowering<'a, '_> {
                 Shape::Int | Shape::IntLit(_) | Shape::Bool | Shape::BoolLit(_)
             )
         };
-        match expr_shape(self.model(), node).map(|shape| self.int_shape(shape)) {
+        match expr_shape(self.model(), node).map(|shape| self.primitive_shape(shape)) {
             Some(Shape::Union(shapes)) => shapes.iter().all(int),
             shape => shape.as_ref().is_some_and(int),
         }
     }
 
-    /// `shape` with `int` in place of each `IntEnum`, whose members are
-    /// `int`s.
-    pub(super) fn int_shape(&self, shape: Shape) -> Shape {
+    /// `shape` with `int` in place of each `IntEnum` and `str` in place of
+    /// each `StrEnum`, whose members are `int`s and `str`s.
+    pub(super) fn primitive_shape(&self, shape: Shape) -> Shape {
         match shape {
             Shape::Union(shapes) => Shape::Union(
                 shapes
                     .into_iter()
-                    .map(|shape| self.int_shape(shape))
+                    .map(|shape| self.primitive_shape(shape))
                     .collect(),
             ),
-            shape if self.int_enum_of(&shape).is_some() => Shape::Int,
+            shape if let Some(class) = self.primitive_enum_of(&shape) => {
+                if self.is_str_enum(class) {
+                    Shape::Str
+                } else {
+                    Shape::Int
+                }
+            }
             shape => shape,
         }
     }

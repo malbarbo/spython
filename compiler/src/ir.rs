@@ -1516,13 +1516,16 @@ pub(crate) enum Rep {
 pub(crate) enum Literal {
     Int(i32),
     Str(String),
+    /// A `str` of its own with this text, distinct from every other `str`.
+    /// It is the identity of a member of a `StrEnum`.
+    Own(String),
 }
 
 impl Literal {
     pub(crate) fn rep(&self) -> Rep {
         match self {
             Literal::Int(_) => Rep::Int,
-            Literal::Str(_) => Rep::Str,
+            Literal::Str(_) | Literal::Own(_) => Rep::Str,
         }
     }
 }

@@ -1971,8 +1971,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Shape::Dict(key, value) => self.prelude_object("dict", "Dict", vec![*key, *value]),
             Shape::Set(item) => self.prelude_object("set", "Set", vec![*item]),
             Shape::Instance(class, _) if self.is_object(&class) => Some(Rep::Uniform),
-            // A member of an `IntEnum` is an `int` of the program.
-            ref shape if self.int_enum_of(shape).is_some() => Some(Rep::Uniform),
+            // A member of an `IntEnum` is an `int` of the program, and a
+            // member of a `StrEnum` is a `str`.
+            ref shape if let Some(class) = self.primitive_enum_of(shape) => {
+                Some(if self.is_str_enum(class) {
+                    Rep::Str
+                } else {
+                    Rep::Uniform
+                })
+            }
             Shape::Class(class)
                 if (self.classes.borrow().ids.get(&class)).is_some_and(|id| self.is_enum(*id)) =>
             {

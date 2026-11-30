@@ -111,6 +111,15 @@ pub(super) struct Classes<'a> {
     /// The base of each `IntEnum`, which the compiler makes for the first
     /// one. A uniform value that is an object of it is an `int`.
     pub int_member: Option<ClassId>,
+    /// The base of each `StrEnum`, which the compiler makes for the first
+    /// one. A member of a `StrEnum` is the `str` in its field `own`.
+    pub str_member: Option<ClassId>,
+    /// The function that gives the member of a `StrEnum` whose field `own`
+    /// is a `str`, by the class.
+    pub str_members: HashMap<ClassId, FuncId>,
+    /// The function that gives the `repr` of a member of a `StrEnum` that
+    /// is a `str`, and `None` for another `str`.
+    pub member_repr: Option<FuncId>,
 }
 
 /// What a call through a value of a class calls.
@@ -453,11 +462,21 @@ impl<'a> Classes<'a> {
                 tuple: class.kind.is_tuple(),
                 mutable: class.kind.is_assignable(),
                 unset: *unset.get(id).expect("a class"),
-                members: class
-                    .members
-                    .into_iter()
-                    .map(|member| vec![Literal::Str(member.name), member.value])
-                    .collect(),
+                members: {
+                    let str = self.str_member.is_some() && class.base == self.str_member;
+                    (class.members.into_iter())
+                        .map(|member| {
+                            let own = match &member.value {
+                                Literal::Str(text) if str => Some(Literal::Own(text.clone())),
+                                _ => None,
+                            };
+                            [Literal::Str(member.name), member.value]
+                                .into_iter()
+                                .chain(own)
+                                .collect()
+                        })
+                        .collect()
+                },
                 str: slot(id, Key::Str),
                 repr: slot(id, Key::Repr),
                 repr_guard: *dataclass_chain.get(id).expect("a class")
@@ -1064,15 +1083,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 form.methods,
             )
         } else {
-            let (members, methods, int) =
+            let (members, methods, known) =
                 self.enum_members(def, &info.mro, info.enum_members.as_deref())?;
-            if int {
-                base = Some(self.int_member());
-            }
             let value = members
                 .first()
                 .map_or(Rep::Int, |member| member.value.rep());
-            let fields = vec![("name".to_owned(), Rep::Str), ("value".to_owned(), value)];
+            let mut fields = vec![("name".to_owned(), Rep::Str), ("value".to_owned(), value)];
+            match known {
+                KnownClass::IntEnum => base = Some(self.int_member()),
+                KnownClass::StrEnum => {
+                    base = Some(self.str_member());
+                    fields.push(("own".to_owned(), Rep::Str));
+                }
+                _ => {}
+            }
             (Kind::Enum, Vec::new(), fields, members, methods)
         };
         if kind != Kind::Enum
@@ -1120,6 +1144,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             self.class_conversion(id, false);
             self.class_conversion(id, true);
         }
+        // The `repr` of a `str` finds a member of a `StrEnum` by its `own`
+        // field and gives the `repr` of the member.
+        if self.is_str_enum(id) {
+            self.class_conversion(id, true);
+        }
         Ok(())
     }
 
@@ -1138,6 +1167,38 @@ impl<'a, 'db> Lowering<'a, 'db> {
         classes.list.push(Declared::new(Kind::Enum, fields));
         classes.int_member = Some(id);
         id
+    }
+
+    /// The base of each `StrEnum`, which the first call declares. It has
+    /// the fields of a member of a `StrEnum`, and no object of its own.
+    fn str_member(&self) -> ClassId {
+        let mut classes = self.classes.borrow_mut();
+        if let Some(class) = classes.str_member {
+            return class;
+        }
+        let id = ClassId::new(classes.list.len());
+        let fields = ["name", "value", "own"].map(|name| (name.to_owned(), Rep::Str));
+        classes.list.push(Declared::new(Kind::Enum, fields.into()));
+        classes.str_member = Some(id);
+        id
+    }
+
+    /// Returns `true` if `class` is a `StrEnum`, whose members are `str`s,
+    /// `false` otherwise.
+    pub(super) fn is_str_enum(&self, class: ClassId) -> bool {
+        let classes = self.classes.borrow();
+        classes.str_member.is_some() && classes.get(class).base == classes.str_member
+    }
+
+    /// The `IntEnum` or the `StrEnum` of a value of `shape`, a member or an
+    /// object of the class, and `None` for another shape. A member of such
+    /// a class is an `int` or a `str` of the program.
+    pub(super) fn primitive_enum_of(&self, shape: &Shape) -> Option<ClassId> {
+        let (Shape::Instance(class, _) | Shape::EnumMember(class, _)) = shape else {
+            return None;
+        };
+        let class = *self.classes.borrow().ids.get(class)?;
+        (self.is_int_enum(class) || self.is_str_enum(class)).then_some(class)
     }
 
     /// Returns `true` if `class` is an `IntEnum`, whose members are `int`s,
@@ -5712,20 +5773,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The members of `def` in the order of the class, together with its
-    /// methods and whether the class is an `IntEnum`, when `def` has the
-    /// form of an `Enum` or of an `IntEnum` that the compiler takes. `mro`
-    /// and `checked` are what the checker gives for the class.
+    /// methods and its base, `Enum`, `IntEnum` or `StrEnum`, when `def` has
+    /// the form of an `Enum` that the compiler takes. `mro` and `checked`
+    /// are what the checker gives for the class.
     fn enum_members(
         &self,
         def: &'a ast::StmtClassDef,
         mro: &[CheckerClass],
         checked: Option<&[(String, Shape)]>,
-    ) -> Result<(Vec<Member>, Vec<Method<'a>>, bool), Error> {
+    ) -> Result<(Vec<Member>, Vec<Method<'a>>, KnownClass), Error> {
         // The `mro` of an `IntEnum` has `int`, `ReprEnum` and `Enum` after
-        // the base.
+        // the base, and the one of a `StrEnum` has `str` in place of `int`.
         let known = match mro.get(1).and_then(|base| base.known) {
             Some(KnownClass::Enum) if mro.len() == 3 => Some(KnownClass::Enum),
-            Some(KnownClass::IntEnum) => Some(KnownClass::IntEnum),
+            Some(known @ (KnownClass::IntEnum | KnownClass::StrEnum)) => Some(known),
             _ => None,
         };
         let known = known.filter(|known| {
@@ -5744,6 +5805,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ));
         };
         let int = known == KnownClass::IntEnum;
+        let str = known == KnownClass::StrEnum;
         let mut members: Vec<Member> = Vec::new();
         let mut methods = Vec::new();
         // CPython gives `auto()` the greatest value before it, plus 1.
@@ -5757,10 +5819,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 {
                     return Err(unsupported(method, "a special method in an Enum"));
                 }
-                // A uniform value of an `IntEnum` writes itself as an `int`
-                // wherever the program does not know its class.
+                // A value of an `IntEnum` or of a `StrEnum` writes itself as
+                // an `int` or a `str` wherever the program does not know its
+                // class.
                 ast::Stmt::FunctionDef(method) if int && is_special(&method.name) => {
                     return Err(unsupported(method, "a special method in an IntEnum"));
+                }
+                ast::Stmt::FunctionDef(method) if str && is_special(&method.name) => {
+                    return Err(unsupported(method, "a special method in a StrEnum"));
                 }
                 ast::Stmt::FunctionDef(method) => {
                     self.push_method(&mut methods, method)?;
@@ -5778,16 +5844,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     if call.arguments.is_empty()
                         && self.names_known(def, &call.func, KnownClass::Auto) =>
                 {
-                    let next = greatest.map_or(Some(1), |greatest| greatest.checked_add(1));
-                    match next {
-                        Some(next) => int_literal(call, Some(i64::from(next)))?,
-                        None => {
-                            return Err(unsupported(call, "an int that does not fit in 31 bits"));
+                    // `StrEnum` gives `auto()` the name in lower case.
+                    if str {
+                        Expr::Str(target.id.to_lowercase())
+                    } else {
+                        let next = greatest.map_or(Some(1), |greatest| greatest.checked_add(1));
+                        match next {
+                            Some(next) => int_literal(call, Some(i64::from(next)))?,
+                            None => {
+                                return Err(unsupported(
+                                    call,
+                                    "an int that does not fit in 31 bits",
+                                ));
+                            }
                         }
                     }
                 }
-                // `self.expr` folds the minus of a literal.
-                literal if is_int_literal(literal) => self.expr(value)?,
+                // `self.expr` folds the minus of a literal. `StrEnum` takes
+                // only a `str`.
+                literal if is_int_literal(literal) && !str => self.expr(value)?,
                 // `IntEnum` converts a `str` to an `int`.
                 literal if literal.is_string_literal_expr() && !int => self.expr(value)?,
                 _ => return Err(unsupported(&**value, "a member of an Enum with this value")),
@@ -5835,7 +5910,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 "an Enum whose values the checker computes otherwise",
             ));
         }
-        Ok((members, methods, int))
+        Ok((members, methods, known))
     }
 
     /// Returns `true` if `def` names no base, or names `object` alone,

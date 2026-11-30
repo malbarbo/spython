@@ -22,6 +22,7 @@ from __spython_prelude__.intrinsics import (
     is_xid_continue,
     is_xid_start,
     lower_at,
+    member_repr,
     stop,
     title_at,
     upper_at,
@@ -36,6 +37,9 @@ from __spython_prelude__.slices import (
 
 
 def repr_of(s: str) -> str:
+    member = member_repr(s)
+    if member is not None:
+        return member
     n = len(s)
     singles = 0
     double = False

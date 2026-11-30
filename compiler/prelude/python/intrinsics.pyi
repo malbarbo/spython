@@ -99,6 +99,9 @@ def exact[T](x: T, other: object) -> T | None:
     """`other` as a value of the type of `x`, an object, when the class of `other` is exactly the
     class of `x`, and `None` otherwise. `x` has no effect."""
 
+def member_repr(s: str) -> str | None:
+    """The `repr` of the member of a `StrEnum` that `s` is, and `None` for another `str`."""
+
 def in_repr[T](x: T) -> bool:
     """Returns `True` if the `repr` of `x`, an object, runs, `False` otherwise."""
 

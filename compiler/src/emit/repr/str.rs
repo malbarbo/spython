@@ -115,21 +115,18 @@ impl StrRepr {
                 array, literals, ..
             } => {
                 let array = *array;
-                *literals.entry(s.to_owned()).or_insert_with(|| {
-                    let data = m.passive_data(encode(s));
-                    let global =
-                        m.global(array.ref_to(true), &ConstExpr::ref_null(array.heap_type()));
-                    let len =
-                        i32::try_from(s.chars().count()).expect("a literal shorter than 2^31");
-                    m.init_value()
-                        .i32_const(0)
-                        .i32_const(len)
-                        .array_new_data(array, data)
-                        .global_set(global)
-                        .data_drop(data);
-                    global
-                })
+                *literals
+                    .entry(s.to_owned())
+                    .or_insert_with(|| new_global(m, array, s))
             }
+        }
+    }
+
+    /// A new global that holds a new `str` with the text `s`, distinct from
+    /// each literal.
+    pub fn own_global(&mut self, m: &mut ModuleState, s: &str) -> GlobalIdx {
+        match self {
+            StrRepr::Ucs4 { array, .. } => new_global(m, *array, s),
         }
     }
 
@@ -337,6 +334,20 @@ impl StrRepr {
             }
         }
     }
+}
+
+/// A global that `_start` sets to a new `str` with the text `s`.
+fn new_global(m: &mut ModuleState, array: TypeIdx, s: &str) -> GlobalIdx {
+    let data = m.passive_data(encode(s));
+    let global = m.global(array.ref_to(true), &ConstExpr::ref_null(array.heap_type()));
+    let len = i32::try_from(s.chars().count()).expect("a literal shorter than 2^31");
+    m.init_value()
+        .i32_const(0)
+        .i32_const(len)
+        .array_new_data(array, data)
+        .global_set(global)
+        .data_drop(data);
+    global
 }
 
 /// Defines `char`, which adds a code point to the buffer of the captured

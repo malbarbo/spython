@@ -154,13 +154,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(call, "a call of a method of a class"));
         }
         let mut receiver = self.expr(&attr.value)?;
-        // A method of an `IntEnum` takes the member as an object of the
-        // class, and the other methods are those of its `int`.
+        // A method of an `IntEnum` or of a `StrEnum` takes the member as an
+        // object of the class, and the other methods are those of its `int`
+        // or `str`.
         if let Some(class) =
-            expr_shape(self.model(), &*attr.value).and_then(|shape| self.int_enum_of(&shape))
+            expr_shape(self.model(), &*attr.value).and_then(|shape| self.primitive_enum_of(&shape))
             && self.method(class, name).is_some()
         {
-            receiver = self.narrow(receiver, Rep::Object(class), self.site(attr.value.range()));
+            let site = self.site(attr.value.range());
+            receiver = self.member_object(receiver, class, site);
         }
         self.method_call_on(call, attr, receiver)
     }
@@ -1332,6 +1334,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     *arg().expect("exact has two arguments"),
                 ));
             }
+            "member_repr" => arg().map(|value| {
+                generated_call(self.member_repr(), vec![*value], Rep::StrOrNone, Site::NONE)
+            }),
             "in_repr" => arg().map(Expr::InRepr),
             "during_repr" => arg()
                 .zip(arg())

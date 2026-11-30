@@ -5,11 +5,11 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
-use super::class::{generated_call, load_global};
+use super::class::{generated_call, load_global, param};
 use super::{Error, Lowering, unsupported};
 use crate::cpython::Class;
 use crate::cpython::enums::{ENUM, FRAMES, UNIQUE_FRAME};
-use crate::ir::{ClassId, Expr, Literal, Place, Rep, Site, Stmt};
+use crate::ir::{ClassId, Expr, FuncId, Literal, Place, Rep, Site, Stmt};
 
 impl<'a, 'db> Lowering<'a, 'db> {
     /// The copy of `EnumType` of the prelude, the class of the value of an
@@ -48,11 +48,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.classes.borrow_mut().get_mut(class).value = Some(func);
         let name = self.classes.borrow().get(class).name().to_owned();
         let member = |i: usize| {
-            let member = Expr::Member {
-                class,
-                member: u32::try_from(i).expect("fewer than 2^32 members"),
-            };
-            self.coerce(member, Rep::Uniform)
+            self.coerce(self.member_value(class, i), Rep::Uniform)
                 .expect("a member as a uniform value")
         };
         let (mut members, mut values, mut names, mut named) =
@@ -196,7 +192,139 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .expect("EnumType has call");
         let site = self.site(call.range());
         let member = self.call_own(func, receiver, vec![value], site);
+        // The program reads a member of an `IntEnum` or of a `StrEnum` as
+        // the uniform value that the class holds.
+        if self.is_int_enum(class) || self.is_str_enum(class) {
+            return Ok(member);
+        }
         Ok(self.narrow(member, Rep::Object(class), site))
+    }
+
+    /// The value that the program sees for the member at `member` of
+    /// `class`. A member of an `IntEnum` is a uniform value, and a member of
+    /// a `StrEnum` is the `str` of its field `own`.
+    pub(super) fn member_value(&self, class: ClassId, member: usize) -> Expr {
+        let object = Expr::Member {
+            class,
+            member: u32::try_from(member).expect("fewer than 2^32 members"),
+        };
+        if self.is_str_enum(class) {
+            return self.field_at(object, class, OWN);
+        }
+        if self.is_int_enum(class) {
+            return self
+                .coerce(object, Rep::Uniform)
+                .expect("an object as a uniform value");
+        }
+        object
+    }
+
+    /// `value`, a value of `class` that the program sees, as the object of
+    /// the member. A member of a `StrEnum` is a `str`, which the function
+    /// of [`Self::str_member_of`] finds among the members.
+    pub(super) fn member_object(&self, value: Expr, class: ClassId, site: Site) -> Expr {
+        let value = match value.rep() {
+            Rep::Uniform if self.is_str_enum(class) => self.narrow(value, Rep::Str, site),
+            _ => value,
+        };
+        if value.rep() != Rep::Str {
+            return self.narrow(value, Rep::Object(class), site);
+        }
+        let member = generated_call(
+            self.str_member_of(class),
+            vec![value],
+            Rep::ObjectOrNone(class),
+            site,
+        );
+        self.narrow(member, Rep::Object(class), site)
+    }
+
+    /// The function that gives the member of `class`, a `StrEnum`, whose
+    /// field `own` is its argument, a `str`, and `None` for another `str`.
+    pub(super) fn str_member_of(&self, class: ClassId) -> FuncId {
+        if let Some(func) = self.classes.borrow().str_members.get(&class) {
+            return *func;
+        }
+        let count = self.classes.borrow().get(class).members.len();
+        let rep = Rep::ObjectOrNone(class);
+        let mut body: Vec<Stmt> = (0..count)
+            .map(|i| Stmt::If {
+                cond: self.same_str(param(0, Rep::Str), self.member_value(class, i)),
+                then: vec![Stmt::Return(Some(
+                    self.coerce(
+                        Expr::Member {
+                            class,
+                            member: u32::try_from(i).expect("fewer than 2^32 members"),
+                        },
+                        rep,
+                    )
+                    .expect("a member as an object or None"),
+                ))],
+                else_: Vec::new(),
+            })
+            .collect();
+        body.push(Stmt::Return(Some(
+            self.coerce(Expr::None, rep)
+                .expect("None as an object or None"),
+        )));
+        let func = self.generated(vec![Rep::Str], rep, body);
+        self.classes.borrow_mut().str_members.insert(class, func);
+        func
+    }
+
+    /// The function of the intrinsic `member_repr`, which gives the `repr`
+    /// of the member of a `StrEnum` that its argument is, and `None` for
+    /// another `str`. Its code waits for a later round, which knows each
+    /// `StrEnum` of the program.
+    pub(super) fn member_repr(&self) -> FuncId {
+        if let Some(func) = self.classes.borrow().member_repr {
+            return func;
+        }
+        let func = self.reserve_quiet(vec![Rep::Str], Rep::StrOrNone);
+        self.classes.borrow_mut().member_repr = Some(func);
+        self.define_later(
+            func,
+            false,
+            |this| {
+                (this.all_classes())
+                    .filter(|class| this.is_str_enum(*class))
+                    .collect::<Vec<_>>()
+            },
+            |this, classes| {
+                let mut body = Vec::new();
+                for class in classes {
+                    let repr = this.class_conversion(class, true);
+                    let count = this.classes.borrow().get(class).members.len();
+                    for i in 0..count {
+                        let member = Expr::Member {
+                            class,
+                            member: u32::try_from(i).expect("fewer than 2^32 members"),
+                        };
+                        let text = generated_call(repr, vec![member], Rep::Str, Site::NONE);
+                        body.push(Stmt::If {
+                            cond: this.same_str(param(0, Rep::Str), this.member_value(class, i)),
+                            then: vec![Stmt::Return(Some(
+                                this.coerce(text, Rep::StrOrNone).expect("a str or None"),
+                            ))],
+                            else_: Vec::new(),
+                        });
+                    }
+                }
+                let none = this.coerce(Expr::None, Rep::StrOrNone);
+                body.push(Stmt::Return(Some(none.expect("None as a str or None"))));
+                Ok(body)
+            },
+        );
+        func
+    }
+
+    /// The test that `a` and `b`, two `str`s, are the same `str`.
+    fn same_str(&self, a: Expr, b: Expr) -> Expr {
+        let uniform = |value| {
+            self.coerce(value, Rep::Uniform)
+                .expect("a str as a uniform value")
+        };
+        Expr::Is(Box::new(uniform(a)), Box::new(uniform(b)))
     }
 
     /// Returns `true` if each value of `shape` is a value of `int`,
@@ -221,10 +349,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 }
 
+/// The field of a member of a `StrEnum` that holds the `str` of the member.
+pub(super) const OWN: usize = 2;
+
 /// The value of `literal`, the value of a member.
 fn literal(literal: &Literal) -> Expr {
     match literal {
         Literal::Int(n) => Expr::Int(*n),
         Literal::Str(text) => Expr::Str(text.clone()),
+        Literal::Own(_) => unreachable!("the identity of a member, which is no value"),
     }
 }

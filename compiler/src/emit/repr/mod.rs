@@ -444,6 +444,7 @@ impl Reprs {
             .iter()
             .map(|field| match field {
                 Literal::Str(text) => Some(self.str.literal_global(m, text)),
+                Literal::Own(text) => Some(self.str.own_global(m, text)),
                 Literal::Int(_) => None,
             })
             .collect();
@@ -452,7 +453,7 @@ impl Reprs {
         for (field, text) in fields.iter().zip(texts) {
             match (field, text) {
                 (Literal::Int(value), _) => self.int.init_literal(&mut ins, *value),
-                (Literal::Str(_), text) => {
+                (Literal::Str(_) | Literal::Own(_), text) => {
                     let text = text.expect("the global of the text");
                     ins.global_get(text).ref_as_non_null();
                 }

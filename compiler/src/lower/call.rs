@@ -17,7 +17,7 @@ use super::{Lowering, Sig, Unit, params_of, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{
-    Binding, ClassId, CmpOp, Expr, FuncId, LogicOp, MinMaxOp, Place, Rep, Site, Stmt, VarId,
+    Binding, Check, ClassId, CmpOp, Expr, FuncId, LogicOp, MinMaxOp, Place, Rep, Site, Stmt, VarId,
 };
 
 impl<'a, 'db> Lowering<'a, 'db> {
@@ -743,17 +743,61 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let Some(target) = self.classes.borrow().ids.get(&id).copied() else {
                 return Err(unsupported(class, "isinstance with this class"));
             };
-            let rep = self.instance_rep(from, target);
             let check = self
                 .global_check(name)?
                 .map(|check| (Binding::Class(target), check));
-            (rep, check)
+            if self.is_str_enum(target) {
+                let site = self.site(call.range());
+                return Ok(self.str_member_test(lowered, target, check, site));
+            }
+            (self.instance_rep(from, target), check)
         };
         Ok(Expr::IsInstance {
             value: Box::new(lowered),
             rep,
             check,
         })
+    }
+
+    /// `isinstance(x, class)`, where `lowered` is the value of `x` and
+    /// `class` is a `StrEnum`, whose members are `str`s that the function of
+    /// [`Self::str_member_of`] finds.
+    fn str_member_test(
+        &self,
+        lowered: Expr,
+        class: ClassId,
+        check: Option<(Binding, Check)>,
+        site: Site,
+    ) -> Expr {
+        let member = |value, check| Expr::IsInstance {
+            value: Box::new(generated_call(
+                self.str_member_of(class),
+                vec![value],
+                Rep::ObjectOrNone(class),
+                site,
+            )),
+            rep: Some(Rep::Object(class)),
+            check,
+        };
+        match lowered.rep() {
+            Rep::Str => member(lowered, check),
+            Rep::Uniform => {
+                let mut stmts = Vec::new();
+                let held = self.hold_value(&mut stmts, lowered);
+                let str = Expr::IsInstance {
+                    value: Box::new(read_held(held)),
+                    rep: Some(Rep::Str),
+                    check,
+                };
+                let value = self.narrow(read_held(held), Rep::Str, site);
+                Expr::block(stmts, Expr::logic(LogicOp::And, str, member(value, None)))
+            }
+            _ => Expr::IsInstance {
+                value: Box::new(lowered),
+                rep: None,
+                check,
+            },
+        }
     }
 
     /// The rep of a value of `from` after `isinstance` finds an object of

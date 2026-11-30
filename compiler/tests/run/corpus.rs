@@ -147,10 +147,7 @@ const COVERED: Level = Level::Classes;
 /// The files of `cli/tests/inputs` at a covered level that the compiler
 /// refuses, each with the reason.
 const LEFT_OUT: &[(&str, &str)] = &[
-    (
-        "ok_enum_bases.py",
-        "IntEnum and StrEnum as bases, in slice 8",
-    ),
+    ("ok_enum_bases.py", "an Enum as the base of another Enum"),
     (
         "ok_forward_reference.py",
         "an annotation that raises NameError in CPython 3.13",

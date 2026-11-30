@@ -961,3 +961,135 @@ fn an_int_enum_with_a_special_method_is_unsupported() {
         "a special method in an IntEnum"
     );
 }
+
+/// A member of a `StrEnum` is a `str` wherever the program uses one, and
+/// keeps its `repr`.
+#[test]
+fn a_member_of_a_str_enum_is_a_str() {
+    same_as_cpython(
+        "a_member_of_a_str_enum_is_a_str",
+        indoc! {r#"
+            from enum import StrEnum, auto
+
+            class S(StrEnum):
+                P = 'p'
+                Q = 'qq'
+
+            class A(StrEnum):
+                UM = auto()
+                DOIS = auto()
+
+            print(S.P, repr(S.P), str(S.P), f'{S.P}', f'{S.Q!r}', format(S.P, '>3'), '%r' % S.P)
+            print(S.P.name, S.P.value, len(S.Q), S.P == 'p', S.P + 'x', S.Q.upper(), S.P < S.Q)
+            print({'p': 1}[S.P], 'p' in S, 'x' in S, S.P in S, S('p') is S.P, S['Q'] is S.Q)
+            print(list(S), sorted(S), '-'.join(S), [A.UM, A.DOIS], A.DOIS.value)
+            print(isinstance(S.P, str), isinstance(S.P, S), isinstance('p', S), {S.P: 1})
+            for c in S.Q:
+                print(repr(c))
+        "#},
+    );
+}
+
+/// An operation of `str` gives a plain `str`, and a value that passes
+/// through keeps the member.
+#[test]
+fn a_member_of_a_str_enum_keeps_its_identity() {
+    same_as_cpython(
+        "a_member_of_a_str_enum_keeps_its_identity",
+        indoc! {r#"
+            from dataclasses import dataclass
+            from enum import StrEnum
+
+            class S(StrEnum):
+                P = 'p'
+                Q = 'q'
+
+            @dataclass
+            class D:
+                s: S
+                t: str = S.Q
+
+            def ident(x: str) -> str:
+                return x
+
+            def pick(x: str | int) -> None:
+                print(repr(x), isinstance(x, S), isinstance(x, str))
+                if isinstance(x, S):
+                    print(x.name)
+
+            s = S.P
+            print(repr(str(s)), repr(s.replace('x', 'y')), repr(s.zfill(1)), repr(s.center(1)))
+            print(repr(s.lower()), repr(s + ''), repr(''.join([s])), repr(f'{s}'), repr(s[:]))
+            print(repr(format(s)), repr('{}'.format(s)), repr(s.removeprefix('x')), repr(s * 1))
+            print(repr(ident(s)), D(s), repr(D(s).t), [S.Q, s], s.partition('z'))
+            pick(S.Q)
+            pick('q')
+            pick(3)
+            t = S.P
+            t += 'a'
+            print(repr(t))
+        "#},
+    );
+}
+
+#[test]
+fn a_member_of_a_str_enum_has_the_methods_of_its_class() {
+    same_as_cpython(
+        "a_member_of_a_str_enum_has_the_methods_of_its_class",
+        indoc! {r#"
+            from enum import StrEnum
+
+            class S(StrEnum):
+                P = 'p'
+                R = 'p'
+                Q = 'q'
+
+                def loud(self) -> str:
+                    return self.upper() + self.value + self.name
+
+                def same(self, other: 'S') -> bool:
+                    return self == other
+
+            print(S.P.loud(), S.R.loud(), S.P.same(S.R), S.Q.same(S.P), repr(S.R), S.R is S.P)
+        "#},
+    );
+}
+
+/// The message of an error writes the `repr` of the member.
+#[test]
+fn an_error_with_a_member_of_a_str_enum_writes_its_repr() {
+    for line in [
+        "int(S.P)",
+        "float(S.P)",
+        "d: dict[str, int] = {}\nd[S.P]",
+        "S('x')",
+    ] {
+        same_as_cpython(
+            "an_error_with_a_member_of_a_str_enum_writes_its_repr",
+            &formatdoc! {r#"
+                from enum import StrEnum
+
+                class S(StrEnum):
+                    P = 'p'
+
+                {line}
+            "#},
+        );
+    }
+}
+
+#[test]
+fn a_str_enum_with_a_special_method_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            from enum import StrEnum
+
+            class S(StrEnum):
+                P = 'p'
+
+                def __str__(self) -> str:
+                    return 's'
+        "}),
+        "a special method in a StrEnum"
+    );
+}
