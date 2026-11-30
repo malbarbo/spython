@@ -3842,6 +3842,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             options.order.then_some(("__le__", 4, 3)),
             options.order.then_some(("__gt__", 4, 3)),
             options.order.then_some(("__ge__", 4, 3)),
+            options.frozen.then_some(("__setattr__", 4, 3)),
+            options.frozen.then_some(("__delattr__", 4, 3)),
+            (options.unsafe_hash || options.eq && options.frozen).then_some(("__hash__", 2, 2)),
         ];
         let mut line = 1;
         for (method, lines, code) in methods.into_iter().flatten() {
@@ -3856,7 +3859,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The site of the code of the method `name` that the module
     /// `dataclasses` writes for `class`, whose text has the file
     /// `<string>`.
-    fn dataclass_site(&self, class: ClassId, name: &str) -> Site {
+    pub(super) fn dataclass_site(&self, class: ClassId, name: &str) -> Site {
         let line = self.dataclass_line(class, name);
         self.add_site(
             format!("<string>\n{name}"),

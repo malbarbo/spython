@@ -853,6 +853,55 @@ fn a_dataclass_with_eq_false_compares_by_identity() {
     );
 }
 
+/// The `__hash__` that `unsafe_hash=True` writes has a frame in the
+/// traceback of an error in the `hash` of a field.
+#[test]
+fn the_hash_of_unsafe_hash_has_a_frame() {
+    same_as_cpython(
+        "the_hash_of_unsafe_hash_has_a_frame",
+        indoc! {"
+            from dataclasses import dataclass
+
+            class P:
+                def __hash__(self) -> int:
+                    raise ValueError('h')
+
+            @dataclass(unsafe_hash=True)
+            class A:
+                p: P
+
+            hash(A(P()))
+        "},
+    );
+}
+
+/// The `__hash__` of a frozen dataclass comes after `__setattr__` and
+/// `__delattr__` in the text that the module `dataclasses` writes.
+#[test]
+fn the_hash_of_a_frozen_dataclass_has_a_frame() {
+    same_as_cpython(
+        "the_hash_of_a_frozen_dataclass_has_a_frame",
+        indoc! {"
+            from dataclasses import dataclass
+
+            class P:
+                def __hash__(self) -> int:
+                    raise ValueError('h')
+
+            @dataclass(frozen=True, order=True)
+            class A:
+                x: int
+                p: P | int
+
+                def __post_init__(self) -> None:
+                    pass
+
+            print(len({A(1, 2), A(1, 2), A(2, 2)}))
+            hash(A(1, P()))
+        "},
+    );
+}
+
 /// `unsafe_hash=True` gives a dataclass the `hash` of its fields, with
 /// `eq` or without it, and a subclass with `eq=False` keeps it.
 #[test]

@@ -321,6 +321,13 @@ impl Lowering<'_, '_> {
         }
         let def = self.classes.borrow().get(owner).statement;
         let fields = self.hashed_fields(owner);
+        // The `__hash__` that the module `dataclasses` writes has a frame.
+        let frame = self.is_dataclass(owner);
+        let site = if frame {
+            self.dataclass_site(owner, "__hash__")
+        } else {
+            Site::NONE
+        };
         let field = |field: usize| {
             let field = u32::try_from(field).expect("fewer than 2^32 fields");
             self.own_field(owner, field)
@@ -347,16 +354,13 @@ impl Lowering<'_, '_> {
                 (fields.iter())
                     .map(|&i| {
                         let node = def.map_or(TextRange::default(), Ranged::range);
-                        self.hash_value(&node, field(i), Site::NONE)
+                        self.hash_value(&node, field(i), site)
                     })
                     .collect::<Result<_, _>>()?,
             ),
         };
-        let func = self.generated(
-            vec![Rep::Object(owner)],
-            Rep::Hash,
-            vec![Stmt::Return(Some(hash))],
-        );
+        let func = self.reserve(vec![Rep::Object(owner)], Rep::Hash);
+        self.define(func, frame, vec![Stmt::Return(Some(hash))]);
         self.classes.borrow_mut().get_mut(owner).own_hash = Some(func);
         Ok(func)
     }
