@@ -276,16 +276,13 @@ impl<'a> Lowering<'a, '_> {
                 }))
                 .into_iter()
                 .chain(globals.into_iter().map(Expr::Defined));
-                let then = match tests.collect::<Vec<_>>() {
-                    tests if tests.is_empty() => Expr::Bool(true),
-                    tests => (tests.into_iter().rev())
-                        .reduce(|rest, test| Expr::IfElse {
-                            cond: Box::new(test),
-                            then: Box::new(Expr::Bool(true)),
-                            else_: Box::new(rest),
-                        })
-                        .expect("a test"),
-                };
+                let then = (tests.rev())
+                    .reduce(|rest, test| Expr::IfElse {
+                        cond: Box::new(test),
+                        then: Box::new(Expr::Bool(true)),
+                        else_: Box::new(rest),
+                    })
+                    .unwrap_or(Expr::Bool(true));
                 Expr::IfElse {
                     cond: Box::new(Expr::IsExact {
                         value: Box::new(load()),
