@@ -375,13 +375,13 @@ impl<'a> Lowering<'a, '_> {
                 if let Some(alias) = i.names.iter().find(|alias| alias.name.as_str() == "*") {
                     return Err(unsupported(alias, "an import of every name"));
                 }
-                // The compiler reads `Enum`, `auto`, `dataclass`, `field` and
-                // `NamedTuple` in the form of a class alone, the other names
+                // The compiler reads `Enum`, `auto`, `dataclass`, `field`,
+                // `KW_ONLY` and `NamedTuple` in the form of a class alone, the other names
                 // of `typing` in an annotation or at their use, and every
                 // name of `math` at its use.
                 let known = |name: &str| match module {
                     "enum" => ["Enum", "auto"].contains(&name),
-                    "dataclasses" => ["dataclass", "field"].contains(&name),
+                    "dataclasses" => ["dataclass", "field", "KW_ONLY"].contains(&name),
                     "typing" => {
                         ANNOTATION_NAMES.contains(&name)
                             || [

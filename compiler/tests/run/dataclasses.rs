@@ -1121,6 +1121,34 @@ fn a_default_factory_gives_each_object_a_new_value() {
     );
 }
 
+/// `KW_ONLY` is no field, and the fields after it take their values by
+/// name alone.
+#[test]
+fn kw_only_makes_the_fields_after_it_keyword_only() {
+    same_as_cpython(
+        "kw_only_makes_the_fields_after_it_keyword_only",
+        indoc! {"
+            from dataclasses import dataclass, field, KW_ONLY
+            import dataclasses
+
+            @dataclass
+            class P:
+                x: int
+                _: KW_ONLY
+                y: int = 0
+                z: str = field(default='z')
+
+            @dataclass
+            class Q(P):
+                w: int = 1
+                _: dataclasses.KW_ONLY
+                v: list[int] = field(default_factory=list)
+
+            print(P(1), P(1, y=2), P(z='a', x=3), Q(1, 2), Q(1, v=[3], y=5))
+        "},
+    );
+}
+
 /// A mutable default through `field()` raises the `ValueError` of the
 /// decorator.
 #[test]

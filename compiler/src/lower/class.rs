@@ -2228,10 +2228,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     self.check_annotations(std::iter::once(&*node.annotation))?;
                 }
                 // A `ClassVar` without a value gives the class neither a
-                // field nor a value.
+                // field nor a value, and neither does `KW_ONLY`.
                 ast::Stmt::AnnAssign(node)
                     if node.value.is_none()
-                        && self.is_class_var(node)
+                        && (self.is_class_var(node) || self.is_kw_only(node))
                         && !(fields.iter()).any(|(name, _)| {
                             node.target
                                 .as_name_expr()
@@ -5338,8 +5338,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
                 ast::Stmt::FunctionDef(method) => self.push_method(&mut methods, method)?,
                 _ if is_filler(i, stmt) => {}
-                // A `ClassVar` gives the class an attribute, not a field.
-                ast::Stmt::AnnAssign(node) if self.is_class_var(node) => {}
+                // A `ClassVar` gives the class an attribute, not a field, and
+                // `KW_ONLY` makes the fields after it keyword-only, which the
+                // checker reads.
+                ast::Stmt::AnnAssign(node) if self.is_class_var(node) || self.is_kw_only(node) => {}
                 ast::Stmt::AnnAssign(
                     node @ ast::StmtAnnAssign {
                         target,
@@ -5363,7 +5365,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // declares again keeps its place with the default of the class.
         let mut merged: Vec<(&str, bool)> = Vec::new();
         for ancestor in self.ancestors(base) {
-            for node in dataclass_fields(ancestor).filter(|node| !self.is_class_var(node)) {
+            for node in dataclass_fields(ancestor)
+                .filter(|node| !self.is_class_var(node) && !self.is_kw_only(node))
+            {
                 let name = node.target.as_name_expr().expect("a name").id.as_str();
                 merge_field(&mut merged, name, self.has_default(node)?);
             }
@@ -5472,6 +5476,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn has_default(&self, node: &ast::StmtAnnAssign) -> Result<bool, Error> {
         let (default, options) = self.field_spec(node)?;
         Ok(default.is_some() || options.factory || !options.init)
+    }
+
+    /// Returns `true` if the annotation of `node` is `KW_ONLY` of
+    /// `dataclasses`, through a name that an import binds before `node`,
+    /// `false` otherwise.
+    fn is_kw_only(&self, node: &ast::StmtAnnAssign) -> bool {
+        self.member_of("dataclasses", &node.annotation)
+            .is_some_and(|(imported, member)| {
+                member == "KW_ONLY" && self.imported_before(imported, node.start())
+            })
     }
 
     /// Returns `true` if the annotation of `node` is `ClassVar` of
