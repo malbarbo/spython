@@ -108,6 +108,9 @@ pub(super) struct Classes<'a> {
     /// The function that an assignment to a `property` without a setter
     /// calls, by the exact class, the name and the rep of the value.
     pub no_setters: HashMap<(ClassId, String, Rep), FuncId>,
+    /// The base of each `IntEnum`, which the compiler makes for the first
+    /// one. A uniform value that is an object of it is an `int`.
+    pub int_member: Option<ClassId>,
 }
 
 /// What a call through a value of a class calls.
@@ -1107,6 +1110,23 @@ impl<'a, 'db> Lowering<'a, 'db> {
         classes.names.entry(name.to_owned()).or_insert(id);
         classes.ids.insert(info.id, id);
         Ok(())
+    }
+
+    /// Returns `true` if `class` is an `IntEnum`, whose members are `int`s,
+    /// `false` otherwise.
+    pub(super) fn is_int_enum(&self, class: ClassId) -> bool {
+        let classes = self.classes.borrow();
+        classes.int_member.is_some() && classes.get(class).base == classes.int_member
+    }
+
+    /// The `IntEnum` of a value of `shape`, a member or an object of the
+    /// class, and `None` for another shape.
+    pub(super) fn int_enum_of(&self, shape: &Shape) -> Option<ClassId> {
+        let (Shape::Instance(class, _) | Shape::EnumMember(class, _)) = shape else {
+            return None;
+        };
+        let class = *self.classes.borrow().ids.get(class)?;
+        self.is_int_enum(class).then_some(class)
     }
 
     /// The copy of the generic class `name` of `unit`, a module of the
@@ -5291,6 +5311,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(Shape::Union(shapes)) => {
                 for shape in shapes {
                     self.add_classes_in(Some(shape), found);
+                }
+            }
+            // An `int` of the program may be a member of an `IntEnum`.
+            Some(Shape::Int | Shape::IntLit(_) | Shape::Float) if !self.in_prelude() => {
+                for class in self.made_classes() {
+                    if self.is_int_enum(class) && !found.contains(&class) {
+                        found.push(class);
+                    }
+                }
+            }
+            Some(ref shape) if let Some(class) = self.int_enum_of(shape) => {
+                if !found.contains(&class) {
+                    found.push(class);
                 }
             }
             // A value of a class may be an object of a subclass. A `list`,

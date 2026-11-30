@@ -196,6 +196,15 @@ impl<'a> Lowering<'a, '_> {
     /// the checker gives `expr`. A generic of the prelude gives a uniform
     /// value for each value of a type variable.
     pub(super) fn read_as_checked(&self, expr: &ast::Expr, value: Expr) -> Expr {
+        // A member of an `IntEnum` and `self` in one of its methods are
+        // objects of the class, and the program reads them as `int`s.
+        if let Rep::Object(class) = value.rep()
+            && self.is_int_enum(class)
+        {
+            return self
+                .coerce(value, Rep::Uniform)
+                .expect("an object as a uniform value");
+        }
         if value.rep() != Rep::Uniform {
             return value;
         }
@@ -1672,6 +1681,7 @@ impl<'a> Lowering<'a, '_> {
     /// may be a `bool`, and a `float` may be an `int` or a `bool`, as the
     /// checker accepts.
     pub(super) fn members(&self, shape: Shape) -> Option<Vec<Shape>> {
+        let shape = self.int_shape(shape);
         if matches!(shape, Shape::IntLit(_)) {
             return Some(vec![Shape::Int]);
         }
@@ -1703,7 +1713,7 @@ impl<'a> Lowering<'a, '_> {
         types: Vec<Shape>,
     ) -> Result<Option<Vec<Rep>>, Error> {
         let mut reps = Vec::new();
-        for shape in types {
+        for shape in types.into_iter().map(|shape| self.int_shape(shape)) {
             if matches!(shape, Shape::Tuple(_) | Shape::TupleOf(_)) {
                 return Err(unsupported(node, "a union with a tuple"));
             }
@@ -2387,6 +2397,7 @@ impl<'a> Lowering<'a, '_> {
     /// Returns `true` if `shape` is a type of numbers, as `int`, `float`,
     /// `bool` or a union of them, `false` otherwise.
     pub(super) fn is_number_shape(&self, shape: Option<Shape>) -> bool {
+        let shape = shape.map(|shape| self.int_shape(shape));
         let number = |shape: &Shape| {
             matches!(
                 shape,
@@ -2548,9 +2559,24 @@ impl<'a> Lowering<'a, '_> {
                 Shape::Int | Shape::IntLit(_) | Shape::Bool | Shape::BoolLit(_)
             )
         };
-        match expr_shape(self.model(), node) {
+        match expr_shape(self.model(), node).map(|shape| self.int_shape(shape)) {
             Some(Shape::Union(shapes)) => shapes.iter().all(int),
             shape => shape.as_ref().is_some_and(int),
+        }
+    }
+
+    /// `shape` with `int` in place of each `IntEnum`, whose members are
+    /// `int`s.
+    pub(super) fn int_shape(&self, shape: Shape) -> Shape {
+        match shape {
+            Shape::Union(shapes) => Shape::Union(
+                shapes
+                    .into_iter()
+                    .map(|shape| self.int_shape(shape))
+                    .collect(),
+            ),
+            shape if self.int_enum_of(&shape).is_some() => Shape::Int,
+            shape => shape,
         }
     }
 
