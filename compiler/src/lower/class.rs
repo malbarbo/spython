@@ -1471,8 +1471,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         for owner in classes.chain(base) {
             let declared = classes.get(owner);
             let InitCalls { calls, fields } = &declared.init_calls;
+            let mut calls = calls.iter().filter(|call| call.name == name).peekable();
+            if calls.peek().is_none() {
+                continue;
+            }
             let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
-            for call in calls.iter().filter(|call| call.name == name) {
+            for call in calls {
                 let fits = match setter {
                     Some(setter) => may_override(
                         setter.def,
