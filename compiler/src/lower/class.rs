@@ -749,6 +749,8 @@ pub(super) struct Method<'a> {
     pub kind: MethodKind,
     /// The setter of a `property`, with its function.
     pub setter: Option<(&'a ast::StmtFunctionDef, Option<FuncId>)>,
+    /// `true` for a `staticmethod` that a method of a subclass overrides.
+    pub overridden: bool,
 }
 
 /// What a method takes as its first parameter.
@@ -805,6 +807,7 @@ impl<'a> Method<'a> {
             func,
             kind: MethodKind::Setter,
             setter: None,
+            overridden: false,
         })
     }
 
@@ -1455,7 +1458,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 // class, and a call through an object checks the classes
                 // that descend from the class of the object.
                 match (method.kind, overridden.kind) {
-                    (MethodKind::Static, MethodKind::Static) => {}
+                    (MethodKind::Static, MethodKind::Static) => {
+                        let mut classes = self.classes.borrow_mut();
+                        let (owner, _) = classes
+                            .find_method(base.expect("a base"), name)
+                            .expect("the overridden method");
+                        let methods = &mut classes.get_mut(owner).methods;
+                        (methods.iter_mut())
+                            .filter(|method| method.def.name.as_str() == name)
+                            .for_each(|method| method.overridden = true);
+                    }
                     (ours, theirs) if ours == theirs => self.check_override(method, overridden)?,
                     _ => {
                         return Err(unsupported(
@@ -1706,6 +1718,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             func: None,
             kind,
             setter: None,
+            overridden: false,
         });
         Ok(())
     }
@@ -3699,10 +3712,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return self.call_with(call, self.not_none(receiver, text, attr), method, func);
         }
         if method.kind == MethodKind::Static {
-            if (self.descendants(class).into_iter()).any(|object| {
-                (self.method(object, &attr.attr))
-                    .is_some_and(|own| !std::ptr::eq(own.def, method.def))
-            }) {
+            if method.overridden {
                 return Err(unsupported(
                     call,
                     "a call of a staticmethod that a subclass overrides",
