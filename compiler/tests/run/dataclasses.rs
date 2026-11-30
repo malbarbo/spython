@@ -1149,6 +1149,66 @@ fn kw_only_makes_the_fields_after_it_keyword_only() {
     );
 }
 
+/// The `__init__` calls `__post_init__` at the end, through the class of
+/// the object, and an exception there has the frame of the `__init__`.
+#[test]
+fn the_init_of_a_dataclass_calls_post_init() {
+    same_as_cpython(
+        "the_init_of_a_dataclass_calls_post_init",
+        indoc! {"
+            from dataclasses import dataclass, field
+
+            @dataclass
+            class P:
+                x: int
+                y: int = 0
+                total: int = field(default=0, init=False)
+
+                def __post_init__(self) -> None:
+                    print('post P', self.x)
+                    self.total = self.x + self.y
+
+            @dataclass
+            class Q(P):
+                z: int = 1
+
+            @dataclass
+            class R(Q):
+                def __post_init__(self) -> None:
+                    print('post R')
+                    super().__post_init__()
+                    self.total *= 10
+
+                def zera(self) -> None:
+                    super().__init__(5)
+
+            p = P(1, 2)
+            print(p, p.total, Q(3), Q(3).total, R(1, 1).total)
+            r = R(2)
+            r.zera()
+            print(r, r.total)
+
+            @dataclass
+            class E:
+                x: int
+
+                def __post_init__(self) -> None:
+                    if self.x < 0:
+                        raise ValueError('negativo')
+
+            @dataclass
+            class D:
+                x: int
+
+                def __post_init__(self, y: int = 7) -> None:
+                    print('post D', self.x + y)
+
+            print(E(1), D(1))
+            print(E(-1))
+        "},
+    );
+}
+
 /// A mutable default through `field()` raises the `ValueError` of the
 /// decorator.
 #[test]

@@ -3735,18 +3735,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `__create_fn__` on its first line, and then each method that the
     /// decorator writes, in order.
     fn dataclass_line(&self, class: ClassId, name: &str) -> usize {
-        let (init, options) = {
-            let classes = self.classes.borrow();
-            let declared = classes.get(class);
-            let Kind::Dataclass(options) = declared.kind else {
-                unreachable!("a dataclass")
-            };
-            let assigned = (declared.field_options.iter())
-                .filter(|options| options.init || options.factory)
-                .count();
-            // The `__init__` has `pass` when it assigns no field.
-            (assigned.max(1), options)
+        let Kind::Dataclass(options) = self.classes.borrow().get(class).kind else {
+            unreachable!("a dataclass")
         };
+        let post_init = usize::from(self.method(class, "__post_init__").is_some());
+        // The `__init__` has `pass` when it has no other line.
+        let init = (self.assigned_fields(class) + post_init).max(1);
         // Each method with its number of lines and the place of its code
         // among them.
         let methods = [
@@ -4180,13 +4174,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 })
             })
             .collect();
+        let post_init = self.post_init_call(class, param(0, Rep::Object(class)));
+        let raises = post_init.is_some()
+            || (self.classes.borrow().get(class).field_options.iter())
+                .any(|options| options.factory);
+        body.extend(post_init.map(Stmt::Expr));
         body.push(Stmt::Return(Some(Expr::None)));
         // The function assigns the fields, and raises only in the call of a
-        // factory, which has a site.
-        let factory =
-            (self.classes.borrow().get(class).field_options.iter()).any(|options| options.factory);
-        let func = self.reserve_with(reps, Rep::None, defaults, factory);
-        self.define(func, factory, body);
+        // factory or of `__post_init__`, which has a site.
+        let func = self.reserve_with(reps, Rep::None, defaults, raises);
+        self.define(func, raises, body);
         self.classes.borrow_mut().get_mut(class).reinit = Some(func);
         func
     }
@@ -4300,6 +4297,36 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         params.extend(flags);
         (params, values)
+    }
+
+    /// The call at the end of the `__init__` of `class`, a dataclass, of
+    /// the `__post_init__` of `object`, and `None` when the class has none.
+    /// The object may be an object of a subclass, whose `__post_init__`
+    /// runs.
+    fn post_init_call(&self, class: ClassId, object: Expr) -> Option<Expr> {
+        let method = self.method(class, "__post_init__")?;
+        let func = self.method_slot(class, method);
+        let site = self.init_site(class, self.assigned_fields(class));
+        // The checker proves that each parameter after `self` has a
+        // default.
+        let sig = self.funcs.borrow().get(func).clone();
+        let defaults =
+            (sig.params.iter().zip(&sig.defaults).skip(1)).map(|(rep, default)| Expr::Load {
+                place: Place::Global(default.expect("a parameter with a default")),
+                rep: *rep,
+                check: None,
+            });
+        let args = std::iter::once(object).chain(defaults).collect();
+        Some(generated_call(func, args, Rep::None, site))
+    }
+
+    /// The count of the fields that the `__init__` that the module
+    /// `dataclasses` writes for `class` assigns, each on a line of its
+    /// own.
+    fn assigned_fields(&self, class: ClassId) -> usize {
+        (self.classes.borrow().get(class).field_options.iter())
+            .filter(|options| options.init || options.factory)
+            .count()
     }
 
     /// The site of the line `line` of the code of the `__init__` that the
@@ -4468,17 +4495,30 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return func;
         }
         let (params, values) = self.init_params(class, param);
-        let (reps, defaults) = params.into_iter().unzip();
+        let (reps, defaults): (Vec<Rep>, _) = params.into_iter().unzip();
         let fields = (values.into_iter().enumerate())
             .map(|(i, value)| value.unwrap_or_else(|| self.class_value(class, i)))
             .collect();
-        let body = vec![Stmt::Return(Some(Expr::New { class, fields }))];
+        let new = Expr::New { class, fields };
+        let object = || param(reps.len(), Rep::Object(class));
+        let body = match self.post_init_call(class, object()) {
+            None => vec![Stmt::Return(Some(new))],
+            Some(call) => vec![
+                Stmt::Assign {
+                    targets: vec![Place::Local(VarId::new(reps.len()))],
+                    value: new,
+                },
+                Stmt::Expr(call),
+                Stmt::Return(Some(object())),
+            ],
+        };
         // CPython runs the `__init__` or the `__new__` that the class gets
         // in a frame, which counts against the limit of the recursion. Only
-        // the call of a factory has a site, where the frame shows in a
-        // traceback.
+        // the call of a factory or of `__post_init__` has a site, where the
+        // frame shows in a traceback.
+        let locals = [Rep::Object(class)];
         let func = self.reserve_with(reps, Rep::Object(class), defaults, true);
-        self.define(func, true, body);
+        self.define_with(func, true, &locals, body);
         self.classes.borrow_mut().get_mut(class).init = Some(func);
         func
     }
@@ -5332,7 +5372,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 // The decorator writes the special methods, and keeps one
                 // that the class defines.
                 ast::Stmt::FunctionDef(method)
-                    if is_special(&method.name) && !is_conversion(&method.name) =>
+                    if is_special(&method.name)
+                        && !is_conversion(&method.name)
+                        && method.name.as_str() != "__post_init__" =>
                 {
                     return Err(unsupported(method, "a special method in a dataclass"));
                 }
