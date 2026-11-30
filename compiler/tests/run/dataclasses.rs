@@ -967,6 +967,50 @@ fn an_order_of_a_dataclass_takes_fields_that_may_be_none() {
     );
 }
 
+/// `kw_only=True` takes the fields of the body by name alone, and a call
+/// evaluates its arguments in its own order.
+#[test]
+fn a_dataclass_with_kw_only_takes_its_fields_by_name() {
+    same_as_cpython(
+        "a_dataclass_with_kw_only_takes_its_fields_by_name",
+        indoc! {"
+            from dataclasses import dataclass
+
+            def v(x: int) -> int:
+                print('v', x)
+                return x
+
+            @dataclass
+            class B:
+                a: int
+                b: int = 2
+
+            @dataclass(kw_only=True)
+            class K(B):
+                c: int
+                d: str = 'd'
+
+            @dataclass(kw_only=True, frozen=True)
+            class F:
+                x: int
+                y: int = 0
+
+            @dataclass(kw_only=True)
+            class M(K):
+                e: int = 9
+
+                def zera(self) -> None:
+                    super().__init__(5, c=v(6))
+
+            k = K(v(1), c=v(3), b=v(2))
+            print(k, K(0, c=1, d='x'), F(y=v(5), x=v(4)), F(x=1) == F(x=1, y=0))
+            m = M(1, c=2, e=3)
+            m.zera()
+            print(m, M(e=1, c=2, a=0))
+        "},
+    );
+}
+
 #[test]
 fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
     for (source, what) in [

@@ -761,6 +761,9 @@ pub(super) struct Options {
     /// `true` for `unsafe_hash=True`, whose objects have the `hash` of
     /// their fields even when they may change.
     pub unsafe_hash: bool,
+    /// `true` for `kw_only=True`, whose `__init__` takes the fields of the
+    /// body by name alone.
+    pub kw_only: bool,
 }
 
 impl Default for Options {
@@ -770,6 +773,7 @@ impl Default for Options {
             order: false,
             frozen: false,
             unsafe_hash: false,
+            kw_only: false,
         }
     }
 }
@@ -5090,6 +5094,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Some("order") => &mut options.order,
                 Some("frozen") => &mut options.frozen,
                 Some("unsafe_hash") => &mut options.unsafe_hash,
+                Some("kw_only") => &mut options.kw_only,
                 _ => return Err(refuse()),
             };
             *option = value.value;
