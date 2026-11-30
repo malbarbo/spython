@@ -1,7 +1,7 @@
 //! The names that an import binds, read as values.
 
 use ruff_python_ast as ast;
-use ruff_text_size::Ranged;
+use ruff_text_size::{Ranged, TextSize};
 
 use super::{Lowering, params_of, unsupported};
 use crate::Error;
@@ -36,7 +36,14 @@ impl Lowering<'_, '_> {
             },
             _ => return None,
         };
-        let name = imported.id.as_str();
+        let (module, member) = self.import_member(imported.id.as_str(), attr)?;
+        Some((imported, module, member))
+    }
+
+    /// The module of the import that binds `name`, and the name in the
+    /// module that `name` reads, or `name.attr` with `attr`. `None` when
+    /// they read no name of a module.
+    pub(super) fn import_member(&self, name: &str, attr: Option<&str>) -> Option<(String, String)> {
         let (module, member) = {
             let imports = self.imports.borrow();
             let imported = imports.imported.get(name)?;
@@ -46,10 +53,23 @@ impl Lowering<'_, '_> {
             return None;
         }
         match (member, attr) {
-            (Some(member), None) => Some((imported, module, member)),
-            (None, Some(attr)) => Some((imported, module, attr.to_owned())),
+            (Some(member), None) => Some((module, member)),
+            (None, Some(attr)) => Some((module, attr.to_owned())),
             _ => None,
         }
+    }
+
+    /// The name in `module` that `expr` reads, through a name that an
+    /// import binds before `start`.
+    pub(super) fn member_before(
+        &self,
+        module: &str,
+        expr: &ast::Expr,
+        start: TextSize,
+    ) -> Option<String> {
+        let (imported, member) = self.member_of(module, expr)?;
+        self.imported_before(imported.id.as_str(), start)
+            .then_some(member)
     }
 
     /// `value`, which reads a name of a module through `imported`. A read
@@ -71,9 +91,7 @@ impl Lowering<'_, '_> {
     /// The member of `typing` that `decorator` reads, if an import binds it
     /// before the decorator.
     fn typing_decorator(&self, decorator: &ast::Decorator) -> Option<String> {
-        let (imported, member) = self.member_of("typing", &decorator.expression)?;
-        self.imported_before(imported, decorator.start())
-            .then_some(member)
+        self.member_before("typing", &decorator.expression, decorator.start())
     }
 
     /// Returns `true` if `decorator` reads `final` or `override` of
