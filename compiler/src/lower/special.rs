@@ -205,7 +205,7 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// `left op right` for an order `op` of a comparison `c` at `site`, as
+    /// `left op right` for an order `op` at `node` and at `site`, as
     /// CPython finds it. The reflected method of the right object, as
     /// `__gt__` for `<`, comes first when its class descends from the class
     /// of the left object. Then comes the method of the left object, as
@@ -214,7 +214,7 @@ impl Lowering<'_, '_> {
     /// method.
     pub(super) fn special_order(
         &self,
-        c: &ast::ExprCompare,
+        node: &impl Ranged,
         op: CmpOp,
         left: Operand,
         right: Operand,
@@ -223,7 +223,7 @@ impl Lowering<'_, '_> {
         let (name, reflected) = order_methods(op).expect("an order");
         let reps = [left.0.rep(), right.0.rep()];
         if reps.iter().any(|rep| matches!(rep, Rep::ObjectOrNone(_))) {
-            return Err(unsupported(c, "an order of objects of a union"));
+            return Err(unsupported(node, "an order of objects of a union"));
         }
         // The module `list` of the prelude orders two lists by the order of
         // their items.
@@ -234,7 +234,7 @@ impl Lowering<'_, '_> {
             // The function of the prelude has the name of the method, as
             // `lt` for `__lt__`.
             let name = name.trim_matches('_');
-            return self.list_call_at(c, name, vec![left.0, right.0], site);
+            return self.list_call_at(node, name, vec![left.0, right.0], site);
         }
         // The module `tuple` of the prelude orders two tuples of the same
         // type of variable length.
@@ -242,7 +242,7 @@ impl Lowering<'_, '_> {
             && class == other
             && self.tuple_copy(reps[0]).is_some()
         {
-            return self.copy_order(c, op, left.0, right.0, site);
+            return self.copy_order(node, op, left.0, right.0, site);
         }
         let has = |rep, name| {
             self.classes_of(rep, || None)
@@ -253,18 +253,18 @@ impl Lowering<'_, '_> {
             && !has(reps[0], name)
             && !has(reps[1], reflected)
         {
-            return Err(unsupported(c, "an order of lists of two types"));
+            return Err(unsupported(node, "an order of lists of two types"));
         }
         let ((left, _), (right, _)) = (left, right);
         if let Some(set) = self.mixed_sets(reps) {
             return Ok(self.mixed_set_order(name, [left, right], set, site));
         }
         if let Some(func) = self.builtin_method(reps, |class| self.method_func(class, name)) {
-            return self.call_operator(c, func, left, right, site);
+            return self.call_operator(node, func, left, right, site);
         }
         let op = Op::Compare(op);
         let operands = [(left, None), (right, None)];
-        self.operator_call(c, ("richcompare", op), operands, (Rep::Bool, site))
+        self.operator_call(node, ("richcompare", op), operands, (Rep::Bool, site))
     }
 
     /// `left op right` at `node`, for `op` `==` or `!=`, at `site`, as

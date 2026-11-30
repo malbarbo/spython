@@ -62,18 +62,18 @@ impl Lowering<'_, '_> {
             .expect("a copy of Tuple")
     }
 
-    /// `left op right` for an order `op` of the comparison `c` at `site`,
-    /// where both are tuples of the copy of `Tuple`.
+    /// `left op right` for an order `op` at `node` and at `site`, where
+    /// both are tuples of the copy of `Tuple`.
     pub(super) fn copy_order(
         &self,
-        c: &ast::ExprCompare,
+        node: &impl Ranged,
         op: CmpOp,
         left: Expr,
         right: Expr,
         site: Site,
     ) -> Result<Expr, Error> {
         let name = order_methods(op).expect("an order").0.trim_matches('_');
-        self.module_call_at("tuple", c, name, vec![left, right], site)
+        self.module_call_at("tuple", node, name, vec![left, right], site)
     }
 
     /// `value`, the tuple of fixed length of `node`, as a tuple of the copy
@@ -1085,11 +1085,10 @@ impl Lowering<'_, '_> {
     /// right, as a `bool`. The first pair of items that are not equal
     /// decides, and the lengths decide when one tuple starts with the
     /// other, as in `tuplerichcompare`. The order of an item comes from
-    /// its type, and `c` is the comparison that refuses an item without
-    /// one.
+    /// its type, and `node` is the code that refuses an item without one.
     fn tuple_order(
         &self,
-        c: &ast::ExprCompare,
+        node: &impl Ranged,
         class: ClassId,
         other: ClassId,
         op: CmpOp,
@@ -1103,7 +1102,7 @@ impl Lowering<'_, '_> {
         for field in 0..ours.len().min(theirs.len()) {
             let left = || self.param_field(0, class, field);
             let right = || self.param_field(1, other, field);
-            let order = self.item_order(c, left(), right(), op)?;
+            let order = self.item_order(node, left(), right(), op)?;
             body.push(Stmt::If {
                 cond: Expr::Not(Box::new(self.item_eq(&left, &right, Site::NONE)?)),
                 then: vec![Stmt::Return(Some(order))],
@@ -1196,18 +1195,18 @@ impl Lowering<'_, '_> {
 
     /// Whether `ours op theirs` holds for an order `op` of two items of
     /// tuples, as a `bool`. A number and a `str` have an order, and an
-    /// object takes it from its class, as a list or a tuple does. `c` is
-    /// the comparison that refuses an item of another type.
+    /// object takes it from its class, as a list or a tuple does. `node` is
+    /// the code that refuses an item of another type.
     fn item_order(
         &self,
-        c: &ast::ExprCompare,
+        node: &impl Ranged,
         ours: Expr,
         theirs: Expr,
         op: CmpOp,
     ) -> Result<Expr, Error> {
         let (a, b) = (ours.rep(), theirs.rep());
         if let (Some(class), Some(other)) = (self.tuple_object(a), self.tuple_object(b)) {
-            let func = self.tuple_order(c, class, other, op)?;
+            let func = self.tuple_order(node, class, other, op)?;
             return Ok(generated_call(
                 func,
                 vec![ours, theirs],
@@ -1220,9 +1219,12 @@ impl Lowering<'_, '_> {
         }
         // A uniform item finds its order by its class when the program runs.
         if a.class().is_some() || b.class().is_some() || a == Rep::Uniform || b == Rep::Uniform {
-            return self.special_order(c, op, (ours, None), (theirs, None), Site::NONE);
+            return self.special_order(node, op, (ours, None), (theirs, None), Site::NONE);
         }
-        Err(unsupported(c, "an order of tuples with items of this type"))
+        Err(unsupported(
+            node,
+            "an order of tuples with items of this type",
+        ))
     }
 
     /// `ours op theirs` for two numbers or two `str`, which
