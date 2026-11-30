@@ -1180,9 +1180,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let named = self.is_named_tuple_class(class);
             let tuple =
                 named.then(|| self.tuple_class(fields.iter().map(|(_, rep)| *rep).collect()));
-            let mut attributes = match kind {
-                Kind::Plain | Kind::Dataclass { .. } => self.class_attributes(def, kind)?,
-                _ => Vec::new(),
+            let has_attributes = matches!(kind, Kind::Plain | Kind::Dataclass { .. });
+            let mut attributes = if has_attributes {
+                self.class_attributes(def, kind)?
+            } else {
+                Vec::new()
             };
             // An assignment through the class to an attribute of a base, or
             // to a name that an annotation without a value declares, gives
@@ -1194,10 +1196,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .filter(|node| node.value.is_none() && self.is_class_var(node))
                 .filter_map(|node| Some(node.target.as_name_expr()?.id.as_str()));
             let stores = class_stores.get(&class).into_iter().flatten().copied();
-            for name in class_vars.chain(stores) {
-                if !matches!(kind, Kind::Plain | Kind::Dataclass { .. })
-                    || attributes.iter().any(|a| a.name == *name)
-                {
+            for name in class_vars.chain(stores).filter(|_| has_attributes) {
+                if attributes.iter().any(|a| a.name == *name) {
                     continue;
                 }
                 let inherited = base.and_then(|base| self.classes.borrow().inherited(base, name));
