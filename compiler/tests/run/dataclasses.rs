@@ -1081,6 +1081,46 @@ fn a_field_without_init_moves_the_lines_of_the_methods() {
     }
 }
 
+/// `default_factory` gives each object a new `list`, `dict` or `set`,
+/// after the arguments, when the call leaves the field out or the field
+/// has `init=False`.
+#[test]
+fn a_default_factory_gives_each_object_a_new_value() {
+    same_as_cpython(
+        "a_default_factory_gives_each_object_a_new_value",
+        indoc! {"
+            from dataclasses import dataclass, field
+
+            def v(x: int) -> int:
+                print('v', x)
+                return x
+
+            @dataclass
+            class T:
+                nome: str
+                notas: list[float] = field(default_factory=list)
+                idade: dict[str, int] = field(default_factory=dict)
+                tags: set[str] = field(default_factory=set, repr=False)
+                extra: list[int] | None = field(default_factory=list)
+                hist: list[int] = field(default_factory=list, init=False)
+                n: int = 0
+
+            @dataclass
+            class U(T):
+                def zera(self) -> None:
+                    super().__init__('z', n=v(9))
+
+            a = U('a')
+            b = T('b', n=v(1))
+            a.notas.append(1.5)
+            a.hist.append(3)
+            print(a, b, a.notas is b.notas, a.hist is b.hist, T('c', [2.0], {'x': v(2)}))
+            a.zera()
+            print(a, a.hist, a.tags, T('x', extra=None))
+        "},
+    );
+}
+
 /// A mutable default through `field()` raises the `ValueError` of the
 /// decorator.
 #[test]
@@ -1190,6 +1230,26 @@ fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
                     x: int = field(init=False)
             "},
             "a field with init=False and without a default",
+        ),
+        (
+            indoc! {"
+                from dataclasses import dataclass, field
+
+                @dataclass
+                class P:
+                    xs: list[int] = field(default_factory=lambda: [1])
+            "},
+            "a default_factory other than list, dict and set",
+        ),
+        (
+            indoc! {"
+                from dataclasses import dataclass, field
+
+                @dataclass
+                class P:
+                    xs: object = field(default_factory=list)
+            "},
+            "a default_factory of this type",
         ),
         (
             indoc! {"

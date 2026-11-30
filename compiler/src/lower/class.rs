@@ -784,6 +784,9 @@ pub(super) struct FieldOptions {
     /// `false` for `compare=False`, which leaves the field out of `==`, of
     /// the order and of the `hash`.
     pub compare: bool,
+    /// `true` for `default_factory`, whose call gives the field a new
+    /// `list`, `dict` or `set`.
+    pub factory: bool,
 }
 
 impl Default for FieldOptions {
@@ -792,6 +795,7 @@ impl Default for FieldOptions {
             init: true,
             repr: true,
             compare: true,
+            factory: false,
         }
     }
 }
@@ -1209,7 +1213,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     Kind::Dataclass(_) => self.field_spec(node)?,
                     _ => (node.value.as_deref(), FieldOptions::default()),
                 };
-                let default = (value.is_some() && kind != Kind::Plain)
+                if options.factory && self.factory_class(rep).is_none() {
+                    return Err(unsupported(node, "a default_factory of this type"));
+                }
+                // The call fills a field of a factory that it leaves out
+                // with a new value in place of the variable, which no code
+                // reads.
+                let default = ((value.is_some() || options.factory) && kind != Kind::Plain)
                     .then(|| self.vars.borrow_mut().add_unnamed(rep));
                 match fields.iter().position(|(field, _)| *field == name) {
                     Some(i) => {
@@ -3732,7 +3742,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 unreachable!("a dataclass")
             };
             let assigned = (declared.field_options.iter())
-                .filter(|options| options.init)
+                .filter(|options| options.init || options.factory)
                 .count();
             // The `__init__` has `pass` when it assigns no field.
             (assigned.max(1), options)
@@ -3797,7 +3807,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Kind::Tuple => unreachable!("the class of a tuple has no name"),
         };
         let sig = self.funcs.borrow().get(init).clone();
-        let (args, order) = self.arguments(call, &sig, Some(&bindings))?;
+        let (mut args, order) = self.arguments(call, &sig, Some(&bindings))?;
+        if kind.is_dataclass() {
+            self.fill_factories(class, call, &mut args, order.as_deref());
+        }
         let value = Expr::Call {
             func: init,
             args,
@@ -3980,7 +3993,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         func: FuncId,
     ) -> Result<Expr, Error> {
         let bindings = self.param_bindings(call, method.def, 1)?;
-        self.call_self(call, receiver, func, &bindings)
+        self.call_self(call, receiver, (func, None), &bindings)
     }
 
     /// The call of `func`, a method, with `receiver` as `self` and the
@@ -3989,14 +4002,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         &self,
         call: &ast::ExprCall,
         receiver: Expr,
-        func: FuncId,
+        (func, dataclass): (FuncId, Option<ClassId>),
         bindings: &[ArgBinding],
     ) -> Result<Expr, Error> {
         let sig = self.funcs.borrow().get(func).clone();
         let mut rest = sig.clone();
         rest.params.remove(0);
         rest.defaults.remove(0);
-        let (args, order) = self.arguments(call, &rest, Some(bindings))?;
+        let (mut args, order) = self.arguments(call, &rest, Some(bindings))?;
+        if let Some(class) = dataclass {
+            self.fill_factories(class, call, &mut args, order.as_deref());
+        }
         let receiver = widen(receiver, self.self_rep(func));
         let order = order.map(|order| {
             std::iter::once(0)
@@ -4140,7 +4156,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(call, "super().__init__ of a frozen dataclass"));
         }
         let bindings = self.field_bindings(call, class)?;
-        self.call_self(call, object, self.reinit(class), &bindings)
+        self.call_self(call, object, (self.reinit(class), Some(class)), &bindings)
     }
 
     /// The function [`Declared::reinit`] of `class`.
@@ -4165,9 +4181,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             })
             .collect();
         body.push(Stmt::Return(Some(Expr::None)));
-        // The function assigns the fields and raises nothing.
-        let func = self.reserve_with(reps, Rep::None, defaults, false);
-        self.define(func, false, body);
+        // The function assigns the fields, and raises only in the call of a
+        // factory, which has a site.
+        let factory =
+            (self.classes.borrow().get(class).field_options.iter()).any(|options| options.factory);
+        let func = self.reserve_with(reps, Rep::None, defaults, factory);
+        self.define(func, factory, body);
         self.classes.borrow_mut().get_mut(class).reinit = Some(func);
         func
     }
@@ -4229,24 +4248,123 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The parameters of the `__init__` of `class`, a dataclass, as the
     /// rep and the default of each one, together with the value that the
     /// code of the `__init__` gives each field, where `param` gives the
-    /// parameter at an index. The code leaves a field with `init=False`
-    /// alone, and `None` stands for it. Such a field reads the default
-    /// from the class, which an object takes as the first value.
+    /// parameter at an index. After the parameter of each field come the
+    /// ones that tell whether the call gives each field of a factory, which
+    /// [`Self::fill_factories`] writes. A field that the call leaves out,
+    /// or with `init=False`, takes a new value from its factory. The code
+    /// leaves alone a field with `init=False` without a factory, and `None`
+    /// stands for it. Such a field reads the default from the class, which
+    /// an object takes as the first value.
     fn init_params(&self, class: ClassId, param: impl Fn(usize, Rep) -> Expr) -> InitParams {
-        let classes = self.classes.borrow();
-        let declared = classes.get(class);
+        let fields: Vec<(Rep, Option<VarId>, FieldOptions)> = {
+            let classes = self.classes.borrow();
+            let declared = classes.get(class);
+            (declared.fields.iter().zip(&declared.defaults))
+                .zip(&declared.field_options)
+                .map(|(((_, rep), default), options)| (*rep, *default, *options))
+                .collect()
+        };
+        let count = fields.iter().filter(|(_, _, options)| options.init).count();
         let mut params = Vec::new();
+        let mut flags = Vec::new();
         let mut values = Vec::new();
-        let fields = declared.fields.iter().zip(&declared.defaults);
-        for (((_, rep), default), options) in fields.zip(&declared.field_options) {
+        let mut line = 0;
+        for (rep, default, options) in fields {
+            let site = || self.init_site(class, line);
+            let value = match (options.init, options.factory) {
+                (true, false) => Some(param(params.len(), rep)),
+                (true, true) => {
+                    let given = param(count + flags.len(), Rep::Bool);
+                    // The call writes each flag, and no code reads this
+                    // variable.
+                    flags.push((
+                        Rep::Bool,
+                        Some(self.vars.borrow_mut().add_unnamed(Rep::Bool)),
+                    ));
+                    Some(Expr::IfElse {
+                        cond: Box::new(given),
+                        then: Box::new(param(params.len(), rep)),
+                        else_: Box::new(self.factory_value(rep, site())),
+                    })
+                }
+                (false, true) => Some(self.factory_value(rep, site())),
+                (false, false) => None,
+            };
             if options.init {
-                values.push(Some(param(params.len(), *rep)));
-                params.push((*rep, *default));
-            } else {
-                values.push(None);
+                params.push((rep, default));
             }
+            if value.is_some() {
+                line += 1;
+            }
+            values.push(value);
         }
+        params.extend(flags);
         (params, values)
+    }
+
+    /// The site of the line `line` of the code of the `__init__` that the
+    /// module `dataclasses` writes for `class`, from 0.
+    fn init_site(&self, class: ClassId, line: usize) -> Site {
+        let line = self.dataclass_line(class, "__init__") + line;
+        self.add_site(
+            "<string>\n__init__".to_owned(),
+            line,
+            format!("  File \"<string>\", line {line}, in __init__\n"),
+        )
+    }
+
+    /// The class of the `list`, the `dict` or the `set` that a factory of
+    /// a field of `rep` gives, and `None` for another rep.
+    fn factory_class(&self, rep: Rep) -> Option<ClassId> {
+        let class = rep.class()?;
+        (self.list_class(Rep::Object(class)).is_some()
+            || self.is_copy(class, "dict", "Dict")
+            || self.is_copy(class, "set", "Set"))
+        .then_some(class)
+    }
+
+    /// A new value of a field of `rep` from its factory, an empty `list`,
+    /// `dict` or `set`, at `site`.
+    fn factory_value(&self, rep: Rep, site: Site) -> Expr {
+        let class = self.factory_class(rep).expect("a field of a factory");
+        let value = if self.list_class(Rep::Object(class)).is_some() {
+            self.list_from(class, Vec::new(), site)
+        } else {
+            self.new_copy(class, Vec::new(), site)
+        };
+        widen(value, rep)
+    }
+
+    /// Writes in `args`, the arguments of `call`, a call of the `__init__`
+    /// of `class`, a dataclass, whether the call gives each field of a
+    /// factory, as [`Self::init_params`] says. The arguments after the
+    /// ones of `call` are the defaults, and `order` gives the argument of
+    /// each parameter.
+    fn fill_factories(
+        &self,
+        class: ClassId,
+        call: &ast::ExprCall,
+        args: &mut [Expr],
+        order: Option<&[u32]>,
+    ) {
+        let given = call.arguments.len();
+        let factories: Vec<bool> = {
+            let classes = self.classes.borrow();
+            (classes.get(class).field_options.iter())
+                .filter(|options| options.init)
+                .map(|options| options.factory)
+                .collect()
+        };
+        let arg = |param: usize| {
+            order.map_or(param, |order| {
+                *order.get(param).expect("an argument of each parameter") as usize
+            })
+        };
+        let flags = (0..factories.len()).filter(|param| factories.get(*param) == Some(&true));
+        for (k, param) in flags.enumerate() {
+            let flag = arg(factories.len() + k);
+            *args.get_mut(flag).expect("an argument") = Expr::Bool(arg(param) < given);
+        }
     }
 
     /// The first value of the field at `field` of an object of `class`, a
@@ -4356,8 +4474,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .collect();
         let body = vec![Stmt::Return(Some(Expr::New { class, fields }))];
         // CPython runs the `__init__` or the `__new__` that the class gets
-        // in a frame, which counts against the limit of the recursion. The
-        // body has no site, so the frame never shows in a traceback.
+        // in a frame, which counts against the limit of the recursion. Only
+        // the call of a factory has a site, where the frame shows in a
+        // traceback.
         let func = self.reserve_with(reps, Rep::Object(class), defaults, true);
         self.define(func, true, body);
         self.classes.borrow_mut().get_mut(class).init = Some(func);
@@ -5303,6 +5422,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 default = Some(&keyword.value);
                 continue;
             }
+            if name == Some("default_factory") {
+                let builtin = self.builtin_name(&keyword.value);
+                if !matches!(builtin.as_deref(), Some("list" | "dict" | "set")) {
+                    return Err(unsupported(
+                        &keyword.value,
+                        "a default_factory other than list, dict and set",
+                    ));
+                }
+                options.factory = true;
+                continue;
+            }
             let ast::Expr::BooleanLiteral(flag) = &keyword.value else {
                 return Err(refuse());
             };
@@ -5317,7 +5447,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             };
             *option = flag.value;
         }
-        if !options.init && default.is_none() {
+        if !options.init && default.is_none() && !options.factory {
             return Err(unsupported(
                 call,
                 "a field with init=False and without a default",
@@ -5341,7 +5471,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// field that `node` declares, `false` otherwise.
     fn has_default(&self, node: &ast::StmtAnnAssign) -> Result<bool, Error> {
         let (default, options) = self.field_spec(node)?;
-        Ok(default.is_some() || !options.init)
+        Ok(default.is_some() || options.factory || !options.init)
     }
 
     /// Returns `true` if the annotation of `node` is `ClassVar` of
