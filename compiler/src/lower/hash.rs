@@ -232,8 +232,8 @@ impl Lowering<'_, '_> {
     /// says it. The decorator of a dataclass with `unsafe_hash`, or with
     /// `eq` and `frozen`, gives it the `hash` of its fields, and one with
     /// `eq` alone takes the `hash` away. An `Enum` gives its members the
-    /// `hash` of their names, and an `IntEnum` the `hash` of their values. A body with `__eq__` and without `__hash__`
-    /// takes the `hash` away.
+    /// `hash` of their names, and an `IntEnum` the `hash` of their values.
+    /// A body with `__eq__` and without `__hash__` takes the `hash` away.
     fn hash_source(&self, class: ClassId) -> Source {
         let chain: Vec<ClassId> = self.classes.borrow().chain(class).collect();
         for class in chain {
