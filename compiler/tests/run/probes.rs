@@ -49,7 +49,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("enum_flag", Unsupported, "part 7f"),
     ("enum_mixed", Unsupported, "part 7f"),
     ("enum_tuple", Unsupported, "part 7f"),
-    ("enum_unique", Unsupported, "part 7f"),
     ("exc_args", Rejected, "the checker rejects it"),
     ("exc_class_attr", Unsupported, "part 7h"),
     ("exc_during_handling", Unsupported, "part 7h"),

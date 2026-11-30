@@ -1068,6 +1068,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let fields = vec![("name".to_owned(), Rep::Str), ("value".to_owned(), value)];
             (Kind::Enum, Vec::new(), fields, members, methods)
         };
+        if kind != Kind::Enum
+            && let Some(unique) = (def.decorator_list.iter()).find(|d| self.is_unique(def, d))
+        {
+            return Err(unsupported(unique, "this decorator of a class"));
+        }
         let mut classes = self.classes.borrow_mut();
         let id = ClassId::new(classes.list.len());
         classes.list.push(Declared {
@@ -2307,6 +2312,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             )));
         }
         stmts.extend(mutable);
+        stmts.extend(self.unique_raise(def, class));
         Ok(stmts)
     }
 
@@ -5784,7 +5790,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn dataclass<'d>(&self, def: &'d ast::StmtClassDef) -> Option<&'d ast::Decorator> {
         def.decorator_list
             .iter()
-            .find(|decorator| !self.is_marker(decorator))
+            .find(|decorator| !self.is_marker(decorator) && !self.is_unique(def, decorator))
     }
 
     /// Checks that the one decorator of `def` other than the markers of
@@ -5796,7 +5802,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut decorators = def
             .decorator_list
             .iter()
-            .filter(|decorator| !self.is_marker(decorator));
+            .filter(|decorator| !self.is_marker(decorator) && !self.is_unique(def, decorator));
         let decorator = match (decorators.next(), decorators.next()) {
             (None, _) => return Ok(None),
             (Some(decorator), None) => &decorator.expression,
@@ -6379,6 +6385,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Returns `true` if `expr` reads the function `dataclass` of the
     /// standard library through a name that an import binds before `def`,
     /// as `dataclass` or `dataclasses.dataclass` does, `false` otherwise.
+    /// Returns `true` if `decorator` of `def` is `unique` of `enum`, which
+    /// raises for an `Enum` with an alias, `false` otherwise.
+    pub(super) fn is_unique(&self, def: &ast::StmtClassDef, decorator: &ast::Decorator) -> bool {
+        matches!(
+            self.imported_shape(def, &decorator.expression),
+            Some(Shape::Function(func))
+                if func.name == "unique"
+                    && is_module(self.model().db(), func.file, KnownModule::Enum)
+        )
+    }
+
     fn names_dataclass(&self, def: &ast::StmtClassDef, expr: &ast::Expr) -> bool {
         matches!(
             self.imported_shape(def, expr),

@@ -7,7 +7,8 @@ use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_s
 
 use super::class::{generated_call, load_global};
 use super::{Error, Lowering, unsupported};
-use crate::cpython::enums::{ENUM, FRAMES};
+use crate::cpython::Class;
+use crate::cpython::enums::{ENUM, FRAMES, UNIQUE_FRAME};
 use crate::ir::{ClassId, Expr, Literal, Place, Rep, Site, Stmt};
 
 impl<'a, 'db> Lowering<'a, 'db> {
@@ -119,6 +120,43 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 class,
                 member: u32::try_from(member).expect("fewer than 2^32 members"),
             }),
+        })
+    }
+
+    /// The `ValueError` that `unique` raises at the `class` statement of
+    /// `def`, the `Enum` `class`, when the class has an alias, and `None`
+    /// when it does not. The message names each alias in the order of the
+    /// class.
+    pub(super) fn unique_raise(&self, def: &ast::StmtClassDef, class: ClassId) -> Option<Stmt> {
+        let decorator = (def.decorator_list.iter()).find(|d| self.is_unique(def, d))?;
+        let duplicates: Vec<String> = {
+            let classes = self.classes.borrow();
+            let members = &classes.get(class).members;
+            (def.body.iter())
+                .filter_map(|stmt| match stmt {
+                    ast::Stmt::Assign(assign) => match &*assign.targets {
+                        [ast::Expr::Name(name)] => Some(name.id.as_str()),
+                        _ => None,
+                    },
+                    _ => None,
+                })
+                .filter_map(|name| {
+                    let member = members.iter().find(|member| member.is_named(name))?;
+                    (member.name != name).then(|| format!("{name} -> {}", member.name))
+                })
+                .collect()
+        };
+        if duplicates.is_empty() {
+            return None;
+        }
+        let name = self.classes.borrow().get(class).name().to_owned();
+        Some(Stmt::Raise {
+            class: Class::ValueError,
+            arg: Some(Expr::Str(format!(
+                "duplicate values found in <enum '{name}'>: {}",
+                duplicates.join(", ")
+            ))),
+            site: self.site_with(decorator.expression.range(), UNIQUE_FRAME),
         })
     }
 

@@ -28,3 +28,11 @@ pub(crate) const FRAMES: [(&str, &str, usize, &str); 3] = [
         ),
     ),
 ];
+
+/// The frame of `unique` of `enum.py` that raises for an `Enum` with an
+/// alias.
+pub(crate) const UNIQUE_FRAME: &str = concat!(
+    "  File \"/usr/lib/python3.13/enum.py\", line 1668, in unique\n",
+    "    raise ValueError('duplicate values found in %r: %s' %\n",
+    "            (enumeration, alias_details))\n",
+);

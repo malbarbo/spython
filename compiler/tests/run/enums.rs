@@ -768,3 +768,48 @@ fn an_alias_is_another_name_of_a_member() {
         "},
     );
 }
+
+/// `unique` gives back an `Enum` without aliases.
+#[test]
+fn unique_takes_an_enum_without_aliases() {
+    same_as_cpython(
+        "unique_takes_an_enum_without_aliases",
+        indoc! {"
+            import enum
+            from enum import Enum, unique
+
+            @unique
+            class Cor(Enum):
+                A = 1
+                B = 2
+
+            @enum.unique
+            class Letra(Enum):
+                X = 'x'
+
+            print(Cor.A, list(Letra))
+        "},
+    );
+}
+
+/// `unique` raises at the `class` statement of an `Enum` with an alias,
+/// with the frame of `enum.py`, and names each alias in the order of the
+/// class.
+#[test]
+fn unique_raises_for_an_alias() {
+    same_as_cpython(
+        "unique_raises_for_an_alias",
+        indoc! {"
+            import enum
+
+            print('antes')
+
+            @enum.unique
+            class Letra(enum.Enum):
+                X = 'x'
+                Z = 'z'
+                W = 'z'
+                Y = 'x'
+        "},
+    );
+}
