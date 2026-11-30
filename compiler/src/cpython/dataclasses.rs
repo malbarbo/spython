@@ -44,21 +44,13 @@ pub(crate) const DATACLASSES: &str = "/usr/lib/python3.13/dataclasses.py";
 
 /// The frames of `dataclasses.py` under which a call of `replace` runs the
 /// `__init__` of the class, each as the name of its function, its line and
-/// its text.
+/// the code of the line.
 pub(crate) const REPLACE_FRAMES: [(&str, usize, &str); 2] = [
-    (
-        "replace",
-        1596,
-        concat!(
-            "  File \"/usr/lib/python3.13/dataclasses.py\", line 1596, in replace\n",
-            "    return _replace(obj, **changes)\n",
-        ),
-    ),
+    ("replace", 1596, "    return _replace(obj, **changes)\n"),
     (
         "_replace",
         1630,
         concat!(
-            "  File \"/usr/lib/python3.13/dataclasses.py\", line 1630, in _replace\n",
             "    return self.__class__(**changes)\n",
             "           ~~~~~~~~~~~~~~^^^^^^^^^^^\n",
         ),

@@ -4511,17 +4511,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let value = self.coerce(value, rep).ok_or_else(refuse)?;
             Ok(Some(value))
         };
-        let [(_, replace_line, replace_text), (_, inner_line, inner_text)] = REPLACE_FRAMES;
-        let outer_site = self.add_site(
-            format!("{DATACLASSES}\nreplace"),
-            replace_line,
-            replace_text.to_owned(),
-        );
-        let inner_site = self.add_site(
-            format!("{DATACLASSES}\n_replace"),
-            inner_line,
-            inner_text.to_owned(),
-        );
+        let [outer_site, inner_site] = REPLACE_FRAMES.map(|(name, line, code)| {
+            self.add_site(
+                format!("{DATACLASSES}\n{name}"),
+                line,
+                format!("  File \"{DATACLASSES}\", line {line}, in {name}\n{code}"),
+            )
+        });
         let object = || param(0, Rep::Object(class));
         let arms = (self.descendants(class).into_iter()).map(|exact| (exact, exact));
         let switch = try_switch(object, arms, |exact, _| {
