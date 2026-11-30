@@ -1217,6 +1217,22 @@ impl Lowering<'_, '_> {
         if primitive_pair(a, b) {
             return self.primitive_compare(op, ours, theirs);
         }
+        // The checker rejects an order of tuples whose items may be `None`,
+        // which the order of the fields of a dataclass compares as uniform
+        // values.
+        let (ours, theirs) = if [a, b]
+            .iter()
+            .any(|rep| matches!(rep, Rep::StrOrNone | Rep::ObjectOrNone(_)))
+        {
+            let uniform = |value| {
+                self.coerce(value, Rep::Uniform)
+                    .expect("a uniform value holds any value")
+            };
+            (uniform(ours), uniform(theirs))
+        } else {
+            (ours, theirs)
+        };
+        let (a, b) = (ours.rep(), theirs.rep());
         // A uniform item finds its order by its class when the program runs.
         if a.class().is_some() || b.class().is_some() || a == Rep::Uniform || b == Rep::Uniform {
             return self.special_order(node, op, (ours, None), (theirs, None), Site::NONE);

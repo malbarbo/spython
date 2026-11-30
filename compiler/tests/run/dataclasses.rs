@@ -948,6 +948,25 @@ fn an_order_of_a_dataclass_raises_in_its_method() {
     );
 }
 
+/// A field that may be `None` finds its order when the program runs.
+#[test]
+fn an_order_of_a_dataclass_takes_fields_that_may_be_none() {
+    same_as_cpython(
+        "an_order_of_a_dataclass_takes_fields_that_may_be_none",
+        indoc! {"
+            from dataclasses import dataclass
+
+            @dataclass(order=True)
+            class P:
+                x: str | None
+                y: 'P | None' = None
+
+            print(P('a') < P('b'), P('a', P('a')) < P('a', P('b')), P(None) <= P(None))
+            print(P(None) < P('b'))
+        "},
+    );
+}
+
 #[test]
 fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
     for (source, what) in [
