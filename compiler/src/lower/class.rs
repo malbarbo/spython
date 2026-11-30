@@ -2562,13 +2562,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Expr {
         let text = format!("'NoneType' object has no attribute '{}'", attr.attr);
         let object = self.not_none(object, text, attr);
-        let func = self.method_slot(class, method);
+        self.direct_call(self.method_slot(class, method), vec![object], attr)
+    }
+
+    /// The call of `func` with `args`, in their order, at `node`.
+    fn direct_call(&self, func: FuncId, args: Vec<Expr>, node: &impl Ranged) -> Expr {
         Expr::Call {
             func,
-            args: vec![object],
+            args,
             order: None,
             rep: self.funcs.borrow().get(func).ret,
-            site: self.call_site(func, attr),
+            site: self.call_site(func, node),
             check: None,
         }
     }
@@ -2790,14 +2794,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Rep::None,
             Vec::new(),
         );
-        Ok(Expr::Call {
-            func,
-            args: vec![self.not_none(object, text, attr), value],
-            order: None,
-            rep: Rep::None,
-            site: self.call_site(func, attr),
-            check: None,
-        })
+        Ok(self.direct_call(func, vec![self.not_none(object, text, attr), value], attr))
     }
 
     /// The function that an assignment to the `property` `name` of an
@@ -3629,7 +3626,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let Some((def, init)) = self.plain_init(class) else {
                     return self.after(Binding::Class(class), name, Expr::Empty(class));
                 };
-                (init, self.param_bindings(call, def)?)
+                (init, self.param_bindings(call, def, 1)?)
             }
             Kind::Dataclass { .. } | Kind::NamedTuple => {
                 (self.class_init(class), self.field_bindings(call, class)?)
@@ -3704,10 +3701,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             MethodKind::Class => self.class_method(class, method.func()),
             _ => method.func(),
         };
-        let names: Vec<&str> = func_params(method.def, method.kind == MethodKind::Class)
-            .map(|param| param.name().as_str())
-            .collect();
-        let bindings = self.bindings_by_name(call, &names)?;
+        let skip = usize::from(method.kind == MethodKind::Class);
+        let bindings = self.param_bindings(call, method.def, skip)?;
         let sig = self.funcs.borrow().get(func).clone();
         let (args, order) = self.arguments(call, &sig, Some(&bindings))?;
         let value = Expr::Call {
@@ -3824,7 +3819,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         method: Method<'a>,
         func: FuncId,
     ) -> Result<Expr, Error> {
-        let bindings = self.param_bindings(call, method.def)?;
+        let bindings = self.param_bindings(call, method.def, 1)?;
         self.call_self(call, receiver, func, &bindings)
     }
 
@@ -3860,14 +3855,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The binding of each argument of `call` to a parameter of `def`, a
-    /// method, after `self`.
+    /// method, after the first `skip` parameters.
     fn param_bindings(
         &self,
         call: &ast::ExprCall,
         def: &ast::StmtFunctionDef,
+        skip: usize,
     ) -> Result<Vec<ArgBinding>, Error> {
         let names: Vec<&str> = params_of(def)
-            .skip(1)
+            .skip(skip)
             .map(|param| param.name().as_str())
             .collect();
         self.bindings_by_name(call, &names)
@@ -3945,14 +3941,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         match found {
             Some(method) if kind.takes_self() && method.kind == MethodKind::Property => {
                 let func = method.func();
-                Ok(Expr::Call {
-                    func,
-                    args: vec![widen(param(0, Rep::Object(class)), self.self_rep(func))],
-                    order: None,
-                    rep: self.funcs.borrow().get(func).ret,
-                    site: self.call_site(func, attr),
-                    check: None,
-                })
+                let object = widen(param(0, Rep::Object(class)), self.self_rep(func));
+                Ok(self.direct_call(func, vec![object], attr))
             }
             _ => Err(unsupported(attr, "this attribute of super()")),
         }
