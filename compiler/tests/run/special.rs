@@ -1126,10 +1126,10 @@ fn eq_outside_the_accepted_form_is_unsupported() {
 
                 @dataclass
                 class P:
-                    def __eq__(self, other: object) -> bool:
-                        return True
+                    def __matmul__(self, other: int) -> int:
+                        return 1
             "},
-            "a special method in a dataclass",
+            "this special method in a dataclass",
         ),
     ] {
         assert_eq!(unsupported(source), what, "{source}");

@@ -301,7 +301,30 @@ impl<'a> Classes<'a> {
     /// The method `name` of the nearest class in the chain of `class` that
     /// defines one, together with that class.
     pub fn find_method(&self, class: ClassId, name: &str) -> Option<(ClassId, Method<'a>)> {
-        (self.chain(class)).find_map(|class| Some((class, self.own_method(class, name)?)))
+        for class in self.chain(class) {
+            if let Some(method) = self.own_method(class, name) {
+                return Some((class, method));
+            }
+            // The decorator of a dataclass writes the method in the class,
+            // in the place of the one of a base.
+            if self.writes(class, name) {
+                return None;
+            }
+        }
+        None
+    }
+
+    /// Returns `true` if the decorator of `class`, a dataclass, writes the
+    /// method `name` of a comparison in the class, `false` otherwise.
+    fn writes(&self, class: ClassId, name: &str) -> bool {
+        let Kind::Dataclass(options) = self.get(class).kind else {
+            return false;
+        };
+        match name {
+            "__eq__" => options.eq,
+            "__lt__" | "__le__" | "__gt__" | "__ge__" => options.order,
+            _ => false,
+        }
     }
 
     /// Returns `true` if the method `name` of `class` is a `property`,
@@ -4960,9 +4983,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// when the object compares by its identity.
     pub(super) fn eq_owner(&self, class: ClassId) -> Option<ClassId> {
         let classes = self.classes.borrow();
-        classes.chain(class).find(
-            |class| matches!(classes.get(*class).kind, Kind::Dataclass(options) if options.eq),
-        )
+        // An `__eq__` of the body comes first.
+        (classes.chain(class))
+            .take_while(|class| classes.own_method(*class, "__eq__").is_none())
+            .find(|class| classes.writes(*class, "__eq__"))
     }
 
     /// The dataclass whose order an object of exactly `class` takes, the
@@ -4970,9 +4994,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// the object has no order of a dataclass.
     fn order_owner(&self, class: ClassId) -> Option<ClassId> {
         let classes = self.classes.borrow();
-        classes.chain(class).find(
-            |class| matches!(classes.get(*class).kind, Kind::Dataclass(options) if options.order),
-        )
+        classes
+            .chain(class)
+            .find(|class| classes.writes(*class, "__lt__"))
     }
 
     /// The method `name` of an order of an object of exactly `class`, as
@@ -5715,12 +5739,28 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ast::Stmt::FunctionDef(method) if self.is_overload(method) => {}
                 // The decorator writes the special methods, and keeps one
                 // that the class defines.
+                // The compiler calls no other special method for an operator
+                // or a builtin yet, and the decorator keeps an `__init__` of
+                // the body, which assigns the fields itself.
                 ast::Stmt::FunctionDef(method)
                     if is_special(&method.name)
+                        && !COMPILED_SPECIAL.contains(&method.name.as_str())
                         && !is_conversion(&method.name)
                         && method.name.as_str() != "__post_init__" =>
                 {
-                    return Err(unsupported(method, "a special method in a dataclass"));
+                    return Err(unsupported(method, "this special method in a dataclass"));
+                }
+                // CPython raises `TypeError` for a `__hash__` of the body.
+                ast::Stmt::FunctionDef(method)
+                    if method.name.as_str() == "__hash__"
+                        && self
+                            .dataclass_decorator(def)?
+                            .is_some_and(|o| o.unsafe_hash) =>
+                {
+                    return Err(unsupported(
+                        method,
+                        "a __hash__ in a dataclass with unsafe_hash",
+                    ));
                 }
                 ast::Stmt::FunctionDef(method) => self.push_method(&mut methods, method)?,
                 _ if is_filler(i, stmt) => {}

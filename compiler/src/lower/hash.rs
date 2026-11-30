@@ -251,6 +251,8 @@ impl Lowering<'_, '_> {
                 Kind::Dataclass(Options {
                     unsafe_hash: true, ..
                 }) => return Source::Fields(class),
+                // A body with `__eq__` takes the `hash` away.
+                Kind::Dataclass(Options { eq: false, .. }) if eq => return Source::Unhashable,
                 Kind::Dataclass(Options { eq: false, .. }) => {}
                 Kind::Dataclass(Options { frozen: true, .. }) => return Source::Fields(class),
                 Kind::Dataclass(_) => return Source::Unhashable,

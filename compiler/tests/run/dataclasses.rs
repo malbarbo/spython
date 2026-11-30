@@ -1946,8 +1946,68 @@ fn a_dataclass_calls_its_methods() {
     );
 }
 
+/// A special method of the body of a dataclass comes before the one
+/// that the decorator of a base writes, and the decorator of a subclass
+/// writes its own in its place.
 #[test]
-fn a_special_method_in_a_dataclass_is_unsupported() {
+fn a_special_method_of_a_dataclass_comes_before_the_one_of_the_decorator() {
+    same_as_cpython(
+        "a_special_method_of_a_dataclass_comes_before_the_one_of_the_decorator",
+        indoc! {"
+            from dataclasses import dataclass
+
+            @dataclass
+            class A:
+                n: int
+
+                def __eq__(self, o: object) -> bool:
+                    print('A.__eq__')
+                    return isinstance(o, A) and o.n % 10 == self.n % 10
+
+            @dataclass
+            class B(A):
+                m: int = 0
+
+            @dataclass(eq=False)
+            class C(A):
+                pass
+
+            @dataclass(frozen=True)
+            class F:
+                n: int
+
+                def __eq__(self, o: object) -> bool:
+                    return isinstance(o, F) and o.n % 2 == self.n % 2
+
+            @dataclass(eq=False, frozen=True)
+            class G:
+                n: int
+
+                def __eq__(self, o: object) -> bool:
+                    return True
+
+            @dataclass(order=True)
+            class O:
+                n: int
+
+            @dataclass
+            class O2(O):
+                def __lt__(self, other: 'O') -> bool:
+                    print('O2.__lt__')
+                    return True
+
+            print(A(1) == A(11), B(1, 2) == B(11, 2), B(1) == B(1), C(1) == C(11))
+            a: A = B(1)
+            print(a == B(1), a == A(1), A(1) == a)
+            print({F(1): 'x'}.get(F(3)), F(1) == F(2), {F(2), F(4)} == {F(2)})
+            print(O2(1) < O2(2), O2(1) <= O2(2), O(1) < O(2))
+            print(G(1) == G(2))
+        "},
+    );
+}
+
+#[test]
+fn a_special_method_outside_the_compiled_ones_is_unsupported_in_a_dataclass() {
     assert_eq!(
         unsupported(indoc! {"
             from dataclasses import dataclass
@@ -1956,10 +2016,23 @@ fn a_special_method_in_a_dataclass_is_unsupported() {
             class Tempo:
                 horas: int
 
-                def __eq__(self, other: object) -> bool:
-                    return True
+                def __init__(self, horas: int) -> None:
+                    self.horas = horas
         "}),
-        "a special method in a dataclass"
+        "this special method in a dataclass"
+    );
+    assert_eq!(
+        unsupported(indoc! {"
+            from dataclasses import dataclass
+
+            @dataclass(unsafe_hash=True)
+            class Tempo:
+                horas: int
+
+                def __hash__(self) -> int:
+                    return 1
+        "}),
+        "a __hash__ in a dataclass with unsafe_hash"
     );
 }
 
