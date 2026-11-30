@@ -1614,11 +1614,74 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The kind of `def`, a method, which a decorator `staticmethod`,
-    /// `classmethod`, `property` or `setter` gives.
-    fn method_kind(&self, def: &ast::StmtFunctionDef) -> MethodKind {
-        (def.decorator_list.iter())
-            .find_map(|decorator| self.decorator_kind(def, &decorator.expression))
-            .unwrap_or(MethodKind::Instance)
+    /// `classmethod`, `property` or `setter` gives. A method takes one
+    /// decorator at most, besides the markers, and the getter and the
+    /// setter of a `property` take the parameters of CPython.
+    fn method_kind(&self, def: &ast::StmtFunctionDef) -> Result<MethodKind, Error> {
+        let mut decorators = (def.decorator_list.iter())
+            .filter(|decorator| !self.is_marker(decorator))
+            .map(|decorator| self.decorator_kind(def, &decorator.expression));
+        let kind = match (decorators.next(), decorators.next()) {
+            (None, _) => MethodKind::Instance,
+            (Some(Some(kind)), None) => kind,
+            _ => return Err(unsupported(def, "this def")),
+        };
+        let parameters = &*def.parameters;
+        if kind == MethodKind::Property && params_of(def).nth(1).is_some() {
+            return Err(unsupported(parameters, "a property with parameters"));
+        }
+        if kind == MethodKind::Setter
+            && (params_of(def).count() != 2 || params_of(def).any(|param| param.default.is_some()))
+        {
+            return Err(unsupported(
+                parameters,
+                "a setter without exactly self and a value",
+            ));
+        }
+        Ok(kind)
+    }
+
+    /// Adds `method` to `methods`, the methods of a class before it.
+    fn push_method(
+        &self,
+        methods: &mut Vec<Method<'a>>,
+        method: &'a ast::StmtFunctionDef,
+    ) -> Result<(), Error> {
+        let kind = self.method_kind(method)?;
+        let known =
+            (methods.iter_mut()).find(|known| known.def.name.as_str() == method.name.as_str());
+        // The setter takes the place of the `property` of its getter, the
+        // method of the name before it.
+        match known {
+            None if kind == MethodKind::Setter => {
+                return Err(unsupported(method, "a setter without its getter"));
+            }
+            None => {}
+            Some(getter)
+                if kind == MethodKind::Setter
+                    && getter.kind == MethodKind::Property
+                    && getter.setter.is_none() =>
+            {
+                getter.setter = Some((method, None));
+                return Ok(());
+            }
+            Some(_) => return Err(unsupported(method, "two methods of the same name")),
+        }
+        if let Some(decorator) = kind.decorator()
+            && is_special(&method.name)
+        {
+            return Err(unsupported(
+                method,
+                &format!("a special method that is a {decorator}"),
+            ));
+        }
+        methods.push(Method {
+            def: method,
+            func: None,
+            kind,
+            setter: None,
+        });
+        Ok(())
     }
 
     /// The kind that `decorator`, a decorator of `def`, gives the method,
@@ -4657,7 +4720,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     return Err(unsupported(method, "a special method in an Enum"));
                 }
                 ast::Stmt::FunctionDef(method) => {
-                    push_method(&mut methods, method, self.method_kind(method))?;
+                    self.push_method(&mut methods, method)?;
                     continue;
                 }
                 _ if is_filler(i, stmt) => continue,
@@ -4846,9 +4909,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 {
                     return Err(unsupported(method, "a special method in a dataclass"));
                 }
-                ast::Stmt::FunctionDef(method) => {
-                    push_method(&mut methods, method, self.method_kind(method))?
-                }
+                ast::Stmt::FunctionDef(method) => self.push_method(&mut methods, method)?,
                 _ if is_filler(i, stmt) => {}
                 // A `ClassVar` gives the class an attribute, not a field.
                 ast::Stmt::AnnAssign(node) if self.is_class_var(node) => {}
@@ -4960,9 +5021,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 {
                     return Err(unsupported(method, "a special method in a NamedTuple"));
                 }
-                ast::Stmt::FunctionDef(method) => {
-                    push_method(&mut methods, method, self.method_kind(method))?
-                }
+                ast::Stmt::FunctionDef(method) => self.push_method(&mut methods, method)?,
                 _ if is_filler(i, stmt) => {}
                 ast::Stmt::AnnAssign(
                     node @ ast::StmtAnnAssign {
@@ -5109,9 +5168,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 {
                     return Err(unsupported(method, "this special method"));
                 }
-                ast::Stmt::FunctionDef(method) => {
-                    push_method(&mut methods, method, self.method_kind(method))?
-                }
+                ast::Stmt::FunctionDef(method) => self.push_method(&mut methods, method)?,
                 _ => return Err(unsupported(stmt, "this statement in a class")),
             }
         }
@@ -5346,47 +5403,6 @@ fn merge_field<'n>(fields: &mut Vec<(&'n str, bool)>, name: &'n str, default: bo
         Some(field) => field.1 = default,
         None => fields.push((name, default)),
     }
-}
-
-/// Adds `method` to `methods`, the methods of a class before it.
-fn push_method<'a>(
-    methods: &mut Vec<Method<'a>>,
-    method: &'a ast::StmtFunctionDef,
-    kind: MethodKind,
-) -> Result<(), Error> {
-    let known = (methods.iter_mut()).find(|known| known.def.name.as_str() == method.name.as_str());
-    // The setter takes the place of the `property` of its getter, the
-    // method of the name before it.
-    match known {
-        None if kind == MethodKind::Setter => {
-            return Err(unsupported(method, "a setter without its getter"));
-        }
-        None => {}
-        Some(getter)
-            if kind == MethodKind::Setter
-                && getter.kind == MethodKind::Property
-                && getter.setter.is_none() =>
-        {
-            getter.setter = Some((method, None));
-            return Ok(());
-        }
-        Some(_) => return Err(unsupported(method, "two methods of the same name")),
-    }
-    if let Some(decorator) = kind.decorator()
-        && is_special(&method.name)
-    {
-        return Err(unsupported(
-            method,
-            &format!("a special method that is a {decorator}"),
-        ));
-    }
-    methods.push(Method {
-        def: method,
-        func: None,
-        kind,
-        setter: None,
-    });
-    Ok(())
 }
 
 /// The special methods other than `__init__`, `__str__` and `__repr__`

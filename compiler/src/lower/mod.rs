@@ -1328,15 +1328,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // Only the prelude has generic functions, whose copy has a rep for
         // each type variable.
         let generic = def.type_params.is_some() && !self.in_prelude();
-        let mut decorators = (def.decorator_list.iter())
-            .filter(|decorator| !self.is_marker(decorator))
-            .map(|decorator| self.decorator_kind(def, &decorator.expression));
-        let decorated = match kind.filter(|kind| *kind != MethodKind::Instance) {
-            Some(expected) => {
-                decorators.next().flatten() != Some(expected) || decorators.next().is_some()
-            }
-            None => decorators.next().is_some(),
-        };
+        // `Lowering::method_kind` checks the decorators of a method.
+        let decorated = kind.is_none()
+            && (def.decorator_list.iter()).any(|decorator| !self.is_marker(decorator));
         if def.is_async || decorated || generic {
             return Err(unsupported(def, "this def"));
         }
@@ -1348,17 +1342,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let first = parameters.args.first();
         if receiver.is_some() && first.is_none_or(|param| param.default.is_some()) {
             return Err(unsupported(&**parameters, "a method without self"));
-        }
-        if kind == Some(MethodKind::Property) && params_of(def).nth(1).is_some() {
-            return Err(unsupported(&**parameters, "a property with parameters"));
-        }
-        if kind == Some(MethodKind::Setter)
-            && (params_of(def).count() != 2 || params_of(def).any(|param| param.default.is_some()))
-        {
-            return Err(unsupported(
-                &**parameters,
-                "a setter without exactly self and a value",
-            ));
         }
         let classmethod = kind == Some(MethodKind::Class);
         if classmethod {

@@ -2351,7 +2351,7 @@ fn a_setter_outside_the_accepted_form_is_unsupported() {
                     def x(self) -> None:
                         pass
             "},
-            "two methods of the same name",
+            "this def",
         ),
     ] {
         assert_eq!(unsupported(source), what, "{source}");
