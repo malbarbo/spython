@@ -638,23 +638,15 @@ pub(super) struct Inherited {
 }
 
 impl Inherited {
-    fn load_var(&self, var: VarId) -> Expr {
-        Expr::Load {
-            place: Place::Global(var),
-            rep: self.rep,
-            check: None,
-        }
-    }
-
     /// The value of the attribute, from the first class whose global has a
     /// value. The chain has to be complete.
     fn load(&self) -> Expr {
         assert!(self.complete, "an attribute that is not flagged");
         let mut chain = self.chain.iter().rev();
         let last = chain.next().expect("a global in the chain");
-        chain.fold(self.load_var(*last), |value, var| Expr::IfElse {
+        chain.fold(load_global(*last, self.rep), |value, var| Expr::IfElse {
             cond: Box::new(Expr::Defined(*var)),
-            then: Box::new(self.load_var(*var)),
+            then: Box::new(load_global(*var, self.rep)),
             else_: Box::new(value),
         })
     }
@@ -673,7 +665,7 @@ impl Inherited {
         (self.chain.iter().rev()).try_fold(missing()?, |else_, var| {
             Ok(vec![Stmt::If {
                 cond: Expr::Defined(*var),
-                then: found(self.load_var(*var))?,
+                then: found(load_global(*var, self.rep))?,
                 else_,
             }])
         })
@@ -2479,11 +2471,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // CPython names a class of the program with its module.
             let class_name = match self.copy_file(class) {
                 Some(_) => {
-                    let load = Expr::Load {
-                        place: Place::Global(var),
-                        rep,
-                        check: None,
-                    };
+                    let load = load_global(var, rep);
                     self.type_name(load, value, site)?
                 }
                 None => Expr::Str(format!(
@@ -4564,11 +4552,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             for (name, rep, default) in &init_vars {
                 let value = match change(name, *rep)? {
                     Some(value) => value,
-                    None => Expr::Load {
-                        place: Place::Global(default.expect("an InitVar with a default")),
-                        rep: *rep,
-                        check: None,
-                    },
+                    None => load_global(default.expect("an InitVar with a default"), *rep),
                 };
                 args.push(value);
             }
@@ -4609,12 +4593,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let init_vars = (init_vars.into_iter().zip(sig.params.iter().skip(1)))
             .map(|(value, rep)| self.coerce(value, *rep).expect("an InitVar of its type"))
             .collect::<Vec<_>>();
-        let defaults =
-            (sig.params.iter().zip(&sig.defaults).skip(skip)).map(|(rep, default)| Expr::Load {
-                place: Place::Global(default.expect("a parameter with a default")),
-                rep: *rep,
-                check: None,
-            });
+        let defaults = (sig.params.iter().zip(&sig.defaults).skip(skip))
+            .map(|(rep, default)| load_global(default.expect("a parameter with a default"), *rep));
         let args = std::iter::once(object)
             .chain(init_vars)
             .chain(defaults)
@@ -4701,11 +4681,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             (var, declared.fields.get(field).expect("a field").1)
         };
         match var {
-            Some(var) => Expr::Load {
-                place: Place::Global(var),
-                rep,
-                check: None,
-            },
+            Some(var) => load_global(var, rep),
             None => self.unset(rep),
         }
     }
@@ -6550,6 +6526,15 @@ pub(super) fn widen(object: Expr, rep: Rep) -> Expr {
     Expr::Widen {
         value: Box::new(object),
         rep,
+    }
+}
+
+/// The value of the global `var`, of `rep`.
+pub(super) fn load_global(var: VarId, rep: Rep) -> Expr {
+    Expr::Load {
+        place: Place::Global(var),
+        rep,
+        check: None,
     }
 }
 
