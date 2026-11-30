@@ -413,12 +413,19 @@ impl<'a> Classes<'a> {
         };
         // The struct of a subclass has the types of the fields of its base,
         // so the classes of a tree agree on how a field holds a reference.
+        let root = |id: usize| {
+            (self.chain(ClassId::new(id)).last())
+                .expect("a chain has its class")
+                .index()
+        };
+        let mut plain_tree = vec![false; self.list.len()];
+        for (id, class) in self.list.iter().enumerate() {
+            if class.kind == Kind::Plain {
+                *plain_tree.get_mut(root(id)).expect("a class") = true;
+            }
+        }
         let unset: Vec<bool> = (0..self.list.len())
-            .map(|id| {
-                let root = (self.chain(ClassId::new(id)).last()).expect("a chain has its class");
-                (self.descendants(root).into_iter())
-                    .any(|class| self.get(class).kind == Kind::Plain)
-            })
+            .map(|id| *plain_tree.get(root(id)).expect("a class"))
             .collect();
         let dataclass_chain: Vec<bool> = (0..self.list.len())
             .map(|id| {
