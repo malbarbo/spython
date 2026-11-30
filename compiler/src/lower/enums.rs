@@ -6,7 +6,7 @@ use ty_python_semantic::types::lowering::ClassId as CheckerClass;
 
 use super::class::{generated_call, load_global};
 use super::{Error, Lowering, unsupported};
-use crate::ir::{ClassId, Expr, Place, Rep, Site, Stmt};
+use crate::ir::{ClassId, Expr, Literal, Place, Rep, Site, Stmt};
 
 impl<'a, 'db> Lowering<'a, 'db> {
     /// The copy of `EnumType` of the prelude, the class of the value of an
@@ -32,19 +32,27 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let declared = classes.get(class);
             (declared.name().to_owned(), declared.members.len())
         };
+        let uniform = |value| {
+            self.coerce(value, Rep::Uniform)
+                .expect("a member or a value as a uniform value")
+        };
         let members = (0..count)
             .map(|member| Expr::Member {
                 class,
                 member: u32::try_from(member).expect("fewer than 2^32 members"),
             })
-            .map(|member| {
-                self.coerce(member, Rep::Uniform)
-                    .expect("a member as a uniform value")
-            })
+            .map(uniform)
+            .collect();
+        let values = (self.classes.borrow().get(class).members.iter())
+            .map(|member| uniform(literal(&member.value)))
             .collect();
         let list = self.prelude_class_named("list", "List");
-        let members = self.list_from(list, members, Site::NONE);
-        let value = self.new_copy(self.enum_type(), vec![Expr::Str(name), members], Site::NONE);
+        let lists = [members, values].map(|items| self.list_from(list, items, Site::NONE));
+        let value = self.new_copy(
+            self.enum_type(),
+            std::iter::once(Expr::Str(name)).chain(lists).collect(),
+            Site::NONE,
+        );
         self.define(
             func,
             false,
@@ -90,5 +98,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 member: u32::try_from(member).expect("fewer than 2^32 members"),
             }),
         })
+    }
+}
+
+/// The value of `literal`, the value of a member.
+fn literal(literal: &Literal) -> Expr {
+    match literal {
+        Literal::Int(n) => Expr::Int(*n),
+        Literal::Str(text) => Expr::Str(text.clone()),
     }
 }

@@ -607,3 +607,34 @@ fn the_class_of_an_enum_is_an_iterable() {
         "},
     );
 }
+
+/// `in` finds a member, or a value equal to the value of a member, with
+/// the value of the member on the left.
+#[test]
+fn in_finds_a_member_or_its_value() {
+    same_as_cpython(
+        "in_finds_a_member_or_its_value",
+        indoc! {"
+            from enum import Enum
+
+            class Cor(Enum):
+                A = 1
+                B = 2
+
+            class Letra(Enum):
+                X = 'x'
+
+            class Vazio(Enum):
+                pass
+
+            class Igual:
+                def __eq__(self, other: object) -> bool:
+                    print('eq', other)
+                    return other == 2
+
+            print(1 in Cor, 3 in Cor, Cor.A in Cor, 'x' in Cor, 1.0 in Cor, True in Cor)
+            print(Letra.X in Cor, 'x' in Letra, Letra.X in Letra, 1 in Vazio, None in Cor)
+            print(Igual() in Cor)
+        "},
+    );
+}

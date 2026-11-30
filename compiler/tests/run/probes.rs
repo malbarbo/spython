@@ -47,7 +47,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("ellipsis_stmt", Unsupported, "part 7f"),
     ("empty_class", Unsupported, "part 7f"),
     ("enum_flag", Unsupported, "part 7f"),
-    ("enum_in", Unsupported, "part 7f"),
     ("enum_iter", Unsupported, "part 7f"),
     ("enum_mixed", Unsupported, "part 7f"),
     ("enum_tuple", Unsupported, "part 7f"),
