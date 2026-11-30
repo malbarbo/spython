@@ -746,6 +746,9 @@ pub(super) struct Options {
     pub eq: bool,
     /// `true` for `frozen=True`, whose fields keep their first value.
     pub frozen: bool,
+    /// `true` for `unsafe_hash=True`, whose objects have the `hash` of
+    /// their fields even when they may change.
+    pub unsafe_hash: bool,
 }
 
 impl Default for Options {
@@ -753,6 +756,7 @@ impl Default for Options {
         Options {
             eq: true,
             frozen: false,
+            unsafe_hash: false,
         }
     }
 }
@@ -4975,6 +4979,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let option = match keyword.arg.as_ref().map(ast::Identifier::as_str) {
                 Some("eq") => &mut options.eq,
                 Some("frozen") => &mut options.frozen,
+                Some("unsafe_hash") => &mut options.unsafe_hash,
                 _ => return Err(refuse()),
             };
             *option = value.value;

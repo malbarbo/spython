@@ -853,6 +853,38 @@ fn a_dataclass_with_eq_false_compares_by_identity() {
     );
 }
 
+/// `unsafe_hash=True` gives a dataclass the `hash` of its fields, with
+/// `eq` or without it, and a subclass with `eq=False` keeps it.
+#[test]
+fn a_dataclass_with_unsafe_hash_has_the_hash_of_its_fields() {
+    same_as_cpython(
+        "a_dataclass_with_unsafe_hash_has_the_hash_of_its_fields",
+        indoc! {"
+            from dataclasses import dataclass
+
+            @dataclass(unsafe_hash=True)
+            class P:
+                x: int
+                y: str = 'a'
+
+            @dataclass(eq=False, unsafe_hash=True)
+            class Q:
+                x: int
+
+            @dataclass(eq=False)
+            class S(P):
+                z: int = 0
+
+            p = P(1)
+            d = {P(1): 'um', P(2, 'b'): 'dois'}
+            print(d[p], P(1) == P(1), Q(1) == Q(1))
+            p.x = 2
+            print(d.get(p), d.get(P(1)), d.get(P(2, 'b')), len({Q(1), Q(1)}))
+            print(S(1) in {P(1), S(1)}, S(1, 'a', 2) in {S(1, 'a', 3)})
+        "},
+    );
+}
+
 #[test]
 fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
     for (source, what) in [
