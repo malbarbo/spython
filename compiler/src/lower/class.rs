@@ -302,17 +302,20 @@ impl<'a> Classes<'a> {
     /// defines one, together with that class. `None` when a dataclass
     /// nearer to `class` writes the method, or when no class has it.
     pub fn find_method(&self, class: ClassId, name: &str) -> Option<(ClassId, Method<'a>)> {
-        for class in self.chain(class) {
-            if let Some(method) = self.own_method(class, name) {
-                return Some((class, method));
-            }
-            // The decorator of a dataclass writes the method in the class,
-            // in the place of the one of a base.
-            if self.writes(class, name) {
-                return None;
-            }
-        }
-        None
+        let (class, method) = self.nearest(class, name)?;
+        Some((class, method?))
+    }
+
+    /// The nearest class in the chain of `class` that defines the method
+    /// `name` in its body, or whose decorator writes it in the place of
+    /// the one of a base, together with the method of the body. The method
+    /// is `None` when the decorator writes it.
+    pub fn nearest(&self, class: ClassId, name: &str) -> Option<(ClassId, Option<Method<'a>>)> {
+        self.chain(class)
+            .find_map(|class| match self.own_method(class, name) {
+                Some(method) => Some((class, Some(method))),
+                None => self.writes(class, name).then_some((class, None)),
+            })
     }
 
     /// Returns `true` if the decorator of `class`, a dataclass, writes the
@@ -5080,10 +5083,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// method `name`, before any body that defines it, and `None` without
     /// one.
     pub(super) fn writer(&self, class: ClassId, name: &str) -> Option<ClassId> {
-        let classes = self.classes.borrow();
-        (classes.chain(class))
-            .take_while(|class| classes.own_method(*class, name).is_none())
-            .find(|class| classes.writes(*class, name))
+        match self.classes.borrow().nearest(class, name) {
+            Some((class, None)) => Some(class),
+            _ => None,
+        }
     }
 
     /// The method `name` of an order of an object of exactly `class`, as
