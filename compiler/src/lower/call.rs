@@ -433,6 +433,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(class) = self.tuple_object(operand.rep()) {
             return Ok(self.tuple_len(operand, class));
         }
+        if self.flag_of(arg).is_some() {
+            return self.flag_len(call, (operand, arg));
+        }
         if operand.rep().class().is_some() {
             return self.special_len(call, operand);
         }

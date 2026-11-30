@@ -2032,6 +2032,9 @@ impl<'a> Lowering<'a, '_> {
         if let Some(class) = self.tuple_object(s.rep()) {
             return self.tuple_contains(sub, s, (class, self.site(c.range())));
         }
+        if self.flag_of(right).is_some() {
+            return self.flag_contains((sub, left), (s, right));
+        }
         if s.rep() == Rep::Uniform
             && let Some(structure) = self.structure(right)
             && !matches!(structure.kind, Kind::Iterable | Kind::Iterator)
@@ -2208,6 +2211,16 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         if op == ast::Operator::Mod && left.rep() == Rep::Str {
             return self.percent(node, left, (right, right_node));
+        }
+        if let Some(bit_op) = bit_op(op)
+            && let Some(class) = self.flag_of(left_node).or_else(|| self.flag_of(right_node))
+        {
+            return self.flag_binary(
+                node,
+                (bit_op, class),
+                (left, left_node),
+                (right, right_node),
+            );
         }
         if self.tuple_object(left.rep()).is_some() || self.tuple_object(right.rep()).is_some() {
             return self.tuple_binary(node, op, (left, left_node), (right, right_node));
@@ -2545,6 +2558,9 @@ impl<'a> Lowering<'a, '_> {
             ast::UnaryOp::Not => unreachable!("not takes the truth of its operand"),
             // `~n` is `-n - 1`, which fits in 31 bits for each `int`.
             ast::UnaryOp::Invert => {
+                if let Some(class) = self.flag_of(operand) {
+                    return self.flag_invert(u, class, (lowered, operand));
+                }
                 if lowered.rep().class().is_some() {
                     return Err(unsupported(u, "this operator on an object"));
                 }
@@ -2682,7 +2698,7 @@ fn logic_op(op: ast::BoolOp) -> LogicOp {
     }
 }
 
-fn bit_op(op: ast::Operator) -> Option<BitOp> {
+pub(super) fn bit_op(op: ast::Operator) -> Option<BitOp> {
     match op {
         ast::Operator::BitAnd => Some(BitOp::And),
         ast::Operator::BitOr => Some(BitOp::Or),

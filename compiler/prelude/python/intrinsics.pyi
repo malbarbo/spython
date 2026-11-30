@@ -99,6 +99,13 @@ def exact[T](x: T, other: object) -> T | None:
     """`other` as a value of the type of `x`, an object, when the class of `other` is exactly the
     class of `x`, and `None` otherwise. `x` has no effect."""
 
+def new_member[T](like: T, name: str | None, value: int) -> T:
+    """A new pseudo-member of the flag of `like`, a member, with `name` and `value`."""
+
+def exact_int(x: object) -> bool:
+    """Returns `True` if `x` is an `int` other than a `bool` and a member of an `IntEnum`, `False`
+    otherwise."""
+
 def member_repr(s: str) -> str | None:
     """The `repr` of the member of a `StrEnum` that `s` is, and `None` for another `str`."""
 

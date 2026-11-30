@@ -928,7 +928,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     targets.into_iter().map(|(_, shape)| shape).collect(),
                 )),
             },
-            None => self.item_shape(self.tuple_shape(iter)?),
+            None => match expr_shape(self.model(), iter)? {
+                // The iteration of a value of a flag gives members of its
+                // class.
+                Shape::Instance(class, _) | Shape::EnumMember(class, _)
+                    if self.flag_of(iter).is_some() =>
+                {
+                    Some(Shape::Instance(class, Vec::new()))
+                }
+                _ => self.item_shape(self.tuple_shape(iter)?),
+            },
         }
     }
 

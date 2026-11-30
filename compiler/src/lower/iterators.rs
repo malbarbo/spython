@@ -161,6 +161,9 @@ impl<'a> Lowering<'a, '_> {
         {
             return Ok(value);
         }
+        if let Some(class) = self.flag_of(node) {
+            return self.flag_iter(class, (value, node), site);
+        }
         if value.rep() == Rep::Uniform
             && let Some(structure) = self.structure(node)
         {

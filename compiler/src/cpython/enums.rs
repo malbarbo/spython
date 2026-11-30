@@ -7,7 +7,7 @@ pub(crate) const ENUM: &str = "/usr/lib/python3.13/enum.py";
 /// function of `enum.py`, by its name in the prelude, with the name of the
 /// function of `enum.py`, the line of the frame and the code of the line.
 /// A method of the prelude raises only at that line.
-pub(crate) const FRAMES: [(&str, &str, usize, &str); 3] = [
+pub(crate) const FRAMES: [(&str, &str, usize, &str); 5] = [
     (
         "call",
         "__call__",
@@ -18,6 +18,28 @@ pub(crate) const FRAMES: [(&str, &str, usize, &str); 3] = [
         ),
     ),
     ("new", "__new__", 1203, "    raise ve_exc\n"),
+    // `__new__` catches the exception of `_missing_` and raises it again,
+    // and the traceback has a frame for each line.
+    (
+        "flag_new",
+        "__new__",
+        1211,
+        concat!(
+            "    raise exc\n",
+            "  File \"/usr/lib/python3.13/enum.py\", line 1188, in __new__\n",
+            "    result = cls._missing_(value)\n",
+        ),
+    ),
+    (
+        "missing",
+        "_missing_",
+        1484,
+        concat!(
+            "    raise ValueError(\n",
+            "    ...<2 lines>...\n",
+            "                ))\n",
+        ),
+    ),
     (
         "__getitem__",
         "__getitem__",

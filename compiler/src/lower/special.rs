@@ -1025,9 +1025,12 @@ impl Lowering<'_, '_> {
 
     /// Returns `true` if an object of `class` may be false, `false`
     /// otherwise. An object of a class with `__bool__` or `__len__` may be
-    /// false, and so is the empty tuple.
+    /// false, and so are the empty tuple and a member of a `Flag` with the
+    /// value 0.
     fn has_truth(&self, class: ClassId) -> bool {
-        self.truth_method(class).is_some() || self.is_empty_tuple(class)
+        self.truth_method(class).is_some()
+            || self.is_empty_tuple(class)
+            || self.classes.borrow().get(class).flag.is_some()
     }
 
     /// The method that gives the truth of an object of `class`, `__bool__`
@@ -1066,11 +1069,16 @@ impl Lowering<'_, '_> {
                 let len = self.prelude_call_at("int", "length", vec![len], Site::NONE)?;
                 Expr::Compare(Box::new(len), vec![(CmpOp::Ne, Expr::Int(0))])
             }
-            // A member of an `IntEnum` has the truth of its value.
-            None if self.classes.borrow().int_member == Some(owner) => Expr::Compare(
-                Box::new(self.own_field(owner, 1)),
-                vec![(CmpOp::Ne, Expr::Int(0))],
-            ),
+            // A member of an `IntEnum` or of a `Flag` has the truth of its
+            // value.
+            None if self.classes.borrow().int_member == Some(owner)
+                || self.classes.borrow().get(owner).flag.is_some() =>
+            {
+                Expr::Compare(
+                    Box::new(self.own_field(owner, 1)),
+                    vec![(CmpOp::Ne, Expr::Int(0))],
+                )
+            }
             None => Expr::Bool(!self.is_empty_tuple(owner)),
         };
         let func = self.generated(

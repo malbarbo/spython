@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{same_as_cpython, unsupported};
+use super::{run, same_as_cpython, unsupported};
 
 #[test]
 fn an_enum_of_the_accepted_form_runs() {
@@ -1092,5 +1092,245 @@ fn a_str_enum_with_a_special_method_is_unsupported() {
                     return 's'
         "}),
         "a special method in a StrEnum"
+    );
+}
+
+/// An operator of a `Flag` gives a pseudo-member, which the class keeps by
+/// its value, with the `repr`, the `str`, the iteration and the `in` of
+/// `enum.py`.
+#[test]
+fn a_flag_combines_its_members_in_pseudo_members() {
+    same_as_cpython(
+        "a_flag_combines_its_members_in_pseudo_members",
+        indoc! {r#"
+            from dataclasses import dataclass
+            from enum import Flag
+
+            class P(Flag):
+                R = 4
+                W = 2
+                X = 1
+
+            @dataclass
+            class File:
+                name: str
+                perm: P
+
+            def show(p: P | None) -> str:
+                if p is None:
+                    return 'none'
+                return f'{p.name} {p.value} {p!r}'
+
+            rw = P.R | P.W
+            print(rw, repr(rw), rw.name, rw.value, rw is P.W | P.R, rw == P(6))
+            print(P.R in rw, P.X in rw, list(rw), len(rw), bool(rw), bool(P(0)))
+            print(repr(P(0)), P(0), P(0).name, repr(~P.R), repr(~(P.R | P.W | P.X)))
+            print(repr(P.R & P.W), repr(rw ^ P.R), f'{rw}', format(rw, '>8'), '%s %r' % (rw, rw))
+            print(P, list(P), len(P), 3 in P, 8 in P, P.R in P, 'x' in P)
+            for m in P.R | P.X:
+                print(m)
+            x = P.R
+            x |= P.X
+            x &= ~P.R
+            print(repr(x), File('a', rw), show(None), show(P(5)))
+            d = {rw: 'rw', P.X: 'x'}
+            print(d[P(6)], d[P.X], P(6) in d)
+        "#},
+    );
+}
+
+/// An `IntFlag` keeps the bits of no member, and its members and
+/// pseudo-members are `int`s.
+#[test]
+fn an_int_flag_keeps_the_bits_of_no_member() {
+    same_as_cpython(
+        "an_int_flag_keeps_the_bits_of_no_member",
+        indoc! {r#"
+            from enum import IntFlag
+
+            class Q(IntFlag):
+                R = 4
+                W = 2
+                X = 1
+
+            print(repr(Q.R | Q.W), repr(Q.R | 8), repr(8 | Q.R), repr(Q(8)), (Q.R | 8).name)
+            print(repr(~Q.R), repr(~(Q.R | Q.W)), repr(Q.R ^ Q.R), repr(Q(0)), Q(0).name)
+            print(Q.R | Q.W, f'{Q.R | Q.W:>4}', Q.R + 1, Q.R < Q.W, Q.R | Q.W == 6, 9 in Q)
+            print(isinstance(Q.R | 8, Q), isinstance(Q.R | 8, int), list(Q.R | Q.X), len(Q(7)))
+            print(sorted([Q.R, Q.W | Q.X, Q(8)]), max(Q.R, Q.W), {Q.R | Q.W: 1}[Q(6)])
+            y = Q.R
+            y |= Q.W
+            print(repr(y), y.name)
+        "#},
+    );
+}
+
+/// A member of more bits names a value before the members of one bit, and
+/// the iteration gives only the members of one bit.
+#[test]
+fn a_flag_with_members_of_more_bits() {
+    same_as_cpython(
+        "a_flag_with_members_of_more_bits",
+        indoc! {r#"
+            from enum import Flag, IntFlag
+
+            class P(Flag):
+                NONE = 0
+                R = 4
+                W = 2
+                X = 1
+                RW = 6
+                ALL = 7
+
+            class Q(IntFlag):
+                R = 4
+                W = 2
+                RW = 6
+
+            class A(IntFlag):
+                A = 1
+                AA = 1
+                B = 2
+                AB = 3
+                BOTH = 3
+
+            print(list(P), len(P), repr(P.R | P.W), repr(P(0)), repr(P.R & P.W))
+            print(repr(~P.ALL), repr(~P.R), list(P.ALL), bool(P.NONE))
+            print(repr(Q(14)), repr(Q(6)), repr(Q.R | Q.W), repr(~Q.R), list(Q(14)), len(Q(14)))
+            print(list(A), repr(A.AA | 8), repr(A(11)), repr(A.BOTH), A['AA'])
+        "#},
+    );
+}
+
+/// `auto()` in a flag gives the power of 2 above the greatest value before
+/// it.
+#[test]
+fn auto_in_a_flag_gives_powers_of_2() {
+    same_as_cpython(
+        "auto_in_a_flag_gives_powers_of_2",
+        indoc! {r#"
+            from enum import Flag, IntFlag, auto
+
+            class P(Flag):
+                R = auto()
+                W = auto()
+                X = auto()
+
+            class Q(IntFlag):
+                A = 1
+                B = auto()
+                C = 16
+                D = auto()
+
+            print(list(P), repr(P.R | P.X), list(Q), repr(Q.B | Q.D))
+        "#},
+    );
+}
+
+/// A value of a `Flag` with a bit of no member raises the `ValueError` of
+/// `_missing_`, with the frames of `enum.py`.
+#[test]
+fn a_flag_raises_for_a_bit_of_no_member() {
+    same_as_cpython(
+        "a_flag_raises_for_a_bit_of_no_member",
+        indoc! {r#"
+            from enum import Flag
+
+            class P(Flag):
+                R = 4
+                W = 2
+
+            def make(n: int) -> P:
+                return P(n)
+
+            print(make(6), make(0))
+            print(make(9))
+        "#},
+    );
+}
+
+/// `_missing_` keeps a `bool` or a member of an `IntEnum` as the value of
+/// a pseudo-member, which the compiler does not do, and the program stops.
+#[test]
+fn a_flag_of_a_bool_stops() {
+    let output = run(
+        "a_flag_of_a_bool_stops",
+        indoc! {r#"
+            from enum import Flag
+
+            class P(Flag):
+                R = 4
+                W = 2
+
+            def make(n: int) -> P:
+                return P(n)
+
+            print(make(4))
+            print(make(False))
+        "#},
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "P.R\n", "stdout");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.ends_with("spython: a value of a Flag that is a bool or a member of an IntEnum\n"),
+        "stderr: {stderr}"
+    );
+    assert_eq!(output.status.code(), Some(1), "exit code");
+}
+
+/// A pseudo-member is an object of the class, and takes its methods.
+#[test]
+fn a_pseudo_member_takes_the_methods_of_its_flag() {
+    same_as_cpython(
+        "a_pseudo_member_takes_the_methods_of_its_flag",
+        indoc! {r#"
+            from enum import Flag
+
+            class P(Flag):
+                R = 4
+                W = 2
+
+                def __str__(self) -> str:
+                    return 'perm ' + repr(self.value)
+
+                def __repr__(self) -> str:
+                    return 'P(' + str(self.name) + ')'
+
+                def readable(self) -> bool:
+                    return P.R in self
+
+            rw = P.R | P.W
+            print(P.R, rw, repr(rw), [P(0)], f'{P.W}', rw.readable(), P.W.readable())
+        "#},
+    );
+}
+
+#[test]
+fn a_flag_with_a_negative_member_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            from enum import Flag
+
+            class P(Flag):
+                R = 1
+                ALL = -1
+        "}),
+        "a negative member of a Flag"
+    );
+}
+
+/// `enum.py` finds the members of a value among the members of one bit, and
+/// a bit that only a member of more bits has gives other names.
+#[test]
+fn a_flag_with_a_bit_of_no_single_member_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            from enum import Flag
+
+            class P(Flag):
+                R = 1
+                WX = 6
+        "}),
+        "a Flag with a bit that only a member of more bits has"
     );
 }

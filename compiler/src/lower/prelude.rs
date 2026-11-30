@@ -926,7 +926,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The kind of `value` that `kind_of` of the intrinsics gives.
-    fn kind_of(&self, value: Expr) -> Expr {
+    pub(super) fn kind_of(&self, value: Expr) -> Expr {
         let rep = value.rep();
         let mut body = Vec::new();
         if PRIMITIVES.contains(&rep) {
@@ -1334,6 +1334,32 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     *arg().expect("exact has two arguments"),
                 ));
             }
+            "new_member" => {
+                let (like, name, value) = (arg(), arg(), arg());
+                like.zip(name).zip(value).map(|((like, name), value)| {
+                    let args = vec![
+                        self.coerce(*like, Rep::Uniform)
+                            .expect("a member as a uniform value"),
+                        self.coerce(*name, Rep::StrOrNone).expect("a str or None"),
+                        *value,
+                    ];
+                    generated_call(
+                        self.new_member(),
+                        args,
+                        Rep::Uniform,
+                        self.site(call.range()),
+                    )
+                })
+            }
+            "exact_int" => arg().map(|value| {
+                let value = self.coerce(*value, Rep::Uniform).expect("a uniform value");
+                generated_call(
+                    self.exact_int(),
+                    vec![value],
+                    Rep::Bool,
+                    self.site(call.range()),
+                )
+            }),
             "member_repr" => arg().map(|value| {
                 generated_call(self.member_repr(), vec![*value], Rep::StrOrNone, Site::NONE)
             }),

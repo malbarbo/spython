@@ -120,6 +120,11 @@ pub(super) struct Classes<'a> {
     /// The function that gives the `repr` of a member of a `StrEnum` that
     /// is a `str`, and `None` for another `str`.
     pub member_repr: Option<FuncId>,
+    /// The function of the intrinsic `new_member`, which makes a
+    /// pseudo-member of a flag.
+    pub new_member: Option<FuncId>,
+    /// The function of the intrinsic `exact_int`.
+    pub exact_int: Option<FuncId>,
 }
 
 /// What a call through a value of a class calls.
@@ -550,6 +555,9 @@ pub(super) struct Declared<'a> {
     /// member of an `Enum` has `name` and `value`.
     pub fields: Vec<(String, Rep)>,
     pub members: Vec<Member>,
+    /// How a `Flag` or an `IntFlag` takes a value with a bit of no member,
+    /// and `None` for another class.
+    pub flag: Option<Boundary>,
     /// The function that gives an `Enum` as a value, once a read of the
     /// class needs it.
     pub value: Option<FuncId>,
@@ -628,6 +636,7 @@ impl Declared<'_> {
             optional: Vec::new(),
             fields,
             members: Vec::new(),
+            flag: None,
             value: None,
             own_str: None,
             own_repr: None,
@@ -1019,6 +1028,16 @@ impl<'a> Method<'a> {
     }
 }
 
+/// How a flag takes a value with a bit of no member, as `_boundary_` of
+/// `enum.py` says.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Boundary {
+    /// A `Flag` raises `ValueError`.
+    Strict,
+    /// An `IntFlag` keeps the bit.
+    Keep,
+}
+
 /// A member of an `Enum`, with its value.
 pub(super) struct Member {
     pub name: String,
@@ -1056,6 +1075,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut unset = Vec::new();
         let mut own_init_vars = Vec::new();
         let mut init_order = Vec::new();
+        let mut flag = None;
         let (kind, checked, fields, members, methods) = if self.is_named_tuple(def) {
             if options.is_some() {
                 return Err(unsupported(def, "a NamedTuple with a decorator"));
@@ -1088,9 +1108,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let value = members
                 .first()
                 .map_or(Rep::Int, |member| member.value.rep());
-            let mut fields = vec![("name".to_owned(), Rep::Str), ("value".to_owned(), value)];
+            // A pseudo-member of a flag without the bits of a member has
+            // no name, and an `IntEnum` shares its base with `IntFlag`.
+            let name = match known {
+                KnownClass::Flag | KnownClass::IntFlag | KnownClass::IntEnum => Rep::StrOrNone,
+                _ => Rep::Str,
+            };
+            flag = match known {
+                KnownClass::Flag => Some(Boundary::Strict),
+                KnownClass::IntFlag => Some(Boundary::Keep),
+                _ => None,
+            };
+            let mut fields = vec![("name".to_owned(), name), ("value".to_owned(), value)];
             match known {
-                KnownClass::IntEnum => base = Some(self.int_member()),
+                KnownClass::IntEnum | KnownClass::IntFlag => base = Some(self.int_member()),
                 KnownClass::StrEnum => {
                     base = Some(self.str_member());
                     fields.push(("own".to_owned(), Rep::Str));
@@ -1108,6 +1139,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let id = ClassId::new(classes.list.len());
         classes.list.push(Declared {
             statement: Some(def),
+            flag,
             base,
             init_escapes,
             init_calls,
@@ -1152,8 +1184,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(())
     }
 
-    /// The base of each `IntEnum`, which the first call declares. It has
-    /// the fields of a member of an `IntEnum`, and no object of its own.
+    /// The base of each `IntEnum` and `IntFlag`, which the first call
+    /// declares. It has the fields of a member of an `IntEnum`, and no
+    /// object of its own. A pseudo-member of an `IntFlag` may have no name.
     fn int_member(&self) -> ClassId {
         let mut classes = self.classes.borrow_mut();
         if let Some(class) = classes.int_member {
@@ -1161,7 +1194,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let id = ClassId::new(classes.list.len());
         let fields = vec![
-            ("name".to_owned(), Rep::Str),
+            ("name".to_owned(), Rep::StrOrNone),
             ("value".to_owned(), Rep::Int),
         ];
         classes.list.push(Declared::new(Kind::Enum, fields));
@@ -3636,16 +3669,49 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 site: Site::NONE,
             }
         } else {
-            Expr::Concat {
+            let named = |member: Expr| Expr::Concat {
                 left: Box::new(Expr::Str(format!("{name}."))),
-                right: Box::new(self.own_field(class, 0)),
+                right: Box::new(member),
                 site: Site::NONE,
-            }
+            };
+            let def = self.classes.borrow().get(class).def();
+            let value = self.repr_at(self.own_field(class, 1), Site::NONE, def.range())?;
+            self.by_name(class, named, || Expr::Join {
+                parts: vec![
+                    Expr::Str(format!("{name}(")),
+                    value,
+                    Expr::Str(")".to_owned()),
+                ],
+                site: Site::NONE,
+            })
         };
         let body = vec![Stmt::Return(Some(text))];
         let func = self.generated(vec![Rep::Object(class)], Rep::Str, body);
         self.classes.borrow_mut().get_mut(class).own_str = Some(func);
         Ok(func)
+    }
+
+    /// The text that `named` gives for the name of `own`, a member of
+    /// `class`, and the one of `unnamed` for a pseudo-member of a flag
+    /// without a name.
+    fn by_name(
+        &self,
+        class: ClassId,
+        named: impl FnOnce(Expr) -> Expr,
+        unnamed: impl FnOnce() -> Expr,
+    ) -> Expr {
+        let name = self.own_field(class, 0);
+        if name.rep() == Rep::Str {
+            return named(name);
+        }
+        Expr::IfElse {
+            cond: Box::new(Expr::IsNone(Box::new(self.own_field(class, 0)))),
+            then: Box::new(unnamed()),
+            else_: Box::new(named(Expr::Narrow {
+                value: Box::new(name),
+                rep: Rep::Str,
+            })),
+        }
     }
 
     /// The function that gives the `format` of an object of exactly
@@ -3833,17 +3899,27 @@ impl<'a, 'db> Lowering<'a, 'db> {
             self.classes.borrow_mut().get_mut(class).own_repr = Some(func);
             return Ok(func);
         }
-        let value = self.repr_at(self.own_field(class, 1), Site::NONE, def.range())?;
-        let body = vec![Stmt::Return(Some(Expr::Join {
+        let value = || self.repr_at(self.own_field(class, 1), Site::NONE, def.range());
+        let (value, other) = (value()?, value()?);
+        let named = |member: Expr| Expr::Join {
             parts: vec![
                 Expr::Str(format!("<{name}.")),
-                self.own_field(class, 0),
+                member,
                 Expr::Str(": ".to_owned()),
                 value,
                 Expr::Str(">".to_owned()),
             ],
             site: Site::NONE,
-        }))];
+        };
+        let text = self.by_name(class, named, || Expr::Join {
+            parts: vec![
+                Expr::Str(format!("<{name}: ")),
+                other,
+                Expr::Str(">".to_owned()),
+            ],
+            site: Site::NONE,
+        });
+        let body = vec![Stmt::Return(Some(text))];
         let func = self.generated(vec![Rep::Object(class)], Rep::Str, body);
         self.classes.borrow_mut().get_mut(class).own_repr = Some(func);
         Ok(func)
@@ -5773,9 +5849,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The members of `def` in the order of the class, together with its
-    /// methods and its base, `Enum`, `IntEnum` or `StrEnum`, when `def` has
-    /// the form of an `Enum` that the compiler takes. `mro` and `checked`
-    /// are what the checker gives for the class.
+    /// methods and its base, `Enum`, `IntEnum`, `StrEnum`, `Flag` or
+    /// `IntFlag`, when `def` has the form of an `Enum` that the compiler
+    /// takes. `mro` and `checked` are what the checker gives for the class.
     fn enum_members(
         &self,
         def: &'a ast::StmtClassDef,
@@ -5786,7 +5862,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // the base, and the one of a `StrEnum` has `str` in place of `int`.
         let known = match mro.get(1).and_then(|base| base.known) {
             Some(KnownClass::Enum) if mro.len() == 3 => Some(KnownClass::Enum),
-            Some(known @ (KnownClass::IntEnum | KnownClass::StrEnum)) => Some(known),
+            Some(KnownClass::Flag) if mro.len() == 4 => Some(KnownClass::Flag),
+            Some(known @ (KnownClass::IntEnum | KnownClass::StrEnum | KnownClass::IntFlag)) => {
+                Some(known)
+            }
             _ => None,
         };
         let known = known.filter(|known| {
@@ -5804,11 +5883,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 "a class other than a dataclass or an Enum",
             ));
         };
-        let int = known == KnownClass::IntEnum;
+        let flag = matches!(known, KnownClass::Flag | KnownClass::IntFlag);
+        let int = matches!(known, KnownClass::IntEnum | KnownClass::IntFlag);
         let str = known == KnownClass::StrEnum;
         let mut members: Vec<Member> = Vec::new();
         let mut methods = Vec::new();
-        // CPython gives `auto()` the greatest value before it, plus 1.
+        // CPython gives `auto()` of an `Enum` the greatest value before it,
+        // plus 1.
         let mut greatest: Option<i32> = None;
         for (i, stmt) in def.body.iter().enumerate() {
             let (target, value) = match stmt {
@@ -5848,7 +5929,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     if str {
                         Expr::Str(target.id.to_lowercase())
                     } else {
-                        let next = greatest.map_or(Some(1), |greatest| greatest.checked_add(1));
+                        // `Flag` gives `auto()` the power of 2 above the
+                        // greatest value before it.
+                        let next = match (greatest, flag) {
+                            (None, _) => Some(1),
+                            (Some(greatest), true) => 1i32
+                                .checked_shl(greatest.unsigned_abs().bit_width())
+                                .filter(|next| *next > 0),
+                            (Some(greatest), false) => greatest.checked_add(1),
+                        };
                         match next {
                             Some(next) => int_literal(call, Some(i64::from(next)))?,
                             None => {
@@ -5864,7 +5953,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 // only a `str`.
                 literal if is_int_literal(literal) && !str => self.expr(value)?,
                 // `IntEnum` converts a `str` to an `int`.
-                literal if literal.is_string_literal_expr() && !int => self.expr(value)?,
+                literal if literal.is_string_literal_expr() && !int && !flag => self.expr(value)?,
                 _ => return Err(unsupported(&**value, "a member of an Enum with this value")),
             };
             let value = match value {
@@ -5874,6 +5963,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             };
             if let Literal::Int(n) = value {
                 greatest = Some(greatest.map_or(n, |greatest| greatest.max(n)));
+                // The masks of `enum.py` take a negative member as an
+                // endless run of bits.
+                if flag && n < 0 {
+                    return Err(unsupported(stmt, "a negative member of a Flag"));
+                }
             }
             if let Some(first) = members.first()
                 && first.value.rep() != value.rep()
@@ -5909,6 +6003,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 def,
                 "an Enum whose values the checker computes otherwise",
             ));
+        }
+        // `_iter_member_` of `enum.py` finds the member of each bit of a
+        // value, and a bit that only a member of more bits has gives `None`
+        // there, which the prelude does not follow.
+        if flag {
+            let bits = |single: bool| {
+                (members.iter())
+                    .filter_map(|member| match member.value {
+                        Literal::Int(n) if !single || n.count_ones() == 1 => Some(n),
+                        _ => None,
+                    })
+                    .fold(0, |mask, n| mask | n)
+            };
+            if bits(false) != bits(true) {
+                return Err(unsupported(
+                    def,
+                    "a Flag with a bit that only a member of more bits has",
+                ));
+            }
         }
         Ok((members, methods, known))
     }

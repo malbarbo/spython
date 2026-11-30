@@ -5,11 +5,11 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
-use super::class::{generated_call, load_global, param};
-use super::{Error, Lowering, unsupported};
+use super::class::{Boundary, generated_call, load_global, param};
+use super::{Error, Lowering, read, unsupported};
 use crate::cpython::Class;
 use crate::cpython::enums::{ENUM, FRAMES, UNIQUE_FRAME};
-use crate::ir::{ClassId, Expr, FuncId, Literal, Place, Rep, Site, Stmt};
+use crate::ir::{BitOp, ClassId, CmpOp, Expr, FuncId, Literal, Place, Rep, Site, Stmt};
 
 impl<'a, 'db> Lowering<'a, 'db> {
     /// The copy of `EnumType` of the prelude, the class of the value of an
@@ -67,9 +67,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let list = self.prelude_class_named("list", "List");
         let lists =
             [members, values, names, named].map(|items| self.list_from(list, items, Site::NONE));
+        let flag = Expr::Int(match self.classes.borrow().get(class).flag {
+            None => 0,
+            Some(Boundary::Strict) => 1,
+            Some(Boundary::Keep) => 2,
+        });
         let value = self.new_copy(
             self.enum_type(),
-            std::iter::once(Expr::Str(name)).chain(lists).collect(),
+            std::iter::once(Expr::Str(name))
+                .chain(lists)
+                .chain([flag])
+                .collect(),
             Site::NONE,
         );
         self.define(
@@ -316,6 +324,224 @@ impl<'a, 'db> Lowering<'a, 'db> {
             },
         );
         func
+    }
+
+    /// The function of the intrinsic `new_member`, which gives a new
+    /// pseudo-member of the flag of its first argument, a member, with the
+    /// name and the value of the other two. Its code waits for a later
+    /// round, which knows each flag of the program.
+    pub(super) fn new_member(&self) -> FuncId {
+        if let Some(func) = self.classes.borrow().new_member {
+            return func;
+        }
+        let params = vec![Rep::Uniform, Rep::StrOrNone, Rep::Int];
+        let func = self.reserve_quiet(params, Rep::Uniform);
+        self.classes.borrow_mut().new_member = Some(func);
+        self.define_later(
+            func,
+            false,
+            |this| {
+                let classes = this.classes.borrow();
+                (this.all_classes())
+                    .filter(|class| {
+                        let declared = classes.get(*class);
+                        declared.flag.is_some() && !declared.members.is_empty()
+                    })
+                    .collect::<Vec<_>>()
+            },
+            |this, classes| {
+                let mut body = Vec::new();
+                for class in classes {
+                    let member = Expr::New {
+                        class,
+                        fields: vec![param(1, Rep::StrOrNone), param(2, Rep::Int)],
+                    };
+                    body.push(Stmt::If {
+                        cond: Expr::IsExact {
+                            value: Box::new(param(0, Rep::Uniform)),
+                            class,
+                        },
+                        then: vec![Stmt::Return(Some(
+                            this.coerce(member, Rep::Uniform)
+                                .expect("an object as a uniform value"),
+                        ))],
+                        else_: Vec::new(),
+                    });
+                }
+                body.push(Stmt::Unreachable);
+                Ok(body)
+            },
+        );
+        func
+    }
+
+    /// The function of the intrinsic `exact_int`, which tells whether its
+    /// argument, a uniform value, is an `int` other than a `bool` and a
+    /// member of an `IntEnum` or of an `IntFlag`.
+    pub(super) fn exact_int(&self) -> FuncId {
+        if let Some(func) = self.classes.borrow().exact_int {
+            return func;
+        }
+        let value = || param(0, Rep::Uniform);
+        let mut body = vec![Stmt::If {
+            cond: Expr::Compare(
+                Box::new(self.kind_of(value())),
+                vec![(CmpOp::Ne, Expr::Int(2))],
+            ),
+            then: vec![Stmt::Return(Some(Expr::Bool(false)))],
+            else_: Vec::new(),
+        }];
+        if let Some(int_member) = self.classes.borrow().int_member {
+            body.push(Stmt::If {
+                cond: Expr::IsInstance {
+                    value: Box::new(value()),
+                    rep: Some(Rep::Object(int_member)),
+                    check: None,
+                },
+                then: vec![Stmt::Return(Some(Expr::Bool(false)))],
+                else_: Vec::new(),
+            });
+        }
+        body.push(Stmt::Return(Some(Expr::Bool(true))));
+        let func = self.generated(vec![Rep::Uniform], Rep::Bool, body);
+        self.classes.borrow_mut().exact_int = Some(func);
+        func
+    }
+
+    /// The `Flag` or the `IntFlag` of a value of `node`, a member or an
+    /// object of the class, and `None` for another value.
+    pub(super) fn flag_of(&self, node: &ast::Expr) -> Option<ClassId> {
+        let (Shape::Instance(class, _) | Shape::EnumMember(class, _)) =
+            expr_shape(self.model(), node)?
+        else {
+            return None;
+        };
+        let class = *self.classes.borrow().ids.get(&class)?;
+        self.classes
+            .borrow()
+            .get(class)
+            .flag
+            .is_some()
+            .then_some(class)
+    }
+
+    /// The value of `value`, the lowered `node`, as an `int`. A member of a
+    /// `Flag` has its value in a field.
+    fn flag_bits(&self, value: Expr, node: &ast::Expr) -> Result<Expr, Error> {
+        match value.rep() {
+            Rep::Object(class) => Ok(self.field_at(value, class, 1)),
+            _ => self.int_value(value, node),
+        }
+    }
+
+    /// The member or the pseudo-member of `class`, a flag, whose value is
+    /// `bits`, as `self.__class__(value)` in an operator of `Flag` gives it.
+    fn flag_member(&self, class: ClassId, bits: Expr, site: Site) -> Expr {
+        let receiver = self.enum_value(class, site);
+        let func = self
+            .method_func(self.enum_type(), "flag_of")
+            .expect("EnumType has flag_of");
+        let member = self.call_own(func, receiver, vec![bits], site);
+        // The program reads a member of an `IntFlag` as the uniform value
+        // that the class holds.
+        if self.is_int_enum(class) {
+            return member;
+        }
+        self.narrow(member, Rep::Object(class), site)
+    }
+
+    /// `left op right` at `node`, where `op` is `&`, `|` or `^` and an
+    /// operand is a value of `class`, a flag, as `Flag.__or__` and its
+    /// siblings give it. The other operand of an `IntFlag` may be an `int`.
+    pub(super) fn flag_binary(
+        &self,
+        node: &impl Ranged,
+        (op, class): (BitOp, ClassId),
+        (left, left_node): (Expr, &ast::Expr),
+        (right, right_node): (Expr, &ast::Expr),
+    ) -> Result<Expr, Error> {
+        let bits = Expr::Bits {
+            op,
+            left: Box::new(self.flag_bits(left, left_node)?),
+            right: Box::new(self.flag_bits(right, right_node)?),
+            rep: Rep::Int,
+        };
+        Ok(self.flag_member(class, bits, self.site(node.range())))
+    }
+
+    /// `sub in s`, where `s` is a value of a flag, which holds `sub`, a
+    /// value of the same class, when `s` has each bit of `sub`, as
+    /// `Flag.__contains__` finds.
+    pub(super) fn flag_contains(
+        &self,
+        (sub, left): (Expr, &ast::Expr),
+        (s, right): (Expr, &ast::Expr),
+    ) -> Result<Expr, Error> {
+        let mut stmts = Vec::new();
+        let sub = self.hold(&mut stmts, self.flag_bits(sub, left)?);
+        let s = self.flag_bits(s, right)?;
+        let common = Expr::Bits {
+            op: BitOp::And,
+            left: Box::new(read(sub)),
+            right: Box::new(s),
+            rep: Rep::Int,
+        };
+        Ok(Expr::Block {
+            stmts,
+            value: Box::new(Expr::Compare(
+                Box::new(common),
+                vec![(CmpOp::Eq, read(sub))],
+            )),
+        })
+    }
+
+    /// `len(value)` of `call`, where `value` is a value of a flag, the
+    /// number of bits of its value, as `Flag.__len__` gives it.
+    pub(super) fn flag_len(
+        &self,
+        call: &ast::ExprCall,
+        (value, node): (Expr, &ast::Expr),
+    ) -> Result<Expr, Error> {
+        let bits = self.flag_bits(value, node)?;
+        self.prelude_call(call, "int", "bit_count", vec![bits])
+    }
+
+    /// The iterator over `value`, the lowered `node`, a value of `class`, a
+    /// flag, which gives the members with a single bit of the value, as
+    /// `Flag.__iter__` gives them.
+    pub(super) fn flag_iter(
+        &self,
+        class: ClassId,
+        (value, node): (Expr, &ast::Expr),
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let bits = self.flag_bits(value, node)?;
+        let receiver = self.enum_value(class, site);
+        let func = self
+            .method_func(self.enum_type(), "flag_iter")
+            .expect("EnumType has flag_iter");
+        Ok(self.call_own(func, receiver, vec![bits], site))
+    }
+
+    /// `~value` at `node`, where `value` is a value of `class`, a flag, as
+    /// `Flag.__invert__` gives it.
+    pub(super) fn flag_invert(
+        &self,
+        node: &impl Ranged,
+        class: ClassId,
+        (value, value_node): (Expr, &ast::Expr),
+    ) -> Result<Expr, Error> {
+        let site = self.site(node.range());
+        let receiver = self.enum_value(class, site);
+        let func = self
+            .method_func(self.enum_type(), "invert")
+            .expect("EnumType has invert");
+        let bits = self.flag_bits(value, value_node)?;
+        let member = self.call_own(func, receiver, vec![bits], site);
+        if self.is_int_enum(class) {
+            return Ok(member);
+        }
+        Ok(self.narrow(member, Rep::Object(class), site))
     }
 
     /// The test that `a` and `b`, two `str`s, are the same `str`.

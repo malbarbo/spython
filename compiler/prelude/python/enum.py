@@ -1,20 +1,44 @@
 """The class of an `Enum` as a value, which follows `EnumType` of `enum.py` in CPython 3.13."""
 
+from __spython_prelude__.builtins import bin
 from __spython_prelude__.dict import Dict
-from __spython_prelude__.intrinsics import same, same_class, widen
+from __spython_prelude__.int import bit_count, bit_length
+from __spython_prelude__.intrinsics import (
+    as_int,
+    exact_int,
+    kind_of,
+    new_member,
+    same,
+    same_class,
+    stop,
+    widen,
+)
 from __spython_prelude__.list import List, ListIter
 
 
 class EnumType[M]:
     """The class `name` of the program, with its members in the order of the class and their
     values in `values`. Each name of `names` gives the member of `named` in the same place, and a
-    member has a name for each later assignment of its value in the class."""
+    member has a name for each later assignment of its value in the class. The names of a member
+    come together in `names`, its own name first.
+
+    `flag` is 0 for an `Enum`, 1 for a `Flag`, which raises for a value with a bit of no member,
+    and 2 for an `IntFlag`, which keeps such a bit. A flag has the value of each member in `bits`
+    and its own name in `canonical`, and `by_value` keeps each pseudo-member that a value makes.
+    The iteration of the class gives the members of `singles`, which have a single bit."""
 
     name: str
     members: List[M]
     values: List[object]
     by_name: Dict[str, M]
     by_value: Dict[object, M]
+    flag: int
+    bits: List[int]
+    canonical: List[str]
+    singles: List[M]
+    flag_mask: int
+    singles_mask: int
+    all_bits: int
 
     def __init__(
         self,
@@ -23,6 +47,7 @@ class EnumType[M]:
         values: List[object],
         names: List[str],
         named: List[M],
+        flag: int,
     ) -> None:
         self.name = name
         self.members = members
@@ -35,22 +60,54 @@ class EnumType[M]:
             by_name[names[i]] = named[i]
         self.by_name = by_name
         self.by_value = by_value
+        self.flag = flag
+        bits: List[int] = List()
+        canonical: List[str] = List()
+        singles: List[M] = List()
+        flag_mask = 0
+        singles_mask = 0
+        # The own name of a member comes first among its names.
+        if flag != 0:
+            j = 0
+            for i in range(len(members)):
+                b = as_int(values[i])
+                bits.append(b)
+                canonical.append(names[j])
+                while j < len(names) and same(named[j], members[i]):
+                    j += 1
+                flag_mask |= b
+                if bit_count(b) == 1:
+                    singles_mask |= b
+                    singles.append(members[i])
+        self.bits = bits
+        self.canonical = canonical
+        self.singles = singles
+        self.flag_mask = flag_mask
+        self.singles_mask = singles_mask
+        self.all_bits = (1 << bit_length(flag_mask)) - 1
 
     def __bool__(self) -> bool:
         """A class is true, even an `Enum` without members."""
         return True
 
     def __len__(self) -> int:
+        if self.flag != 0:
+            return len(self.singles)
         return len(self.members)
 
     def iter(self) -> ListIter[M]:
+        if self.flag != 0:
+            return self.singles.iter()
         return self.members.iter()
 
     def __contains__(self, x: object) -> bool:
         """Returns `True` if `x` is a member or the value of a member, `False` otherwise. A value
-        is in the class when it is equal to the value of a member, with the value on the left."""
+        is in the class when it is equal to the value of a member, with the value on the left. An
+        `int` is in a flag when it is a valid value, as `_missing_` finds."""
         if self.is_member(x):
             return True
+        if self.flag != 0 and kind_of(x) != 0 and kind_of(x) <= 2:
+            return self.fits(self.exact(x))
         return x in self.values
 
     def __getitem__(self, name: str) -> M:
@@ -58,6 +115,8 @@ class EnumType[M]:
 
     def call(self, value: object) -> M:
         """The member that `Cor(value)` gives. The class has members."""
+        if self.flag != 0:
+            return self.flag_new(value)
         return self.new(value)
 
     def new(self, value: object) -> M:
@@ -83,4 +142,143 @@ class EnumType[M]:
         return False
 
     def __repr__(self) -> str:
+        if self.flag != 0:
+            return "<flag '" + self.name + "'>"
         return "<enum '" + self.name + "'>"
+
+    def flag_new(self, value: object) -> M:
+        """The member or the pseudo-member that `value` is or whose value `value` is, as
+        `Enum.__new__` gives it for a flag, which calls `_missing_` for a value without a
+        member. The compiler passes an `int` or a member."""
+        if self.is_member(value):
+            return widen(value)
+        member = self.by_value.get_or_none(value)
+        if member is not None:
+            return member
+        return self.missing(self.exact(value))
+
+    def flag_of(self, value: int) -> M:
+        """The member or the pseudo-member of `value`, a valid value, as `self.__class__(value)`
+        in an operator of `Flag` gives it."""
+        member = self.by_value.get_or_none(value)
+        if member is not None:
+            return member
+        return self.missing(value)
+
+    def invert(self, value: int) -> M:
+        """`~member` for a member of the flag with `value`, as `Flag.__invert__` gives it. A
+        `Flag` keeps only the bits of its members with a single bit."""
+        if self.flag == 2:
+            return self.flag_of(~value)
+        return self.flag_of(self.singles_mask & ~value)
+
+    def exact(self, x: object) -> int:
+        """`x`, an `int`, which `_missing_` keeps as the value of a pseudo-member. A `bool` or a
+        member of an `IntEnum` would keep its class there, which the compiler does not do."""
+        if not exact_int(x):
+            stop("a value of a Flag that is a bool or a member of an IntEnum")
+        return as_int(x)
+
+    def fits(self, value: int) -> bool:
+        """Returns `True` if `value` is a valid value of the flag, `False` otherwise. A `Flag`
+        takes only the bits of its members, and an `IntFlag` takes each `int`."""
+        return self.flag == 2 or self.in_bits(value)
+
+    def in_bits(self, value: int) -> bool:
+        """Returns `True` if `value` has only the bits of the members, `False` otherwise. A
+        negative `value` stands for its bits in two's complement."""
+        all_bits = self.all_bits
+        return (
+            ~all_bits <= value <= all_bits and value & (all_bits ^ self.flag_mask) == 0
+        )
+
+    def missing(self, value: int) -> M:
+        """The pseudo-member of `value`, a value without a member, as `Flag._missing_` makes it.
+        The compiler takes a flag whose members with more than one bit have bits of members with
+        one bit, so a valid value of a `Flag` has no bit outside its members."""
+        all_bits = self.all_bits
+        if not self.in_bits(value):
+            if self.flag == 1:
+                flag_mask = self.flag_mask
+                max_bits = max(bit_length(value), bit_length(flag_mask))
+                raise ValueError(
+                    "<flag '"
+                    + self.name
+                    + "'> invalid value "
+                    + str(value)
+                    + "\n    given "
+                    + flag_bin(value, max_bits)
+                    + "\n  allowed "
+                    + flag_bin(flag_mask, max_bits)
+                )
+            if value < 0:
+                value = max(all_bits + 1, 1 << bit_length(value)) + value
+        negative = value < 0
+        neg_value = value
+        if negative:
+            value = all_bits + 1 + value
+        member_value = value & self.singles_mask
+        aliases = value & ~self.singles_mask
+        name: str | None = None
+        if member_value != 0 or aliases != 0:
+            names = ""
+            combined = 0
+            for i in range(len(self.members)):
+                b = self.bits[i]
+                if bit_count(b) == 1 and member_value & b != 0:
+                    names = joined(names, self.canonical[i])
+                    combined |= b
+            # The members of more bits inside the value come after, and
+            # each member of one bit inside it is already there.
+            if aliases != 0:
+                for i in range(len(self.members)):
+                    b = self.bits[i]
+                    if bit_count(b) > 1 and b & value == b:
+                        names = joined(names, self.canonical[i])
+                        combined |= b
+            unknown = value ^ combined
+            if combined != 0 and unknown != 0:
+                name = names + "|" + str(unknown)
+            elif combined != 0:
+                name = names
+        pseudo = new_member(self.members[0], name, value)
+        member = self.by_value.get_or_none(value)
+        if member is None:
+            self.by_value[value] = pseudo
+            member = pseudo
+        if negative:
+            self.by_value[neg_value] = member
+        return member
+
+    def flag_iter(self, value: int) -> ListIter[M]:
+        """The members with a single bit in `value`, the value of a member of a flag, in the order
+        of the class, as the iteration of the member gives them."""
+        members: List[M] = List()
+        for i in range(len(self.members)):
+            b = self.bits[i]
+            if bit_count(b) == 1 and value & b != 0:
+                members.append(self.members[i])
+        return members.iter()
+
+
+def joined(names: str, name: str) -> str:
+    """`names`, the names of members joined by `|`, with `name` after them."""
+    if names == "":
+        return name
+    return names + "|" + name
+
+
+def flag_bin(num: int, max_bits: int) -> str:
+    """`num` in base 2, as `bin` of `enum.py` writes it, with the bit of the sign apart and at
+    least `max_bits` digits after it."""
+    ceiling = 1 << bit_length(num)
+    s = ""
+    if num >= 0:
+        s = bin(num + ceiling).replace("1", "0", 1)
+    else:
+        s = bin(~num ^ (ceiling - 1) + ceiling)
+    sign = s[:3]
+    digits = s[3:]
+    if len(digits) < max_bits:
+        digits = (sign[-1] * max_bits + digits)[-max_bits:]
+    return sign + " " + digits

@@ -375,13 +375,16 @@ impl<'a> Lowering<'a, '_> {
                 if let Some(alias) = i.names.iter().find(|alias| alias.name.as_str() == "*") {
                     return Err(unsupported(alias, "an import of every name"));
                 }
-                // The compiler reads `Enum`, `IntEnum`, `StrEnum`, `auto`,
-                // `unique`, `dataclass`, `field`, `KW_ONLY`, `InitVar` and
+                // The compiler reads `Enum`, `IntEnum`, `StrEnum`, `Flag`,
+                // `IntFlag`, `auto`, `unique`, `dataclass`, `field`, `KW_ONLY`, `InitVar` and
                 // `NamedTuple` in the form of a class alone, the other names
                 // of `typing` in an annotation or at their use, and every name
                 // of `math` at its use.
                 let known = |name: &str| match module {
-                    "enum" => ["Enum", "IntEnum", "StrEnum", "auto", "unique"].contains(&name),
+                    "enum" => [
+                        "Enum", "IntEnum", "StrEnum", "Flag", "IntFlag", "auto", "unique",
+                    ]
+                    .contains(&name),
                     "dataclasses" => {
                         ["dataclass", "field", "KW_ONLY", "InitVar", "replace"].contains(&name)
                     }
@@ -522,15 +525,16 @@ impl<'a> Lowering<'a, '_> {
         }
         // A loop over a list or a tuple reads the items by an index, which
         // costs less than the iterator of the class.
-        let by_iterator = match seq.rep() {
-            Rep::Object(class) => {
-                self.list_object(seq.rep()).is_none()
-                    && self.tuple_copy(seq.rep()).is_none()
-                    && (self.is_iterator(class) || self.own_iter(class).is_some())
-            }
-            Rep::Uniform => self.structure(iter).is_some(),
-            _ => false,
-        };
+        let by_iterator = self.flag_of(iter).is_some()
+            || match seq.rep() {
+                Rep::Object(class) => {
+                    self.list_object(seq.rep()).is_none()
+                        && self.tuple_copy(seq.rep()).is_none()
+                        && (self.is_iterator(class) || self.own_iter(class).is_some())
+                }
+                Rep::Uniform => self.structure(iter).is_some(),
+                _ => false,
+            };
         if by_iterator {
             let it = self.iter_from(iter, seq, site)?;
             return self.for_iter((target, iter), it, site, body, else_);
