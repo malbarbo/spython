@@ -587,7 +587,7 @@ impl Inherited {
     fn load(&self) -> Expr {
         assert!(self.complete, "an attribute that is not flagged");
         let mut chain = self.chain.iter().rev();
-        let last = chain.next().expect("an attribute that is not flagged");
+        let last = chain.next().expect("a global in the chain");
         chain.fold(self.load_var(*last), |value, var| Expr::IfElse {
             cond: Box::new(Expr::Defined(*var)),
             then: Box::new(self.load_var(*var)),
