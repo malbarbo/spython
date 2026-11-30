@@ -99,6 +99,9 @@ pub(super) struct Classes<'a> {
     /// The function that a slot calls for the copy of a `classmethod`, by
     /// the copy.
     pub bound_class_methods: HashMap<FuncId, FuncId>,
+    /// The function that an assignment to a `property` without a setter
+    /// calls, by the exact class, the name and the rep of the value.
+    pub no_setters: HashMap<(ClassId, String, Rep), FuncId>,
 }
 
 /// What a call through a value of a class calls.
@@ -2817,11 +2820,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// object of exactly `class` calls when its getter has no setter. It
     /// takes a value of `rep` and raises the `AttributeError` of CPython.
     fn no_setter(&self, class: ClassId, name: &str, rep: Rep) -> FuncId {
+        let key = (class, name.to_owned(), rep);
+        if let Some(&func) = self.classes.borrow().no_setters.get(&key) {
+            return func;
+        }
         let text = format!(
             "property '{name}' of '{}' object has no setter",
             self.classes.borrow().get(class).name()
         );
-        self.generated(
+        let func = self.generated(
             vec![Rep::Object(class), rep],
             Rep::None,
             vec![Stmt::Raise {
@@ -2829,7 +2836,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 arg: Some(Expr::Str(text)),
                 site: Site::NONE,
             }],
-        )
+        );
+        self.classes.borrow_mut().no_setters.insert(key, func);
+        func
     }
 
     /// The assignment of `value` to the field `attr` of `object`, the field
