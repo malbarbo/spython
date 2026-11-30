@@ -182,8 +182,11 @@ impl<'a> Classes<'a> {
     /// assignment through the class gives may have no value, and does not
     /// count.
     pub fn has_class_attribute(&self, class: ClassId, name: &str) -> bool {
-        self.inherited(class, name)
-            .is_some_and(|inherited| inherited.complete)
+        self.chain(class).any(|class| {
+            (self.get(class).attributes.iter())
+                .find(|attribute| attribute.name == name)
+                .is_some_and(|attribute| !attribute.flagged)
+        })
     }
 
     /// The attribute `name` of `class`, from the nearest class among
@@ -1405,15 +1408,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             // A field or an attribute of the class with the name would hide
             // the method, or the method would hide it.
+            let descendants = self.classes.borrow().descendants(class);
             for method in &methods {
                 let Some(decorator) = method.kind.decorator() else {
                     continue;
                 };
                 let name = method.def.name.as_str();
                 let classes = self.classes.borrow();
-                if (classes.descendants(class).into_iter()).any(|object| {
+                if descendants.iter().any(|&object| {
                     classes.field_index(object, name).is_some()
-                        || classes.inherited(object, name).is_some()
+                        || (classes.chain(object)).any(|class| {
+                            (classes.get(class).attributes.iter())
+                                .any(|attribute| attribute.name == name)
+                        })
                         || (classes.get(object).members.iter()).any(|member| member.name == name)
                 }) {
                     return Err(unsupported(
