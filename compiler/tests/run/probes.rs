@@ -29,8 +29,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("class_in_func", Unsupported, "part 7f"),
     ("dataclass_frozen", Differs, "slice 8"),
     ("dc_asdict", Rejected, "the checker rejects it"),
-    ("dc_inherit_plain", Unsupported, "part 7f"),
-    ("dc_plain_base", Unsupported, "part 7f"),
     ("decorator_func", Unsupported, "part 7g"),
     ("del_dict_item", Unsupported, "part 7h"),
     ("del_list_item", Unsupported, "part 7h"),

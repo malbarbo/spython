@@ -1368,6 +1368,68 @@ fn replace_runs_the_init_in_the_frames_of_dataclasses() {
     );
 }
 
+/// A class without the decorator takes the `__init__`, the `repr`, the
+/// `==` and the order that the decorator of a dataclass base writes, and
+/// a dataclass takes the methods of a base without fields.
+#[test]
+fn a_dataclass_and_a_class_without_the_decorator_extend_each_other() {
+    same_as_cpython(
+        "a_dataclass_and_a_class_without_the_decorator_extend_each_other",
+        indoc! {"
+            from dataclasses import dataclass, field
+
+            @dataclass(order=True)
+            class Animal:
+                nome: str
+                idade: int = 0
+                sons: list[str] = field(default_factory=list)
+                n: int = field(default=7, init=False)
+
+                def __post_init__(self) -> None:
+                    print('post', self.nome)
+
+            class Cao(Animal):
+                def fala(self) -> str:
+                    return self.nome + ' au'
+
+            class Aluno(Animal):
+                def __init__(self, nome: str, ra: int) -> None:
+                    super().__init__(nome, 20)
+                    self.ra = ra
+
+                def __str__(self) -> str:
+                    return f'{self.nome}/{self.ra}'
+
+            class Filhote(Cao):
+                pass
+
+            c = Cao('rex')
+            print(c.fala(), c, c == Cao('rex'), c == Animal('rex'), c.n, c.sons is Cao('x').sons)
+            a = Aluno('ana', 5)
+            print(a, repr(a), a.ra, a.idade, a == Aluno('ana', 6), Cao('a') < Cao('b'), Filhote('f', 2))
+            xs: list[Animal] = [Cao('b'), Animal('a'), Filhote('c')]
+            print(xs, Filhote('a') <= Filhote('a'))
+
+            class Base:
+                def ola(self) -> str:
+                    return 'ola ' + str(self)
+
+                def __str__(self) -> str:
+                    return 'B'
+
+            @dataclass
+            class D(Base):
+                x: int
+
+            @dataclass(frozen=True)
+            class E(Base):
+                y: int
+
+            print(D(1).ola(), D(1), repr(D(2)), D(1) == D(1), E(3), {E(3): 1}[E(3)], isinstance(D(1), Base))
+        "},
+    );
+}
+
 /// A mutable default through `field()` raises the `ValueError` of the
 /// decorator.
 #[test]
@@ -1429,13 +1491,14 @@ fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
                 from dataclasses import dataclass
 
                 class P:
-                    pass
+                    def __init__(self) -> None:
+                        self.y = 1
 
                 @dataclass
                 class Q(P):
-                    y: int
+                    x: int
             "},
-            "a class without a decorator as the base of a dataclass",
+            "a class without a decorator with fields as the base of a dataclass",
         ),
         (
             indoc! {"
@@ -1493,6 +1556,38 @@ fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
             "},
             "a field with init=False and without a default that __post_init__ may leave \
              without a value",
+        ),
+        (
+            indoc! {"
+                from dataclasses import dataclass
+
+                @dataclass
+                class A:
+                    x: int
+
+                class B(A):
+                    def __init__(self) -> None:
+                        pass
+
+                print(B())
+            "},
+            "a field of a dataclass that the __init__ of a subclass may leave without a value",
+        ),
+        (
+            indoc! {"
+                from dataclasses import dataclass, replace
+
+                @dataclass
+                class A:
+                    x: int
+
+                class B(A):
+                    pass
+
+                def f(a: A) -> A:
+                    return replace(a, x=1)
+            "},
+            "a call of replace on an object that may be of a class without the decorator",
         ),
         (
             indoc! {"

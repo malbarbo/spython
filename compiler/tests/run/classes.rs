@@ -2885,14 +2885,14 @@ fn a_subclass_outside_the_accepted_form_is_unsupported() {
             indoc! {"
                 from dataclasses import dataclass
 
-                @dataclass
+                @dataclass(frozen=True)
                 class A:
                     x: int
 
                 class B(A):
                     pass
             "},
-            "a dataclass as a base",
+            "a frozen dataclass as the base of a class without a decorator",
         ),
     ] {
         assert_eq!(unsupported(source), what, "{source}");

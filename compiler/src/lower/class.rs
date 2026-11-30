@@ -315,12 +315,13 @@ impl<'a> Classes<'a> {
     }
 
     /// Returns `true` if the decorator of `class`, a dataclass, writes the
-    /// method `name` of a comparison in the class, `false` otherwise.
-    fn writes(&self, class: ClassId, name: &str) -> bool {
+    /// method `name` in the class, `false` otherwise.
+    pub fn writes(&self, class: ClassId, name: &str) -> bool {
         let Kind::Dataclass(options) = self.get(class).kind else {
             return false;
         };
         match name {
+            "__init__" | "__repr__" => true,
             "__eq__" => options.eq,
             "__lt__" | "__le__" | "__gt__" | "__ge__" => options.order,
             _ => false,
@@ -412,6 +413,20 @@ impl<'a> Classes<'a> {
             let slot = *self.slot_ids.get(&(ClassId::new(id), key))?;
             Some(self.slots.get(slot).expect("a slot").func)
         };
+        // The struct of a subclass has the types of the fields of its base,
+        // so the classes of a tree agree on how a field holds a reference.
+        let unset: Vec<bool> = (0..self.list.len())
+            .map(|id| {
+                let root = (self.chain(ClassId::new(id)).last()).expect("a chain has its class");
+                (self.descendants(root).into_iter())
+                    .any(|class| self.get(class).kind == Kind::Plain)
+            })
+            .collect();
+        let dataclass_chain: Vec<bool> = (0..self.list.len())
+            .map(|id| {
+                (self.chain(ClassId::new(id))).any(|class| self.get(class).kind.is_dataclass())
+            })
+            .collect();
         self.list
             .into_iter()
             .enumerate()
@@ -426,7 +441,7 @@ impl<'a> Classes<'a> {
                 fields: class.fields.into_iter().map(|(_, rep)| rep).collect(),
                 tuple: class.kind.is_tuple(),
                 mutable: class.kind.is_assignable(),
-                unset: class.kind == Kind::Plain,
+                unset: *unset.get(id).expect("a class"),
                 members: class
                     .members
                     .into_iter()
@@ -434,7 +449,7 @@ impl<'a> Classes<'a> {
                     .collect(),
                 str: slot(id, Key::Str),
                 repr: slot(id, Key::Repr),
-                repr_guard: class.kind.is_dataclass()
+                repr_guard: *dataclass_chain.get(id).expect("a class")
                     || class.kind == Kind::Tuple
                     || class.copy.is_some(),
                 copy_eq: class
@@ -1008,6 +1023,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if kind == Kind::Enum && !classes.get(id).members.is_empty() {
             classes.instantiated.insert(id);
         }
+        // The `__init__` that the decorator writes passes `self` to
+        // `__post_init__`, where a method of a subclass may read its fields.
+        if kind.is_dataclass() {
+            let escapes = classes.find_method(id, "__post_init__").is_some();
+            classes.get_mut(id).init_escapes = escapes;
+        }
         // The first `class` of a name runs before the others, since a class
         // in an `if` or a `while` is unsupported, so the name has a value
         // once the first one has.
@@ -1375,9 +1396,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             self.check_missing_attribute(class, name)?;
         }
         for class in self.all_classes() {
-            if self.is_dataclass(class) {
-                self.check_post_init_of(class)?;
-            }
+            self.check_post_init_of(class)?;
         }
         Ok(())
     }
@@ -1497,6 +1516,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn check_unset_field(&self, class: ClassId, name: &str) -> Result<(), Error> {
         let classes = self.classes.borrow();
         let declared = classes.get(class);
+        // The functions that the decorator writes read each field.
+        if declared.kind.is_dataclass() {
+            let range = field_declaration(declared.def(), name).unwrap_or(declared.def().range());
+            return Err(unsupported(
+                &range,
+                "a field of a dataclass that the __init__ of a subclass may leave without a value",
+            ));
+        }
         let range = field_declaration(declared.def(), name).unwrap_or_else(|| {
             (declared.implicit.iter())
                 .find(|field| field.name == name)
@@ -3498,13 +3525,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// descends from defines it. A dataclass takes no `__repr__` from its
     /// base.
     fn conversion(&self, class: ClassId, name: &str) -> Result<Option<FuncId>, Error> {
-        // The decorator of each dataclass writes its own `__repr__`.
-        let method = if name == "__repr__" && self.is_dataclass(class) {
-            self.classes.borrow().own_method(class, name)
-        } else {
-            self.method(class, name)
-        };
-        let Some(method) = method else {
+        let Some(method) = self.method(class, name) else {
             return Ok(None);
         };
         let func = method.func();
@@ -3596,8 +3617,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let Some(def) = def else {
             return self.tuple_repr(class);
         };
-        if kind.is_dataclass() {
-            return self.dataclass_repr(class);
+        if let Some(owner) = self.writer(class, "__repr__") {
+            return self.dataclass_repr(class, owner);
         }
         if kind == Kind::NamedTuple {
             return self.named_tuple_repr(class);
@@ -3629,23 +3650,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(func)
     }
 
-    /// The function that gives the `repr` of an object of `class`, a
-    /// dataclass, which writes `Tempo(horas=1, minutos=0)` with the `repr`
-    /// of each field. As in CPython, the function `wrapper` of `reprlib`
-    /// calls the function `__repr__` that the module `dataclasses` writes,
-    /// and each one has a frame in a traceback.
-    fn dataclass_repr(&self, class: ClassId) -> Result<FuncId, Error> {
-        let (def, fields) = {
+    /// The function that gives the `repr` of an object of exactly
+    /// `class`, which takes the `__repr__` that the decorator of `owner`
+    /// writes, and writes `Tempo(horas=1, minutos=0)` with the name of the
+    /// class and the `repr` of each field of `owner`. As in CPython, the
+    /// function `wrapper` of `reprlib` calls the function `__repr__` that
+    /// the module `dataclasses` writes, and each one has a frame in a
+    /// traceback.
+    fn dataclass_repr(&self, class: ClassId, owner: ClassId) -> Result<FuncId, Error> {
+        let (name, def, fields) = {
             let classes = self.classes.borrow();
-            let declared = classes.get(class);
-            (declared.def(), declared.fields.clone())
+            let declared = classes.get(owner);
+            let name = classes.get(class).def().name.to_string();
+            (name, declared.def(), declared.fields.clone())
         };
         let params = vec![Rep::Object(class)];
         let wrapper = self.reserve(params.clone(), Rep::Str);
         let repr = self.reserve(params, Rep::Str);
         // A field may hold an object of the class itself.
         self.classes.borrow_mut().get_mut(class).own_repr = Some(wrapper);
-        let (wrapper_site, repr_site) = self.repr_sites(class);
+        let (wrapper_site, repr_site) = self.repr_sites(owner);
         // The `wrapper` of `reprlib.recursive_repr` gives `...` for an
         // object whose `repr` runs.
         let call = generated_call(repr, vec![own(class)], Rep::Str, wrapper_site);
@@ -3661,8 +3685,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }),
             }))],
         );
-        let mut parts = vec![Expr::Str(format!("{}(", def.name))];
-        let shown = self.fields_where(class, |options| options.repr);
+        let mut parts = vec![Expr::Str(format!("{name}("))];
+        let shown = self.fields_where(owner, |options| options.repr);
         for (n, i) in shown.into_iter().enumerate() {
             if n > 0 {
                 parts.push(Expr::Str(", ".to_owned()));
@@ -3858,7 +3882,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Kind::Enum => return Err(unsupported(call, "a call of this class")),
             Kind::Plain => {
                 let Some((def, init)) = self.plain_init(class) else {
-                    return self.after(Binding::Class(class), name, Expr::Empty(class));
+                    let value = match self.writer(class, "__init__") {
+                        Some(owner) => self.inherited_init(call, class, owner)?,
+                        None => Expr::Empty(class),
+                    };
+                    return self.after(Binding::Class(class), name, value);
                 };
                 (init, self.param_bindings(call, def, 1)?)
             }
@@ -4159,10 +4187,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Err(unsupported(attr, "a property of super()"))
             }
             Some(method) => self.call_with(call, object, method, method.func()),
-            None if attr.attr.as_str() == "__init__" => match base {
-                Some(base) if self.is_dataclass(base) => self.dataclass_reinit(call, object, base),
-                _ => Ok(Expr::None),
-            },
+            None if attr.attr.as_str() == "__init__" => {
+                match base.and_then(|base| self.writer(base, "__init__")) {
+                    Some(owner) => self.dataclass_reinit(call, object, owner),
+                    None => Ok(Expr::None),
+                }
+            }
             None => Err(unsupported(attr, "this attribute of super()")),
         }
     }
@@ -4427,6 +4457,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ));
             }
         };
+        if !(self.descendants(class).into_iter()).all(|class| self.is_dataclass(class)) {
+            return Err(unsupported(
+                obj,
+                "a call of replace on an object that may be of a class without the decorator",
+            ));
+        }
         let values = (call.arguments.keywords.iter())
             .map(|keyword| self.expr(&keyword.value))
             .collect::<Result<Vec<_>, _>>()?;
@@ -4727,21 +4763,21 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// read of the field raises `AttributeError` in CPython.
     fn check_post_init_of(&self, class: ClassId) -> Result<(), Error> {
         self.check_post_init_params(class)?;
-        let (def, names): (_, Vec<String>) = {
+        let names: Vec<String> = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
-            let names = (declared.fields.iter().zip(&declared.defaults))
+            (declared.fields.iter().zip(&declared.defaults))
                 .zip(&declared.field_options)
                 .filter(|((_, default), options)| {
                     !options.init && !options.factory && default.is_none()
                 })
                 .map(|(((name, _), _), _)| name.clone())
-                .collect();
-            (declared.def(), names)
+                .collect()
         };
         let Some(first) = names.first() else {
             return Ok(());
         };
+        let def = self.classes.borrow().get(class).def();
         let refuse = |name: &str| {
             let node = (self.ancestors(Some(class)).into_iter())
                 .find_map(|def| find_annotation(def, name))
@@ -4837,17 +4873,69 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let args = std::iter::once(widen(param(local, object), self_rep))
             .chain(params.iter().enumerate().map(|(i, rep)| param(i, *rep)))
             .collect();
-        let body = vec![
-            Stmt::Assign {
-                targets: vec![Place::Local(VarId::new(local))],
-                value: Expr::Empty(class),
-            },
+        let mut body = vec![Stmt::Assign {
+            targets: vec![Place::Local(VarId::new(local))],
+            value: Expr::Empty(class),
+        }];
+        body.extend(self.class_values(class, || param(local, object)));
+        body.extend([
             Stmt::Expr(generated_call(method, args, Rep::None, Site::NONE)),
             Stmt::Return(Some(param(local, object))),
-        ];
+        ]);
         self.define_with(func, false, &[object], body);
         self.classes.borrow_mut().get_mut(class).init = Some(func);
         Some((def, func))
+    }
+
+    /// A new object of `class`, a class without the decorator, whose
+    /// `__init__` is the one that the decorator of `owner` writes, with the
+    /// arguments of `call`.
+    fn inherited_init(
+        &self,
+        call: &ast::ExprCall,
+        class: ClassId,
+        owner: ClassId,
+    ) -> Result<Expr, Error> {
+        let mut stmts = Vec::new();
+        let object = self.hold(&mut stmts, Expr::Empty(class));
+        stmts.extend(self.class_values(class, || read(object)));
+        let bindings = self.field_bindings(call, owner)?;
+        let init = (self.reinit(owner), Some(owner));
+        stmts.push(Stmt::Expr(self.call_self(
+            call,
+            read(object),
+            init,
+            &bindings,
+        )?));
+        Ok(Expr::block(stmts, read(object)))
+    }
+
+    /// The assignment to each field of `object`, a new object of `class`,
+    /// that a dataclass of the chain of the class declares and its
+    /// `__init__` leaves alone, of the default that the class holds.
+    fn class_values(&self, class: ClassId, object: impl Fn() -> Expr) -> Vec<Stmt> {
+        let fields: Vec<usize> = {
+            let classes = self.classes.borrow();
+            let declared = classes.get(class);
+            (declared
+                .field_options
+                .iter()
+                .zip(&declared.defaults)
+                .enumerate())
+            .filter(|(_, (options, default))| {
+                !options.init && !options.factory && default.is_some()
+            })
+            .map(|(i, _)| i)
+            .collect()
+        };
+        (fields.into_iter())
+            .map(|i| Stmt::SetField {
+                object: object(),
+                class,
+                field: u32::try_from(i).expect("a field of a struct"),
+                value: self.class_value(class, i),
+            })
+            .collect()
     }
 
     /// The function that makes an object of `class`, a dataclass, with the
@@ -4968,8 +5056,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         shape: impl FnOnce() -> Option<Shape>,
     ) -> Vec<ClassId> {
         match rep {
-            Rep::Object(class) | Rep::ObjectOrNone(class) if self.is_dataclass(class) => {
-                let mut classes = self.descendants(class);
+            Rep::Object(class) | Rep::ObjectOrNone(class) => {
+                let mut classes = self.classes.borrow().descendants(class);
                 classes.retain(|class| self.eq_owner(*class).is_some());
                 classes
             }
@@ -4982,21 +5070,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// the first class of its chain whose decorator writes one, and `None`
     /// when the object compares by its identity.
     pub(super) fn eq_owner(&self, class: ClassId) -> Option<ClassId> {
-        let classes = self.classes.borrow();
-        // An `__eq__` of the body comes first.
-        (classes.chain(class))
-            .take_while(|class| classes.own_method(*class, "__eq__").is_none())
-            .find(|class| classes.writes(*class, "__eq__"))
+        self.writer(class, "__eq__")
     }
 
-    /// The dataclass whose order an object of exactly `class` takes, the
-    /// first class of its chain whose decorator writes one, and `None` when
-    /// the object has no order of a dataclass.
-    fn order_owner(&self, class: ClassId) -> Option<ClassId> {
+    /// The dataclass of the chain of `class` whose decorator writes the
+    /// method `name`, before any body that defines it, and `None` without
+    /// one.
+    pub(super) fn writer(&self, class: ClassId, name: &str) -> Option<ClassId> {
         let classes = self.classes.borrow();
-        classes
-            .chain(class)
-            .find(|class| classes.writes(*class, "__lt__"))
+        (classes.chain(class))
+            .take_while(|class| classes.own_method(*class, name).is_none())
+            .find(|class| classes.writes(*class, name))
     }
 
     /// The method `name` of an order of an object of exactly `class`, as
@@ -5010,7 +5094,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             "__ge__" => CmpOp::Ge,
             _ => return None,
         };
-        self.order_owner(class)?;
+        self.writer(class, name)?;
         if let Some(&func) = self.classes.borrow().get(class).orders.get(&op) {
             return Some(func);
         }
@@ -5037,9 +5121,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The code of the method of the order `op` of an object of exactly
     /// `class`, as CPython 3.13 writes it. An object of the same class
     /// compares as a tuple of the fields of the class of
-    /// [`Self::order_owner`], and any other value gives `NotImplemented`.
+    /// [`Self::writer`] of the method, and any other value gives
+    /// `NotImplemented`.
     fn order_body(&self, class: ClassId, op: CmpOp) -> Result<Vec<Stmt>, Error> {
-        let owner = self.order_owner(class).expect("a class with an order");
+        let name = order_methods(op).expect("an order").0;
+        let owner = self.writer(class, name).expect("a class with an order");
         let def = self.classes.borrow().get(owner).def();
         // A subclass puts its own fields after the fields of the owner.
         let fields = self.fields_where(owner, |options| options.compare);
@@ -5060,7 +5146,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .map(|i| self.field_at(theirs(), class, *i))
             .collect();
         let order = self.tuple_order(def, tuple, tuple, op)?;
-        let name = order_methods(op).expect("an order").0;
         let test = generated_call(
             order,
             vec![self.new_tuple(tuple, ours), self.new_tuple(tuple, theirs)],
@@ -5800,7 +5885,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // The fields of the base come first, and a field that the class
         // declares again keeps its place with the default of the class.
         let mut merged: Vec<(&str, bool)> = Vec::new();
-        for ancestor in self.ancestors(base) {
+        let dataclasses = (base.into_iter())
+            .flat_map(|base| self.classes.borrow().chain(base).collect::<Vec<_>>())
+            .filter(|class| self.is_dataclass(*class))
+            .map(|class| self.classes.borrow().get(class).def())
+            .collect::<Vec<_>>();
+        for ancestor in dataclasses.into_iter().rev() {
             for node in dataclass_fields(ancestor)
                 .filter(|node| !self.is_class_var(node) && !self.is_kw_only(node))
             {
@@ -6042,16 +6132,31 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let Some(&base) = info.mro.get(1).and_then(|class| classes.ids.get(class)) else {
             return Ok(None);
         };
+        // The `__init__` of a dataclass assigns no field of a base without
+        // the decorator.
+        let without_fields = classes.chain(base).all(|class| {
+            let declared = classes.get(class);
+            declared.kind == Kind::Plain
+                && declared.checked.is_empty()
+                && declared.implicit.is_empty()
+        });
         match (classes.get(base).kind, options) {
             (Kind::Plain, None) => Ok(Some(base)),
             (Kind::Dataclass(theirs), Some(ours)) if theirs.frozen == ours.frozen => Ok(Some(base)),
             (Kind::Enum, _) => Err(unsupported(name, "an Enum as a base")),
             (Kind::NamedTuple, _) => Err(unsupported(name, "a NamedTuple as a base")),
             (Kind::Tuple, _) => unreachable!("the class of a tuple has no class of the checker"),
-            (Kind::Dataclass(_), None) => Err(unsupported(name, "a dataclass as a base")),
+            (Kind::Dataclass(theirs), None) if !theirs.frozen => Ok(Some(base)),
+            // The `__setattr__` of a frozen dataclass lets a subclass assign
+            // a name other than a field.
+            (Kind::Dataclass(_), None) => Err(unsupported(
+                name,
+                "a frozen dataclass as the base of a class without a decorator",
+            )),
+            (Kind::Plain, Some(_)) if without_fields => Ok(Some(base)),
             (Kind::Plain, Some(_)) => Err(unsupported(
                 name,
-                "a class without a decorator as the base of a dataclass",
+                "a class without a decorator with fields as the base of a dataclass",
             )),
             // The checker rejects such a base, which raises `TypeError`.
             (Kind::Dataclass(_), Some(_)) => Err(unsupported(
