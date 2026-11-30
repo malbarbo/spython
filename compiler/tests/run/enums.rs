@@ -324,7 +324,7 @@ fn an_enum_outside_the_accepted_form_has_its_own_message() {
         ),
         (
             indoc! {"
-                from enum import IntEnum as E
+                from enum import EnumMeta as E
             "},
             "an import of this name",
         ),
@@ -811,5 +811,153 @@ fn unique_raises_for_an_alias() {
                 W = 'z'
                 Y = 'x'
         "},
+    );
+}
+
+/// A member of an `IntEnum` is an `int` wherever a program uses one, and
+/// keeps its `repr`.
+#[test]
+fn a_member_of_an_int_enum_is_an_int() {
+    same_as_cpython(
+        "a_member_of_an_int_enum_is_an_int",
+        indoc! {"
+            from enum import IntEnum
+
+            class N(IntEnum):
+                A = 1
+                B = 2
+                Z = 0
+
+            def dez(n: int) -> int:
+                return n * 10
+
+            x: int = N.A
+            f: float = N.B
+            xs: list[int] = [3, N.B, 1]
+            xs.sort()
+            d: dict[int, str] = {N.A: 'a'}
+            print(N.A, repr(N.A), str(N.A), x, [x], N.A + 1, -N.A, N.A * 'ab', [10, 20][N.A])
+            print(N.A == 1, N.A == 1.0, N.A < N.B, N.A <= 1.5, N.B / 2, N.B % 2, N.A << 3, ~N.A)
+            print(bool(N.A), bool(N.Z), not N.Z, N.Z or 5, isinstance(N.A, int), isinstance(1, N))
+            print(dez(N.B), [dez(n) for n in N], xs, d[1], d, {N.A, 1}, f, f / 2, repr(f))
+            print(hash(N.A) == hash(1), N.A.bit_length(), N.A.real, round(N.B, 1), divmod(7, N.B))
+            print(sorted([N.B, 1, N.A]), max(N), sum(N), N.A in [1], 1 in [N.A], N.A in N, 2 in N)
+        "},
+    );
+}
+
+/// An operation of `int` gives a new `int`, and a value that passes
+/// through keeps the member.
+#[test]
+fn a_member_of_an_int_enum_keeps_its_identity() {
+    same_as_cpython(
+        "a_member_of_an_int_enum_keeps_its_identity",
+        indoc! {"
+            from enum import IntEnum
+
+            class N(IntEnum):
+                A = 1
+                B = 2
+
+            x: int = N.A
+            xs: list[int] = []
+            print(repr(+N.A), repr(N.A + 0), repr(abs(N.A)), repr(int(N.A)), repr(N.A.real))
+            print(repr(max(N.A, 1)), repr(min(1, N.A)), repr(N.A or 5), repr(sum(xs, N.A)))
+            print(N.A is N.A, x is N.A, N.A is N.B, f'{N.A!r}', '%r %s %d' % (N.A, N.A, N.A))
+            print(repr(sorted(N, reverse=True)), repr(tuple(N)), repr(dict.fromkeys(N, 0)))
+        "},
+    );
+}
+
+/// The members of an `IntEnum` have `name`, `value` and the methods of
+/// the class, and `self` in a method is an `int`.
+#[test]
+fn a_member_of_an_int_enum_has_the_methods_of_its_class() {
+    same_as_cpython(
+        "a_member_of_an_int_enum_has_the_methods_of_its_class",
+        indoc! {"
+            from dataclasses import dataclass
+            from enum import IntEnum
+
+            class N(IntEnum):
+                A = 1
+                B = 2
+
+                def dobro(self) -> int:
+                    return self * 2
+
+                def rotulo(self) -> str:
+                    return self.name.lower() + str(self.value)
+
+                @property
+                def seguinte(self) -> int:
+                    return self + 1
+
+            @dataclass(frozen=True)
+            class P:
+                n: N
+                k: int
+
+            p = P(N.A, N.B)
+            c = N
+            print(N.B.dobro(), N.A.rotulo(), N.B.seguinte, N.A.name, N.A.value)
+            print(p, p == P(N.A, 2), {p: 1}[P(N.A, 2)], p.n.name, p.k + 1)
+            print(c.B, c(2), c['A'], N(1), N(True), N(1.0), [n.name for n in N])
+        "},
+    );
+}
+
+/// `format` writes the value of a member as an `int`, and an error names
+/// the class.
+#[test]
+fn a_member_of_an_int_enum_formats_its_value() {
+    for (name, spec) in [
+        ("an_int_enum_formats_with_an_int_spec", "'>4'"),
+        ("an_int_enum_formats_with_an_unknown_code", "'s'"),
+    ] {
+        same_as_cpython(
+            name,
+            &formatdoc! {"
+                from enum import IntEnum
+
+                class N(IntEnum):
+                    A = 10
+
+                x: int = N.A
+                print(f'{{N.A}}', format(N.A, '03d'), f'{{N.A:x}}', f'{{x:b}}')
+                print(format(x, {spec}))
+            "},
+        );
+    }
+}
+
+#[test]
+fn a_call_of_an_int_enum_without_a_member_raises_in_enum_py() {
+    same_as_cpython(
+        "a_call_of_an_int_enum_without_a_member_raises_in_enum_py",
+        indoc! {"
+            from enum import IntEnum
+
+            class N(IntEnum):
+                A = 1
+
+            print(N(5))
+        "},
+    );
+}
+
+#[test]
+fn an_int_enum_with_a_special_method_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            from enum import IntEnum
+
+            class N(IntEnum):
+                A = 1
+
+                def __str__(self) -> str:
+                    return 'n'
+        "}),
+        "a special method in an IntEnum"
     );
 }

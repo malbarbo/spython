@@ -24,6 +24,9 @@ def sum_numbers(it: Iter[object], start: Number) -> Number:
         exact = False
     c = 0.0
     found, x = it.next()
+    # CPython gives back `start` itself, which may be a member of an `IntEnum`.
+    if not found:
+        return start
     while found:
         if isinstance(x, float):
             if exact:

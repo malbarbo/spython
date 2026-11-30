@@ -23,7 +23,8 @@ enum Source {
     /// The fields of a frozen dataclass or the items of a tuple, as a
     /// tuple of them.
     Fields(ClassId),
-    /// The name of a member of an `Enum`.
+    /// The name of a member of an `Enum`, or the value of a member of an
+    /// `IntEnum`, which has the `hash` of its `int`.
     Name(ClassId),
     /// None: the object has no `hash`.
     Unhashable,
@@ -231,7 +232,7 @@ impl Lowering<'_, '_> {
     /// says it. The decorator of a dataclass with `unsafe_hash`, or with
     /// `eq` and `frozen`, gives it the `hash` of its fields, and one with
     /// `eq` alone takes the `hash` away. An `Enum` gives its members the
-    /// `hash` of their names. A body with `__eq__` and without `__hash__`
+    /// `hash` of their names, and an `IntEnum` the `hash` of their values. A body with `__eq__` and without `__hash__`
     /// takes the `hash` away.
     fn hash_source(&self, class: ClassId) -> Source {
         let chain: Vec<ClassId> = self.classes.borrow().chain(class).collect();
@@ -340,7 +341,10 @@ impl Lowering<'_, '_> {
                 Rep::Hash,
                 Site::NONE,
             ),
-            Source::Name(_) => Expr::Hash(Box::new(self.own_field(owner, 0))),
+            Source::Name(_) => {
+                let field = if self.is_int_enum(owner) { 1 } else { 0 };
+                Expr::Hash(Box::new(self.own_field(owner, field)))
+            }
             // A class whose `hash` the compiler cannot write, as a tuple
             // with a function, stops the program only when the program
             // asks for its `hash`.

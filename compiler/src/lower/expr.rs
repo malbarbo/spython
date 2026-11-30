@@ -255,6 +255,19 @@ impl<'a> Lowering<'a, '_> {
                         {
                             self.class_value_attribute(attr, value, &class)
                         }
+                        // The other attributes of a member of an `IntEnum`
+                        // are those of its `int`.
+                        value
+                            if let Some(class) = expr_shape(self.model(), value)
+                                .and_then(|shape| self.int_enum_of(&shape))
+                                && (matches!(attr.attr.as_str(), "name" | "value")
+                                    || self.method(class, &attr.attr).is_some()) =>
+                        {
+                            let object = self.expr(value)?;
+                            let site = self.site(value.range());
+                            let object = self.narrow(object, Rep::Object(class), site);
+                            self.object_attribute(expr, attr, object, class)
+                        }
                         value if let Some(types) = self.uniform_union(value) => {
                             self.union_attribute(expr, attr, types)
                         }
@@ -1866,9 +1879,17 @@ impl<'a> Lowering<'a, '_> {
                     let (left_value, right_value) = (self.expr(left)?, self.expr(right)?);
                     // `NotImplemented` is no other value, so a uniform value
                     // is it when it is the same reference.
+                    // A member of an `IntEnum` is an object of its own, and
+                    // so is the value on the other side when it is the member.
+                    let member = |node: &ast::Expr| {
+                        expr_shape(self.model(), node)
+                            .is_some_and(|shape| self.int_enum_of(&shape).is_some())
+                    };
                     let pair = if [&left_value, &right_value]
                         .iter()
                         .any(|value| matches!(value, Expr::NotImplemented))
+                        || member(left)
+                        || member(right)
                     {
                         let uniform = |value| self.coerce(value, Rep::Uniform);
                         uniform(left_value).zip(uniform(right_value))

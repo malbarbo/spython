@@ -1030,7 +1030,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // else, which the checker does not describe.
         let options = self.dataclass_decorator(def)?;
         let info = class_info(self.model(), def).ok_or_else(|| unsupported(def, "this class"))?;
-        let base = self.program_base(def, &info, options)?;
+        let mut base = self.program_base(def, &info, options)?;
         let mut init_escapes = false;
         let mut init_calls = InitCalls::default();
         let mut implicit = Vec::new();
@@ -1064,8 +1064,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 form.methods,
             )
         } else {
-            let (members, methods) =
+            let (members, methods, int) =
                 self.enum_members(def, &info.mro, info.enum_members.as_deref())?;
+            if int {
+                base = Some(self.int_member());
+            }
             let value = members
                 .first()
                 .map_or(Rep::Int, |member| member.value.rep());
@@ -1110,7 +1113,31 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // once the first one has.
         classes.names.entry(name.to_owned()).or_insert(id);
         classes.ids.insert(info.id, id);
+        drop(classes);
+        // A uniform `int` may be a member, whose `str` and `repr` the
+        // writing of a uniform value finds by its class.
+        if self.is_int_enum(id) {
+            self.class_conversion(id, false);
+            self.class_conversion(id, true);
+        }
         Ok(())
+    }
+
+    /// The base of each `IntEnum`, which the first call declares. It has
+    /// the fields of a member of an `IntEnum`, and no object of its own.
+    fn int_member(&self) -> ClassId {
+        let mut classes = self.classes.borrow_mut();
+        if let Some(class) = classes.int_member {
+            return class;
+        }
+        let id = ClassId::new(classes.list.len());
+        let fields = vec![
+            ("name".to_owned(), Rep::Str),
+            ("value".to_owned(), Rep::Int),
+        ];
+        classes.list.push(Declared::new(Kind::Enum, fields));
+        classes.int_member = Some(id);
+        id
     }
 
     /// Returns `true` if `class` is an `IntEnum`, whose members are `int`s,
@@ -3541,11 +3568,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(func) = own_str {
             return Ok(func);
         }
-        let body = vec![Stmt::Return(Some(Expr::Concat {
-            left: Box::new(Expr::Str(format!("{name}."))),
-            right: Box::new(self.own_field(class, 0)),
-            site: Site::NONE,
-        }))];
+        // The `str` of a member of an `IntEnum` is the one of its value.
+        let text = if self.is_int_enum(class) {
+            Expr::StrOf {
+                operand: Box::new(self.own_field(class, 1)),
+                site: Site::NONE,
+            }
+        } else {
+            Expr::Concat {
+                left: Box::new(Expr::Str(format!("{name}."))),
+                right: Box::new(self.own_field(class, 0)),
+                site: Site::NONE,
+            }
+        };
+        let body = vec![Stmt::Return(Some(text))];
         let func = self.generated(vec![Rep::Object(class)], Rep::Str, body);
         self.classes.borrow_mut().get_mut(class).own_str = Some(func);
         Ok(func)
@@ -3554,8 +3590,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The function that gives the `format` of an object of exactly
     /// `class` with a format, its `__format__`. Without one, the
     /// `__format__` of `Enum` formats the `str` of the object as a `str`,
-    /// and the one of `object` takes only an empty format and gives the
-    /// `str`.
+    /// the one of `IntEnum` formats its value as an `int`, and the one of
+    /// `object` takes only an empty format and gives the `str`.
     fn exact_format(&self, class: ClassId) -> Result<FuncId, Error> {
         if let Some(method) = self.method(class, "__format__") {
             return Ok(method.func());
@@ -3575,7 +3611,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Site::NONE,
         );
         let spec = param(1, Rep::Str);
-        let body = if kind == Kind::Enum {
+        let body = if self.is_int_enum(class) {
+            let name = Expr::Str(self.classes.borrow().get(class).name().to_owned());
+            let value = self.own_field(class, 1);
+            let text = self.prelude_call_at(
+                "format",
+                "format_int_of",
+                vec![value, spec, name],
+                Site::NONE,
+            )?;
+            vec![Stmt::Return(Some(text))]
+        } else if kind == Kind::Enum {
             let text =
                 self.prelude_call_at("format", "format_str", vec![text, spec], Site::NONE)?;
             vec![Stmt::Return(Some(text))]
@@ -5666,31 +5712,38 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The members of `def` in the order of the class, together with its
-    /// methods, when `def` has the form of an `Enum` that the compiler
-    /// takes. `mro` and `checked` are what the checker gives for the class.
+    /// methods and whether the class is an `IntEnum`, when `def` has the
+    /// form of an `Enum` or of an `IntEnum` that the compiler takes. `mro`
+    /// and `checked` are what the checker gives for the class.
     fn enum_members(
         &self,
         def: &'a ast::StmtClassDef,
         mro: &[CheckerClass],
         checked: Option<&[(String, Shape)]>,
-    ) -> Result<(Vec<Member>, Vec<Method<'a>>), Error> {
-        let is_enum = mro.len() == 3
-            && mro
-                .get(1)
-                .is_some_and(|base| base.known == Some(KnownClass::Enum))
-            && def.type_params.is_none()
-            && def.arguments.as_deref().is_some_and(|arguments| {
-                match (&*arguments.args, &*arguments.keywords) {
-                    ([base], []) => self.names_known(def, base, KnownClass::Enum),
-                    _ => false,
-                }
-            });
-        if !is_enum {
+    ) -> Result<(Vec<Member>, Vec<Method<'a>>, bool), Error> {
+        // The `mro` of an `IntEnum` has `int`, `ReprEnum` and `Enum` after
+        // the base.
+        let known = match mro.get(1).and_then(|base| base.known) {
+            Some(KnownClass::Enum) if mro.len() == 3 => Some(KnownClass::Enum),
+            Some(KnownClass::IntEnum) => Some(KnownClass::IntEnum),
+            _ => None,
+        };
+        let known = known.filter(|known| {
+            def.type_params.is_none()
+                && def.arguments.as_deref().is_some_and(|arguments| {
+                    match (&*arguments.args, &*arguments.keywords) {
+                        ([base], []) => self.names_known(def, base, *known),
+                        _ => false,
+                    }
+                })
+        });
+        let Some(known) = known else {
             return Err(unsupported(
                 def,
                 "a class other than a dataclass or an Enum",
             ));
-        }
+        };
+        let int = known == KnownClass::IntEnum;
         let mut members: Vec<Member> = Vec::new();
         let mut methods = Vec::new();
         // CPython gives `auto()` the greatest value before it, plus 1.
@@ -5703,6 +5756,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     if is_special(&method.name) && !is_conversion(&method.name) =>
                 {
                     return Err(unsupported(method, "a special method in an Enum"));
+                }
+                // A uniform value of an `IntEnum` writes itself as an `int`
+                // wherever the program does not know its class.
+                ast::Stmt::FunctionDef(method) if int && is_special(&method.name) => {
+                    return Err(unsupported(method, "a special method in an IntEnum"));
                 }
                 ast::Stmt::FunctionDef(method) => {
                     self.push_method(&mut methods, method)?;
@@ -5729,9 +5787,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     }
                 }
                 // `self.expr` folds the minus of a literal.
-                literal if is_int_literal(literal) || literal.is_string_literal_expr() => {
-                    self.expr(value)?
-                }
+                literal if is_int_literal(literal) => self.expr(value)?,
+                // `IntEnum` converts a `str` to an `int`.
+                literal if literal.is_string_literal_expr() && !int => self.expr(value)?,
                 _ => return Err(unsupported(&**value, "a member of an Enum with this value")),
             };
             let value = match value {
@@ -5777,7 +5835,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 "an Enum whose values the checker computes otherwise",
             ));
         }
-        Ok((members, methods))
+        Ok((members, methods, int))
     }
 
     /// Returns `true` if `def` names no base, or names `object` alone,

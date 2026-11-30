@@ -1066,6 +1066,11 @@ impl Lowering<'_, '_> {
                 let len = self.prelude_call_at("int", "length", vec![len], Site::NONE)?;
                 Expr::Compare(Box::new(len), vec![(CmpOp::Ne, Expr::Int(0))])
             }
+            // A member of an `IntEnum` has the truth of its value.
+            None if self.classes.borrow().int_member == Some(owner) => Expr::Compare(
+                Box::new(self.own_field(owner, 1)),
+                vec![(CmpOp::Ne, Expr::Int(0))],
+            ),
             None => Expr::Bool(!self.is_empty_tuple(owner)),
         };
         let func = self.generated(

@@ -406,6 +406,11 @@ def give[T](p: Percent, x: T) -> None:
     kind = kind_of(x)
     if kind == 1:
         give_bool(p, as_bool(x))
+    elif kind == 2 and p.wanted == 3 and p.ch == 114:  # r
+        # The `repr` of a member of an `IntEnum` is not the one of its `int`.
+        p.write(repr(x), False)
+    elif kind == 2 and p.wanted == 3 and p.ch == 97:  # a
+        p.write(ascii_of(repr(x)), False)
     elif kind == 2:
         give_int(p, as_int(x))
     elif kind == 3:

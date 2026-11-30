@@ -215,9 +215,14 @@ def code_text(c: int) -> str:
 
 def format_int(n: int, text: str) -> str:
     """`format(n, text)`."""
+    return format_int_of(n, text, "int")
+
+
+def format_int_of(n: int, text: str, name: str) -> str:
+    """`format(n, text)` for an `int` of the class `name`, as a member of an `IntEnum`."""
     if len(text) == 0:
         return str(n)
-    return int_with(n, parse(text, "int", 100, 62), "int")
+    return int_with(n, parse(text, name, 100, 62), name)
 
 
 def format_bool(b: bool, text: str) -> str:

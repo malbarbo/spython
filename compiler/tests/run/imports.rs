@@ -85,7 +85,7 @@ fn an_import_outside_what_the_compiler_covers_has_its_own_message() {
     );
     assert_eq!(
         unsupported(indoc! {"
-            from enum import IntEnum
+            from enum import EnumMeta
         "}),
         "an import of this name"
     );

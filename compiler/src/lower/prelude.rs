@@ -153,7 +153,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(Shape::Class(_)) = expr_shape(self.model(), &*attr.value) {
             return Err(unsupported(call, "a call of a method of a class"));
         }
-        let receiver = self.expr(&attr.value)?;
+        let mut receiver = self.expr(&attr.value)?;
+        // A method of an `IntEnum` takes the member as an object of the
+        // class, and the other methods are those of its `int`.
+        if let Some(class) =
+            expr_shape(self.model(), &*attr.value).and_then(|shape| self.int_enum_of(&shape))
+            && self.method(class, name).is_some()
+        {
+            receiver = self.narrow(receiver, Rep::Object(class), self.site(attr.value.range()));
+        }
         self.method_call_on(call, attr, receiver)
     }
 
