@@ -427,7 +427,8 @@ impl Lowering<'_, '_> {
 
     /// The method of `class` that `side` of `op` calls, with whether the
     /// value is the `not` of its result. `!=` takes the `not` of `__eq__`
-    /// in a class without `__ne__`.
+    /// in a class without `__ne__`, and the decorator of a dataclass may
+    /// write the methods of an order.
     fn operator_method(&self, class: ClassId, (op, side): (Op, Side)) -> Option<(FuncId, bool)> {
         let (direct, reflected) = op.methods();
         let name = match (op, side) {
@@ -438,7 +439,9 @@ impl Lowering<'_, '_> {
             (_, Side::Reflected) => reflected,
             (_, Side::Inplace) => op.inplace()?,
         };
-        self.method_func(class, name).map(|func| (func, false))
+        self.method_func(class, name)
+            .or_else(|| self.order_method(class, name))
+            .map(|func| (func, false))
     }
 
     /// `x.method(y)`, with the method of `side` of `op` of the class of the

@@ -885,6 +885,69 @@ fn a_dataclass_with_unsafe_hash_has_the_hash_of_its_fields() {
     );
 }
 
+/// `order=True` compares two objects of the same class as tuples of the
+/// fields of the nearest dataclass with an order, and objects of two
+/// classes raise `TypeError`.
+#[test]
+fn a_dataclass_with_order_compares_its_fields_as_a_tuple() {
+    same_as_cpython(
+        "a_dataclass_with_order_compares_its_fields_as_a_tuple",
+        indoc! {"
+            from dataclasses import dataclass
+
+            @dataclass(order=True)
+            class P:
+                x: int
+                y: str
+
+            @dataclass(order=True)
+            class Q(P):
+                z: int = 0
+
+            @dataclass
+            class R(P):
+                w: float = 0.0
+
+            @dataclass(order=True)
+            class V:
+                pass
+
+            print(P(1, 'a') < P(1, 'b'), P(2, 'a') <= P(1, 'z'), P(1, 'a') > P(0, 'a'))
+            print(P(1, 'a') >= P(1, 'a'), Q(1, 'a', 2) < Q(1, 'a', 3))
+            print(R(1, 'a', 2.0) < R(1, 'b', 1.0), R(1, 'a') <= R(1, 'a', 5.0))
+            print(V() < V(), V() <= V(), V() >= V())
+            xs = [P(3, 'c'), P(1, 'b'), P(1, 'a')]
+            print(sorted(xs), max(xs), min(xs))
+            ys: list[P] = [Q(2, 'a'), Q(1, 'a', 5), Q(1, 'a', 2)]
+            print(sorted(ys), max(ys))
+            p: P = Q(1, 'a')
+            print(Q(1, 'a') < p)
+            print(P(1, 'a') < p)
+        "},
+    );
+}
+
+/// A field without an order raises in the frame of the method that the
+/// module `dataclasses` writes.
+#[test]
+fn an_order_of_a_dataclass_raises_in_its_method() {
+    same_as_cpython(
+        "an_order_of_a_dataclass_raises_in_its_method",
+        indoc! {"
+            from dataclasses import dataclass
+
+            @dataclass(order=True)
+            class P:
+                x: int
+                y: int | None
+                z: list[int]
+
+            print(P(1, None, [1]) < P(2, None, [0]), P(1, 2, [1]) < P(1, 2, [2]))
+            print(P(1, None, [1]) >= P(1, 2, [0]))
+        "},
+    );
+}
+
 #[test]
 fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
     for (source, what) in [
@@ -898,16 +961,6 @@ fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
                     x: int
             "},
             "a class with these decorators",
-        ),
-        (
-            indoc! {"
-                from dataclasses import dataclass
-
-                @dataclass(order=True)
-                class P:
-                    x: int
-            "},
-            "a dataclass with these arguments",
         ),
         (
             indoc! {"

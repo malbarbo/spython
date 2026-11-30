@@ -167,11 +167,13 @@ pub(crate) fn lower(
         let resolved = lowering.resolve_slots()?;
         let eqs = lowering.declare_copy_eqs();
         let tuple_eqs = lowering.declare_tuple_eqs()?;
+        let orders = lowering.define_orders()?;
         let late = lowering.define_late()?;
         lowering.lower_queue(&mut funcs)?;
         if !resolved
             && !eqs
             && !tuple_eqs
+            && !orders
             && !late
             && !lowering.late_stale()
             && !pending(&str_repr, with_repr)

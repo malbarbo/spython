@@ -24,6 +24,7 @@ use super::expr::int_literal;
 use super::flow::{imported_name, names_in};
 use super::init::{Base, Init, SetterCall, check_init, may_override};
 use super::name_error::may_suggest;
+use super::special::order_methods;
 use super::{
     Comprehension, HashSet, Held, Lowering, Scope, Sig, TypeArg, Unit, Vars, func_params,
     params_of, read, read_held, unsupported,
@@ -78,6 +79,10 @@ pub(super) struct Classes<'a> {
     /// The function that tells whether a tuple of a class is equal to a
     /// uniform value, by the class.
     pub uniform_eqs: HashMap<ClassId, FuncId>,
+    /// The methods of an order of a dataclass that
+    /// [`Lowering::define_orders`] has yet to write, with the class of
+    /// their objects and their order.
+    pub pending_orders: Vec<(ClassId, CmpOp, FuncId)>,
     /// The function that gives the item of a tuple of a class at an index
     /// that the checker does not know, by the class.
     pub tuple_indexes: HashMap<ClassId, FuncId>,
@@ -494,6 +499,9 @@ pub(super) struct Declared<'a> {
     pub methods: Vec<Method<'a>>,
     /// The function `__eq__` of a dataclass, once a comparison needs it.
     pub eq: Option<FuncId>,
+    /// The method of each order of an object of a dataclass with an order,
+    /// once a comparison needs it.
+    pub orders: HashMap<CmpOp, FuncId>,
     /// The function that compares two values of a dataclass that may be
     /// `None`, once a comparison needs it.
     pub eq_or_none: Option<FuncId>,
@@ -539,6 +547,7 @@ impl Declared<'_> {
             reinit: None,
             methods: Vec::new(),
             eq: None,
+            orders: HashMap::new(),
             eq_or_none: None,
             str_or_none: None,
             repr_or_none: None,
@@ -744,6 +753,9 @@ impl Kind {
 pub(super) struct Options {
     /// `false` for `eq=False`, whose objects compare by their identity.
     pub eq: bool,
+    /// `true` for `order=True`, whose objects of the same class compare by
+    /// `<` as tuples of their fields.
+    pub order: bool,
     /// `true` for `frozen=True`, whose fields keep their first value.
     pub frozen: bool,
     /// `true` for `unsafe_hash=True`, whose objects have the `hash` of
@@ -755,6 +767,7 @@ impl Default for Options {
     fn default() -> Self {
         Options {
             eq: true,
+            order: false,
             frozen: false,
             unsafe_hash: false,
         }
@@ -3676,6 +3689,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(("__init__", 1 + init, 2)),
             Some(("__repr__", 3, 3)),
             options.eq.then_some(("__eq__", 6, 5)),
+            options.order.then_some(("__lt__", 4, 3)),
+            options.order.then_some(("__le__", 4, 3)),
+            options.order.then_some(("__gt__", 4, 3)),
+            options.order.then_some(("__ge__", 4, 3)),
         ];
         let mut line = 1;
         for (method, lines, code) in methods.into_iter().flatten() {
@@ -4355,6 +4372,98 @@ impl<'a, 'db> Lowering<'a, 'db> {
         )
     }
 
+    /// The dataclass whose order an object of exactly `class` takes, the
+    /// first class of its chain whose decorator writes one, and `None` when
+    /// the object has no order of a dataclass.
+    fn order_owner(&self, class: ClassId) -> Option<ClassId> {
+        let classes = self.classes.borrow();
+        classes.chain(class).find(
+            |class| matches!(classes.get(*class).kind, Kind::Dataclass(options) if options.order),
+        )
+    }
+
+    /// The method `name` of an order of an object of exactly `class`, as
+    /// the decorator of a dataclass writes it, and `None` when the object
+    /// has no such method. [`Self::define_orders`] writes its code later.
+    pub(super) fn order_method(&self, class: ClassId, name: &str) -> Option<FuncId> {
+        let op = match name {
+            "__lt__" => CmpOp::Lt,
+            "__le__" => CmpOp::Le,
+            "__gt__" => CmpOp::Gt,
+            "__ge__" => CmpOp::Ge,
+            _ => return None,
+        };
+        self.order_owner(class)?;
+        if let Some(&func) = self.classes.borrow().get(class).orders.get(&op) {
+            return Some(func);
+        }
+        let func = self.reserve(vec![Rep::Object(class), Rep::Uniform], Rep::Uniform);
+        let mut classes = self.classes.borrow_mut();
+        classes.get_mut(class).orders.insert(op, func);
+        classes.pending_orders.push((class, op, func));
+        Some(func)
+    }
+
+    /// Writes the code of each method of an order of a dataclass that
+    /// [`Self::order_method`] gives. Returns `true` if it writes one,
+    /// `false` otherwise.
+    pub(super) fn define_orders(&self) -> Result<bool, Error> {
+        let pending = std::mem::take(&mut self.classes.borrow_mut().pending_orders);
+        let wrote = !pending.is_empty();
+        for (class, op, func) in pending {
+            let body = self.order_body(class, op)?;
+            self.define(func, true, body);
+        }
+        Ok(wrote)
+    }
+
+    /// The code of the method of the order `op` of an object of exactly
+    /// `class`, as CPython 3.13 writes it. An object of the same class
+    /// compares as a tuple of the fields of the class of
+    /// [`Self::order_owner`], and any other value gives `NotImplemented`.
+    fn order_body(&self, class: ClassId, op: CmpOp) -> Result<Vec<Stmt>, Error> {
+        let owner = self.order_owner(class).expect("a class with an order");
+        let (def, fields) = {
+            let classes = self.classes.borrow();
+            let declared = classes.get(owner);
+            (declared.def(), declared.fields.len())
+        };
+        let mut reps = self.field_reps(class);
+        // A subclass puts its own fields after the fields of the owner.
+        reps.truncate(fields);
+        let tuple = self.tuple_class(reps);
+        let other = || param(1, Rep::Uniform);
+        let theirs = || Expr::AsExact {
+            value: Box::new(other()),
+            class,
+        };
+        let ours = (0..fields)
+            .map(|i| self.field_at(own(class), class, i))
+            .collect();
+        let theirs = (0..fields)
+            .map(|i| self.field_at(theirs(), class, i))
+            .collect();
+        let order = self.tuple_order(def, tuple, tuple, op)?;
+        let name = order_methods(op).expect("an order").0;
+        let test = generated_call(
+            order,
+            vec![self.new_tuple(tuple, ours), self.new_tuple(tuple, theirs)],
+            Rep::Bool,
+            self.dataclass_site(owner, name),
+        );
+        Ok(vec![
+            Stmt::If {
+                cond: Expr::IsExact {
+                    value: Box::new(other()),
+                    class,
+                },
+                then: vec![Stmt::Return(Some(widen(test, Rep::Uniform)))],
+                else_: Vec::new(),
+            },
+            Stmt::Return(Some(Expr::NotImplemented)),
+        ])
+    }
+
     /// Returns `true` if `class` is the `object` of the builtins, `false`
     /// otherwise.
     pub(super) fn is_object(&self, class: &CheckerClass) -> bool {
@@ -4978,6 +5087,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             };
             let option = match keyword.arg.as_ref().map(ast::Identifier::as_str) {
                 Some("eq") => &mut options.eq,
+                Some("order") => &mut options.order,
                 Some("frozen") => &mut options.frozen,
                 Some("unsafe_hash") => &mut options.unsafe_hash,
                 _ => return Err(refuse()),

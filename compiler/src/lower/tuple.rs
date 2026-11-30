@@ -1086,7 +1086,7 @@ impl Lowering<'_, '_> {
     /// decides, and the lengths decide when one tuple starts with the
     /// other, as in `tuplerichcompare`. The order of an item comes from
     /// its type, and `node` is the code that refuses an item without one.
-    fn tuple_order(
+    pub(super) fn tuple_order(
         &self,
         node: &impl Ranged,
         class: ClassId,
