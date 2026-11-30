@@ -3758,13 +3758,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The copy of `func`, the function of a `classmethod`, with `cls` for
     /// `class`.
     pub(super) fn class_method(&self, class: ClassId, func: FuncId) -> FuncId {
-        let mut sig = self.funcs.borrow().get(func).clone();
-        if sig.cls == Some(class) {
+        if self.funcs.borrow().get(func).cls == Some(class) {
             return func;
         }
         if let Some(&copy) = self.classes.borrow().class_methods.get(&(class, func)) {
             return copy;
         }
+        let mut sig = self.funcs.borrow().get(func).clone();
         sig.cls = Some(class);
         let copy = self.funcs.borrow_mut().add_generated(sig, true);
         let mut classes = self.classes.borrow_mut();
