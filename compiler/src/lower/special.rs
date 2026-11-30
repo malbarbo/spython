@@ -1341,7 +1341,7 @@ const ARITH: [ast::Operator; 10] = [
 
 /// The comparisons of [`Op`], in the order of their codes after the
 /// arithmetic operators.
-const COMPARE: [CmpOp; 6] = [
+pub(super) const COMPARE: [CmpOp; 6] = [
     CmpOp::Eq,
     CmpOp::Ne,
     CmpOp::Lt,

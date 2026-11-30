@@ -24,7 +24,7 @@ use super::expr::int_literal;
 use super::flow::{imported_name, names_in};
 use super::init::{Base, Init, SetterCall, check_init, check_post_init, may_override};
 use super::name_error::may_suggest;
-use super::special::order_methods;
+use super::special::{COMPARE, order_methods};
 use super::{
     Comprehension, HashSet, Held, Lowering, Scope, Sig, TypeArg, Unit, Vars, func_params,
     params_of, read, read_held, unsupported,
@@ -5087,13 +5087,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// the decorator of a dataclass writes it, and `None` when the object
     /// has no such method. [`Self::define_orders`] writes its code later.
     pub(super) fn order_method(&self, class: ClassId, name: &str) -> Option<FuncId> {
-        let op = match name {
-            "__lt__" => CmpOp::Lt,
-            "__le__" => CmpOp::Le,
-            "__gt__" => CmpOp::Gt,
-            "__ge__" => CmpOp::Ge,
-            _ => return None,
-        };
+        let op = COMPARE
+            .into_iter()
+            .find(|op| order_methods(*op).is_some_and(|(method, _)| method == name))?;
         self.writer(class, name)?;
         if let Some(&func) = self.classes.borrow().get(class).orders.get(&op) {
             return Some(func);
