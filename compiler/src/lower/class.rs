@@ -6000,35 +6000,42 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// Returns `true` if the annotation of `node` is `InitVar` of
-    /// `dataclasses` with a type, through a name that an import binds
-    /// before `node`, `false` otherwise.
+    /// `dataclasses` with a type, or a string that starts with it, through
+    /// a name that an import binds before `node`, `false` otherwise.
     fn is_init_var(&self, node: &ast::StmtAnnAssign) -> bool {
-        let ast::Expr::Subscript(subscript) = &*node.annotation else {
-            return false;
+        let head = string_head(&node.annotation);
+        let annotation = match (&head, &*node.annotation) {
+            (Some(head), _) => head,
+            (None, ast::Expr::Subscript(subscript)) => &*subscript.value,
+            (None, _) => return false,
         };
-        self.member_of("dataclasses", &subscript.value)
+        self.member_of("dataclasses", annotation)
             .is_some_and(|(imported, member)| {
                 member == "InitVar" && self.imported_before(imported, node.start())
             })
     }
 
     /// Returns `true` if the annotation of `node` is `KW_ONLY` of
-    /// `dataclasses`, through a name that an import binds before `node`,
-    /// `false` otherwise.
+    /// `dataclasses`, or a string that starts with it, through a name that
+    /// an import binds before `node`, `false` otherwise.
     fn is_kw_only(&self, node: &ast::StmtAnnAssign) -> bool {
-        self.member_of("dataclasses", &node.annotation)
+        let head = string_head(&node.annotation);
+        self.member_of("dataclasses", head.as_ref().unwrap_or(&node.annotation))
             .is_some_and(|(imported, member)| {
                 member == "KW_ONLY" && self.imported_before(imported, node.start())
             })
     }
 
     /// Returns `true` if the annotation of `node` is `ClassVar` of
-    /// `typing`, alone or with a type, through a name that an import binds
-    /// before `node`, `false` otherwise.
+    /// `typing`, alone or with a type, or a string that starts with it,
+    /// through a name that an import binds before `node`, `false`
+    /// otherwise.
     fn is_class_var(&self, node: &ast::StmtAnnAssign) -> bool {
-        let annotation = match &*node.annotation {
-            ast::Expr::Subscript(subscript) => &*subscript.value,
-            annotation => annotation,
+        let head = string_head(&node.annotation);
+        let annotation = match (&head, &*node.annotation) {
+            (Some(head), _) => head,
+            (None, ast::Expr::Subscript(subscript)) => &*subscript.value,
+            (None, annotation) => annotation,
         };
         self.member_of("typing", annotation)
             .is_some_and(|(imported, member)| {
@@ -6746,4 +6753,34 @@ fn is_filler(i: usize, stmt: &ast::Stmt) -> bool {
         }
         _ => false,
     }
+}
+
+/// The name at the start of `annotation`, when `annotation` is a string.
+/// `dataclasses.py` reads a string annotation through the regex
+/// `^(?:\s*(\w+)\s*\.)?\s*(\w+)` and looks up the name it matches, so
+/// `'InitVar[int]'` is an `InitVar` and `'ClassVar'` is a `ClassVar`.
+fn string_head(annotation: &ast::Expr) -> Option<ast::Expr> {
+    let ast::Expr::StringLiteral(string) = annotation else {
+        return None;
+    };
+    let word = |text: &str| {
+        let text = text.trim_start();
+        let end = text
+            .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .unwrap_or(text.len());
+        (text[..end].to_owned(), text[end..].to_owned())
+    };
+    let (first, rest) = word(string.value.to_str());
+    let second = rest
+        .trim_start()
+        .strip_prefix('.')
+        .map(|rest| word(rest).0)
+        .filter(|second| !second.is_empty());
+    let head = match second {
+        Some(second) => format!("{first}.{second}"),
+        None => first,
+    };
+    ruff_python_parser::parse_expression(&head)
+        .ok()
+        .map(|parsed| parsed.into_expr())
 }

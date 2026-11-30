@@ -1305,6 +1305,35 @@ fn an_init_var_goes_to_post_init() {
     );
 }
 
+/// A string annotation that starts with `InitVar`, `KW_ONLY` or
+/// `ClassVar` marks the field as the name without quotes does, as
+/// `dataclasses.py` reads it.
+#[test]
+fn a_string_annotation_marks_a_field() {
+    same_as_cpython(
+        "a_string_annotation_marks_a_field",
+        indoc! {"
+            from dataclasses import dataclass, InitVar, KW_ONLY
+            import dataclasses
+            from typing import ClassVar
+
+            @dataclass
+            class A:
+                x: int
+                k: 'InitVar[int]' = 0
+                j: 'dataclasses . InitVar[str]' = 'a'
+                n: 'ClassVar[int]' = 3
+                _: 'KW_ONLY'
+                y: int = 1
+
+                def __post_init__(self, k: int, j: str) -> None:
+                    print('post', k, j)
+
+            print(A(1, 2), A(1) == A(1, 5), A(1, y=4), A.n)
+        "},
+    );
+}
+
 /// `replace` makes a new object of the class of the object, whose
 /// `__init__` takes the changes and the other fields of the object.
 #[test]
