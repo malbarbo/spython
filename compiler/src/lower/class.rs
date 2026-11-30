@@ -5415,12 +5415,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
             self.define(func, false, vec![Stmt::Return(Some(same))]);
             return Ok(func);
         };
-        let shapes = self.classes.borrow().get(owner).shapes.clone();
         let site = self.dataclass_site(owner, "__eq__", 0);
-        let compared = self.fields_where(owner, |options| options.compare);
+        let compared: Vec<(usize, Shape)> = {
+            let fields = self.fields_where(owner, |options| options.compare);
+            let classes = self.classes.borrow();
+            let shapes = &classes.get(owner).shapes;
+            (fields.into_iter())
+                .map(|i| (i, shapes.get(i).expect("a field").clone()))
+                .collect()
+        };
         let equal = compared
             .into_iter()
-            .map(|i| (i, shapes.get(i).expect("a field").clone()))
             .map(|(i, shape)| {
                 let theirs = self.field_at(other(), class, i);
                 let field = u32::try_from(i).expect("fewer than 2^32 fields");
