@@ -237,6 +237,15 @@ impl StrRepr {
         }
     }
 
+    /// Pops a `str` and pushes a new `str` with the same code points.
+    pub fn copy(&mut self, m: &mut ModuleState, f: &mut FuncState) {
+        let s = f.temp(self.val_type(false));
+        f.ins().local_tee(s).i32_const(0).local_get(s);
+        f.free(s);
+        self.len(f);
+        self.slice(m, f);
+    }
+
     /// Pops an `i32` and pushes a new `str` of that many code points, each
     /// of them 0.
     pub fn new_zeroed(&self, f: &mut FuncState) {

@@ -521,7 +521,9 @@ impl Reprs {
         let classes = self.str_classes();
         self.add_uniform_dispatch(m, &results, classes, |reprs, m, f, rep| match rep {
             Rep::None => reprs.str.literal(m, f, "None"),
-            Rep::Str => {}
+            // A new `str`, since the `str` of a member of a `StrEnum` is
+            // not the member.
+            Rep::Str => reprs.str.copy(m, f),
             Rep::Object(class) => {
                 f.ins().call(reprs.class_str(class));
             }

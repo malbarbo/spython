@@ -465,7 +465,8 @@ def short(
 def format_str(s: str, text: str) -> str:
     """`format(s, text)`, as `format_string_internal` writes it."""
     if len(text) == 0:
-        return s
+        # A copy, since a member of a `StrEnum` is a `str` of its own.
+        return s[:]
     spec = parse(text, "str", 115, 60)
     if spec.kind != 115:  # s
         return unknown(spec.kind, "str")

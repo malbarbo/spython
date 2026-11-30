@@ -1407,7 +1407,8 @@ impl<'a> Lowering<'a, '_> {
                 }
             }
         }
-        Ok(joined(parts, self.site(node.range())))
+        let site = self.site(node.range());
+        Ok(new_str(joined(parts, site), site))
     }
 
     /// Pushes to `parts` the text of each of `elements`, the literals and
@@ -2736,6 +2737,22 @@ pub(super) fn joined(mut parts: Vec<Expr>, site: Site) -> Expr {
         return Expr::Join { parts, site };
     }
     parts.pop().unwrap_or_else(|| Expr::Str(String::new()))
+}
+
+/// `value`, a `str` that `str()`, `format` or a join of one part gives, as
+/// a new `str`. A literal, a join and the `str` of a number or of a
+/// uniform value are new, and another `str` gets a copy, since the `str`
+/// of a member of a `StrEnum` is not the member.
+pub(super) fn new_str(value: Expr, site: Site) -> Expr {
+    match value {
+        Expr::Str(_) | Expr::Join { .. } | Expr::StrOf { .. } | Expr::UniformStr { .. } => value,
+        value => Expr::Slice {
+            value: Box::new(value),
+            start: None,
+            stop: None,
+            site,
+        },
+    }
 }
 
 /// Returns `true` if each value of `shape` is a tuple of two items, `false`
