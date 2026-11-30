@@ -6,6 +6,7 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, param, switch, try_switch, widen};
+use super::expr::bit_op;
 use super::{Lowering, arg_rep, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -912,16 +913,33 @@ impl Lowering<'_, '_> {
         (left, left_node): (Expr, &ast::Expr),
         (right, right_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
-        let operands = [(left, left_node), (right, right_node)];
         // A `set` takes no view of a `dict` in `|=` and its siblings, and
         // the target gets the new `set` of `left op right`.
-        let value = self.split_operands(left_node, operands, &|[left, right]| {
-            if self.is_view_operator(op, [left.rep(), right.rep()]) {
-                let class = self.copy_of(left_node);
-                return self.view_operator(node, op, class, (left, left_node), (right, right_node));
+        let plain = |left, right| {
+            let operands = [(left, left_node), (right, right_node)];
+            self.split_operands(left_node, operands, &|[left, right]| {
+                if self.is_view_operator(op, [left.rep(), right.rep()]) {
+                    let class = self.copy_of(left_node);
+                    return self.view_operator(
+                        node,
+                        op,
+                        class,
+                        (left, left_node),
+                        (right, right_node),
+                    );
+                }
+                self.binary(node, (op, true), (left, left_node), (right, right_node))
+            })
+        };
+        let value = match bit_op(op) {
+            Some(op)
+                if self.may_be_int_flag(&left, left_node)
+                    || self.may_be_int_flag(&right, right_node) =>
+            {
+                self.int_flag_binary(node, op, (left, left_node), (right, right_node), &plain)
             }
-            self.binary(node, (op, true), (left, left_node), (right, right_node))
-        });
+            _ => plain(left, right),
+        };
         self.at_node(node, value)
     }
 

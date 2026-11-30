@@ -305,10 +305,20 @@ impl<'a> Lowering<'a, '_> {
                 if b.op == ast::Operator::Mod && left.rep() == Rep::Str {
                     return self.bin_op(expr, b, left, right);
                 }
-                let operands = [(left, &*b.left), (right, &*b.right)];
-                self.split_operands(expr, operands, &|[left, right]| {
-                    self.bin_op(expr, b, left, right)
-                })
+                let plain = |left, right| {
+                    let operands = [(left, &*b.left), (right, &*b.right)];
+                    self.split_operands(expr, operands, &|[left, right]| {
+                        self.bin_op(expr, b, left, right)
+                    })
+                };
+                if let Some(op) = bit_op(b.op)
+                    && (self.may_be_int_flag(&left, &b.left)
+                        || self.may_be_int_flag(&right, &b.right))
+                {
+                    let operands = ((left, &*b.left), (right, &*b.right));
+                    return self.int_flag_binary(expr, op, operands.0, operands.1, &plain);
+                }
+                plain(left, right)
             }
             ast::Expr::BoolOp(b) => self.bool_value(expr, b),
             ast::Expr::If(i) => {
@@ -2511,9 +2521,15 @@ impl<'a> Lowering<'a, '_> {
             (ast::UnaryOp::Not, _) => Ok(Expr::Not(Box::new(self.value_truth(&u.operand, u)?))),
             _ => {
                 let lowered = self.expr(&u.operand)?;
-                self.split_operands(u, [(lowered, &u.operand)], &|[value]| {
-                    self.unary_on(u, value)
-                })
+                let plain = |lowered| {
+                    self.split_operands(u, [(lowered, &u.operand)], &|[value]| {
+                        self.unary_on(u, value)
+                    })
+                };
+                if u.op == ast::UnaryOp::Invert && self.may_be_int_flag(&lowered, &u.operand) {
+                    return self.int_flag_invert(u, (lowered, &u.operand), &plain);
+                }
+                plain(lowered)
             }
         }
     }

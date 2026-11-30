@@ -9,7 +9,7 @@ use super::class::{Boundary, generated_call, load_global, param};
 use super::{Error, Lowering, read, unsupported};
 use crate::cpython::Class;
 use crate::cpython::enums::{ENUM, FRAMES, UNIQUE_FRAME};
-use crate::ir::{BitOp, ClassId, CmpOp, Expr, FuncId, Literal, Place, Rep, Site, Stmt};
+use crate::ir::{BitOp, ClassId, CmpOp, Expr, FuncId, Literal, LogicOp, Place, Rep, Site, Stmt};
 
 impl<'a, 'db> Lowering<'a, 'db> {
     /// The copy of `EnumType` of the prelude, the class of the value of an
@@ -476,6 +476,39 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(self.flag_member(class, bits, self.site(node.range())))
     }
 
+    /// `value`, an operand of an operator of `class`, a flag, which stops
+    /// the program at `site` when it is a member of another `IntFlag`.
+    /// CPython keeps that member as the value of the result there.
+    fn no_other_flag(&self, value: Expr, class: ClassId, site: Site) -> Expr {
+        let others: Vec<ClassId> = (self.int_flags().into_iter())
+            .filter(|other| *other != class)
+            .collect();
+        if value.rep() != Rep::Uniform || others.is_empty() {
+            return value;
+        }
+        let mut stmts = Vec::new();
+        let held = self.hold(&mut stmts, value);
+        for other in others {
+            stmts.push(Stmt::If {
+                cond: Expr::IsExact {
+                    value: Box::new(read(held)),
+                    class: other,
+                },
+                then: vec![Stmt::Expr(Expr::Stop {
+                    text: Box::new(Expr::Str(
+                        "an operator on IntFlags of two classes".to_owned(),
+                    )),
+                    site,
+                })],
+                else_: Vec::new(),
+            });
+        }
+        Expr::Block {
+            stmts,
+            value: Box::new(read(held)),
+        }
+    }
+
     /// `sub in s`, where `s` is a value of a flag, which holds `sub`, a
     /// value of the same class, when `s` has each bit of `sub`, as
     /// `Flag.__contains__` finds.
@@ -549,6 +582,123 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Ok(member);
         }
         Ok(self.narrow(member, Rep::Object(class), site))
+    }
+
+    /// Returns `true` if `value`, the lowered `node`, is an `int` of the
+    /// program that may be a member of an `IntFlag`, whose class the
+    /// checker does not know, `false` otherwise. Only a program with an
+    /// `IntFlag` asks.
+    pub(super) fn may_be_int_flag(&self, value: &Expr, node: &ast::Expr) -> bool {
+        value.rep() == Rep::Uniform
+            && self.flag_of(node).is_none()
+            && self.is_int_only(node)
+            && !self.int_flags().is_empty()
+    }
+
+    /// The `IntFlag`s of the program.
+    fn int_flags(&self) -> Vec<ClassId> {
+        let classes = self.classes.borrow();
+        (self.all_classes())
+            .filter(|class| classes.get(*class).flag == Some(Boundary::Keep))
+            .collect()
+    }
+
+    /// `left op right` at `node`, where `op` is `&`, `|` or `^` on two
+    /// `int`s and an operand may be a member of an `IntFlag`. A member on the
+    /// left calls the operator of its class, and so does one on the right
+    /// of an `int` of exactly the class `int`, as the reflected operator of
+    /// a subclass goes first. `plain` gives the operator on other values.
+    pub(super) fn int_flag_binary(
+        &self,
+        node: &impl Ranged,
+        op: BitOp,
+        (left, left_node): (Expr, &ast::Expr),
+        (right, right_node): (Expr, &ast::Expr),
+        plain: &dyn Fn(Expr, Expr) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
+        let site = self.site(node.range());
+        let mut stmts = Vec::new();
+        let (a, b) = (self.hold(&mut stmts, left), self.hold(&mut stmts, right));
+        let bits = |left: Expr, right: Expr| -> Result<Expr, Error> {
+            Ok(Expr::Bits {
+                op,
+                left: Box::new(self.int_value(left, left_node)?),
+                right: Box::new(self.int_value(right, right_node)?),
+                rep: Rep::Int,
+            })
+        };
+        let mut value = self.uniform(plain(read(a), read(b))?);
+        let classes = self.int_flags();
+        if b.1 == Rep::Uniform {
+            for &class in classes.iter().rev() {
+                let exact = generated_call(
+                    self.exact_int(),
+                    vec![self.uniform(read(a))],
+                    Rep::Bool,
+                    site,
+                );
+                let is_flag = Expr::IsExact {
+                    value: Box::new(read(b)),
+                    class,
+                };
+                value = Expr::IfElse {
+                    cond: Box::new(Expr::logic(LogicOp::And, is_flag, exact)),
+                    then: Box::new(self.flag_member(class, bits(read(a), read(b))?, site)),
+                    else_: Box::new(value),
+                };
+            }
+        }
+        if a.1 == Rep::Uniform {
+            for &class in classes.iter().rev() {
+                let right = self.no_other_flag(read(b), class, site);
+                value = Expr::IfElse {
+                    cond: Box::new(Expr::IsExact {
+                        value: Box::new(read(a)),
+                        class,
+                    }),
+                    then: Box::new(self.flag_member(class, bits(read(a), right)?, site)),
+                    else_: Box::new(value),
+                };
+            }
+        }
+        Ok(Expr::Block {
+            stmts,
+            value: Box::new(value),
+        })
+    }
+
+    /// `~value` at `node`, where `value` is an `int` that may be a member of
+    /// an `IntFlag`, which calls the operator of its class. `plain` gives
+    /// the operator on another value.
+    pub(super) fn int_flag_invert(
+        &self,
+        node: &impl Ranged,
+        (value, operand): (Expr, &ast::Expr),
+        plain: &dyn Fn(Expr) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
+        let mut stmts = Vec::new();
+        let held = self.hold(&mut stmts, value);
+        let mut value = self.uniform(plain(read(held))?);
+        for class in self.int_flags().into_iter().rev() {
+            value = Expr::IfElse {
+                cond: Box::new(Expr::IsExact {
+                    value: Box::new(read(held)),
+                    class,
+                }),
+                then: Box::new(self.flag_invert(node, class, (read(held), operand))?),
+                else_: Box::new(value),
+            };
+        }
+        Ok(Expr::Block {
+            stmts,
+            value: Box::new(value),
+        })
+    }
+
+    /// `value` as a uniform value.
+    fn uniform(&self, value: Expr) -> Expr {
+        self.coerce(value, Rep::Uniform)
+            .expect("an int as a uniform value")
     }
 
     /// The test that `a` and `b`, two `str`s, are the same `str`.

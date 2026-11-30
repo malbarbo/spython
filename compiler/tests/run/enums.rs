@@ -1354,3 +1354,87 @@ fn an_operator_on_int_flags_of_two_classes_is_unsupported() {
         "an operator on flags of two classes"
     );
 }
+
+/// A member of an `IntFlag` keeps its class through an `int`, and `|`,
+/// `&`, `^` and `~` on an `int` call the operators of its class.
+#[test]
+fn an_int_flag_keeps_its_operators_through_an_int() {
+    same_as_cpython(
+        "an_int_flag_keeps_its_operators_through_an_int",
+        indoc! {r#"
+            from enum import IntEnum, IntFlag
+
+            class Q(IntFlag):
+                R = 4
+                W = 2
+                X = 1
+
+            class T(IntFlag):
+                A = 8
+                B = 16
+
+            class N(IntEnum):
+                ONE = 1
+
+            def bor(x: int, y: int) -> int:
+                return x | y
+
+            def band(x: int, y: int) -> int:
+                return x & y
+
+            def bxor(x: int, y: int) -> int:
+                return x ^ y
+
+            def inv(x: int) -> int:
+                return ~x
+
+            def acc(xs: list[int]) -> int:
+                total = 0
+                for x in xs:
+                    total |= x
+                return total
+
+            print(repr(bor(1, Q.R)), repr(bor(Q.R, 1)), repr(bor(T.A, 1)))
+            print(repr(bor(N.ONE, Q.R)), repr(bor(Q.R, N.ONE)), repr(bor(True, Q.R)), repr(bor(Q.R, True)))
+            print(repr(band(Q.R | Q.W, 6)), repr(bxor(7, Q.X)), repr(inv(Q.R)), repr(inv(5)), repr(inv(N.ONE)))
+            print(repr(acc([Q.R, Q.W])), repr(acc([1, 2])), repr(acc([1, Q.W])), repr(bor(3, 4)), repr(bor(True, False)))
+            ys: list[int] = [Q.R, 1, T.B]
+            print([repr(y | 2) for y in ys], [repr(~y) for y in ys])
+        "#},
+    );
+}
+
+/// An `int` that holds a member of another `IntFlag` stops an operator of
+/// an `IntFlag`, which would keep the member as the value of its result.
+#[test]
+fn an_operator_on_int_flags_of_two_classes_through_an_int_stops() {
+    let output = run(
+        "an_operator_on_int_flags_of_two_classes_through_an_int_stops",
+        indoc! {r#"
+            from enum import IntFlag
+
+            class Q(IntFlag):
+                R = 4
+
+            class T(IntFlag):
+                A = 8
+
+            def join(q: Q, x: int) -> Q:
+                return q | x
+
+            print(repr(join(Q.R, 1)))
+            print(repr(join(Q.R, T.A)))
+        "#},
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "<Q.R|1: 5>\n",
+        "stdout"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.ends_with("spython: an operator on IntFlags of two classes\n"),
+        "stderr: {stderr}"
+    );
+    assert_eq!(output.status.code(), Some(1), "exit code");
+}
