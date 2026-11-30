@@ -2362,7 +2362,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 } else {
                     let result = self.hidden_var(inherited.rep);
                     let site = self.site(attr.range());
-                    let class_name = self.classes.borrow().get(class).def().name.to_string();
+                    let class_name = self.classes.borrow().get(class).name().to_owned();
                     let stmts = inherited.select(
                         |value| {
                             Ok::<_, Error>(vec![Stmt::Assign {
@@ -2381,10 +2381,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                             }])
                         },
                     )?;
-                    Expr::Block {
-                        stmts,
-                        value: Box::new(read((result, inherited.rep))),
-                    }
+                    Expr::block(stmts, read((result, inherited.rep)))
                 };
                 // Any function may assign the attribute between the test of
                 // the value and the read.
