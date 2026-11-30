@@ -33,7 +33,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("dc_asdict", Rejected, "the checker rejects it"),
     ("dc_eq_override", Unsupported, "part 7f"),
     ("dc_inherit_plain", Unsupported, "part 7f"),
-    ("dc_initvar", Unsupported, "part 7f"),
     ("dc_len", Unsupported, "part 7f"),
     ("dc_lt", Unsupported, "part 7f"),
     ("dc_plain_base", Unsupported, "part 7f"),

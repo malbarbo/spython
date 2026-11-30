@@ -1248,6 +1248,63 @@ fn post_init_gives_a_value_to_a_field_without_a_default() {
     );
 }
 
+/// An `InitVar` is a parameter of the `__init__` and no field, and goes
+/// to `__post_init__` in its place.
+#[test]
+fn an_init_var_goes_to_post_init() {
+    same_as_cpython(
+        "an_init_var_goes_to_post_init",
+        indoc! {"
+            from dataclasses import dataclass, field, InitVar
+            import dataclasses
+
+            def v(x: int) -> int:
+                print('v', x)
+                return x
+
+            @dataclass
+            class P:
+                x: int
+                k: InitVar[int]
+                s: dataclasses.InitVar[str] = 'a'
+                xs: list[int] = field(default_factory=list)
+                total: int = field(init=False)
+
+                def __post_init__(self, k: int, s: str) -> None:
+                    print('post', k, s)
+                    self.total = self.x * k
+                    self.xs.append(len(s))
+
+            @dataclass
+            class Q(P):
+                y: int = 0
+
+                def __post_init__(self, k: int, s: str) -> None:
+                    self.total = 0
+                    super().__post_init__(k, s)
+                    print('Q', self.y)
+
+            @dataclass
+            class S(P):
+                m: int = 1
+
+                def zera(self) -> None:
+                    super().__init__(0, 1)
+
+            @dataclass
+            class R:
+                k: InitVar[int]
+                x: int = 0
+
+            print(P(1, 3), P(s='bb', k=v(2), x=v(5)).total, Q(1, 2, 'c', [9], 3))
+            print(Q(1, 1), R(5), R(5, 6), S(2, 3, m=v(7)))
+            s = S(1, 1)
+            s.zera()
+            print(s)
+        "},
+    );
+}
+
 /// A mutable default through `field()` raises the `ValueError` of the
 /// decorator.
 #[test]
@@ -1373,6 +1430,23 @@ fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
             "},
             "a field with init=False and without a default that __post_init__ may leave \
              without a value",
+        ),
+        (
+            indoc! {"
+                from dataclasses import dataclass, InitVar
+
+                @dataclass
+                class P:
+                    x: int
+
+                    def __post_init__(self) -> None:
+                        pass
+
+                @dataclass
+                class Q(P):
+                    k: InitVar[int] = 0
+            "},
+            "a dataclass whose __post_init__ does not take its InitVars",
         ),
         (
             indoc! {"

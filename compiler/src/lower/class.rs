@@ -451,6 +451,14 @@ pub(super) struct Declared<'a> {
     /// The fields that the body of a dataclass or of a class of
     /// [`Kind::Plain`] annotates, in the order of the body.
     pub checked: Checked,
+    /// The `InitVar`s that the body of a dataclass annotates, in the order
+    /// of the body.
+    pub own_init_vars: Checked,
+    /// Each `InitVar` of a dataclass and of the classes that it descends
+    /// from, in order, with its rep and the variable of the module that
+    /// holds its default when it has one. The `__init__` takes it and
+    /// passes it to `__post_init__`.
+    pub init_vars: Vec<(String, Rep, Option<VarId>)>,
     /// The fields of a class of [`Kind::Plain`] that a method assigns on
     /// `self` without an annotation in the body of the class or of a base,
     /// and the fields that an assignment through an object gives to an
@@ -534,6 +542,8 @@ impl Declared<'_> {
             init_escapes: false,
             init_calls: InitCalls::default(),
             checked: Vec::new(),
+            own_init_vars: Vec::new(),
+            init_vars: Vec::new(),
             implicit: Vec::new(),
             unset: Vec::new(),
             shapes: Vec::new(),
@@ -769,9 +779,17 @@ pub(super) struct Options {
     pub kw_only: bool,
 }
 
-/// The rep and the default of each parameter of the `__init__` of a
-/// dataclass, together with the value that its code gives each field.
-type InitParams = (Vec<(Rep, Option<VarId>)>, Vec<Option<Expr>>);
+/// The parameters of the `__init__` of a dataclass, as
+/// [`Lowering::init_params`] gives them.
+struct InitParams {
+    /// The rep and the default of each parameter.
+    params: Vec<(Rep, Option<VarId>)>,
+    /// The value that the code gives each field, and `None` for a field
+    /// that it leaves alone.
+    values: Vec<Option<Expr>>,
+    /// The value of each `InitVar`, which goes to `__post_init__`.
+    init_vars: Vec<Expr>,
+}
 
 /// The options of a field of a dataclass, which `field()` gives.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -913,6 +931,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut init_calls = InitCalls::default();
         let mut implicit = Vec::new();
         let mut unset = Vec::new();
+        let mut own_init_vars = Vec::new();
         let (kind, checked, fields, members, methods) = if self.is_named_tuple(def) {
             if options.is_some() {
                 return Err(unsupported(def, "a NamedTuple with a decorator"));
@@ -920,7 +939,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let (checked, methods) = self.named_tuple_form(def)?;
             (Kind::NamedTuple, checked, Vec::new(), Vec::new(), methods)
         } else if let Some(options) = options {
-            let (checked, methods) = self.dataclass_form(def, &info, base)?;
+            let (checked, init_vars, methods) = self.dataclass_form(def, &info, base)?;
+            own_init_vars = init_vars;
             let kind = Kind::Dataclass(options);
             (kind, checked, Vec::new(), Vec::new(), methods)
         } else if base.is_some() || self.has_no_base(def, &info) {
@@ -953,6 +973,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             init_escapes,
             init_calls,
             checked,
+            own_init_vars,
             implicit,
             unset,
             members,
@@ -1267,6 +1288,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let named = self.is_named_tuple_class(class);
             let tuple =
                 named.then(|| self.tuple_class(fields.iter().map(|(_, rep)| *rep).collect()));
+            let init_vars = self.declare_init_vars(class, &fields)?;
             let has_attributes = matches!(kind, Kind::Plain | Kind::Dataclass(_));
             let mut attributes = if has_attributes {
                 self.class_attributes(def, kind)?
@@ -1313,6 +1335,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             declared.fields = fields;
             declared.defaults = defaults;
             declared.field_options = field_options;
+            declared.init_vars = init_vars;
             declared.shapes = shapes;
             declared.optional = optional;
             declared.attributes = attributes;
@@ -2243,6 +2266,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
                                 .is_some_and(|target| target.id == name.as_str())
                         }) =>
                 {
+                    self.check_annotations(std::iter::once(&*node.annotation))?;
+                }
+                ast::Stmt::AnnAssign(node)
+                    if self.is_dataclass(class) && self.is_init_var(node) =>
+                {
+                    let target = node.target.as_name_expr().expect("a name").id.as_str();
+                    let init_var = (self.classes.borrow().get(class).init_vars.iter())
+                        .find(|(name, _, _)| name == target)
+                        .cloned();
+                    let (name, rep, var) = init_var.expect("an InitVar of the class");
+                    if let (Some(value), Some(var)) = (node.value.as_deref(), var) {
+                        // The decorator takes any default of an `InitVar`.
+                        body.push(self.class_default(def, value, &name, rep, var, None)?);
+                    }
                     self.check_annotations(std::iter::once(&*node.annotation))?;
                 }
                 ast::Stmt::AnnAssign(node) => {
@@ -4164,7 +4201,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return func;
         }
         // The object comes before the parameters of the fields.
-        let (params, values) = self.init_params(class, |i, rep| param(i + 1, rep));
+        let InitParams {
+            params,
+            values,
+            init_vars,
+        } = self.init_params(class, |i, rep| param(i + 1, rep));
         let (reps, defaults): (Vec<Rep>, Vec<Option<VarId>>) =
             std::iter::once((Rep::Object(class), None))
                 .chain(params)
@@ -4179,7 +4220,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 })
             })
             .collect();
-        let post_init = self.post_init_call(class, param(0, Rep::Object(class)));
+        let post_init = self.post_init_call(class, param(0, Rep::Object(class)), init_vars);
         let raises = post_init.is_some()
             || (self.classes.borrow().get(class).field_options.iter())
                 .any(|options| options.factory);
@@ -4227,6 +4268,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let declared = classes.get(class);
             (self.fields_where(class, |options| options.init).into_iter())
                 .map(|i| declared.fields.get(i).expect("a field").0.clone())
+                .chain(declared.init_vars.iter().map(|(name, _, _)| name.clone()))
                 .collect()
         };
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -4251,8 +4293,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// rep and the default of each one, together with the value that the
     /// code of the `__init__` gives each field, where `param` gives the
     /// parameter at an index. After the parameter of each field come the
-    /// ones that tell whether the call gives each field of a factory, which
-    /// [`Self::fill_factories`] writes. A field that the call leaves out,
+    /// one of each `InitVar`, and then the ones that tell whether the call
+    /// gives each field of a factory, which [`Self::fill_factories`]
+    /// writes. A field that the call leaves out,
     /// or with `init=False`, takes a new value from its factory. The code
     /// leaves alone a field with `init=False` without a factory, and `None`
     /// stands for it. Such a field reads the default from the class, which
@@ -4266,7 +4309,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .map(|(((_, rep), default), options)| (*rep, *default, *options))
                 .collect()
         };
-        let count = fields.iter().filter(|(_, _, options)| options.init).count();
+        let init_vars: Vec<(Rep, Option<VarId>)> =
+            (self.classes.borrow().get(class).init_vars.iter())
+                .map(|(_, rep, default)| (*rep, *default))
+                .collect();
+        let count = fields.iter().filter(|(_, _, options)| options.init).count() + init_vars.len();
         let mut params = Vec::new();
         let mut flags = Vec::new();
         let mut values = Vec::new();
@@ -4300,28 +4347,45 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             values.push(value);
         }
+        let init_vars = (init_vars.into_iter())
+            .map(|(rep, default)| {
+                params.push((rep, default));
+                param(params.len() - 1, rep)
+            })
+            .collect();
         params.extend(flags);
-        (params, values)
+        InitParams {
+            params,
+            values,
+            init_vars,
+        }
     }
 
     /// The call at the end of the `__init__` of `class`, a dataclass, of
-    /// the `__post_init__` of `object`, and `None` when the class has none.
-    /// The object may be an object of a subclass, whose `__post_init__`
-    /// runs.
-    fn post_init_call(&self, class: ClassId, object: Expr) -> Option<Expr> {
+    /// the `__post_init__` of `object` with `init_vars`, the values of the
+    /// `InitVar`s, and `None` when the class has none. The object may be an
+    /// object of a subclass, whose `__post_init__` runs.
+    fn post_init_call(&self, class: ClassId, object: Expr, init_vars: Vec<Expr>) -> Option<Expr> {
         let method = self.method(class, "__post_init__")?;
         let func = self.method_slot(class, method);
         let site = self.init_site(class, self.assigned_fields(class));
-        // The checker proves that each parameter after `self` has a
+        // The checker proves that each parameter after the `InitVar`s has a
         // default.
         let sig = self.funcs.borrow().get(func).clone();
+        let skip = 1 + init_vars.len();
+        let init_vars = (init_vars.into_iter().zip(sig.params.iter().skip(1)))
+            .map(|(value, rep)| self.coerce(value, *rep).expect("an InitVar of its type"))
+            .collect::<Vec<_>>();
         let defaults =
-            (sig.params.iter().zip(&sig.defaults).skip(1)).map(|(rep, default)| Expr::Load {
+            (sig.params.iter().zip(&sig.defaults).skip(skip)).map(|(rep, default)| Expr::Load {
                 place: Place::Global(default.expect("a parameter with a default")),
                 rep: *rep,
                 check: None,
             });
-        let args = std::iter::once(object).chain(defaults).collect();
+        let args = std::iter::once(object)
+            .chain(init_vars)
+            .chain(defaults)
+            .collect();
         Some(generated_call(func, args, Rep::None, site))
     }
 
@@ -4380,12 +4444,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         order: Option<&[u32]>,
     ) {
         let given = call.arguments.len();
-        let factories: Vec<bool> = {
+        let (factories, init_vars): (Vec<bool>, usize) = {
             let classes = self.classes.borrow();
-            (classes.get(class).field_options.iter())
+            let declared = classes.get(class);
+            let factories = (declared.field_options.iter())
                 .filter(|options| options.init)
                 .map(|options| options.factory)
-                .collect()
+                .collect();
+            (factories, declared.init_vars.len())
         };
         let arg = |param: usize| {
             order.map_or(param, |order| {
@@ -4394,7 +4460,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let flags = (0..factories.len()).filter(|param| factories.get(*param) == Some(&true));
         for (k, param) in flags.enumerate() {
-            let flag = arg(factories.len() + k);
+            let flag = arg(factories.len() + init_vars + k);
             *args.get_mut(flag).expect("an argument") = Expr::Bool(arg(param) < given);
         }
     }
@@ -4421,11 +4487,81 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
+    /// Checks that the `__post_init__` of `class`, a dataclass, takes the
+    /// value of each `InitVar` in its place and has a default for each
+    /// other parameter. CPython raises `TypeError` otherwise, and the
+    /// checker tests the `__post_init__` of the body alone.
+    fn check_post_init_params(&self, class: ClassId) -> Result<(), Error> {
+        let Some(post_init) = self.method(class, "__post_init__") else {
+            return Ok(());
+        };
+        let count = self.classes.borrow().get(class).init_vars.len();
+        let parameters = &post_init.def.parameters;
+        let positional = (parameters.posonlyargs.iter())
+            .chain(&parameters.args)
+            .skip(1);
+        let fits = parameters.vararg.is_none()
+            && parameters.kwarg.is_none()
+            && positional.clone().count() >= count
+            && positional.skip(count).all(|param| param.default.is_some())
+            && parameters
+                .kwonlyargs
+                .iter()
+                .all(|param| param.default.is_some());
+        if fits {
+            return Ok(());
+        }
+        let def = self.classes.borrow().get(class).def();
+        Err(unsupported(
+            def,
+            "a dataclass whose __post_init__ does not take its InitVars",
+        ))
+    }
+
+    /// The `InitVar`s of `class`, as [`Declared::init_vars`] says, where
+    /// the class has `fields`. The `InitVar`s of the base come first.
+    fn declare_init_vars(
+        &self,
+        class: ClassId,
+        fields: &[(String, Rep)],
+    ) -> Result<Vec<(String, Rep, Option<VarId>)>, Error> {
+        let (def, base, own) = {
+            let classes = self.classes.borrow();
+            let declared = classes.get(class);
+            let base = declared
+                .base
+                .map(|base| classes.get(base).init_vars.clone());
+            (declared.def(), base, declared.own_init_vars.clone())
+        };
+        let mut init_vars = base.unwrap_or_default();
+        for (name, shape) in own {
+            let node = annotation_of(def, &name);
+            // CPython keeps the place of a name that the base declares,
+            // with the kind of the subclass.
+            if fields.iter().any(|(field, _)| *field == name)
+                || init_vars.iter().any(|(init_var, _, _)| *init_var == name)
+            {
+                return Err(unsupported(node, "an InitVar of a name of the base"));
+            }
+            let rep = self
+                .rep_of(Some(shape))
+                .filter(|rep| *rep != Rep::None)
+                .ok_or_else(|| unsupported(node, "an InitVar of this type"))?;
+            let default = node
+                .value
+                .is_some()
+                .then(|| self.vars.borrow_mut().add_unnamed(rep));
+            init_vars.push((name, rep, default));
+        }
+        Ok(init_vars)
+    }
+
     /// Checks that the `__post_init__` of `class`, a dataclass, gives a
     /// value to each field with `init=False` and without a default before
     /// a read of the field and before `self` escapes. Without a value, a
     /// read of the field raises `AttributeError` in CPython.
     fn check_post_init_of(&self, class: ClassId) -> Result<(), Error> {
+        self.check_post_init_params(class)?;
         let (def, names): (_, Vec<String>) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
@@ -4555,14 +4691,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(func) = self.classes.borrow().get(class).init {
             return func;
         }
-        let (params, values) = self.init_params(class, param);
+        let InitParams {
+            params,
+            values,
+            init_vars,
+        } = self.init_params(class, param);
         let (reps, defaults): (Vec<Rep>, _) = params.into_iter().unzip();
         let fields = (values.into_iter().enumerate())
             .map(|(i, value)| value.unwrap_or_else(|| self.class_value(class, i)))
             .collect();
         let new = Expr::New { class, fields };
         let object = || param(reps.len(), Rep::Object(class));
-        let body = match self.post_init_call(class, object()) {
+        let body = match self.post_init_call(class, object(), init_vars) {
             None => vec![Stmt::Return(Some(new))],
             Some(call) => vec![
                 Stmt::Assign {
@@ -5418,7 +5558,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         def: &'a ast::StmtClassDef,
         info: &ClassInfo,
         base: Option<ClassId>,
-    ) -> Result<(Checked, Vec<Method<'a>>), Error> {
+    ) -> Result<(Checked, Checked, Vec<Method<'a>>), Error> {
         if def.type_params.is_some() || (base.is_none() && !self.has_no_base(def, info)) {
             return Err(unsupported(def, "a dataclass with a base"));
         }
@@ -5426,6 +5566,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(def, "this class"));
         };
         let mut fields = Vec::new();
+        let mut init_vars = Vec::new();
         let mut methods = Vec::new();
         for (i, stmt) in def.body.iter().enumerate() {
             match stmt {
@@ -5460,6 +5601,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         return Err(unsupported(stmt, "a field named self"));
                     }
                     fields.push((name.id.as_str(), self.has_default(node)?));
+                    if self.is_init_var(node) {
+                        if node
+                            .value
+                            .as_deref()
+                            .is_some_and(|v| self.field_call(v).is_some())
+                        {
+                            return Err(unsupported(stmt, "an InitVar with field()"));
+                        }
+                        init_vars.push(name.id.as_str());
+                    }
                 }
                 _ => return Err(unsupported(stmt, "this statement in a dataclass")),
             }
@@ -5490,17 +5641,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 "a dataclass whose fields the checker computes otherwise",
             ));
         }
-        let own = fields
-            .iter()
-            .map(|(name, _)| {
-                let field = checked
-                    .iter()
-                    .find(|field| field.name == *name)
-                    .expect("a field that the checker knows");
-                ((*name).to_owned(), field.shape.clone())
-            })
+        let shape = |name: &str| {
+            let field = (checked.iter())
+                .find(|field| field.name == name)
+                .expect("a field that the checker knows");
+            (name.to_owned(), field.shape.clone())
+        };
+        let own = (fields.iter())
+            .filter(|(name, _)| !init_vars.contains(name))
+            .map(|(name, _)| shape(name))
             .collect();
-        Ok((own, methods))
+        let init_vars = init_vars.into_iter().map(shape).collect();
+        Ok((own, init_vars, methods))
     }
 
     /// The default of the field that `node` declares in the body of a
@@ -5573,6 +5725,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn has_default(&self, node: &ast::StmtAnnAssign) -> Result<bool, Error> {
         let (default, options) = self.field_spec(node)?;
         Ok(default.is_some() || options.factory || !options.init)
+    }
+
+    /// Returns `true` if the annotation of `node` is `InitVar` of
+    /// `dataclasses` with a type, through a name that an import binds
+    /// before `node`, `false` otherwise.
+    fn is_init_var(&self, node: &ast::StmtAnnAssign) -> bool {
+        let ast::Expr::Subscript(subscript) = &*node.annotation else {
+            return false;
+        };
+        self.member_of("dataclasses", &subscript.value)
+            .is_some_and(|(imported, member)| {
+                member == "InitVar" && self.imported_before(imported, node.start())
+            })
     }
 
     /// Returns `true` if the annotation of `node` is `KW_ONLY` of
