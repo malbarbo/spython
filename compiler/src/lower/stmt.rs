@@ -244,7 +244,7 @@ impl<'a> Lowering<'a, '_> {
             ast::Stmt::AugAssign(a)
                 if let ast::Expr::Attribute(attr) = &*a.target
                     && let ast::Expr::Name(name) = &*attr.value
-                    && let Some(class) = self.class_named(&attr.value, name) =>
+                    && let Some(class) = self.class_named(name) =>
             {
                 let (var, rep) = self.own_attribute(attr, class)?;
                 let left = self.class_attribute(attr, name, class)?;

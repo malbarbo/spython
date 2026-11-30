@@ -141,7 +141,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // A `staticmethod` or a `classmethod` through its class, as
         // `Conta.taxa(x)`, or through `cls`.
         if let ast::Expr::Name(name) = &*attr.value
-            && let Some(class) = self.class_read(&attr.value, name)
+            && let Some(class) = self.class_read(name)
             && let Some(method) = self.method(class, &attr.attr)
             && !method.kind.takes_self()
         {

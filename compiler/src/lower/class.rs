@@ -1268,7 +1268,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             if let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), &*attr.value)) {
                 self.declare_object_attribute(class, attr);
             } else if let Some(name) = attr.value.as_name_expr()
-                && let Some(class) = self.class_named(&attr.value, name)
+                && let Some(class) = self.class_named(name)
             {
                 class_stores
                     .entry(class)
@@ -2462,7 +2462,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 // the class itself fixes that class.
                 let exact = value
                     .as_call_expr()
-                    .and_then(|call| self.class_named(&call.func, call.func.as_name_expr()?))
+                    .and_then(|call| self.class_named(call.func.as_name_expr()?))
                     == Some(class);
                 let classes = if exact {
                     vec![class]
@@ -2983,7 +2983,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         value: Expr,
     ) -> Result<Stmt, Error> {
         if let ast::Expr::Name(name) = &*attr.value
-            && let Some(class) = self.class_named(&attr.value, name)
+            && let Some(class) = self.class_named(name)
         {
             return self.assign_class_attribute(attr, name, class, value);
         }
@@ -5541,10 +5541,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(func)
     }
 
-    /// The class that `value`, the name `name`, reads, and `None` when it
-    /// reads no class of the module or when the checker sees more than one
-    /// class in it.
-    pub(super) fn class_named(&self, value: &ast::Expr, name: &ast::ExprName) -> Option<ClassId> {
+    /// The class that `name` reads, and `None` when it reads no class of
+    /// the module or when the checker sees more than one class in it.
+    pub(super) fn class_named(&self, name: &ast::ExprName) -> Option<ClassId> {
         let id = name.id.as_str();
         if self
             .scope
@@ -5556,7 +5555,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let classes = self.classes.borrow();
         let named = classes.names.get(id).copied()?;
-        match expr_shape(self.model(), value) {
+        match expr_shape(self.model(), name) {
             Some(Shape::Class(class)) => classes.ids.get(&class).copied(),
             // The checker sees each class of a name with two classes in a
             // function.
@@ -5568,9 +5567,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The class that `name` reads, which is the name of a class, as
     /// [`Self::class_named`] tells, or the `cls` of the copy of a
     /// `classmethod` that the lowering is in.
-    pub(super) fn class_read(&self, value: &ast::Expr, name: &ast::ExprName) -> Option<ClassId> {
-        self.class_named(value, name)
-            .or_else(|| self.class_of_cls(name))
+    pub(super) fn class_read(&self, name: &ast::ExprName) -> Option<ClassId> {
+        self.class_named(name).or_else(|| self.class_of_cls(name))
     }
 
     /// The class that `name` stands for when it is the `cls` of the copy
