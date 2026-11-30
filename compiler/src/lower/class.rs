@@ -81,10 +81,6 @@ pub(super) struct Classes<'a> {
     /// The function that tells whether a tuple of a class is equal to a
     /// uniform value, by the class.
     pub uniform_eqs: HashMap<ClassId, FuncId>,
-    /// The methods of an order of a dataclass that
-    /// [`Lowering::define_orders`] has yet to write, with the class of
-    /// their objects and their order.
-    pub pending_orders: Vec<(ClassId, CmpOp, FuncId)>,
     /// The function that gives the item of a tuple of a class at an index
     /// that the checker does not know, by the class.
     pub tuple_indexes: HashMap<ClassId, FuncId>,
@@ -5089,7 +5085,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The method `name` of an order of an object of exactly `class`, as
     /// the decorator of a dataclass writes it, and `None` when the object
-    /// has no such method. [`Self::define_orders`] writes its code later.
+    /// has no such method. A later round writes its code.
     pub(super) fn order_method(&self, class: ClassId, name: &str) -> Option<FuncId> {
         let op = COMPARE
             .into_iter()
@@ -5099,23 +5095,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Some(func);
         }
         let func = self.reserve(vec![Rep::Object(class), Rep::Uniform], Rep::Uniform);
-        let mut classes = self.classes.borrow_mut();
-        classes.get_mut(class).orders.insert(op, func);
-        classes.pending_orders.push((class, op, func));
+        (self.classes.borrow_mut().get_mut(class).orders).insert(op, func);
+        // The code reads nothing that changes with the classes.
+        self.define_later(
+            func,
+            true,
+            |_| (),
+            move |this, ()| this.order_body(class, op),
+        );
         Some(func)
-    }
-
-    /// Writes the code of each method of an order of a dataclass that
-    /// [`Self::order_method`] gives. Returns `true` if it writes one,
-    /// `false` otherwise.
-    pub(super) fn define_orders(&self) -> Result<bool, Error> {
-        let pending = std::mem::take(&mut self.classes.borrow_mut().pending_orders);
-        let wrote = !pending.is_empty();
-        for (class, op, func) in pending {
-            let body = self.order_body(class, op)?;
-            self.define(func, true, body);
-        }
-        Ok(wrote)
     }
 
     /// The code of the method of the order `op` of an object of exactly

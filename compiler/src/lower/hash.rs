@@ -189,7 +189,7 @@ impl Lowering<'_, '_> {
         }
         let func = self.reserve(vec![Rep::Uniform], Rep::Hash);
         self.uniform_hash.set(Some(func));
-        self.define_later(func, Self::made_classes, Self::uniform_hash_body);
+        self.define_later(func, false, Self::made_classes, Self::uniform_hash_body);
         func
     }
 

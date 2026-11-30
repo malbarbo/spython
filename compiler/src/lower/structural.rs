@@ -340,6 +340,7 @@ impl Lowering<'_, '_> {
             let node = node.range();
             self.define_later(
                 func,
+                false,
                 move |this| {
                     (this.made_classes().into_iter())
                         .filter(|&class| this.takes(kind, class))

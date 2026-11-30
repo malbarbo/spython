@@ -20,6 +20,8 @@ type Code<'a, 'db> = Rc<dyn Fn(&Lowering<'a, 'db>) -> Result<Option<Vec<Stmt>>, 
 #[derive(Clone)]
 pub(super) struct Late<'a, 'db> {
     func: FuncId,
+    /// `true` for a function with a frame in a traceback.
+    frame: bool,
     /// The code that asked for the function, and `None` for code that
     /// reads nothing of it.
     asker: Option<Asker<'a, 'db>>,
@@ -79,21 +81,23 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     Some(node.range())
                 },
             };
-            self.push_late(func, Some(asker), Some(found), classes, body);
+            self.push_late(func, false, Some(asker), Some(found), classes, body);
         }
         Ok(generated_call(func, args, ret, site))
     }
 
     /// Gives `func` in a later round the code that `body` gives for what
     /// `classes` gives, and writes it again whenever that changes. The code
-    /// reads the parameters as the first locals.
+    /// reads the parameters as the first locals. A function with a `frame`
+    /// has a frame in a traceback.
     pub(super) fn define_later<C: Clone + PartialEq + 'a>(
         &self,
         func: FuncId,
+        frame: bool,
         classes: impl Fn(&Self) -> C + 'a,
         body: impl Fn(&Self, C) -> Result<Vec<Stmt>, Error> + 'a,
     ) {
-        self.push_late(func, None, None, classes, body);
+        self.push_late(func, frame, None, None, classes, body);
     }
 
     /// Adds the [`Late`] function `func`, whose code knows the classes of
@@ -101,6 +105,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn push_late<C: Clone + PartialEq + 'a>(
         &self,
         func: FuncId,
+        frame: bool,
         asker: Option<Asker<'a, 'db>>,
         known: Option<C>,
         classes: impl Fn(&Self) -> C + 'a,
@@ -115,7 +120,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             known.replace(Some(classes.clone()));
             body(this, classes).map(Some)
         });
-        self.late.borrow_mut().push(Late { func, asker, code });
+        self.late.borrow_mut().push(Late {
+            func,
+            frame,
+            asker,
+            code,
+        });
     }
 
     /// Returns `true` if the program has a class or a late function that
@@ -164,7 +174,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
             };
             if let Some(code) = code? {
-                self.define(late.func, false, code);
+                self.define(late.func, late.frame, code);
                 wrote = true;
             }
         }

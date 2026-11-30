@@ -878,6 +878,7 @@ impl Lowering<'_, '_> {
             (self.classes.borrow_mut().normalizers).push((target, seen, func));
             self.define_later(
                 func,
+                false,
                 |this| this.class_count(),
                 move |this, count| Ok(this.normalizer_body(target, seen, count)),
             );
