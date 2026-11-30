@@ -435,8 +435,8 @@ pub(super) struct Declared<'a> {
     /// or the one that it takes, lets `self` escape.
     pub init_escapes: bool,
     /// Each call of a setter on `self` in the own `__init__` of a class of
-    /// [`Kind::Plain`], with the fields that the `__init__` sees.
-    pub init_calls: (Vec<SetterCall>, Vec<String>),
+    /// [`Kind::Plain`].
+    pub init_calls: InitCalls,
     /// The fields that the body of a dataclass or of a class of
     /// [`Kind::Plain`] annotates, in the order of the body.
     pub checked: Checked,
@@ -516,7 +516,7 @@ impl Declared<'_> {
             kind,
             base: None,
             init_escapes: false,
-            init_calls: (Vec::new(), Vec::new()),
+            init_calls: InitCalls::default(),
             checked: Vec::new(),
             implicit: Vec::new(),
             unset: Vec::new(),
@@ -652,9 +652,16 @@ struct PlainForm<'a> {
     /// The fields, of the class or of a base, that the `__init__` may
     /// leave without a value where a read may see them.
     unset: Vec<String>,
-    /// Each call of a setter on `self` in the own `__init__`, with the
-    /// fields that the `__init__` sees.
-    calls: (Vec<SetterCall>, Vec<String>),
+    /// Each call of a setter on `self` in the own `__init__`.
+    calls: InitCalls,
+}
+
+/// Each call of a setter on `self` in an `__init__`, with the fields that
+/// the `__init__` sees.
+#[derive(Default)]
+pub(super) struct InitCalls {
+    pub calls: Vec<SetterCall>,
+    pub fields: Vec<String>,
 }
 
 /// A generic class of the prelude, in the file of its module, with what
@@ -822,7 +829,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let info = class_info(self.model(), def).ok_or_else(|| unsupported(def, "this class"))?;
         let base = self.program_base(def, &info, frozen)?;
         let mut init_escapes = false;
-        let mut init_calls = (Vec::new(), Vec::new());
+        let mut init_calls = InitCalls::default();
         let mut implicit = Vec::new();
         let mut unset = Vec::new();
         let (kind, checked, fields, members, methods) = if self.is_named_tuple(def) {
@@ -1463,12 +1470,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let classes = self.classes.borrow();
         for owner in classes.chain(base) {
             let declared = classes.get(owner);
-            let (calls, fields) = &declared.init_calls;
+            let InitCalls { calls, fields } = &declared.init_calls;
             let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
             for call in calls.iter().filter(|call| call.name == name) {
-                let unset = (&declared.unset[..], declared.init_escapes);
                 let fits = match setter {
-                    Some(setter) => may_override(setter.def, call, &fields, unset)?,
+                    Some(setter) => may_override(
+                        setter.def,
+                        call,
+                        &fields,
+                        &declared.unset,
+                        declared.init_escapes,
+                    )?,
                     None => false,
                 };
                 if !fits {
@@ -5273,10 +5285,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             methods,
             escapes: init.escapes,
             unset: init.unset,
-            calls: (
-                init.calls,
-                fields.iter().map(|name| (*name).to_owned()).collect(),
-            ),
+            calls: InitCalls {
+                calls: init.calls,
+                fields: fields.iter().map(|name| (*name).to_owned()).collect(),
+            },
         })
     }
 

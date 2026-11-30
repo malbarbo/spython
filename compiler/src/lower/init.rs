@@ -88,7 +88,8 @@ pub(super) fn may_override(
     setter: &ast::StmtFunctionDef,
     call: &SetterCall,
     fields: &[&str],
-    (unset, escapes): (&[String], bool),
+    unset: &[String],
+    escapes: bool,
 ) -> Result<bool, Error> {
     let before: HashSet<&str> = (call.before.iter()).map(String::as_str).collect();
     let check = Check::new(setter, fields, None);
