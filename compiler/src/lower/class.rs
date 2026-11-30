@@ -1456,7 +1456,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let (def, kind, checked, implicit, base) = {
                 let classes = self.classes.borrow();
                 let declared = classes.get(class);
-                if declared.kind == Kind::Enum || declared.copy.is_some() {
+                // The value of a member of an `Enum` may make the class of
+                // a tuple before the fields.
+                if matches!(declared.kind, Kind::Enum | Kind::Tuple) || declared.copy.is_some() {
                     continue;
                 }
                 let base = declared.base.map(|base| {
@@ -5954,13 +5956,29 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 literal if is_int_literal(literal) && !str => self.expr(value)?,
                 // `IntEnum` converts a `str` to an `int`.
                 literal if literal.is_string_literal_expr() && !int && !flag => self.expr(value)?,
+                ast::Expr::Tuple(tuple)
+                    if !int && !str && !flag && tuple.elts.iter().all(is_constant_item) =>
+                {
+                    // The tuple has the class of its type in the program,
+                    // whose items may be uniform values.
+                    let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), &**value))
+                    else {
+                        return Err(unsupported(&**value, "a member of an Enum with this value"));
+                    };
+                    let reps: Vec<Rep> = (self.classes.borrow().get(class).fields.iter())
+                        .map(|(_, rep)| *rep)
+                        .collect();
+                    let fields = (tuple.elts.iter().zip(reps))
+                        .map(|(item, rep)| {
+                            let item = self.expr(item)?;
+                            Ok(self.coerce(item, rep).expect("a literal in its item"))
+                        })
+                        .collect::<Result<Vec<_>, Error>>()?;
+                    self.new_tuple(class, fields)
+                }
                 _ => return Err(unsupported(&**value, "a member of an Enum with this value")),
             };
-            let value = match value {
-                Expr::Int(n) => Literal::Int(n),
-                Expr::Str(text) => Literal::Str(text),
-                _ => unreachable!("an int or a str literal"),
-            };
+            let value = literal_of(value);
             if let Literal::Int(n) = value {
                 greatest = Some(greatest.map_or(n, |greatest| greatest.max(n)));
                 // The masks of `enum.py` take a negative member as an
@@ -5990,13 +6008,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // The checker has no members for an `Enum` without them.
         let checked = checked.unwrap_or_default();
         let agrees = checked.len() == members.len()
-            && checked.iter().zip(&members).all(|((name, shape), member)| {
-                *name == member.name
-                    && match (shape, &member.value) {
-                        (Shape::IntLit(a), Literal::Int(b)) => *a == i64::from(*b),
-                        (Shape::StrLit(a), Literal::Str(b)) => a == b,
-                        _ => false,
-                    }
+            && (checked.iter().zip(&members)).all(|((name, shape), member)| {
+                *name == member.name && agrees(shape, &member.value)
             });
         if !agrees {
             return Err(unsupported(
@@ -7050,6 +7063,68 @@ fn find_annotation<'d>(def: &'d ast::StmtClassDef, name: &str) -> Option<&'d ast
 /// The annotation of `name` in the body of `def`, which annotates it.
 fn annotation_of<'d>(def: &'d ast::StmtClassDef, name: &str) -> &'d ast::StmtAnnAssign {
     find_annotation(def, name).expect("an annotation in the body of the class")
+}
+
+/// Returns `true` if `item`, an item of a tuple in the value of a member of
+/// an `Enum`, is a literal of `int`, `float`, `bool` or `str`, `false`
+/// otherwise.
+fn is_constant_item(item: &ast::Expr) -> bool {
+    match item {
+        ast::Expr::UnaryOp(ast::ExprUnaryOp {
+            op: ast::UnaryOp::USub,
+            operand,
+            ..
+        }) => operand.is_number_literal_expr(),
+        _ => {
+            item.is_number_literal_expr()
+                || item.is_string_literal_expr()
+                || item.is_boolean_literal_expr()
+        }
+    }
+}
+
+/// `value`, the lowered value of a member of an `Enum`, a literal or a
+/// tuple of literals, as a [`Literal`].
+fn literal_of(value: Expr) -> Literal {
+    match value {
+        Expr::Int(n) => Literal::Int(n),
+        Expr::Float(x) => Literal::Float(x),
+        Expr::FloatNeg(x) => match *x {
+            Expr::Float(x) => Literal::Float(-x),
+            _ => unreachable!("the minus of a float literal"),
+        },
+        Expr::Bool(b) => Literal::Bool(b),
+        Expr::Str(text) => Literal::Str(text),
+        // A `str` is a uniform value as it is.
+        Expr::Widen { value, .. } => match literal_of(*value) {
+            Literal::Str(text) => Literal::Str(text),
+            literal => Literal::Boxed(Box::new(literal)),
+        },
+        Expr::New { class, fields } => {
+            Literal::Tuple(class, fields.into_iter().map(literal_of).collect())
+        }
+        _ => unreachable!("a literal or a tuple of literals"),
+    }
+}
+
+/// Returns `true` if `shape`, the type that the checker gives the value of
+/// a member, is the type of `value`, `false` otherwise.
+fn agrees(shape: &Shape, value: &Literal) -> bool {
+    match (shape, value) {
+        (shape, Literal::Boxed(value)) => agrees(shape, value),
+        (Shape::IntLit(a), Literal::Int(b)) => *a == i64::from(*b),
+        (Shape::StrLit(a), Literal::Str(b)) => a == b,
+        (Shape::BoolLit(a), Literal::Bool(b)) => a == b,
+        (Shape::Float, Literal::Float(_)) => true,
+        (Shape::Tuple(shapes), Literal::Tuple(_, items)) => {
+            shapes.len() == items.len()
+                && shapes
+                    .iter()
+                    .zip(items)
+                    .all(|(shape, item)| agrees(shape, item))
+        }
+        _ => false,
+    }
 }
 
 /// Returns `true` if `expr` is an `int` literal, or the minus of one,

@@ -140,6 +140,34 @@ impl UniformRepr {
         self.bools(m).ty
     }
 
+    /// Makes the box of `rep`, an `int`, a `float` or a `bool`, before
+    /// the code that starts the module boxes a literal of `rep`.
+    pub fn prepare_box(&mut self, m: &mut ModuleState, rep: Rep) {
+        match rep {
+            Rep::Float => {
+                self.float_type(m);
+            }
+            Rep::Bool => {
+                self.bools(m);
+            }
+            _ => {}
+        }
+    }
+
+    /// The box of a `float`, which [`Self::prepare_box`] made.
+    pub fn float_box(&self) -> TypeIdx {
+        self.float.expect("the box of a float")
+    }
+
+    /// The global of the boxed `value`, which [`Self::prepare_box`] made.
+    pub fn bool_global(&self, value: bool) -> GlobalIdx {
+        let bools = self.bool.as_ref().expect("the boxes of a bool");
+        match value {
+            true => bools.true_,
+            false => bools.false_,
+        }
+    }
+
     fn bools(&mut self, m: &mut ModuleState) -> &Bools {
         self.bool.get_or_insert_with(|| {
             // The field tells the two apart from a `$Float` and from each

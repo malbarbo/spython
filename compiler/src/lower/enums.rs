@@ -711,8 +711,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// Returns `true` if each value of `shape` is a value of `int`,
-    /// `float`, `bool` or `str`, `None` or a member of `class`, `false`
-    /// otherwise.
+    /// `float`, `bool` or `str`, `None`, a member of `class` or a tuple of
+    /// them, `false` otherwise.
     fn finds_member(&self, shape: &Shape, class: ClassId) -> bool {
         match shape {
             Shape::Int
@@ -726,7 +726,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Shape::Instance(member, _) | Shape::EnumMember(member, _) => {
                 self.classes.borrow().ids.get(member) == Some(&class)
             }
-            Shape::Union(shapes) => shapes.iter().all(|shape| self.finds_member(shape, class)),
+            Shape::Union(shapes) | Shape::Tuple(shapes) => {
+                shapes.iter().all(|shape| self.finds_member(shape, class))
+            }
             _ => false,
         }
     }
@@ -735,11 +737,21 @@ impl<'a, 'db> Lowering<'a, 'db> {
 /// The field of a member of a `StrEnum` that holds the `str` of the member.
 pub(super) const OWN: usize = 2;
 
-/// The value of `literal`, the value of a member.
-fn literal(literal: &Literal) -> Expr {
-    match literal {
+/// The value of `value`, the value of a member.
+fn literal(value: &Literal) -> Expr {
+    match value {
         Literal::Int(n) => Expr::Int(*n),
+        Literal::Float(x) => Expr::Float(*x),
+        Literal::Bool(b) => Expr::Bool(*b),
         Literal::Str(text) => Expr::Str(text.clone()),
         Literal::Own(_) => unreachable!("the identity of a member, which is no value"),
+        Literal::Tuple(class, items) => Expr::New {
+            class: *class,
+            fields: items.iter().map(literal).collect(),
+        },
+        Literal::Boxed(value) => Expr::Widen {
+            value: Box::new(literal(value)),
+            rep: Rep::Uniform,
+        },
     }
 }

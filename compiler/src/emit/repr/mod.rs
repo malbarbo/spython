@@ -440,27 +440,89 @@ impl Reprs {
     ) -> GlobalIdx {
         let ty = self.layout.class(class);
         let global = m.global(ty.ref_to(true), &ConstExpr::ref_null(ty.heap_type()));
-        let texts: Vec<Option<GlobalIdx>> = fields
-            .iter()
-            .map(|field| match field {
-                Literal::Str(text) => Some(self.str.literal_global(m, text)),
-                Literal::Own(text) => Some(self.str.own_global(m, text)),
-                Literal::Int(_) => None,
-            })
-            .collect();
+        let mut texts = Vec::new();
+        for field in fields {
+            self.literal_texts(m, field, &mut texts);
+        }
         let mut ins = m.init_value();
-        ins.i32_const(self.layout.id(class));
-        for (field, text) in fields.iter().zip(texts) {
-            match (field, text) {
-                (Literal::Int(value), _) => self.int.init_literal(&mut ins, *value),
-                (Literal::Str(_) | Literal::Own(_), text) => {
-                    let text = text.expect("the global of the text");
-                    ins.global_get(text).ref_as_non_null();
+        self.object_literal(&mut ins, class, fields, &mut texts.into_iter());
+        ins.global_set(global);
+        global
+    }
+
+    /// Adds the global of each `str` of `literal` to `texts`, in the order
+    /// of the items of a tuple, and makes the box of each boxed literal.
+    fn literal_texts(
+        &mut self,
+        m: &mut ModuleState,
+        literal: &Literal,
+        texts: &mut Vec<GlobalIdx>,
+    ) {
+        match literal {
+            Literal::Str(text) => texts.push(self.str.literal_global(m, text)),
+            Literal::Own(text) => texts.push(self.str.own_global(m, text)),
+            Literal::Tuple(_, items) => {
+                for item in items {
+                    self.literal_texts(m, item, texts);
                 }
             }
+            Literal::Boxed(literal) => self.uniform.prepare_box(m, literal.rep()),
+            Literal::Int(_) | Literal::Float(_) | Literal::Bool(_) => {}
         }
-        ins.struct_new(self.layout.exact(class)).global_set(global);
-        global
+    }
+
+    /// Pushes a new object of `class` with the values of `fields`, whose
+    /// `str`s are in the globals of `texts`, in order.
+    fn object_literal(
+        &self,
+        ins: &mut Ins,
+        class: ClassId,
+        fields: &[Literal],
+        texts: &mut impl Iterator<Item = GlobalIdx>,
+    ) {
+        ins.i32_const(self.layout.id(class));
+        for field in fields {
+            self.literal(ins, field, texts);
+        }
+        ins.struct_new(self.layout.exact(class));
+    }
+
+    /// Pushes the value of `literal`, whose `str`s are in the globals of
+    /// `texts`, in order.
+    fn literal(
+        &self,
+        ins: &mut Ins,
+        literal: &Literal,
+        texts: &mut impl Iterator<Item = GlobalIdx>,
+    ) {
+        match literal {
+            Literal::Int(value) => self.int.init_literal(ins, *value),
+            Literal::Float(value) => {
+                ins.f64_const((*value).into());
+            }
+            Literal::Bool(value) => {
+                ins.i32_const(i32::from(*value));
+            }
+            Literal::Str(_) | Literal::Own(_) => {
+                let text = texts.next().expect("the global of the text");
+                ins.global_get(text).ref_as_non_null();
+            }
+            Literal::Tuple(tuple, items) => self.object_literal(ins, *tuple, items, texts),
+            Literal::Boxed(literal) => match **literal {
+                Literal::Int(value) => {
+                    self.int.init_literal(ins, value);
+                    ins.ref_i31();
+                }
+                Literal::Float(value) => {
+                    ins.f64_const(value.into())
+                        .struct_new(self.uniform.float_box());
+                }
+                Literal::Bool(value) => {
+                    ins.global_get(self.uniform.bool_global(value));
+                }
+                _ => unreachable!("a boxed literal of an int, a float or a bool"),
+            },
+        }
     }
 
     /// Takes the function that gives the `str` of an object of each class,

@@ -1438,3 +1438,41 @@ fn an_operator_on_int_flags_of_two_classes_through_an_int_stops() {
     );
     assert_eq!(output.status.code(), Some(1), "exit code");
 }
+
+/// The value of a member may be a tuple of literals, which the class finds
+/// by value.
+#[test]
+fn a_member_of_an_enum_may_have_a_tuple_value() {
+    same_as_cpython(
+        "a_member_of_an_enum_may_have_a_tuple_value",
+        indoc! {r#"
+            from enum import Enum
+
+            class Point(Enum):
+                ORIGIN = (0, 0)
+                UNIT = (1, 1)
+                FAR = (-3, 7)
+
+            class Planet(Enum):
+                MERCURY = (3.303e23, 2.4397e6)
+                EARTH = (5.976e24, 6.37814e6)
+
+            class Mixed(Enum):
+                A = ('a', 1, True, -1.5)
+                B = ('b', 2, False, 0.0)
+
+            class One(Enum):
+                A = (1,)
+                B = (2,)
+
+            class Empty(Enum):
+                NOTHING = ()
+
+            print(Point.UNIT, repr(Point.FAR), Point.FAR.value, Point.FAR.value[1], list(Point))
+            print(repr(Planet.EARTH), Planet((5.976e24, 6.37814e6)), (0, 0) in Point, (2, 2) in Point)
+            print(list(Mixed), Mixed(('a', 1, True, -1.5)), {Mixed.A.value: 1}[('a', 1, True, -1.5)])
+            x, y = Point.FAR.value
+            print(x + y, len(Point.UNIT.value), {Point.UNIT: 1}[Point.UNIT], list(One), Empty(()))
+        "#},
+    );
+}

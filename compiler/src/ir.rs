@@ -1512,20 +1512,30 @@ pub(crate) enum Rep {
 }
 
 /// A literal that a field of a member of an `Enum` holds.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq)]
 pub(crate) enum Literal {
     Int(i32),
+    Float(f64),
+    Bool(bool),
     Str(String),
     /// A `str` of its own with this text, distinct from every other `str`.
     /// It is the identity of a member of a `StrEnum`.
     Own(String),
+    /// A tuple of `class` with these items.
+    Tuple(ClassId, Vec<Literal>),
+    /// An `int`, a `float` or a `bool` as a uniform value.
+    Boxed(Box<Literal>),
 }
 
 impl Literal {
     pub(crate) fn rep(&self) -> Rep {
         match self {
             Literal::Int(_) => Rep::Int,
+            Literal::Float(_) => Rep::Float,
+            Literal::Bool(_) => Rep::Bool,
             Literal::Str(_) | Literal::Own(_) => Rep::Str,
+            Literal::Tuple(class, _) => Rep::Object(*class),
+            Literal::Boxed(_) => Rep::Uniform,
         }
     }
 }
