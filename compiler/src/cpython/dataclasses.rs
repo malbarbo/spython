@@ -42,9 +42,9 @@ pub(crate) fn mutable_default(field: &str) -> (String, String) {
 /// The path of the module `dataclasses` of CPython 3.13 on Linux.
 pub(crate) const DATACLASSES: &str = "/usr/lib/python3.13/dataclasses.py";
 
-/// The frames of `dataclasses.py` that a call of `replace` runs the
-/// `__init__` of the class under, each as the name of its function, its
-/// line and its text.
+/// The frames of `dataclasses.py` under which a call of `replace` runs the
+/// `__init__` of the class, each as the name of its function, its line and
+/// its text.
 pub(crate) const REPLACE_FRAMES: [(&str, usize, &str); 2] = [
     (
         "replace",

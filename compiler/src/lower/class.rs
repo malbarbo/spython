@@ -299,7 +299,8 @@ impl<'a> Classes<'a> {
     }
 
     /// The method `name` of the nearest class in the chain of `class` that
-    /// defines one, together with that class.
+    /// defines one, together with that class. `None` when a dataclass
+    /// nearer to `class` writes the method, or when no class has it.
     pub fn find_method(&self, class: ClassId, name: &str) -> Option<(ClassId, Method<'a>)> {
         for class in self.chain(class) {
             if let Some(method) = self.own_method(class, name) {
@@ -1941,8 +1942,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The method `name` of `class`, which the class defines or takes from
-    /// the nearest class that it descends from, and `None` when no such
-    /// class has a method of the name.
+    /// the nearest class that it descends from. `None` when no such class
+    /// has a method of the name, or when a dataclass nearer to `class`
+    /// writes the method.
     pub(super) fn method(&self, class: ClassId, name: &str) -> Option<Method<'a>> {
         let (owner, method) = self.classes.borrow().find_method(class, name)?;
         let copy = self.classes.borrow().get(owner).copy.clone();
@@ -4670,8 +4672,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The first value of the field at `field` of an object of `class`, a
-    /// dataclass, which the `__init__` leaves alone: the default that the
-    /// class holds. A field without a default gets its value from the
+    /// dataclass, which the `__init__` leaves alone. It is the default that
+    /// the class holds. A field without a default gets its value from the
     /// `__post_init__`, as [`Self::check_post_init_of`] proves, and no read
     /// sees the first one.
     fn class_value(&self, class: ClassId, field: usize) -> Expr {
@@ -5805,8 +5807,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Checks that `def`, a class with a decorator, with `base` or without
     /// a base, has the form of a dataclass that the compiler takes, and
-    /// gives the name and the type of each field of its body, together
-    /// with its methods. `info` is what the checker gives for the class.
+    /// gives the name and the type of each field of its body, the name and
+    /// the type of each `InitVar` of its body, and its methods. `info` is
+    /// what the checker gives for the class.
     fn dataclass_form(
         &self,
         def: &'a ast::StmtClassDef,
@@ -6124,8 +6127,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// name of such a class, and `None` otherwise. `info` is what the
     /// checker gives for the class, and `options` are the options of a
     /// dataclass, and `None` stands for a class without a decorator. A
-    /// dataclass extends a dataclass, frozen as it is, and a class without
-    /// a decorator extends one without a decorator.
+    /// dataclass extends a dataclass, frozen as it is, or a class without a
+    /// decorator and without fields. A class without a decorator extends
+    /// another one, or a dataclass that is not frozen.
     fn program_base(
         &self,
         def: &ast::StmtClassDef,
