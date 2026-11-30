@@ -467,7 +467,8 @@ impl Reprs {
                 }
             }
             Literal::Boxed(literal) => self.uniform.prepare_box(m, literal.rep()),
-            Literal::Int(_) | Literal::Float(_) | Literal::Bool(_) => {}
+            Literal::Unset(Rep::Str) => texts.push(self.str.literal_global(m, "")),
+            Literal::Int(_) | Literal::Float(_) | Literal::Bool(_) | Literal::Unset(_) => {}
         }
     }
 
@@ -521,6 +522,23 @@ impl Reprs {
                     ins.global_get(self.uniform.bool_global(value));
                 }
                 _ => unreachable!("a boxed literal of an int, a float or a bool"),
+            },
+            Literal::Unset(rep) => match rep {
+                Rep::Int => self.int.init_literal(ins, 0),
+                Rep::Float => {
+                    ins.f64_const(0.0.into());
+                }
+                Rep::Bool => {
+                    ins.i32_const(0);
+                }
+                Rep::Str => {
+                    let text = texts.next().expect("the global of the text");
+                    ins.global_get(text).ref_as_non_null();
+                }
+                Rep::Uniform => {
+                    ins.ref_null(uniform::EQ);
+                }
+                _ => unreachable!("an unset field of {rep:?} in a member"),
             },
         }
     }

@@ -2,13 +2,13 @@
 //! prelude.
 
 use ruff_python_ast as ast;
-use ruff_text_size::Ranged;
+use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
 use super::class::{Boundary, generated_call, load_global, param};
 use super::{Error, Lowering, read, unsupported};
 use crate::cpython::Class;
-use crate::cpython::enums::{ENUM, FRAMES, UNIQUE_FRAME};
+use crate::cpython::enums::{ENUM, FRAMES, INIT_FRAMES, UNIQUE_FRAME};
 use crate::ir::{BitOp, ClassId, CmpOp, Expr, FuncId, Literal, LogicOp, Place, Rep, Site, Stmt};
 
 impl<'a, 'db> Lowering<'a, 'db> {
@@ -701,6 +701,53 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .expect("an int as a uniform value")
     }
 
+    /// The call of the `__init__` of `class`, an `Enum`, for each member,
+    /// with the items of its tuple or with its value as the arguments, as
+    /// the `class` statement `def` makes them, in the order of the class.
+    pub(super) fn enum_inits(
+        &self,
+        def: &ast::StmtClassDef,
+        class: ClassId,
+        range: TextRange,
+    ) -> Result<Vec<Stmt>, Error> {
+        let Some(func) = self.method_func(class, "__init__") else {
+            return Ok(Vec::new());
+        };
+        let params = self.funcs.borrow().get(func).params.clone();
+        let site = self.site_with(range, INIT_FRAMES);
+        let values: Vec<Literal> = (self.classes.borrow().get(class).members.iter())
+            .map(|member| member.value.clone())
+            .collect();
+        let mut stmts = Vec::new();
+        for (i, value) in values.iter().enumerate() {
+            let args: Vec<Expr> = match value {
+                Literal::Tuple(_, items) => items.iter().map(literal).collect(),
+                value => vec![literal(value)],
+            };
+            // CPython raises `TypeError` for arguments that the parameters
+            // do not take.
+            if args.len() + 1 != params.len() {
+                return Err(unsupported(
+                    def,
+                    "an __init__ of an Enum with these parameters",
+                ));
+            }
+            let args = (args.into_iter().zip(params.iter().skip(1)))
+                .map(|(arg, rep)| {
+                    self.coerce(arg, *rep).ok_or_else(|| {
+                        unsupported(def, "an __init__ of an Enum with these parameters")
+                    })
+                })
+                .collect::<Result<Vec<_>, Error>>()?;
+            let member = Expr::Member {
+                class,
+                member: u32::try_from(i).expect("fewer than 2^32 members"),
+            };
+            stmts.push(Stmt::Expr(self.call_own(func, member, args, site)));
+        }
+        Ok(stmts)
+    }
+
     /// The test that `a` and `b`, two `str`s, are the same `str`.
     fn same_str(&self, a: Expr, b: Expr) -> Expr {
         let uniform = |value| {
@@ -744,7 +791,7 @@ fn literal(value: &Literal) -> Expr {
         Literal::Float(x) => Expr::Float(*x),
         Literal::Bool(b) => Expr::Bool(*b),
         Literal::Str(text) => Expr::Str(text.clone()),
-        Literal::Own(_) => unreachable!("the identity of a member, which is no value"),
+        Literal::Own(_) | Literal::Unset(_) => unreachable!("a field other than the value"),
         Literal::Tuple(class, items) => Expr::New {
             class: *class,
             fields: items.iter().map(literal).collect(),

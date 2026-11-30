@@ -77,6 +77,24 @@ pub(super) fn check_init<'a>(
     })
 }
 
+/// The fields that `init`, the `__init__` of an `Enum` with `fields`, may
+/// leave without a value at a read of the field, where `self` escapes, or
+/// where it returns. The name and the value of a member have a value when
+/// it starts.
+pub(super) fn check_enum_init<'a>(
+    init: &'a ast::StmtFunctionDef,
+    fields: &'a [&'a str],
+) -> Result<Vec<String>, Error> {
+    let check = Check::new(init, fields, None);
+    let after = check.body(&init.body, Some(HashSet::from(["name", "value"])))?;
+    check.all_assigned(after.as_ref());
+    let unset = check.unset.borrow();
+    Ok((fields.iter())
+        .filter(|name| unset.contains(*name))
+        .map(|name| (*name).to_owned())
+        .collect())
+}
+
 /// The fields of `unset` that `post_init`, the `__post_init__` of a
 /// dataclass with `fields`, may leave without a value at a read of the
 /// field, where `self` escapes, or where it returns. The other fields have

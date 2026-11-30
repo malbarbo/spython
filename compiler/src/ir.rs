@@ -1525,6 +1525,9 @@ pub(crate) enum Literal {
     Tuple(ClassId, Vec<Literal>),
     /// An `int`, a `float` or a `bool` as a uniform value.
     Boxed(Box<Literal>),
+    /// A value of the rep that no read sees, as a field that the
+    /// `__init__` of an `Enum` assigns has before the call.
+    Unset(Rep),
 }
 
 impl Literal {
@@ -1536,6 +1539,7 @@ impl Literal {
             Literal::Str(_) | Literal::Own(_) => Rep::Str,
             Literal::Tuple(class, _) => Rep::Object(*class),
             Literal::Boxed(_) => Rep::Uniform,
+            Literal::Unset(rep) => *rep,
         }
     }
 }

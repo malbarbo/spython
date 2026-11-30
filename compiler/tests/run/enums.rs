@@ -1476,3 +1476,107 @@ fn a_member_of_an_enum_may_have_a_tuple_value() {
         "#},
     );
 }
+
+/// The `__init__` of an `Enum` runs for each member when the class is made,
+/// with the items of a tuple or with the value as its arguments, and gives
+/// the member fields.
+#[test]
+fn the_init_of_an_enum_gives_its_members_fields() {
+    same_as_cpython(
+        "the_init_of_an_enum_gives_its_members_fields",
+        indoc! {r#"
+            from enum import Enum
+
+            class Planet(Enum):
+                MERCURY = (3.303e23, 2.4397e6)
+                EARTH = (5.976e24, 6.37814e6)
+
+                def __init__(self, mass: float, radius: float) -> None:
+                    print('init', mass)
+                    self.mass = mass
+                    self.radius = radius
+
+                def gravity(self) -> float:
+                    return 6.673e-11 * self.mass / (self.radius * self.radius)
+
+            class Coin(Enum):
+                PENNY = 1
+                NICKEL = 5
+
+                def __init__(self, cents: int) -> None:
+                    self.cents = cents
+                    self.label = self.name.lower() + '!'
+
+                def grow(self) -> None:
+                    self.cents += 100
+
+            class Color(Enum):
+                RED = ('r', 255, 0, 0)
+                GREEN = ('g', 0, 255, 0)
+
+                def __init__(self, code: str, r: int, g: int, b: int) -> None:
+                    self.code = code
+                    self.rgb = r * 65536 + g * 256 + b
+                    print('made', code, self)
+
+            print(Planet.EARTH, repr(Planet.EARTH), Planet.EARTH.mass, Planet.EARTH.gravity())
+            print(Planet((5.976e24, 6.37814e6)), list(Planet), Planet.MERCURY.radius)
+            print(Coin.PENNY.label, [c.cents for c in Coin])
+            Coin.PENNY.grow()
+            Coin.NICKEL.cents = 7
+            print(Coin.PENNY.cents, Coin.NICKEL.cents, Coin(5), Color.GREEN.rgb, Color.RED.code)
+        "#},
+    );
+}
+
+/// An exception in the `__init__` of a member comes through the frames of
+/// `enum.py` that make the class.
+#[test]
+fn an_error_in_the_init_of_a_member_shows_the_frames_of_enum() {
+    same_as_cpython(
+        "an_error_in_the_init_of_a_member_shows_the_frames_of_enum",
+        indoc! {r#"
+            from enum import Enum
+
+            class Bad(Enum):
+                A = (1, 0)
+
+                def __init__(self, x: int, y: int) -> None:
+                    self.r = x // y
+        "#},
+    );
+}
+
+#[test]
+fn an_alias_in_an_enum_with_init_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            from enum import Enum
+
+            class E(Enum):
+                A = 1
+                B = 1
+
+                def __init__(self, n: int) -> None:
+                    self.n = n
+        "}),
+        "an alias in an Enum with __init__"
+    );
+}
+
+#[test]
+fn an_init_of_an_enum_that_may_leave_a_field_unset_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            from enum import Enum
+
+            class E(Enum):
+                A = 1
+
+                def __init__(self, n: int) -> None:
+                    if n > 0:
+                        self.n = n
+        "}),
+        "an __init__ of an Enum that may leave a field without a value"
+    );
+}

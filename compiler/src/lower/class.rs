@@ -22,7 +22,9 @@ use super::call::is_module;
 use super::closure::return_body;
 use super::expr::int_literal;
 use super::flow::{imported_name, names_in};
-use super::init::{Base, Init, SetterCall, check_init, check_post_init, may_override};
+use super::init::{
+    Base, Init, SetterCall, check_enum_init, check_init, check_post_init, may_override,
+};
 use super::name_error::may_suggest;
 use super::special::{COMPARE, order_methods};
 use super::{
@@ -456,6 +458,7 @@ impl<'a> Classes<'a> {
             .into_iter()
             .enumerate()
             .map(|(id, class)| UserClass {
+                mutable: class.kind.is_assignable() || class.has_init_fields(),
                 ordered: class.ordered,
                 base: class.base,
                 optional: {
@@ -463,9 +466,8 @@ impl<'a> Classes<'a> {
                     optional.resize(class.fields.len(), false);
                     optional
                 },
-                fields: class.fields.into_iter().map(|(_, rep)| rep).collect(),
+                fields: class.fields.iter().map(|(_, rep)| *rep).collect(),
                 tuple: class.kind.is_tuple(),
-                mutable: class.kind.is_assignable(),
                 unset: *unset.get(id).expect("a class"),
                 members: {
                     let str = self.str_member.is_some() && class.base == self.str_member;
@@ -475,10 +477,16 @@ impl<'a> Classes<'a> {
                                 Literal::Str(text) if str => Some(Literal::Own(text.clone())),
                                 _ => None,
                             };
-                            [Literal::Str(member.name), member.value]
-                                .into_iter()
-                                .chain(own)
-                                .collect()
+                            let mut literals: Vec<Literal> =
+                                [Literal::Str(member.name), member.value]
+                                    .into_iter()
+                                    .chain(own)
+                                    .collect();
+                            // The `__init__` of the class assigns the other
+                            // fields.
+                            let assigned = class.fields.iter().skip(literals.len());
+                            literals.extend(assigned.map(|(_, rep)| Literal::Unset(*rep)));
+                            literals
                         })
                         .collect()
                 },
@@ -784,6 +792,14 @@ pub(super) struct ClassCopy {
 }
 
 impl<'a> Declared<'a> {
+    /// Returns `true` if the class is an `Enum` with `__init__`, which may
+    /// give each member fields after the name and the value, `false`
+    /// otherwise.
+    pub fn has_init_fields(&self) -> bool {
+        self.kind == Kind::Enum
+            && (self.methods.iter()).any(|method| method.def.name.as_str() == "__init__")
+    }
+
     /// The `class` statement of a class that is not the class of a tuple.
     pub fn def(&self) -> &'a ast::StmtClassDef {
         self.statement.expect("a class with a class statement")
@@ -1120,6 +1136,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 _ => None,
             };
             let mut fields = vec![("name".to_owned(), name), ("value".to_owned(), value)];
+            fields.extend(self.enum_init_fields(def, &info, &members, &methods)?);
             match known {
                 KnownClass::IntEnum | KnownClass::IntFlag => base = Some(self.int_member()),
                 KnownClass::StrEnum => {
@@ -1182,6 +1199,56 @@ impl<'a, 'db> Lowering<'a, 'db> {
             self.class_conversion(id, true);
         }
         Ok(())
+    }
+
+    /// The fields that the `__init__` among `methods` of `def`, an `Enum`
+    /// with `members`, assigns, which CPython calls for each member when
+    /// it makes the class. The checker gives them in `info`.
+    fn enum_init_fields(
+        &self,
+        def: &ast::StmtClassDef,
+        info: &ClassInfo,
+        members: &[Member],
+        methods: &[Method<'a>],
+    ) -> Result<Vec<(String, Rep)>, Error> {
+        let Some(init) = (methods.iter()).find(|method| method.def.name.as_str() == "__init__")
+        else {
+            return Ok(Vec::new());
+        };
+        // CPython calls the `__init__` of a new member for an alias too, and
+        // then throws the member away.
+        if members.iter().any(|member| !member.aliases.is_empty()) {
+            return Err(unsupported(def, "an alias in an Enum with __init__"));
+        }
+        let mut fields = Vec::new();
+        for attribute in &info.instance_attributes {
+            let name = attribute.name.as_str();
+            if ["name", "value", "_name_", "_value_"].contains(&name) {
+                return Err(unsupported(
+                    init.def,
+                    "an __init__ that assigns the name or the value",
+                ));
+            }
+            // The module starts each member with a value of the field that
+            // no read sees before the call, which these reps have.
+            let rep = self.rep_of(Some(attribute.shape.clone()));
+            let Some(rep @ (Rep::Int | Rep::Float | Rep::Bool | Rep::Str | Rep::Uniform)) = rep
+            else {
+                return Err(unsupported(init.def, "a field of this type in an Enum"));
+            };
+            fields.push((attribute.name.clone(), rep));
+        }
+        let names: Vec<&str> = ["name", "value"]
+            .into_iter()
+            .chain(fields.iter().map(|(name, _)| name.as_str()))
+            .collect();
+        if !check_enum_init(init.def, &names)?.is_empty() {
+            return Err(unsupported(
+                init.def,
+                "an __init__ of an Enum that may leave a field without a value",
+            ));
+        }
+        Ok(fields)
     }
 
     /// The base of each `IntEnum` and `IntFlag`, which the first call
@@ -2439,25 +2506,31 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // value, as for a split of a union by type.
             let code = Func::new(true, 0, scope.vars.list, Rep::None, body);
             self.lowered.borrow_mut().insert(func.index(), code);
-            // CPython shows the statement from the keyword on, without the
-            // decorator.
-            let start = self.source()[..usize::from(def.name.start())]
-                .rfind("class")
-                .expect("the keyword of a class");
-            let range = TextRange::new(
-                TextSize::try_from(start).expect("a file shorter than 4 GiB"),
-                def.end(),
-            );
             stmts.push(Stmt::Expr(generated_call(
                 func,
                 Vec::new(),
                 Rep::None,
-                self.site(range),
+                self.site(self.statement_range(def)),
             )));
         }
         stmts.extend(mutable);
+        if kind == Kind::Enum {
+            stmts.extend(self.enum_inits(def, class, self.statement_range(def))?);
+        }
         stmts.extend(self.unique_raise(def, class));
         Ok(stmts)
+    }
+
+    /// The range of `def` that CPython shows for the statement, from the
+    /// keyword on, without the decorator.
+    fn statement_range(&self, def: &ast::StmtClassDef) -> TextRange {
+        let start = self.source()[..usize::from(def.name.start())]
+            .rfind("class")
+            .expect("the keyword of a class");
+        TextRange::new(
+            TextSize::try_from(start).expect("a file shorter than 4 GiB"),
+            def.end(),
+        )
     }
 
     /// The code of the body of `def`, the class `class` with `fields`,
@@ -3342,8 +3415,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .filter(|reps| {
                 let classes = self.classes.borrow();
                 reps.iter().all(|rep| {
-                    rep.class()
-                        .is_some_and(|class| classes.get(class).kind.is_assignable())
+                    rep.class().is_some_and(|class| {
+                        let declared = classes.get(class);
+                        declared.kind.is_assignable() || declared.has_init_fields()
+                    })
                 })
             })
             .ok_or_else(|| unsupported(attr, "this target"))
@@ -3379,6 +3454,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // dataclass, whose fields the struct keeps immutable.
         let class = match self.rep_of(expr_shape(self.model(), &*attr.value)) {
             Some(Rep::Object(class)) if self.classes.borrow().get(class).kind.is_assignable() => {
+                class
+            }
+            // A member of an `Enum` with `__init__` takes an assignment to
+            // a field after the name and the value.
+            Some(Rep::Object(class))
+                if self.classes.borrow().get(class).has_init_fields()
+                    && !matches!(attr.attr.as_str(), "name" | "value") =>
+            {
                 class
             }
             _ => return Err(unsupported(attr, "this target")),
@@ -5896,9 +5979,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         for (i, stmt) in def.body.iter().enumerate() {
             let (target, value) = match stmt {
                 ast::Stmt::FunctionDef(method) if self.is_overload(method) => continue,
-                // The class `Enum` defines the special methods.
+                // The class `Enum` defines the special methods. The
+                // `__init__` of an `Enum` gives each member fields.
                 ast::Stmt::FunctionDef(method)
-                    if is_special(&method.name) && !is_conversion(&method.name) =>
+                    if is_special(&method.name)
+                        && !is_conversion(&method.name)
+                        && !(method.name.as_str() == "__init__" && known == KnownClass::Enum) =>
                 {
                     return Err(unsupported(method, "a special method in an Enum"));
                 }
