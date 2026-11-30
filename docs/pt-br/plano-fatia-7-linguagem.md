@@ -1535,6 +1535,215 @@ esta. O `Implements` e o `ClassOf` entram com o primeiro uso, e o
 2. `compiler: dispatch and test the class of an object by its id`
 3. `compiler: dispatch the uniform functions of the emitter by the class id`
 
+### O item 36
+
+O item começou em 30/nov/2026. O usuário decidiu que a classe de um Enum
+vira um valor geral já neste item, e não só nas posições de `for`, `len`,
+`in`, chamada e `[]`. O `$Class` do item 37 pode reaproveitar o objeto.
+
+#### O que já entrou
+
+A classe de um Enum é um objeto de `EnumType`, uma classe do prelude em
+`enum.py` com uma cópia só, em que `M` é uniforme. A primeira leitura de
+`Cor` monta o objeto numa função gerada e o guarda num global, e cada
+leitura seguinte dá o mesmo objeto. O objeto guarda os membros na ordem
+da classe, os valores, e um `dict` por nome e outro por valor. Um
+atributo que não é membro e um método da classe como valor ficam
+recusados, porque são de `type`. O `cls` de um `classmethod` de um Enum
+continua recusado como valor, e entra com o item 37.
+
+Um método do prelude ganha o quadro de uma função do `enum.py` quando
+`FRAMES`, em `cpython/enums.rs`, o lista. Todo `site()` dentro dele dá a
+linha que a tabela diz. Assim `Cor["Z"]` mostra o quadro de
+`__getitem__`, e `Cor(5)` os de `__call__` e de `__new__`. `Cor(v)` aceita
+`v` de `int`, `float`, `bool`, `str` ou `None`, ou um membro da classe,
+que o `dict` acha como o CPython acha, e recusa os outros tipos.
+
+Um apelido é outro nome de um membro, guardado em `Member::aliases`. O
+`@unique` de uma classe com apelido lança o `ValueError` do CPython no
+comando `class`, com o quadro do decorador e o de `unique` no `enum.py`.
+
+O fork do `ty` dá ao `auto()` a contagem dos `auto()` da classe mais 1, e
+o CPython dá o maior valor anterior mais 1. Em `A = 1` seguido de
+`D = auto()`, o checker vê `D` como apelido de `A`. O compilador recusa a
+classe, porque os membros não batem com os do checker, e a correção no
+fork espera a decisão do usuário.
+
+#### O `IntEnum`
+
+O usuário decidiu que um membro de `IntEnum` é um `int` em todo lugar,
+como no CPython. Ele vai para uma variável `int`, para uma `list[int]`,
+para um parâmetro `int` de uma função do aluno e para um `dict` de chaves
+`int`, e guarda a identidade e o `repr`, de modo que `print([N.A])`
+escreve `[<N.A: 1>]` e `isinstance(x, int)` dá `True`.
+
+O membro continua um objeto da sua classe. Toda classe de `IntEnum`
+descende de `IntMember`, uma classe do prelude com os campos `name: str` e
+`value: int`, que são um prefixo dos campos de todo membro. O
+`enum_members` aceita a ordem de bases do `IntEnum`. Como `IntMember` tem
+subclasses, a sua struct não é final, e o teste de que um valor uniforme
+é um membro de `IntEnum` é um `ref.test` nela.
+
+Para a descida, um valor do tipo `N` é um `int`. O `rep_of` de
+`Instance(N)` e de `EnumMember(N, _)` dá o uniforme, e assim as cópias do
+prelude, que se distinguem pela representação, tratam `list[N]` como
+`list[int]`. Os testes de forma tratam `N` como `Shape::Int`, também
+dentro de uma união. Esses testes são `is_number_shape`, `is_int_only`,
+`members` e `member_reps`, `number_reps`, `item_shape`, o
+desempacotamento, `is_str_shape` e `set::plain`. Um embrulho em volta de `expr_shape` não
+bastaria, porque a forma vem também de `declared_shape`, `slot_shape`,
+`named_shape`, `function_info`, `class_info` e `call_target`.
+
+Alguns pontos leem a forma crua:
+
+- a leitura de `.name`, de `.value` e dos métodos de `N`, que vem antes de
+  `number_property` e estreita o uniforme para o objeto de `N`;
+- `x is N.A`, que dá `ref.eq` quando um dos lados é um membro de `IntEnum`
+  ou de `StrEnum`, porque cada membro é um objeto único;
+- `isinstance(x, N)`, o `match` e o teste de classe;
+- `enum_call`, que mantém o uniforme em vez de estreitar para o objeto, e
+  `class_value_attribute`, que alarga o membro, sem o que `-N.A` iria
+  para o `special_neg` de um objeto;
+- os testes do próprio Enum, como `finds_member` e `enum_members`.
+
+A leitura de `self` num método de `N` alarga o objeto para o uniforme.
+`+N.A` estreita para `int` e encaixota de novo, porque o CPython dá `1`.
+`sum(xs, N.A)` fica recusado, porque o CPython devolve o próprio membro
+para uma lista vazia. As funções do prelude que devolvem `int`, como
+`int()`, `abs`, `round` e `range`, já dão um `int` novo, como o CPython.
+
+No emissor, cada caminho do uniforme que hoje reconhece o `int` pelo
+`i31` e o `bool` pelo `$Bool` ganha o caso do `IntMember`, que lê o
+campo `value`:
+
+- `unbox_int`, que hoje dá 0 para um objeto;
+- `is_instance` com `int`, e o `has` de `Expr::Expect`;
+- a verdade do uniforme, que hoje dá `True` a todo objeto;
+- a igualdade e a ordem do uniforme, que hoje comparam um objeto pela
+  identidade, e o `uniform_as_f64`.
+
+O `classes_in` acha as classes pela representação, e o uniforme não
+mostra `N`. Por isso a declaração de uma classe de `IntEnum` declara
+junto as funções de `str` e de `repr` da classe, e o despacho do uniforme
+as acha. O `repr` do membro é `<N.A: 1>`. O `exact_str` e o
+`exact_format` ganham um ramo de `IntEnum` que usa o `str` e o
+`format_int` do `value`, de modo que `format(N.A, "5")` dá `'    1'`. O
+`hash_source` olha a base `IntMember` antes do nome, e o `hash` é o do
+`int`. O `type_name_body` testa `IntMember` antes de `primitive_tests`, e
+`type(N.A).__name__` dá `'N'`.
+
+O prelude classifica um valor pelo `isinstance`, pelo `kind_of` e pelo
+`as_int`, que passam pelos mesmos testes do emissor, e assim `number.py`,
+`percent.py` e `range.py` tratam o membro como `int` sem mudança. `N(v)`
+acha o membro pelo `dict` de valores, cujo `hash` e cuja igualdade são os
+do `int`, e dá `N(True)`, `N(1.0)` e `N(M.A)` como o CPython.
+
+O compilador recusa num `IntEnum` um valor `str`, que o CPython converte
+para `int`, e um `__str__`, `__repr__` ou `__format__` da classe, porque
+`N` não aparece no `classes_in` e as perguntas sobre que métodos do
+programa uma chamada pode alcançar dariam a resposta errada.
+
+#### O `StrEnum`
+
+Um `str` é `Rep::Str`, uma referência a um `$Str`, que é um
+`(array (mut i32))`. Um array não tem subtipo com campos a mais, e assim
+o membro de `StrEnum` não pode ser um `$Str` com o nome junto. A
+identidade do membro passa a ser um array próprio, com o texto do valor
+e distinto de todo outro, e o campo `value` guarda outro array, o `str`
+comum que `S.P.value` dá. O array do membro vem de um caminho novo, e
+não do `literal_global`, que um literal `"p"` do programa divide. Um
+valor do tipo `S` é `Rep::Str`, e os testes de forma tratam `S` como
+`Shape::Str`, como tratam `N` como `Shape::Int`.
+
+Só alguns pontos procuram o membro de um `str`. Uma função do emissor
+procura o array entre os membros de `StrEnum` do programa, pela
+identidade, e dá o membro ou nulo. Um programa sem `StrEnum` não paga
+nada. Os pontos são:
+
+- `repr_of`, em `str.py`, que todo `repr` de um `str` usa e que dá
+  `<S.P: 'p'>` para um membro, também na mensagem de `int(S.P)`, de
+  `float(S.P)` e do `KeyError`;
+- `type(x)` e `isinstance(x, S)`;
+- `.name`, `.value` e os métodos de `S`, que procuram só entre os membros
+  de `S`;
+- `x is S.P`, com o `ref.eq` do `IntEnum`.
+
+O CPython devolve um `str` exato em `str(s)` e nas operações que não
+mudam o texto, e o compilador devolveria o array do membro, cujo `repr`
+seria o do membro. A concatenação, a repetição, a fatia e o índice do
+emissor já copiam, e também o `Expr::Join`, o `join`, os `split`, os
+`strip`, a troca de caixa e o `expandtabs` de `str.py`. Copiam sempre,
+sem testar se o array é de um membro, os ramos que hoje devolvem o
+argumento:
+
+- o `str_of` de um `Rep::Str`, que serve a `str(s)` e a `f"{s}"`;
+- o ramo de `Rep::Str` do `add_str_uniform`;
+- `str_or_none`, em `str.py`;
+- o `format_str` com especificação vazia;
+- `replace` sem ocorrência, `removeprefix` e `removesuffix` sem o afixo,
+  o `zfill` sem preenchimento e o `pad` de `center`, `ljust` e `rjust`.
+
+Como o `is` entre `str` fica recusado, a cópia não muda nada que um
+programa possa ver num `str` comum. O `format` com especificação não
+vazia que não muda o texto, como `format(s, "1")`, e o `partition` sem o
+separador devolvem o próprio membro no CPython, e o código de hoje já
+faz o mesmo.
+
+O compilador recusa num `StrEnum` um valor que não é `str`, que no
+CPython lança `TypeError`, e um `__str__`, `__repr__` ou `__format__` da
+classe, que um `Rep::Str` não teria como chamar. O `auto()` de um
+`StrEnum` dá o nome em minúsculas no `ty`, e o ramo do `auto()` do
+compilador passa a dar o mesmo.
+
+#### O `Flag` e o `IntFlag`
+
+O `Flag` e o `IntFlag` seguem o `enum.py` no prelude em Python. Uma
+combinação que não é membro, como `P.R | P.W`, é um pseudo-membro que o
+primeiro uso cria e que um `dict` por valor guarda, de modo que duas
+combinações iguais são o mesmo objeto. O `repr` é `<P.R|W: 6>`, e a
+iteração dá os membros de uma combinação. O `name` é `str | None`,
+porque `P(0).name` dá `None`.
+
+O `Flag` é estrito, e `P(8)` lança o `ValueError` de `_missing_` com os
+quadros do `enum.py`. O `IntFlag` guarda os bits que não são membros, e
+`Q(8)` dá `<Q: 8>` e `Q.R | 8` dá `<Q.R|8: 12>`.
+
+O usuário decidiu que o `IntFlag` segue o CPython também quando passa
+por um `int`. Os operadores `|`, `&`, `^` e `~`, e as formas com
+atribuição, despacham ao rodar, e `def f(x: int): return ~x` com um
+membro dá `<Q.W|X: 3>`. Cada um desses operadores sobre um uniforme
+testa se um operando é um `IntFlag` e chama o operador do `enum.py`. Só
+um programa com `IntFlag` emite o teste. O resto do `IntFlag` é o do
+`IntEnum`.
+
+O `auto()` de um `Flag` dá as potências de 2. O fork do `ty` dá a
+contagem mais 1, e o compilador recusa o `auto()` num `Flag` até a
+correção do fork, que espera a decisão do usuário.
+
+#### O resto do item
+
+Um membro com valor de tupla e `__init__`, como `TERRA = (5.97e24,
+6.37e6)`, tem os campos que o `__init__` atribui, e o `value` é a tupla.
+
+O `TypedDict` é, ao rodar, um `dict` com chaves `str` e valores na forma
+uniforme. A leitura de uma chave usa o tipo que o `ty` dá a ela.
+
+#### Os commits
+
+1. `compiler: treat IntEnum and StrEnum as int and str in rep_of`
+2. `compiler: read the value of an IntMember in the uniform paths`
+3. `compiler: take IntEnum with members that are ints of the uniform`
+4. `compiler: copy a str where an operation returns its argument`
+5. `compiler: take StrEnum with members that keep an array of their own`
+6. `compiler: take Flag and IntFlag with the pseudo-members of enum.py`
+7. `compiler: dispatch the bit operators of a uniform to IntFlag`
+8. `compiler: take a member of an Enum with a tuple and __init__`
+9. `compiler: take TypedDict as a dict with keys of str`
+
+O commit 2 vem antes do 3, porque a descida sozinha emitiria membros que
+o `unbox_int` lê como 0. Cada commit tira das sondas as que passam a dar
+a saída do CPython.
+
 ## Testes
 
 - Cada parte traz os testes do que compila, em `compiler/tests/run/`, com
