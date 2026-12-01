@@ -12,7 +12,7 @@ use super::call::is_builtins;
 use super::class::{Kind, Objects, generated_call, load_global, widen};
 use super::{Error, Lowering, read, unsupported};
 use crate::cpython::Class;
-use crate::ir::{ClassId, Expr, Literal, Place, Rep, Site, Stmt};
+use crate::ir::{ClassId, Expr, FuncId, Literal, Place, Rep, Site, Stmt};
 
 /// The attributes of a class that its object of `Type` holds.
 pub(super) const TYPE_FIELDS: [&str; 3] = ["__name__", "__qualname__", "__module__"];
@@ -392,25 +392,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let func = match cached {
             Some(func) => func,
             None => {
-                let var = self.vars.borrow_mut().add_unnamed(rep);
-                self.vars.borrow_mut().get_mut(var).flagged = true;
                 let func = self.reserve(Vec::new(), rep);
                 let table = self.new_copy(builtins, Vec::new(), Site::NONE);
-                self.define(
-                    func,
-                    false,
-                    vec![
-                        Stmt::If {
-                            cond: Expr::Defined(var),
-                            then: Vec::new(),
-                            else_: vec![Stmt::Assign {
-                                targets: vec![Place::Global(var)],
-                                value: table,
-                            }],
-                        },
-                        Stmt::Return(Some(load_global(var, rep))),
-                    ],
-                );
+                self.define_lazy_global(func, rep, table);
                 func
             }
         };
@@ -420,6 +404,28 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .and_then(|method| method.func)
             .expect("the method of of Builtins");
         self.call_own(of, table, vec![name], Site::NONE)
+    }
+
+    /// Defines `func`, a function of no parameters, to give a global that
+    /// `value`, of `rep`, sets on the first call.
+    pub(super) fn define_lazy_global(&self, func: FuncId, rep: Rep, value: Expr) {
+        let var = self.vars.borrow_mut().add_unnamed(rep);
+        self.vars.borrow_mut().get_mut(var).flagged = true;
+        self.define(
+            func,
+            false,
+            vec![
+                Stmt::If {
+                    cond: Expr::Defined(var),
+                    then: Vec::new(),
+                    else_: vec![Stmt::Assign {
+                        targets: vec![Place::Global(var)],
+                        value,
+                    }],
+                },
+                Stmt::Return(Some(load_global(var, rep))),
+            ],
+        );
     }
 
     /// The object of `Type` for `class`, a class of the program. The

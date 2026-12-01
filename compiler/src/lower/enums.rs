@@ -5,7 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
-use super::class::{Boundary, generated_call, load_global, param, widen};
+use super::class::{Boundary, generated_call, param, widen};
 use super::{Error, Lowering, read, unsupported};
 use crate::cpython::Class;
 use crate::cpython::enums::{ENUM, FRAMES, INIT_FRAMES, UNIQUE_FRAME};
@@ -49,8 +49,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(func) = self.classes.borrow().get(class).value {
             return generated_call(func, Vec::new(), rep, site);
         }
-        let var = self.vars.borrow_mut().add_unnamed(rep);
-        self.vars.borrow_mut().get_mut(var).flagged = true;
         let func = self.reserve(Vec::new(), rep);
         self.classes.borrow_mut().get_mut(class).value = Some(func);
         let name = self.classes.borrow().get(class).name().to_owned();
@@ -89,21 +87,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .collect(),
             Site::NONE,
         );
-        self.define(
-            func,
-            false,
-            vec![
-                Stmt::If {
-                    cond: Expr::Defined(var),
-                    then: Vec::new(),
-                    else_: vec![Stmt::Assign {
-                        targets: vec![Place::Global(var)],
-                        value,
-                    }],
-                },
-                Stmt::Return(Some(load_global(var, rep))),
-            ],
-        );
+        self.define_lazy_global(func, rep, value);
         generated_call(func, Vec::new(), rep, site)
     }
 
