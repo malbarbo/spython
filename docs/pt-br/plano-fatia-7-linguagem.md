@@ -1839,6 +1839,13 @@ passa a guardar um objeto de `Type` com um id negativo, para o `print`,
 o `is` e o `__name__`. `type(T)` de um `TypedDict` fica recusado, porque
 o CPython dá `typing._TypedDictMeta`.
 
+Na implementação, o `TypedDict` ganhou a subclasse `TypedDictType` de
+`Type`, cujo `type_name` dá `_TypedDictMeta`, e a tabela dos builtins dá
+a ela o módulo `typing`. Assim `type(T)` dá a saída do CPython, também
+quando `T` passa por um valor `object`, onde a recusa não alcançava. O
+objeto tem um intervalo de ids vazio, e o `isinstance` e o `issubclass`
+com ele continuam recusados.
+
 #### `type(x)`
 
 `type(x)` e `x.__class__` são uma função tardia, como o `type_name` de
@@ -1849,9 +1856,10 @@ consulta a tabela pelo `type_name`.
 
 O `type_name` de hoje erra o membro de `StrEnum`, porque devolve `str`
 para todo `Rep::Str` antes de testar o membro, e `"%d" % s` com
-`s: str = S.P` diz `not str`, onde o CPython diz `not S`. O mesmo vale
-para um `Rep::Int` que pode ser um membro de `IntEnum`. Um commit próprio
-corrige isso antes do item, e o `type(x)` usa os mesmos testes. O
+`s: str = S.P` diz `not str`, onde o CPython diz `not S`. Um commit
+próprio corrige isso antes do item, e o `type(x)` usa os mesmos testes.
+O membro de `IntEnum` já saía certo, porque o `int` do programa é
+uniforme e guarda o objeto do membro. O
 `type_name` continua com os textos constantes, e não lê o objeto da
 classe, porque as mensagens de erro do prelude o chamam sobre o
 uniforme, e cada programa que usa um `dict` ganharia o objeto de toda
@@ -1895,6 +1903,16 @@ CPython chama o `m` da classe de `c` e não o da classe de `x`.
 O `cls(...)` dentro de uma cópia de `classmethod` continua uma chamada
 direta, porque o item 34 já faz uma cópia por classe, e nunca passa pelo
 despacho. O `cls` como valor é o global da classe da cópia.
+
+Na implementação, os braços são todas as classes do programa que
+descendem da classe estática, sem a lista tardia. Toda classe já está
+declarada antes do corpo do módulo, e um valor de `type[A]` só guarda
+`A` ou uma descendente, de modo que a lista completa é correta e mais
+simples. Um braço de uma classe que o programa nunca usa custa só o seu
+código. Cada braço liga os argumentos guardados em temporários por
+`held_args`, que faz o `arguments` ler os temporários e o
+`bindings_by_name` ligar pela posição e pelo nome, como o CPython, e não
+pelos nomes que o checker ligou ao `__init__` da classe estática.
 
 #### `isinstance` e `issubclass`
 
@@ -1976,6 +1994,25 @@ oráculo. Eles cobrem:
 
 Os commits 1 e 2 corrigem erros de hoje. Cada commit tira das sondas as
 que passam a dar a saída do CPython.
+
+O commit 1 virou `compiler: give a StrEnum member its class in
+type_name`, porque o `IntEnum` já estava certo. Antes do 6 entrou
+`compiler: make EnumType a subclass of Type`, com o `Expr::ClassId`, que
+o `type(x)` de um valor que pode ser membro de um Enum pedia. O 8 virou
+dois, `compiler: call a class value through the id of its object` e
+`compiler: read the attributes of a class value through its id`, e
+depois dele entrou `compiler: read cls in a copy of a classmethod as its
+class value`. O 10 trata também o `issubclass(x, A)` de um objeto do
+programa, que o pygments escreve depois de `isinstance(x, type)` e que
+lança o `TypeError` do CPython. Por fim, `compiler: call a class value
+that an attribute holds` leva `self.kind(3)`, com `kind` um
+`ClassVar[type[A]]`, à chamada por valor de classe.
+
+Dos testes da lista acima, o `dict` e o `set` de classes esperam o item
+38, porque o compilador ainda não tem chave de objeto, e o `hash(A)` e o
+`id(A)` ficam recusados até lá. A lista de classes, o `isinstance(x,
+type)` e os outros casos estão em `classes.rs`, `isinstance.rs`,
+`enums.rs` e `dict.rs`.
 
 ## Testes
 
