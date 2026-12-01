@@ -2119,6 +2119,12 @@ impl Reprs {
 
     /// Pops a `str`, an `int` `start` and a `stop`, and pushes the slice of
     /// the `str` between the two.
+    /// Pops a `str` and pushes the `bool` of whether it is a member of a
+    /// `StrEnum`.
+    pub fn is_own_str(&self, f: &mut FuncState) {
+        self.str.is_own(f);
+    }
+
     /// Pops a `str` and pushes it, or a copy of it when it is a member of a
     /// `StrEnum`.
     pub fn plain(&mut self, m: &mut ModuleState, f: &mut FuncState) {

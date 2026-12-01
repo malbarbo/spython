@@ -917,6 +917,8 @@ pub(crate) enum Expr {
     /// The value, a `str`, or a copy of it when it is a member of a
     /// `StrEnum`, whose identity is the member.
     Plain(Box<Expr>),
+    /// Whether the value, a `str`, is a member of a `StrEnum`.
+    IsOwnStr(Box<Expr>),
     /// The `hash` of the value, as CPython gives it.
     Hash(Box<Expr>),
     /// A `hash` as an `int`, for the builtin `hash`. A `hash` outside 31
@@ -1687,7 +1689,8 @@ impl Expr {
             | Expr::Compare(..)
             | Expr::Chain { .. }
             | Expr::UniformEq { .. }
-            | Expr::InRepr(_) => Rep::Bool,
+            | Expr::InRepr(_)
+            | Expr::IsOwnStr(_) => Rep::Bool,
             Expr::None => Rep::None,
             Expr::NotImplemented => Rep::Uniform,
             Expr::Load { rep, .. }
@@ -1879,6 +1882,7 @@ impl Expr {
             | Expr::ParseFloat(value)
             | Expr::Hash(value)
             | Expr::Plain(value)
+            | Expr::IsOwnStr(value)
             | Expr::HashAsInt { value, .. }
             | Expr::HashShift(value)
             | Expr::CodePointIs { operand: value, .. }

@@ -1794,6 +1794,10 @@ impl<'a> Emitter<'a> {
                 self.expr(f, value);
                 self.reprs.hash(&mut self.m, f, value.rep());
             }
+            Expr::IsOwnStr(value) => {
+                self.expr(f, value);
+                self.reprs.is_own_str(f);
+            }
             Expr::Plain(value) => {
                 self.expr(f, value);
                 self.reprs.plain(&mut self.m, f);

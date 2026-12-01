@@ -1511,7 +1511,7 @@ impl<'a> Lowering<'a, '_> {
         range: TextRange,
     ) -> Result<Expr, Error> {
         match lowered.rep() {
-            Rep::Str => Ok(copied(lowered, self.site(range))),
+            Rep::Str => Ok(plain(lowered)),
             Rep::Int | Rep::Float | Rep::Bool => Ok(Expr::StrOf {
                 operand: Box::new(lowered),
                 site: self.site(range),
@@ -2779,19 +2779,14 @@ pub(super) fn push_literal(parts: &mut Vec<Expr>, text: &str) {
 
 /// The `str` that `parts` give together, which may raise at `site`. An
 /// empty literal adds nothing, and a join of more than one part makes a new
-/// `str`, so each part goes without the copy of [`copied`]. A part alone
+/// `str`, so each part goes without [`Expr::Plain`]. A part alone
 /// is the result, as a field alone is in CPython.
 pub(super) fn joined(mut parts: Vec<Expr>, site: Site) -> Expr {
     parts.retain(|part| !matches!(part, Expr::Str(text) if text.is_empty()));
     if parts.len() > 1 {
         let parts = (parts.into_iter())
             .map(|part| match part {
-                Expr::Slice {
-                    value,
-                    start: None,
-                    stop: None,
-                    ..
-                } => *value,
+                Expr::Plain(value) => *value,
                 part => part,
             })
             .collect();
@@ -2800,23 +2795,12 @@ pub(super) fn joined(mut parts: Vec<Expr>, site: Site) -> Expr {
     parts.pop().unwrap_or_else(|| Expr::Str(String::new()))
 }
 
-/// A copy of `value`, a `str`, which may raise at `site`. The `str` of a
-/// member of a `StrEnum` is a plain `str`, not the member. A literal and a
-/// copy need no copy.
-fn copied(value: Expr, site: Site) -> Expr {
+/// `value`, a `str`, as a `str` that is not a member of a `StrEnum`. A
+/// literal is no member.
+fn plain(value: Expr) -> Expr {
     match value {
-        Expr::Str(_)
-        | Expr::Slice {
-            start: None,
-            stop: None,
-            ..
-        } => value,
-        value => Expr::Slice {
-            value: Box::new(value),
-            start: None,
-            stop: None,
-            site,
-        },
+        Expr::Str(_) | Expr::Plain(_) => value,
+        value => Expr::Plain(Box::new(value)),
     }
 }
 

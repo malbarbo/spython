@@ -1,7 +1,7 @@
 """The functions of `str`.
 
-A function that gives its argument unchanged gives a copy, `s[:]`. A member of a `StrEnum` is a
-`str` of its own, and the result is a plain `str`. `partition` and `rpartition` give `s` itself in
+A function that gives its argument unchanged gives `plain(s)`. A member of a `StrEnum` is a `str`
+of its own, and the result is a plain `str`. `partition` and `rpartition` give `s` itself in
 their tuple, as CPython does.
 """
 
@@ -24,6 +24,7 @@ from __spython_prelude__.intrinsics import (
     is_xid_start,
     lower_at,
     member_repr,
+    plain,
     stop,
     title_at,
     upper_at,
@@ -92,7 +93,7 @@ def repr_or_none(s: str | None) -> str:
 def str_or_none(s: str | None) -> str:
     if s is None:
         return "None"
-    return s[:]
+    return plain(s)
 
 
 def upper(s: str) -> str:
@@ -304,7 +305,7 @@ def replace(s: str, old: str, new: str, count: int | None = None) -> str:
             else:
                 i += 1
     if k == 0:
-        return s[:]
+        return plain(s)
     b = builder_new(n + k * (len(new) - m))
     at = 0
     done = 0
@@ -498,13 +499,13 @@ def put_range(b: StrBuilder, at: int, t: str, start: int, end: int) -> int:
 def removeprefix(s: str, prefix: str) -> str:
     if startswith(s, prefix, None, None):
         return s[len(prefix) :]
-    return s[:]
+    return plain(s)
 
 
 def removesuffix(s: str, suffix: str) -> str:
     if endswith(s, suffix, None, None):
         return s[: len(s) - len(suffix)]
-    return s[:]
+    return plain(s)
 
 
 def strip(s: str, chars: str | None = None) -> str:
@@ -757,7 +758,7 @@ def rjust(s: str, width: int, fillchar: str | None = None) -> str:
 def zfill(s: str, width: int) -> str:
     n = len(s)
     if n >= width:
-        return s[:]
+        return plain(s)
     zeros = width - n
     b = builder_new(width)
     i = 0
@@ -825,7 +826,7 @@ def fill_code_point(fillchar: str | None) -> int:
 def pad(s: str, left: int, right: int, fill: int) -> str:
     """`s` with `left` code points `fill` before it and `right` after it."""
     if left <= 0 and right <= 0:
-        return s[:]
+        return plain(s)
     left = max(left, 0)
     right = max(right, 0)
     n = len(s)

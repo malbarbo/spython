@@ -260,10 +260,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let count = self.classes.borrow().get(class).members.len();
         let rep = Rep::ObjectOrNone(class);
-        let mut body: Vec<Stmt> = (0..count)
-            .map(|i| Stmt::If {
-                cond: self.same_str(param(0, Rep::Str), self.member_value(class, i)),
-                then: vec![Stmt::Return(Some(
+        let none = || {
+            self.coerce(Expr::None, rep)
+                .expect("None as an object or None")
+        };
+        let mut body = vec![Stmt::If {
+            cond: Expr::Not(Box::new(Expr::IsOwnStr(Box::new(param(0, Rep::Str))))),
+            then: vec![Stmt::Return(Some(none()))],
+            else_: Vec::new(),
+        }];
+        body.extend((0..count).map(|i| Stmt::If {
+            cond: self.same_str(param(0, Rep::Str), self.member_value(class, i)),
+            then: vec![Stmt::Return(Some(
                     self.coerce(
                         Expr::Member {
                             class,
@@ -273,13 +281,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     )
                     .expect("a member as an object or None"),
                 ))],
-                else_: Vec::new(),
-            })
-            .collect();
-        body.push(Stmt::Return(Some(
-            self.coerce(Expr::None, rep)
-                .expect("None as an object or None"),
-        )));
+            else_: Vec::new(),
+        }));
+        body.push(Stmt::Return(Some(none())));
         let func = self.generated(vec![Rep::Str], rep, body);
         self.classes.borrow_mut().str_members.insert(class, func);
         func

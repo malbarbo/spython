@@ -4,7 +4,13 @@ an `int`, a `float` and a `str` with it, for `format`, an f-string and `str.form
 `Python/pystrtod.c`. A character of a format is its code point here, and 0 stands for none."""
 
 from __spython_prelude__.builtins import in_base
-from __spython_prelude__.intrinsics import code_point, decimal_value, float_digits, stop
+from __spython_prelude__.intrinsics import (
+    code_point,
+    decimal_value,
+    float_digits,
+    plain,
+    stop,
+)
 from __spython_prelude__.str import chr_of, upper
 
 
@@ -465,8 +471,8 @@ def short(
 def format_str(s: str, text: str) -> str:
     """`format(s, text)`, as `format_string_internal` writes it."""
     if len(text) == 0:
-        # A copy, since a member of a `StrEnum` is a `str` of its own.
-        return s[:]
+        # A member of a `StrEnum` is a `str` of its own.
+        return plain(s)
     spec = parse(text, "str", 115, 60)
     if spec.kind != 115:  # s
         return unknown(spec.kind, "str")
