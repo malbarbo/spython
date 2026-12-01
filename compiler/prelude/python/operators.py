@@ -91,6 +91,14 @@ def equal[T, U](a: T, b: U, op: Op) -> object:
     return r
 
 
+def ne_of(eq: object) -> object:
+    """The value of `object.__ne__` of CPython from the value `eq` of
+    `__eq__`, `NotImplemented` when `eq` is, and `not eq` otherwise."""
+    if eq is NotImplemented:
+        return eq
+    return not eq
+
+
 def unsupported[T, U](symbol: str, a: T, b: U) -> str:
     """The message of the `TypeError` of the operator of `symbol` on `a` and
     `b`."""

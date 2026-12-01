@@ -10,7 +10,7 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape, function_info};
 use super::class::{generated_call, param, switch, try_switch, widen};
 use super::enums::VALUE;
 use super::expr::bit_op;
-use super::{Lowering, arg_rep, read, unsupported};
+use super::{Lowering, arg_rep, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ClassId, CmpOp, Expr, FuncId, Rep, Site, Stmt};
@@ -762,28 +762,12 @@ impl Lowering<'_, '_> {
         // gives it, and the `not` of the result otherwise.
         let finish = |call: Expr| {
             if !not {
-                return uniform(call);
+                return Ok(uniform(call));
             }
             if !self.not_implemented.borrow().contains(&func) {
-                return uniform(Expr::Not(Box::new(call)));
+                return Ok(uniform(Expr::Not(Box::new(call))));
             }
-            let mut stmts = Vec::new();
-            let held = self.hold(&mut stmts, call);
-            let eq = Expr::Narrow {
-                value: Box::new(read(held)),
-                rep: Rep::Bool,
-            };
-            Expr::Block {
-                stmts,
-                value: Box::new(Expr::IfElse {
-                    cond: Box::new(Expr::Is(
-                        Box::new(read(held)),
-                        Box::new(Expr::NotImplemented),
-                    )),
-                    then: Box::new(Expr::NotImplemented),
-                    else_: Box::new(uniform(Expr::Not(Box::new(eq)))),
-                }),
-            }
+            self.prelude_call_at("operators", "ne_of", vec![uniform(call)], Site::NONE)
         };
         let receiver = self.receiver(func);
         let builtin = self.is_builtin(Rep::Object(receiver));
@@ -796,7 +780,7 @@ impl Lowering<'_, '_> {
                 )
             };
             let eq = Expr::Compare(uniform(object), vec![(CmpOp::Eq, *uniform(value))]);
-            return Ok(finish(eq));
+            return finish(eq);
         }
         if self.tests_operand(func, value.rep()) {
             let (cond, arg) = match param {
@@ -828,7 +812,7 @@ impl Lowering<'_, '_> {
             let call = self.call_operator(node, func, object, arg, site)?;
             return Ok(Expr::IfElse {
                 cond: Box::new(cond),
-                then: Box::new(finish(call)),
+                then: Box::new(finish(call)?),
                 else_: Box::new(Expr::NotImplemented),
             });
         }
@@ -852,7 +836,7 @@ impl Lowering<'_, '_> {
             _ => value,
         };
         match self.call_operator(node, func, object, value, site) {
-            Ok(call) => Ok(finish(call)),
+            Ok(call) => finish(call),
             Err(_) if builtin => Ok(Expr::NotImplemented),
             Err(error) => Err(error),
         }

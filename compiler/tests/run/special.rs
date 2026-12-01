@@ -2018,6 +2018,43 @@ fn not_implemented_passes_a_comparison_on() {
     );
 }
 
+/// `!=` without `__ne__` between objects of classes whose `__eq__` may
+/// give `NotImplemented` passes that value on, both from the function of
+/// the operands of one class and from the protocol of the prelude.
+#[test]
+fn ne_passes_not_implemented_between_objects() {
+    let a = indoc! {"
+        class A:
+            def __init__(self, x: int) -> None:
+                self.x = x
+
+            def __eq__(self, other: object) -> bool:
+                if not isinstance(other, A):
+                    return NotImplemented
+                return self.x == other.x
+    "};
+    same_as_cpython(
+        "ne_passes_not_implemented_of_one_class",
+        &format!("{a}print(A(1) != A(2), A(1) != A(1))\n"),
+    );
+    same_as_cpython(
+        "ne_passes_not_implemented_of_two_classes",
+        &format!(
+            "{a}{}",
+            indoc! {"
+                class B:
+                    def __eq__(self, other: object) -> bool:
+                        return NotImplemented
+
+                print(A(1) != A(2), A(1) != B(), B() != A(1))
+                xs: list[A | B] = [A(1), B(), A(2)]
+                for x in xs:
+                    print(x != A(1), x != B())
+            "}
+        ),
+    );
+}
+
 /// The checker gives a call of `__eq__` the declared `bool`, and the
 /// method may give `NotImplemented` in its place.
 #[test]
