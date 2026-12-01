@@ -64,36 +64,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             && self.is_typed_dict_name(&class.name)
     }
 
-    /// Returns `true` if `attr` is an attribute of `class`, a class of the
-    /// program, a builtin or a `TypedDict`, that its object of `Type`
-    /// holds, `false` otherwise.
-    pub(super) fn is_value_field(&self, attr: &ast::ExprAttribute, class: &CheckerClass) -> bool {
-        let id = self.classes.borrow().ids.get(class).copied();
-        match id {
-            Some(id) => self.is_type_field(attr, id),
-            None => {
-                TYPE_FIELDS.contains(&attr.attr.as_str())
-                    && (self.is_builtin_class(class) || self.is_typed_dict_class(class))
-            }
-        }
-    }
-
-    /// Returns `true` if `attr` is an attribute of `class` that its object
-    /// of `Type` holds, `false` otherwise.
-    pub(super) fn is_type_field(&self, attr: &ast::ExprAttribute, class: ClassId) -> bool {
-        TYPE_FIELDS.contains(&attr.attr.as_str()) && self.has_value(class)
-    }
-
-    /// The value of `attr`, an attribute that [`Self::is_type_field`]
-    /// accepts, in `object`, the object of a class.
-    pub(super) fn type_field(
-        &self,
-        attr: &ast::ExprAttribute,
-        object: Expr,
-    ) -> Result<Expr, Error> {
-        self.stored_attribute(attr, object, self.type_class())
-    }
-
     /// The value of `class`, a class of the program that
     /// [`Self::has_value`] accepts, read at `site`.
     pub(super) fn value_of_class(&self, class: ClassId, site: Site) -> Expr {
@@ -170,12 +140,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         attr: &ast::ExprAttribute,
         found: (ClassId, bool),
     ) -> Result<Expr, Error> {
-        if self.is_type_field(attr, found.0) {
-            return self.type_field(attr, self.expr(&attr.value)?);
-        }
-        let site = self.site(attr.range());
         self.switch_on_class((&attr.value, None), found, expr, |arm, _| {
-            self.class_attribute_value(attr, arm, site).map(Ok)
+            self.class_attribute_value(attr, arm).map(Ok)
         })
     }
 

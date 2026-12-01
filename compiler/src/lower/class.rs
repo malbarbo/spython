@@ -2861,17 +2861,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
         name: &ast::ExprName,
         class: ClassId,
     ) -> Result<Expr, Error> {
-        let value = self.class_attribute_value(attr, class, self.site(name.range()))?;
+        let value = self.class_attribute_value(attr, class)?;
         self.after(Binding::Class(class), name, value)
     }
 
     /// [`Self::class_attribute`] without the test that the name of the
-    /// class has a value, which a read of the class at `site` needs.
+    /// class has a value.
     pub(super) fn class_attribute_value(
         &self,
         attr: &ast::ExprAttribute,
         class: ClassId,
-        site: Site,
     ) -> Result<Expr, Error> {
         let member = self
             .classes
@@ -2882,9 +2881,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .position(|member| member.is_named(&attr.attr));
         let value = match member {
             Some(member) => Expr::member(class, member),
-            None if self.is_type_field(attr, class) => {
-                self.type_field(attr, self.value_of_class(class, site))?
-            }
             None => {
                 let inherited = (self.classes.borrow())
                     .inherited(class, attr.attr.as_str())

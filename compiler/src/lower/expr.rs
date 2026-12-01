@@ -6,6 +6,7 @@ use ty_python_semantic::HasType;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, widen};
+use super::class_value::TYPE_FIELDS;
 use super::generator::Consume;
 use super::set::Other;
 use super::structural::{Kind, Method, Structure};
@@ -243,6 +244,16 @@ impl<'a> Lowering<'a, '_> {
                             let site = self.site(attr.range());
                             let result = expr_shape(self.model(), expr);
                             self.type_of(self.expr(value)?, value, result, site)
+                        }
+                        // The object of `Type` for a class holds the
+                        // attributes that name the class.
+                        value
+                            if TYPE_FIELDS.contains(&attr.attr.as_str())
+                                && let Some(Rep::Object(class)) =
+                                    self.rep_of(expr_shape(self.model(), value))
+                                && self.is_class_object(class) =>
+                        {
+                            self.stored_attribute(attr, self.expr(value)?, self.type_class())
                         }
                         ast::Expr::Name(name) if let Some(class) = self.class_read(name) => {
                             self.class_attribute(attr, name, class)

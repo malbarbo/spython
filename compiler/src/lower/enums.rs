@@ -125,9 +125,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some((*id, member))
         });
         let Some((class, member)) = member else {
-            if self.is_value_field(attr, class) {
-                return self.type_field(attr, self.expr(value)?);
-            }
             return Err(unsupported(attr, "this attribute of a class"));
         };
         Ok(Expr::after(self.expr(value)?, Expr::member(class, member)))
