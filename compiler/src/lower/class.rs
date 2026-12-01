@@ -28,6 +28,7 @@ use super::init::{
 };
 use super::name_error::may_suggest;
 use super::special::{COMPARE, order_methods};
+use super::tuple::is_literal;
 use super::{
     Comprehension, HashSet, Held, Lowering, Scope, Sig, TypeArg, Unit, Vars, func_params,
     params_of, read, read_held, unsupported,
@@ -6060,7 +6061,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 // `IntEnum` converts a `str` to an `int`.
                 literal if literal.is_string_literal_expr() && !int && !flag => self.expr(value)?,
                 ast::Expr::Tuple(tuple)
-                    if !int && !str && !flag && tuple.elts.iter().all(is_constant_item) =>
+                    if !int
+                        && !str
+                        && !flag
+                        && tuple
+                            .elts
+                            .iter()
+                            .all(|item| is_literal(item) || item.is_string_literal_expr()) =>
                 {
                     // The tuple has the class of its type in the program,
                     // whose items may be uniform values.
@@ -7246,24 +7253,6 @@ fn find_annotation<'d>(def: &'d ast::StmtClassDef, name: &str) -> Option<&'d ast
 /// The annotation of `name` in the body of `def`, which annotates it.
 fn annotation_of<'d>(def: &'d ast::StmtClassDef, name: &str) -> &'d ast::StmtAnnAssign {
     find_annotation(def, name).expect("an annotation in the body of the class")
-}
-
-/// Returns `true` if `item`, an item of a tuple in the value of a member of
-/// an `Enum`, is a literal of `int`, `float`, `bool` or `str`, `false`
-/// otherwise.
-fn is_constant_item(item: &ast::Expr) -> bool {
-    match item {
-        ast::Expr::UnaryOp(ast::ExprUnaryOp {
-            op: ast::UnaryOp::USub,
-            operand,
-            ..
-        }) => operand.is_number_literal_expr(),
-        _ => {
-            item.is_number_literal_expr()
-                || item.is_string_literal_expr()
-                || item.is_boolean_literal_expr()
-        }
-    }
 }
 
 /// `value`, the lowered value of a member of an `Enum`, a literal or a

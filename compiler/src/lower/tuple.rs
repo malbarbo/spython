@@ -1362,10 +1362,10 @@ impl Lowering<'_, '_> {
     }
 }
 
-/// Returns `true` if `index` is a number or a `bool` in the text, which
+/// Returns `true` if `expr` is a number or a `bool` in the text, which
 /// runs no code, `false` otherwise.
-fn is_literal(index: &ast::Expr) -> bool {
-    match index {
+pub(super) fn is_literal(expr: &ast::Expr) -> bool {
+    match expr {
         ast::Expr::NumberLiteral(_) | ast::Expr::BooleanLiteral(_) => true,
         ast::Expr::UnaryOp(ast::ExprUnaryOp {
             op: ast::UnaryOp::USub,
