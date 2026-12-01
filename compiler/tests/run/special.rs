@@ -1618,3 +1618,67 @@ fn a_function_of_math_takes_the_float_of_an_object() {
         "},
     );
 }
+
+/// `round(x)` and `round(x, None)` call the `__round__` of the object
+/// without an argument, which takes its default, and `round(x, n)` calls
+/// it with `n`.
+#[test]
+fn round_calls_dunder_round() {
+    same_as_cpython(
+        "round_calls_dunder_round",
+        indoc! {"
+            class R:
+                def __init__(self, x: float) -> None:
+                    self.x = x
+
+                def __round__(self, n: int | None = None) -> 'R':
+                    print('round', n)
+                    if n is None:
+                        return R(round(self.x))
+                    return R(round(self.x, n))
+
+                def __repr__(self) -> str:
+                    return 'R(' + str(self.x) + ')'
+
+            class S(R):
+                pass
+
+            class T:
+                def __round__(self) -> int:
+                    return 7
+
+            class U(T):
+                def __round__(self) -> int:
+                    return -7
+
+            def g(n: int) -> int:
+                print('g', n)
+                return n
+
+            print(round(R(2.567)), round(R(2.567), None), round(R(2.567), 2), round(R(1.5), g(1)))
+            u: T = U()
+            print(round(S(1.0)), round(S(2.5), 0), round(T()), round(u, None) + 1, round(R(1.25), True))
+        "},
+    );
+}
+
+/// CPython passes the digits to `__round__` as they are, so an object of a
+/// class with `__index__` would reach a parameter of `int` unconverted.
+#[test]
+fn round_of_an_object_to_digits_of_an_object_is_unsupported() {
+    let source = indoc! {"
+        class I:
+            def __index__(self) -> int:
+                return 1
+
+        class T:
+            def __round__(self, n: int) -> int:
+                return n
+
+        print(round(T(), I()))
+    "};
+    assert_eq!(
+        unsupported_at(source),
+        ("round to this number of digits".to_owned(), "I()")
+    );
+}

@@ -9,7 +9,7 @@ use ty_python_semantic::types::lowering::{
 };
 use ty_python_semantic::{Db, SemanticModel};
 
-use super::class::{generated_call, param};
+use super::class::{generated_call, param, widen};
 use super::expr::float_value;
 use super::iterators::builtin_collection;
 use super::structural::Method;
@@ -648,6 +648,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let operand = self.expr(arg)?;
         let site = self.site(call.range());
         match (operand.rep(), digits) {
+            (Rep::Object(_), digits) => self.special_round(call, operand, digits),
             (Rep::Int | Rep::Bool, None) => self.int_value(operand, arg),
             (Rep::Int | Rep::Bool, Some(digits)) => Ok(Expr::IntRound {
                 operand: Box::new(self.int_value(operand, arg)?),
@@ -675,7 +676,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 | Rep::None
                 | Rep::StrOrNone
                 | Rep::Uniform
-                | Rep::Object(_)
                 | Rep::ObjectOrNone(_)
                 | Rep::Array(_)
                 | Rep::Hash
@@ -683,6 +683,65 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 _,
             ) => Err(unsupported(arg, "round of this type")),
         }
+    }
+
+    /// `round(x)` or `round(x, digits)` of `call`, where `object` is the
+    /// value of `x`, which calls the `__round__` of the class of the object
+    /// without an argument, or with `digits`. CPython passes `digits` to
+    /// the method as it is, so it has to be an `int`.
+    fn special_round(
+        &self,
+        call: &ast::ExprCall,
+        object: Expr,
+        digits: Option<&ast::Expr>,
+    ) -> Result<Expr, Error> {
+        let class = object.rep().class().expect("an object");
+        let method = self
+            .method(class, "__round__")
+            .ok_or_else(|| unsupported(call, "round of this type"))?;
+        let func = self.method_slot(class, method);
+        let sig = self.funcs.borrow().get(func).clone();
+        let mut given = match digits {
+            Some(digits) => {
+                let value = self.expr(digits)?;
+                if !matches!(value.rep(), Rep::Int | Rep::Bool) && !self.is_int_only(digits) {
+                    return Err(unsupported(digits, "round to this number of digits"));
+                }
+                vec![value]
+            }
+            None => Vec::new(),
+        }
+        .into_iter();
+        let mut args = vec![widen(object, self.self_rep(func))];
+        for (rep, default) in sig.params.iter().zip(&sig.defaults).skip(1) {
+            let arg = match (given.next(), default) {
+                (Some(value), _) => self.coerce(value, *rep),
+                (None, Some(var)) => Some(Expr::Load {
+                    place: Place::Global(*var),
+                    rep: *rep,
+                    check: None,
+                }),
+                (None, None) => None,
+            };
+            args.push(
+                arg.ok_or_else(|| unsupported(call, "a call of __round__ with these arguments"))?,
+            );
+        }
+        if given.next().is_some() {
+            return Err(unsupported(
+                call,
+                "a call of __round__ with these arguments",
+            ));
+        }
+        let value = Expr::Call {
+            func,
+            args,
+            order: None,
+            rep: sig.ret,
+            site: self.call_site(func, call),
+            check: None,
+        };
+        self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)))
     }
 
     /// The number of digits of `round`, an `int` or a `bool`.

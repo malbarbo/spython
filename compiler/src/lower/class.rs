@@ -2100,8 +2100,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `__int__` give an `int`, `__float__` a `float` and `__bool__` a
     /// `bool`. `__contains__` takes a value and gives a `bool`, `__getitem__`
     /// takes a key, and `__setitem__` takes a key and a value and gives
-    /// `None`. `__format__` takes a `str` and gives a `str`. `__call__` takes
-    /// any parameters.
+    /// `None`. `__format__` takes a `str` and gives a `str`. `__call__` and
+    /// `__round__` take any parameters.
     fn check_special(&self, class: ClassId, method: Method<'a>) -> Result<(), Error> {
         let name = method.def.name.as_str();
         let funcs = self.funcs.borrow();
@@ -2162,7 +2162,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Ok(());
         }
         let other = match name {
-            "__call__" => return Ok(()),
+            "__call__" | "__round__" => return Ok(()),
             "__eq__" | "__ne__" => Some(Rep::Uniform),
             "__lt__" | "__le__" | "__gt__" | "__ge__" => None,
             "__contains__" | "__getitem__" | "__setitem__" => {
@@ -7184,6 +7184,7 @@ pub(super) const COMPILED_SPECIAL: &[&str] = &[
     "__iand__",
     "__ixor__",
     "__call__",
+    "__round__",
 ];
 
 /// Returns `true` if `name` is the name of a special method, as `__eq__`
