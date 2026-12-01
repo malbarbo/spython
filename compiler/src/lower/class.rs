@@ -4280,6 +4280,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         name: &ast::ExprName,
         class: ClassId,
     ) -> Result<Expr, Error> {
+        let value = self.construct_object(call, class)?;
+        self.after(Binding::Class(class), name, value)
+    }
+
+    /// [`Self::construct`] without the test that the name of the class has
+    /// a value.
+    pub(super) fn construct_object(
+        &self,
+        call: &ast::ExprCall,
+        class: ClassId,
+    ) -> Result<Expr, Error> {
         let kind = self.classes.borrow().get(class).kind;
         if kind != Kind::Enum {
             self.classes.borrow_mut().instantiated.insert(class);
@@ -4288,11 +4299,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Kind::Enum => return Err(unsupported(call, "a call of this class")),
             Kind::Plain => {
                 let Some((def, init)) = self.plain_init(class) else {
-                    let value = match self.writer(class, "__init__") {
-                        Some(owner) => self.inherited_init(call, class, owner)?,
-                        None => Expr::Empty(class),
+                    return match self.writer(class, "__init__") {
+                        Some(owner) => self.inherited_init(call, class, owner),
+                        None => Ok(Expr::Empty(class)),
                     };
-                    return self.after(Binding::Class(class), name, value);
                 };
                 (init, self.param_bindings(call, def, 1)?)
             }
@@ -4306,15 +4316,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if kind.is_dataclass() {
             self.fill_factories(class, call, &mut args, order.as_deref());
         }
-        let value = Expr::Call {
+        Ok(Expr::Call {
             func: init,
             args,
             order,
             rep: Rep::Object(class),
             site: self.call_site(init, call),
             check: None,
-        };
-        self.after(Binding::Class(class), name, value)
+        })
     }
 
     /// The call of `method`, a method of `class`, with the object that
@@ -5211,7 +5220,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         call: &ast::ExprCall,
         names: &[&str],
     ) -> Result<Vec<ArgBinding>, Error> {
-        let Some(bindings) = call_bindings(self.model(), call) else {
+        // The arm of a call of a class value binds the arguments to the
+        // `__init__` of its class, by place and by name, as CPython does.
+        let checked = match self.held_args.borrow().is_some() {
+            true => None,
+            false => call_bindings(self.model(), call),
+        };
+        let Some(bindings) = checked else {
             return call
                 .arguments
                 .iter_source_order()

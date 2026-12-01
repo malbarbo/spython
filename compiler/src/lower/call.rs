@@ -235,6 +235,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `call` of a value of a type of function, with an argument for each
     /// parameter, in order.
     fn call_value(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let (class, exact) = match expr_shape(self.model(), &*call.func) {
+            Some(Shape::Class(class)) => (Some(class), true),
+            Some(Shape::SubclassOf(class)) => (Some(class), false),
+            _ => (None, false),
+        };
+        let class = class.and_then(|class| self.classes.borrow().ids.get(&class).copied());
+        if let Some(class) = class
+            && self.has_object(class)
+        {
+            return self.class_value_call(call, class, exact);
+        }
         let callee = self.expr(&call.func)?;
         let Rep::Func(ty) = callee.rep() else {
             return Err(unsupported(&*call.func, "a call of a value of this type"));
@@ -351,7 +362,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         sig: &Sig<'a, '_>,
         bindings: Option<&[ArgBinding]>,
     ) -> Result<(Vec<Expr>, Option<Vec<u32>>), Error> {
-        self.arguments_with(call, sig, bindings, &|_, arg| self.expr(arg))
+        let held = self.held_args.borrow().clone();
+        match held {
+            Some(held) => self.arguments_with(call, sig, bindings, &|i, _| {
+                Ok(read(*held.get(i).expect("a held argument")))
+            }),
+            None => self.arguments_with(call, sig, bindings, &|_, arg| self.expr(arg)),
+        }
     }
 
     /// [`Self::arguments`] with the value of each argument from `value`,

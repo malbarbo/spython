@@ -2,11 +2,11 @@
 //! prelude.
 
 use ruff_python_ast as ast;
-use ty_python_semantic::types::lowering::ClassId as CheckerClass;
+use ty_python_semantic::types::lowering::{ClassId as CheckerClass, expr_shape};
 
 use super::call::is_builtins;
 use super::class::{generated_call, load_global, widen};
-use super::{Error, Lowering};
+use super::{Error, Lowering, read, unsupported};
 use crate::ir::{ClassId, Expr, Literal, Place, Rep, Site, Stmt};
 
 /// The attributes of a class that its object of `Type` holds.
@@ -71,6 +71,75 @@ impl<'a, 'db> Lowering<'a, 'db> {
             true => self.enum_value(class, site),
             false => self.class_object(class),
         }
+    }
+
+    /// `call`, a call of a value of `class`, a class of the program, or of
+    /// a class that descends from it unless `exact`. The value runs, then
+    /// the arguments, and the id that the object of the value holds picks
+    /// the class whose `__init__` takes the arguments, as in CPython.
+    pub(super) fn class_value_call(
+        &self,
+        call: &ast::ExprCall,
+        class: ClassId,
+        exact: bool,
+    ) -> Result<Expr, Error> {
+        let mut stmts = Vec::new();
+        let callee = self.expr(&call.func)?;
+        let callee = self.hold(&mut stmts, callee);
+        let mut held = Vec::new();
+        for arg in call.arguments.iter_source_order() {
+            let spread = match arg {
+                ast::ArgOrKeyword::Arg(arg) => arg.is_starred_expr(),
+                ast::ArgOrKeyword::Keyword(keyword) => keyword.arg.is_none(),
+            };
+            if spread {
+                return Err(unsupported(
+                    arg.value(),
+                    "a call of a class value with this argument",
+                ));
+            }
+            let value = self.expr(arg.value())?;
+            held.push(self.hold(&mut stmts, value));
+        }
+        let type_class = self.type_class();
+        let first = (self.classes.borrow())
+            .field_index(type_class, "first")
+            .expect("the field first of Type");
+        let id = Expr::Field {
+            object: Box::new(read(callee)),
+            class: type_class,
+            field: first,
+            rep: Rep::Int,
+        };
+        let id = read(self.hold(&mut stmts, id));
+        let rep = self
+            .rep_of(expr_shape(self.model(), call))
+            .ok_or_else(|| unsupported(call, "a call of a class value"))?;
+        let result = self.hidden_var(rep);
+        let classes = match exact {
+            true => vec![class],
+            false => self.classes.borrow().descendants(class),
+        };
+        let mut arms = Vec::new();
+        for arm in classes.into_iter().filter(|arm| self.has_object(*arm)) {
+            *self.held_args.borrow_mut() = Some(held.clone());
+            let value = self.construct_object(call, arm);
+            *self.held_args.borrow_mut() = None;
+            let value = self
+                .coerce(value?, rep)
+                .ok_or_else(|| unsupported(call, "a call of a class value"))?;
+            let assign = Stmt::Assign {
+                targets: vec![result],
+                value,
+            };
+            arms.push((arm, vec![assign]));
+        }
+        stmts.push(Stmt::Switch {
+            value: id,
+            arms,
+            complete: true,
+        });
+        Ok(Expr::block(stmts, read((result, rep))))
     }
 
     /// The class of `object`, an object of exactly `class`, as an object

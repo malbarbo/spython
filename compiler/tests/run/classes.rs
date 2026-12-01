@@ -1877,6 +1877,64 @@ fn type_gives_the_class_of_a_value() {
     );
 }
 
+/// A call of a class value makes an object of the class that the value
+/// holds, whose `__init__` takes the arguments.
+#[test]
+fn a_call_of_a_class_value_makes_an_object_of_its_class() {
+    same_as_cpython(
+        "a_call_of_a_class_value_makes_an_object_of_its_class",
+        indoc! {"
+            from dataclasses import dataclass
+
+            class Animal:
+                def __init__(self, nome: str) -> None:
+                    self.nome = nome
+
+                def fala(self) -> str:
+                    return self.nome + ' ...'
+
+            class Cachorro(Animal):
+                def __init__(self, nome: str, raca: str = 'vira-lata') -> None:
+                    super().__init__(nome)
+                    self.raca = raca
+
+                def fala(self) -> str:
+                    return self.nome + ' au ' + self.raca
+
+            class Gato(Animal):
+                def fala(self) -> str:
+                    return self.nome + ' miau'
+
+            @dataclass
+            class P:
+                x: int
+                y: int = 0
+
+            @dataclass
+            class Q(P):
+                z: int = 5
+
+            def make(c: type[Animal], nome: str) -> Animal:
+                return c(nome)
+
+            def mk(c: type[P]) -> P:
+                return c(1, y=2)
+
+            def show(c: type[Animal]) -> None:
+                print(c(nome='kw').fala())
+
+            for c in [Animal, Cachorro, Gato]:
+                print(make(c, 'rex').fala())
+                show(c)
+            print(mk(P), mk(Q))
+            a: Animal = Cachorro('bob')
+            print(type(a)('clone').fala())
+            x = Gato
+            print(x('tom').fala())
+        "},
+    );
+}
+
 /// The format of a class with a spec raises in `type.__format__`.
 #[test]
 fn a_format_of_a_class_with_a_spec_raises() {
