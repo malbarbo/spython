@@ -6,6 +6,7 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, param, switch, try_switch, widen};
+use super::enums::VALUE;
 use super::expr::bit_op;
 use super::{Lowering, arg_rep, unsupported};
 use crate::Error;
@@ -1093,7 +1094,7 @@ impl Lowering<'_, '_> {
                 || self.classes.borrow().get(owner).flag.is_some() =>
             {
                 Expr::Compare(
-                    Box::new(self.own_field(owner, 1)),
+                    Box::new(self.own_field(owner, VALUE)),
                     vec![(CmpOp::Ne, Expr::Int(0))],
                 )
             }

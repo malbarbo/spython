@@ -20,6 +20,7 @@ use ty_python_semantic::types::lowering::{
 
 use super::call::is_module;
 use super::closure::return_body;
+use super::enums::{NAME, VALUE};
 use super::expr::int_literal;
 use super::flow::{imported_name, names_in};
 use super::init::{
@@ -3745,7 +3746,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // The `str` of a member of an `IntEnum` is the one of its value.
         let text = if self.is_int_enum(class) {
             Expr::StrOf {
-                operand: Box::new(self.own_field(class, 1)),
+                operand: Box::new(self.own_field(class, VALUE)),
                 site: Site::NONE,
             }
         } else {
@@ -3755,7 +3756,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 site: Site::NONE,
             };
             let def = self.classes.borrow().get(class).def();
-            let value = self.repr_at(self.own_field(class, 1), Site::NONE, def.range())?;
+            let value = self.repr_at(self.own_field(class, VALUE), Site::NONE, def.range())?;
             self.by_name(class, named, || Expr::Join {
                 parts: vec![
                     Expr::Str(format!("{name}(")),
@@ -3780,12 +3781,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         named: impl FnOnce(Expr) -> Expr,
         unnamed: impl FnOnce() -> Expr,
     ) -> Expr {
-        let name = self.own_field(class, 0);
+        let name = self.own_field(class, NAME);
         if name.rep() == Rep::Str {
             return named(name);
         }
         Expr::IfElse {
-            cond: Box::new(Expr::IsNone(Box::new(self.own_field(class, 0)))),
+            cond: Box::new(Expr::IsNone(Box::new(self.own_field(class, NAME)))),
             then: Box::new(unnamed()),
             else_: Box::new(named(Expr::Narrow {
                 value: Box::new(name),
@@ -3820,7 +3821,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let spec = param(1, Rep::Str);
         let body = if self.is_int_enum(class) {
             let name = Expr::Str(self.classes.borrow().get(class).name().to_owned());
-            let value = self.own_field(class, 1);
+            let value = self.own_field(class, VALUE);
             let text = self.prelude_call_at(
                 "format",
                 "format_int_of",
@@ -3979,7 +3980,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             self.classes.borrow_mut().get_mut(class).own_repr = Some(func);
             return Ok(func);
         }
-        let value = || self.repr_at(self.own_field(class, 1), Site::NONE, def.range());
+        let value = || self.repr_at(self.own_field(class, VALUE), Site::NONE, def.range());
         let (value, other) = (value()?, value()?);
         let named = |member: Expr| Expr::Join {
             parts: vec![

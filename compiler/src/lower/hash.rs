@@ -8,6 +8,7 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::lowering::Shape;
 
 use super::class::{Kind, Options, generated_call, param, try_switch, widen};
+use super::enums::{NAME, VALUE};
 use super::{Error, Lowering, unsupported};
 use crate::cpython::Class;
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
@@ -342,7 +343,7 @@ impl Lowering<'_, '_> {
                 Site::NONE,
             ),
             Source::Name(_) => {
-                let field = if self.is_int_enum(owner) { 1 } else { 0 };
+                let field = if self.is_int_enum(owner) { VALUE } else { NAME };
                 Expr::Hash(Box::new(self.own_field(owner, field)))
             }
             // A class whose `hash` the compiler cannot write, as a tuple

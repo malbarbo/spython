@@ -406,7 +406,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `Flag` has its value in a field.
     fn flag_bits(&self, value: Expr, node: &ast::Expr) -> Result<Expr, Error> {
         match value.rep() {
-            Rep::Object(class) => Ok(self.field_at(value, class, 1)),
+            Rep::Object(class) => Ok(self.field_at(value, class, VALUE as usize)),
             _ => self.int_value(value, node),
         }
     }
@@ -736,6 +736,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 }
+
+/// The field of a member of an `Enum` that holds its name.
+pub(super) const NAME: u32 = 0;
+
+/// The field of a member of an `Enum` that holds its value.
+pub(super) const VALUE: u32 = 1;
 
 /// The field of a member of a `StrEnum` that holds the `str` of the member.
 pub(super) const OWN: usize = 2;
