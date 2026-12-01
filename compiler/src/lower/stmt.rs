@@ -448,7 +448,9 @@ impl<'a> Lowering<'a, '_> {
                 return Err(unsupported(target, "a del of this target"));
             }
             let index = self.expr(&target.slice)?;
-            Ok(Stmt::Expr(self.special_delitem(target, object, index)?))
+            let args = vec![object, index];
+            let call = self.call_special(target, "__delitem__", args, (&[0, 1], &[]))?;
+            Ok(Stmt::Expr(call))
         })
     }
 

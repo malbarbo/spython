@@ -1247,17 +1247,6 @@ impl Lowering<'_, '_> {
         )
     }
 
-    /// `del object[index]` of `target`, which calls `__delitem__` of the
-    /// class of the object.
-    pub(super) fn special_delitem(
-        &self,
-        target: &ast::ExprSubscript,
-        object: Expr,
-        index: Expr,
-    ) -> Result<Expr, Error> {
-        self.call_special(target, "__delitem__", vec![object, index], (&[0, 1], &[]))
-    }
-
     /// Returns `true` if the method `name` of `class` may give
     /// `NotImplemented`, `false` otherwise. That holds for a method of an
     /// operator or of a comparison when a class of the hierarchy of `class`
