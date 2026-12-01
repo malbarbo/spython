@@ -519,11 +519,11 @@ impl Reprs {
             Literal::Boxed(literal) => match **literal {
                 Literal::Int(value) => {
                     self.int.init_literal(ins, value);
-                    ins.ref_i31();
+                    self.uniform.box_int(ins);
                 }
                 Literal::Float(value) => {
-                    ins.f64_const(value.into())
-                        .struct_new(self.uniform.float_box());
+                    ins.f64_const(value.into());
+                    self.uniform.box_prepared_float(ins);
                 }
                 Literal::Bool(value) => {
                     ins.global_get(self.uniform.bool_global(value));
@@ -1154,7 +1154,7 @@ impl Reprs {
         match (from, to) {
             (Rep::Int, Rep::Uniform) => {
                 self.int.as_i32(f);
-                self.uniform.box_int(f);
+                self.uniform.box_int(&mut f.ins());
             }
             (Rep::Float, Rep::Uniform) => self.uniform.box_float(m, f),
             (Rep::Bool, Rep::Uniform) => self.uniform.box_bool(m, f),

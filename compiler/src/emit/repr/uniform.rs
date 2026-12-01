@@ -5,7 +5,7 @@
 
 use wasm_encoder::{AbstractHeapType, BlockType, HeapType, RefType, StorageType, ValType};
 
-use super::super::module::{FuncState, GlobalIdx, ModuleState, TypeIdx};
+use super::super::module::{FuncState, GlobalIdx, Ins, ModuleState, TypeIdx};
 use crate::ir::Rep;
 
 pub(super) const EQ: HeapType = HeapType::Abstract {
@@ -47,14 +47,20 @@ impl UniformRepr {
     }
 
     /// Pops an `int` and pushes it boxed.
-    pub fn box_int(&self, f: &mut FuncState) {
-        f.ins().ref_i31();
+    pub fn box_int(&self, ins: &mut Ins) {
+        ins.ref_i31();
     }
 
     /// Pops an `f64` and pushes it boxed.
     pub fn box_float(&mut self, m: &mut ModuleState, f: &mut FuncState) {
-        let float = self.float_type(m);
-        f.ins().struct_new(float);
+        self.float_type(m);
+        self.box_prepared_float(&mut f.ins());
+    }
+
+    /// Pops an `f64` and pushes it boxed, with the box that
+    /// [`Self::prepare_box`] made.
+    pub fn box_prepared_float(&self, ins: &mut Ins) {
+        ins.struct_new(self.float.expect("the box of a float"));
     }
 
     fn float_type(&mut self, m: &mut ModuleState) -> TypeIdx {
@@ -152,11 +158,6 @@ impl UniformRepr {
             }
             _ => {}
         }
-    }
-
-    /// The box of a `float`, which [`Self::prepare_box`] made.
-    pub fn float_box(&self) -> TypeIdx {
-        self.float.expect("the box of a float")
     }
 
     /// The global of the boxed `value`, which [`Self::prepare_box`] made.
