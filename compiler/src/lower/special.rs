@@ -1148,6 +1148,12 @@ impl Lowering<'_, '_> {
                     .get(*param)
                     .expect("a parameter of each argument");
                 let int_only = ints.get(i).copied().unwrap_or(false);
+                let arg = match rep {
+                    Rep::Int if self.indexes(arg.rep()) => {
+                        self.index_of(arg, self.site(node.range()))
+                    }
+                    _ => arg,
+                };
                 self.int_arg(arg, rep, int_only)
                     .ok_or_else(|| unsupported(node, "an argument of this type"))
             })

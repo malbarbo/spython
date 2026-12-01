@@ -702,7 +702,8 @@ impl<'a> Lowering<'a, '_> {
     /// `a`, an operator with assignment on the item `target`, as
     /// `xs[i] += 1`. The container and the index run once, and then come
     /// `__getitem__`, the value on the right, the operator and
-    /// `__setitem__`, as in CPython.
+    /// `__setitem__`, as in CPython. An index of a class with `__index__`
+    /// gives its `int` to each of the two methods.
     fn augmented_item(
         &self,
         a: &ast::StmtAugAssign,
@@ -716,9 +717,10 @@ impl<'a> Lowering<'a, '_> {
             return self.augmented_slice(a, target, slice, container);
         }
         let list = self.list_object(container.rep()).is_some();
-        let index = match list {
-            true => self.int_operand(&target.slice)?,
-            false => self.expr(&target.slice)?,
+        let index = self.expr(&target.slice)?;
+        let index = match list && !self.indexes(index.rep()) {
+            true => self.int_value(index, &*target.slice)?,
+            false => index,
         };
         let mut stmts = Vec::new();
         let container = self.hold(&mut stmts, container);
@@ -752,6 +754,15 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(
                 target,
                 "an operator with assignment on a slice of this type",
+            ));
+        }
+        // CPython gives the `int` of a bound of a class with `__index__`
+        // to the slice and again to the assignment.
+        let bounds = [&slice.lower, &slice.upper, &slice.step];
+        if let Some(bound) = (bounds.into_iter().flatten()).find(|bound| self.has_index(bound)) {
+            return Err(unsupported(
+                &**bound,
+                "an operator with assignment on a slice with a bound of this type",
             ));
         }
         let mut stmts = Vec::new();

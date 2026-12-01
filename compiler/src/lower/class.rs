@@ -9,6 +9,8 @@ use std::convert::Infallible;
 
 use ruff_db::files::File;
 use ruff_python_ast as ast;
+use ruff_python_ast::helpers::ReturnStatementVisitor;
+use ruff_python_ast::statement_visitor::StatementVisitor;
 use ruff_python_ast::visitor::{Visitor, walk_expr};
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use ty_module_resolver::KnownModule;
@@ -2062,6 +2064,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(())
     }
 
+    /// The value of a `return` of `def` that the checker types as a `bool`
+    /// or as a union with `bool`, and `None` when no `return` has one.
+    fn returned_bool<'d>(&self, def: &'d ast::StmtFunctionDef) -> Option<&'d ast::Expr> {
+        let mut returns = ReturnStatementVisitor::default();
+        returns.visit_body(&def.body);
+        let is_bool = |shape: &Shape| matches!(shape, Shape::Bool | Shape::BoolLit(_));
+        (returns.returns.into_iter())
+            .filter_map(|ret| ret.value.as_deref())
+            .find(|value| match expr_shape(self.model(), *value) {
+                Some(Shape::Union(shapes)) => shapes.iter().any(is_bool),
+                shape => shape.as_ref().is_some_and(is_bool),
+            })
+    }
+
     /// Refuses a special method of `class` whose parameters and result
     /// differ from the ones that the operator gives and takes. `__eq__`
     /// and `__ne__` take any value, and the methods of an order take one
@@ -2082,7 +2098,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             "__neg__" | "__pos__" | "__invert__" | "__abs__" => Some(None),
             "__len__" => Some(Some(Rep::Int)),
             "__bool__" => Some(Some(Rep::Bool)),
-            "__hash__" => Some(Some(Rep::Int)),
+            "__hash__" | "__index__" => Some(Some(Rep::Int)),
             _ => None,
         };
         if let Some(ret) = unary {
@@ -2100,6 +2116,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     method.def,
                     "a special method of one operand other than (self)",
                 ));
+            }
+            // CPython takes the `int` of a `bool` that `__index__` gives,
+            // with a `DeprecationWarning` that the compiler does not write.
+            if name == "__index__"
+                && let Some(value) = self.returned_bool(method.def)
+            {
+                return Err(unsupported(value, "a __index__ that gives a bool"));
             }
             return Ok(());
         }
@@ -7115,6 +7138,7 @@ pub(super) const COMPILED_SPECIAL: &[&str] = &[
     "__pos__",
     "__invert__",
     "__abs__",
+    "__index__",
     "__len__",
     "__bool__",
     "__hash__",

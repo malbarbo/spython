@@ -10,7 +10,7 @@ use super::class_value::TYPE_FIELDS;
 use super::generator::Consume;
 use super::set::Other;
 use super::structural::{Kind, Method, Structure};
-use super::{Lowering, read, unsupported};
+use super::{Lowering, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::cpython::constants::is_constant;
@@ -355,7 +355,7 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::Dict(dict) => self.dict(expr, dict),
             ast::Expr::Set(set) => self.set(expr, set),
             ast::Expr::Tuple(tuple) => self.tuple(expr, tuple),
-            ast::Expr::Subscript(sub) => {
+            ast::Expr::Subscript(sub) => self.after_operands(expr, || {
                 let value = self.expr(&sub.value)?;
                 if self.union_reps(&value, &sub.value)?.is_none() {
                     return self.subscript(expr, sub, value);
@@ -372,8 +372,8 @@ impl<'a> Lowering<'a, '_> {
                         self.substituting(expr, held, || self.subscript(expr, sub, value))
                     })
                 })
-            }
-            ast::Expr::Call(call) => self.split_call(expr, call),
+            }),
+            ast::Expr::Call(call) => self.after_operands(expr, || self.split_call(expr, call)),
             _ => Err(unsupported(expr, "this expression")),
         }
     }
@@ -551,13 +551,41 @@ impl<'a> Lowering<'a, '_> {
             Some(_) => vec![&slice.lower, &slice.upper, &slice.step],
             None => vec![&slice.lower, &slice.upper],
         };
-        parts
-            .into_iter()
-            .map(|part| match part.as_deref() {
-                None | Some(ast::Expr::NoneLiteral(_)) => Ok(Expr::None),
-                Some(part) => self.int_operand(part),
-            })
-            .collect()
+        let parts: Vec<Option<&ast::Expr>> = (parts.into_iter())
+            .map(|part| part.as_deref().filter(|part| !part.is_none_literal_expr()))
+            .collect();
+        if slice.step.is_none() || !parts.iter().flatten().any(|part| self.has_index(part)) {
+            return (parts.into_iter())
+                .map(|part| part.map_or(Ok(Expr::None), |part| self.int_operand(part)))
+                .collect();
+        }
+        // `PySlice_Unpack` takes the `int` of the step before the ones of
+        // the bounds. The parts run in order, and the code before the
+        // first bound gives each its `int`.
+        let mut stmts = Vec::new();
+        let mut held = Vec::new();
+        for part in &parts {
+            held.push(match part {
+                Some(part) => Some(self.hold(&mut stmts, self.expr(part)?)),
+                None => None,
+            });
+        }
+        let mut ints: Vec<Expr> = parts.iter().map(|_| Expr::None).collect();
+        for i in [2, 0, 1] {
+            if let (Some(part), Some(held)) = (
+                parts.get(i).copied().flatten(),
+                held.get(i).copied().flatten(),
+            ) {
+                let int = self.int_value(read(held), part)?;
+                *ints.get_mut(i).expect("a part") = read(self.hold(&mut stmts, int));
+            }
+        }
+        let first = ints.first_mut().expect("a lower bound");
+        *first = Expr::Block {
+            stmts,
+            value: Box::new(std::mem::replace(first, Expr::None)),
+        };
+        Ok(ints)
     }
 
     /// The list of the literal `list`, whose type the checker gives, as the
@@ -1638,15 +1666,12 @@ impl<'a> Lowering<'a, '_> {
                 Some(bound) => self.int_operand(bound).map(Box::new).map(Some),
             };
             if slice.step.is_some() {
-                let args = [&slice.lower, &slice.upper, &slice.step]
-                    .into_iter()
+                let args = (self.list_slice_bounds(slice)?.into_iter())
                     .map(|part| {
-                        let part = bound(part)?.map_or(Expr::None, |part| *part);
-                        Ok(self
-                            .coerce(part, Rep::Uniform)
-                            .expect("a uniform value holds any value"))
+                        self.coerce(part, Rep::Uniform)
+                            .expect("a uniform value holds any value")
                     })
-                    .collect::<Result<Vec<_>, Error>>()?;
+                    .collect::<Vec<_>>();
                 let args = std::iter::once(value).chain(args).collect();
                 return self.prelude_call(sub, "str", "slice_step", args);
             }
@@ -2222,6 +2247,60 @@ impl<'a> Lowering<'a, '_> {
         })
     }
 
+    /// Returns `true` if a value of `rep` is a `str`, a list or a tuple,
+    /// which `*` repeats, `false` otherwise.
+    fn is_sequence(&self, rep: Rep) -> bool {
+        rep == Rep::Str || self.list_class(rep).is_some() || self.tuple_object(rep).is_some()
+    }
+
+    /// `left * right` of `node`, where one operand is a `str`, a list or a
+    /// tuple, and the other an object of a class with `__index__`, which
+    /// gives the count of the repetition after both operands run. CPython
+    /// calls the `__mul__` or the `__rmul__` of the object first, which the
+    /// checker does not see, so a class of the object with one of them is
+    /// unsupported.
+    fn index_repeat(
+        &self,
+        node: &impl Ranged,
+        augmented: bool,
+        (left, left_node): (Expr, &ast::Expr),
+        (right, right_node): (Expr, &ast::Expr),
+    ) -> Result<Expr, Error> {
+        let count = if self.indexes(left.rep()) {
+            &left
+        } else {
+            &right
+        };
+        let class = count.rep().class().expect("an object");
+        let multiplies = (self.descendants(class).into_iter()).any(|class| {
+            ["__mul__", "__rmul__"]
+                .iter()
+                .any(|name| self.method(class, name).is_some())
+        });
+        if multiplies {
+            return Err(unsupported(
+                node,
+                "a repetition by an object of a class with __mul__ or __rmul__",
+            ));
+        }
+        let site = self.site(node.range());
+        let op = (ast::Operator::Mult, augmented);
+        if !self.indexes(left.rep()) {
+            let count = self.index_of(right, site);
+            return self.binary(node, op, (left, left_node), (count, right_node));
+        }
+        // The count on the left gives its `int` after the right operand runs.
+        let mut stmts = Vec::new();
+        let left = read_held(self.hold_value(&mut stmts, left));
+        let right = read_held(self.hold_value(&mut stmts, right));
+        let count = self.index_of(left, site);
+        let value = self.binary(node, op, (count, left_node), (right, right_node))?;
+        Ok(Expr::Block {
+            stmts,
+            value: Box::new(value),
+        })
+    }
+
     /// The operator `op` of `node` on two lowered operands, each with the
     /// node it comes from.
     pub(super) fn binary(
@@ -2243,6 +2322,12 @@ impl<'a> Lowering<'a, '_> {
                 (left, left_node),
                 (right, right_node),
             );
+        }
+        if op == ast::Operator::Mult
+            && (self.indexes(left.rep()) && self.is_sequence(right.rep())
+                || self.is_sequence(left.rep()) && self.indexes(right.rep()))
+        {
+            return self.index_repeat(node, augmented, (left, left_node), (right, right_node));
         }
         if self.tuple_object(left.rep()).is_some() || self.tuple_object(right.rep()).is_some() {
             return self.tuple_binary(node, op, (left, left_node), (right, right_node));
@@ -2622,6 +2707,9 @@ impl<'a> Lowering<'a, '_> {
                 value: Box::new(lowered),
                 rep: Rep::Int,
             });
+        }
+        if self.indexes(lowered.rep()) {
+            return Ok(self.index_of(lowered, self.site(operand.range())));
         }
         int_of(lowered, operand)
     }

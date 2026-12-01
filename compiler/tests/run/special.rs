@@ -1388,3 +1388,111 @@ fn abs_pos_and_invert_call_the_special_methods() {
         "},
     );
 }
+
+/// An object of a class with `__index__` is an `int` where a builtin asks
+/// for one, as an index, a bound of a slice, a count and an argument of a
+/// method of a list or a `str`. Each operand runs first and the `int`
+/// comes after, as in CPython, which takes the step of a slice first.
+#[test]
+fn an_object_with_index_is_an_int_argument() {
+    same_as_cpython(
+        "an_object_with_index_is_an_int_argument",
+        indoc! {"
+            import math
+
+            class I:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __index__(self) -> int:
+                    print('index', self.n)
+                    return self.n
+
+            class J(I):
+                def __index__(self) -> int:
+                    print('J', self.n)
+                    return self.n + 1
+
+            def g(n: int) -> int:
+                print('g', n)
+                return n
+
+            def h(xs: list[int]) -> list[int]:
+                print('h')
+                return xs
+
+            xs = [10, 20, 30, 40, 50]
+            s = 'abcdef'
+            t = (1, 2, 3)
+            print(range(I(1), g(5)), range(g(0), I(4), I(2)))
+            print(xs[I(1):g(3)], h(xs)[I(1)], s[I(1):I(4):I(2)], t[I(2)], t[I(0):I(2)])
+            print(xs[I(4):g(0):I(-1)], s[g(5):I(0):I(-2)], h(xs)[I(0)::g(2)])
+            print(h(xs).pop(I(0)), xs)
+            h(xs).insert(I(1), g(7))
+            print(xs, s.center(I(8)), s.find('c', I(1)), 'a,b,c'.split(',', I(1)))
+            print(math.comb(I(5), g(2)), math.perm(I(4), I(2)), math.factorial(J(2)))
+            print(I(2) * h([1]), h([2]) * I(2), I(2) * 'ab', 'cd' * J(1), (1,) * I(2))
+            u: I = J(2)
+            print(xs[u], hex(u), bin(I(5)), chr(I(97)), 2 in range(I(3)))
+            xs[I(1)] = g(5)
+            xs[I(0)] += 1
+            xs[I(1):I(3)] = [7]
+            xs[I(0):g(4):I(2)] = [1, 2]
+            print(xs, [k for k in range(I(1), I(3))])
+        "},
+    );
+}
+
+/// CPython takes the `int` of a `bool` that `__index__` gives, with a
+/// warning. It calls `__mul__` or `__rmul__` before the repetition of a
+/// sequence, which the checker does not see, and it gives the `int` of a
+/// bound to the slice and again to the assignment of `xs[a:b] += ys`.
+#[test]
+fn index_where_cpython_does_more_is_unsupported() {
+    let class = indoc! {"
+        class I:
+            def __init__(self, n: int) -> None:
+                self.n = n
+
+            def __index__(self) -> int:
+                return self.n
+
+    "};
+    let bool_index = indoc! {"
+        class B:
+            def __index__(self) -> int:
+                return True
+    "};
+    assert_eq!(
+        unsupported_at(bool_index),
+        ("a __index__ that gives a bool".to_owned(), "True")
+    );
+    let mul = formatdoc! {"
+        {class}
+        class M(I):
+            def __rmul__(self, other: object) -> int:
+                return 0
+
+        def f(i: I) -> list[int]:
+            return [0] * i
+    "};
+    assert_eq!(
+        unsupported_at(&mul),
+        (
+            "a repetition by an object of a class with __mul__ or __rmul__".to_owned(),
+            "[0] * i"
+        )
+    );
+    let slice = formatdoc! {"
+        {class}
+        xs = [1, 2, 3]
+        xs[I(1):] += [4]
+    "};
+    assert_eq!(
+        unsupported_at(&slice),
+        (
+            "an operator with assignment on a slice with a bound of this type".to_owned(),
+            "I(1)"
+        )
+    );
+}

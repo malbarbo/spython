@@ -16,6 +16,7 @@ mod generator;
 mod hash;
 mod identity;
 mod imported;
+mod index;
 mod init;
 mod iterators;
 mod late;

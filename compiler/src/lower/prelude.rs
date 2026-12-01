@@ -496,7 +496,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 sig.params
                     .get(param)
                     .zip(params.0.get(param))
-                    .and_then(|(rep, shape)| self.prelude_arg(value, *rep, shape, int_only))
+                    .and_then(|(rep, shape)| self.prelude_arg(value, (*rep, shape), int_only, call))
                     .ok_or_else(|| unsupported(call, "an argument of this type"))
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -751,8 +751,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (params.iter().zip(shapes).enumerate())
             .map(|(i, (rep, shape))| {
                 let int_only = ints.get(i).copied().unwrap_or(false);
-                self.prelude_arg(given.next().unwrap_or(Expr::None), *rep, shape, int_only)
-                    .ok_or_else(|| unsupported(node, "an argument of this type"))
+                self.prelude_arg(
+                    given.next().unwrap_or(Expr::None),
+                    (*rep, shape),
+                    int_only,
+                    node,
+                )
+                .ok_or_else(|| unsupported(node, "an argument of this type"))
             })
             .collect()
     }
@@ -1759,9 +1764,21 @@ impl Lowering<'_, '_> {
     /// a `bool` as the `int` it is, because the prelude reads the union as an
     /// `int` after a test. A parameter of a type variable takes it as an `int`
     /// only when the variable is `int`, so a list of `bool`s keeps its items.
-    /// Any other parameter keeps the `bool`.
+    /// Any other parameter keeps the `bool`. Such a parameter takes an
+    /// object of a class with `__index__` as its `int`, which the call at
+    /// `node` gives.
     /// `int_only` says what [`Self::int_arg`] takes.
-    fn prelude_arg(&self, value: Expr, rep: Rep, shape: &Shape, int_only: bool) -> Option<Expr> {
+    fn prelude_arg(
+        &self,
+        value: Expr,
+        (rep, shape): (Rep, &Shape),
+        int_only: bool,
+        node: &impl Ranged,
+    ) -> Option<Expr> {
+        if takes_int(shape) && self.indexes(value.rep()) {
+            let int = self.index_of(value, self.site(node.range()));
+            return self.coerce(int, rep);
+        }
         let as_int = match shape {
             Shape::TypeVar(_) => rep == Rep::Int,
             _ => matches!(rep, Rep::Int | Rep::Uniform),
@@ -1770,6 +1787,21 @@ impl Lowering<'_, '_> {
             Rep::Bool if as_int => self.coerce(Expr::BoolAsInt(Box::new(value)), rep),
             _ => self.int_arg(value, rep, int_only),
         }
+    }
+}
+
+/// Returns `true` if `shape`, the declared type of a parameter of the
+/// prelude, is `int` or a union of `int` with `bool` or `None`, `false`
+/// otherwise.
+fn takes_int(shape: &Shape) -> bool {
+    match shape {
+        Shape::Int => true,
+        Shape::Union(shapes) => {
+            shapes.contains(&Shape::Int)
+                && (shapes.iter())
+                    .all(|shape| matches!(shape, Shape::Int | Shape::Bool | Shape::None))
+        }
+        _ => false,
     }
 }
 

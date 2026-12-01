@@ -377,11 +377,13 @@ impl<'a> Lowering<'a, '_> {
         }
     }
 
-    /// The `int` of `arg`, an `int` or a `bool`.
+    /// The `int` of `arg`, an `int`, a `bool` or an object of a class with
+    /// `__index__`.
     fn math_int(&self, arg: &ast::Expr) -> Result<Expr, Error> {
         let operand = self.expr(arg)?;
         match operand.rep() {
             Rep::Int | Rep::Bool | Rep::Uniform => self.int_value(operand, arg),
+            rep if self.indexes(rep) => self.int_value(operand, arg),
             Rep::Float
             | Rep::Str
             | Rep::None
