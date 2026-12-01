@@ -123,10 +123,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some((*id, member))
         });
         let Some((class, member)) = member else {
-            let id = self.classes.borrow().ids.get(class).copied();
-            if let Some(id) = id
-                && self.is_type_field(attr, id)
-            {
+            if self.is_value_field(attr, class) {
                 return self.type_field(attr, self.expr(value)?);
             }
             return Err(unsupported(attr, "this attribute of a class"));

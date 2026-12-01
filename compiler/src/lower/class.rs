@@ -133,6 +133,9 @@ pub(super) struct Classes<'a> {
     pub objects: Vec<ClassId>,
     /// The copy of `Type`, once the program reads the object of a class.
     pub type_class: Option<ClassId>,
+    /// The function that gives the table of the objects of the builtin
+    /// classes, once the program reads one.
+    pub builtins: Option<FuncId>,
     /// The function of the intrinsic `new_member`, which makes a
     /// pseudo-member of a flag.
     pub new_member: Option<FuncId>,

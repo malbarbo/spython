@@ -1803,6 +1803,24 @@ fn a_class_is_a_value() {
     );
 }
 
+/// A builtin class is a value too, with one object for each name.
+#[test]
+fn a_builtin_class_is_a_value() {
+    same_as_cpython(
+        "a_builtin_class_is_a_value",
+        indoc! {"
+            class A:
+                pass
+
+            x = int
+            ys: list[object] = [str, 1]
+            print(int, str, list, dict, set, tuple, float, bool, object, type, range, frozenset)
+            print(x is int, int is int, int == str, int is not float, repr(x), [int, A], ys)
+            print(int.__name__, list.__qualname__, dict.__module__, x.__name__, ValueError)
+        "},
+    );
+}
+
 /// The format of a class with a spec raises in `type.__format__`.
 #[test]
 fn a_format_of_a_class_with_a_spec_raises() {

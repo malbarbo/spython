@@ -1,5 +1,7 @@
 """The class of a class as a value, which follows `type` in CPython 3.13."""
 
+from __spython_prelude__.dict import Dict
+
 
 class Type:
     """A class of the program or a builtin as a value. The objects of a class of the program are
@@ -28,3 +30,23 @@ class Type:
         if self.__module__ == "builtins":
             return "<class '" + self.__qualname__ + "'>"
         return "<class '" + self.__module__ + "." + self.__qualname__ + "'>"
+
+
+class Builtins:
+    """The objects of the builtin classes, by the name that `type_name` gives. The first read of a
+    name makes its object, with an id below the ids of the classes of the program and apart from
+    the ids of the other builtins."""
+
+    by_name: Dict[str, Type]
+
+    def __init__(self) -> None:
+        self.by_name = Dict()
+
+    def of(self, name: str) -> Type:
+        found = self.by_name.get(name)
+        if found is not None:
+            return found
+        id = -1 - len(self.by_name)
+        made = Type(name, "builtins", id, id)
+        self.by_name[name] = made
+        return made

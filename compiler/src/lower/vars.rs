@@ -262,6 +262,11 @@ impl<'a> Lowering<'a, '_> {
             if self.classes.borrow().names.contains_key(id) {
                 return Err(unsupported(name, "a class as a value"));
             }
+            if let Some(Shape::Class(class)) = expr_shape(self.model(), name)
+                && self.is_builtin_class(&class)
+            {
+                return Ok(self.builtin_object(&class.name));
+            }
             return Err(unsupported(name, "a name that the module does not assign"));
         };
         let check = self.global_check(name)?;

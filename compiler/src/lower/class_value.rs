@@ -2,9 +2,12 @@
 //! prelude.
 
 use ruff_python_ast as ast;
+use ty_python_semantic::types::lowering::ClassId as CheckerClass;
 
+use super::call::is_builtins;
+use super::class::{generated_call, load_global};
 use super::{Error, Lowering};
-use crate::ir::{ClassId, Expr, Literal};
+use crate::ir::{ClassId, Expr, Literal, Place, Rep, Site, Stmt};
 
 /// The attributes of a class that its object of `Type` holds.
 const TYPE_FIELDS: [&str; 3] = ["__name__", "__qualname__", "__module__"];
@@ -20,6 +23,23 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// otherwise.
     pub(super) fn has_object(&self, class: ClassId) -> bool {
         !self.in_prelude() && !self.is_enum(class) && self.copy_file(class).is_none()
+    }
+
+    /// Returns `true` if `class` is a builtin class, whose object comes from
+    /// the table of `Builtins`, `false` otherwise.
+    pub(super) fn is_builtin_class(&self, class: &CheckerClass) -> bool {
+        !self.in_prelude() && is_builtins(self.model().db(), class.file)
+    }
+
+    /// Returns `true` if `attr` is an attribute of `class`, a class of the
+    /// program or a builtin, that its object of `Type` holds, `false`
+    /// otherwise.
+    pub(super) fn is_value_field(&self, attr: &ast::ExprAttribute, class: &CheckerClass) -> bool {
+        let id = self.classes.borrow().ids.get(class).copied();
+        match id {
+            Some(id) => self.is_type_field(attr, id),
+            None => TYPE_FIELDS.contains(&attr.attr.as_str()) && self.is_builtin_class(class),
+        }
     }
 
     /// Returns `true` if `attr` is an attribute of `class` that its object
@@ -41,6 +61,45 @@ impl<'a, 'db> Lowering<'a, 'db> {
         object: Expr,
     ) -> Result<Expr, Error> {
         self.stored_attribute(attr, object, self.type_class())
+    }
+
+    /// The object of `Type` for the builtin class `name`, which the table
+    /// of `Builtins` of the prelude makes on the first read of the name.
+    pub(super) fn builtin_object(&self, name: &str) -> Expr {
+        let builtins = self.prelude_class_named("type", "Builtins");
+        let rep = Rep::Object(builtins);
+        let cached = self.classes.borrow().builtins;
+        let func = match cached {
+            Some(func) => func,
+            None => {
+                let var = self.vars.borrow_mut().add_unnamed(rep);
+                self.vars.borrow_mut().get_mut(var).flagged = true;
+                let func = self.reserve(Vec::new(), rep);
+                let table = self.new_copy(builtins, Vec::new(), Site::NONE);
+                self.define(
+                    func,
+                    false,
+                    vec![
+                        Stmt::If {
+                            cond: Expr::Defined(var),
+                            then: Vec::new(),
+                            else_: vec![Stmt::Assign {
+                                targets: vec![Place::Global(var)],
+                                value: table,
+                            }],
+                        },
+                        Stmt::Return(Some(load_global(var, rep))),
+                    ],
+                );
+                func
+            }
+        };
+        self.classes.borrow_mut().builtins = Some(func);
+        let table = generated_call(func, Vec::new(), rep, Site::NONE);
+        let of = (self.method(builtins, "of"))
+            .and_then(|method| method.func)
+            .expect("the method of of Builtins");
+        self.call_own(of, table, vec![Expr::Str(name.to_owned())], Site::NONE)
     }
 
     /// The object of `Type` for `class`, a class of the program. The

@@ -2002,7 +2002,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             Shape::Class(class) | Shape::SubclassOf(class)
                 if (self.classes.borrow().ids.get(&class).copied())
-                    .is_some_and(|id| self.has_object(id)) =>
+                    .is_some_and(|id| self.has_object(id))
+                    || self.is_builtin_class(&class) =>
             {
                 Some(Rep::Object(self.type_class()))
             }
