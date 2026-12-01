@@ -2071,7 +2071,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `__bool__` a `bool`.
     /// `__contains__` takes a value and gives a `bool`, `__getitem__`
     /// takes a key, and `__setitem__` takes a key and a value and gives
-    /// `None`. `__format__` takes a `str` and gives a `str`.
+    /// `None`. `__format__` takes a `str` and gives a `str`. `__call__` takes
+    /// any parameters.
     fn check_special(&self, class: ClassId, method: Method<'a>) -> Result<(), Error> {
         let name = method.def.name.as_str();
         let funcs = self.funcs.borrow();
@@ -2112,6 +2113,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Ok(());
         }
         let other = match name {
+            "__call__" => return Ok(()),
             "__eq__" | "__ne__" => Some(Rep::Uniform),
             "__lt__" | "__le__" | "__gt__" | "__ge__" => None,
             "__contains__" | "__getitem__" | "__setitem__" => {
@@ -4515,7 +4517,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The call `call` of `func`, a function with the parameters of
     /// `method`, with `receiver`, an object, as `self`.
-    fn call_with(
+    pub(super) fn call_with(
         &self,
         call: &ast::ExprCall,
         receiver: Expr,
@@ -7126,6 +7128,7 @@ pub(super) const COMPILED_SPECIAL: &[&str] = &[
     "__ior__",
     "__iand__",
     "__ixor__",
+    "__call__",
 ];
 
 /// Returns `true` if `name` is the name of a special method, as `__eq__`

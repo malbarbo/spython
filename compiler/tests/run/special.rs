@@ -1265,3 +1265,82 @@ fn an_operator_on_none_calls_the_reflected_method_of_the_object() {
         "},
     );
 }
+
+/// A call of an object calls the `__call__` of its exact class, with the
+/// arguments by name and the defaults, after the object and before the
+/// body.
+#[test]
+fn a_call_of_an_object_calls_dunder_call() {
+    same_as_cpython(
+        "a_call_of_an_object_calls_dunder_call",
+        indoc! {"
+            class Soma:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __call__(self, x: int, y: int = 10) -> int:
+                    return self.n + x + y
+
+            class Base:
+                def __call__(self, x: int) -> int:
+                    return x
+
+            class Dobro(Base):
+                def __call__(self, x: int) -> int:
+                    return 2 * x
+
+            def trace(x: int) -> int:
+                print('arg', x)
+                return x
+
+            def make(n: int) -> Base:
+                print('make', n)
+                return Dobro() if n > 1 else Base()
+
+            s = Soma(1)
+            print(s(2), s(2, 3), s(y=4, x=5))
+            d: Base = Dobro()
+            print(d(2), d(x=1))
+            print(make(2)(trace(3)), make(1)(trace(4)))
+            print([f(1) for f in [Base(), Dobro()]])
+        "},
+    );
+}
+
+/// `self.f(1)` with an object in the field `f` reads a method `f`, which
+/// the class does not have, and a value of a union of classes with
+/// `__call__` takes the call apart only later.
+#[test]
+fn a_call_of_an_object_in_a_field_or_a_union_is_unsupported() {
+    let class = indoc! {"
+        class F:
+            def __call__(self, x: int) -> int:
+                return x
+
+    "};
+    let field = formatdoc! {"
+        {class}
+        class G:
+            f: F
+
+            def __init__(self) -> None:
+                self.f = F()
+
+            def run(self) -> int:
+                return self.f(1)
+    "};
+    assert_eq!(unsupported(&field), "a call of this method");
+    let union = formatdoc! {"
+        {class}
+        class H:
+            def __call__(self, x: int) -> int:
+                return -x
+
+        def h(u: F | H) -> int:
+            return u(1)
+    "};
+    assert_eq!(
+        unsupported_at(&union),
+        ("a call of a value of this type".to_owned(), "u")
+    );
+}

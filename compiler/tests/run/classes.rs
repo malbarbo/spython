@@ -3096,7 +3096,7 @@ fn a_special_method_other_than_init_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"
             class Ponto:
-                def __call__(self) -> int:
+                def __trunc__(self) -> int:
                     return 1
         "}),
         "this special method"
