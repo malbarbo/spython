@@ -6260,7 +6260,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             });
         }
         // The checker reasons about another Enum when it computes a value
-        // otherwise, as for an `auto()` after a value that goes down.
+        // otherwise.
         // The checker has no members for an `Enum` without them.
         let checked = checked.unwrap_or_default();
         let agrees = checked.len() == members.len()

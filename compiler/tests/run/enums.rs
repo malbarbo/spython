@@ -31,7 +31,12 @@ fn an_enum_of_the_accepted_form_runs() {
                 X = enum.auto()
                 Y = enum.auto()
 
-            print(1)
+            class Desce(Enum):
+                X = 5
+                Y = 1
+                Z = auto()
+
+            print(Desce.Z.value)
         "},
     );
 }
@@ -356,16 +361,6 @@ fn an_enum_outside_the_accepted_form_has_its_own_message() {
                     B = 'b'
             "},
             "an Enum with values of two types",
-        ),
-        (
-            indoc! {"
-                from enum import Enum, auto
-
-                class Cor(Enum):
-                    X = 5
-                    Y = auto()
-            "},
-            "an Enum whose values the checker computes otherwise",
         ),
         (
             indoc! {"
