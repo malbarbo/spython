@@ -2759,9 +2759,20 @@ impl<'a> Lowering<'a, '_> {
 
     /// `value` as an argument of a parameter of `rep`, where `int_only`
     /// says whether the checker gives the argument the type `int`, `bool`
-    /// or their union. A uniform value of them narrows to an `int`. `None`
-    /// when the parameter does not take the value.
-    pub(super) fn int_arg(&self, value: Expr, rep: Rep, int_only: bool) -> Option<Expr> {
+    /// or their union. A uniform value of them narrows to an `int`. When
+    /// the parameter `takes_int`, an object of a class with `__index__`
+    /// gives its `int`, which raises at `node`, the call. `None` when the
+    /// parameter does not take the value.
+    pub(super) fn int_arg(
+        &self,
+        value: Expr,
+        (rep, takes_int): (Rep, bool),
+        int_only: bool,
+        node: &impl Ranged,
+    ) -> Option<Expr> {
+        if takes_int && self.indexes(value.rep()) {
+            return self.coerce(self.index_of(value, self.site(node.range())), rep);
+        }
         if int_only && value.rep() == Rep::Uniform && rep == Rep::Int {
             return Some(Expr::Narrow {
                 value: Box::new(value),

@@ -1779,10 +1779,8 @@ impl Lowering<'_, '_> {
     /// a `bool` as the `int` it is, because the prelude reads the union as an
     /// `int` after a test. A parameter of a type variable takes it as an `int`
     /// only when the variable is `int`, so a list of `bool`s keeps its items.
-    /// Any other parameter keeps the `bool`. Such a parameter takes an
-    /// object of a class with `__index__` as its `int`, which the call at
-    /// `node` gives.
-    /// `int_only` says what [`Self::int_arg`] takes.
+    /// Any other parameter keeps the `bool`. `int_only` and `node`, the
+    /// call, are what [`Self::int_arg`] takes.
     fn prelude_arg(
         &self,
         value: Expr,
@@ -1790,17 +1788,13 @@ impl Lowering<'_, '_> {
         int_only: bool,
         node: &impl Ranged,
     ) -> Option<Expr> {
-        if takes_int(shape) && self.indexes(value.rep()) {
-            let int = self.index_of(value, self.site(node.range()));
-            return self.coerce(int, rep);
-        }
         let as_int = match shape {
             Shape::TypeVar(_) => rep == Rep::Int,
             _ => matches!(rep, Rep::Int | Rep::Uniform),
         };
         match value.rep() {
             Rep::Bool if as_int => self.coerce(Expr::BoolAsInt(Box::new(value)), rep),
-            _ => self.int_arg(value, rep, int_only),
+            _ => self.int_arg(value, (rep, takes_int(shape)), int_only, node),
         }
     }
 }
