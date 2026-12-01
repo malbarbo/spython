@@ -57,9 +57,11 @@ impl Lowering<'_, '_> {
         }
         // A number of the program is a uniform value, and `check_special`
         // holds `__float__` to a result of `float` and the others to `int`.
-        let as_rep = |number: Expr, name: &str| {
-            let number = match number.rep() {
-                Rep::Uniform => Expr::Narrow {
+        let call = |func, receiver, name: &str| {
+            let ret = self.funcs.borrow().get(func).ret;
+            let receiver = widen(receiver, self.self_rep(func));
+            let number = match generated_call(func, vec![receiver], ret, site) {
+                number if number.rep() == Rep::Uniform => Expr::Narrow {
                     value: Box::new(number),
                     rep: if name == "__float__" {
                         Rep::Float
@@ -67,7 +69,7 @@ impl Lowering<'_, '_> {
                         Rep::Int
                     },
                 },
-                _ => number,
+                number => number,
             };
             match (number.rep(), rep) {
                 (Rep::Int, Rep::Float) => Expr::IntAsFloat(Box::new(number)),
@@ -79,13 +81,7 @@ impl Lowering<'_, '_> {
             && chosen.iter().all(|(_, other)| other == name)
         {
             let method = self.method(class, name).expect("a method of the class");
-            let func = self.method_slot(class, method);
-            let ret = self.funcs.borrow().get(func).ret;
-            let receiver = widen(value, self.self_rep(func));
-            return Some(as_rep(
-                generated_call(func, vec![receiver], ret, site),
-                name,
-            ));
+            return Some(call(self.method_slot(class, method), value, name));
         }
         let mut stmts = Vec::new();
         let object = self.hold(&mut stmts, value);
@@ -96,11 +92,9 @@ impl Lowering<'_, '_> {
             |name, exact| {
                 let class = exact.rep().class().expect("an object");
                 let func = self.method(class, name).expect("a method").func();
-                let ret = self.funcs.borrow().get(func).ret;
-                let receiver = widen(exact, self.self_rep(func));
                 vec![Stmt::Assign {
                     targets: vec![result],
-                    value: as_rep(generated_call(func, vec![receiver], ret, site), name),
+                    value: call(func, exact, name),
                 }]
             },
         );
