@@ -1218,6 +1218,17 @@ impl Lowering<'_, '_> {
         )
     }
 
+    /// `del object[index]` of `target`, which calls `__delitem__` of the
+    /// class of the object.
+    pub(super) fn special_delitem(
+        &self,
+        target: &ast::ExprSubscript,
+        object: Expr,
+        index: Expr,
+    ) -> Result<Expr, Error> {
+        self.call_special(target, "__delitem__", vec![object, index], (&[0, 1], &[]))
+    }
+
     /// The unary operator or the call of `abs` at `node` on `operand`, an
     /// object, which calls the method `name` of its class.
     pub(super) fn special_unary(

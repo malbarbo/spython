@@ -419,6 +419,7 @@ impl<'a> Lowering<'a, '_> {
                 let stmts = (d.targets.iter())
                     .map(|target| match target {
                         ast::Expr::Attribute(attr) => self.delete_field(attr),
+                        ast::Expr::Subscript(sub) => self.delete_item(sub),
                         target => Err(unsupported(target, "a del of this target")),
                     })
                     .collect::<Result<_, _>>()?;
@@ -429,6 +430,24 @@ impl<'a> Lowering<'a, '_> {
             }
             _ => Err(unsupported(stmt, "this statement")),
         }
+    }
+
+    /// The `del` of `target`, an item of an object of a class of the
+    /// program with `__delitem__`. The object runs before the index, as in
+    /// CPython. The compiler has no object of `slice` to give the method.
+    fn delete_item(&self, target: &ast::ExprSubscript) -> Result<Stmt, Error> {
+        if target.slice.is_slice_expr() {
+            return Err(unsupported(target, "a del of this target"));
+        }
+        let object = self.expr(&target.value)?;
+        let own = object.rep().class().is_some_and(|class| {
+            self.copy_file(class).is_none() && self.method(class, "__delitem__").is_some()
+        });
+        if !own {
+            return Err(unsupported(target, "a del of this target"));
+        }
+        let index = self.expr(&target.slice)?;
+        Ok(Stmt::Expr(self.special_delitem(target, object, index)?))
     }
 
     /// The assignment of a type to `targets`, which the program reads in

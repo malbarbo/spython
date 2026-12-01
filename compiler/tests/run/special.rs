@@ -1110,7 +1110,7 @@ fn eq_outside_the_accepted_form_is_unsupported() {
                     def __setitem__(self, i: int, v: int) -> int:
                         return 1
             "},
-            "a __contains__, __getitem__ or __setitem__ of another form",
+            "a method of an item of another form",
         ),
         (
             indoc! {"
@@ -1739,5 +1739,60 @@ fn reversed_calls_dunder_reversed() {
             u: C = D([5])
             print(list(reversed(u)), sorted(reversed(c)), reversed(L()))
         "},
+    );
+}
+
+/// `del x[k]` calls the `__delitem__` of the exact class of the object,
+/// after the object and the key run, and a `del` of more targets takes
+/// them in order.
+#[test]
+fn del_of_an_item_calls_dunder_delitem() {
+    same_as_cpython(
+        "del_of_an_item_calls_dunder_delitem",
+        indoc! {"
+            class C:
+                def __init__(self) -> None:
+                    self.keys: list[str] = []
+
+                def __delitem__(self, k: str) -> None:
+                    print('del', k)
+                    self.keys.append(k)
+
+            class D(C):
+                def __delitem__(self, k: str) -> None:
+                    print('D del', k)
+
+            def obj(c: C) -> C:
+                print('obj')
+                return c
+
+            def key(k: str) -> str:
+                print('key', k)
+                return k
+
+            c = C()
+            del c['a']
+            del obj(c)[key('b')], c['c']
+            u: C = D()
+            del u['x']
+            print(c.keys)
+        "},
+    );
+}
+
+/// The compiler has no object of `slice` to give `__delitem__`.
+#[test]
+fn del_of_a_slice_of_an_object_is_unsupported() {
+    let source = indoc! {"
+        class C:
+            def __delitem__(self, k: object) -> None:
+                pass
+
+        c = C()
+        del c[1:2]
+    "};
+    assert_eq!(
+        unsupported_at(source),
+        ("a del of this target".to_owned(), "c[1:2]")
     );
 }

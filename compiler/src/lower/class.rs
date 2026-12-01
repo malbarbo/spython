@@ -2099,9 +2099,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `__index__`, `__int__` and `__float__` take none. `__len__`, `__hash__`, `__index__` and
     /// `__int__` give an `int`, `__float__` a `float` and `__bool__` a
     /// `bool`. `__contains__` takes a value and gives a `bool`, `__getitem__`
-    /// takes a key, and `__setitem__` takes a key and a value and gives
-    /// `None`. `__format__` takes a `str` and gives a `str`. `__call__` and
-    /// `__round__` take any parameters.
+    /// takes a key, `__setitem__` takes a key and a value and gives `None`,
+    /// and `__delitem__` takes a key and gives `None`. `__format__` takes a
+    /// `str` and gives a `str`. `__call__` and `__round__` take any
+    /// parameters.
     fn check_special(&self, class: ClassId, method: Method<'a>) -> Result<(), Error> {
         let name = method.def.name.as_str();
         let funcs = self.funcs.borrow();
@@ -2165,16 +2166,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
             "__call__" | "__round__" => return Ok(()),
             "__eq__" | "__ne__" => Some(Rep::Uniform),
             "__lt__" | "__le__" | "__gt__" | "__ge__" => None,
-            "__contains__" | "__getitem__" | "__setitem__" => {
+            "__contains__" | "__getitem__" | "__setitem__" | "__delitem__" => {
                 let (count, ret) = match name {
                     "__contains__" => (2, Some(Rep::Bool)),
                     "__getitem__" => (2, None),
+                    "__delitem__" => (2, Some(Rep::None)),
                     _ => (3, Some(Rep::None)),
                 };
                 if defaults || sig.params.len() != count || ret.is_some_and(|ret| sig.ret != ret) {
                     return Err(unsupported(
                         method.def,
-                        "a __contains__, __getitem__ or __setitem__ of another form",
+                        "a method of an item of another form",
                     ));
                 }
                 return Ok(());
@@ -7186,6 +7188,7 @@ pub(super) const COMPILED_SPECIAL: &[&str] = &[
     "__call__",
     "__round__",
     "__reversed__",
+    "__delitem__",
 ];
 
 /// Returns `true` if `name` is the name of a special method, as `__eq__`
