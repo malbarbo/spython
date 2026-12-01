@@ -1115,7 +1115,7 @@ fn eq_outside_the_accepted_form_is_unsupported() {
         (
             indoc! {"
                 class P:
-                    def __matmul__(self, other: int) -> int:
+                    def __trunc__(self) -> int:
                         return 1
             "},
             "this special method",
@@ -1126,7 +1126,7 @@ fn eq_outside_the_accepted_form_is_unsupported() {
 
                 @dataclass
                 class P:
-                    def __matmul__(self, other: int) -> int:
+                    def __trunc__(self) -> int:
                         return 1
             "},
             "this special method in a dataclass",
@@ -1794,5 +1794,59 @@ fn del_of_a_slice_of_an_object_is_unsupported() {
     assert_eq!(
         unsupported_at(source),
         ("a del of this target".to_owned(), "c[1:2]")
+    );
+}
+
+/// `<<`, `>>` and `@` call the methods of an object as the other
+/// arithmetic operators do, with the reflected methods, the methods of
+/// the augmented assignment.
+#[test]
+fn shifts_and_matmul_call_the_special_methods() {
+    same_as_cpython(
+        "shifts_and_matmul_call_the_special_methods",
+        indoc! {"
+            class V:
+                def __init__(self, x: int) -> None:
+                    self.x = x
+
+                def __lshift__(self, n: int) -> 'V':
+                    return V(self.x << n)
+
+                def __rshift__(self, n: int) -> 'V':
+                    return V(self.x >> n)
+
+                def __rlshift__(self, n: int) -> str:
+                    return 'rl' + str(n)
+
+                def __rrshift__(self, n: int) -> str:
+                    return 'rr' + str(n)
+
+                def __matmul__(self, other: 'V') -> int:
+                    return self.x * other.x
+
+                def __rmatmul__(self, other: int) -> int:
+                    return -other
+
+                def __imatmul__(self, other: 'V') -> 'V':
+                    return V(0)
+
+                def __repr__(self) -> str:
+                    return 'V(' + str(self.x) + ')'
+
+            class M:
+                def __matmul__(self, other: int) -> str:
+                    return 'm' + str(other)
+
+            v = V(8)
+            print(v << 2, v >> 1, 3 << v, 3 >> v, v @ V(3), 5 @ v)
+            w = V(4)
+            w <<= 1
+            print(w)
+            w @= V(2)
+            print(w, M() @ 4)
+            x = 1
+            x <<= 3
+            print(x >> 1, 7 << 2)
+        "},
     );
 }

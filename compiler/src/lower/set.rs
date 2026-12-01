@@ -403,9 +403,8 @@ impl Lowering<'_, '_> {
         }
         let name = match augmented && frozen.is_none() {
             true => inplace_method(op),
-            false => arith_methods(op).map(|(method, _)| method),
-        }
-        .expect("a method of |, &, - or ^");
+            false => arith_methods(op).0,
+        };
         let (left, right) = (self.frozen_body(left, site), self.frozen_body(right, site));
         let value = self.call_own(self.set_method(set, name), left, vec![right], site);
         Ok(match frozen {

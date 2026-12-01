@@ -108,7 +108,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("match_str", Unsupported, "part 7e"),
     ("match_union_class", Unsupported, "part 7e"),
     ("math_fact_big", Differs, "slice 8"),
-    ("matmul", Unsupported, "part 7f"),
     ("max_key_gen", Unsupported, "part 7d"),
     ("multiple_inheritance", Unsupported, "part 7f"),
     ("nested_class", Unsupported, "part 7f"),

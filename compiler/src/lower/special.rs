@@ -305,14 +305,13 @@ impl Lowering<'_, '_> {
         if let Some(set) = self.mixed_sets([left.rep(), right.rep()]) {
             return self.mixed_set_arith(node, (op, augmented), [left, right], set);
         }
-        let (name, reflected) =
-            arith_methods(op).ok_or_else(|| unsupported(node, "this operator on an object"))?;
+        let (name, reflected) = arith_methods(op);
         if [left.rep(), right.rep()].iter().any(|rep| {
             !matches!(rep, Rep::Object(_)) && rep.class().is_some() || *rep == Rep::Uniform
         }) {
             return Err(unsupported(node, "an operator on an object of a union"));
         }
-        let inplace = inplace_method(op).filter(|_| augmented);
+        let inplace = augmented.then(|| inplace_method(op));
         let method = |class, name| self.method_func(class, name);
         let lefts = self.classes_of(left.rep(), || None);
         let rights = self.classes_of(right.rep(), || None);
@@ -1381,14 +1380,17 @@ pub(super) enum Side {
 }
 
 /// The arithmetic operators of [`Op`], in the order of their codes.
-const ARITH: [ast::Operator; 10] = [
+const ARITH: [ast::Operator; 13] = [
     ast::Operator::Add,
     ast::Operator::Sub,
     ast::Operator::Mult,
+    ast::Operator::MatMult,
     ast::Operator::Div,
     ast::Operator::FloorDiv,
     ast::Operator::Mod,
     ast::Operator::Pow,
+    ast::Operator::LShift,
+    ast::Operator::RShift,
     ast::Operator::BitOr,
     ast::Operator::BitAnd,
     ast::Operator::BitXor,
@@ -1410,7 +1412,7 @@ impl Op {
     /// one that it calls on the right object.
     pub(super) fn methods(self) -> (&'static str, &'static str) {
         let methods = match self {
-            Op::Arith(op) => arith_methods(op),
+            Op::Arith(op) => Some(arith_methods(op)),
             Op::Compare(CmpOp::Eq) => Some(("__eq__", "__eq__")),
             Op::Compare(CmpOp::Ne) => Some(("__ne__", "__ne__")),
             Op::Compare(op) => order_methods(op),
@@ -1422,7 +1424,7 @@ impl Op {
     /// `+`, and `None` for a comparison.
     pub(super) fn inplace(self) -> Option<&'static str> {
         match self {
-            Op::Arith(op) => inplace_method(op),
+            Op::Arith(op) => Some(inplace_method(op)),
             Op::Compare(_) => None,
         }
     }
@@ -1482,21 +1484,22 @@ impl Op {
 }
 
 /// The method that the arithmetic operator `op` calls on the left object
-/// and the reflected one that it calls on the right object, and `None`
-/// for an operator that the compiler does not call on an object.
-pub(super) fn arith_methods(op: ast::Operator) -> Option<(&'static str, &'static str)> {
+/// and the reflected one that it calls on the right object.
+pub(super) fn arith_methods(op: ast::Operator) -> (&'static str, &'static str) {
     match op {
-        ast::Operator::Add => Some(("__add__", "__radd__")),
-        ast::Operator::Sub => Some(("__sub__", "__rsub__")),
-        ast::Operator::Mult => Some(("__mul__", "__rmul__")),
-        ast::Operator::Div => Some(("__truediv__", "__rtruediv__")),
-        ast::Operator::FloorDiv => Some(("__floordiv__", "__rfloordiv__")),
-        ast::Operator::Mod => Some(("__mod__", "__rmod__")),
-        ast::Operator::Pow => Some(("__pow__", "__rpow__")),
-        ast::Operator::BitOr => Some(("__or__", "__ror__")),
-        ast::Operator::BitAnd => Some(("__and__", "__rand__")),
-        ast::Operator::BitXor => Some(("__xor__", "__rxor__")),
-        _ => None,
+        ast::Operator::Add => ("__add__", "__radd__"),
+        ast::Operator::Sub => ("__sub__", "__rsub__"),
+        ast::Operator::Mult => ("__mul__", "__rmul__"),
+        ast::Operator::MatMult => ("__matmul__", "__rmatmul__"),
+        ast::Operator::Div => ("__truediv__", "__rtruediv__"),
+        ast::Operator::FloorDiv => ("__floordiv__", "__rfloordiv__"),
+        ast::Operator::Mod => ("__mod__", "__rmod__"),
+        ast::Operator::Pow => ("__pow__", "__rpow__"),
+        ast::Operator::LShift => ("__lshift__", "__rlshift__"),
+        ast::Operator::RShift => ("__rshift__", "__rrshift__"),
+        ast::Operator::BitOr => ("__or__", "__ror__"),
+        ast::Operator::BitAnd => ("__and__", "__rand__"),
+        ast::Operator::BitXor => ("__xor__", "__rxor__"),
     }
 }
 
@@ -1508,14 +1511,16 @@ fn operator_symbol(op: ast::Operator, augmented: bool) -> String {
         ast::Operator::Add => "+",
         ast::Operator::Sub => "-",
         ast::Operator::Mult => "*",
+        ast::Operator::MatMult => "@",
         ast::Operator::Div => "/",
         ast::Operator::FloorDiv => "//",
         ast::Operator::Mod => "%",
         ast::Operator::Pow => "**",
+        ast::Operator::LShift => "<<",
+        ast::Operator::RShift => ">>",
         ast::Operator::BitOr => "|",
         ast::Operator::BitAnd => "&",
         ast::Operator::BitXor => "^",
-        _ => unreachable!("an operator with a special method"),
     };
     if augmented {
         format!("{symbol}=")
@@ -1524,22 +1529,22 @@ fn operator_symbol(op: ast::Operator, augmented: bool) -> String {
     }
 }
 
-/// The method of the augmented assignment of `op`, as `__iadd__` for `+=`,
-/// and `None` for an operator that the compiler does not call on an
-/// object.
-pub(super) fn inplace_method(op: ast::Operator) -> Option<&'static str> {
+/// The method of the augmented assignment of `op`, as `__iadd__` for `+=`.
+pub(super) fn inplace_method(op: ast::Operator) -> &'static str {
     match op {
-        ast::Operator::Add => Some("__iadd__"),
-        ast::Operator::Sub => Some("__isub__"),
-        ast::Operator::Mult => Some("__imul__"),
-        ast::Operator::Div => Some("__itruediv__"),
-        ast::Operator::FloorDiv => Some("__ifloordiv__"),
-        ast::Operator::Mod => Some("__imod__"),
-        ast::Operator::Pow => Some("__ipow__"),
-        ast::Operator::BitOr => Some("__ior__"),
-        ast::Operator::BitAnd => Some("__iand__"),
-        ast::Operator::BitXor => Some("__ixor__"),
-        _ => None,
+        ast::Operator::Add => "__iadd__",
+        ast::Operator::Sub => "__isub__",
+        ast::Operator::Mult => "__imul__",
+        ast::Operator::MatMult => "__imatmul__",
+        ast::Operator::Div => "__itruediv__",
+        ast::Operator::FloorDiv => "__ifloordiv__",
+        ast::Operator::Mod => "__imod__",
+        ast::Operator::Pow => "__ipow__",
+        ast::Operator::LShift => "__ilshift__",
+        ast::Operator::RShift => "__irshift__",
+        ast::Operator::BitOr => "__ior__",
+        ast::Operator::BitAnd => "__iand__",
+        ast::Operator::BitXor => "__ixor__",
     }
 }
 
@@ -1630,8 +1635,9 @@ mod tests {
         for op in ops {
             assert_eq!(Op::of_code(op.code()), Some(op));
         }
+        let past = i32::try_from(ARITH.len() + COMPARE.len()).expect("a small code");
         assert_eq!(Op::of_code(-1), None);
-        assert_eq!(Op::of_code(16), None);
+        assert_eq!(Op::of_code(past), None);
     }
 
     /// A class may define each method that an operator calls, so the list
@@ -1663,10 +1669,10 @@ mod tests {
         ];
         let names = operators
             .into_iter()
-            .filter_map(arith_methods)
+            .map(arith_methods)
             .chain(orders.into_iter().filter_map(order_methods))
             .flat_map(|(name, reflected)| [name, reflected])
-            .chain(operators.into_iter().filter_map(inplace_method));
+            .chain(operators.into_iter().map(inplace_method));
         for name in names {
             assert!(COMPILED_SPECIAL.contains(&name), "{name}");
         }
