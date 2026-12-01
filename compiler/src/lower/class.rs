@@ -465,11 +465,7 @@ impl<'a> Classes<'a> {
         };
         // The struct of a subclass has the types of the fields of its base,
         // so the classes of a tree agree on how a field holds a reference.
-        let root = |id: usize| {
-            (self.chain(ClassId::new(id)).last())
-                .expect("a chain has its class")
-                .index()
-        };
+        let root = |id: usize| self.root(ClassId::new(id)).index();
         let objects = self.objects.as_ref().map(|objects| {
             let literals: Vec<Vec<Literal>> = (objects.classes.iter())
                 .map(|class| object_literals(*class, self.get(*class).name()))

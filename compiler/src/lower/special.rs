@@ -1096,10 +1096,7 @@ impl Lowering<'_, '_> {
         let owner = match method {
             Some(("__bool__", func)) => return Ok(func),
             Some((_, func)) => self.receiver(func),
-            None => {
-                let classes = self.classes.borrow();
-                classes.chain(class).last().expect("a class in its chain")
-            }
+            None => self.classes.borrow().root(class),
         };
         if let Some(func) = self.classes.borrow().get(owner).own_truth {
             return Ok(func);
@@ -1279,12 +1276,14 @@ impl Lowering<'_, '_> {
             return false;
         }
         let classes = self.classes.borrow();
-        let root = classes.chain(class).last().expect("a class");
-        classes.descendants(root).into_iter().any(|class| {
-            (classes.get(class).methods.iter()).any(|method| {
-                method.def.name.as_str() == name && returns_not_implemented(method.def)
+        classes
+            .descendants(classes.root(class))
+            .into_iter()
+            .any(|class| {
+                (classes.get(class).methods.iter()).any(|method| {
+                    method.def.name.as_str() == name && returns_not_implemented(method.def)
+                })
             })
-        })
     }
 
     /// The rep of the result of `func`, a method of an operator, as its
