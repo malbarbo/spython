@@ -2,11 +2,13 @@
 //! prelude.
 
 use ruff_python_ast as ast;
+use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{ClassId as CheckerClass, expr_shape};
 
 use super::call::is_builtins;
-use super::class::{generated_call, load_global, widen};
+use super::class::{Kind, generated_call, load_global, widen};
 use super::{Error, Lowering, read, unsupported};
+use crate::cpython::Class;
 use crate::ir::{ClassId, Expr, Literal, Place, Rep, Site, Stmt};
 
 /// The attributes of a class that its object of `Type` holds.
@@ -120,8 +122,32 @@ impl<'a, 'db> Lowering<'a, 'db> {
             true => vec![class],
             false => self.classes.borrow().descendants(class),
         };
+        let positional = call.arguments.args.len();
+        let keywords: Vec<&str> = (call.arguments.keywords.iter())
+            .filter_map(|keyword| Some(keyword.arg.as_ref()?.as_str()))
+            .collect();
+        let site = self.site(call.range());
         let mut arms = Vec::new();
         for arm in classes.into_iter().filter(|arm| self.has_object(*arm)) {
+            let error = match self.init_signature(arm) {
+                Some(Signature::Object) if positional + keywords.len() > 0 => {
+                    let name = self.classes.borrow().get(arm).name().to_owned();
+                    Some(format!("{name}() takes no arguments"))
+                }
+                Some(Signature::Params(name, params)) => {
+                    binding_error(&name, &params, positional, &keywords)
+                }
+                _ => None,
+            };
+            if let Some(text) = error {
+                let raise = Stmt::Raise {
+                    class: Class::TypeError,
+                    arg: Some(Expr::Str(text)),
+                    site,
+                };
+                arms.push((arm, vec![raise]));
+                continue;
+            }
             *self.held_args.borrow_mut() = Some(held.clone());
             let value = self.construct_object(call, arm);
             *self.held_args.borrow_mut() = None;
@@ -140,6 +166,65 @@ impl<'a, 'db> Lowering<'a, 'db> {
             complete: true,
         });
         Ok(Expr::block(stmts, read((result, rep))))
+    }
+
+    /// The parameters of the `__init__` that a call of `class` runs, and
+    /// `None` for an `__init__` with a parameter that a call of a class
+    /// value does not bind, as `*args`.
+    fn init_signature(&self, class: ClassId) -> Option<Signature> {
+        let (kind, nearest) = {
+            let classes = self.classes.borrow();
+            (classes.get(class).kind, classes.nearest(class, "__init__"))
+        };
+        let name = |class: ClassId| self.classes.borrow().get(class).name().to_owned();
+        Some(match (kind, nearest) {
+            (Kind::NamedTuple, _) => {
+                Signature::Params(format!("{}.__new__", name(class)), self.field_params(class))
+            }
+            (_, Some((owner, Some(method)))) => {
+                let parameters = &method.def.parameters;
+                if !parameters.posonlyargs.is_empty()
+                    || parameters.vararg.is_some()
+                    || !parameters.kwonlyargs.is_empty()
+                    || parameters.kwarg.is_some()
+                {
+                    return None;
+                }
+                let params = (parameters.args.iter().skip(1))
+                    .map(|param| (param.name().to_string(), param.default.is_some()))
+                    .collect();
+                Signature::Params(format!("{}.__init__", name(owner)), params)
+            }
+            // The decorator of a dataclass writes the `__init__`.
+            (_, Some((owner, None))) => Signature::Params(
+                format!("{}.__init__", name(owner)),
+                self.field_params(owner),
+            ),
+            (_, None) => Signature::Object,
+        })
+    }
+
+    /// The parameters of the `__init__` of `class`, a dataclass or a
+    /// `NamedTuple`, each with whether it has a default.
+    fn field_params(&self, class: ClassId) -> Vec<(String, bool)> {
+        let fields = self.fields_where(class, |options| options.init);
+        let classes = self.classes.borrow();
+        let declared = classes.get(class);
+        let field = |i: usize| {
+            let (name, _) = declared.fields.get(i).expect("a field");
+            let default = declared.defaults.get(i).is_some_and(Option::is_some);
+            let factory = declared
+                .field_options
+                .get(i)
+                .is_some_and(|options| options.factory);
+            (name.clone(), default || factory)
+        };
+        (fields.into_iter().map(field))
+            .chain(
+                (declared.init_vars.iter())
+                    .map(|(name, _, default)| (name.clone(), default.is_some())),
+            )
+            .collect()
     }
 
     /// The class of `object`, an object of exactly `class`, as an object
@@ -228,4 +313,71 @@ pub(super) fn object_literals(class: ClassId, name: &str) -> Vec<Literal> {
         Literal::ClassId { class, last: false },
         Literal::ClassId { class, last: true },
     ]
+}
+
+/// The `__init__` that a call of a class runs.
+enum Signature {
+    /// The `__init__` of `object`, which takes no arguments.
+    Object,
+    /// An `__init__` of the name that a `TypeError` gives, with each
+    /// parameter after `self` and whether it has a default.
+    Params(String, Vec<(String, bool)>),
+}
+
+/// The text of the `TypeError` that CPython raises for a call of the
+/// function `name` with `positional` arguments by place and `keywords`
+/// by name, and `None` when `params` take them. CPython tests the names,
+/// then the count of the arguments by place, then the missing ones.
+fn binding_error(
+    name: &str,
+    params: &[(String, bool)],
+    positional: usize,
+    keywords: &[&str],
+) -> Option<String> {
+    for keyword in keywords {
+        match params.iter().position(|(param, _)| param == keyword) {
+            None => {
+                return Some(format!(
+                    "{name}() got an unexpected keyword argument '{keyword}'"
+                ));
+            }
+            Some(i) if i < positional => {
+                return Some(format!(
+                    "{name}() got multiple values for argument '{keyword}'"
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    let plural = |n: usize| if n == 1 { "" } else { "s" };
+    // CPython counts `self` among the arguments.
+    if positional > params.len() {
+        let most = params.len() + 1;
+        let least = most - params.iter().filter(|(_, default)| *default).count();
+        let takes = match least == most {
+            true => format!("{most} positional argument{}", plural(most)),
+            false => format!("from {least} to {most} positional arguments"),
+        };
+        return Some(format!(
+            "{name}() takes {takes} but {} were given",
+            positional + 1
+        ));
+    }
+    let missing: Vec<String> = (params.iter().enumerate())
+        .filter(|(i, (param, default))| {
+            !default && *i >= positional && !keywords.contains(&param.as_str())
+        })
+        .map(|(_, (param, _))| format!("'{param}'"))
+        .collect();
+    let list = match missing.as_slice() {
+        [] => return None,
+        [one] => one.clone(),
+        [first, second] => format!("{first} and {second}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+    };
+    let count = missing.len();
+    Some(format!(
+        "{name}() missing {count} required positional argument{}: {list}",
+        plural(count)
+    ))
 }

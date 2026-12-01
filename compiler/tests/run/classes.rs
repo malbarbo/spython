@@ -1935,6 +1935,84 @@ fn a_call_of_a_class_value_makes_an_object_of_its_class() {
     );
 }
 
+/// An arm of the call of a class value whose `__init__` does not take
+/// the arguments raises the `TypeError` of CPython.
+#[test]
+fn a_call_of_a_class_value_raises_where_its_init_does_not_bind() {
+    let lines = [
+        "print(a(A, 1).x, a(C, 2).x, a(E, 3).x, akw(E).x, d(D), d(D2), type(o(O)))",
+        "a(B, 1)",
+        "a(F, 1)",
+        "akw(C)",
+        "akw(B)",
+        "ax(C)",
+        "a2(C)",
+        "o(O2)",
+    ];
+    for line in lines {
+        same_as_cpython(
+            "a_call_of_a_class_value_raises_where_its_init_does_not_bind",
+            &formatdoc! {"
+                from dataclasses import dataclass
+
+                class A:
+                    def __init__(self, x: int, y: int = 1) -> None:
+                        self.x = x
+
+                class B(A):
+                    def __init__(self, x: int, y: int, z: int) -> None:
+                        super().__init__(x)
+
+                class C(A):
+                    def __init__(self, w: int) -> None:
+                        super().__init__(w)
+
+                class E(A):
+                    pass
+
+                class F(A):
+                    def __init__(self, x: int, y: int, z: int, t: int) -> None:
+                        super().__init__(x)
+
+                @dataclass
+                class D:
+                    x: int = 0
+
+                @dataclass
+                class D2(D):
+                    y: int = 1
+
+                class O:
+                    pass
+
+                class O2(O):
+                    def __init__(self, k: int) -> None:
+                        pass
+
+                def a(c: type[A], k: int) -> A:
+                    return c(k)
+
+                def akw(c: type[A]) -> A:
+                    return c(1, y=2)
+
+                def ax(c: type[A]) -> A:
+                    return c(x=1)
+
+                def a2(c: type[A]) -> A:
+                    return c(1, 2)
+
+                def d(c: type[D]) -> D:
+                    return c(4)
+
+                def o(c: type[O]) -> O:
+                    return c()
+
+                {line}
+            "},
+        );
+    }
+}
+
 /// The format of a class with a spec raises in `type.__format__`.
 #[test]
 fn a_format_of_a_class_with_a_spec_raises() {
