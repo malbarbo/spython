@@ -51,7 +51,12 @@ impl Lowering<'_, '_> {
     fn has_identity(&self, shape: &Shape) -> bool {
         match shape {
             Shape::Union(shapes) => shapes.iter().all(|shape| self.has_identity(shape)),
-            Shape::List(_) | Shape::Dict(..) | Shape::Set(_) | Shape::EnumMember(..) => true,
+            Shape::List(_)
+            | Shape::Dict(..)
+            | Shape::Set(_)
+            | Shape::EnumMember(..)
+            | Shape::Class(_)
+            | Shape::SubclassOf(_) => true,
             Shape::Instance(class, _) => {
                 !self.is_structural(class)
                     && !matches!(
@@ -61,7 +66,6 @@ impl Lowering<'_, '_> {
                                 | KnownClass::Tuple
                                 | KnownClass::FrozenSet
                                 | KnownClass::Range
-                                | KnownClass::Type
                         )
                     )
                     && (self.classes_in(Some(shape.clone())).into_iter())

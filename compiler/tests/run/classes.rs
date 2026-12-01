@@ -4068,7 +4068,6 @@ fn id_of_a_value_without_identity_is_unsupported() {
         ("x = (1, 2)", "x"),
         ("x = frozenset([1])", "x"),
         ("x = range(3)", "x"),
-        ("class A:\n    pass", "A"),
         ("def f() -> None:\n    pass", "f"),
         (
             "from typing import NamedTuple\nclass N(NamedTuple):\n    a: int\nx = N(1)",
@@ -4153,6 +4152,42 @@ fn an_object_without_eq_hashes_by_its_identity() {
             print(hash(o) == hash(b), {o: 'o'}[b])
             x = D(1)
             print(hash(x) == id(x) >> 4, x in {x}, D(1) in {x})
+        "},
+    );
+}
+
+/// A class as a value is an object of `type`, with an identity of its own
+/// like any object, for a class of the program, a builtin, an `Enum` and
+/// a `TypedDict`.
+#[test]
+fn a_class_as_a_value_has_an_identity() {
+    same_as_cpython(
+        "a_class_as_a_value_has_an_identity",
+        indoc! {"
+            from enum import Enum
+            from typing import TypedDict
+
+            class A:
+                pass
+
+            class B(A):
+                pass
+
+            class Cor(Enum):
+                R = 1
+
+            class T(TypedDict):
+                a: int
+
+            def classe(x: A) -> type[A]:
+                return type(x)
+
+            print(id(A) == id(A), id(A) != id(B), id(classe(B())) == id(B))
+            print(hash(A) == id(A) >> 4, hash(Cor) == id(Cor) >> 4, id(T) == id(T))
+            u: type = int
+            print(id(u) == id(int), id(int) == id(type(1)), id(int) != id(str))
+            d: dict[type[A], int] = {A: 1, B: 2}
+            print(len({int, A, A, B}), d[classe(B())], Cor in {Cor}, T in {T: 0})
         "},
     );
 }
