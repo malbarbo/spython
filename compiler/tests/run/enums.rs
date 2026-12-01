@@ -1302,6 +1302,33 @@ fn a_flag_of_a_bool_stops() {
     assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
+/// `_missing_` of a flag raises for a value that is not an `int`.
+#[test]
+fn a_flag_of_a_value_that_is_not_an_int_raises_value_error() {
+    for (base, value) in [
+        ("IntFlag", "1.5"),
+        ("Flag", "None"),
+        ("IntFlag", "1.0"),
+        ("Flag", "2.0"),
+    ] {
+        same_as_cpython(
+            "a_flag_of_a_value_that_is_not_an_int_raises_value_error",
+            &formatdoc! {r#"
+                from enum import {base}
+
+                class P({base}):
+                    R = 1
+
+                def make(x: float | None) -> P:
+                    return P(x)
+
+                print(make(1.0))
+                print(make({value}))
+            "#},
+        );
+    }
+}
+
 /// A pseudo-member is an object of the class, and takes its methods.
 #[test]
 fn a_pseudo_member_takes_the_methods_of_its_flag() {

@@ -149,13 +149,19 @@ class EnumType[M]:
     def flag_new(self, value: object) -> M:
         """The member or the pseudo-member that `value` is or whose value `value` is, as
         `Enum.__new__` gives it for a flag, which calls `_missing_` for a value without a
-        member. The compiler passes an `int` or a member."""
+        member."""
         if self.is_member(value):
             return widen(value)
         member = self.by_value.get_or_none(value)
         if member is not None:
             return member
+        if kind_of(value) == 0 or kind_of(value) > 2:
+            return self.not_int(value)
         return self.missing(self.exact(value))
+
+    def not_int(self, value: object) -> M:
+        """Raises for `value`, which is not an `int`, as `Flag._missing_` does."""
+        raise ValueError(repr(value) + " is not a valid " + self.name)
 
     def flag_of(self, value: int) -> M:
         """The member or the pseudo-member of `value`, a valid value, as `self.__class__(value)`

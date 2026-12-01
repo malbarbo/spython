@@ -7,7 +7,7 @@ pub(crate) const ENUM: &str = "/usr/lib/python3.13/enum.py";
 /// function of `enum.py`, by its name in the prelude, with the name of the
 /// function of `enum.py`, the line of the frame and the code of the line.
 /// A method of the prelude raises only at that line.
-pub(crate) const FRAMES: [(&str, &str, usize, &str); 5] = [
+pub(crate) const FRAMES: [(&str, &str, usize, &str); 6] = [
     (
         "call",
         "__call__",
@@ -38,6 +38,16 @@ pub(crate) const FRAMES: [(&str, &str, usize, &str); 5] = [
             "    raise ValueError(\n",
             "    ...<2 lines>...\n",
             "                ))\n",
+        ),
+    ),
+    (
+        "not_int",
+        "_missing_",
+        1467,
+        concat!(
+            "    raise ValueError(\n",
+            "            \"%r is not a valid %s\" % (value, cls.__qualname__)\n",
+            "            )\n",
         ),
     ),
     (
