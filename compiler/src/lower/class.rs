@@ -2309,6 +2309,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Declares `method`, a method of `class`.
     fn declare_method(&self, method: Method<'a>, class: ClassId) -> Result<FuncId, Error> {
         let def = method.def;
+        if matches!(def.name.as_str(), "__index__" | "__float__") {
+            self.converts.set(true);
+        }
         let (id, params, declared) = self.signature(def, Some((class, method.kind)))?;
         let not_implemented = self.may_not_implement(class, def.name.as_str());
         let ret = if not_implemented {

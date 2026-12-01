@@ -150,6 +150,9 @@ impl Lowering<'_, '_> {
         expr: &ast::Expr,
         lower: impl FnOnce() -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
+        if !self.converts.get() {
+            return lower();
+        }
         let operands = self.operands(expr);
         let Some((_, before)) = operands.split_last() else {
             return lower();

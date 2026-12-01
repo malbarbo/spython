@@ -122,6 +122,7 @@ pub(crate) fn lower(
         uniform_repr: Cell::new(false),
         identity: RefCell::new(Identity::Roots(Vec::new())),
         converting: Cell::new(None),
+        converts: Cell::new(false),
         object_str: Cell::new(false),
         annotation: Cell::new(None),
         uniform_hash: Cell::new(None),
@@ -477,6 +478,9 @@ struct Lowering<'a, 'db> {
     uniform_repr: Cell<bool>,
     /// The objects whose identity the program asks for.
     identity: RefCell<Identity>,
+    /// Whether a class of the program has `__index__` or `__float__`.
+    /// Without one, no operand of a call or a subscript converts.
+    converts: Cell<bool>,
     /// The range of the innermost call or subscript being lowered, which
     /// CPython marks when it converts an operand by `__index__` or
     /// `__float__`.
