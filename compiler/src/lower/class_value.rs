@@ -393,12 +393,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(func) => func,
             None => {
                 let func = self.reserve(Vec::new(), rep);
+                self.classes.borrow_mut().builtins = Some(func);
                 let table = self.new_copy(builtins, Vec::new(), Site::NONE);
                 self.define_lazy_global(func, rep, table);
                 func
             }
         };
-        self.classes.borrow_mut().builtins = Some(func);
         let table = generated_call(func, Vec::new(), rep, Site::NONE);
         let of = (self.method(builtins, "of"))
             .and_then(|method| method.func)
