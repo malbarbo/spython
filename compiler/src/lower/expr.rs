@@ -6,7 +6,6 @@ use ty_python_semantic::HasType;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, widen};
-use super::enums::OWN;
 use super::generator::Consume;
 use super::set::Other;
 use super::structural::{Kind, Method, Structure};
@@ -200,17 +199,8 @@ impl<'a> Lowering<'a, '_> {
         // A member of an `IntEnum` or of a `StrEnum` and `self` in one of
         // its methods are objects of the class, and the program reads them
         // as `int`s and `str`s.
-        if let Rep::Object(class) = value.rep()
-            && self.is_int_enum(class)
-        {
-            return self
-                .coerce(value, Rep::Uniform)
-                .expect("an object as a uniform value");
-        }
-        if let Rep::Object(class) = value.rep()
-            && self.is_str_enum(class)
-        {
-            return self.field_at(value, class, OWN);
+        if let Rep::Object(class) = value.rep() {
+            return self.member_view(value, class);
         }
         if value.rep() != Rep::Uniform {
             return value;

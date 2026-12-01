@@ -203,19 +203,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .expect("a value of a builtin type or a member as a uniform value");
         let site = self.site(call.range());
         let member = self.enum_method(receiver, "call", vec![value], site);
-        // The program reads a member of an `IntEnum` or of a `StrEnum` as
-        // the uniform value that the class holds.
-        if self.is_int_enum(class) || self.is_str_enum(class) {
-            return Ok(member);
-        }
-        Ok(self.narrow(member, Rep::Object(class), site))
+        Ok(self.seen_member(member, class, site))
     }
 
     /// The value that the program sees for the member at `member` of
     /// `class`. A member of an `IntEnum` is a uniform value, and a member of
     /// a `StrEnum` is the `str` of its field `own`.
     pub(super) fn member_value(&self, class: ClassId, member: usize) -> Expr {
-        let object = Expr::member(class, member);
+        self.member_view(Expr::member(class, member), class)
+    }
+
+    /// `object`, an object of `class`, as the program sees it. A member of
+    /// an `IntEnum` is a uniform value, and a member of a `StrEnum` is the
+    /// `str` of its field `own`.
+    pub(super) fn member_view(&self, object: Expr, class: ClassId) -> Expr {
         if self.is_str_enum(class) {
             return self.field_at(object, class, OWN);
         }
@@ -225,6 +226,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .expect("an object as a uniform value");
         }
         object
+    }
+
+    /// `member`, a member of `class` as a uniform value of `EnumType`, as
+    /// the program sees it at `site`. The program reads a member of an
+    /// `IntEnum` or of a `StrEnum` as the uniform value itself.
+    fn seen_member(&self, member: Expr, class: ClassId, site: Site) -> Expr {
+        if self.is_int_enum(class) || self.is_str_enum(class) {
+            return member;
+        }
+        self.narrow(member, Rep::Object(class), site)
     }
 
     /// `value`, a value of `class` that the program sees, as the object of
@@ -420,12 +431,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn flag_member(&self, class: ClassId, bits: Expr, site: Site) -> Expr {
         let receiver = self.enum_value(class, site);
         let member = self.enum_method(receiver, "flag_of", vec![bits], site);
-        // The program reads a member of an `IntFlag` as the uniform value
-        // that the class holds.
-        if self.is_int_enum(class) {
-            return member;
-        }
-        self.narrow(member, Rep::Object(class), site)
+        self.seen_member(member, class, site)
     }
 
     /// `left op right` at `node`, where `op` is `&`, `|` or `^` and an
@@ -542,10 +548,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let receiver = self.enum_value(class, site);
         let bits = self.flag_bits(value, value_node)?;
         let member = self.enum_method(receiver, "invert", vec![bits], site);
-        if self.is_int_enum(class) {
-            return Ok(member);
-        }
-        Ok(self.narrow(member, Rep::Object(class), site))
+        Ok(self.seen_member(member, class, site))
     }
 
     /// Returns `true` if `value`, the lowered `node`, is an `int` of the
