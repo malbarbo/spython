@@ -237,39 +237,42 @@ class EnumType[M]:
         neg_value = value
         if negative:
             value = all_bits + 1 + value
-        member_value = value & self.singles_mask
-        aliases = value & ~self.singles_mask
-        name: str | None = None
-        if value != 0:
-            names: List[str] = List()
-            combined = 0
-            for i in range(len(self.singles)):
-                b = self.single_bits[i]
-                if member_value & b != 0:
-                    names.append(self.single_names[i])
-                    combined |= b
-            # The members of more bits inside the value come after, and
-            # each member of one bit inside it is already there.
-            if aliases != 0:
-                for i in range(len(self.members)):
-                    b = self.bits[i]
-                    if bit_count(b) > 1 and b & value == b:
-                        names.append(self.canonical[i])
-                        combined |= b
-            text: str = "|".join(names)
-            unknown = value ^ combined
-            if combined != 0 and unknown != 0:
-                name = text + "|" + str(unknown)
-            elif combined != 0:
-                name = text
-        pseudo = new_member(self.members[0], name, value)
         member = self.by_value.get_or_none(value)
         if member is None:
-            self.by_value[value] = pseudo
-            member = pseudo
+            member = new_member(self.members[0], self.pseudo_name(value), value)
+            self.by_value[value] = member
         if negative:
             self.by_value[neg_value] = member
         return member
+
+    def pseudo_name(self, value: int) -> str | None:
+        """The name of the pseudo-member of `value`, a value of the flag that is not negative, as
+        `Flag._missing_` gives it, and `None` for a value without the bits of a member."""
+        if value == 0:
+            return None
+        member_value = value & self.singles_mask
+        names: list[str] = []
+        combined = 0
+        for i in range(len(self.singles)):
+            b = self.single_bits[i]
+            if member_value & b != 0:
+                names.append(self.single_names[i])
+                combined |= b
+        # The members of more bits inside the value come after, and each
+        # member of one bit inside it is already there.
+        if value & ~self.singles_mask != 0:
+            for i in range(len(self.members)):
+                b = self.bits[i]
+                if bit_count(b) > 1 and b & value == b:
+                    names.append(self.canonical[i])
+                    combined |= b
+        if combined == 0:
+            return None
+        text = "|".join(names)
+        unknown = value ^ combined
+        if unknown != 0:
+            return text + "|" + str(unknown)
+        return text
 
     def flag_iter(self, value: int) -> ListIter[M]:
         """The members with a single bit in `value`, the value of a member of a flag, in the order
