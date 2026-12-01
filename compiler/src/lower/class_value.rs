@@ -37,6 +37,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .is_some_and(|type_class| self.classes.borrow().chain(class).any(|c| c == type_class))
     }
 
+    /// Returns `true` if an object of `class` is a class, whose fields no
+    /// assignment changes, `false` otherwise. The code of
+    /// the prelude sets them when it makes the object.
+    pub(super) fn is_class_object(&self, class: ClassId) -> bool {
+        !self.in_prelude() && self.is_type_copy(class)
+    }
+
     /// Returns `true` if `class` is a builtin class, whose object comes from
     /// the table of `Builtins`, `false` otherwise.
     pub(super) fn is_builtin_class(&self, class: &CheckerClass) -> bool {

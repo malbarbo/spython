@@ -3472,7 +3472,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 reps.iter().all(|rep| {
                     rep.class().is_some_and(|class| {
                         let declared = classes.get(class);
-                        declared.kind.is_assignable() || declared.has_init_fields()
+                        (declared.kind.is_assignable() || declared.has_init_fields())
+                            && !self.is_class_object(class)
                     })
                 })
             })
@@ -3513,6 +3514,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(attr, "this target"));
         }
         let class = match self.rep_of(shape) {
+            Some(Rep::Object(class)) if self.is_class_object(class) => {
+                return Err(unsupported(attr, "this target"));
+            }
             Some(Rep::Object(class)) if self.classes.borrow().get(class).kind.is_assignable() => {
                 class
             }

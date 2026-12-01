@@ -2154,13 +2154,23 @@ fn a_format_of_a_class_with_a_spec_raises() {
 /// The object of a class is a global that no assignment changes.
 #[test]
 fn an_assignment_to_an_attribute_of_a_class_value_is_unsupported() {
-    for line in ["x.__name__ = 'B'", "x.__name__ += 'B'", "A.__name__ = 'B'"] {
+    let lines = [
+        "x.__name__ = 'B'",
+        "x.__name__ += 'B'",
+        "A.__name__ = 'B'",
+        "t.__name__ = 'B'",
+        "t.__qualname__ += 'B'",
+        "u.__module__ = 'B'",
+    ];
+    for line in lines {
         assert_eq!(
             unsupported(&formatdoc! {"
                 class A:
                     pass
 
                 x = A
+                t: type = int
+                u: type | A = A
                 {line}
             "}),
             "this target"
