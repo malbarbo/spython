@@ -4118,3 +4118,41 @@ fn id_of_an_object_whose_fields_may_have_no_value() {
         "},
     );
 }
+
+/// An object without `__eq__` and without `__hash__` has the `hash` of its
+/// identity, which is `id(x) >> 4` as in CPython on Linux, so it goes in a
+/// `set` and is a key of a `dict`, through any static type of the object.
+#[test]
+fn an_object_without_eq_hashes_by_its_identity() {
+    same_as_cpython(
+        "an_object_without_eq_hashes_by_its_identity",
+        indoc! {"
+            from dataclasses import dataclass
+
+            class P:
+                pass
+
+            class Q(P):
+                def __init__(self, x: int) -> None:
+                    self.x = x
+
+            @dataclass(eq=False)
+            class D:
+                a: int
+
+            a = P()
+            b = Q(1)
+            print(hash(a) == id(a) >> 4, hash(b) == hash(b), hash(a) != hash(b))
+            s = {a, b, a}
+            print(len(s), a in s, Q(1) in s, b in s)
+            d: dict[P, int] = {a: 1, b: 2}
+            d[a] += 10
+            print(d[a], d[b], len(d))
+            print({(a, 1): 3}[(a, 1)], frozenset([a, b]) == frozenset([b, a]))
+            o: object = b
+            print(hash(o) == hash(b), {o: 'o'}[b])
+            x = D(1)
+            print(hash(x) == id(x) >> 4, x in {x}, D(1) in {x})
+        "},
+    );
+}

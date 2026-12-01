@@ -157,7 +157,8 @@ impl Lowering<'_, '_> {
                 };
                 !seen.insert(owner) || shapes.iter().all(|shape| self.hashable_in(shape, seen))
             }
-            Source::Unhashable | Source::Identity => false,
+            Source::Identity => true,
+            Source::Unhashable => false,
         }
     }
 
@@ -201,7 +202,6 @@ impl Lowering<'_, '_> {
         let mut arms = Vec::new();
         for class in made {
             match self.hash_source(class) {
-                Source::Identity => {}
                 Source::Unhashable => arms.push((class, Arm::Unhashable)),
                 _ => arms.push((class, Arm::Hash(self.exact_hash(class)?))),
             }
@@ -293,18 +293,22 @@ impl Lowering<'_, '_> {
             Source::Method(func) => self.receiver(func),
             Source::Copy(owner) | Source::Fields(owner) | Source::Name(owner) => owner,
             // A field of a tuple in the `hash` of a uniform value may be an
-            // object without a `hash`, which raises, or with the `hash` of
-            // its identity.
+            // object without a `hash`, which raises. The `hash` of the
+            // identity of an object is the identity, as CPython on Linux
+            // gives `id(x) >> 4`.
             source @ (Source::Unhashable | Source::Identity) => {
                 if let Some(func) = self.classes.borrow().get(class).own_hash {
                     return Ok(func);
                 }
-                let object = widen(param(0, Rep::Object(class)), Rep::Uniform);
+                let object = param(0, Rep::Object(class));
                 let hash = match source {
-                    Source::Unhashable => {
-                        self.prelude_call_at("dict", "unhashable", vec![object], Site::NONE)?
-                    }
-                    _ => Expr::Hash(Box::new(object)),
+                    Source::Unhashable => self.prelude_call_at(
+                        "dict",
+                        "unhashable",
+                        vec![widen(object, Rep::Uniform)],
+                        Site::NONE,
+                    )?,
+                    _ => Expr::Hash(Box::new(self.identity(object, Site::NONE))),
                 };
                 let func = self.generated(
                     vec![Rep::Object(class)],

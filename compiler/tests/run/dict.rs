@@ -216,16 +216,6 @@ fn a_set_and_a_dict_key_without_a_hash_are_unsupported() {
                 def __init__(self, x: int) -> None:
                     self.x = x
 
-            def f(s: set[Ponto]) -> None:
-                pass
-        "},
-        indoc! {"
-            class Ponto:
-                x: int
-
-                def __init__(self, x: int) -> None:
-                    self.x = x
-
                 def __hash__(self) -> int:
                     return self.x
 
