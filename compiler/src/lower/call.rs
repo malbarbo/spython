@@ -744,12 +744,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)))
     }
 
-    /// The number of digits of `round`, an `int` or a `bool`.
+    /// The number of digits of `round`, an `int`, a `bool` or an object of a
+    /// class with `__index__`.
     fn digits(&self, digits: &ast::Expr) -> Result<Expr, Error> {
         let lowered = self.expr(digits)?;
         match lowered.rep() {
             Rep::Int | Rep::Bool => self.int_value(lowered, digits),
             Rep::Uniform if self.is_int_only(digits) => self.int_value(lowered, digits),
+            rep if self.indexes(rep) => self.int_value(lowered, digits),
             Rep::Float
             | Rep::Str
             | Rep::None

@@ -1682,3 +1682,27 @@ fn round_of_an_object_to_digits_of_an_object_is_unsupported() {
         ("round to this number of digits".to_owned(), "I()")
     );
 }
+
+/// `round` of a number takes the digits from the `__index__` of an
+/// object, after the number runs.
+#[test]
+fn round_of_a_number_takes_the_index_of_the_digits() {
+    same_as_cpython(
+        "round_of_a_number_takes_the_index_of_the_digits",
+        indoc! {"
+            class I:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __index__(self) -> int:
+                    print('index', self.n)
+                    return self.n
+
+            def f(x: float) -> float:
+                print('f', x)
+                return x
+
+            print(round(f(2.567), I(2)), round(1234, I(-2)), round(2.5, I(0)))
+        "},
+    );
+}
