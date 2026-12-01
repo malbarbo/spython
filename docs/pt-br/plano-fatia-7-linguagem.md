@@ -2368,7 +2368,10 @@ O checker tipa `a + b` pelo método da esquerda, e com `NotImplemented` o
 valor pode vir do refletido da direita. Por isso um refletido que dá
 outro tipo fica recusado quando algum método do operador pode dar
 `NotImplemented`. A chamada de um objeto de uma união de classes com
-`__call__` fica recusada. Três commits entraram no caminho: a mudança
+`__call__` fica recusada. A chamada `self.f(1)` de um campo que guarda
+o objeto, ou uma função, chama o valor do campo. Um atributo da classe
+só entra quando guarda um objeto, porque o CPython liga a função dele ao
+objeto. Três commits entraram no caminho: a mudança
 das etiquetas das sondas virou um commit próprio, o lugar de um campo
 que pode não ter valor passou a contar o campo da identidade, e os
 dígitos do `round` de um número passaram a aceitar o `__index__`.
