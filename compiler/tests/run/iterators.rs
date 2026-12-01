@@ -622,11 +622,11 @@ fn an_iterator_has_the_name_of_its_builtin() {
     }
 }
 
-/// The `repr` of an iterator is the one of CPython without the address,
-/// which changes from one run to the next.
+/// The `repr` of an iterator has the name of its builtin and the address
+/// that `id` gives.
 #[test]
 fn an_iterator_writes_the_name_of_its_builtin() {
-    let output = run(
+    same_as_cpython(
         "an_iterator_writes_the_name_of_its_builtin",
         indoc! {"
             def dobro(x: int) -> int:
@@ -635,11 +635,9 @@ fn an_iterator_writes_the_name_of_its_builtin() {
 
             xs = [1, 2]
             print(map(dobro, xs), [zip(xs, xs)], reversed(xs), reversed('é'))
+            e = enumerate(xs)
+            print(repr(e) == repr(e), repr(e) == f'<enumerate object at {hex(id(e))}>')
         "},
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
-        "<map object> [<zip object>] <list_reverseiterator object> <reversed object>\n"
     );
 }
 
@@ -957,7 +955,7 @@ fn an_iterator_converts_its_items_to_a_wider_type() {
 /// builtin.
 #[test]
 fn a_converted_iterator_writes_the_name_of_its_builtin() {
-    let output = run(
+    same_as_cpython(
         "a_converted_iterator_writes_the_name_of_its_builtin",
         indoc! {"
             from typing import Iterator
@@ -965,10 +963,6 @@ fn a_converted_iterator_writes_the_name_of_its_builtin() {
             e: Iterator[object] = enumerate('q')
             print(e)
         "},
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
-        "<enumerate object>\n"
     );
 }
 

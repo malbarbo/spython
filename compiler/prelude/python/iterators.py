@@ -4,6 +4,7 @@ next item, or `False` past the last one, without an exception."""
 # The checker of spython takes `Callable` from `typing` alone.
 from typing import Callable  # noqa: UP035
 
+from __spython_prelude__.format import address
 from __spython_prelude__.intrinsics import same, unset
 
 
@@ -30,8 +31,8 @@ class Iter[T]:
         return ""
 
     def __repr__(self) -> str:
-        """The `repr` of `object`, without the address that changes from one run to the next."""
-        return "<" + self.type_name() + " object>"
+        """The `repr` of `object`."""
+        return "<" + self.type_name() + " object at " + address(self) + ">"
 
 
 class StrIter(Iter[str]):
