@@ -861,6 +861,12 @@ impl<'a> Emitter<'a> {
             emit(self, f);
             return;
         };
+        // An instruction without a site raises nothing, and the site of the
+        // frame stays as it is.
+        if site == Site::NONE {
+            emit(self, f);
+            return;
+        }
         f.ins().i32_const(site_index(site)).local_set(local);
         let start = f.position();
         emit(self, f);
