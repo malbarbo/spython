@@ -453,8 +453,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `value`, an operand of an operator of `class`, a flag, which stops
     /// the program at `site` when it is a member of another `IntFlag`.
     /// CPython keeps that member as the value of the result there.
-    fn no_other_flag(&self, value: Expr, class: ClassId, site: Site) -> Expr {
-        let others: Vec<ClassId> = (self.int_flags().into_iter())
+    fn no_other_flag(
+        &self,
+        value: Expr,
+        (class, flags): (ClassId, &[ClassId]),
+        site: Site,
+    ) -> Expr {
+        let others: Vec<ClassId> = (flags.iter().copied())
             .filter(|other| *other != class)
             .collect();
         if value.rep() != Rep::Uniform || others.is_empty() {
@@ -547,6 +552,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `IntFlag` asks.
     pub(super) fn may_be_int_flag(&self, value: &Expr, node: &ast::Expr) -> bool {
         value.rep() == Rep::Uniform
+            && self.classes.borrow().int_member.is_some()
             && self.flag_of(node).is_none()
             && self.is_int_only(node)
             && !self.int_flags().is_empty()
@@ -603,12 +609,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         if a.1 == Rep::Uniform {
             for &class in classes.iter().rev() {
-                let right = self.no_other_flag(read(b), class, site);
+                let right = self.no_other_flag(read(b), (class, &classes), site);
+                let is_flag = Expr::IsExact {
+                    value: Box::new(read(a)),
+                    class,
+                };
                 value = Expr::IfElse {
-                    cond: Box::new(Expr::IsExact {
-                        value: Box::new(read(a)),
-                        class,
-                    }),
+                    cond: Box::new(is_flag),
                     then: Box::new(self.flag_member(class, bits(read(a), right)?, site)),
                     else_: Box::new(value),
                 };
@@ -630,11 +637,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let held = self.hold(&mut stmts, value);
         let mut value = self.uniform(plain(read(held))?);
         for class in self.int_flags().into_iter().rev() {
+            let is_flag = Expr::IsExact {
+                value: Box::new(read(held)),
+                class,
+            };
             value = Expr::IfElse {
-                cond: Box::new(Expr::IsExact {
-                    value: Box::new(read(held)),
-                    class,
-                }),
+                cond: Box::new(is_flag),
                 then: Box::new(self.flag_invert(node, class, (read(held), operand))?),
                 else_: Box::new(value),
             };
