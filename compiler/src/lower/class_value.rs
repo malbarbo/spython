@@ -277,7 +277,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             field,
             rep: field_rep,
         };
-        let id = read(self.hold(&mut stmts, id));
         stmts.push(Stmt::Switch {
             value: id,
             arms,
