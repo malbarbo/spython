@@ -42,8 +42,8 @@ class TypedDictType(Type):
 
 class Builtins:
     """The objects of the builtin classes, by the name that `type_name` gives. The first read of a
-    name makes its object, with an id below the ids of the classes of the program and apart from
-    the ids of the other builtins."""
+    name makes its object, with an id below -1, the id of no class, and apart from the ids of the
+    other builtins."""
 
     by_name: Dict[str, Type]
 
@@ -54,7 +54,7 @@ class Builtins:
         found = self.by_name.get(name)
         if found is not None:
             return found
-        id = -1 - len(self.by_name)
+        id = -2 - len(self.by_name)
         module = "builtins"
         if name == "EnumType":
             module = "enum"
