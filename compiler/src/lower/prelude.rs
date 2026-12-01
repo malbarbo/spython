@@ -950,7 +950,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         }
         let func = self.generated(vec![rep], Rep::Int, body);
-        generated_call(func, vec![value], Rep::Int, Site::NONE)
+        generated_call(func, vec![value], Rep::Int, self.frame_site())
     }
 
     /// `value`, which a test of the prelude found to be of `rep`. A value of

@@ -2206,16 +2206,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.prelude_named("str", "repr_of")
     }
 
+    /// The site of the frame of the function of the prelude that the
+    /// lowering is in, and [`Site::NONE`] for a function without a frame.
+    /// A call of a function that raises nothing takes this site, since a
+    /// call in a function with a frame needs one.
+    pub(super) fn frame_site(&self) -> Site {
+        let scope = self.scope.borrow();
+        scope
+            .as_ref()
+            .and_then(|scope| scope.frame)
+            .unwrap_or(Site::NONE)
+    }
+
     /// A new site for the instruction at `range`, in the code that the
     /// lowering is in.
     fn site(&self, range: TextRange) -> Site {
         if self.in_prelude() {
             self.raises.set(true);
-            let scope = self.scope.borrow();
-            return scope
-                .as_ref()
-                .and_then(|scope| scope.frame)
-                .unwrap_or(Site::NONE);
+            return self.frame_site();
         }
         let unit = self.unit.get();
         let range = unit.attr_ranges.get(&range).copied().unwrap_or(range);
