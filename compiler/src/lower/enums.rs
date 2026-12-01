@@ -403,18 +403,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The `Flag` or the `IntFlag` of a value of `node`, a member or an
     /// object of the class, and `None` for another value.
     pub(super) fn flag_of(&self, node: &ast::Expr) -> Option<ClassId> {
-        let (Shape::Instance(class, _) | Shape::EnumMember(class, _)) =
-            expr_shape(self.model(), node)?
-        else {
-            return None;
-        };
-        let class = *self.classes.borrow().ids.get(&class)?;
-        self.classes
-            .borrow()
-            .get(class)
-            .flag
-            .is_some()
-            .then_some(class)
+        (self.class_of_shape(&expr_shape(self.model(), node)?))
+            .filter(|class| self.classes.borrow().get(*class).flag.is_some())
     }
 
     /// The value of `value`, the lowered `node`, as an `int`. A member of a

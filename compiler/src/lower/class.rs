@@ -1254,67 +1254,77 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// declares. It has the fields of a member of an `IntEnum`, and no
     /// object of its own. A pseudo-member of an `IntFlag` may have no name.
     fn int_member(&self) -> ClassId {
-        let mut classes = self.classes.borrow_mut();
-        if let Some(class) = classes.int_member {
-            return class;
-        }
-        let id = ClassId::new(classes.list.len());
         let fields = vec![
             ("name".to_owned(), Rep::StrOrNone),
             ("value".to_owned(), Rep::Int),
         ];
-        classes.list.push(Declared::new(Kind::Enum, fields));
-        classes.int_member = Some(id);
-        id
+        self.member_base(|classes| &mut classes.int_member, fields)
     }
 
     /// The base of each `StrEnum`, which the first call declares. It has
     /// the fields of a member of a `StrEnum`, and no object of its own.
     fn str_member(&self) -> ClassId {
+        let fields = ["name", "value", "own"].map(|name| (name.to_owned(), Rep::Str));
+        self.member_base(|classes| &mut classes.str_member, fields.into())
+    }
+
+    /// The base of members in `slot` of the classes, which the first call
+    /// declares with `fields`.
+    fn member_base(
+        &self,
+        slot: for<'c> fn(&'c mut Classes<'a>) -> &'c mut Option<ClassId>,
+        fields: Vec<(String, Rep)>,
+    ) -> ClassId {
         let mut classes = self.classes.borrow_mut();
-        if let Some(class) = classes.str_member {
+        if let Some(class) = *slot(&mut classes) {
             return class;
         }
         let id = ClassId::new(classes.list.len());
-        let fields = ["name", "value", "own"].map(|name| (name.to_owned(), Rep::Str));
-        classes.list.push(Declared::new(Kind::Enum, fields.into()));
-        classes.str_member = Some(id);
+        classes.list.push(Declared::new(Kind::Enum, fields));
+        *slot(&mut classes) = Some(id);
         id
     }
 
     /// Returns `true` if `class` is a `StrEnum`, whose members are `str`s,
     /// `false` otherwise.
     pub(super) fn is_str_enum(&self, class: ClassId) -> bool {
-        let classes = self.classes.borrow();
-        classes.str_member.is_some() && classes.get(class).base == classes.str_member
+        self.has_member_base(class, self.classes.borrow().str_member)
+    }
+
+    /// Returns `true` if `class` is an `IntEnum`, whose members are `int`s,
+    /// `false` otherwise.
+    pub(super) fn is_int_enum(&self, class: ClassId) -> bool {
+        self.has_member_base(class, self.classes.borrow().int_member)
+    }
+
+    /// Returns `true` if `base`, a base of members, is the base of `class`,
+    /// `false` otherwise.
+    fn has_member_base(&self, class: ClassId, base: Option<ClassId>) -> bool {
+        base.is_some() && self.classes.borrow().get(class).base == base
+    }
+
+    /// The class of the program of a value of `shape`, a member or an
+    /// object of the class, and `None` for another shape.
+    pub(super) fn class_of_shape(&self, shape: &Shape) -> Option<ClassId> {
+        let (Shape::Instance(class, _) | Shape::EnumMember(class, _)) = shape else {
+            return None;
+        };
+        self.classes.borrow().ids.get(class).copied()
     }
 
     /// The `IntEnum` or the `StrEnum` of a value of `shape`, a member or an
     /// object of the class, and `None` for another shape. A member of such
     /// a class is an `int` or a `str` of the program.
     pub(super) fn primitive_enum_of(&self, shape: &Shape) -> Option<ClassId> {
-        let (Shape::Instance(class, _) | Shape::EnumMember(class, _)) = shape else {
-            return None;
-        };
-        let class = *self.classes.borrow().ids.get(class)?;
-        (self.is_int_enum(class) || self.is_str_enum(class)).then_some(class)
-    }
-
-    /// Returns `true` if `class` is an `IntEnum`, whose members are `int`s,
-    /// `false` otherwise.
-    pub(super) fn is_int_enum(&self, class: ClassId) -> bool {
-        let classes = self.classes.borrow();
-        classes.int_member.is_some() && classes.get(class).base == classes.int_member
+        (self.class_of_shape(shape))
+            .filter(|class| self.is_int_enum(*class) || self.is_str_enum(*class))
     }
 
     /// The `IntEnum` of a value of `shape`, a member or an object of the
     /// class, and `None` for another shape.
     pub(super) fn int_enum_of(&self, shape: &Shape) -> Option<ClassId> {
-        let (Shape::Instance(class, _) | Shape::EnumMember(class, _)) = shape else {
-            return None;
-        };
-        let class = *self.classes.borrow().ids.get(class)?;
-        self.is_int_enum(class).then_some(class)
+        self.class_of_shape(shape)
+            .filter(|class| self.is_int_enum(*class))
     }
 
     /// The copy of the generic class `name` of `unit`, a module of the
