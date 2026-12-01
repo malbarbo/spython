@@ -566,16 +566,13 @@ impl<'a> Lowering<'a, '_> {
         let mut held = Vec::new();
         for part in &parts {
             held.push(match part {
-                Some(part) => Some(self.hold(&mut stmts, self.expr(part)?)),
+                Some(part) => Some((*part, self.hold(&mut stmts, self.expr(part)?))),
                 None => None,
             });
         }
         let mut ints: Vec<Expr> = parts.iter().map(|_| Expr::None).collect();
         for i in [2, 0, 1] {
-            if let (Some(part), Some(held)) = (
-                parts.get(i).copied().flatten(),
-                held.get(i).copied().flatten(),
-            ) {
+            if let Some((part, held)) = held.get(i).copied().flatten() {
                 let int = self.int_value(read(held), part)?;
                 *ints.get_mut(i).expect("a part") = read(self.hold(&mut stmts, int));
             }
