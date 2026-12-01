@@ -246,14 +246,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         mut arm: impl FnMut(ClassId) -> Result<Result<Expr, Stmt>, Error>,
     ) -> Result<Expr, Error> {
         let type_class = self.type_class();
-        let first = (self.classes.borrow())
-            .field_index(type_class, "first")
-            .expect("the field first of Type");
+        let (field, rep) = self.named_field(type_class, "first");
         let id = Expr::Field {
             object: Box::new(read(value)),
             class: type_class,
-            field: first,
-            rep: Rep::Int,
+            field,
+            rep,
         };
         let id = read(self.hold(&mut stmts, id));
         let unknown = || unsupported(node, "a value of this type");
