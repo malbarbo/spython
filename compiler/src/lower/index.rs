@@ -8,6 +8,7 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, switch, widen};
 use super::{Error, Lowering, read};
+use crate::cpython::constants::is_constant;
 use crate::ir::{Expr, Rep, Site, Stmt};
 
 impl Lowering<'_, '_> {
@@ -209,18 +210,15 @@ impl Lowering<'_, '_> {
     }
 
     /// Returns `true` if `node` gives the same value wherever it runs and
-    /// runs no code, as a literal, a class or a tuple of them, `false`
-    /// otherwise. A lowering may read such a node without the lowering of
-    /// the node, as the class of `isinstance` or the `None` of a slice, so
-    /// it never goes into a hidden variable.
+    /// runs no code, as a constant that CPython folds, a class or a tuple
+    /// of them, `false` otherwise. A lowering may read such a node without
+    /// the lowering of the node, as the class of `isinstance` or the `None`
+    /// of a slice, so it never goes into a hidden variable.
     fn is_fixed(&self, node: &ast::Expr) -> bool {
+        if is_constant(node) {
+            return true;
+        }
         match node {
-            ast::Expr::NoneLiteral(_)
-            | ast::Expr::BooleanLiteral(_)
-            | ast::Expr::NumberLiteral(_)
-            | ast::Expr::StringLiteral(_)
-            | ast::Expr::BytesLiteral(_)
-            | ast::Expr::EllipsisLiteral(_) => true,
             ast::Expr::Tuple(tuple) => tuple.iter().all(|item| self.is_fixed(item)),
             // A variable that holds a class may change.
             ast::Expr::Name(name) if self.is_variable(name.id.as_str()) => false,
