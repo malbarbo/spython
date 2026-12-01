@@ -2095,8 +2095,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// and `__ne__` take any value, and the methods of an order take one
     /// value, and each of them gives a `bool`. The method of an arithmetic
     /// operator takes one value, and `__neg__`, `__pos__`, `__invert__`,
-    /// `__abs__`, `__len__`, `__bool__`, `__hash__`, `__index__`, `__int__`
-    /// and `__float__` take none. `__len__`, `__hash__`, `__index__` and
+    /// `__abs__`, `__reversed__`, `__len__`, `__bool__`, `__hash__`,
+    /// `__index__`, `__int__` and `__float__` take none. `__len__`, `__hash__`, `__index__` and
     /// `__int__` give an `int`, `__float__` a `float` and `__bool__` a
     /// `bool`. `__contains__` takes a value and gives a `bool`, `__getitem__`
     /// takes a key, and `__setitem__` takes a key and a value and gives
@@ -2108,7 +2108,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let sig = funcs.get(method.func());
         let defaults = params_of(method.def).any(|param| param.default.is_some());
         let unary = match name {
-            "__neg__" | "__pos__" | "__invert__" | "__abs__" => Some(None),
+            "__neg__" | "__pos__" | "__invert__" | "__abs__" | "__reversed__" => Some(None),
             "__len__" => Some(Some(Rep::Int)),
             "__bool__" => Some(Some(Rep::Bool)),
             "__hash__" | "__index__" | "__int__" => Some(Some(Rep::Int)),
@@ -7185,6 +7185,7 @@ pub(super) const COMPILED_SPECIAL: &[&str] = &[
     "__ixor__",
     "__call__",
     "__round__",
+    "__reversed__",
 ];
 
 /// Returns `true` if `name` is the name of a special method, as `__eq__`

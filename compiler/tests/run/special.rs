@@ -1706,3 +1706,38 @@ fn round_of_a_number_takes_the_index_of_the_digits() {
         "},
     );
 }
+
+/// `reversed(x)` gives what the `__reversed__` of the exact class of the
+/// object gives, in a loop and to a builtin that takes an iterable.
+#[test]
+fn reversed_calls_dunder_reversed() {
+    same_as_cpython(
+        "reversed_calls_dunder_reversed",
+        indoc! {"
+            from typing import Iterator
+
+            class C:
+                def __init__(self, xs: list[int]) -> None:
+                    self.xs = xs
+
+                def __reversed__(self) -> Iterator[int]:
+                    print('reversed')
+                    return reversed(self.xs)
+
+            class D(C):
+                def __reversed__(self) -> Iterator[int]:
+                    return reversed([0])
+
+            class L:
+                def __reversed__(self) -> list[int]:
+                    return [3, 2, 1]
+
+            c = C([1, 2, 3])
+            print(list(reversed(c)))
+            for x in reversed(c):
+                print(x)
+            u: C = D([5])
+            print(list(reversed(u)), sorted(reversed(c)), reversed(L()))
+        "},
+    );
+}

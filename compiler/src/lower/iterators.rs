@@ -6,7 +6,7 @@
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_module_resolver::KnownModule;
-use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape};
+use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
 use super::call::{is_builtins, is_module};
 use super::class::{generated_call, widen};
@@ -437,6 +437,20 @@ impl<'a> Lowering<'a, '_> {
         {
             let value = self.structural_iter((node, structure), value, Method::Reversed, site);
             return Ok(value);
+        }
+        // `reversed` gives what `__reversed__` of a class of the program
+        // gives.
+        if let Some(class) = value.rep().class()
+            && self.copy_file(class).is_none()
+            && self.method(class, "__reversed__").is_some()
+        {
+            let reversed = self.special_unary(call, "__reversed__", value)?;
+            let rep = self
+                .rep_of(expr_shape(self.model(), call))
+                .ok_or_else(|| unsupported(call, "a value of this type"))?;
+            return self.coerce(reversed, rep).ok_or_else(|| {
+                unsupported(call, "a __reversed__ that gives a value of this type")
+            });
         }
         self.method_iter(node, value, ("reversed", "StrRevIter"), site)
     }
