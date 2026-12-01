@@ -105,6 +105,26 @@ impl Lowering<'_, '_> {
         })
     }
 
+    /// The value of `lower`, with `node`, a call, a subscript or a
+    /// statement on an item, as the node that converts its operands.
+    pub(super) fn converting<T>(&self, node: &impl Ranged, lower: impl FnOnce() -> T) -> T {
+        let outer = self.converting.replace(Some(node.range()));
+        let value = lower();
+        self.converting.set(outer);
+        value
+    }
+
+    /// The site of the conversion of `operand` by `__index__` or
+    /// `__float__`, which is the call or the subscript that holds it.
+    pub(super) fn conversion_site(&self, operand: &impl Ranged) -> Site {
+        let range = self
+            .converting
+            .get()
+            .filter(|range| range.contains_range(operand.range()))
+            .unwrap_or(operand.range());
+        self.site(range)
+    }
+
     /// `lower`, the lowering of `expr`, a call or a subscript, where an
     /// operand of a class with `__index__` or `__float__` gives its number
     /// after every operand runs, as CPython converts the arguments in the
@@ -113,6 +133,15 @@ impl Lowering<'_, '_> {
     /// then, so the conversion that `lower` writes in place of the operand
     /// runs after the others.
     pub(super) fn after_operands(
+        &self,
+        expr: &ast::Expr,
+        lower: impl FnOnce() -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
+        self.converting(expr, || self.held_operands(expr, lower))
+    }
+
+    /// The value of [`Self::after_operands`].
+    fn held_operands(
         &self,
         expr: &ast::Expr,
         lower: impl FnOnce() -> Result<Expr, Error>,

@@ -1473,6 +1473,47 @@ fn a_literal_and_a_class_beside_an_object_with_index() {
     );
 }
 
+/// An exception of `__index__` or `__float__` has the frame of the line
+/// with the whole call or subscript that converts the object, as CPython
+/// marks it.
+#[test]
+fn an_exception_in_index_marks_the_call_or_the_subscript() {
+    let classes = indoc! {"
+        import math
+
+        class I:
+            def __index__(self) -> int:
+                raise ValueError('no')
+
+        class F:
+            def __float__(self) -> float:
+                raise ValueError('no')
+
+        o = I()
+        xs = [1, 2]
+    "};
+    let lines = [
+        "print(xs[o])",
+        "print(xs[0:o])",
+        "print(xs[o:1:2])",
+        "print(range(o))",
+        "print(round(1.5, o))",
+        "print(math.factorial(o))",
+        "print(math.comb(o, 1))",
+        "print(math.sqrt(F()))",
+        "print('ab'.center(o))",
+        "xs.pop(o)",
+        "xs[o] = 5",
+        "xs[o] += 5",
+    ];
+    for (i, line) in lines.iter().enumerate() {
+        same_as_cpython(
+            &format!("an_exception_in_index_marks_the_call_or_the_subscript_{i}"),
+            &format!("{classes}{line}\n"),
+        );
+    }
+}
+
 /// CPython takes the `int` of a `bool` that `__index__` gives, with a
 /// warning. It calls `__mul__` or `__rmul__` before the repetition of a
 /// sequence, which the checker does not see, and it gives the `int` of a

@@ -122,6 +122,7 @@ pub(crate) fn lower(
         uniform_repr: Cell::new(false),
         not_implemented: RefCell::default(),
         identity: Cell::new(false),
+        converting: Cell::new(None),
         object_str: Cell::new(false),
         annotation: Cell::new(None),
         uniform_hash: Cell::new(None),
@@ -480,6 +481,10 @@ struct Lowering<'a, 'db> {
     not_implemented: RefCell<HashSet<FuncId>>,
     /// Whether the program asks for the identity of an object.
     identity: Cell<bool>,
+    /// The range of the innermost call or subscript being lowered, which
+    /// CPython marks when it converts an operand by `__index__` or
+    /// `__float__`.
+    converting: Cell<Option<TextRange>>,
     /// Whether the program writes or gives the `str` of a value of
     /// `object`, which may be an object of a copy that the lowering makes
     /// later.

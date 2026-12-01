@@ -2709,7 +2709,7 @@ impl<'a> Lowering<'a, '_> {
             });
         }
         if self.indexes(lowered.rep()) {
-            return Ok(self.index_of(lowered, self.site(operand.range())));
+            return Ok(self.index_of(lowered, self.conversion_site(operand)));
         }
         int_of(lowered, operand)
     }

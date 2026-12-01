@@ -172,7 +172,8 @@ impl<'a> Lowering<'a, '_> {
                     return Err(unsupported(a, "this target"));
                 };
                 let value = self.expr(&a.value)?;
-                self.assign_item(target, value).map(Some)
+                self.converting(target, || self.assign_item(target, value))
+                    .map(Some)
             }
             ast::Stmt::Assign(a) if self.holds_type(Declared::Targets, &a.value) => {
                 self.type_assignment(&a.targets, Some(&a.value))
@@ -289,9 +290,9 @@ impl<'a> Lowering<'a, '_> {
                     value,
                 }))
             }
-            ast::Stmt::AugAssign(a) if let ast::Expr::Subscript(target) = &*a.target => {
-                self.augmented_item(a, target).map(Some)
-            }
+            ast::Stmt::AugAssign(a) if let ast::Expr::Subscript(target) = &*a.target => self
+                .converting(target, || self.augmented_item(a, target))
+                .map(Some),
             ast::Stmt::AugAssign(a) => {
                 let ast::Expr::Name(name) = &*a.target else {
                     return Err(unsupported(&*a.target, "this target"));
@@ -419,7 +420,7 @@ impl<'a> Lowering<'a, '_> {
                 let stmts = (d.targets.iter())
                     .map(|target| match target {
                         ast::Expr::Attribute(attr) => self.delete_field(attr),
-                        ast::Expr::Subscript(sub) => self.delete_item(sub),
+                        ast::Expr::Subscript(sub) => self.converting(sub, || self.delete_item(sub)),
                         target => Err(unsupported(target, "a del of this target")),
                     })
                     .collect::<Result<_, _>>()?;

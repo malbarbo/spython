@@ -369,7 +369,7 @@ impl<'a> Lowering<'a, '_> {
             Rep::Uniform if self.is_number_union(arg) => Ok(operand),
             Rep::Object(_) => {
                 let names = ["__float__", "__index__"];
-                let site = self.site(arg.range());
+                let site = self.conversion_site(arg);
                 self.number_of(operand, &names, Rep::Float, site)
                     .ok_or_else(|| unsupported(arg, "a function of math of this type"))
             }
