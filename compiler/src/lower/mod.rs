@@ -102,8 +102,7 @@ pub(crate) fn lower(
         inner_defs: RefCell::new(HashMap::new()),
         never_returns: RefCell::new(HashSet::new()),
         assigned_globals: RefCell::new(HashSet::new()),
-        type_forms: RefCell::new(HashSet::new()),
-        typed_dicts: RefCell::new(HashSet::new()),
+        type_forms: RefCell::new(HashMap::new()),
         scope: RefCell::new(None),
         comprehension: RefCell::default(),
         substitutes: RefCell::default(),
@@ -423,11 +422,9 @@ struct Lowering<'a, 'db> {
     /// of a `type` statement, which the program reads in an annotation and
     /// in a call of a `NewType` alone. Each one is a variable of `bool`
     /// whose value no code reads, which tells whether the module assigned
-    /// the global.
-    type_forms: RefCell<HashSet<String>>,
-    /// The names of the type forms that are a `TypedDict`, whose call
-    /// makes a `dict`.
-    typed_dicts: RefCell<HashSet<String>>,
+    /// the global. The value is `true` for a `TypedDict`, whose call makes
+    /// a `dict`.
+    type_forms: RefCell<HashMap<String, bool>>,
     /// The function whose body the lowering is in, and `None` in the code
     /// of the module.
     scope: RefCell<Option<Scope>>,
@@ -1139,7 +1136,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         return Err(unsupported(value, "a type in a variable of a function"));
                     }
                     self.declare_var(name.id.as_str(), Rep::Bool, value)?;
-                    self.type_forms.borrow_mut().insert(name.id.to_string());
+                    self.type_forms
+                        .borrow_mut()
+                        .insert(name.id.to_string(), false);
                     continue;
                 }
                 let declared = match declared {

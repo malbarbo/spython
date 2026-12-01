@@ -6479,8 +6479,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 self.member_before("typing", base, def.start()).as_deref() == Some("TypedDict")
                     || base
                         .as_name_expr()
-                        .is_some_and(|name| self.typed_dicts.borrow().contains(name.id.as_str()))
+                        .is_some_and(|name| self.is_typed_dict_name(name.id.as_str()))
             })
+    }
+
+    /// Returns `true` if `name` is the global of a `TypedDict`, `false`
+    /// otherwise.
+    pub(super) fn is_typed_dict_name(&self, name: &str) -> bool {
+        self.type_forms.borrow().get(name) == Some(&true)
     }
 
     /// Declares the global of `def`, a `TypedDict`, which is a type form.
@@ -6509,8 +6515,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let name = def.name.as_str();
         self.declare_var(name, Rep::Bool, def)?;
-        self.type_forms.borrow_mut().insert(name.to_owned());
-        self.typed_dicts.borrow_mut().insert(name.to_owned());
+        self.type_forms.borrow_mut().insert(name.to_owned(), true);
         Ok(())
     }
 
@@ -6536,9 +6541,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         });
         self.check_annotations(annotations)?;
         let place = match self.find_var(def.name.as_str()) {
-            Some((place, Rep::Bool)) if self.typed_dicts.borrow().contains(def.name.as_str()) => {
-                place
-            }
+            Some((place, Rep::Bool)) if self.is_typed_dict_name(def.name.as_str()) => place,
             _ => return Err(unsupported(def, "a class in an if or a while")),
         };
         Ok(Some(Stmt::Assign {

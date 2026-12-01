@@ -169,7 +169,7 @@ impl<'a> Lowering<'a, '_> {
         if self.binds_locally(id) {
             return None;
         }
-        if !self.type_forms.borrow().contains(id) {
+        if !self.type_forms.borrow().contains_key(id) {
             return None;
         }
         self.vars.borrow().find(id).map(|(var, _)| var)

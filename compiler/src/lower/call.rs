@@ -34,7 +34,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let callee = name.id.as_str();
         if let Some(var) = self.type_form(name) {
-            if self.typed_dicts.borrow().contains(callee) {
+            if self.is_typed_dict_name(callee) {
                 return self.typed_dict_call(call, name, var);
             }
             // The alias of a class makes an object of the class, as
