@@ -103,10 +103,12 @@ class EnumType[M]:
     def __contains__(self, x: object) -> bool:
         """Returns `True` if `x` is a member or the value of a member, `False` otherwise. A value
         is in the class when it is equal to the value of a member, with the value on the left. An
-        `int` is in a flag when it is a valid value, as `_missing_` finds."""
+        `int` is in a flag when it is the value of a member or a valid value, as `_missing_` finds."""
         if self.is_member(x):
             return True
         if self.flag != 0 and kind_of(x) != 0 and kind_of(x) <= 2:
+            if self.by_value.get_or_none(x) is not None:
+                return True
             return self.fits(self.exact(x))
         return x in self.values
 

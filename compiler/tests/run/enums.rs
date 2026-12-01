@@ -1291,6 +1291,32 @@ fn a_flag_raises_for_a_bit_of_no_member() {
     );
 }
 
+/// A `bool` or a member of an `IntEnum` is in a flag with a member of its
+/// value.
+#[test]
+fn a_bool_is_in_a_flag_with_a_member_of_its_value() {
+    same_as_cpython(
+        "a_bool_is_in_a_flag_with_a_member_of_its_value",
+        indoc! {r#"
+            from enum import Flag, IntEnum, IntFlag
+
+            class I(IntEnum):
+                X = 1
+                Y = 8
+
+            class P(IntFlag):
+                R = 1
+                W = 2
+
+            class Q(Flag):
+                R = 1
+                W = 2
+
+            print(True in P, I.X in P, True in Q, I.X in Q, 3 in Q, 8 in Q, 8 in P)
+        "#},
+    );
+}
+
 /// `_missing_` keeps a `bool` or a member of an `IntEnum` as the value of
 /// a pseudo-member, which the compiler does not do, and the program stops.
 #[test]
