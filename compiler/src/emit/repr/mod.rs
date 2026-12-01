@@ -144,6 +144,8 @@ pub(crate) struct Types<'p> {
     pub closures: &'p [(FuncTypeId, &'p [CaptureOf])],
     /// The rep of each cell.
     pub cells: &'p [Rep],
+    /// The base of each `IntEnum`.
+    pub int_member: Option<ClassId>,
 }
 
 /// The field `value` of a member of an `IntEnum`, after `name`.
@@ -163,6 +165,7 @@ impl Reprs {
             funcs,
             closures,
             cells,
+            int_member,
         } = *types;
         let own = (classes
             .iter()
@@ -208,7 +211,7 @@ impl Reprs {
             array_items: arrays.iter().map(|array| array.item).collect(),
             repr_stack: None,
             cells: cells.to_vec(),
-            int_member: (classes.iter().position(|class| class.int)).map(ClassId::new),
+            int_member,
         };
         let field_type = |class: &UserClass, rep| {
             let ty = if class.unset {

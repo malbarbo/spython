@@ -186,6 +186,7 @@ pub(crate) fn lower(
         "a function without code"
     );
     let str_repr = str_repr.flatten();
+    let int_member = lowering.classes.borrow().int_member;
     // The lowering of a later function may order an earlier one.
     for (func, ordered) in funcs.iter_mut().zip(&lowering.funcs.borrow().ordered) {
         func.ordered = *ordered;
@@ -208,6 +209,7 @@ pub(crate) fn lower(
         func_types: lowering.func_types.into_inner().list,
         sites: lowering.sites.into_inner(),
         str_repr,
+        int_member,
     })
 }
 

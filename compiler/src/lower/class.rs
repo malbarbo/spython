@@ -506,7 +506,6 @@ impl<'a> Classes<'a> {
                     })
                     .and_then(|method| method.func),
                 tuple_eq: self.uniform_eqs.get(&ClassId::new(id)).copied(),
-                int: self.int_member == Some(ClassId::new(id)),
             })
             .collect()
     }
