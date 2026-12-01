@@ -327,9 +327,10 @@ pub(crate) enum Stmt {
     /// Runs the arm of the exact class of `value`, and goes on after the
     /// switch when no arm has the class or the arm ends. `value` is a read.
     /// The switch reads it once to find the arm, and an arm reads the object
-    /// again as an [`Expr::AsExact`] of `value`. When `complete` is `true`,
-    /// the class of `value` is the class of an arm, and an id of no other arm
-    /// runs the last arm.
+    /// again as an [`Expr::AsExact`] of `value`. A `value` of `Rep::Int` is
+    /// the id of the class itself, as an object of `Type` holds it. When
+    /// `complete` is `true`, the class of `value` is the class of an arm,
+    /// and an id of no other arm runs the last arm.
     Switch {
         value: Expr,
         arms: Vec<(ClassId, Vec<Stmt>)>,

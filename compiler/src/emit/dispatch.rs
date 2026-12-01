@@ -39,7 +39,9 @@ impl Emitter<'_> {
         }
         let ids = (self.reprs.layout()).ids_of(arms.iter().map(|(class, _)| *class));
         self.expr(f, value);
-        class_id(f, self.reprs.layout(), value.rep(), complete);
+        if value.rep() != Rep::Int {
+            class_id(f, self.reprs.layout(), value.rep(), complete);
+        }
         by_id(f, &ids, complete, &mut |f, i| {
             let (_, arm) = arms.get(i).expect("an arm of the switch");
             self.body(f, arm);
