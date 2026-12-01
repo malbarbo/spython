@@ -32,10 +32,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Returns `true` if `class` is `Type` or a class that descends from
     /// it, whose objects are classes, `false` otherwise.
     pub(super) fn is_type_copy(&self, class: ClassId) -> bool {
-        let type_class = self.classes.borrow().type_class;
-        type_class
+        let unit = self.prelude_unit("type").expect("a module of the prelude");
+        self.existing_copy(unit, "Type")
             .is_some_and(|type_class| self.classes.borrow().chain(class).any(|c| c == type_class))
-            || self.is_copy(class, "enum", "EnumType")
     }
 
     /// Returns `true` if `class` is a builtin class, whose object comes from

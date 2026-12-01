@@ -527,6 +527,34 @@ fn issubclass_takes_classes_of_the_program() {
     );
 }
 
+/// `issubclass` of a builtin, a `TypedDict` or an `Enum` and a class of the
+/// program gives `False`, whatever the program reads before it.
+#[test]
+fn issubclass_of_a_builtin_and_a_class_of_the_program_is_false() {
+    same_as_cpython(
+        "issubclass_of_a_builtin_and_a_class_of_the_program_is_false",
+        indoc! {"
+            from enum import Enum
+            from typing import TypedDict
+
+            class A:
+                pass
+
+            class P(TypedDict):
+                x: int
+
+            class Cor(Enum):
+                RED = 1
+
+            print(issubclass(int, A), issubclass(P, A), issubclass(Cor, A))
+            x: object = 3
+            print(issubclass(type(x), A), issubclass(int, object))
+            print(A)
+            print(issubclass(str, A))
+        "},
+    );
+}
+
 /// `issubclass` with a builtin other than `object` is unsupported.
 #[test]
 fn issubclass_with_a_builtin_is_unsupported() {

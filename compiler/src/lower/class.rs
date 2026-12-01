@@ -6614,12 +6614,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some((place, rep)) if rep == type_rep && self.is_typed_dict_name(name) => place,
             _ => return Err(unsupported(def, "a class in an if or a while")),
         };
-        // No class of the program has an id between the two.
+        // No class has the id -1, and no id lies between -1 and -2, so the
+        // `TypedDict` is no subclass of a class of the program.
         let args = [
             Expr::Str(name.to_owned()),
             Expr::Str("__main__".to_owned()),
-            Expr::Int(0),
             Expr::Int(-1),
+            Expr::Int(-2),
         ];
         let class = self.prelude_class_named("type", "TypedDictType");
         let value = self.new_copy(class, args.into(), Site::NONE);

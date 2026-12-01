@@ -743,24 +743,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         })
     }
 
-    /// `issubclass(b, a)`, where `b` is a class of the program and `a` is
-    /// one too or `object`.
+    /// `issubclass(b, a)`, where `b` is a class or an object of a class of
+    /// the program and `a` is a class of the program or `object`.
     pub(super) fn issubclass(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let ([b, a], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return Err(unsupported(call, "this call of issubclass"));
         };
-        if self.class_value_of(b).is_none() {
-            return self.issubclass_of_object(call, b, a);
-        }
-        if let Some(Shape::Class(id)) = expr_shape(self.model(), a)
-            && is_builtins(self.model().db(), id.file)
-            && id.name == "object"
-        {
-            return Ok(Expr::after(self.expr(b)?, Expr::Bool(true)));
-        }
-        if self.class_value_of(a).is_none() {
-            return Err(unsupported(a, "issubclass with this class"));
-        }
         // Two names of classes give the answer without their values.
         if let (ast::Expr::Name(b_name), ast::Expr::Name(a_name)) = (b, a)
             && let (Some(b_class), Some(a_class)) =
@@ -770,24 +758,36 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let value = self.after(Binding::Class(a_class), a_name, value)?;
             return self.after(Binding::Class(b_class), b_name, value);
         }
-        let b = self.expr(b)?;
+        let b_value = self.expr(b)?;
+        let Rep::Object(b_class) = b_value.rep() else {
+            return Err(unsupported(b, "issubclass of this class"));
+        };
+        if !self.is_type_copy(b_class) {
+            return self.issubclass_of_object(call, b_value, a);
+        }
+        if let Some(Shape::Class(id)) = expr_shape(self.model(), a)
+            && is_builtins(self.model().db(), id.file)
+            && id.name == "object"
+        {
+            return Ok(Expr::after(b_value, Expr::Bool(true)));
+        }
+        if self.class_value_of(a).is_none() {
+            return Err(unsupported(a, "issubclass with this class"));
+        }
         let a = self.expr(a)?;
-        self.prelude_call(call, "type", "is_subclass", vec![b, a])
+        self.prelude_call(call, "type", "is_subclass", vec![b_value, a])
     }
 
-    /// `issubclass(b, a)`, where `b` is an object of a class of the
-    /// program, which no class is, and raises `TypeError`. The checker
-    /// takes it after `isinstance(b, type)`, which gives `False` first.
+    /// `issubclass(b, a)`, where `object` is the value of `b`, an object
+    /// of a class of the program, which no class is, and raises
+    /// `TypeError`. The checker takes it after `isinstance(b, type)`, which
+    /// gives `False` first.
     fn issubclass_of_object(
         &self,
         call: &ast::ExprCall,
-        b: &ast::Expr,
+        object: Expr,
         a: &ast::Expr,
     ) -> Result<Expr, Error> {
-        let object = self.expr(b)?;
-        if !matches!(object.rep(), Rep::Object(class) if !self.is_type_copy(class)) {
-            return Err(unsupported(b, "issubclass of this class"));
-        }
         if self.class_value_of(a).is_none() {
             return Err(unsupported(a, "issubclass with this class"));
         }
