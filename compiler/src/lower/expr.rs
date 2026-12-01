@@ -2263,11 +2263,8 @@ impl<'a> Lowering<'a, '_> {
         (left, left_node): (Expr, &ast::Expr),
         (right, right_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
-        let count = if self.indexes(left.rep()) {
-            &left
-        } else {
-            &right
-        };
+        let count_left = self.indexes(left.rep());
+        let count = if count_left { &left } else { &right };
         let class = count.rep().class().expect("an object");
         let multiplies = (self.descendants(class).into_iter()).any(|class| {
             ["__mul__", "__rmul__"]
@@ -2282,7 +2279,7 @@ impl<'a> Lowering<'a, '_> {
         }
         let site = self.site(node.range());
         let op = (ast::Operator::Mult, augmented);
-        if !self.indexes(left.rep()) {
+        if !count_left {
             let count = self.index_of(right, site);
             return self.binary(node, op, (left, left_node), (count, right_node));
         }
