@@ -235,15 +235,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `call` of a value of a type of function, with an argument for each
     /// parameter, in order.
     fn call_value(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
-        let (class, exact) = match expr_shape(self.model(), &*call.func) {
-            Some(Shape::Class(class)) => (Some(class), true),
-            Some(Shape::SubclassOf(class)) => (Some(class), false),
-            _ => (None, false),
-        };
-        let class = class.and_then(|class| self.classes.borrow().ids.get(&class).copied());
-        if let Some(class) = class
-            && self.has_object(class)
-        {
+        if let Some((class, exact)) = self.class_value_of(&call.func) {
             return self.class_value_call(call, class, exact);
         }
         let callee = self.expr(&call.func)?;

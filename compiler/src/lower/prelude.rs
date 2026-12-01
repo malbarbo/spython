@@ -148,6 +148,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let value = self.class_call(call, method, class)?;
             return self.after(Binding::Class(class), name, value);
         }
+        // CPython calls a method of an object through the class of the
+        // value, which may not be the class of the object.
+        if let Some(found) = self.class_value_of(&attr.value) {
+            return match self.method(found.0, name) {
+                Some(method) if !method.kind.takes_self() => {
+                    self.class_value_method_call(call, attr, found)
+                }
+                _ => Err(unsupported(call, "a call of this method of a class value")),
+            };
+        }
         // The class of an `Enum` as a value has the methods of `type`,
         // which the compiler does not have.
         if let Some(Shape::Class(_)) = expr_shape(self.model(), &*attr.value) {

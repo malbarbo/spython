@@ -2859,6 +2859,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
         name: &ast::ExprName,
         class: ClassId,
     ) -> Result<Expr, Error> {
+        let value = self.class_attribute_value(attr, class, self.site(name.range()))?;
+        self.after(Binding::Class(class), name, value)
+    }
+
+    /// [`Self::class_attribute`] without the test that the name of the
+    /// class has a value, which a read of the class at `site` needs.
+    pub(super) fn class_attribute_value(
+        &self,
+        attr: &ast::ExprAttribute,
+        class: ClassId,
+        site: Site,
+    ) -> Result<Expr, Error> {
         let member = self
             .classes
             .borrow()
@@ -2869,7 +2881,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let value = match member {
             Some(member) => Expr::member(class, member),
             None if self.is_type_field(attr, class) => {
-                self.type_field(attr, self.value_of_class(class, self.site(name.range())))?
+                self.type_field(attr, self.value_of_class(class, site))?
             }
             None => {
                 let inherited = (self.classes.borrow())
@@ -2906,7 +2918,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 self.narrowed_place(attr, value, "the attribute", attr.range())?
             }
         };
-        self.after(Binding::Class(class), name, value)
+        Ok(value)
     }
 
     /// The assignment of `value` to `attr`, an attribute that the body of

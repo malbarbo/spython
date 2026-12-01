@@ -2013,6 +2013,74 @@ fn a_call_of_a_class_value_raises_where_its_init_does_not_bind() {
     }
 }
 
+/// A class value reads the attributes and calls the `classmethod` and
+/// the `staticmethod` of the class that it holds.
+#[test]
+fn a_class_value_reads_the_attributes_of_its_class() {
+    same_as_cpython(
+        "a_class_value_reads_the_attributes_of_its_class",
+        indoc! {"
+            from typing import ClassVar
+
+            class Lexer:
+                name: ClassVar[str] = 'base'
+                aliases: ClassVar[list[str]] = []
+                priority = 1
+
+                def __init__(self, text: str) -> None:
+                    self.text = text
+
+                @classmethod
+                def make(cls, text: str) -> 'Lexer':
+                    return cls(text.upper())
+
+                @staticmethod
+                def describe(n: int) -> str:
+                    return 'base ' + str(n)
+
+                @classmethod
+                def label(cls) -> str:
+                    return cls.name + '!'
+
+            class Python(Lexer):
+                name = 'python'
+                aliases = ['py']
+
+                @staticmethod
+                def describe(n: int) -> str:
+                    return 'python ' + str(n)
+
+            class Ruby(Lexer):
+                name = 'ruby'
+                priority = 3
+
+            lexers: list[type[Lexer]] = [Lexer, Python, Ruby]
+            for c in lexers:
+                print(c.name, c.aliases, c.priority, c.__name__, c.label(), c.describe(2))
+                print(type(c.make('x')).__name__, c.make('abc').text, c('q').text)
+            x = Python
+            print(x.name, x.label(), x.describe(5), x.make('k').text)
+        "},
+    );
+}
+
+/// A method of an object through a class value is unsupported, since
+/// CPython calls the method of the class of the value.
+#[test]
+fn a_method_of_an_object_through_a_class_value_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class A:
+                def m(self) -> int:
+                    return 1
+
+            def f(c: type[A]) -> int:
+                return c.m(A())
+        "}),
+        "a call of this method of a class value"
+    );
+}
+
 /// The format of a class with a spec raises in `type.__format__`.
 #[test]
 fn a_format_of_a_class_with_a_spec_raises() {

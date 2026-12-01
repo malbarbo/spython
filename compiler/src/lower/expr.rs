@@ -252,6 +252,9 @@ impl<'a> Lowering<'a, '_> {
                         {
                             self.super_attribute(attr, sup)
                         }
+                        value if let Some(found) = self.class_value_of(value) => {
+                            self.class_value_read(expr, attr, found)
+                        }
                         value
                             if let Some(Shape::Class(class)) = expr_shape(self.model(), value) =>
                         {
