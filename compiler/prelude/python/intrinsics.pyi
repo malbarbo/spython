@@ -106,6 +106,10 @@ def class_id(x: object) -> int:
     """The id of the class of `x`, an object, and -1 for a value that is no object, which no class
     has."""
 
+def identity(x: object) -> int:
+    """The identity of `x`, an object, a number from 1 that `x` takes the first time the program
+    asks for it."""
+
 def is_int_member(x: object) -> bool:
     """Returns `True` if `x` is a member of an `IntEnum` or of an `IntFlag`, `False` otherwise."""
 

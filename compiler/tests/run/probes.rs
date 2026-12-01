@@ -199,7 +199,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("print_end", Unsupported, "part 7g"),
     ("print_flush", Unsupported, "part 7g"),
     ("print_func", Unsupported, "part 7g"),
-    ("print_obj_default_repr", Differs, "part 7f"),
     ("print_sep", Unsupported, "part 7g"),
     ("print_sep_end", Unsupported, "part 7g"),
     ("print_star", Unsupported, "part 7g"),

@@ -1445,6 +1445,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let value = self.coerce(*value, Rep::Uniform).expect("a uniform value");
                 Expr::ClassIdOf(Box::new(value))
             }),
+            "identity" => arg().map(|value| {
+                let object = match value.rep() {
+                    Rep::Object(_) => *value,
+                    _ => self.coerce(*value, Rep::Uniform).expect("a uniform value"),
+                };
+                self.identity(object, Site::NONE)
+            }),
             "is_int_member" => arg().map(|value| {
                 let value = self.coerce(*value, Rep::Uniform).expect("a uniform value");
                 match self.classes.borrow().int_member {

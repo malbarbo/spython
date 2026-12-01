@@ -144,23 +144,22 @@ fn an_exception_in_init_has_the_frame_of_init() {
     );
 }
 
-/// The program writes no address, which changes from one run of CPython
-/// to the next.
+/// The address in the `repr` is the one of `id`, so it stays the same for
+/// an object and differs between two objects.
 #[test]
-fn an_object_without_str_writes_its_class() {
-    let output = run(
-        "an_object_without_str_writes_its_class",
+fn an_object_without_str_writes_its_class_and_address() {
+    same_as_cpython(
+        "an_object_without_str_writes_its_class_and_address",
         indoc! {"
             class Vazia:
                 pass
 
             v: Vazia | None = Vazia()
             print(Vazia(), [Vazia()], v)
+            w = Vazia()
+            print(repr(w) == repr(w), repr(w) != repr(v), hex(id(w)) in repr(w))
+            print(repr(w) == f'<__main__.Vazia object at {hex(id(w))}>')
         "},
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
-        "<__main__.Vazia object> [<__main__.Vazia object>] <__main__.Vazia object>\n"
     );
 }
 
@@ -3291,10 +3290,10 @@ fn a_subclass_takes_the_fields_and_the_methods_of_its_base() {
 }
 
 /// An object of a subclass writes its own class, through a value of its
-/// class, of the base and of `object`. CPython writes the address too.
+/// class, of the base and of `object`.
 #[test]
 fn an_object_of_a_subclass_writes_its_own_class() {
-    let output = run(
+    same_as_cpython(
         "an_object_of_a_subclass_writes_its_own_class",
         indoc! {"
             class A:
@@ -3331,17 +3330,6 @@ fn an_object_of_a_subclass_writes_its_own_class() {
             mostra(D(4))
             print(uniao(1), uniao(0))
         "},
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
-        indoc! {"
-            <__main__.A object> <__main__.B object> <__main__.A object> <__main__.B object>
-            <__main__.B object> <__main__.B object> [C(1), C(2)]
-            C(1) C(2) C(3)
-            <__main__.B object>
-            C(4)
-            <__main__.B object> 0
-        "}
     );
 }
 

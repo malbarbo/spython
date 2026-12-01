@@ -4040,11 +4040,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let name = def.name.to_string();
         if kind == Kind::Plain {
-            // CPython writes the address of the object too, which changes
-            // from one run to the next.
-            let body = vec![Stmt::Return(Some(Expr::Str(format!(
-                "<__main__.{name} object>"
-            ))))];
+            let object = widen(own(class), Rep::Uniform);
+            let address = self.prelude_call_at("format", "address", vec![object], Site::NONE)?;
+            let body = vec![Stmt::Return(Some(Expr::Join {
+                parts: vec![
+                    Expr::Str(format!("<__main__.{name} object at ")),
+                    address,
+                    Expr::Str(">".to_owned()),
+                ],
+                site: Site::NONE,
+            }))];
             let func = self.generated(vec![Rep::Object(class)], Rep::Str, body);
             self.classes.borrow_mut().get_mut(class).own_repr = Some(func);
             return Ok(func);
