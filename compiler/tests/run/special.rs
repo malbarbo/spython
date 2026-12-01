@@ -1850,3 +1850,119 @@ fn shifts_and_matmul_call_the_special_methods() {
         "},
     );
 }
+
+/// A method of an arithmetic operator may give `NotImplemented`, and then
+/// the operator goes on as in CPython. `+=` passes from `__iadd__` to
+/// `__add__`, `+` passes from `__add__` to the `__radd__` of the right
+/// operand, and without one more method it raises `TypeError`. A subclass
+/// that gives `NotImplemented` in its override does the same.
+#[test]
+fn not_implemented_passes_an_arithmetic_operator_on() {
+    same_as_cpython(
+        "not_implemented_passes_an_arithmetic_operator_on",
+        indoc! {"
+            class V:
+                def __init__(self, x: int) -> None:
+                    self.x = x
+
+                def __add__(self, other: object) -> 'V':
+                    print('V.add')
+                    if isinstance(other, V):
+                        return V(self.x + other.x)
+                    return NotImplemented
+
+                def __iadd__(self, other: 'int | V') -> 'V':
+                    print('V.iadd')
+                    if isinstance(other, int):
+                        return V(self.x + other)
+                    return NotImplemented
+
+                def __repr__(self) -> str:
+                    return 'V(' + str(self.x) + ')'
+
+            class W:
+                def __radd__(self, other: object) -> V:
+                    print('W.radd')
+                    return V(100)
+
+
+            class S(V):
+                def __add__(self, other: object) -> 'V':
+                    return NotImplemented
+
+            print(V(1) + V(2), V(1) + W())
+            v = V(1)
+            v += 2
+            print(v)
+            v += V(5)
+            print(v)
+            u: V = S(3)
+            print(u + W())
+            print(S(1) + V(2))
+        "},
+    );
+}
+
+/// The compiler takes `NotImplemented` only in a `return` of a method of
+/// an operator, and refuses a call of a method that may give it, since the
+/// checker gives such a call the declared result. A reflected method that
+/// may run in the place of the method of the left operand has to give the
+/// result that the checker gives the operator.
+#[test]
+fn not_implemented_where_the_checker_misses_it_is_unsupported() {
+    let outside = "NotImplemented outside the return of a method of an operator";
+    let call = "a call of a method that may give NotImplemented";
+    for (source, what, at) in [
+        ("x = NotImplemented\n", outside, "NotImplemented"),
+        (
+            indoc! {"
+                class A:
+                    def __add__(self, o: object) -> 'A':
+                        return self if o else NotImplemented
+            "},
+            outside,
+            "NotImplemented",
+        ),
+        (
+            indoc! {"
+                class A:
+                    def __add__(self, o: object) -> 'A':
+                        return NotImplemented
+
+                A().__add__(1)
+            "},
+            call,
+            "A().__add__(1)",
+        ),
+        (
+            indoc! {"
+                class A:
+                    def __add__(self, o: object) -> 'A':
+                        return NotImplemented
+
+                class B(A):
+                    def __add__(self, o: object) -> 'A':
+                        return super().__add__(o)
+            "},
+            call,
+            "super().__add__(o)",
+        ),
+        (
+            indoc! {"
+                class A:
+                    def __add__(self, o: object) -> 'A':
+                        return NotImplemented
+
+                class B:
+                    def __radd__(self, o: object) -> str:
+                        return 'b'
+
+                print(A() + B())
+            "},
+            "a reflected method with a result of another type than the method of the left operand",
+            "A() + B()",
+        ),
+    ] {
+        assert_eq!(unsupported_at(source), (what.to_owned(), at), "{source}");
+    }
+}

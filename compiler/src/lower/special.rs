@@ -2,8 +2,10 @@
 //! the program.
 
 use ruff_python_ast as ast;
+use ruff_python_ast::helpers::ReturnStatementVisitor;
+use ruff_python_ast::statement_visitor::StatementVisitor;
 use ruff_text_size::Ranged;
-use ty_python_semantic::types::lowering::{Shape, expr_shape};
+use ty_python_semantic::types::lowering::{Shape, expr_shape, function_info};
 
 use super::class::{generated_call, param, switch, try_switch, widen};
 use super::enums::VALUE;
@@ -316,38 +318,53 @@ impl Lowering<'_, '_> {
         let lefts = self.classes_of(left.rep(), || None);
         let rights = self.classes_of(right.rep(), || None);
         let assigned = |class| inplace.and_then(|inplace| method(class, inplace));
-        // A method of the program gives no `NotImplemented`, so an object
-        // of a class of the program with the method of the assignment, as
-        // `__iadd__`, never reaches the protocol of `left op right`. The
+        // An object of a class of the program with the method of the
+        // assignment, as `__iadd__`, reaches the protocol of `left op
+        // right` only when the method may give `NotImplemented`. The
         // method of a builtin type gives it for an operand of another type.
-        let skips = |class| assigned(class).is_some() && !self.is_builtin(Rep::Object(class));
+        let skips = |class| {
+            assigned(class).is_some_and(|func| !self.not_implemented.borrow().contains(&func))
+                && !self.is_builtin(Rep::Object(class))
+        };
         let binary = lefts.is_empty() || lefts.iter().any(|class| !skips(*class));
-        let rets = lefts
-            .iter()
+        let own: Vec<FuncId> = (lefts.iter())
             .flat_map(|class| {
                 [
                     assigned(*class),
                     method(*class, name).filter(|_| !skips(*class)),
                 ]
             })
-            .chain(
-                rights
-                    .iter()
-                    .filter(|class| {
-                        binary
-                            && self.reaches_reflected(Op::Arith(op), (left.rep(), &lefts), **class)
-                    })
-                    .map(|class| method(*class, reflected)),
-            )
             .flatten()
-            .map(|func| self.funcs.borrow().get(func).ret)
-            .collect::<Vec<_>>();
-        if rets.is_empty() {
+            .collect();
+        let reflecteds: Vec<FuncId> = (rights.iter())
+            .filter(|class| {
+                binary && self.reaches_reflected(Op::Arith(op), (left.rep(), &lefts), **class)
+            })
+            .filter_map(|class| method(*class, reflected))
+            .collect();
+        let rets = |funcs: &[FuncId]| {
+            let rets: Vec<Rep> = funcs.iter().map(|func| self.declared_ret(*func)).collect();
+            self.join_all(rets).ok_or_else(|| {
+                unsupported(node, "methods of an operator with results of two types")
+            })
+        };
+        let all = [&*own, &*reflecteds].concat();
+        if all.is_empty() {
             return Err(unsupported(node, "this operator on an object"));
         }
-        let ret = self
-            .join_all(rets)
-            .ok_or_else(|| unsupported(node, "methods of an operator with results of two types"))?;
+        let ret = rets(&all)?;
+        // The checker gives the operator the result of the method of the
+        // left operand, which may give `NotImplemented` and pass to the
+        // reflected method of the right operand.
+        let not_implemented = all
+            .iter()
+            .any(|func| self.not_implemented.borrow().contains(func));
+        if not_implemented && !own.is_empty() && rets(&own)? != ret {
+            return Err(unsupported(
+                node,
+                "a reflected method with a result of another type than the method of the left operand",
+            ));
+        }
         let site = self.site(node.range());
         let reps = [left.rep(), right.rep()];
         if let Some(func) = self.builtin_method(reps, |class| {
@@ -701,7 +718,8 @@ impl Lowering<'_, '_> {
         !matches!(rep, Rep::Object(_))
             || lefts.iter().any(|left| {
                 self.first(op, *left, right)
-                    || self.operator_method(*left, (op, Side::Direct)).is_none()
+                    || (self.operator_method(*left, (op, Side::Direct)))
+                        .is_none_or(|(func, _)| self.not_implemented.borrow().contains(&func))
                     || self.is_builtin(Rep::Object(*left))
             })
     }
@@ -1228,6 +1246,42 @@ impl Lowering<'_, '_> {
         self.call_special(target, "__delitem__", vec![object, index], (&[0, 1], &[]))
     }
 
+    /// Returns `true` if the method `name` of `class` may give
+    /// `NotImplemented`, `false` otherwise. That holds for a method of an
+    /// arithmetic operator when a class of the hierarchy of `class` has a
+    /// method of the name with `return NotImplemented`, so the methods of
+    /// the name keep one result, which holds the singleton.
+    pub(super) fn may_not_implement(&self, class: ClassId, name: &str) -> bool {
+        let operator = ARITH.iter().any(|op| {
+            let (direct, reflected) = arith_methods(*op);
+            [direct, reflected, inplace_method(*op)].contains(&name)
+        });
+        if !operator {
+            return false;
+        }
+        let classes = self.classes.borrow();
+        let root = classes.chain(class).last().expect("a class");
+        classes.descendants(root).into_iter().any(|class| {
+            (classes.get(class).methods.iter()).any(|method| {
+                method.def.name.as_str() == name && returns_not_implemented(method.def)
+            })
+        })
+    }
+
+    /// The rep of the result of `func`, a method of an operator, as its
+    /// declaration gives it. A method that may give `NotImplemented` gives
+    /// a uniform value, and the operator never gives the singleton.
+    fn declared_ret(&self, func: FuncId) -> Rep {
+        let sig = self.funcs.borrow().get(func).clone();
+        if !self.not_implemented.borrow().contains(&func) {
+            return sig.ret;
+        }
+        let def = sig.def.expect("a method with a def");
+        let info = function_info(sig.unit.model, def).expect("a method");
+        self.rep_of(Some(info.ret))
+            .expect("the rep of a declared result")
+    }
+
     /// The unary operator or the call of `abs` at `node` on `operand`, an
     /// object, which calls the method `name` of its class.
     pub(super) fn special_unary(
@@ -1546,6 +1600,16 @@ pub(super) fn inplace_method(op: ast::Operator) -> &'static str {
         ast::Operator::BitAnd => "__iand__",
         ast::Operator::BitXor => "__ixor__",
     }
+}
+
+/// Returns `true` if `def` has a `return NotImplemented`, `false`
+/// otherwise.
+fn returns_not_implemented(def: &ast::StmtFunctionDef) -> bool {
+    let mut returns = ReturnStatementVisitor::default();
+    returns.visit_body(&def.body);
+    (returns.returns.iter()).any(|ret| {
+        matches!(ret.value.as_deref(), Some(ast::Expr::Name(name)) if name.id.as_str() == "NotImplemented")
+    })
 }
 
 /// The parameter `i`, 0 or 1, of a function of two operands of `reps`,

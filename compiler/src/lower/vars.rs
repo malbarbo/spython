@@ -179,12 +179,18 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn load(&self, name: &ast::ExprName) -> Result<Expr, Error> {
         let id = name.id.as_str();
         // The program has no `repr` of `NotImplemented` yet, so only the
-        // prelude reads it.
+        // prelude reads it, and the `return` of a method of an operator
+        // gives it.
         if id == "NotImplemented"
-            && self.in_prelude()
             && let Some(Shape::Instance(class, _)) = expr_shape(self.model(), name)
             && class.name == "NotImplementedType"
         {
+            if !self.in_prelude() {
+                return Err(unsupported(
+                    name,
+                    "NotImplemented outside the return of a method of an operator",
+                ));
+            }
             return Ok(Expr::NotImplemented);
         }
         if let Some((_, op)) = self.ops.borrow().iter().find(|(param, _)| param == id) {

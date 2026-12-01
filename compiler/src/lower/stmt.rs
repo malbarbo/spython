@@ -954,11 +954,16 @@ impl<'a> Lowering<'a, '_> {
     }
 
     fn return_(&self, r: &ast::StmtReturn) -> Result<Stmt, Error> {
-        let ret = match self.scope.borrow().as_ref() {
-            Some(scope) if scope.doctest.is_none() => scope.ret,
+        let (ret, not_implemented) = match self.scope.borrow().as_ref() {
+            Some(scope) if scope.doctest.is_none() => (scope.ret, scope.not_implemented),
             _ => return Err(unsupported(r, "a return outside a function")),
         };
         match r.value.as_deref() {
+            Some(ast::Expr::Name(name))
+                if not_implemented && name.id.as_str() == "NotImplemented" =>
+            {
+                Ok(Stmt::Return(Some(Expr::NotImplemented)))
+            }
             None | Some(ast::Expr::NoneLiteral(_)) if ret == Rep::None => Ok(Stmt::Return(None)),
             None => self
                 .coerce(Expr::None, ret)

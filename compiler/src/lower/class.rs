@@ -2305,6 +2305,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn declare_method(&self, method: Method<'a>, class: ClassId) -> Result<FuncId, Error> {
         let def = method.def;
         let (id, params, ret) = self.signature(def, Some((class, method.kind)))?;
+        let not_implemented = self.may_not_implement(class, def.name.as_str());
+        let ret = if not_implemented { Rep::Uniform } else { ret };
         let defaults = {
             let mut vars = self.vars.borrow_mut();
             func_params(def, method.kind == MethodKind::Class)
@@ -2312,7 +2314,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .map(|(param, rep)| param.default.as_ref().map(|_| vars.add_unnamed(*rep)))
                 .collect()
         };
-        Ok(self.funcs.borrow_mut().add(
+        let func = self.funcs.borrow_mut().add(
             id,
             Sig {
                 unit: self.unit.get(),
@@ -2325,7 +2327,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ops: Vec::new(),
                 cls: (method.kind == MethodKind::Class).then_some(class),
             },
-        ))
+        );
+        if not_implemented {
+            self.not_implemented.borrow_mut().insert(func);
+        }
+        Ok(func)
     }
 
     /// The method `name` of `class`, which the class defines or takes from
@@ -2600,6 +2606,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             comprehension: Comprehension::default(),
             cls: None,
             frame: None,
+            not_implemented: false,
         });
         let body = self.class_statements(def, class, &fields, &defaults, &attributes);
         let scope = self.scope.take().expect("the scope of the class");
@@ -4575,6 +4582,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         method: Method<'a>,
         func: FuncId,
     ) -> Result<Expr, Error> {
+        // The checker gives the call the declared result, and the method
+        // may give `NotImplemented` in its place.
+        if self.not_implemented.borrow().contains(&method.func()) {
+            return Err(unsupported(
+                call,
+                "a call of a method that may give NotImplemented",
+            ));
+        }
         let bindings = self.param_bindings(call, (method.def, 1), true)?;
         self.call_self(call, receiver, func, None, &bindings)
     }

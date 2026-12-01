@@ -120,6 +120,7 @@ pub(crate) fn lower(
         raises: Cell::new(false),
         set_use: Cell::new(None),
         uniform_repr: Cell::new(false),
+        not_implemented: RefCell::default(),
         identity: Cell::new(false),
         object_str: Cell::new(false),
         annotation: Cell::new(None),
@@ -474,6 +475,9 @@ struct Lowering<'a, 'db> {
     set_use: Cell<Option<(TextRange, expr::SetUse)>>,
     /// Whether the program gives the `repr` of a uniform value.
     uniform_repr: Cell<bool>,
+    /// The methods of an operator that may give `NotImplemented`, each a
+    /// method of a name that a class of its hierarchy returns it from.
+    not_implemented: RefCell<HashSet<FuncId>>,
     /// Whether the program asks for the identity of an object.
     identity: Cell<bool>,
     /// Whether the program writes or gives the `str` of a value of
@@ -740,6 +744,9 @@ struct Scope {
     /// stands for a function of the standard library, whose frame a
     /// traceback shows.
     frame: Option<Site>,
+    /// Whether a `return NotImplemented` of the body gives the singleton,
+    /// in a method of an operator that may give it.
+    not_implemented: bool,
 }
 
 /// The comprehensions around the code that the lowering is in, in the
@@ -792,6 +799,7 @@ impl Scope {
             comprehension: Comprehension::default(),
             cls: None,
             frame: None,
+            not_implemented: false,
         }
     }
 
@@ -1501,6 +1509,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             example: None,
         });
         scope.frame = self.library_frame(def);
+        scope.not_implemented = (function_info(self.model(), def))
+            .and_then(|info| self.funcs.borrow().ids.get(&info.id).copied())
+            .is_some_and(|func| self.not_implemented.borrow().contains(&func));
         *self.scope.borrow_mut() = Some(scope);
         let body = self.def_body(def, &bindings, sig.ret, sig.doctest)?;
         let scope = self.scope.take().expect("the scope of the function");
