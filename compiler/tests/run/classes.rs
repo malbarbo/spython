@@ -2081,6 +2081,62 @@ fn a_method_of_an_object_through_a_class_value_is_unsupported() {
     );
 }
 
+/// A class value from `type(self)`, from a `ClassVar[type[A]]` read
+/// through an object and from a call runs before the arguments, and a
+/// test of `isinstance` narrows a union of a class value and an object.
+#[test]
+fn a_class_value_comes_from_an_attribute_or_a_call() {
+    same_as_cpython(
+        "a_class_value_comes_from_an_attribute_or_a_call",
+        indoc! {"
+            from typing import ClassVar
+
+            class A:
+                kind: ClassVar[type['A']]
+
+                def __init__(self, n: int = 0) -> None:
+                    self.n = n
+
+                def clone(self) -> 'A':
+                    return type(self)(self.n + 1)
+
+                def same(self, other: 'A') -> bool:
+                    return type(self) == type(other)
+
+                @classmethod
+                def make(cls) -> 'A':
+                    return cls(7)
+
+                def made(self) -> 'A':
+                    return self.kind(3)
+
+            class B(A):
+                pass
+
+            A.kind = A
+            B.kind = B
+
+            def g() -> type[A]:
+                print('g')
+                return B
+
+            def h() -> int:
+                print('h')
+                return 5
+
+            def pick(x: type[A] | A) -> str:
+                if isinstance(x, A):
+                    return 'object'
+                return x.__name__
+
+            b = B(1)
+            print(type(b.clone()).__name__, b.clone().n, b.same(B()), b.same(A()), type(B.make()).__name__)
+            print(g()(h()).n, type(b.made()).__name__, type(A().made()).__name__, pick(B), pick(b))
+            print(type(zip([1])) is type(zip([1], [2])), type(reversed('a')) is type(reversed((1,))))
+        "},
+    );
+}
+
 /// The format of a class with a spec raises in `type.__format__`.
 #[test]
 fn a_format_of_a_class_with_a_spec_raises() {
