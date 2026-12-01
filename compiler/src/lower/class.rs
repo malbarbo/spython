@@ -4114,16 +4114,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let name = def.name.to_string();
         if kind == Kind::Plain {
-            let number = self.identity(own(class), Site::NONE);
-            let address = self.prelude_call_at("format", "address", vec![number], Site::NONE)?;
-            let body = vec![Stmt::Return(Some(Expr::Join {
-                parts: vec![
-                    Expr::Str(format!("<__main__.{name} object at ")),
-                    address,
-                    Expr::Str(">".to_owned()),
-                ],
-                site: Site::NONE,
-            }))];
+            let args = vec![
+                Expr::Str(format!("__main__.{name}")),
+                self.identity(own(class), Site::NONE),
+            ];
+            let repr = self.prelude_call_at("format", "default_repr", args, Site::NONE)?;
+            let body = vec![Stmt::Return(Some(repr))];
             let func = self.generated(vec![Rep::Object(class)], Rep::Str, body);
             self.classes.borrow_mut().get_mut(class).own_repr = Some(func);
             return Ok(func);
