@@ -5991,8 +5991,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let str = known == KnownClass::StrEnum;
         let mut members: Vec<Member> = Vec::new();
         let mut methods = Vec::new();
-        // CPython gives `auto()` of an `Enum` the greatest value before it,
-        // plus 1.
         let mut greatest: Option<i32> = None;
         for (i, stmt) in def.body.iter().enumerate() {
             let (target, value) = match stmt {
@@ -6009,11 +6007,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 // A value of an `IntEnum` or of a `StrEnum` writes itself as
                 // an `int` or a `str` wherever the program does not know its
                 // class.
-                ast::Stmt::FunctionDef(method) if int && is_special(&method.name) => {
-                    return Err(unsupported(method, "a special method in an IntEnum"));
-                }
-                ast::Stmt::FunctionDef(method) if str && is_special(&method.name) => {
-                    return Err(unsupported(method, "a special method in a StrEnum"));
+                ast::Stmt::FunctionDef(method) if (int || str) && is_special(&method.name) => {
+                    let what = match int {
+                        true => "a special method in an IntEnum",
+                        false => "a special method in a StrEnum",
+                    };
+                    return Err(unsupported(method, what));
                 }
                 ast::Stmt::FunctionDef(method) => {
                     self.push_method(&mut methods, method)?;
@@ -6031,29 +6030,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     if call.arguments.is_empty()
                         && self.names_known(def, &call.func, KnownClass::Auto) =>
                 {
-                    // `StrEnum` gives `auto()` the name in lower case.
-                    if str {
-                        Expr::Str(target.id.to_lowercase())
-                    } else {
-                        // `Flag` gives `auto()` the power of 2 above the
-                        // greatest value before it.
-                        let next = match (greatest, flag) {
-                            (None, _) => Some(1),
-                            (Some(greatest), true) => 1i32
-                                .checked_shl(greatest.unsigned_abs().bit_width())
-                                .filter(|next| *next > 0),
-                            (Some(greatest), false) => greatest.checked_add(1),
-                        };
-                        match next {
-                            Some(next) => int_literal(call, Some(i64::from(next)))?,
-                            None => {
-                                return Err(unsupported(
-                                    call,
-                                    "an int that does not fit in 31 bits",
-                                ));
-                            }
-                        }
-                    }
+                    auto_value(call, target.id.as_str(), (str, flag), greatest)?
                 }
                 // `self.expr` folds the minus of a literal. `StrEnum` takes
                 // only a `str`.
@@ -7253,6 +7230,30 @@ fn find_annotation<'d>(def: &'d ast::StmtClassDef, name: &str) -> Option<&'d ast
 /// The annotation of `name` in the body of `def`, which annotates it.
 fn annotation_of<'d>(def: &'d ast::StmtClassDef, name: &str) -> &'d ast::StmtAnnAssign {
     find_annotation(def, name).expect("an annotation in the body of the class")
+}
+
+/// The value that `call`, an `auto()` of the member `target`, gives after
+/// the members whose greatest value is `greatest`. `StrEnum` gives the name
+/// in lower case when `str` is `true`, a `Flag` gives the power of 2 above
+/// `greatest` when `flag` is `true`, and `Enum` gives `greatest` plus 1.
+fn auto_value(
+    call: &ast::ExprCall,
+    target: &str,
+    (str, flag): (bool, bool),
+    greatest: Option<i32>,
+) -> Result<Expr, Error> {
+    if str {
+        return Ok(Expr::Str(target.to_lowercase()));
+    }
+    let next = match (greatest, flag) {
+        (None, _) => Some(1),
+        (Some(greatest), true) => 1i32
+            .checked_shl(greatest.unsigned_abs().bit_width())
+            .filter(|next| *next > 0),
+        (Some(greatest), false) => greatest.checked_add(1),
+    };
+    let next = next.ok_or_else(|| unsupported(call, "an int that does not fit in 31 bits"))?;
+    int_literal(call, Some(i64::from(next)))
 }
 
 /// `value`, the lowered value of a member of an `Enum`, a literal or a
