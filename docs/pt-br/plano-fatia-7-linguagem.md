@@ -261,7 +261,7 @@ números, e a ordem do que falta passa a ser esta:
 **7f. Classes**
 
 32. A abstração de despacho, antes de qualquer construção nova. A IR
-    ganha os nós `Dispatch`, `Implements` e `ClassOf`, ao lado do
+    ganha os nós `Dispatch` e `Implements`, ao lado do
     `IsInstance`, e um módulo do emissor escolhe o mecanismo. A primeira
     versão usa só a cadeia de `ref.test` da fatia 6, sem mudar nenhuma
     saída, com o portão da suíte inteira. Depois entra o id de classe,
@@ -291,8 +291,8 @@ números, e a ordem do que falta passa a ser esta:
 37. `type(x)`, `type(x).__name__`, `type(x) is C`, `issubclass`, o
     `print` de uma classe e a classe como valor geral, com `type[C]`, a
     chamada, o atributo de classe e o `isinstance` com a classe vinda de
-    uma variável. O descritor `$Class` do item 32 entra aqui, se o item 46
-    não o trouxer antes.
+    uma variável. O objeto `Type` da classe entra aqui, no lugar do
+    descritor `$Class` do item 32, e o item 46 o usa.
 38. `__call__`, `__abs__`, `__int__`, `__float__`, `__pos__`,
     `__invert__`, `__index__`, `__round__`, `__delitem__`, `__reversed__`,
     `__lshift__`, `__rshift__` e os refletidos, o `hash` e o `id` de
@@ -336,7 +336,8 @@ A parte tem quatro etapas, cada uma com o seu portão.
 47. `try` com `except`, `except E as e`, `except (A, B)`, `except:` e
     `else`, `raise` de uma classe e de um objeto e o `raise` sozinho, a
     classe de exceção do aluno com campos, métodos e `__str__`, a
-    exceção como valor e o `RecursionError` capturável. Um teste
+    exceção como valor, a chamada de um valor `type[E]` de exceção e o
+    `RecursionError` capturável. Um teste
     captura o `RuntimeError` de um `dict` e de um `set` que mudam de
     tamanho num `for` e mostra que o erro se repete no iterador mesmo
     depois que o tamanho volta ao de antes, como no CPython. O
@@ -394,6 +395,7 @@ A parte tem quatro etapas, cada uma com o seu portão.
 | `e.args`, `StopIteration.value`, `asdict`, `astuple`, `fields` | o `ty` lhes dá um tipo com `Any`, e o `dynamic-type` os recusa |
 | a função com `yield`, `yield from` e a expressão geradora como valor | ficam para o fim do plano do backend, na seção "Geradores, para o fim" |
 | a herança múltipla com campos em mais de uma base | um struct do WasmGC tem um supertipo só |
+| a chamada de um `NamedTuple` e de um `TypedDict` por um valor de classe, `type()` de um `TypedDict`, `__bases__`, `__mro__` e `__subclasses__()` | o `NamedTuple` e o `TypedDict` não são classes com id, e a lista de bases dependeria de uma metaclasse |
 
 ## Desenho
 
@@ -582,7 +584,8 @@ diz a intenção com quatro nós:
   ao `except`;
 - `Implements { valor, tipo }` serve a um `Protocol`, a `Iterable`, a
   `Sequence`, a `Mapping` e à base sem campos;
-- `ClassOf { valor }` serve a `type(x)`.
+- `type(x)` é uma função tardia sobre o objeto `Type` da classe, como diz
+  a seção "O item 37".
 
 O módulo do emissor `emit/dispatch.rs` guarda o mecanismo, junto com o
 cabeçalho do objeto em `emit/layout.rs`. O mecanismo é um só, o id de
@@ -593,18 +596,17 @@ cabeçalho, sem tocar na lowering nem na IR.
 O id de classe é um campo `i32` imutável numa raiz `$Obj`, de que todo
 struct de classe descende, numerado em pré-ordem na árvore das bases. O
 `Switch` é um `br_table` sobre o id que leva aos braços. O `IsInstance`
-é o intervalo `lo <= id <= hi` da classe. O `ClassOf` lê um array global
-de `$Class` pelo id. O braço faz `ref.cast` para o tipo exato `final` da
+é o intervalo `lo <= id <= hi` da classe. O braço faz `ref.cast` para o tipo exato `final` da
 classe. O plano da fatia 6 mediu a vtable, que perdeu em todos os casos,
 de 15% a 50%, porque o V8 só põe em linha um `call_ref` quase
 monomórfico. Ela fica como alternativa que o módulo pode adotar se uma
 medida futura a favorecer.
 
-Cada classe ganha o descritor `$Class`, um global imutável com o nome
-qualificado, a base e o intervalo do id. Ele entra com o primeiro uso, no
-item 37 ou no 46. `type(x) is C` vira um `ref.eq`
-contra o global de `C`. O jwonder guarda o objeto da classe do mesmo
-jeito. Uma classe local tem o
+Cada classe usada como valor ganha um objeto da classe `Type` do
+prelude, um global imutável com o nome qualificado e o intervalo do id,
+como diz a seção "O item 37". `type(x) is C` vira um `ref.eq` contra o
+global de `C`. O jwonder guarda o objeto da classe do mesmo jeito. Uma
+classe local tem o
 nome `f.<locals>.Local`, como o CPython escreve no traceback e no
 `print`.
 
@@ -612,13 +614,12 @@ A cópia do método por classe instanciada, que o `cls` e o `super()`
 pedem, é o braço dessa classe no `Dispatch`, e o `super()` dentro de uma
 base sem campos segue a ordem C3 da classe exata.
 
-A classe como valor é a referência ao seu `$Class`. O `$Class` tem uma
-entrada para o construtor, com a assinatura do `__init__` da classe do
-tipo estático. Uma subclasse com outro `__init__` ganha uma adaptadora,
-que chama o `__init__` dela quando ele aceita os argumentos pelas regras
-do Python, e lança o `TypeError` do CPython quando não aceita. O
-`isinstance` contra uma classe vinda de uma variável compara o id do
-objeto com o intervalo que o `$Class` guarda, em tempo constante. O
+A classe como valor é a referência ao seu objeto `Type`. A chamada por
+um valor de classe despacha pelo id que o objeto guarda, e cada braço
+liga os argumentos ao `__init__` da sua classe, com o `TypeError` do
+CPython quando a ligação falha. O `isinstance` contra uma classe vinda
+de uma variável compara o id do objeto com o intervalo que o objeto
+`Type` guarda, em tempo constante. O
 jwonder mediu como gargalo a alternativa de subir pelas bases. O hash de uma
 classe é o de identidade, e a ordem de um `set` de classes entra nas
 divergências declaradas.
@@ -1528,8 +1529,8 @@ teste de classe e as funções uniformes do `repr`, do `str`, do `==` e da
 comparação leem o id, e o cast para o struct de uma classe com
 subclasses é um `ref.cast` só, no lugar da cadeia de `br_on_cast`. A
 regra da fatia 6, de nenhum teste nomear um tipo sem `final`, dá lugar a
-esta. O `Implements` e o `ClassOf` entram com o primeiro uso, e o
-`$Class` também, no item 37 ou no 46. Os commits são:
+esta. O `Implements` entra com o primeiro uso, e o objeto `Type` da classe
+entra no item 37, no lugar do `ClassOf` e do `$Class`. Os commits são:
 
 1. `compiler: give each object the id of its class in a root struct`
 2. `compiler: dispatch and test the class of an object by its id`
@@ -1764,6 +1765,217 @@ para o `Flag`, e o 9 depois do commit do lock que traz a forma do
 O commit 2 vem antes do 3, porque a descida sozinha emitiria membros que
 o `unbox_int` lê como 0. Cada commit tira das sondas as que passam a dar
 a saída do CPython.
+
+### O item 37
+
+O item começou em 1/dez/2026. Hoje o compilador recusa toda classe como
+valor, exceto a de um Enum, e recusa `type(x)` e `issubclass`. O
+`type(x).__name__` só existe por dentro, na função `type_name` de
+`lower/prelude.rs`, que as mensagens de erro e o prelude usam. As sondas
+`issubclass`, `empty_class`, `type_builtin` e `o_type_param_value`
+esperam este item. A seção passou por três revisões, uma técnica, uma de
+escopo e uma de risco, com o CPython 3.13 como oráculo.
+
+#### O checker
+
+O fork do `ty` só dá forma a uma classe literal. `type[A]` de uma classe
+que não é final, `type(x)` de um parâmetro, `x.__class__` e `type[Self]`
+viram `Shape::Other`, e `call_target`, `attribute_owner` e
+`call_bindings` só conhecem a classe literal. Um commit no fork dá a
+`type[C]` uma forma própria, distinta de `Shape::Class`, que é a classe
+exata, e ensina essas três funções a tratar `type[C]` e `type[Self]`. O
+`type[Cor]` de um Enum já funciona, porque o `ty` dobra o `type` de uma
+classe final na classe literal.
+
+#### O objeto da classe
+
+O objeto de uma classe é um objeto de `Type`, uma classe nova do prelude
+em `type.py`, cujo `type_name` dá `type`. Ele guarda o `__name__`, o
+`__qualname__`, o `__module__`, o id da classe e o id da última classe
+que descende dela, que o item 32 numerou em pré-ordem. O `__module__` é
+o do arquivo da classe, `__main__` para o programa. O `__repr__` escreve
+`<class '__main__.A'>`, e `<class 'int'>` quando o módulo é `builtins`.
+O `==` é o da identidade, que o objeto herda.
+
+O objeto de uma classe do programa é um global imutável, montado como
+os membros de um Enum, pelo `ir::Class::members` e pelo
+`object_literal` do emissor. Um literal novo, `Literal::ClassId`, dá o id
+da classe ou o da última descendente, que só o emissor conhece. Assim a
+leitura do nome da classe é um `global.get`, sem função nem teste, e
+`type(x) is C` é um `ref.eq`. Este objeto toma o lugar do `$Class` da
+seção Classes, e o `ClassOf` da IR não entra.
+
+O `EnumType` do item 36 passa a descender de `Type`, e cada Enum
+continua com o objeto que o `enum_value` monta na primeira leitura,
+porque ele guarda listas e `dict`s. O `EnumType` ganha um `type_name`
+próprio, que dá `EnumType`, e o módulo `enum`. Hoje ele não tem
+`type_name`, e a mensagem de `f"{Cor:>10}"` diz `enumtype.__format__`,
+onde o CPython diz `EnumType.__format__`. Um valor que pode ser a
+classe de dois Enums diferentes, ou de um Enum e de outra classe,
+alarga para `Type`.
+
+O CPython tem uma classe para muitas classes do prelude, e duas para
+uma. As cópias de `List[T]` são `list`, os `Zip1` a `Zip5` são `zip`, os
+`Map1` a `Map5` são `map`, `FilterBy` e `FilterTrue` são `filter`,
+`RangeIter` e `RangeRevIter` são `range_iterator`, os `reversed` de tupla
+e de `str` são `reversed`, e toda tupla de forma fixa é `tuple`. Já o
+`StrIter` dá `str_ascii_iterator` ou `str_iterator`, conforme o texto. Por
+isso o objeto de um builtin vem de uma tabela do prelude, um `Dict[str,
+Type]` pelo nome que o `type_name` dá ao rodar. A primeira consulta de
+um nome monta o objeto com um id negativo novo, distinto dos outros.
+`int`, `float`, `bool`, `str`, `NoneType`, `function`, `object` e `type`
+passam pela mesma tabela. `type(Type)` e `type(type)` dão o objeto de
+`type`, e `type(Cor)` dá o de `EnumType`.
+
+O `hash` de um objeto de classe é o id, que só o `dict` e o `set` usam.
+`hash(A)` e `id(A)` ficam recusados até o item 38, porque o CPython
+escreve um número que muda a cada execução, em decimal, e o marcador dos
+testes só troca o `0x`. O item 38 decide se o `id(A)` dele segue o
+mesmo número. A ordem de um `set` de classes entra nas divergências
+declaradas, como a seção Classes já diz.
+
+O nome de um `TypedDict` é hoje um global `Rep::Bool` em `type_forms`, e
+passa a guardar um objeto de `Type` com um id negativo, para o `print`,
+o `is` e o `__name__`. `type(T)` de um `TypedDict` fica recusado, porque
+o CPython dá `typing._TypedDictMeta`.
+
+#### `type(x)`
+
+`type(x)` e `x.__class__` são uma função tardia, como o `type_name` de
+hoje, com um braço para cada classe que `classes_of` acha, só entre as
+instanciadas, mais os testes dos primitivos no uniforme. O braço de uma
+classe do programa lê o global da classe, e o de uma classe do prelude
+consulta a tabela pelo `type_name`.
+
+O `type_name` de hoje erra o membro de `StrEnum`, porque devolve `str`
+para todo `Rep::Str` antes de testar o membro, e `"%d" % s` com
+`s: str = S.P` diz `not str`, onde o CPython diz `not S`. O mesmo vale
+para um `Rep::Int` que pode ser um membro de `IntEnum`. Um commit próprio
+corrige isso antes do item, e o `type(x)` usa os mesmos testes. O
+`type_name` continua com os textos constantes, e não lê o objeto da
+classe, porque as mensagens de erro do prelude o chamam sobre o
+uniforme, e cada programa que usa um `dict` ganharia o objeto de toda
+classe.
+
+O nome de um builtin como valor, como `type(x) is int` e `print(int)`,
+dá o objeto da tabela, fora da posição de um `Callable`, que fica para o
+item 43. O `type` de uma função é `function` para toda `Rep::Func`, e o
+item 43 revê a tabela quando o método ligado e o builtin virarem
+valores, porque o CPython dá `method` e `builtin_function_or_method`.
+
+#### A chamada e os atributos
+
+A chamada de um valor de classe, como `c(v)`, `type(self)(v)` e
+`lexers[nome](**opts)`, roda o valor, depois os argumentos em
+temporários, e despacha pelo id que o campo do objeto guarda. O
+`Stmt::Switch` ganha a forma em que o valor é um `int` com o id, que o
+emissor passa direto ao `by_id`, sem ler o cabeçalho de um objeto. Cada
+braço é a chamada direta da classe do braço, com a ligação dos
+argumentos ao `__init__` dela, de modo que os defaults, os nomes e as
+conversões são os da subclasse, como no CPython. Um braço cuja ligação
+falha lança o `TypeError` do CPython, como `B.__init__() missing 1
+required positional argument: 'y'`. A seção Classes previa uma
+adaptadora por subclasse, e o braço faz o mesmo papel sem a função a
+mais.
+
+Os braços são as classes que descendem da classe do tipo estático, ou
+de cada classe de uma união, e que são instanciadas, nomeadas como
+valor ou o `cls` de uma cópia de `classmethod`. A lista é tardia, e o
+`late_state` passa a contar as classes com objeto, de modo que uma
+classe que ganha objeto numa rodada refaz as chamadas das rodadas
+anteriores. A função que lê essa lista liga o `reads_classes`, como o
+`descendants` e o `classes_in` fazem.
+
+O mesmo despacho serve à leitura de um atributo de classe, de um
+`ClassVar`, inclusive um `ClassVar[type[A]]` que a subclasse redefine,
+e à chamada de um `classmethod` e de um `staticmethod` por um valor de
+classe. `c.m(x)` com um método de instância fica recusado, porque o
+CPython chama o `m` da classe de `c` e não o da classe de `x`.
+
+O `cls(...)` dentro de uma cópia de `classmethod` continua uma chamada
+direta, porque o item 34 já faz uma cópia por classe, e nunca passa pelo
+despacho. O `cls` como valor é o global da classe da cópia.
+
+#### `isinstance` e `issubclass`
+
+`isinstance(x, c)` e `issubclass(b, a)` com um valor de classe do
+programa testam o intervalo de ids, em Python no prelude. Um intrínseco
+novo dá o id da classe de um valor. Ele dá a classe de um membro de
+`IntEnum` e, pela busca do item 36, a de um membro de `StrEnum`, e um id
+que nenhum intervalo contém para um primitivo. `issubclass` com dois
+nomes de classe se resolve na compilação, como o `isinstance` com um
+nome, e `issubclass(c, object)` dá `True`.
+
+`isinstance(x, type)` dá `False` quando `x` é um objeto do programa,
+porque nenhuma classe do programa descende de `type`. O pygments testa
+`isinstance(lexer, type) and issubclass(lexer, RegexLexer)` com `lexer`
+de tipo `Lexer`, e o `issubclass` vira código morto.
+
+O intervalo vale só com herança simples. Ficam recusados o
+`isinstance` e o `issubclass` com um valor de classe de um builtin, com
+um `TypedDict`, que no CPython lança `TypeError`, e com um builtin como
+segundo argumento, como `issubclass(c, int)`, exceto `object`.
+
+#### Fora do item
+
+- `type[T]` com `T` variável de tipo, no item 39 e no passo 5 do modelo
+  de objeto.
+- O `__qualname__` de uma classe local ou aninhada, no item 40.
+- Um builtin como `Callable`, como `map(int, xs)`, e a chamada de um
+  builtin por um valor de classe, como `t = type(x)` e `t("3")`, no
+  item 43.
+- O `**options` da chamada por um valor de classe, que o pygments usa em
+  toda chamada desse tipo, no item 44.
+- As classes de exceção e a chamada de um valor `type[E]` de exceção,
+  como `raise self.exception(value)` no pygments, nos itens 46 e 47.
+- O `__module__` com o nome pontuado de um módulo importado, que o
+  `{cls!r}` do pygments escreve, no item 51.
+- A chamada de um valor de uma classe abstrata, no item 41, que lança o
+  `TypeError` do CPython ou a recusa.
+- `hash` e `id` de um valor de classe, no item 38.
+- A chamada de um `NamedTuple` e de um `TypedDict` por um valor de
+  classe, `type()` de um `TypedDict`, `__bases__`, `__mro__` e
+  `__subclasses__()`, na tabela "O que fica de fora".
+
+#### Os testes
+
+Os testes ficam em `compiler/tests/run/classes.rs` e, os de `isinstance`
+e `issubclass`, em `compiler/tests/run/isinstance.rs`, com o CPython como
+oráculo. Eles cobrem:
+
+- uma base e duas subclasses em `type(x)`, `type(x) is C`,
+  `type(self) == type(other)` e `print(type(x))`;
+- um Enum, um `IntEnum` e um `StrEnum` em `type(x)`, `type(Cor)`,
+  `Cor < A` e `f"{Cor:>10}"`;
+- um uniforme com cada primitivo, e `type(zip([1])) is type(zip([1],
+  [2]))`, `type(iter("a")) is type(iter("é"))` e os outros pares da
+  tabela;
+- `type(self)()` num método herdado por uma subclasse que nunca é
+  nomeada, e `cls()` num `classmethod` chamado só pela subclasse;
+- a chamada por valor com o default da subclasse, com outro nome de
+  parâmetro e com o `TypeError` de um braço, e a ordem `g()(h())`;
+- `type[A] | None`, `type[A] | B` estreitado pelo `isinstance`, um
+  `ClassVar[type[A]]` lido por `self`, um `dict` com chave `cls` dentro
+  de um `classmethod` e um `staticmethod` chamado por um valor de classe;
+- a lista e o `dict` de classes, e `isinstance(x, type)`.
+
+#### Os commits
+
+1. `compiler: give a StrEnum or IntEnum member its class in type_name`
+2. `compiler: give EnumType its own name in type_name`
+3. No fork do `ty`, `give type[C] a shape of its own`, e aqui
+   `all: take the ruff fork commit that shapes type[C]`.
+4. `compiler: add a prelude class Type for the value of a class`
+5. `compiler: give each builtin type an object of Type by its name`
+6. `compiler: lower type(x) and x.__class__ to the class object`
+7. `compiler: switch on the id of a class held in an int`
+8. `compiler: call a class value and read its attributes by its id`
+9. `compiler: raise the TypeError of __init__ in a class value call`
+10. `compiler: take isinstance and issubclass with a class value`
+11. `compiler: give a TypedDict class an object of Type as its value`
+
+Os commits 1 e 2 corrigem erros de hoje. Cada commit tira das sondas as
+que passam a dar a saída do CPython.
 
 ## Testes
 
