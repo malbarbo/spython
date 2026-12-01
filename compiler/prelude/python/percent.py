@@ -406,11 +406,9 @@ def give[T](p: Percent, x: T) -> None:
     kind = kind_of(x)
     if kind == 1:
         give_bool(p, as_bool(x))
-    elif kind == 2 and p.wanted == 3 and p.ch == 114:  # r
+    elif kind == 2 and p.wanted == 3 and (p.ch == 114 or p.ch == 97):  # r, a
         # The `repr` of a member of an `IntEnum` is not the one of its `int`.
-        p.write(repr(x), False)
-    elif kind == 2 and p.wanted == 3 and p.ch == 97:  # a
-        p.write(ascii_of(repr(x)), False)
+        give_repr(p, repr(x), p.ch)
     elif kind == 2:
         give_int(p, as_int(x))
     elif kind == 3:
@@ -421,10 +419,15 @@ def give[T](p: Percent, x: T) -> None:
         c = text_of_other(p, type_name(x))
         if c == 115:  # s
             p.write(str(x), False)
-        elif c == 114:  # r
-            p.write(repr(x), False)
         else:
-            p.write(ascii_of(repr(x)), False)
+            give_repr(p, repr(x), c)
+
+
+def give_repr(p: Percent, text: str, c: int) -> None:
+    """Writes `text`, a `repr`, for the conversion `c`, which is `r` or `a`."""
+    if c == 97:  # a
+        text = ascii_of(text)
+    p.write(text, False)
 
 
 def give_int(p: Percent, n: int) -> None:
