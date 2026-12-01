@@ -3990,14 +3990,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
             self.classes.borrow_mut().get_mut(class).own_repr = Some(func);
             return Ok(func);
         }
-        let value = || self.repr_at(self.own_field(class, VALUE), Site::NONE, def.range());
-        let (value, other) = (value()?, value()?);
+        // The local after the object holds the `repr` of the value, which
+        // both texts write.
+        let value = self.repr_at(self.own_field(class, VALUE), Site::NONE, def.range())?;
+        let held = (Place::Local(VarId::new(1)), value.rep());
         let named = |member: Expr| Expr::Join {
             parts: vec![
                 Expr::Str(format!("<{name}.")),
                 member,
                 Expr::Str(": ".to_owned()),
-                value,
+                read(held),
                 Expr::Str(">".to_owned()),
             ],
             site: Site::NONE,
@@ -4005,13 +4007,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let text = self.by_name(class, named, || Expr::Join {
             parts: vec![
                 Expr::Str(format!("<{name}: ")),
-                other,
+                read(held),
                 Expr::Str(">".to_owned()),
             ],
             site: Site::NONE,
         });
-        let body = vec![Stmt::Return(Some(text))];
-        let func = self.generated(vec![Rep::Object(class)], Rep::Str, body);
+        let body = vec![
+            Stmt::Assign {
+                targets: vec![held.0],
+                value,
+            },
+            Stmt::Return(Some(text)),
+        ];
+        let func = self.reserve(vec![Rep::Object(class)], Rep::Str);
+        self.define_with(func, false, &[held.1], body);
         self.classes.borrow_mut().get_mut(class).own_repr = Some(func);
         Ok(func)
     }
