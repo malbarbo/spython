@@ -113,16 +113,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         class: ClassId,
         exact: bool,
     ) -> Result<Expr, Error> {
-        let mut stmts = Vec::new();
-        let value = self.expr(&call.func)?;
-        let value = self.hold(&mut stmts, value);
-        let held = self.hold_args(&mut stmts, call)?;
         let positional = call.arguments.args.len();
         let keywords: Vec<&str> = (call.arguments.keywords.iter())
             .filter_map(|keyword| Some(keyword.arg.as_ref()?.as_str()))
             .collect();
         let site = self.site(call.range());
-        self.switch_on_class(stmts, (value, (class, exact)), call, |arm| {
+        let found = (class, exact);
+        self.switch_on_class((&call.func, Some(call)), found, call, |arm, held| {
             let error = match self.init_signature(call, arm)? {
                 Signature::Object if positional + keywords.len() > 0 => {
                     let name = self.classes.borrow().get(arm).name().to_owned();
@@ -140,7 +137,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     site,
                 })),
                 None => self
-                    .with_held(&held, || self.construct_object(call, arm))
+                    .with_held(held, || self.construct_object(call, arm))
                     .map(Ok),
             }
         })
@@ -153,17 +150,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         &self,
         call: &ast::ExprCall,
         attr: &ast::ExprAttribute,
-        (class, exact): (ClassId, bool),
+        found: (ClassId, bool),
     ) -> Result<Expr, Error> {
-        let mut stmts = Vec::new();
-        let value = self.expr(&attr.value)?;
-        let value = self.hold(&mut stmts, value);
-        let held = self.hold_args(&mut stmts, call)?;
-        self.switch_on_class(stmts, (value, (class, exact)), call, |arm| {
+        self.switch_on_class((&attr.value, Some(call)), found, call, |arm, held| {
             let method = (self.method(arm, &attr.attr))
                 .filter(|method| !method.kind.takes_self())
                 .ok_or_else(|| unsupported(call, "a call of this method of a class value"))?;
-            self.with_held(&held, || self.class_call(call, method, arm))
+            self.with_held(held, || self.class_call(call, method, arm))
                 .map(Ok)
         })
     }
@@ -175,16 +168,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         &self,
         expr: &ast::Expr,
         attr: &ast::ExprAttribute,
-        (class, exact): (ClassId, bool),
+        found: (ClassId, bool),
     ) -> Result<Expr, Error> {
-        if self.is_type_field(attr, class) {
+        if self.is_type_field(attr, found.0) {
             return self.type_field(attr, self.expr(&attr.value)?);
         }
-        let mut stmts = Vec::new();
-        let value = self.expr(&attr.value)?;
-        let value = self.hold(&mut stmts, value);
         let site = self.site(attr.range());
-        self.switch_on_class(stmts, (value, (class, exact)), expr, |arm| {
+        self.switch_on_class((&attr.value, None), found, expr, |arm, _| {
             self.class_attribute_value(attr, arm, site).map(Ok)
         })
     }
@@ -240,26 +230,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
         value
     }
 
-    /// `stmts`, then the arm of the class that `value`, a class value of
-    /// `class` or of a class that descends from it unless `exact`, holds,
-    /// as the value of `node`. An arm gives the value, or a statement that
-    /// raises.
+    /// The arm of the class that `value`, a class value of `class` or of a
+    /// class that descends from it unless `exact`, holds, as the value of
+    /// `node`. The value runs, then the arguments of `call`, and each arm
+    /// takes the places that hold the arguments. An arm gives the value,
+    /// or a statement that raises.
     fn switch_on_class<N: HasType + Ranged>(
         &self,
-        mut stmts: Vec<Stmt>,
-        (value, (class, exact)): ((Place, Rep), (ClassId, bool)),
+        (value, call): (&ast::Expr, Option<&ast::ExprCall>),
+        (class, exact): (ClassId, bool),
         node: &N,
-        mut arm: impl FnMut(ClassId) -> Result<Result<Expr, Stmt>, Error>,
+        mut arm: impl FnMut(ClassId, &[(Place, Rep)]) -> Result<Result<Expr, Stmt>, Error>,
     ) -> Result<Expr, Error> {
-        let type_class = self.type_class();
-        let (field, rep) = self.named_field(type_class, "first");
-        let id = Expr::Field {
-            object: Box::new(read(value)),
-            class: type_class,
-            field,
-            rep,
+        let mut stmts = Vec::new();
+        let value = self.expr(value)?;
+        let value = self.hold(&mut stmts, value);
+        let held = match call {
+            Some(call) => self.hold_args(&mut stmts, call)?,
+            None => Vec::new(),
         };
-        let id = read(self.hold(&mut stmts, id));
         let unknown = || unsupported(node, "a value of this type");
         let rep = self
             .rep_of(expr_shape(self.model(), node))
@@ -271,7 +260,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let mut arms = Vec::new();
         for class in classes.into_iter().filter(|class| self.has_object(*class)) {
-            let stmt = match arm(class)? {
+            let stmt = match arm(class, &held)? {
                 Ok(value) => Stmt::Assign {
                     targets: vec![result],
                     value: self.coerce(value, rep).ok_or_else(unknown)?,
@@ -280,6 +269,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
             };
             arms.push((class, vec![stmt]));
         }
+        let type_class = self.type_class();
+        let (field, field_rep) = self.named_field(type_class, "first");
+        let id = Expr::Field {
+            object: Box::new(read(value)),
+            class: type_class,
+            field,
+            rep: field_rep,
+        };
+        let id = read(self.hold(&mut stmts, id));
         stmts.push(Stmt::Switch {
             value: id,
             arms,
