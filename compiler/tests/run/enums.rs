@@ -814,6 +814,24 @@ fn unique_raises_for_an_alias() {
     );
 }
 
+/// The message of `unique` names a flag with the `repr` of its class.
+#[test]
+fn unique_raises_for_an_alias_in_a_flag() {
+    for base in ["Flag", "IntFlag"] {
+        same_as_cpython(
+            "unique_raises_for_an_alias_in_a_flag",
+            &formatdoc! {"
+                from enum import {base}, unique
+
+                @unique
+                class P({base}):
+                    R = 1
+                    ALSO = 1
+            "},
+        );
+    }
+}
+
 /// A member of an `IntEnum` is an `int` wherever a program uses one, and
 /// keeps its `repr`.
 #[test]

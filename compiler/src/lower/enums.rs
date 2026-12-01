@@ -153,11 +153,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if duplicates.is_empty() {
             return None;
         }
-        let name = self.classes.borrow().get(class).name().to_owned();
+        let (kind, name) = {
+            let classes = self.classes.borrow();
+            let info = classes.get(class);
+            let kind = if info.flag.is_some() { "flag" } else { "enum" };
+            (kind, info.name().to_owned())
+        };
         Some(Stmt::Raise {
             class: Class::ValueError,
             arg: Some(Expr::Str(format!(
-                "duplicate values found in <enum '{name}'>: {}",
+                "duplicate values found in <{kind} '{name}'>: {}",
                 duplicates.join(", ")
             ))),
             site: self.site_with(decorator.expression.range(), UNIQUE_FRAME),
