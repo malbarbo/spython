@@ -869,78 +869,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         node: &ast::Expr,
         site: Site,
     ) -> Result<Expr, Error> {
-        let rep = value.rep();
-        let fixed = match rep {
-            Rep::Int => Some("int"),
-            Rep::Float => Some("float"),
-            Rep::Bool => Some("bool"),
-            Rep::None => Some("NoneType"),
-            Rep::Func(_) => Some("function"),
-            _ => None,
-        };
-        if let Some(name) = fixed {
-            return Ok(Expr::after(value, Expr::Str(name.to_owned())));
-        }
-        if rep == Rep::Str {
-            return Ok(self.str_type_name(value));
-        }
-        let shape = expr_shape(self.model(), node);
-        let classes = move |this: &Self| this.classes_of(rep, || shape.clone());
-        let found = self.reading_classes(|| classes(self));
-        if let (Rep::Object(_), [class]) = (rep, &*found.0) {
-            return Ok(self.type_name_of(*class, value));
-        }
-        self.late_call(
-            node,
-            (vec![value], Rep::Str, site),
-            found,
-            classes,
-            move |this, classes| Ok(this.type_name_body(rep, classes)),
-        )
-    }
-
-    /// The code of a function that gives the name of the class of its
-    /// parameter, a value of `rep` that may be an object of each class of
-    /// `classes`.
-    fn type_name_body(&self, rep: Rep, classes: Vec<ClassId>) -> Vec<Stmt> {
-        let name = |text: &str| Stmt::Return(Some(Expr::Str(text.to_owned())));
-        let mut body = Vec::new();
-        if matches!(rep, Rep::StrOrNone | Rep::ObjectOrNone(_) | Rep::Uniform) {
-            body.push(Stmt::If {
-                cond: Expr::IsNone(Box::new(param(0, rep))),
-                then: vec![name("NoneType")],
-                else_: Vec::new(),
-            });
-        }
-        if rep == Rep::StrOrNone {
-            let str = self.narrow(param(0, rep), Rep::Str, Site::NONE);
-            body.push(Stmt::Return(Some(self.str_type_name(str))));
-        }
-        let object = || match rep {
-            Rep::ObjectOrNone(class) => Expr::Narrow {
-                value: Box::new(param(0, rep)),
-                rep: Rep::Object(class),
-            },
-            _ => param(0, rep),
-        };
-        let arms = classes.into_iter().map(|class| (class, class));
-        body.push(switch(object, arms, |class, found| {
-            vec![Stmt::Return(Some(self.type_name_of(class, found)))]
-        }));
-        if rep == Rep::Uniform {
-            body.extend(primitive_tests(
-                || param(0, rep),
-                |primitive| match primitive {
-                    Rep::Str => {
-                        let str = self.narrow(param(0, rep), Rep::Str, Site::NONE);
-                        vec![Stmt::Return(Some(self.str_type_name(str)))]
-                    }
-                    _ => vec![name(primitive_name(primitive))],
-                },
-            ));
-        }
-        body.push(Stmt::Unreachable);
-        body
+        self.class_test(Leaf::Name, value, node, site)
     }
 
     /// The class of `value`, the argument at `node`, as `type(x)` and
@@ -955,9 +884,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         site: Site,
     ) -> Result<Expr, Error> {
         // The checker gives `type` for the class of a `TypedDict`.
-        let shape = expr_shape(self.model(), node);
-        if let Some(Shape::Class(class)) = &shape
-            && self.is_typed_dict_class(class)
+        if let Some(Shape::Class(class)) = expr_shape(self.model(), node)
+            && self.is_typed_dict_class(&class)
         {
             return Ok(Expr::after(value, self.builtin_object("_TypedDictMeta")));
         }
@@ -973,6 +901,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 return Ok(Expr::after(value, self.builtin_object(&class.name)));
             }
         }
+        self.class_test(Leaf::Object, value, node, site)
+    }
+
+    /// What `leaf` gives for the class of `value`, the argument at `node`.
+    /// `site` is the site of the call of the function that tests the
+    /// class.
+    fn class_test(
+        &self,
+        leaf: Leaf,
+        value: Expr,
+        node: &ast::Expr,
+        site: Site,
+    ) -> Result<Expr, Error> {
         let rep = value.rep();
         let fixed = match rep {
             Rep::Int => Some("int"),
@@ -983,39 +924,44 @@ impl<'a, 'db> Lowering<'a, 'db> {
             _ => None,
         };
         if let Some(name) = fixed {
-            return Ok(Expr::after(value, self.builtin_object(name)));
+            return Ok(Expr::after(value, self.leaf_named(leaf, name)));
         }
         if rep == Rep::Str {
-            return Ok(self.str_type(value));
+            return Ok(self.leaf_str(leaf, value));
         }
+        let shape = expr_shape(self.model(), node);
         let classes = move |this: &Self| this.classes_of(rep, || shape.clone());
         let found = self.reading_classes(|| classes(self));
         if let (Rep::Object(_), [class]) = (rep, &*found.0) {
-            return Ok(self.class_of_object(*class, value));
+            return Ok(self.leaf_class(leaf, *class, value));
         }
-        let ret = Rep::Object(self.type_class());
+        let ret = match leaf {
+            Leaf::Name => Rep::Str,
+            Leaf::Object => Rep::Object(self.type_class()),
+        };
         self.late_call(
             node,
             (vec![value], ret, site),
             found,
             classes,
-            move |this, classes| Ok(this.type_body(rep, classes)),
+            move |this, classes| Ok(this.class_test_body(leaf, rep, classes)),
         )
     }
 
-    /// The code of a function that gives the class of its parameter, a
-    /// value of `rep` that may be an object of each class of `classes`.
-    fn type_body(&self, rep: Rep, classes: Vec<ClassId>) -> Vec<Stmt> {
+    /// The code of a function that gives what `leaf` gives for the class
+    /// of its parameter, a value of `rep` that may be an object of each
+    /// class of `classes`.
+    fn class_test_body(&self, leaf: Leaf, rep: Rep, classes: Vec<ClassId>) -> Vec<Stmt> {
         let give = |value: Expr| Stmt::Return(Some(value));
         let mut body = Vec::new();
         if matches!(rep, Rep::StrOrNone | Rep::ObjectOrNone(_) | Rep::Uniform) {
             body.push(Stmt::If {
                 cond: Expr::IsNone(Box::new(param(0, rep))),
-                then: vec![give(self.builtin_object("NoneType"))],
+                then: vec![give(self.leaf_named(leaf, "NoneType"))],
                 else_: Vec::new(),
             });
         }
-        let str = || self.str_type(self.narrow(param(0, rep), Rep::Str, Site::NONE));
+        let str = || self.leaf_str(leaf, self.narrow(param(0, rep), Rep::Str, Site::NONE));
         if rep == Rep::StrOrNone {
             body.push(give(str()));
         }
@@ -1028,19 +974,44 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let arms = classes.into_iter().map(|class| (class, class));
         body.push(switch(object, arms, |class, found| {
-            vec![give(self.class_of_object(class, found))]
+            vec![give(self.leaf_class(leaf, class, found))]
         }));
         if rep == Rep::Uniform {
             body.extend(primitive_tests(
                 || param(0, rep),
                 |primitive| match primitive {
                     Rep::Str => vec![give(str())],
-                    _ => vec![give(self.builtin_object(primitive_name(primitive)))],
+                    _ => vec![give(self.leaf_named(leaf, primitive_name(primitive)))],
                 },
             ));
         }
         body.push(Stmt::Unreachable);
         body
+    }
+
+    /// What `leaf` gives for the builtin class `name`.
+    fn leaf_named(&self, leaf: Leaf, name: &str) -> Expr {
+        match leaf {
+            Leaf::Name => Expr::Str(name.to_owned()),
+            Leaf::Object => self.builtin_object(name),
+        }
+    }
+
+    /// What `leaf` gives for the class of `value`, a `str`, which is a
+    /// `StrEnum` for a member.
+    fn leaf_str(&self, leaf: Leaf, value: Expr) -> Expr {
+        match leaf {
+            Leaf::Name => self.str_type_name(value),
+            Leaf::Object => self.str_type(value),
+        }
+    }
+
+    /// What `leaf` gives for `class`, the exact class of `object`.
+    fn leaf_class(&self, leaf: Leaf, class: ClassId, object: Expr) -> Expr {
+        match leaf {
+            Leaf::Name => self.type_name_of(class, object),
+            Leaf::Object => self.class_of_object(class, object),
+        }
     }
 
     /// The kind of `value` that `kind_of` of the intrinsics gives.
@@ -1890,6 +1861,15 @@ impl OperatorIntrinsic {
             _ => Rep::Bool,
         }
     }
+}
+
+/// What a test of the class of a value gives.
+#[derive(Clone, Copy)]
+enum Leaf {
+    /// The name of the class, as `type(x).__name__` gives it.
+    Name,
+    /// The class as an object of `Type`, as `type(x)` gives it.
+    Object,
 }
 
 #[cfg(test)]
