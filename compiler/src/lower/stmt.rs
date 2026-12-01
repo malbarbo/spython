@@ -173,8 +173,7 @@ impl<'a> Lowering<'a, '_> {
                     return Err(unsupported(a, "this target"));
                 };
                 let value = self.expr(&a.value)?;
-                self.converting(target, || self.assign_item(target, value))
-                    .map(Some)
+                self.assign_item(target, value).map(Some)
             }
             ast::Stmt::Assign(a) if self.holds_type(Declared::Targets, &a.value) => {
                 self.type_assignment(&a.targets, Some(&a.value))
@@ -291,9 +290,9 @@ impl<'a> Lowering<'a, '_> {
                     value,
                 }))
             }
-            ast::Stmt::AugAssign(a) if let ast::Expr::Subscript(target) = &*a.target => self
-                .converting(target, || self.augmented_item(a, target))
-                .map(Some),
+            ast::Stmt::AugAssign(a) if let ast::Expr::Subscript(target) = &*a.target => {
+                self.augmented_item(a, target).map(Some)
+            }
             ast::Stmt::AugAssign(a) => {
                 let ast::Expr::Name(name) = &*a.target else {
                     return Err(unsupported(&*a.target, "this target"));
@@ -421,7 +420,7 @@ impl<'a> Lowering<'a, '_> {
                 let stmts = (d.targets.iter())
                     .map(|target| match target {
                         ast::Expr::Attribute(attr) => self.delete_field(attr),
-                        ast::Expr::Subscript(sub) => self.converting(sub, || self.delete_item(sub)),
+                        ast::Expr::Subscript(sub) => self.delete_item(sub),
                         target => Err(unsupported(target, "a del of this target")),
                     })
                     .collect::<Result<_, _>>()?;
@@ -438,17 +437,19 @@ impl<'a> Lowering<'a, '_> {
     /// program with `__delitem__`. The object runs before the index, as in
     /// CPython. The compiler has no object of `slice` to give the method.
     fn delete_item(&self, target: &ast::ExprSubscript) -> Result<Stmt, Error> {
-        if target.slice.is_slice_expr() {
-            return Err(unsupported(target, "a del of this target"));
-        }
-        let object = self.expr(&target.value)?;
-        let own = (object.rep().class())
-            .is_some_and(|class| self.program_method(class, "__delitem__").is_some());
-        if !own {
-            return Err(unsupported(target, "a del of this target"));
-        }
-        let index = self.expr(&target.slice)?;
-        Ok(Stmt::Expr(self.special_delitem(target, object, index)?))
+        self.converting(target, || {
+            if target.slice.is_slice_expr() {
+                return Err(unsupported(target, "a del of this target"));
+            }
+            let object = self.expr(&target.value)?;
+            let own = (object.rep().class())
+                .is_some_and(|class| self.program_method(class, "__delitem__").is_some());
+            if !own {
+                return Err(unsupported(target, "a del of this target"));
+            }
+            let index = self.expr(&target.slice)?;
+            Ok(Stmt::Expr(self.special_delitem(target, object, index)?))
+        })
     }
 
     /// The assignment of a type to `targets`, which the program reads in
@@ -668,27 +669,29 @@ impl<'a> Lowering<'a, '_> {
         target: &ast::ExprSubscript,
         value: Expr,
     ) -> Result<Stmt, Error> {
-        let container = self.expr(&target.value)?;
-        if let ast::Expr::Slice(slice) = &*target.slice
-            && self.list_object(container.rep()).is_some()
-        {
-            return self.assign_slice(target, slice, container, value);
-        }
-        if container.rep().class().is_some() {
-            let index = self.expr(&target.slice)?;
-            let call = self.special_setitem(target, value, container, index)?;
-            return Ok(Stmt::Expr(call));
-        }
-        match container.rep() {
-            // A builder of the prelude is a `str` that its code writes one
-            // code point at a time.
-            Rep::Str if self.in_prelude() => Ok(Stmt::StrSet {
-                builder: container,
-                index: self.expr(&target.slice)?,
-                value,
-            }),
-            _ => Err(unsupported(target, "an assignment to an item of this type")),
-        }
+        self.converting(target, || {
+            let container = self.expr(&target.value)?;
+            if let ast::Expr::Slice(slice) = &*target.slice
+                && self.list_object(container.rep()).is_some()
+            {
+                return self.assign_slice(target, slice, container, value);
+            }
+            if container.rep().class().is_some() {
+                let index = self.expr(&target.slice)?;
+                let call = self.special_setitem(target, value, container, index)?;
+                return Ok(Stmt::Expr(call));
+            }
+            match container.rep() {
+                // A builder of the prelude is a `str` that its code writes one
+                // code point at a time.
+                Rep::Str if self.in_prelude() => Ok(Stmt::StrSet {
+                    builder: container,
+                    index: self.expr(&target.slice)?,
+                    value,
+                }),
+                _ => Err(unsupported(target, "an assignment to an item of this type")),
+            }
+        })
     }
 
     /// `container[slice] = items` of `target`, where `container` is a
@@ -729,34 +732,36 @@ impl<'a> Lowering<'a, '_> {
         a: &ast::StmtAugAssign,
         target: &ast::ExprSubscript,
     ) -> Result<Stmt, Error> {
-        let container = self.expr(&target.value)?;
-        if container.rep().class().is_none() {
-            return Err(unsupported(target, "an assignment to an item of this type"));
-        }
-        if let ast::Expr::Slice(slice) = &*target.slice {
-            return self.augmented_slice(a, target, slice, container);
-        }
-        let list = self.list_object(container.rep()).is_some();
-        let index = self.expr(&target.slice)?;
-        let index = match list && !self.indexes(index.rep()) {
-            true => self.int_value(index, &*target.slice)?,
-            false => index,
-        };
-        let mut stmts = Vec::new();
-        let container = self.hold(&mut stmts, container);
-        let index = self.hold(&mut stmts, index);
-        let item = self.special_getitem(target, read(container), read(index))?;
-        let left = match list {
-            true => self.narrowed_place(&*a.target, item, "the item", target.range())?,
-            false => self.read_as_checked(&a.target, item),
-        };
-        let right = self.expr(&a.value)?;
-        let value = self.augmented(a, a.op, (left, &a.target), (right, &a.value))?;
-        let set = self.special_setitem(target, value, read(container), read(index))?;
-        Ok(Stmt::Expr(Expr::Block {
-            stmts,
-            value: Box::new(set),
-        }))
+        self.converting(target, || {
+            let container = self.expr(&target.value)?;
+            if container.rep().class().is_none() {
+                return Err(unsupported(target, "an assignment to an item of this type"));
+            }
+            if let ast::Expr::Slice(slice) = &*target.slice {
+                return self.augmented_slice(a, target, slice, container);
+            }
+            let list = self.list_object(container.rep()).is_some();
+            let index = self.expr(&target.slice)?;
+            let index = match list && !self.indexes(index.rep()) {
+                true => self.int_value(index, &*target.slice)?,
+                false => index,
+            };
+            let mut stmts = Vec::new();
+            let container = self.hold(&mut stmts, container);
+            let index = self.hold(&mut stmts, index);
+            let item = self.special_getitem(target, read(container), read(index))?;
+            let left = match list {
+                true => self.narrowed_place(&*a.target, item, "the item", target.range())?,
+                false => self.read_as_checked(&a.target, item),
+            };
+            let right = self.expr(&a.value)?;
+            let value = self.augmented(a, a.op, (left, &a.target), (right, &a.value))?;
+            let set = self.special_setitem(target, value, read(container), read(index))?;
+            Ok(Stmt::Expr(Expr::Block {
+                stmts,
+                value: Box::new(set),
+            }))
+        })
     }
 
     /// `a`, an operator with assignment on the slice `slice` of

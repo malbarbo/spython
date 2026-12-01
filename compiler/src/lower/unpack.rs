@@ -52,9 +52,7 @@ impl Lowering<'_, '_> {
     pub(super) fn assign_to(&self, target: &ast::Expr, value: Expr) -> Result<Vec<Stmt>, Error> {
         match target {
             ast::Expr::Attribute(attr) => Ok(vec![self.assign_field(attr, value)?]),
-            ast::Expr::Subscript(sub) => {
-                Ok(vec![self.converting(sub, || self.assign_item(sub, value))?])
-            }
+            ast::Expr::Subscript(sub) => Ok(vec![self.assign_item(sub, value)?]),
             target if is_pattern(target) => self.unpack(target, value),
             target => {
                 let (place, value) = self.target(target, value)?;
