@@ -86,7 +86,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("input_l0", Unsupported, "slice 10"),
     ("int_big_mult", Differs, "slice 8"),
     ("int_special", Unsupported, "part 7f"),
-    ("issubclass", Unsupported, "part 7f"),
     ("iter_next", Unsupported, "part 7d"),
     ("iterable_ann", Rejected, "slice 11"),
     ("key_len", Unsupported, "part 7g"),

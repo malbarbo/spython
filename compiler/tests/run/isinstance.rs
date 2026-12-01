@@ -448,3 +448,95 @@ fn isinstance_tests_a_class_in_the_middle_of_a_tree() {
         "},
     );
 }
+
+/// `isinstance` with a class value tests the ids of the class and of its
+/// descendants, and no class of the program descends from `type`.
+#[test]
+fn isinstance_takes_a_class_value() {
+    same_as_cpython(
+        "isinstance_takes_a_class_value",
+        indoc! {"
+            from enum import Enum, IntEnum, StrEnum
+
+            class Cor(Enum):
+                R = 1
+
+            class N(IntEnum):
+                A = 1
+
+            class S(StrEnum):
+                P = 'p'
+
+            class A:
+                pass
+
+            class B(A):
+                pass
+
+            class C:
+                pass
+
+            def go(o: object) -> object:
+                return o
+
+            def check(x: object, c: type[A]) -> bool:
+                return isinstance(x, c)
+
+            xs: list[object] = [A(), B(), C(), 1, 'a', None, Cor.R, N.A, S.P, A, [1]]
+            for x in xs:
+                print(check(x, A), check(x, B), isinstance(x, type), isinstance(x, A))
+            print(isinstance(A(), type), isinstance(A, type), isinstance(go(int), type), isinstance(Cor, type))
+            c: type[A] = B
+            print(isinstance(B(), c), isinstance(A(), c))
+        "},
+    );
+}
+
+/// `issubclass` takes two classes of the program, or `object`, and an
+/// object raises `TypeError` after `isinstance(x, type)` lets it through.
+#[test]
+fn issubclass_takes_classes_of_the_program() {
+    same_as_cpython(
+        "issubclass_takes_classes_of_the_program",
+        indoc! {"
+            class A:
+                pass
+
+            class B(A):
+                pass
+
+            class C(B):
+                pass
+
+            class D:
+                pass
+
+            def sub(b: type[A], a: type[A]) -> bool:
+                return issubclass(b, a)
+
+            cs: list[type[A]] = [A, B, C]
+            for b in cs:
+                print([sub(b, a) for a in cs], issubclass(b, object), issubclass(b, A))
+            print(issubclass(B, A), issubclass(A, B), issubclass(D, object), issubclass(C, C))
+
+            def is_regex(lexer: A) -> bool:
+                return isinstance(lexer, type) and issubclass(lexer, B)
+
+            print(is_regex(A()), is_regex(C()))
+        "},
+    );
+}
+
+/// `issubclass` with a builtin other than `object` is unsupported.
+#[test]
+fn issubclass_with_a_builtin_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class A:
+                pass
+
+            print(issubclass(A, int))
+        "}),
+        "issubclass with this class"
+    );
+}

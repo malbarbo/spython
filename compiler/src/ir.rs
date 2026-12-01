@@ -926,6 +926,9 @@ pub(crate) enum Expr {
     Plain(Box<Expr>),
     /// Whether the value, a `str`, is a member of a `StrEnum`.
     IsOwnStr(Box<Expr>),
+    /// The id of the class of the value, an object, or -1 for a value that
+    /// is no object, which no class has.
+    ClassIdOf(Box<Expr>),
     /// The `hash` of the value, as CPython gives it.
     Hash(Box<Expr>),
     /// A `hash` as an `int`, for the builtin `hash`. A `hash` outside 31
@@ -1650,6 +1653,7 @@ impl Expr {
             | Expr::FloatDigits { .. } => Rep::Str,
             Expr::Int(_)
             | Expr::ClassId { .. }
+            | Expr::ClassIdOf(_)
             | Expr::BoolAsInt(_)
             | Expr::Arith { .. }
             | Expr::IntAbs { .. }
@@ -1906,6 +1910,7 @@ impl Expr {
             | Expr::Hash(value)
             | Expr::Plain(value)
             | Expr::IsOwnStr(value)
+            | Expr::ClassIdOf(value)
             | Expr::HashAsInt { value, .. }
             | Expr::HashShift(value)
             | Expr::CodePointIs { operand: value, .. }

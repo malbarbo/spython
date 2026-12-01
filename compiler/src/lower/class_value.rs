@@ -29,6 +29,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         declared && !self.in_prelude() && !self.is_enum(class) && self.copy_file(class).is_none()
     }
 
+    /// Returns `true` if `class` is `Type` or a class that descends from
+    /// it, whose objects are classes, `false` otherwise.
+    pub(super) fn is_type_copy(&self, class: ClassId) -> bool {
+        let type_class = self.classes.borrow().type_class;
+        type_class
+            .is_some_and(|type_class| self.classes.borrow().chain(class).any(|c| c == type_class))
+            || self.is_copy(class, "enum", "EnumType")
+    }
+
     /// Returns `true` if `class` is a builtin class, whose object comes from
     /// the table of `Builtins`, `false` otherwise.
     pub(super) fn is_builtin_class(&self, class: &CheckerClass) -> bool {

@@ -1,6 +1,7 @@
 """The class of a class as a value, which follows `type` in CPython 3.13."""
 
 from __spython_prelude__.dict import Dict
+from __spython_prelude__.intrinsics import class_id
 
 
 class Type:
@@ -53,3 +54,15 @@ class Builtins:
         made = Type(name, module, id, id)
         self.by_name[name] = made
         return made
+
+
+def is_instance(x: object, c: Type) -> bool:
+    """`isinstance(x, c)` for a class of the program, whose descendants have the ids from
+    `c.first` to `c.last`."""
+    i = class_id(x)
+    return c.first <= i and i <= c.last
+
+
+def is_subclass(b: Type, a: Type) -> bool:
+    """`issubclass(b, a)` for two classes of the program."""
+    return a.first <= b.first and b.first <= a.last

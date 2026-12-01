@@ -414,6 +414,7 @@ impl<'a> Lowering<'a, '_> {
             Some("bool") => self.bool(call),
             Some("isinstance") => self.isinstance(call),
             Some("type") => self.type_call(call),
+            Some("issubclass") => self.issubclass(call),
             Some("float") => self.float(call),
             Some("int") => self.int(call),
             Some("str") => self.str(call),

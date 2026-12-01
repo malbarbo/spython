@@ -1464,6 +1464,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     )
                 })
             }
+            "class_id" => arg().map(|value| {
+                let value = self.coerce(*value, Rep::Uniform).expect("a uniform value");
+                Expr::ClassIdOf(Box::new(value))
+            }),
             "is_int_member" => arg().map(|value| {
                 let value = self.coerce(*value, Rep::Uniform).expect("a uniform value");
                 match self.classes.borrow().int_member {

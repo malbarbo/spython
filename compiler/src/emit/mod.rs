@@ -1805,6 +1805,10 @@ impl<'a> Emitter<'a> {
                 self.expr(f, value);
                 self.reprs.is_own_str(f);
             }
+            Expr::ClassIdOf(value) => {
+                self.expr(f, value);
+                dispatch::class_id(f, self.reprs.layout(), value.rep(), false);
+            }
             Expr::Plain(value) => {
                 self.expr(f, value);
                 self.reprs.plain(&mut self.m, f);

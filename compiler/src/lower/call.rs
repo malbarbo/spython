@@ -743,6 +743,66 @@ impl<'a, 'db> Lowering<'a, 'db> {
         })
     }
 
+    /// `issubclass(b, a)`, where `b` is a class of the program and `a` is
+    /// one too or `object`.
+    pub(super) fn issubclass(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let ([b, a], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
+            return Err(unsupported(call, "this call of issubclass"));
+        };
+        if self.class_value_of(b).is_none() {
+            return self.issubclass_of_object(call, b, a);
+        }
+        if let Some(Shape::Class(id)) = expr_shape(self.model(), a)
+            && is_builtins(self.model().db(), id.file)
+            && id.name == "object"
+        {
+            return Ok(Expr::after(self.expr(b)?, Expr::Bool(true)));
+        }
+        if self.class_value_of(a).is_none() {
+            return Err(unsupported(a, "issubclass with this class"));
+        }
+        // Two names of classes give the answer without their values.
+        if let (ast::Expr::Name(b_name), ast::Expr::Name(a_name)) = (b, a)
+            && let (Some(b_class), Some(a_class)) =
+                (self.class_named(b_name), self.class_named(a_name))
+        {
+            let value = Expr::Bool(self.descends(b_class, a_class));
+            let value = self.after(Binding::Class(a_class), a_name, value)?;
+            return self.after(Binding::Class(b_class), b_name, value);
+        }
+        let b = self.expr(b)?;
+        let a = self.expr(a)?;
+        self.prelude_call(call, "type", "is_subclass", vec![b, a])
+    }
+
+    /// `issubclass(b, a)`, where `b` is an object of a class of the
+    /// program, which no class is, and raises `TypeError`. The checker
+    /// takes it after `isinstance(b, type)`, which gives `False` first.
+    fn issubclass_of_object(
+        &self,
+        call: &ast::ExprCall,
+        b: &ast::Expr,
+        a: &ast::Expr,
+    ) -> Result<Expr, Error> {
+        let object = self.expr(b)?;
+        if !matches!(object.rep(), Rep::Object(class) if !self.is_type_copy(class)) {
+            return Err(unsupported(b, "issubclass of this class"));
+        }
+        if self.class_value_of(a).is_none() {
+            return Err(unsupported(a, "issubclass with this class"));
+        }
+        let stmts = vec![
+            Stmt::Expr(object),
+            Stmt::Expr(self.expr(a)?),
+            Stmt::Raise {
+                class: Class::TypeError,
+                arg: Some(Expr::Str("issubclass() arg 1 must be a class".to_owned())),
+                site: self.site(call.range()),
+            },
+        ];
+        Ok(Expr::block(stmts, Expr::Bool(false)))
+    }
+
     /// `isinstance(x, class)`, where `lowered` is the value of `x` at
     /// `value`, and `class` is no tuple.
     fn instance_test(
@@ -753,6 +813,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         class: &ast::Expr,
     ) -> Result<Expr, Error> {
         let from = lowered.rep();
+        // A name of a class tests its class without its value.
+        let named = matches!(class, ast::Expr::Name(name) if self.class_named(name).is_some());
+        if !named && self.class_value_of(class).is_some() {
+            let x = (self.coerce(lowered, Rep::Uniform))
+                .ok_or_else(|| unsupported(value, "isinstance of this type"))?;
+            let c = self.expr(class)?;
+            return self.prelude_call(call, "type", "is_instance", vec![x, c]);
+        }
         let Some(Shape::Class(id)) = expr_shape(self.model(), class) else {
             return Err(unsupported(class, "isinstance with this class"));
         };
@@ -768,6 +836,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 "float" => instance_of(from, Rep::Float, &[]),
                 "bool" => instance_of(from, Rep::Bool, &[]),
                 "str" => instance_of(from, Rep::Str, &[]),
+                // No class of the program descends from `type`.
+                "type" => self.instance_rep(from, self.type_class()),
                 name if let Some((module, generic)) = builtin_collection(name) => {
                     let unit = self
                         .prelude_unit(module)
