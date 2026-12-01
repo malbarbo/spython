@@ -295,7 +295,7 @@ números, e a ordem do que falta passa a ser esta:
     descritor `$Class` do item 32, e o item 46 o usa.
 38. `__call__`, `__abs__`, `__int__`, `__float__`, `__pos__`,
     `__invert__`, `__index__`, `__round__`, `__delitem__`, `__reversed__`,
-    `__lshift__`, `__rshift__` e os refletidos, o `hash` e o `id` de
+    `__lshift__`, `__rshift__`, `__matmul__` e os refletidos, o `hash` e o `id` de
     identidade para uma classe sem `__eq__`, o endereço no `repr` padrão
     das classes do aluno e dos iteradores do prelude, e `NotImplemented`
     nos métodos de operador.
@@ -314,8 +314,9 @@ números, e a ordem do que falta passa a ser esta:
 **7g. Funções**
 
 43. Um builtin, um método e um método ligado como valor, como `key=len`,
-    `str.lower` e `f = obj.m`, e um valor de função cujos parâmetros têm
-    outra `Rep`.
+    `str.lower` e `f = obj.m`, um valor de função cujos parâmetros têm
+    outra `Rep`, o `print`, o `repr`, o `id` e o `hash` de uma função e
+    de um método ligado, e um objeto com `__call__` como `Callable`.
 44. `*args`, `**kwargs`, o `/`, a chamada com `*xs` e `**d`, os
     decoradores de função, o default num `lambda` e num `def` interno,
     tudo pela ligação de argumentos da seção "Argumentos nomeados", no
@@ -394,6 +395,10 @@ A parte tem quatro etapas, cada uma com o seu portão.
 | `__annotations__` e `annotationlib` | as anotações seguem a PEP 649, e o compilador não as avalia, como o CPython 3.14 e o interpretador do spython; um `map[float]` numa anotação do módulo roda, onde o 3.13 lança `TypeError` |
 | `e.args`, `StopIteration.value`, `asdict`, `astuple`, `fields` | o `ty` lhes dá um tipo com `Any`, e o `dynamic-type` os recusa |
 | a função com `yield`, `yield from` e a expressão geradora como valor | ficam para o fim do plano do backend, na seção "Geradores, para o fim" |
+| o `reversed` e o `for` pelo protocolo de `__len__` e `__getitem__`, `__trunc__`, `__floor__`, `__ceil__` e `__divmod__` | o caminho comum tem `__reversed__`, `__iter__`, `int`, `math.floor` e `divmod` de números |
+| o `NotImplemented` fora do `return` de um método de operador, e a chamada direta de um método de operador que pode dá-lo | o checker tipa a chamada pelo resultado declarado, e o valor pode ser o singleton |
+| o `id` de um `int`, um `float`, um `bool`, `None`, um `str`, uma tupla, um `frozenset`, um `range` ou um `object` | o CPython compartilha esses objetos por caches e constantes, e o compilador não os guarda num objeto |
+| um Enum com valores de tipos diferentes | cada membro pediria um valor uniforme, sem uso para o aluno |
 | a herança múltipla com campos em mais de uma base | um struct do WasmGC tem um supertipo só |
 | a chamada de um `NamedTuple` e de um `TypedDict` por um valor de classe, `type()` de um `TypedDict`, `__bases__`, `__mro__` e `__subclasses__()` | o `NamedTuple` e o `TypedDict` não são classes com id, e a lista de bases dependeria de uma metaclasse |
 
@@ -644,18 +649,16 @@ uma subclasse vem antes, o `!=` sai do `__eq__`, o `==` cai na identidade,
 e o `__iadd__` cai no `__add__`.
 
 O `hash`, o `id` e o endereço do `repr` padrão vêm de um campo `i32`
-de identidade, como o `$monitor` do jwonder. O campo existe só nas
-classes cujos objetos o programa pode pôr num `set` ou usar como chave
-sem `__hash__` próprio, passar para `id` ou escrever pelo `repr` padrão.
-Um valor uniforme conta para toda classe instanciada que chega a essa
-forma, e assim a análise erra só para mais. O campo começa com 0 e recebe
-o número seguinte de um contador global no primeiro uso, e criar o objeto
-custa só gravar o 0. Uma função do módulo é um global constante e tem o
-número fixo na compilação, e só uma `lambda` ou uma função local leva o
-campo.
+de identidade, como o `$monitor` do jwonder. O campo fica no `$Obj`,
+logo depois do id da classe, em todo objeto de um programa que pede a
+identidade em algum ponto, como diz a seção "O item 38". O campo começa
+com 0 e recebe o número seguinte de um contador global no primeiro uso,
+e criar o objeto custa só gravar o 0. Uma função do módulo é um global
+constante e tem o número fixo na compilação, e só uma `lambda` ou uma
+função local leva o campo.
 
 O `print` escreve o endereço como o CPython, em `<__main__.C object at
-0x7f0000000010>`, `<function f at 0x...>`, `<function f.<locals>.g at
+0x10>`, `<function f at 0x...>`, `<function f.<locals>.g at
 0x...>` e `<bound method C.m of <__main__.C object at 0x...>>`, e
 `hex(id(c))` dá o mesmo número que o `print(c)`. Os iteradores do
 prelude seguem a mesma regra, porque o `__repr__` deles, escrito em
@@ -2013,6 +2016,334 @@ Dos testes da lista acima, o `dict` e o `set` de classes esperam o item
 `id(A)` ficam recusados até lá. A lista de classes, o `isinstance(x,
 type)` e os outros casos estão em `classes.rs`, `isinstance.rs`,
 `enums.rs` e `dict.rs`.
+
+### O item 38
+
+O item começou em 1/dez/2026. Hoje o compilador recusa uma classe com
+`__call__`, `__abs__`, `__int__`, `__float__`, `__pos__`, `__invert__`,
+`__index__`, `__round__`, `__delitem__`, `__reversed__`, `__lshift__`,
+`__rshift__` ou `__matmul__`, porque a lista `COMPILED_SPECIAL` de
+`lower/class.rs` não os tem. Recusa também o nome `NotImplemented`, o
+`id`, o `hash` de um objeto sem `__eq__`, e assim o `set` e a chave de
+`dict` desse objeto, e escreve `<__main__.P object>` e `<enumerate
+object>` sem o endereço. As sondas `abs_special`, `dunder_call`,
+`dunder_hash_identity`, `reversed_special`, `int_special`, `matmul`,
+`not_implemented`, `not_implemented_ann`, `id_print` e
+`print_obj_default_repr` esperam este item. A seção passou por três
+revisões, uma técnica, uma de escopo e uma de risco, com o CPython 3.13
+como oráculo.
+
+As outras sondas da parte 7f têm outro destino. A `delitem` apaga um
+item de lista dentro do `__delitem__`, e espera o `del` da parte 7h. A
+`bound_method_value` e a `print_func` vão para a parte 7g, com o item
+43. A `ellipsis_stmt` e a `class_docstring_ellipsis` são do item 41. A
+`o_super_args` e a `enum_mixed` vão para a tabela "O que fica de fora",
+a primeira porque `super(C, self)` já está nela, a segunda porque um
+Enum com valores de tipos diferentes pede um valor uniforme em cada
+membro, sem uso para o aluno.
+
+A definição do item fala do `hash` e do `id` de uma classe sem `__eq__`.
+O `id` vale para todo objeto com referência, como no CPython, e só o
+`hash` depende do `__eq__`.
+
+#### A identidade
+
+Um objeto ganha a identidade, um número `n` a partir de 1, na primeira
+vez que o programa a pede. Um campo `i32` mutável guarda o número, com
+0 antes do primeiro uso, e um global conta os números já dados. Criar
+o objeto grava só o 0. O `id(x)` dá `16 * n`, o `hash(x)` dá `n` e o
+`repr` padrão escreve `0x` seguido de `16 * n` em hexadecimal, calculado
+em `i64`. Assim `hex(id(x))` dá o número do `print(x)`, e `hash(x) ==
+id(x) >> 4` vale como no CPython do Linux, que alinha os objetos em 16
+bytes e gira o endereço 4 bits no `hash`.
+
+O número difere do CPython, que dá `0x7f...` e também muda a cada
+execução. O `id` sai pequeno e segue a ordem do primeiro pedido, e um
+`sorted(objs, key=id)` dá outra ordem. As duas coisas entram nas
+divergências declaradas. Os testes trocam ` at 0x[0-9a-f]+>` por um
+marcador nas duas saídas, e só essa forma, para que um `hex(255)`
+errado continue visível. A troca vale para os testes de `run/` e para
+as sondas, que passam por `run_at`.
+
+O `id` e o `hash` dão um `int` de 31 bits, e o programa para, como em
+outro `int` grande, quando `16 * n` ou `n` passam do limite. O contador
+para o programa antes de dar a volta no `i32`, porque a volta daria o
+mesmo número a dois objetos. O `repr` não para. A fatia 8 tira o limite
+junto com o dos outros `int`.
+
+O campo fica no emissor, como o id da classe, e não entra nos campos da
+classe da IR, porque a lowering usa a posição absoluta dos campos, como
+o `NAME` e o `VALUE` de um membro de Enum. Um nó novo da IR,
+`Expr::Identity`, lê o número e o dá na primeira leitura. Quando a IR
+pronta tem algum `Expr::Identity`, o `$Obj` ganha o campo logo depois
+do id da classe, e todo objeto do programa o tem na mesma posição.
+Assim ler a identidade de um valor uniforme é um `ref.cast` para `$Obj`
+e um `struct.get`, sem teste, e nenhuma análise decide que classe leva o
+campo. Um programa sem identidade não paga nada, e um programa com ela
+paga 4 bytes por objeto. O `struct.new` de cada objeto grava o 0, no
+`push_class_id`, no `empty_object`, no `object_literal` dos membros de
+Enum e dos objetos de classe e no `sentinel`. O `class_struct` passa a
+dar a mutabilidade por campo, porque o campo é mutável mesmo numa classe
+imutável, como `Type` e os membros de Enum.
+
+A seção Classes punha o campo só nas classes que pedem a identidade, por
+uma análise da lowering. A revisão mostrou que a análise erra para
+menos, porque um valor de `object` pode ser objeto de uma cópia que a
+lowering faz depois, e por isso o campo passa a valer para o programa
+inteiro.
+
+O objeto de classe do item 37 é um objeto de `Type`, e o de um builtin
+vem da tabela do prelude. Os dois recebem a identidade pelo mesmo campo.
+Assim `hash(A)`, `id(A)`, `{int, A}`, `{A: 1}`, `{Cor}` e `hash(Cor)`
+deixam de ser recusados. A regra do item 37 de que o `hash` de um objeto
+de classe é o id dele sai, e o `hash` é o `n`, como em todo objeto.
+
+O `id` fica recusado para um valor cujo tipo estático admite um valor
+sem referência ou com identidade que o CPython compartilha. São eles o
+`int`, o `float`, o `bool`, `None`, o `str`, a tupla de toda forma, o
+`frozenset`, o `range`, `object` e as uniões que têm algum deles. O
+CPython dá o mesmo objeto para duas tuplas constantes iguais e para a
+tupla vazia, e o compilador não. O `id` vale para os objetos das classes
+do programa, para a lista, o `dict` e o `set`, para os objetos de
+classe e para os iteradores do prelude. O `id` e o `hash` de uma função
+ficam recusados até o item 43.
+
+#### O `repr` padrão
+
+O `repr` de um objeto de uma classe do programa sem `__repr__` escreve
+`<__main__.P object at 0x10>`, e o `str`, o `print`, o `f"{x!r}"` e o
+`repr` de uma lista desses objetos vão pelo mesmo caminho. Hoje esse
+`repr` é um texto pronto na compilação, `"<__main__.{name} object>"`, em
+`lower/class.rs`, e o commit o troca pela chamada de uma intrínseca nova,
+`default_repr(self)`, com o nome que o `type_name` dá. Uma classe local
+escreve `<__main__.f.<locals>.P object at ...>`, e uma classe dentro de
+outra `<__main__.O.In object at ...>`. Os iteradores do prelude têm o
+`__repr__` em Python, que passa a chamar a mesma intrínseca. Assim
+`print(enumerate(xs))` escreve `<enumerate object at 0x20>`, e o mesmo
+vale para `map`, `filter`, `zip`, `reversed` e os iteradores de lista,
+de `range`, de `dict` e de `set`.
+
+#### O `hash` e a igualdade de identidade
+
+O `hash_source` de `lower/hash.rs` já devolve `Source::Identity` para uma
+classe sem `__eq__` e sem `__hash__`. O `class_hashable` a trata como sem
+`hash`, e por isso recusa o `set` e a chave de `dict`. O `exact_hash` e
+o `uniform_hash_body` a mandam ao `hash` de um valor uniforme, que chega
+ao `unreachable` do emissor. O item faz o `class_hashable` aceitar
+`Source::Identity` e dá o `n` nos três. O `hash` de identidade que nasce
+dentro do prelude, como o `hash_of` de um `dict` de `object` ou o campo
+uniforme de uma tupla, passa pelo `uniform_hash_body` e ganha o mesmo
+caminho. O `==` desses objetos já é o da identidade, pelo `object_eq` do
+prelude. A ordem de um `set` desses objetos difere da do CPython, como a
+seção Classes já declara.
+
+#### Os métodos de um operando
+
+Cada método de um operando vira a chamada do método pelo caminho geral
+de uma chamada de método, com a ligação dos argumentos aos parâmetros,
+os defaults e o despacho pela classe exata do objeto.
+
+- `x(args)` com `x` um objeto chama `__call__`, com os argumentos
+  nomeados e os defaults. A chamada chega ao `call_value` de
+  `lower/call.rs`, que hoje recusa um valor que não é função, e ganha
+  um braço para o objeto. `self.f(1)`, com `f` um campo que guarda o
+  objeto, passa pelo `method_call` e fica recusado. Um braço liga os
+  argumentos pela assinatura da classe exata, e assim `a(x=1)` com um
+  `__call__(self, y)` na subclasse dá o `TypeError` do CPython. Passar o
+  objeto onde se espera um `Callable`, como em `map(A(), xs)` e
+  `sorted(xs, key=a)`, fica para o item 43.
+- `abs(x)`, `+x` e `~x` chamam `__abs__`, `__pos__` e `__invert__`.
+- `round(x)` e `round(x, None)` chamam `__round__` sem argumento, e
+  `round(x, n)` com `n`. O `n` tem de ser um `int`, e um `n` objeto com
+  `__index__` fica recusado, porque o CPython o passa sem converter.
+- `reversed(x)` chama `__reversed__`.
+- `del x[k]` chama `__delitem__`, com `x` antes de `k`. Uma fatia como
+  índice fica recusada, porque o compilador não tem o objeto `slice`.
+- `int(x)` chama `__int__`, e sem ele `__index__`. `float(x)` chama
+  `__float__`, e sem ele `__index__`. A escolha vale para a classe
+  exata, num braço do despacho para cada classe, porque uma base pode
+  ter só `__index__` e a subclasse `__int__`. Uma classe com `__trunc__`
+  continua recusada, e assim o `int` nunca chega a ele.
+
+O `check_special` de `lower/class.rs` ganha a forma de cada nome novo.
+`__abs__`, `__pos__`, `__invert__` e `__reversed__` tomam só `self` e dão
+qualquer tipo. `__int__` e `__index__` dão `int`, e `__float__` dá
+`float`. `__delitem__` toma `(self, k)` e dá `None`. `__call__` e
+`__round__` tomam qualquer parâmetro. O `check_override` vale como para
+os outros métodos.
+
+O `-> int` deixa um `__int__` ou um `__index__` devolver um `bool`, e o
+CPython então usa o `int` exato e escreve um `DeprecationWarning`. O
+`-> float` deixa um `__float__` devolver um `int`, e o CPython lança
+`TypeError: F.__float__ returned non-float (type int)`. O compilador não
+escreve avisos e não distingue o `int` de um `float` num `float` do
+programa, e por isso recusa um `return` que o checker tipa como `bool`
+num `__int__` ou num `__index__`, e como `int` ou `bool` num
+`__float__`.
+
+#### `__index__` e `__float__` num argumento
+
+O `__index__` vale onde o checker aceita um `SupportsIndex`, como o
+índice de uma lista, de uma tupla e de um `str`, os limites de uma fatia,
+`range`, `hex`, `oct`, `bin`, `chr` e os métodos das cópias do prelude,
+como `xs.pop(x)`. Não há um ponto só de ligação a um `int`, e por isso a
+conversão fica no `int_value` de `lower/expr.rs`, que o índice, a fatia,
+o `range` e o `chr` já usam, e o `arguments_with`, a ligação genérica do
+prelude, a ligação de um método de cópia e o `call_operator` o chamam
+quando o parâmetro é `int` e o argumento é um objeto. A conversão roda
+depois de todos os argumentos, como no CPython, e `range(I(1), g(5))`
+roda `g` antes de `__index__`.
+
+Do mesmo jeito, o `float_value` converte um objeto num parâmetro
+`float`, como em `math.sqrt(x)`, com `__float__` e sem ele `__index__`.
+`math.floor`, `math.ceil` e `math.trunc` de um objeto com `__float__`
+convertem e arredondam, como o CPython faz quando a classe não tem
+`__floor__`, `__ceil__` ou `__trunc__`.
+
+`xs * x` e `x * xs`, com `xs` uma lista, uma tupla ou um `str`, repetem
+pelo `__index__` de `x`. O checker tipa a expressão como a repetição
+mesmo quando a classe de `x` tem `__mul__` ou `__rmul__`, que o CPython
+chama antes, e por isso o compilador recusa a repetição quando alguma
+classe que `x` pode ser tem um desses métodos.
+
+#### Os deslocamentos e o `@`
+
+`<<`, `>>` e `@` entram na tabela `ARITH` de `lower/special.rs`, com os
+métodos refletidos `__rlshift__`, `__rrshift__` e `__rmatmul__`, os de
+atribuição `__ilshift__`, `__irshift__` e `__imatmul__`, e as entradas
+de `arith_methods`, `inplace_method` e `operator_symbol`. O código de um
+`Op` é a posição na tabela, e as comparações andam 3 posições. O teste
+`each_operator_has_its_code` passa a usar `ARITH.len() + COMPARE.len()`.
+O protocolo de `binary_op` e `inplace_op` do prelude vale para os três
+sem mudança.
+
+#### `NotImplemented`
+
+Um método de operador do programa pode devolver `NotImplemented`. Isso
+vale para os métodos de `ARITH`, os refletidos, os de atribuição e os
+de comparação. O nome `NotImplemented` baixa para o `Expr::NotImplemented`
+que o prelude já usa, um valor uniforme, e só num `return NotImplemented`
+direto. Um `return a if c else NotImplemented` fica recusado.
+
+Quando um método de um nome tem `return NotImplemented` em alguma classe
+de uma hierarquia, todo método desse nome na hierarquia ganha um
+resultado uniforme. Assim o `check_override` continua a exigir o mesmo
+resultado na base e na subclasse, e o `check_special` aceita um
+resultado uniforme num `__eq__` ou numa ordem que pode dar
+`NotImplemented`. O valor do operador é a junção dos resultados
+declarados, sem `NotImplemented`, que o `function_info` dá, porque
+`binary_op`, `inplace_op` e `richcompare` nunca devolvem o singleton.
+
+O `special.rs` supõe em três pontos que um método do programa nunca dá
+`NotImplemented`, e cada um passa a olhar se o método pode dá-lo.
+
+- O `skips` do `special_arith` pula o `__add__` quando a classe tem
+  `__iadd__`. Com `NotImplemented`, o `+=` passa ao `__add__` e depois ao
+  `__radd__` do outro operando.
+- O `reaches_reflected` só deixa chegar ao refletido quando o operando
+  da esquerda não tem o método direto. Com `NotImplemented`, `A() < B()`
+  com o `__lt__` de `A` dando `NotImplemented` chama o `__gt__` de `B`.
+- O `finish` do `operator_arm` dá o `not` do `__eq__` para um `!=` sem
+  `__ne__`. Com `NotImplemented`, ele passa o singleton adiante. Assim
+  `A() != B()` chama o `__eq__` de `A`, depois o de `B`, e nega o
+  resultado, e só no fim compara a identidade.
+
+O refletido de uma subclasse vem antes na comparação mesmo sem
+redefinir o método, e na aritmética só quando a subclasse o redefine. O
+`first` de `special.rs` já segue essa regra.
+
+O nome `NotImplemented` fora do `return` de um método de operador fica
+recusado. Fica recusada também a chamada direta de um método de
+operador que pode dar `NotImplemented`, como `a.__eq__(b)`, e a de um
+método de operador que a classe herda de `object`, como `q.__lt__(q)` e
+`super().__eq__(o)`, porque o checker tipa a chamada pelo resultado
+declarado e o valor pode ser o singleton.
+
+#### Fora do item
+
+- O `print`, o `repr`, o `id` e o `hash` de uma função e de um método
+  ligado, e o objeto com `__call__` como `Callable`, no item 43.
+- O `reversed` e o `for` pelo protocolo de `__len__` e `__getitem__`, o
+  `__trunc__`, o `__floor__`, o `__ceil__` e o `__divmod__`, o
+  `NotImplemented` fora do `return` e a chamada direta de um método de
+  operador que pode dá-lo, na tabela "O que fica de fora".
+- O `id` de um valor sem referência ou de uma tupla, também na tabela.
+- O `del` de um item de lista, de `dict` e de uma fatia, e o
+  `__delitem__` com uma fatia, na parte 7h.
+- O `hash` de identidade de uma exceção, na parte 7h.
+- O `hash` de uma dataclass `frozen` com campos `int`, que passa dos 31
+  bits e para o programa, até a fatia 8.
+
+#### Os testes
+
+Os testes dos métodos de operando e de `NotImplemented` ficam em
+`special.rs`, os do `repr` em `repr.rs` e os do `hash` e do `id` em
+`classes.rs`, com o CPython como oráculo.
+
+- Uma subclasse herda o método de operando da base, e a chamada por um
+  valor da base despacha pela classe exata.
+- `__call__` com um argumento nomeado, com um default e com a
+  assinatura da subclasse.
+- `__delitem__` que guarda a chave, e a ordem de `x` e `k`.
+- `round(x)`, `round(x, None)` e `round(x, 2)`.
+- `int(x)` e `float(x)` com só `__index__`, e uma base com `__index__` e
+  uma subclasse com `__int__`.
+- `__index__` em `xs[x]`, `t[x]`, `s[x]`, `xs[x:]`, `range(x)`,
+  `hex(x)`, `bin(x)`, `oct(x)`, `chr(x)`, `xs * x`, `x * "ab"` e
+  `xs.pop(x)`, e a ordem de `range(I(1), g(5))`.
+- `math.sqrt(x)` com `__float__` e com só `__index__`, e `math.floor(x)`
+  com `__float__`.
+- `a << b`, `b >> a` pelo refletido, `a <<= b` com e sem `__ilshift__`,
+  `M(2) @ M(3)`, `a @= b` e `__rmatmul__`.
+- `V(1) == 2` e `2 == V(1)` com `__eq__` que dá `NotImplemented`, `V(1)
+  != 2` sem `__ne__`, `A() != B()` com os dois `__eq__`, a ordem que
+  lança o `TypeError`, `A() < B()` pelo `__gt__` de `B`, o `+=` que cai
+  no `__add__`, o refletido de uma subclasse numa comparação e numa
+  conta, e uma subclasse que dá `NotImplemented` sobre uma base que não
+  dá.
+- `print(P())`, `str(P())`, `repr(P())`, `print([P()])`, uma classe só
+  com `__str__` dentro de uma lista, `@dataclass(repr=False)`,
+  `print(hex(id(p)) in repr(p))`, `print(enumerate(xs))` e os
+  iteradores de `map`, `filter`, `zip`, `reversed`, `range`, lista,
+  `dict` e `set`.
+- `{A(), A()}` com dois objetos, `d[a]` com `a` como chave, `hash(a) ==
+  id(a) >> 4`, `id(a) != id(b)`, `id(xs)` de uma lista, `@dataclass(eq=
+  False)` num `set`, um valor `P | int` e uma `list[object]` escritos e
+  postos num `set`, uma base e uma subclasse no mesmo `set`, `hash(A)`,
+  `id(A) == id(A)`, `{int, A}`, `{A: 1}`, `{Cor}` e `hash(Cor)`.
+- As recusas de `id(1)`, de `id(t)` de uma tupla, de `id(x)` com `x:
+  object`, de `NotImplemented` fora do `return`, de `a.__eq__(b)`, de
+  `q.__lt__(q)`, de `reversed(x)` sem `__reversed__`, de uma classe com
+  `__trunc__`, de `del x[a:b]`, de `id(f)`, de `round(x, I(2))`, de `xs *
+  x` com `__rmul__`, e de um `__index__` que devolve `True` e de um
+  `__float__` que devolve `1`.
+
+#### Os commits
+
+1. `compiler: replace the address of a repr in the test output`, nos
+   testes de `run/` e nas sondas.
+2. `compiler: give each object a lazy identity for id`
+3. `compiler: write the address in the default repr of an object`
+4. `compiler: write the address in the repr of a prelude iterator`
+5. `compiler: hash an object without __eq__ by its identity`
+6. `compiler: take the hash and the id of a class object`
+7. `compiler: call __call__ of an object`
+8. `compiler: call __abs__, __pos__ and __invert__ of an object`
+9. `compiler: call __index__ of an object in an int argument`
+10. `compiler: call __int__ and __float__ of an object`
+11. `compiler: call __float__ of an object in a float argument`
+12. `compiler: call __round__ of an object`
+13. `compiler: call __reversed__ of an object in reversed`
+14. `compiler: call __delitem__ of an object in del`
+15. `compiler: add <<, >> and @ to the operators of an object`
+16. `compiler: lower NotImplemented in an arithmetic method`
+17. `compiler: follow NotImplemented of __eq__ and of an order`
+
+Cada commit tira das sondas as que passam a dar a saída do CPython, e
+o primeiro muda as etiquetas das sondas que vão para outro item. O 16
+cobre os operadores de `ARITH` e o `+=`, e o 17 as comparações, o `!=`
+e as recusas das chamadas diretas. O 9 vem antes do 10, que usa o
+`__index__` como alternativa.
 
 ## Testes
 
