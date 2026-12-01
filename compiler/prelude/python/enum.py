@@ -25,7 +25,8 @@ class EnumType[M]:
     `flag` is `True` for a `Flag` and an `IntFlag`, and `keep` is `True` for an `IntFlag`, which
     keeps a bit of no member where a `Flag` raises. A flag has the value of each member in `bits`
     and its own name in `canonical`, and `by_value` keeps each pseudo-member that a value makes.
-    The iteration of the class gives the members of `singles`, which have a single bit."""
+    The iteration of the class gives the members of `singles`, which have a single bit, with their
+    values in `single_bits` and their own names in `single_names`."""
 
     name: str
     members: List[M]
@@ -37,6 +38,8 @@ class EnumType[M]:
     bits: List[int]
     canonical: List[str]
     singles: List[M]
+    single_bits: List[int]
+    single_names: List[str]
     flag_mask: int
     singles_mask: int
     all_bits: int
@@ -67,6 +70,8 @@ class EnumType[M]:
         bits: List[int] = List()
         canonical: List[str] = List()
         singles: List[M] = List()
+        single_bits: List[int] = List()
+        single_names: List[str] = List()
         flag_mask = 0
         singles_mask = 0
         # The own name of a member comes first among its names.
@@ -82,9 +87,13 @@ class EnumType[M]:
                 if bit_count(b) == 1:
                     singles_mask |= b
                     singles.append(members[i])
+                    single_bits.append(b)
+                    single_names.append(canonical[i])
         self.bits = bits
         self.canonical = canonical
         self.singles = singles
+        self.single_bits = single_bits
+        self.single_names = single_names
         self.flag_mask = flag_mask
         self.singles_mask = singles_mask
         self.all_bits = (1 << bit_length(flag_mask)) - 1
@@ -109,7 +118,8 @@ class EnumType[M]:
         `int` is in a flag when it is the value of a member or a valid value, as `_missing_` finds."""
         if self.is_member(x):
             return True
-        if self.flag and kind_of(x) != 0 and kind_of(x) <= 2:
+        kind = kind_of(x)
+        if self.flag and 1 <= kind <= 2:
             if self.by_value.get_or_none(x) is not None:
                 return True
             return self.fits(self.exact(x))
@@ -160,7 +170,8 @@ class EnumType[M]:
         member = self.by_value.get_or_none(value)
         if member is not None:
             return member
-        if kind_of(value) == 0 or kind_of(value) > 2:
+        kind = kind_of(value)
+        if kind == 0 or kind > 2:
             return self.not_int(value)
         return self.missing(self.exact(value))
 
@@ -231,13 +242,13 @@ class EnumType[M]:
         member_value = value & self.singles_mask
         aliases = value & ~self.singles_mask
         name: str | None = None
-        if member_value != 0 or aliases != 0:
-            names = ""
+        if value != 0:
+            names: List[str] = List()
             combined = 0
-            for i in range(len(self.members)):
-                b = self.bits[i]
-                if bit_count(b) == 1 and member_value & b != 0:
-                    names = joined(names, self.canonical[i])
+            for i in range(len(self.singles)):
+                b = self.single_bits[i]
+                if member_value & b != 0:
+                    names.append(self.single_names[i])
                     combined |= b
             # The members of more bits inside the value come after, and
             # each member of one bit inside it is already there.
@@ -245,13 +256,14 @@ class EnumType[M]:
                 for i in range(len(self.members)):
                     b = self.bits[i]
                     if bit_count(b) > 1 and b & value == b:
-                        names = joined(names, self.canonical[i])
+                        names.append(self.canonical[i])
                         combined |= b
+            text: str = "|".join(names)
             unknown = value ^ combined
             if combined != 0 and unknown != 0:
-                name = names + "|" + str(unknown)
+                name = text + "|" + str(unknown)
             elif combined != 0:
-                name = names
+                name = text
         pseudo = new_member(self.members[0], name, value)
         member = self.by_value.get_or_none(value)
         if member is None:
@@ -265,18 +277,10 @@ class EnumType[M]:
         """The members with a single bit in `value`, the value of a member of a flag, in the order
         of the class, as the iteration of the member gives them."""
         members: List[M] = List()
-        for i in range(len(self.members)):
-            b = self.bits[i]
-            if bit_count(b) == 1 and value & b != 0:
-                members.append(self.members[i])
+        for i in range(len(self.singles)):
+            if value & self.single_bits[i] != 0:
+                members.append(self.singles[i])
         return members.iter()
-
-
-def joined(names: str, name: str) -> str:
-    """`names`, the names of members joined by `|`, with `name` after them."""
-    if names == "":
-        return name
-    return names + "|" + name
 
 
 def flag_bin(num: int, max_bits: int) -> str:
