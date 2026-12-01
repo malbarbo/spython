@@ -2066,8 +2066,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// differ from the ones that the operator gives and takes. `__eq__`
     /// and `__ne__` take any value, and the methods of an order take one
     /// value, and each of them gives a `bool`. The method of an arithmetic
-    /// operator takes one value, and `__neg__`, `__len__`, `__bool__` and
-    /// `__hash__` take none. `__len__` and `__hash__` give an `int`, and
+    /// operator takes one value, and `__neg__`, `__pos__`, `__invert__`,
+    /// `__abs__`, `__len__`, `__bool__` and `__hash__` take none. `__len__` and `__hash__` give an `int`, and
     /// `__bool__` a `bool`.
     /// `__contains__` takes a value and gives a `bool`, `__getitem__`
     /// takes a key, and `__setitem__` takes a key and a value and gives
@@ -2079,7 +2079,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let sig = funcs.get(method.func());
         let defaults = params_of(method.def).any(|param| param.default.is_some());
         let unary = match name {
-            "__neg__" => Some(None),
+            "__neg__" | "__pos__" | "__invert__" | "__abs__" => Some(None),
             "__len__" => Some(Some(Rep::Int)),
             "__bool__" => Some(Some(Rep::Bool)),
             "__hash__" => Some(Some(Rep::Int)),
@@ -2098,7 +2098,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             if defaults || sig.params.len() != 1 || ret.is_some_and(|ret| !gives(ret)) {
                 return Err(unsupported(
                     method.def,
-                    "a __neg__, __len__, __bool__ or __hash__ other than (self)",
+                    "a special method of one operand other than (self)",
                 ));
             }
             return Ok(());
@@ -7112,6 +7112,9 @@ pub(super) const COMPILED_SPECIAL: &[&str] = &[
     "__xor__",
     "__rxor__",
     "__neg__",
+    "__pos__",
+    "__invert__",
+    "__abs__",
     "__len__",
     "__bool__",
     "__hash__",

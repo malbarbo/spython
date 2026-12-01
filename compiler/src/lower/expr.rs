@@ -2553,7 +2553,7 @@ impl<'a> Lowering<'a, '_> {
         match u.op {
             ast::UnaryOp::USub => {
                 if lowered.rep().class().is_some() {
-                    return self.special_neg(u, lowered);
+                    return self.special_unary(u, "__neg__", lowered);
                 }
                 if lowered.rep() == Rep::Uniform {
                     if !self.is_number_union(operand) {
@@ -2572,6 +2572,9 @@ impl<'a> Lowering<'a, '_> {
                 })
             }
             ast::UnaryOp::UAdd => {
+                if lowered.rep().class().is_some() {
+                    return self.special_unary(u, "__pos__", lowered);
+                }
                 if lowered.rep() == Rep::Float {
                     return Ok(lowered);
                 }
@@ -2590,7 +2593,7 @@ impl<'a> Lowering<'a, '_> {
                     return self.flag_invert(u, class, (lowered, operand));
                 }
                 if lowered.rep().class().is_some() {
-                    return Err(unsupported(u, "this operator on an object"));
+                    return self.special_unary(u, "__invert__", lowered);
                 }
                 Ok(Expr::Bits {
                     op: BitOp::Xor,

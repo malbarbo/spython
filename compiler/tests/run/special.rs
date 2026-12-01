@@ -1094,7 +1094,7 @@ fn eq_outside_the_accepted_form_is_unsupported() {
                     def __len__(self, x: int = 0) -> int:
                         return 1
             "},
-            "a __neg__, __len__, __bool__ or __hash__ other than (self)",
+            "a special method of one operand other than (self)",
         ),
         (
             indoc! {"
@@ -1102,7 +1102,7 @@ fn eq_outside_the_accepted_form_is_unsupported() {
                     def __hash__(self, x: int = 0) -> int:
                         return 1
             "},
-            "a __neg__, __len__, __bool__ or __hash__ other than (self)",
+            "a special method of one operand other than (self)",
         ),
         (
             indoc! {"
@@ -1342,5 +1342,49 @@ fn a_call_of_an_object_in_a_field_or_a_union_is_unsupported() {
     assert_eq!(
         unsupported_at(&union),
         ("a call of a value of this type".to_owned(), "u")
+    );
+}
+
+/// `abs(x)`, `+x` and `~x` call `__abs__`, `__pos__` and `__invert__` of
+/// the exact class of the object, whose result may have any type.
+#[test]
+fn abs_pos_and_invert_call_the_special_methods() {
+    same_as_cpython(
+        "abs_pos_and_invert_call_the_special_methods",
+        indoc! {"
+            class V:
+                def __init__(self, x: int) -> None:
+                    self.x = x
+
+                def __abs__(self) -> int:
+                    print('abs')
+                    return self.x if self.x > 0 else -self.x
+
+                def __pos__(self) -> 'V':
+                    return V(self.x + 100)
+
+                def __invert__(self) -> str:
+                    return 'inv' + str(self.x)
+
+                def __neg__(self) -> 'V':
+                    return V(-self.x)
+
+                def __repr__(self) -> str:
+                    return 'V(' + str(self.x) + ')'
+
+            class W(V):
+                def __abs__(self) -> int:
+                    return 99
+
+            class F:
+                def __abs__(self) -> float:
+                    return 2.5
+
+            v = V(-3)
+            print(abs(v), +v, ~v, -v, abs(v) + 1, (~v).upper())
+            u: V = W(2)
+            print(abs(u), +u, ~u, -(+u))
+            print(abs(-v), +(+v), abs(F()) * 2)
+        "},
     );
 }

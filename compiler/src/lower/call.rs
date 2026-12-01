@@ -489,7 +489,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         })
     }
 
-    /// `abs` of one number, where a `bool` counts as an `int`.
+    /// `abs` of one number, where a `bool` counts as an `int`, or of an
+    /// object, which calls `__abs__`.
     pub(super) fn abs(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let arg = one_arg(call, "this call of abs")?;
         let operand = self.expr(arg)?;
@@ -502,11 +503,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Rep::Uniform if self.is_number_union(arg) => {
                 self.prelude_call(call, "number", "absolute", vec![operand])
             }
+            Rep::Object(_) => self.special_unary(call, "__abs__", operand),
             Rep::Str
             | Rep::None
             | Rep::StrOrNone
             | Rep::Uniform
-            | Rep::Object(_)
             | Rep::ObjectOrNone(_)
             | Rep::Array(_)
             | Rep::Hash

@@ -1212,9 +1212,15 @@ impl Lowering<'_, '_> {
         )
     }
 
-    /// `-operand` of `u`, an object, which calls `__neg__` of its class.
-    pub(super) fn special_neg(&self, u: &ast::ExprUnaryOp, operand: Expr) -> Result<Expr, Error> {
-        self.call_special(u, "__neg__", vec![operand], (&[0], &[]))
+    /// The unary operator or the call of `abs` at `node` on `operand`, an
+    /// object, which calls the method `name` of its class.
+    pub(super) fn special_unary(
+        &self,
+        node: &impl Ranged,
+        name: &str,
+        operand: Expr,
+    ) -> Result<Expr, Error> {
+        self.call_special(node, name, vec![operand], (&[0], &[]))
     }
 
     /// The call of `func`, the method of an operator at `node`, with
