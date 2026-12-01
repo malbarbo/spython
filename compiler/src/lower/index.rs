@@ -106,8 +106,9 @@ impl Lowering<'_, '_> {
     }
 
     /// `lower`, the lowering of `expr`, a call or a subscript, where an
-    /// operand of a class with `__index__` gives its `int` after every
-    /// operand runs, as CPython converts the arguments in the builtin. An
+    /// operand of a class with `__index__` or `__float__` gives its number
+    /// after every operand runs, as CPython converts the arguments in the
+    /// builtin. An
     /// operand other than the last one runs into a hidden variable first
     /// then, so the conversion that `lower` writes in place of the operand
     /// runs after the others.
@@ -120,7 +121,12 @@ impl Lowering<'_, '_> {
         let Some((_, before)) = operands.split_last() else {
             return lower();
         };
-        if !before.iter().any(|operand| self.has_index(operand)) {
+        let converts = |operand: &&ast::Expr| {
+            ["__index__", "__float__"]
+                .iter()
+                .any(|name| self.has_method(operand, name))
+        };
+        if !before.iter().any(converts) {
             return lower();
         }
         let mut stmts = Vec::new();
@@ -184,7 +190,15 @@ impl Lowering<'_, '_> {
     /// Returns `true` if `node` is an object of a class with `__index__`,
     /// `false` otherwise.
     pub(super) fn has_index(&self, node: &ast::Expr) -> bool {
-        self.rep_of(expr_shape(self.model(), node))
-            .is_some_and(|rep| self.indexes(rep))
+        self.has_method(node, "__index__")
+    }
+
+    /// Returns `true` if `node` is an object of a class with the method
+    /// `name`, `false` otherwise.
+    fn has_method(&self, node: &ast::Expr, name: &str) -> bool {
+        matches!(
+            self.rep_of(expr_shape(self.model(), node)),
+            Some(Rep::Object(class)) if self.method(class, name).is_some()
+        )
     }
 }

@@ -1577,3 +1577,44 @@ fn int_and_float_of_another_type_are_unsupported() {
         )
     );
 }
+
+/// A function of `math` that takes a `float` takes the `__float__` of an
+/// object, and without it its `__index__`, after every argument runs, as
+/// `PyFloat_AsDouble` does. `math.floor` and `math.ceil` round that
+/// `float`, since the class has no `__floor__` or `__ceil__`.
+#[test]
+fn a_function_of_math_takes_the_float_of_an_object() {
+    same_as_cpython(
+        "a_function_of_math_takes_the_float_of_an_object",
+        indoc! {"
+            import math
+
+            class I:
+                def __index__(self) -> int:
+                    print('index')
+                    return 3
+
+            class F:
+                def __init__(self, x: float) -> None:
+                    self.x = x
+
+                def __float__(self) -> float:
+                    print('float', self.x)
+                    return self.x
+
+            class G(F):
+                def __index__(self) -> int:
+                    return 1
+
+            def g(x: float) -> float:
+                print('g', x)
+                return x
+
+            f = F(2.5)
+            print(math.sqrt(f), math.sqrt(I()), math.floor(f), math.ceil(f), math.floor(I()))
+            print(math.pow(F(2.0), g(3.0)), math.hypot(F(3.0), I(), g(1.0)))
+            print(math.log(f, I()), math.isclose(f, g(2.5)), math.atan2(G(1.0), g(1.0)))
+            print(math.frexp(f), math.modf(G(1.5)), math.copysign(g(1.0), F(-1.0)))
+        "},
+    );
+}

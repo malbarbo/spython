@@ -359,17 +359,24 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The number of `arg`, an `int`, a `bool`, a `float` or a uniform
-    /// value of them.
+    /// value of them, or the `float` of an object, which comes from the
+    /// `__float__` of its class, and without it from `__index__`, as
+    /// `PyFloat_AsDouble` takes it.
     fn math_number(&self, arg: &ast::Expr) -> Result<Expr, Error> {
         let operand = self.expr(arg)?;
         match operand.rep() {
             Rep::Int | Rep::Bool | Rep::Float => Ok(operand),
             Rep::Uniform if self.is_number_union(arg) => Ok(operand),
+            Rep::Object(_) => {
+                let names = ["__float__", "__index__"];
+                let site = self.site(arg.range());
+                self.number_of(operand, &names, Rep::Float, site)
+                    .ok_or_else(|| unsupported(arg, "a function of math of this type"))
+            }
             Rep::Str
             | Rep::None
             | Rep::StrOrNone
             | Rep::Uniform
-            | Rep::Object(_)
             | Rep::ObjectOrNone(_)
             | Rep::Array(_)
             | Rep::Hash
