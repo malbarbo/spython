@@ -118,10 +118,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let Some((class, member)) = member else {
             return Err(unsupported(attr, "this attribute of a class"));
         };
-        Ok(Expr::Block {
-            stmts: vec![Stmt::Expr(self.expr(value)?)],
-            value: Box::new(Expr::member(class, member)),
-        })
+        Ok(Expr::after(self.expr(value)?, Expr::member(class, member)))
     }
 
     /// The `ValueError` that `unique` raises at the `class` statement of
@@ -483,10 +480,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 else_: Vec::new(),
             });
         }
-        Expr::Block {
-            stmts,
-            value: Box::new(read(held)),
-        }
+        Expr::block(stmts, read(held))
     }
 
     /// `sub in s`, where `s` is a value of a flag, which holds `sub`, a
@@ -506,13 +500,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             right: Box::new(s),
             rep: Rep::Int,
         };
-        Ok(Expr::Block {
-            stmts,
-            value: Box::new(Expr::Compare(
-                Box::new(common),
-                vec![(CmpOp::Eq, read(sub))],
-            )),
-        })
+        let contains = Expr::Compare(Box::new(common), vec![(CmpOp::Eq, read(sub))]);
+        Ok(Expr::block(stmts, contains))
     }
 
     /// `len(value)` of `call`, where `value` is a value of a flag, the
@@ -637,10 +626,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 };
             }
         }
-        Ok(Expr::Block {
-            stmts,
-            value: Box::new(value),
-        })
+        Ok(Expr::block(stmts, value))
     }
 
     /// `~value` at `node`, where `value` is an `int` that may be a member of
@@ -665,10 +651,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 else_: Box::new(value),
             };
         }
-        Ok(Expr::Block {
-            stmts,
-            value: Box::new(value),
-        })
+        Ok(Expr::block(stmts, value))
     }
 
     /// `value` as a uniform value.
