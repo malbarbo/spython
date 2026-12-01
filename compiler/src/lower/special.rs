@@ -1264,14 +1264,11 @@ impl Lowering<'_, '_> {
     /// has a method of the name with `return NotImplemented`, so the
     /// methods of the name keep one result, which holds the singleton.
     pub(super) fn may_not_implement(&self, class: ClassId, name: &str) -> bool {
-        let arith = ARITH.iter().any(|op| {
-            let (direct, reflected) = arith_methods(*op);
-            [direct, reflected, inplace_method(*op)].contains(&name)
+        let mut ops = (ARITH.map(Op::Arith).into_iter()).chain(COMPARE.map(Op::Compare));
+        let operator = ops.any(|op| {
+            let (direct, reflected) = op.methods();
+            direct == name || reflected == name || op.inplace() == Some(name)
         });
-        let compare = COMPARE
-            .iter()
-            .any(|op| Op::Compare(*op).methods().0 == name);
-        let operator = arith || compare;
         if !operator {
             return false;
         }
