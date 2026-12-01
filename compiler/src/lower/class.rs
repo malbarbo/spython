@@ -1528,12 +1528,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .partition(|attr| attr.ctx.is_del());
         // A class as a value is an object of `Type`, which has no attribute
         // that the program assigns.
-        let object_class = |value: &ast::Expr| match expr_shape(self.model(), value) {
-            Some(Shape::Class(_) | Shape::SubclassOf(_)) => None,
-            shape => match self.rep_of(shape) {
-                Some(Rep::Object(class)) => Some(class),
-                _ => None,
-            },
+        let object_class = |value: &ast::Expr| match self.rep_of(expr_shape(self.model(), value)) {
+            Some(Rep::Object(class)) if !self.is_class_object(class) => Some(class),
+            _ => None,
         };
         let mut class_stores: HashMap<ClassId, Vec<&str>> = HashMap::new();
         for attr in stores {
@@ -3514,11 +3511,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // The checker rejects an assignment to a field of a frozen
         // dataclass, whose fields the struct keeps immutable. The object of
         // a class is a global that no assignment changes.
-        let shape = expr_shape(self.model(), &*attr.value);
-        if matches!(shape, Some(Shape::Class(_) | Shape::SubclassOf(_))) {
-            return Err(unsupported(attr, "this target"));
-        }
-        let class = match self.rep_of(shape) {
+        let class = match self.rep_of(expr_shape(self.model(), &*attr.value)) {
             Some(Rep::Object(class)) if self.is_class_object(class) => {
                 return Err(unsupported(attr, "this target"));
             }
