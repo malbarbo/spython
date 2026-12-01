@@ -367,12 +367,8 @@ impl<'a> Lowering<'a, '_> {
         match operand.rep() {
             Rep::Int | Rep::Bool | Rep::Float => Ok(operand),
             Rep::Uniform if self.is_number_union(arg) => Ok(operand),
-            Rep::Object(_) => {
-                let names = ["__float__", "__index__"];
-                let site = self.conversion_site(arg);
-                self.number_of(operand, &names, Rep::Float, site)
-                    .ok_or_else(|| unsupported(arg, "a function of math of this type"))
-            }
+            Rep::Object(_) => (self.float_of(operand, arg))
+                .ok_or_else(|| unsupported(arg, "a function of math of this type")),
             Rep::Str
             | Rep::None
             | Rep::StrOrNone

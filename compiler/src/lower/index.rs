@@ -25,6 +25,15 @@ impl Lowering<'_, '_> {
             .expect("a class with __index__")
     }
 
+    /// `value`, the value of `operand`, an object, as a `float` by the
+    /// `__float__` of its class, and without it by `__index__`, as
+    /// `PyFloat_AsDouble` takes it. `None` when a class that the object may
+    /// be has neither.
+    pub(super) fn float_of(&self, value: Expr, operand: &impl Ranged) -> Option<Expr> {
+        let names = ["__float__", "__index__"];
+        self.number_of(value, &names, Rep::Float, self.conversion_site(operand))
+    }
+
     /// `value`, an object, as a number of `rep`, an `int` or a `float`, by
     /// the first method of `names` that the exact class of the object has,
     /// which raises at `site`, and `None` when a class that the object may
