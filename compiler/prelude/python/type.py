@@ -33,6 +33,13 @@ class Type:
         return "<class '" + self.__module__ + "." + self.__qualname__ + "'>"
 
 
+class TypedDictType(Type):
+    """A `TypedDict` of the program as a value, whose class is `typing._TypedDictMeta`."""
+
+    def type_name(self) -> str:
+        return "_TypedDictMeta"
+
+
 class Builtins:
     """The objects of the builtin classes, by the name that `type_name` gives. The first read of a
     name makes its object, with an id below the ids of the classes of the program and apart from
@@ -51,6 +58,8 @@ class Builtins:
         module = "builtins"
         if name == "EnumType":
             module = "enum"
+        elif name == "_TypedDictMeta":
+            module = "typing"
         made = Type(name, module, id, id)
         self.by_name[name] = made
         return made

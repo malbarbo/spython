@@ -242,7 +242,7 @@ impl<'a> Lowering<'a, '_> {
             };
             return self.narrowed_name(name, load);
         }
-        if self.type_form(name).is_some() {
+        if self.type_form(name).is_some() && !self.is_typed_dict_name(id) {
             return Err(unsupported(name, "a type as a value"));
         }
         let global = self.vars.borrow().find(id);

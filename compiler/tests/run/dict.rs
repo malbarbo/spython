@@ -2097,19 +2097,32 @@ fn a_call_of_a_typed_dict_before_its_class_raises_name_error() {
     );
 }
 
+/// The class of a `TypedDict` is a value, whose class is
+/// `typing._TypedDictMeta`.
 #[test]
-fn a_typed_dict_as_a_value_is_unsupported() {
-    let what = unsupported(indoc! {"
-        from typing import TypedDict
+fn a_typed_dict_is_a_value() {
+    same_as_cpython(
+        "a_typed_dict_is_a_value",
+        indoc! {"
+            from typing import TypedDict
 
+            class P(TypedDict):
+                x: int
 
-        class P(TypedDict):
-            x: int
+            class Q(P):
+                y: str
 
+            def go(o: object) -> object:
+                return o
 
-        print(P)
-    "});
-    assert_eq!(what, "a type as a value");
+            p = P(x=1)
+            t = P
+            xs: list[object] = [P, Q, 1]
+            print(P, P.__name__, P is P, P is Q, p, t, t.__name__, Q.__module__, xs)
+            print(type(P), type(go(Q)), type(t), type(xs[0]).__name__, isinstance(go(P), type))
+            print(Q(x=1, y='a'))
+        "},
+    );
 }
 
 #[test]

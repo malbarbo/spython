@@ -44,14 +44,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
         !self.in_prelude() && is_builtins(self.model().db(), class.file)
     }
 
+    /// Returns `true` if `class` is a `TypedDict` of the program, whose
+    /// value is an object of `TypedDictType`, `false` otherwise.
+    pub(super) fn is_typed_dict_class(&self, class: &CheckerClass) -> bool {
+        !self.in_prelude()
+            && !is_builtins(self.model().db(), class.file)
+            && self.is_typed_dict_name(&class.name)
+    }
+
     /// Returns `true` if `attr` is an attribute of `class`, a class of the
-    /// program or a builtin, that its object of `Type` holds, `false`
-    /// otherwise.
+    /// program, a builtin or a `TypedDict`, that its object of `Type`
+    /// holds, `false` otherwise.
     pub(super) fn is_value_field(&self, attr: &ast::ExprAttribute, class: &CheckerClass) -> bool {
         let id = self.classes.borrow().ids.get(class).copied();
         match id {
             Some(id) => self.is_type_field(attr, id),
-            None => TYPE_FIELDS.contains(&attr.attr.as_str()) && self.is_builtin_class(class),
+            None => {
+                TYPE_FIELDS.contains(&attr.attr.as_str())
+                    && (self.is_builtin_class(class) || self.is_typed_dict_class(class))
+            }
         }
     }
 

@@ -2013,6 +2013,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             {
                 Some(Rep::Object(self.type_class()))
             }
+            Shape::Class(class) if self.is_typed_dict_class(&class) => {
+                Some(Rep::Object(self.type_class()))
+            }
             // `type[object]` is an instance of `type`.
             Shape::Instance(class, _)
                 if class.known == Some(KnownClass::Type) && self.is_builtin_class(&class) =>

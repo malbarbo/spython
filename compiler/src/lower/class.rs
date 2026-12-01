@@ -6582,7 +6582,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         }
         let name = def.name.as_str();
-        self.declare_var(name, Rep::Bool, def)?;
+        self.declare_var(name, Rep::Object(self.type_class()), def)?;
         self.type_forms.borrow_mut().insert(name.to_owned(), true);
         Ok(())
     }
@@ -6608,13 +6608,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
             _ => None,
         });
         self.check_annotations(annotations)?;
-        let place = match self.find_var(def.name.as_str()) {
-            Some((place, Rep::Bool)) if self.is_typed_dict_name(def.name.as_str()) => place,
+        let name = def.name.as_str();
+        let type_rep = Rep::Object(self.type_class());
+        let place = match self.find_var(name) {
+            Some((place, rep)) if rep == type_rep && self.is_typed_dict_name(name) => place,
             _ => return Err(unsupported(def, "a class in an if or a while")),
         };
+        // No class of the program has an id between the two.
+        let args = [
+            Expr::Str(name.to_owned()),
+            Expr::Str("__main__".to_owned()),
+            Expr::Int(0),
+            Expr::Int(-1),
+        ];
+        let class = self.prelude_class_named("type", "TypedDictType");
+        let value = self.new_copy(class, args.into(), Site::NONE);
         Ok(Some(Stmt::Assign {
             targets: vec![place],
-            value: Expr::Bool(true),
+            value: widen(value, type_rep),
         }))
     }
 

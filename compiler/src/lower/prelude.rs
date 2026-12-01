@@ -955,6 +955,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         result: Option<Shape>,
         site: Site,
     ) -> Result<Expr, Error> {
+        // The checker gives `type` for the class of a `TypedDict`.
+        let shape = expr_shape(self.model(), node);
+        if let Some(Shape::Class(class)) = &shape
+            && self.is_typed_dict_class(class)
+        {
+            return Ok(Expr::after(value, self.builtin_object("_TypedDictMeta")));
+        }
         // The checker knows the exact class.
         if let Some(Shape::Class(class)) = result {
             let id = self.classes.borrow().ids.get(&class).copied();
@@ -982,7 +989,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if rep == Rep::Str {
             return Ok(self.str_type(value));
         }
-        let shape = expr_shape(self.model(), node);
         let classes = move |this: &Self| this.classes_of(rep, || shape.clone());
         let found = self.reading_classes(|| classes(self));
         if let (Rep::Object(_), [class]) = (rep, &*found.0) {
