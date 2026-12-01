@@ -1443,6 +1443,36 @@ fn an_object_with_index_is_an_int_argument() {
     );
 }
 
+/// A literal and a class run no code, so a call or a subscript with an
+/// object of a class with `__index__` or `__float__` reads them where it
+/// needs them, as the classes of `isinstance` and the `None` of a slice.
+#[test]
+fn a_literal_and_a_class_beside_an_object_with_index() {
+    same_as_cpython(
+        "a_literal_and_a_class_beside_an_object_with_index",
+        indoc! {"
+            class I:
+                def __index__(self) -> int:
+                    return 1
+
+            class J:
+                pass
+
+            class F:
+                def __float__(self) -> float:
+                    return 1.5
+
+            o = I()
+            f = F()
+            c = J
+            xs = [10, 20, 30]
+            print(isinstance(o, int), isinstance(o, (I, str)), isinstance(o, J))
+            print(isinstance(o, c), isinstance(f, J), isinstance(f, (J, I)))
+            print(xs[I()::None], xs[I():None], xs[None:I()], 'abc'.center(I(), '*'))
+        "},
+    );
+}
+
 /// CPython takes the `int` of a `bool` that `__index__` gives, with a
 /// warning. It calls `__mul__` or `__rmul__` before the repetition of a
 /// sequence, which the checker does not see, and it gives the `int` of a

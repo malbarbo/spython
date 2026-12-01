@@ -143,10 +143,11 @@ impl Lowering<'_, '_> {
     }
 
     /// The operands of `expr`, a call or a subscript, in the order that
-    /// they run. The receiver of a method is an operand when it is a
-    /// value, and not a module, a class or `super()`.
+    /// they run, without the ones that [`Self::is_fixed`] holds. The
+    /// receiver of a method is an operand when it is a value, and not a
+    /// module, a class or `super()`.
     fn operands<'e>(&self, expr: &'e ast::Expr) -> Vec<&'e ast::Expr> {
-        match expr {
+        let operands: Vec<&ast::Expr> = match expr {
             ast::Expr::Call(call) => {
                 let receiver = match &*call.func {
                     ast::Expr::Attribute(attr) if self.is_value(&attr.value) => Some(&*attr.value),
@@ -168,6 +169,33 @@ impl Lowering<'_, '_> {
                 std::iter::once(&*sub.value).chain(index).collect()
             }
             _ => Vec::new(),
+        };
+        operands
+            .into_iter()
+            .filter(|operand| !self.is_fixed(operand))
+            .collect()
+    }
+
+    /// Returns `true` if `node` gives the same value wherever it runs and
+    /// runs no code, as a literal, a class or a tuple of them, `false`
+    /// otherwise. A lowering may read such a node without the lowering of
+    /// the node, as the class of `isinstance` or the `None` of a slice, so
+    /// it never goes into a hidden variable.
+    fn is_fixed(&self, node: &ast::Expr) -> bool {
+        match node {
+            ast::Expr::NoneLiteral(_)
+            | ast::Expr::BooleanLiteral(_)
+            | ast::Expr::NumberLiteral(_)
+            | ast::Expr::StringLiteral(_)
+            | ast::Expr::BytesLiteral(_)
+            | ast::Expr::EllipsisLiteral(_) => true,
+            ast::Expr::Tuple(tuple) => tuple.iter().all(|item| self.is_fixed(item)),
+            // A variable that holds a class may change.
+            ast::Expr::Name(name) if self.is_variable(name.id.as_str()) => false,
+            _ => matches!(
+                expr_shape(self.model(), node),
+                Some(Shape::Module(_) | Shape::Class(_) | Shape::TypeForm)
+            ),
         }
     }
 
