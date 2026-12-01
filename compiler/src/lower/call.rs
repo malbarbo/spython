@@ -521,6 +521,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         })
     }
 
+    /// `type(x)`, the class of `x` as a value.
+    pub(super) fn type_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let arg = one_arg(call, "this call of type")?;
+        let value = self.expr(arg)?;
+        let result = expr_shape(self.model(), call);
+        self.type_of(value, arg, result, self.site(call.range()))
+    }
+
     /// `min` or `max` of two or more values. Values of two types, as an
     /// `int` and a `bool`, go to the prelude in the uniform value, so the
     /// result keeps its type.

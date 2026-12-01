@@ -5,7 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
-use super::class::{Boundary, generated_call, load_global, param};
+use super::class::{Boundary, generated_call, load_global, param, widen};
 use super::{Error, Lowering, read, unsupported};
 use crate::cpython::Class;
 use crate::cpython::enums::{ENUM, FRAMES, INIT_FRAMES, UNIQUE_FRAME};
@@ -363,6 +363,66 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Expr::after(value, Expr::Str("str".to_owned()));
         }
         generated_call(self.member_type_name(), vec![value], Rep::Str, Site::NONE)
+    }
+
+    /// The class of `value`, a `str`, as `type(x)` gives it. A member of a
+    /// `StrEnum` gives its class.
+    pub(super) fn str_type(&self, value: Expr) -> Expr {
+        if self.classes.borrow().str_member.is_none() {
+            return Expr::after(value, self.builtin_object("str"));
+        }
+        let ret = Rep::Object(self.type_class());
+        generated_call(self.member_type(), vec![value], ret, Site::NONE)
+    }
+
+    /// The function of [`Self::str_type`] in a program with a `StrEnum`.
+    /// Its code waits for a later round, which knows each `StrEnum` of the
+    /// program.
+    fn member_type(&self) -> FuncId {
+        if let Some(func) = self.classes.borrow().member_type {
+            return func;
+        }
+        let ret = Rep::Object(self.type_class());
+        let func = self.reserve_quiet(vec![Rep::Str], ret);
+        self.classes.borrow_mut().member_type = Some(func);
+        self.define_later(
+            func,
+            false,
+            |this| {
+                (this.all_classes())
+                    .filter(|class| this.is_str_enum(*class))
+                    .collect::<Vec<_>>()
+            },
+            move |this, classes| {
+                let str = || Stmt::Return(Some(this.builtin_object("str")));
+                let mut body = vec![Stmt::If {
+                    cond: Expr::Not(Box::new(Expr::IsOwnStr(Box::new(param(0, Rep::Str))))),
+                    then: vec![str()],
+                    else_: Vec::new(),
+                }];
+                for class in classes {
+                    let member = generated_call(
+                        this.str_member_of(class),
+                        vec![param(0, Rep::Str)],
+                        Rep::ObjectOrNone(class),
+                        Site::NONE,
+                    );
+                    let value = widen(this.enum_value(class, Site::NONE), ret);
+                    body.push(Stmt::If {
+                        cond: Expr::IsInstance {
+                            value: Box::new(member),
+                            rep: Some(Rep::Object(class)),
+                            check: None,
+                        },
+                        then: vec![Stmt::Return(Some(value))],
+                        else_: Vec::new(),
+                    });
+                }
+                body.push(str());
+                Ok(body)
+            },
+        );
+        func
     }
 
     /// The function of [`Self::str_type_name`] in a program with a

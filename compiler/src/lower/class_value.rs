@@ -5,7 +5,7 @@ use ruff_python_ast as ast;
 use ty_python_semantic::types::lowering::ClassId as CheckerClass;
 
 use super::call::is_builtins;
-use super::class::{generated_call, load_global};
+use super::class::{generated_call, load_global, widen};
 use super::{Error, Lowering};
 use crate::ir::{ClassId, Expr, Literal, Place, Rep, Site, Stmt};
 
@@ -19,10 +19,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// Returns `true` if `class` has an object of `Type` as its value,
-    /// which a class of the program other than an `Enum` has, `false`
-    /// otherwise.
+    /// which a `class` statement of the program other than an `Enum` makes,
+    /// `false` otherwise.
     pub(super) fn has_object(&self, class: ClassId) -> bool {
-        !self.in_prelude() && !self.is_enum(class) && self.copy_file(class).is_none()
+        let declared = self.classes.borrow().get(class).statement.is_some();
+        declared && !self.in_prelude() && !self.is_enum(class) && self.copy_file(class).is_none()
     }
 
     /// Returns `true` if `class` is a builtin class, whose object comes from
@@ -72,9 +73,27 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
+    /// The class of `object`, an object of exactly `class`, as an object
+    /// of `Type`. A copy of the prelude and a tuple have the object of
+    /// their builtin.
+    pub(super) fn class_of_object(&self, class: ClassId, object: Expr) -> Expr {
+        let value = if self.is_enum(class) || self.has_object(class) {
+            Expr::after(object, self.value_of_class(class, Site::NONE))
+        } else {
+            let name = self.type_name_of(class, object);
+            self.builtin_named(name)
+        };
+        widen(value, Rep::Object(self.type_class()))
+    }
+
     /// The object of `Type` for the builtin class `name`, which the table
     /// of `Builtins` of the prelude makes on the first read of the name.
     pub(super) fn builtin_object(&self, name: &str) -> Expr {
+        self.builtin_named(Expr::Str(name.to_owned()))
+    }
+
+    /// [`Self::builtin_object`] for the name that `name` gives.
+    fn builtin_named(&self, name: Expr) -> Expr {
         let builtins = self.prelude_class_named("type", "Builtins");
         let rep = Rep::Object(builtins);
         let cached = self.classes.borrow().builtins;
@@ -108,7 +127,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let of = (self.method(builtins, "of"))
             .and_then(|method| method.func)
             .expect("the method of of Builtins");
-        self.call_own(of, table, vec![Expr::Str(name.to_owned())], Site::NONE)
+        self.call_own(of, table, vec![name], Site::NONE)
     }
 
     /// The object of `Type` for `class`, a class of the program. The

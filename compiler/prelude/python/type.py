@@ -47,6 +47,9 @@ class Builtins:
         if found is not None:
             return found
         id = -1 - len(self.by_name)
-        made = Type(name, "builtins", id, id)
+        module = "builtins"
+        if name == "EnumType":
+            module = "enum"
+        made = Type(name, module, id, id)
         self.by_name[name] = made
         return made

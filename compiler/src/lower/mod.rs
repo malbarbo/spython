@@ -41,6 +41,7 @@ use ruff_db::source::{SourceText, source_text};
 use ruff_python_ast as ast;
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_text_size::{Ranged, TextRange, TextSize};
+use ty_python_semantic::types::KnownClass;
 use ty_python_semantic::types::lowering::{
     DefId, Shape, class_info, declared_shape, expr_shape, function_info, named_shape, slot_shape,
 };
@@ -2004,6 +2005,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 if (self.classes.borrow().ids.get(&class).copied())
                     .is_some_and(|id| self.has_object(id))
                     || self.is_builtin_class(&class) =>
+            {
+                Some(Rep::Object(self.type_class()))
+            }
+            // `type[object]` is an instance of `type`.
+            Shape::Instance(class, _)
+                if class.known == Some(KnownClass::Type) && self.is_builtin_class(&class) =>
             {
                 Some(Rep::Object(self.type_class()))
             }

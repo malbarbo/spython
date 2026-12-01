@@ -934,6 +934,100 @@ impl<'a, 'db> Lowering<'a, 'db> {
         body
     }
 
+    /// The class of `value`, the argument at `node`, as `type(x)` and
+    /// `x.__class__` give it, where `result` is the shape of the whole
+    /// expression. `site` is the site of the call of the function that
+    /// tests the class.
+    pub(super) fn type_of(
+        &self,
+        value: Expr,
+        node: &ast::Expr,
+        result: Option<Shape>,
+        site: Site,
+    ) -> Result<Expr, Error> {
+        // The checker knows the exact class.
+        if let Some(Shape::Class(class)) = result {
+            let id = self.classes.borrow().ids.get(&class).copied();
+            if let Some(id) = id
+                && (self.is_enum(id) || self.has_object(id))
+            {
+                return Ok(Expr::after(value, self.value_of_class(id, site)));
+            }
+            if self.is_builtin_class(&class) {
+                return Ok(Expr::after(value, self.builtin_object(&class.name)));
+            }
+        }
+        let rep = value.rep();
+        let fixed = match rep {
+            Rep::Int => Some("int"),
+            Rep::Float => Some("float"),
+            Rep::Bool => Some("bool"),
+            Rep::None => Some("NoneType"),
+            Rep::Func(_) => Some("function"),
+            _ => None,
+        };
+        if let Some(name) = fixed {
+            return Ok(Expr::after(value, self.builtin_object(name)));
+        }
+        if rep == Rep::Str {
+            return Ok(self.str_type(value));
+        }
+        let shape = expr_shape(self.model(), node);
+        let classes = move |this: &Self| this.classes_of(rep, || shape.clone());
+        let found = self.reading_classes(|| classes(self));
+        if let (Rep::Object(_), [class]) = (rep, &*found.0) {
+            return Ok(self.class_of_object(*class, value));
+        }
+        let ret = Rep::Object(self.type_class());
+        self.late_call(
+            node,
+            (vec![value], ret, site),
+            found,
+            classes,
+            move |this, classes| Ok(this.type_body(rep, classes)),
+        )
+    }
+
+    /// The code of a function that gives the class of its parameter, a
+    /// value of `rep` that may be an object of each class of `classes`.
+    fn type_body(&self, rep: Rep, classes: Vec<ClassId>) -> Vec<Stmt> {
+        let give = |value: Expr| Stmt::Return(Some(value));
+        let mut body = Vec::new();
+        if matches!(rep, Rep::StrOrNone | Rep::ObjectOrNone(_) | Rep::Uniform) {
+            body.push(Stmt::If {
+                cond: Expr::IsNone(Box::new(param(0, rep))),
+                then: vec![give(self.builtin_object("NoneType"))],
+                else_: Vec::new(),
+            });
+        }
+        let str = || self.str_type(self.narrow(param(0, rep), Rep::Str, Site::NONE));
+        if rep == Rep::StrOrNone {
+            body.push(give(str()));
+        }
+        let object = || match rep {
+            Rep::ObjectOrNone(class) => Expr::Narrow {
+                value: Box::new(param(0, rep)),
+                rep: Rep::Object(class),
+            },
+            _ => param(0, rep),
+        };
+        let arms = classes.into_iter().map(|class| (class, class));
+        body.push(switch(object, arms, |class, found| {
+            vec![give(self.class_of_object(class, found))]
+        }));
+        if rep == Rep::Uniform {
+            body.extend(primitive_tests(
+                || param(0, rep),
+                |primitive| match primitive {
+                    Rep::Str => vec![give(str())],
+                    _ => vec![give(self.builtin_object(primitive_name(primitive)))],
+                },
+            ));
+        }
+        body.push(Stmt::Unreachable);
+        body
+    }
+
     /// The kind of `value` that `kind_of` of the intrinsics gives.
     pub(super) fn kind_of(&self, value: Expr) -> Expr {
         let rep = value.rep();

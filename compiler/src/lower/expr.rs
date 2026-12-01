@@ -239,6 +239,11 @@ impl<'a> Lowering<'a, '_> {
                 _ => match expr {
                     ast::Expr::Name(name) => self.load(name),
                     ast::Expr::Attribute(attr) => match &*attr.value {
+                        value if attr.attr.as_str() == "__class__" => {
+                            let site = self.site(attr.range());
+                            let result = expr_shape(self.model(), expr);
+                            self.type_of(self.expr(value)?, value, result, site)
+                        }
                         ast::Expr::Name(name) if let Some(class) = self.class_read(name) => {
                             self.class_attribute(attr, name, class)
                         }
@@ -405,6 +410,7 @@ impl<'a> Lowering<'a, '_> {
             Some("round") => self.round(call),
             Some("bool") => self.bool(call),
             Some("isinstance") => self.isinstance(call),
+            Some("type") => self.type_call(call),
             Some("float") => self.float(call),
             Some("int") => self.int(call),
             Some("str") => self.str(call),

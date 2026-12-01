@@ -128,6 +128,9 @@ pub(super) struct Classes<'a> {
     /// The function that gives the name of the class of a `str`, which is
     /// a `StrEnum` for a member.
     pub member_type_name: Option<FuncId>,
+    /// The function that gives the class of a `str`, which is a `StrEnum`
+    /// for a member.
+    pub member_type: Option<FuncId>,
     /// The classes of the program whose object of `Type` the program
     /// reads, in the order of the objects that `Type` has from the start.
     pub objects: Vec<ClassId>,

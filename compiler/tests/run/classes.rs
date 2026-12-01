@@ -1821,6 +1821,62 @@ fn a_builtin_class_is_a_value() {
     );
 }
 
+/// `type(x)` and `x.__class__` give the class of a value, which is a
+/// builtin for a value of the prelude.
+#[test]
+fn type_gives_the_class_of_a_value() {
+    same_as_cpython(
+        "type_gives_the_class_of_a_value",
+        indoc! {"
+            from dataclasses import dataclass
+            from enum import Enum, IntEnum, StrEnum
+            from typing import NamedTuple
+
+            class Cor(Enum):
+                R = 1
+
+            class N(IntEnum):
+                A = 1
+
+            class S(StrEnum):
+                P = 'p'
+
+            class A:
+                pass
+
+            class B(A):
+                pass
+
+            @dataclass
+            class D:
+                x: int
+
+            class P(NamedTuple):
+                x: int
+
+            def f(x: int) -> int:
+                return x
+
+            def go(o: object) -> object:
+                return o
+
+            def gs(s: str) -> str:
+                return s
+
+            a: A = B()
+            print(type(1), type(1.5), type(True), type('a'), type(None), type(f), type([1]), type((1, 'a')))
+            print(type({1: 2}), type({1}), type(range(3)), type(zip([1], [2])))
+            print(type(a), type(A()), type(D(1)), type(P(1)), type(Cor.R), type(N.A), type(S.P), type(Cor))
+            print(type(go(1)), type(go(True)), type(go('a')), type(go(S.P)), type(go(N.A)), type(go(None)))
+            print(type(go(a)), type(go(Cor.R)), type(go(A)), type(go(Cor)), type(gs(S.P)), type(gs('x')))
+            print(type(a) is B, type(a) is A, type(a) == B, a.__class__, a.__class__.__name__, type(type(a)))
+            print(type(a).__name__, type(go(N.A)).__name__, type(A), type(int), type(frozenset([1])))
+            print(type(map(f, [1])), type(filter(f, [1])), type(reversed([1])), type(enumerate([1])))
+            print(type({1: 2}.keys()))
+        "},
+    );
+}
+
 /// The format of a class with a spec raises in `type.__format__`.
 #[test]
 fn a_format_of_a_class_with_a_spec_raises() {
