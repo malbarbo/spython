@@ -1,7 +1,8 @@
 """The functions of `str`.
 
 A function that gives its argument unchanged gives a copy, `s[:]`. A member of a `StrEnum` is a
-`str` of its own, and the result is a plain `str`.
+`str` of its own, and the result is a plain `str`. `partition` and `rpartition` give `s` itself in
+their tuple, as CPython does.
 """
 
 from __spython_prelude__.intrinsics import (
