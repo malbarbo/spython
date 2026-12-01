@@ -67,16 +67,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let list = self.prelude_class_named("list", "List");
         let lists =
             [members, values, names, named].map(|items| self.list_from(list, items, Site::NONE));
-        let flag = Expr::Int(match self.classes.borrow().get(class).flag {
-            None => 0,
-            Some(Boundary::Strict) => 1,
-            Some(Boundary::Keep) => 2,
-        });
+        let flag = self.classes.borrow().get(class).flag;
+        let flags = [
+            Expr::Bool(flag.is_some()),
+            Expr::Bool(flag == Some(Boundary::Keep)),
+        ];
         let value = self.new_copy(
             self.enum_type(),
             std::iter::once(Expr::Str(name))
                 .chain(lists)
-                .chain([flag])
+                .chain(flags)
                 .collect(),
             Site::NONE,
         );

@@ -22,8 +22,8 @@ class EnumType[M]:
     member has a name for each later assignment of its value in the class. The names of a member
     come together in `names`, its own name first.
 
-    `flag` is 0 for an `Enum`, 1 for a `Flag`, which raises for a value with a bit of no member,
-    and 2 for an `IntFlag`, which keeps such a bit. A flag has the value of each member in `bits`
+    `flag` is `True` for a `Flag` and an `IntFlag`, and `keep` is `True` for an `IntFlag`, which
+    keeps a bit of no member where a `Flag` raises. A flag has the value of each member in `bits`
     and its own name in `canonical`, and `by_value` keeps each pseudo-member that a value makes.
     The iteration of the class gives the members of `singles`, which have a single bit."""
 
@@ -32,7 +32,8 @@ class EnumType[M]:
     values: List[object]
     by_name: Dict[str, M]
     by_value: Dict[object, M]
-    flag: int
+    flag: bool
+    keep: bool
     bits: List[int]
     canonical: List[str]
     singles: List[M]
@@ -47,7 +48,8 @@ class EnumType[M]:
         values: List[object],
         names: List[str],
         named: List[M],
-        flag: int,
+        flag: bool,
+        keep: bool,
     ) -> None:
         self.name = name
         self.members = members
@@ -61,13 +63,14 @@ class EnumType[M]:
         self.by_name = by_name
         self.by_value = by_value
         self.flag = flag
+        self.keep = keep
         bits: List[int] = List()
         canonical: List[str] = List()
         singles: List[M] = List()
         flag_mask = 0
         singles_mask = 0
         # The own name of a member comes first among its names.
-        if flag != 0:
+        if flag:
             j = 0
             for i in range(len(members)):
                 b = as_int(values[i])
@@ -91,12 +94,12 @@ class EnumType[M]:
         return True
 
     def __len__(self) -> int:
-        if self.flag != 0:
+        if self.flag:
             return len(self.singles)
         return len(self.members)
 
     def iter(self) -> ListIter[M]:
-        if self.flag != 0:
+        if self.flag:
             return self.singles.iter()
         return self.members.iter()
 
@@ -106,7 +109,7 @@ class EnumType[M]:
         `int` is in a flag when it is the value of a member or a valid value, as `_missing_` finds."""
         if self.is_member(x):
             return True
-        if self.flag != 0 and kind_of(x) != 0 and kind_of(x) <= 2:
+        if self.flag and kind_of(x) != 0 and kind_of(x) <= 2:
             if self.by_value.get_or_none(x) is not None:
                 return True
             return self.fits(self.exact(x))
@@ -117,7 +120,7 @@ class EnumType[M]:
 
     def call(self, value: object) -> M:
         """The member that `Cor(value)` gives. The class has members."""
-        if self.flag != 0:
+        if self.flag:
             return self.flag_new(value)
         return self.new(value)
 
@@ -144,7 +147,7 @@ class EnumType[M]:
         return False
 
     def __repr__(self) -> str:
-        if self.flag != 0:
+        if self.flag:
             return "<flag '" + self.name + "'>"
         return "<enum '" + self.name + "'>"
 
@@ -176,7 +179,7 @@ class EnumType[M]:
     def invert(self, value: int) -> M:
         """`~member` for a member of the flag with `value`, as `Flag.__invert__` gives it. A
         `Flag` keeps only the bits of its members with a single bit."""
-        if self.flag == 2:
+        if self.keep:
             return self.flag_of(~value)
         return self.flag_of(self.singles_mask & ~value)
 
@@ -190,7 +193,7 @@ class EnumType[M]:
     def fits(self, value: int) -> bool:
         """Returns `True` if `value` is a valid value of the flag, `False` otherwise. A `Flag`
         takes only the bits of its members, and an `IntFlag` takes each `int`."""
-        return self.flag == 2 or self.in_bits(value)
+        return self.keep or self.in_bits(value)
 
     def in_bits(self, value: int) -> bool:
         """Returns `True` if `value` has only the bits of the members, `False` otherwise. A
@@ -206,7 +209,7 @@ class EnumType[M]:
         one bit, so a valid value of a `Flag` has no bit outside its members."""
         all_bits = self.all_bits
         if not self.in_bits(value):
-            if self.flag == 1:
+            if not self.keep:
                 flag_mask = self.flag_mask
                 max_bits = max(bit_length(value), bit_length(flag_mask))
                 raise ValueError(
