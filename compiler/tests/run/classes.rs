@@ -4054,6 +4054,62 @@ fn id_of_an_object_stays_the_same() {
     );
 }
 
+/// The number of structs in the module of `source` whose fields start
+/// with the id of the class and the identity of the object, which only the
+/// field of the identity makes mutable.
+fn structs_with_identity(source: &str) -> usize {
+    use wasmparser::{CompositeInnerType, Parser, Payload, StorageType, ValType};
+
+    let module = compile(source, Path::new("identity.py")).expect("the program compiled");
+    let mut count = 0;
+    for payload in Parser::new(0).parse_all(&module.bytes) {
+        if let Payload::TypeSection(reader) = payload.expect("a valid module") {
+            for group in reader {
+                for ty in group.expect("a rec group").types() {
+                    if let CompositeInnerType::Struct(ty) = &ty.composite_type.inner
+                        && let [id, identity, ..] = &ty.fields[..]
+                        && id.element_type == StorageType::Val(ValType::I32)
+                        && !id.mutable
+                        && identity.element_type == StorageType::Val(ValType::I32)
+                        && identity.mutable
+                    {
+                        count += 1;
+                    }
+                }
+            }
+        }
+    }
+    count
+}
+
+/// Only the objects of a class whose identity the program asks for have
+/// the field of the identity. The `repr` of a list gives the `repr` of
+/// each class, and the default `repr` of `P` writes its address, but the
+/// `repr` of the dataclass and of the list asks for no identity. The
+/// fields of the classes hold `str`s, so no other field is a mutable `i32`.
+#[test]
+fn only_a_class_whose_identity_the_program_asks_for_has_the_field() {
+    let program = |line: &str| {
+        formatdoc! {"
+            from dataclasses import dataclass
+
+            class P:
+                def __init__(self, s: str) -> None:
+                    self.s = s
+
+            @dataclass(frozen=True)
+            class D:
+                s: str
+
+            p = P('a')
+            print(p.s, D('b'), [1, 2])
+            {line}
+        "}
+    };
+    assert_eq!(structs_with_identity(&program("")), 1);
+    assert_eq!(structs_with_identity(&program("print(id(D('c')) % 16)")), 2);
+}
+
 /// CPython shares an `int`, a `str`, a tuple, a `frozenset` or a `range`
 /// between equal values in ways that the compiler does not follow, and a
 /// value of `object` or of a union with `None` may be one of them. A

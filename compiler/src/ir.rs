@@ -31,9 +31,36 @@ pub(crate) struct Program {
     /// The base of each `IntEnum`, whose objects are `int`s of the uniform
     /// value with the value of their field `value`.
     pub int_member: Option<ClassId>,
-    /// Whether the program asks for the identity of an object, which then
-    /// gives each object a field for it.
-    pub identity: bool,
+    /// The objects that have a field for their identity, which the program
+    /// asks for.
+    pub identity: Identity,
+}
+
+/// The objects that have a field for their identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Identity {
+    /// The objects of the classes that descend from these roots, directly
+    /// or not. No object has the field when the list is empty.
+    Roots(Vec<ClassId>),
+    /// Every object, because the program asks for the identity of a
+    /// uniform value, whose class it does not know.
+    All,
+}
+
+impl Identity {
+    /// Marks the objects of the classes that descend from `root`, or every
+    /// object when `root` is `None`.
+    pub fn mark(&mut self, root: Option<ClassId>) {
+        match (self, root) {
+            (Identity::All, _) => {}
+            (Identity::Roots(roots), Some(root)) => {
+                if !roots.contains(&root) {
+                    roots.push(root);
+                }
+            }
+            (this, None) => *this = Identity::All,
+        }
+    }
 }
 
 pub(crate) struct SiteFrame {

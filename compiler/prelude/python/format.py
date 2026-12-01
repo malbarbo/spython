@@ -8,7 +8,6 @@ from __spython_prelude__.intrinsics import (
     code_point,
     decimal_value,
     float_digits,
-    identity,
     plain,
     stop,
     type_name,
@@ -496,11 +495,12 @@ def format_str(s: str, text: str) -> str:
     return padded(spec, s, len(s))
 
 
-def address(x: object) -> str:
-    """The address of the object `x` that its default `repr` writes. The address is 16 times the
-    identity of `x`, so its hexadecimal digits are the ones of the identity and a 0, and the text
-    needs no number past 31 bits."""
-    return in_base(identity(x), 4, 120) + "0"
+def address(number: int) -> str:
+    """The address that the default `repr` of an object writes, from the identity `number` of the
+    object. The address is 16 times the identity, so its hexadecimal digits are the ones of the
+    identity and a 0, and the text needs no number past 31 bits. The caller takes the identity of
+    an object of its class, so only the objects of that class need a field for it."""
+    return in_base(number, 4, 120) + "0"
 
 
 def format_object(name: str, text: str) -> None:

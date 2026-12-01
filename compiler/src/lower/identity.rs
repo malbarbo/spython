@@ -36,7 +36,11 @@ impl Lowering<'_, '_> {
     /// The identity of `object`, an object or a uniform value that holds
     /// one, which stops the program at `site` when it runs out of numbers.
     pub(super) fn identity(&self, object: Expr, site: Site) -> Expr {
-        self.identity.set(true);
+        let root = match object.rep() {
+            Rep::Object(class) => Some(self.classes.borrow().root(class)),
+            _ => None,
+        };
+        self.identity.borrow_mut().mark(root);
         Expr::Identity {
             object: Box::new(object),
             site,

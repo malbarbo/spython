@@ -20,8 +20,8 @@ use super::runtime::host::{Capture, Host};
 use crate::cpython::{Class, MATH_DOMAIN_ERROR, MEMORY_ERROR, Message, STR_INDEX_OUT_OF_RANGE};
 use crate::ir::{
     ArithOp, ArrayId, ArrayType, BitOp, Capture as CaptureOf, Case, Choice, ClassId, CmpOp,
-    CodePointSet, DivOp, FloatFunc2, FloatOp, FuncType, FuncTypeId, Literal, MathFunc, MathFunc2,
-    Rep, SiteFrame, UserClass,
+    CodePointSet, DivOp, FloatFunc2, FloatOp, FuncType, FuncTypeId, Identity, Literal, MathFunc,
+    MathFunc2, Rep, SiteFrame, UserClass,
 };
 use array::ArrayRepr;
 use float::FloatRepr;
@@ -96,8 +96,12 @@ pub(crate) struct Reprs {
     /// of `None`, a number or a `str` of a union.
     hash_uniform: Option<FuncIdx>,
     /// `(func (param (ref null $Obj)) (result i32))`, which gives the
-    /// identity of an object.
-    identity: Option<FuncIdx>,
+    /// identity of an object, by the root of the classes whose objects it
+    /// takes, or `None` when it takes every object.
+    identities: HashMap<Option<ClassId>, FuncIdx>,
+    /// The global of the last identity given, which the functions of
+    /// `identities` share.
+    identity_last: Option<GlobalIdx>,
     /// `(func (param (ref null eq)) (result i32))`, which tells whether
     /// the `repr` of an object runs.
     in_repr: Option<FuncIdx>,
@@ -149,8 +153,8 @@ pub(crate) struct Types<'p> {
     pub cells: &'p [Rep],
     /// The base of each `IntEnum`.
     pub int_member: Option<ClassId>,
-    /// Whether the program asks for the identity of an object.
-    pub identity: bool,
+    /// The objects that have a field for their identity.
+    pub identity: &'p Identity,
 }
 
 /// The field `value` of a member of an `IntEnum`, after `name`.
@@ -203,7 +207,8 @@ impl Reprs {
             str_uniform: None,
             truth_uniform: None,
             hash_uniform: None,
-            identity: None,
+            identities: HashMap::new(),
+            identity_last: None,
             compare_uniform: None,
             uniform_eqs: HashMap::new(),
             in_repr: None,
@@ -242,10 +247,12 @@ impl Reprs {
                     .collect()
             })
             .collect();
-        let structs: Vec<Composite> = (classes.iter().zip(&empty_fields))
-            .map(|(class, fields)| {
+        let structs: Vec<Composite> = (classes.iter().zip(&empty_fields).zip(0..))
+            .map(|((class, fields), i)| {
                 let types: Vec<ValType> = fields.iter().map(|(ty, _)| *ty).collect();
-                reprs.layout.class_struct(&types, class.mutable)
+                reprs
+                    .layout
+                    .class_struct(ClassId::new(i), &types, class.mutable)
             })
             .collect();
         reprs.empty_fields = empty_fields;
@@ -429,11 +436,11 @@ impl Reprs {
             }
             // No class has the id -1.
             Rep::Uniform => {
-                self.header(&mut ins, -1);
+                self.header(&mut ins, None);
                 ins.struct_new(self.layout.root());
             }
             Rep::Object(class) | Rep::ObjectOrNone(class) => {
-                self.header(&mut ins, self.layout.id(class));
+                self.header(&mut ins, Some(class));
                 for (ty, _) in self.empty_fields.get(class.index()).expect("a class") {
                     zero(&mut ins, *ty, str);
                 }
@@ -501,7 +508,7 @@ impl Reprs {
         fields: &[Literal],
         texts: &mut impl Iterator<Item = GlobalIdx>,
     ) {
-        self.header(ins, self.layout.id(class));
+        self.header(ins, Some(class));
         for field in fields {
             self.literal(ins, field, texts);
         }
@@ -738,38 +745,48 @@ impl Reprs {
     /// Pushes the id of `class` and the identity that a new object has,
     /// which a new object of `class` takes before its fields.
     pub fn push_class_id(&self, f: &mut FuncState, class: ClassId) {
-        self.header(&mut f.ins(), self.layout.id(class));
+        self.header(&mut f.ins(), Some(class));
     }
 
     /// Pops an object of `rep`, an object or a uniform value that holds an
     /// object, and pushes its identity as an `int`.
     pub fn identity(&mut self, m: &mut ModuleState, f: &mut FuncState, rep: Rep) {
-        let root = self.layout.root();
-        match rep {
-            Rep::Object(_) => {}
+        let root = match rep {
+            Rep::Object(class) if !self.layout.has_identity(None) => {
+                Some(self.layout.root_of(class))
+            }
+            Rep::Object(_) => None,
             Rep::Uniform => {
-                f.ins().ref_cast(root.heap_type(), false);
+                f.ins().ref_cast(self.layout.root().heap_type(), false);
+                None
             }
             rep => unreachable!("the identity of {rep:?}"),
-        }
-        let func = match self.identity {
-            Some(func) => func,
+        };
+        let func = match self.identities.get(&root) {
+            Some(func) => *func,
             None => {
-                let func = self.add_identity(m);
-                self.identity = Some(func);
+                let func = self.add_identity(m, root);
+                self.identities.insert(root, func);
                 func
             }
         };
         f.ins().call(func);
     }
 
-    /// The function of [`Self::identity`]. The global holds the last
-    /// number given, and the check of an `int` stops the program at a
+    /// The function of [`Self::identity`] for the objects of the classes
+    /// that descend from `root`, or for every object when `root` is
+    /// `None`. The global holds the last number given, which every such
+    /// function shares, and the check of an `int` stops the program at a
     /// number outside 31 bits, which would not fit in the result.
-    fn add_identity(&self, m: &mut ModuleState) -> FuncIdx {
-        let root = self.layout.root();
-        let field = self.layout.identity_field();
-        let last = m.global(ValType::I32, &ConstExpr::i32_const(0));
+    fn add_identity(&mut self, m: &mut ModuleState, root: Option<ClassId>) -> FuncIdx {
+        let root = match root {
+            Some(class) => self.layout.class(class),
+            None => self.layout.root(),
+        };
+        let field = Layout::IDENTITY;
+        let last = *self
+            .identity_last
+            .get_or_insert_with(|| m.global(ValType::I32, &ConstExpr::i32_const(0)));
         let ty = m.func_type(&[root.ref_to(true)], &[self.int_type()]);
         let mut f = FuncState::new(1);
         let object = f.param(0);
@@ -797,11 +814,12 @@ impl Reprs {
         m.add_func(ty, f.finish())
     }
 
-    /// Pushes the fields of the root of a new object whose class has the
-    /// id `id`. The object has no identity until the program asks for it.
-    fn header(&self, ins: &mut Ins, id: i32) {
-        ins.i32_const(id);
-        if self.layout.has_identity() {
+    /// Pushes the fields before the fields of the class of a new object of
+    /// `class`, or of the root with the id -1 when `class` is `None`. The
+    /// object has no identity until the program asks for it.
+    fn header(&self, ins: &mut Ins, class: Option<ClassId>) {
+        ins.i32_const(class.map_or(-1, |class| self.layout.id(class)));
+        if self.layout.has_identity(class) {
             ins.i32_const(0);
         }
     }
@@ -927,7 +945,7 @@ impl Reprs {
     /// the fields of the root, and how the place shows that its field has
     /// no value.
     fn place(&self, class: ClassId, slot: u32) -> &(ValType, Option<Absent>) {
-        let place = (slot - self.layout.header()) as usize;
+        let place = (slot - self.layout.header(class)) as usize;
         (self.empty_fields.get(class.index()))
             .and_then(|fields| fields.get(place))
             .expect("a place of the struct")
@@ -935,7 +953,7 @@ impl Reprs {
 
     /// [`Self::place`], to change.
     fn place_mut(&mut self, class: ClassId, slot: u32) -> &mut (ValType, Option<Absent>) {
-        let place = (slot - self.layout.header()) as usize;
+        let place = (slot - self.layout.header(class)) as usize;
         (self.empty_fields.get_mut(class.index()))
             .and_then(|fields| fields.get_mut(place))
             .expect("a place of the struct")

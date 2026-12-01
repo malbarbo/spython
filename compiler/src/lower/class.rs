@@ -382,6 +382,14 @@ impl<'a> Classes<'a> {
         std::iter::successors(Some(class), |class| self.get(*class).base)
     }
 
+    /// The class without a base that `class` descends from, or `class`
+    /// itself when it has no base.
+    pub fn root(&self, class: ClassId) -> ClassId {
+        self.chain(class)
+            .last()
+            .expect("the chain starts at the class")
+    }
+
     /// The classes that are `class` or descend from it, in the order of
     /// their ids.
     pub fn descendants(&self, class: ClassId) -> Vec<ClassId> {
@@ -4106,8 +4114,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let name = def.name.to_string();
         if kind == Kind::Plain {
-            let object = widen(own(class), Rep::Uniform);
-            let address = self.prelude_call_at("format", "address", vec![object], Site::NONE)?;
+            let number = self.identity(own(class), Site::NONE);
+            let address = self.prelude_call_at("format", "address", vec![number], Site::NONE)?;
             let body = vec![Stmt::Return(Some(Expr::Join {
                 parts: vec![
                     Expr::Str(format!("<__main__.{name} object at ")),

@@ -5,7 +5,7 @@ next item, or `False` past the last one, without an exception."""
 from typing import Callable  # noqa: UP035
 
 from __spython_prelude__.format import address
-from __spython_prelude__.intrinsics import same, unset
+from __spython_prelude__.intrinsics import identity, same, unset
 
 
 class Iter[T]:
@@ -32,7 +32,7 @@ class Iter[T]:
 
     def __repr__(self) -> str:
         """The `repr` of `object`."""
-        return "<" + self.type_name() + " object at " + address(self) + ">"
+        return "<" + self.type_name() + " object at " + address(identity(self)) + ">"
 
 
 class StrIter(Iter[str]):

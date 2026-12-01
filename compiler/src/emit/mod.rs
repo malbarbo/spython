@@ -63,7 +63,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
             closures: &closures,
             cells: &cells,
             int_member: program.int_member,
-            identity: program.identity,
+            identity: &program.identity,
         },
     );
     let vars = program

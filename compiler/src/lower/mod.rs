@@ -51,8 +51,8 @@ use ty_python_semantic::{Db, HasType, SemanticModel};
 
 use crate::cpython::traceback::{self, FileLines};
 use crate::ir::{
-    ArrayId, ArrayType, Binding, ClassId, Expr, Func, FuncId, FuncType, FuncTypeId, Import,
-    ImportId, Place, Program, Rep, Site, SiteFrame, Stmt, Var, VarId,
+    ArrayId, ArrayType, Binding, ClassId, Expr, Func, FuncId, FuncType, FuncTypeId, Identity,
+    Import, ImportId, Place, Program, Rep, Site, SiteFrame, Stmt, Var, VarId,
 };
 use crate::{Docstring, Error, Unsupported};
 use capture::Captures;
@@ -121,7 +121,7 @@ pub(crate) fn lower(
         set_use: Cell::new(None),
         uniform_repr: Cell::new(false),
         not_implemented: RefCell::default(),
-        identity: Cell::new(false),
+        identity: RefCell::new(Identity::Roots(Vec::new())),
         converting: Cell::new(None),
         object_str: Cell::new(false),
         annotation: Cell::new(None),
@@ -217,7 +217,7 @@ pub(crate) fn lower(
         sites: lowering.sites.into_inner(),
         str_repr,
         int_member,
-        identity: lowering.identity.get(),
+        identity: lowering.identity.into_inner(),
     })
 }
 
@@ -479,8 +479,8 @@ struct Lowering<'a, 'db> {
     /// The methods of an operator that may give `NotImplemented`, each a
     /// method of a name that a class of its hierarchy returns it from.
     not_implemented: RefCell<HashSet<FuncId>>,
-    /// Whether the program asks for the identity of an object.
-    identity: Cell<bool>,
+    /// The objects whose identity the program asks for.
+    identity: RefCell<Identity>,
     /// The range of the innermost call or subscript being lowered, which
     /// CPython marks when it converts an operand by `__index__` or
     /// `__float__`.
