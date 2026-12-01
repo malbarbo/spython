@@ -308,27 +308,40 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .collect::<Vec<_>>()
             },
             |this, classes| {
-                let mut body = Vec::new();
+                let none = || {
+                    let none = this.coerce(Expr::None, Rep::StrOrNone);
+                    Stmt::Return(Some(none.expect("None as a str or None")))
+                };
+                let mut body = vec![Stmt::If {
+                    cond: Expr::Not(Box::new(Expr::IsOwnStr(Box::new(param(0, Rep::Str))))),
+                    then: vec![none()],
+                    else_: Vec::new(),
+                }];
+                // A member is rare, so the function of a class runs again
+                // for one, which keeps the code free of a local.
                 for class in classes {
+                    let member = generated_call(
+                        this.str_member_of(class),
+                        vec![param(0, Rep::Str)],
+                        Rep::ObjectOrNone(class),
+                        Site::NONE,
+                    );
+                    let object = this.member_object(param(0, Rep::Str), class, Site::NONE);
                     let repr = this.class_conversion(class, true);
-                    let count = this.classes.borrow().get(class).members.len();
-                    for i in 0..count {
-                        let member = Expr::Member {
-                            class,
-                            member: u32::try_from(i).expect("fewer than 2^32 members"),
-                        };
-                        let text = generated_call(repr, vec![member], Rep::Str, Site::NONE);
-                        body.push(Stmt::If {
-                            cond: this.same_str(param(0, Rep::Str), this.member_value(class, i)),
-                            then: vec![Stmt::Return(Some(
-                                this.coerce(text, Rep::StrOrNone).expect("a str or None"),
-                            ))],
-                            else_: Vec::new(),
-                        });
-                    }
+                    let text = generated_call(repr, vec![object], Rep::Str, Site::NONE);
+                    body.push(Stmt::If {
+                        cond: Expr::IsInstance {
+                            value: Box::new(member),
+                            rep: Some(Rep::Object(class)),
+                            check: None,
+                        },
+                        then: vec![Stmt::Return(Some(
+                            this.coerce(text, Rep::StrOrNone).expect("a str or None"),
+                        ))],
+                        else_: Vec::new(),
+                    });
                 }
-                let none = this.coerce(Expr::None, Rep::StrOrNone);
-                body.push(Stmt::Return(Some(none.expect("None as a str or None"))));
+                body.push(none());
                 Ok(body)
             },
         );
