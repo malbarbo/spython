@@ -3,7 +3,7 @@ an `int`, a `float` and a `str` with it, for `format`, an f-string and `str.form
 `float` come from `float_digits`, which gives what `_Py_dg_dtoa` gives `format_float_short` in
 `Python/pystrtod.c`. A character of a format is its code point here, and 0 stands for none."""
 
-from __spython_prelude__.builtins import in_base
+from __spython_prelude__.builtins import hex, in_base
 from __spython_prelude__.intrinsics import (
     code_point,
     decimal_value,
@@ -500,7 +500,7 @@ def default_repr(name: str, number: int) -> str:
     address is 16 times the identity, so its hexadecimal digits are the ones of the identity and
     a 0, and the text needs no number past 31 bits. The caller takes the identity of an object of
     its class, so only the objects of that class need a field for it."""
-    return "<" + name + " object at " + in_base(number, 4, 120) + "0>"
+    return "<" + name + " object at " + hex(number) + "0>"
 
 
 def format_object(name: str, text: str) -> None:
