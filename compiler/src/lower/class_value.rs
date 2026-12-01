@@ -1,13 +1,15 @@
 //! A class as a value, which is an object of the class `Type` of the
 //! prelude.
 
+use std::collections::HashMap;
+
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::HasType;
 use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
 use super::call::is_builtins;
-use super::class::{Kind, generated_call, load_global, widen};
+use super::class::{Kind, Objects, generated_call, load_global, widen};
 use super::{Error, Lowering, read, unsupported};
 use crate::cpython::Class;
 use crate::ir::{ClassId, Expr, Literal, Place, Rep, Site, Stmt};
@@ -426,15 +428,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let type_class = self.type_class();
         let mut classes = self.classes.borrow_mut();
         classes.instantiated.insert(type_class);
-        classes.type_class = Some(type_class);
-        let objects = &mut classes.objects;
-        let index = match objects.iter().position(|object| *object == class) {
-            Some(index) => index,
-            None => {
-                objects.push(class);
-                objects.len() - 1
-            }
-        };
+        let objects = classes.objects.get_or_insert_with(|| Objects {
+            type_class,
+            classes: Vec::new(),
+            index: HashMap::new(),
+        });
+        let next = objects.classes.len();
+        let index = *objects.index.entry(class).or_insert(next);
+        if index == next {
+            objects.classes.push(class);
+        }
         Expr::member(type_class, index)
     }
 }

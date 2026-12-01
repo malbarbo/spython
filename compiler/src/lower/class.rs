@@ -131,17 +131,25 @@ pub(super) struct Classes<'a> {
     /// The function that gives the class of a `str`, which is a `StrEnum`
     /// for a member.
     pub member_type: Option<FuncId>,
-    /// The classes of the program whose object of `Type` the program
-    /// reads, in the order of the objects that `Type` has from the start.
-    pub objects: Vec<ClassId>,
-    /// The copy of `Type`, once the program reads the object of a class.
-    pub type_class: Option<ClassId>,
+    /// The objects of `Type` for the classes of the program, once the
+    /// program reads one.
+    pub objects: Option<Objects>,
     /// The function that gives the table of the objects of the builtin
     /// classes, once the program reads one.
     pub builtins: Option<FuncId>,
     /// The function of the intrinsic `new_member`, which makes a
     /// pseudo-member of a flag.
     pub new_member: Option<FuncId>,
+}
+
+/// The classes of the program whose object of `Type` the program reads.
+pub(super) struct Objects {
+    /// The copy of `Type`, whose members are the objects.
+    pub type_class: ClassId,
+    /// The classes, in the order of the members of `Type`.
+    pub classes: Vec<ClassId>,
+    /// The index of each class of `classes`.
+    pub index: HashMap<ClassId, usize>,
 }
 
 /// What a call through a value of a class calls.
@@ -455,10 +463,12 @@ impl<'a> Classes<'a> {
                 .expect("a chain has its class")
                 .index()
         };
-        let type_class = self.type_class;
-        let objects: Vec<Vec<Literal>> = (self.objects.iter())
-            .map(|class| object_literals(*class, self.get(*class).name()))
-            .collect();
+        let objects = self.objects.as_ref().map(|objects| {
+            let literals: Vec<Vec<Literal>> = (objects.classes.iter())
+                .map(|class| object_literals(*class, self.get(*class).name()))
+                .collect();
+            (objects.type_class, literals)
+        });
         let mut plain_tree = vec![false; self.list.len()];
         for (id, class) in self.list.iter().enumerate() {
             if class.kind == Kind::Plain {
@@ -528,9 +538,9 @@ impl<'a> Classes<'a> {
                 tuple_eq: self.uniform_eqs.get(&ClassId::new(id)).copied(),
             })
             .collect();
-        if let Some(type_class) = type_class {
+        if let Some((type_class, literals)) = objects {
             let declared = classes.get_mut(type_class.index()).expect("the class Type");
-            declared.members = objects;
+            declared.members = literals;
         }
         classes
     }
