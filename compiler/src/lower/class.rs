@@ -131,6 +131,9 @@ pub(super) struct Classes<'a> {
     /// The function that gives the table of the objects of the builtin
     /// classes, once the program reads one.
     pub builtins: Option<FuncId>,
+    /// The function that gives the object of each builtin class that the
+    /// program names, by the name.
+    pub builtin_objects: HashMap<String, FuncId>,
     /// The function of the intrinsic `new_member`, which makes a
     /// pseudo-member of a flag.
     pub new_member: Option<FuncId>,

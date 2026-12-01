@@ -369,9 +369,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The object of `Type` for the builtin class `name`, which the table
-    /// of `Builtins` of the prelude makes on the first read of the name.
+    /// of `Builtins` of the prelude makes on the first read of the name. A
+    /// global keeps it, so a later read skips the table.
     pub(super) fn builtin_object(&self, name: &str) -> Expr {
-        self.builtin_named(Expr::Str(name.to_owned()))
+        let rep = Rep::Object(self.type_class());
+        let cached = self.classes.borrow().builtin_objects.get(name).copied();
+        let func = match cached {
+            Some(func) => func,
+            None => {
+                let func = self.reserve(Vec::new(), rep);
+                (self.classes.borrow_mut().builtin_objects).insert(name.to_owned(), func);
+                let object = self.builtin_named(Expr::Str(name.to_owned()));
+                self.define_lazy_global(func, rep, object);
+                func
+            }
+        };
+        generated_call(func, Vec::new(), rep, Site::NONE)
     }
 
     /// [`Self::builtin_object`] for the name that `name` gives.
