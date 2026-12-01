@@ -1101,12 +1101,7 @@ fn a_member_of_a_str_enum_has_the_methods_of_its_class() {
 /// The message of an error writes the `repr` of the member.
 #[test]
 fn an_error_with_a_member_of_a_str_enum_writes_its_repr() {
-    for line in [
-        "int(S.P)",
-        "float(S.P)",
-        "d: dict[str, int] = {}\nd[S.P]",
-        "S('x')",
-    ] {
+    for line in ["int(S.P)", "float(S.P)", "{'q': 1}[S.P]", "S('x')"] {
         same_as_cpython(
             "an_error_with_a_member_of_a_str_enum_writes_its_repr",
             &formatdoc! {r#"
