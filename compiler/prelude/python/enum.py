@@ -151,10 +151,8 @@ class EnumType[M]:
             return False
         if not isinstance(x, str):
             return True
-        for member in self.members:
-            if same(member, x):
-                return True
-        return False
+        member = self.by_value.get_or_none(x)
+        return member is not None and same(member, x)
 
     def __repr__(self) -> str:
         if self.flag:
