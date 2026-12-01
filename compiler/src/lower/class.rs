@@ -2822,10 +2822,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .iter()
             .position(|member| member.is_named(&attr.attr));
         let value = match member {
-            Some(member) => Expr::Member {
-                class,
-                member: u32::try_from(member).expect("fewer than 2^32 members"),
-            },
+            Some(member) => Expr::member(class, member),
             None => {
                 let inherited = (self.classes.borrow())
                     .inherited(class, attr.attr.as_str())

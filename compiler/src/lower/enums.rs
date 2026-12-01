@@ -120,10 +120,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         Ok(Expr::Block {
             stmts: vec![Stmt::Expr(self.expr(value)?)],
-            value: Box::new(Expr::Member {
-                class,
-                member: u32::try_from(member).expect("fewer than 2^32 members"),
-            }),
+            value: Box::new(Expr::member(class, member)),
         })
     }
 
@@ -217,10 +214,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `class`. A member of an `IntEnum` is a uniform value, and a member of
     /// a `StrEnum` is the `str` of its field `own`.
     pub(super) fn member_value(&self, class: ClassId, member: usize) -> Expr {
-        let object = Expr::Member {
-            class,
-            member: u32::try_from(member).expect("fewer than 2^32 members"),
-        };
+        let object = Expr::member(class, member);
         if self.is_str_enum(class) {
             return self.field_at(object, class, OWN);
         }
@@ -273,10 +267,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             cond: self.same_str(param(0, Rep::Str), self.member_value(class, i)),
             then: vec![Stmt::Return(Some(
                     self.coerce(
-                        Expr::Member {
-                            class,
-                            member: u32::try_from(i).expect("fewer than 2^32 members"),
-                        },
+                        Expr::member(class, i),
                         rep,
                     )
                     .expect("a member as an object or None"),
@@ -724,10 +715,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     })
                 })
                 .collect::<Result<Vec<_>, Error>>()?;
-            let member = Expr::Member {
-                class,
-                member: u32::try_from(i).expect("fewer than 2^32 members"),
-            };
+            let member = Expr::member(class, i);
             stmts.push(Stmt::Expr(self.call_own(func, member, args, site)));
         }
         Ok(stmts)

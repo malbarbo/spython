@@ -1581,6 +1581,14 @@ impl Rep {
 impl Expr {
     /// `value` after `stmts`, which is `value` alone when there is no
     /// statement.
+    /// The member at `member` of `class`, an `Enum`.
+    pub fn member(class: ClassId, member: usize) -> Expr {
+        Expr::Member {
+            class,
+            member: u32::try_from(member).expect("fewer than 2^32 members"),
+        }
+    }
+
     pub fn block(stmts: Vec<Stmt>, value: Expr) -> Expr {
         if stmts.is_empty() {
             return value;
