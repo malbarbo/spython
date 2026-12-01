@@ -188,6 +188,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// otherwise. A value of `type[A]` may hold a class that descends from
     /// `A`.
     pub(super) fn class_value_of(&self, node: &ast::Expr) -> Option<(ClassId, bool)> {
+        if self.in_prelude() {
+            return None;
+        }
         let (class, exact) = match expr_shape(self.model(), node)? {
             Shape::Class(class) => (class, true),
             Shape::SubclassOf(class) => (class, false),
