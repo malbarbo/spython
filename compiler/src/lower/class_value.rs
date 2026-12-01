@@ -13,7 +13,7 @@ use crate::cpython::Class;
 use crate::ir::{ClassId, Expr, Literal, Place, Rep, Site, Stmt};
 
 /// The attributes of a class that its object of `Type` holds.
-const TYPE_FIELDS: [&str; 3] = ["__name__", "__qualname__", "__module__"];
+pub(super) const TYPE_FIELDS: [&str; 3] = ["__name__", "__qualname__", "__module__"];
 
 impl<'a, 'db> Lowering<'a, 'db> {
     /// The copy of `Type` of the prelude, the class of a class as a value.
@@ -73,14 +73,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// Returns `true` if `attr` is an attribute of `class` that its object
-    /// of `Type` holds, `false` otherwise. A class that assigns the name
-    /// itself keeps its own.
+    /// of `Type` holds, `false` otherwise.
     pub(super) fn is_type_field(&self, attr: &ast::ExprAttribute, class: ClassId) -> bool {
-        TYPE_FIELDS.contains(&attr.attr.as_str())
-            && (self.has_object(class) || self.is_enum(class))
-            && (self.classes.borrow())
-                .inherited(class, attr.attr.as_str())
-                .is_none()
+        TYPE_FIELDS.contains(&attr.attr.as_str()) && (self.has_object(class) || self.is_enum(class))
     }
 
     /// The value of `attr`, an attribute that [`Self::is_type_field`]

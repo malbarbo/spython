@@ -19,7 +19,7 @@ use ty_python_semantic::types::lowering::{
 };
 
 use super::call::is_module;
-use super::class_value::object_literals;
+use super::class_value::{TYPE_FIELDS, object_literals};
 use super::closure::return_body;
 use super::enums::{NAME, VALUE};
 use super::expr::int_literal;
@@ -1797,6 +1797,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let Some(name) = attribute_name(stmt) else {
                 continue;
             };
+            // CPython gives the class itself one of these names from the
+            // body, and its objects and subclasses another.
+            if TYPE_FIELDS.contains(&name.id.as_str()) && !self.in_prelude() {
+                return Err(unsupported(stmt, "an assignment to this name in a class"));
+            }
             if kind != Kind::Plain
                 && !matches!(stmt, ast::Stmt::AnnAssign(node) if self.is_class_var(node))
             {

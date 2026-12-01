@@ -2260,6 +2260,27 @@ fn an_assignment_to_an_attribute_of_a_class_value_is_unsupported() {
     }
 }
 
+/// A body of a class that assigns `__name__`, `__qualname__` or
+/// `__module__` is unsupported.
+#[test]
+fn an_assignment_to_the_name_of_a_class_in_its_body_is_unsupported() {
+    for line in [
+        "__name__: str = 'n'",
+        "__qualname__: str = 'q'",
+        "__module__: str = 'm'",
+    ] {
+        assert_eq!(
+            unsupported(&formatdoc! {"
+                class C:
+                    {line}
+
+                print(C)
+            "}),
+            "an assignment to this name in a class"
+        );
+    }
+}
+
 /// `cls` in a `classmethod` is the class as a value.
 #[test]
 fn cls_is_the_class_as_a_value() {
