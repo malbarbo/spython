@@ -959,10 +959,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     Rep::Uniform if self.is_number_union(arg) => {
                         self.prelude_call(call, "number", "as_float", vec![lowered])
                     }
+                    Rep::Object(_) => {
+                        let site = self.site(call.range());
+                        let names = ["__float__", "__index__"];
+                        self.number_of(lowered, &names, Rep::Float, site)
+                            .ok_or_else(|| unsupported(arg, "float of this type"))
+                    }
                     Rep::None
                     | Rep::StrOrNone
                     | Rep::Uniform
-                    | Rep::Object(_)
                     | Rep::ObjectOrNone(_)
                     | Rep::Array(_)
                     | Rep::Hash
@@ -1079,10 +1084,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     Rep::Uniform if self.is_number_union(arg) => {
                         self.prelude_call(call, "number", "as_int", vec![lowered])
                     }
+                    Rep::Object(_) => {
+                        let site = self.site(call.range());
+                        self.number_of(lowered, &["__int__", "__index__"], Rep::Int, site)
+                            .ok_or_else(|| unsupported(arg, "int of this type"))
+                    }
                     Rep::None
                     | Rep::StrOrNone
                     | Rep::Uniform
-                    | Rep::Object(_)
                     | Rep::ObjectOrNone(_)
                     | Rep::Array(_)
                     | Rep::Hash

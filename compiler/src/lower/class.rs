@@ -2064,17 +2064,29 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(())
     }
 
-    /// The value of a `return` of `def` that the checker types as a `bool`
-    /// or as a union with `bool`, and `None` when no `return` has one.
-    fn returned_bool<'d>(&self, def: &'d ast::StmtFunctionDef) -> Option<&'d ast::Expr> {
+    /// The value of a `return` of `def` that the checker types as one of
+    /// `shapes`, `bool` or `int`, or as a union with one of them, and
+    /// `None` when no `return` has one.
+    fn returned<'d>(
+        &self,
+        def: &'d ast::StmtFunctionDef,
+        shapes: &[Shape],
+    ) -> Option<&'d ast::Expr> {
         let mut returns = ReturnStatementVisitor::default();
         returns.visit_body(&def.body);
-        let is_bool = |shape: &Shape| matches!(shape, Shape::Bool | Shape::BoolLit(_));
+        let is_one = |shape: &Shape| {
+            let shape = match shape {
+                Shape::BoolLit(_) => &Shape::Bool,
+                Shape::IntLit(_) => &Shape::Int,
+                shape => shape,
+            };
+            shapes.contains(shape)
+        };
         (returns.returns.into_iter())
             .filter_map(|ret| ret.value.as_deref())
             .find(|value| match expr_shape(self.model(), *value) {
-                Some(Shape::Union(shapes)) => shapes.iter().any(is_bool),
-                shape => shape.as_ref().is_some_and(is_bool),
+                Some(Shape::Union(members)) => members.iter().any(is_one),
+                shape => shape.as_ref().is_some_and(is_one),
             })
     }
 
@@ -2083,9 +2095,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// and `__ne__` take any value, and the methods of an order take one
     /// value, and each of them gives a `bool`. The method of an arithmetic
     /// operator takes one value, and `__neg__`, `__pos__`, `__invert__`,
-    /// `__abs__`, `__len__`, `__bool__` and `__hash__` take none. `__len__` and `__hash__` give an `int`, and
-    /// `__bool__` a `bool`.
-    /// `__contains__` takes a value and gives a `bool`, `__getitem__`
+    /// `__abs__`, `__len__`, `__bool__`, `__hash__`, `__index__`, `__int__`
+    /// and `__float__` take none. `__len__`, `__hash__`, `__index__` and
+    /// `__int__` give an `int`, `__float__` a `float` and `__bool__` a
+    /// `bool`. `__contains__` takes a value and gives a `bool`, `__getitem__`
     /// takes a key, and `__setitem__` takes a key and a value and gives
     /// `None`. `__format__` takes a `str` and gives a `str`. `__call__` takes
     /// any parameters.
@@ -2098,18 +2111,23 @@ impl<'a, 'db> Lowering<'a, 'db> {
             "__neg__" | "__pos__" | "__invert__" | "__abs__" => Some(None),
             "__len__" => Some(Some(Rep::Int)),
             "__bool__" => Some(Some(Rep::Bool)),
-            "__hash__" | "__index__" => Some(Some(Rep::Int)),
+            "__hash__" | "__index__" | "__int__" => Some(Some(Rep::Int)),
+            "__float__" => Some(Some(Rep::Float)),
             _ => None,
         };
         if let Some(ret) = unary {
             // An `int` of the program is a uniform value, which a call
             // narrows to an `int`.
             let gives = |ret: Rep| {
+                let shape = match ret {
+                    Rep::Int => Shape::Int,
+                    _ => Shape::Float,
+                };
                 sig.ret == ret
-                    || ret == Rep::Int
+                    || matches!(ret, Rep::Int | Rep::Float)
                         && sig.ret == Rep::Uniform
                         && function_info(self.model(), method.def)
-                            .is_some_and(|info| info.ret == Shape::Int)
+                            .is_some_and(|info| info.ret == shape)
             };
             if defaults || sig.params.len() != 1 || ret.is_some_and(|ret| !gives(ret)) {
                 return Err(unsupported(
@@ -2117,12 +2135,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     "a special method of one operand other than (self)",
                 ));
             }
-            // CPython takes the `int` of a `bool` that `__index__` gives,
-            // with a `DeprecationWarning` that the compiler does not write.
-            if name == "__index__"
-                && let Some(value) = self.returned_bool(method.def)
-            {
-                return Err(unsupported(value, "a __index__ that gives a bool"));
+            // CPython takes the `int` of a `bool` that `__index__` or
+            // `__int__` gives, with a `DeprecationWarning` that the compiler
+            // does not write, and raises `TypeError` for an `int` that
+            // `__float__` gives.
+            let wrong = match name {
+                "__index__" | "__int__" => self.returned(method.def, &[Shape::Bool]),
+                "__float__" => self.returned(method.def, &[Shape::Bool, Shape::Int]),
+                _ => None,
+            };
+            if let Some(value) = wrong {
+                return Err(unsupported(
+                    value,
+                    &format!("a {name} that gives a value of this type"),
+                ));
             }
             return Ok(());
         }
@@ -7139,6 +7165,8 @@ pub(super) const COMPILED_SPECIAL: &[&str] = &[
     "__invert__",
     "__abs__",
     "__index__",
+    "__int__",
+    "__float__",
     "__len__",
     "__bool__",
     "__hash__",

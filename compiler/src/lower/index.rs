@@ -1,13 +1,14 @@
-//! The `int` of an object whose class has `__index__`, which CPython takes
-//! where a builtin asks for an `int`, as an index or a count.
+//! The number of an object, which CPython takes from `__index__`,
+//! `__int__` or `__float__` where a builtin asks for an `int` or a
+//! `float`.
 
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
-use super::class::{generated_call, widen};
-use super::{Error, Lowering};
-use crate::ir::{Expr, Rep, Site};
+use super::class::{generated_call, switch, widen};
+use super::{Error, Lowering, read};
+use crate::ir::{Expr, Rep, Site, Stmt};
 
 impl Lowering<'_, '_> {
     /// Returns `true` if a value of `rep` is an object of a class with
@@ -20,23 +21,88 @@ impl Lowering<'_, '_> {
     /// `__index__` of the exact class of the object, which raises at
     /// `site`.
     pub(super) fn index_of(&self, value: Expr, site: Site) -> Expr {
-        let class = value.rep().class().expect("an object");
-        let method = self
-            .method(class, "__index__")
-            .expect("a class with __index__");
-        let func = self.method_slot(class, method);
-        let ret = self.funcs.borrow().get(func).ret;
-        let receiver = widen(value, self.self_rep(func));
-        let int = generated_call(func, vec![receiver], ret, site);
-        // An `int` of the program is a uniform value, and `check_special`
-        // holds the method to a result of `int`.
-        match ret {
-            Rep::Int => int,
-            _ => Expr::Narrow {
-                value: Box::new(int),
-                rep: Rep::Int,
-            },
+        self.number_of(value, &["__index__"], Rep::Int, site)
+            .expect("a class with __index__")
+    }
+
+    /// `value`, an object, as a number of `rep`, an `int` or a `float`, by
+    /// the first method of `names` that the exact class of the object has,
+    /// which raises at `site`, and `None` when a class that the object may
+    /// be has none of them. A base may have one method of `names` and a
+    /// subclass another, so each class gets an arm with its own method.
+    pub(super) fn number_of(
+        &self,
+        value: Expr,
+        names: &[&str],
+        rep: Rep,
+        site: Site,
+    ) -> Option<Expr> {
+        let class = value.rep().class()?;
+        let classes = self.descendants(class);
+        let mut chosen = Vec::new();
+        for class in classes {
+            let name = names
+                .iter()
+                .find(|name| self.method(class, name).is_some())?;
+            chosen.push((class, *name));
         }
+        // A number of the program is a uniform value, and `check_special`
+        // holds `__float__` to a result of `float` and the others to `int`.
+        let as_rep = |number: Expr, name: &str| {
+            let number = match number.rep() {
+                Rep::Uniform => Expr::Narrow {
+                    value: Box::new(number),
+                    rep: if name == "__float__" {
+                        Rep::Float
+                    } else {
+                        Rep::Int
+                    },
+                },
+                _ => number,
+            };
+            match (number.rep(), rep) {
+                (Rep::Int, Rep::Float) => Expr::IntAsFloat(Box::new(number)),
+                _ => number,
+            }
+        };
+        // One method for every class goes through its slot.
+        if let Some((_, name)) = chosen.first()
+            && chosen.iter().all(|(_, other)| other == name)
+        {
+            let method = self.method(class, name).expect("a method of the class");
+            let func = self.method_slot(class, method);
+            let ret = self.funcs.borrow().get(func).ret;
+            let receiver = widen(value, self.self_rep(func));
+            return Some(as_rep(
+                generated_call(func, vec![receiver], ret, site),
+                name,
+            ));
+        }
+        let mut stmts = Vec::new();
+        let object = self.hold(&mut stmts, value);
+        let result = self.hidden_var(rep);
+        let mut switch = switch(
+            || read(object),
+            chosen,
+            |name, exact| {
+                let class = exact.rep().class().expect("an object");
+                let func = self.method(class, name).expect("a method").func();
+                let ret = self.funcs.borrow().get(func).ret;
+                let receiver = widen(exact, self.self_rep(func));
+                vec![Stmt::Assign {
+                    targets: vec![result],
+                    value: as_rep(generated_call(func, vec![receiver], ret, site), name),
+                }]
+            },
+        );
+        if let Stmt::Switch { complete, .. } = &mut switch {
+            *complete = true;
+        }
+        stmts.push(switch);
+        Some(Expr::Block {
+            stmts,
+            value: Box::new(read((result, rep))),
+        })
     }
 
     /// `lower`, the lowering of `expr`, a call or a subscript, where an

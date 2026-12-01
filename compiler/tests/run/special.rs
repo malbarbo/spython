@@ -1465,7 +1465,10 @@ fn index_where_cpython_does_more_is_unsupported() {
     "};
     assert_eq!(
         unsupported_at(bool_index),
-        ("a __index__ that gives a bool".to_owned(), "True")
+        (
+            "a __index__ that gives a value of this type".to_owned(),
+            "True"
+        )
     );
     let mul = formatdoc! {"
         {class}
@@ -1493,6 +1496,84 @@ fn index_where_cpython_does_more_is_unsupported() {
         (
             "an operator with assignment on a slice with a bound of this type".to_owned(),
             "I(1)"
+        )
+    );
+}
+
+/// `int(x)` calls `__int__`, and `float(x)` calls `__float__`, and without
+/// them each calls `__index__`. The method comes from the exact class of
+/// the object, since a base may have `__index__` alone and a subclass
+/// `__int__`.
+#[test]
+fn int_and_float_call_the_special_methods() {
+    same_as_cpython(
+        "int_and_float_call_the_special_methods",
+        indoc! {"
+            class I:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __index__(self) -> int:
+                    print('index', self.n)
+                    return self.n
+
+            class K(I):
+                def __int__(self) -> int:
+                    print('int', self.n)
+                    return self.n * 10
+
+            class F:
+                def __float__(self) -> float:
+                    return 2.5
+
+                def __int__(self) -> int:
+                    return 7
+
+            class G(F):
+                def __float__(self) -> float:
+                    return -1.5
+
+            def f(x: I) -> tuple[int, float]:
+                return int(x), float(x)
+
+            print(int(I(3)), float(I(3)), int(K(2)), float(K(2)))
+            print(f(I(1)), f(K(4)))
+            print(int(F()), float(F()), float(G()), int(G()))
+            u: F = G()
+            print(float(u) + 1, int(u) * 2)
+        "},
+    );
+}
+
+/// CPython takes the `int` of a `bool` that `__int__` gives, with a
+/// warning, and raises `TypeError` for an `int` that `__float__` gives.
+#[test]
+fn int_and_float_of_another_type_are_unsupported() {
+    let int = indoc! {"
+        class B:
+            def __int__(self) -> int:
+                return False
+    "};
+    assert_eq!(
+        unsupported_at(int),
+        (
+            "a __int__ that gives a value of this type".to_owned(),
+            "False"
+        )
+    );
+    let float = indoc! {"
+        class F:
+            def __init__(self, n: int) -> None:
+                self.n = n
+
+            def __float__(self) -> float:
+                return self.n
+    "};
+    assert_eq!(
+        unsupported_at(float),
+        (
+            "a __float__ that gives a value of this type".to_owned(),
+            "self.n"
         )
     );
 }
