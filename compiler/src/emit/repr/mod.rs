@@ -510,8 +510,8 @@ impl Reprs {
         match literal {
             Literal::Int(value) => self.int.init_literal(ins, *value),
             Literal::ClassId { class, last } => {
-                let (first, end) = self.layout.ids(*class);
-                self.int.init_literal(ins, if *last { end } else { first });
+                let id = self.layout.class_id(*class, *last);
+                self.int.init_literal(ins, id);
             }
             Literal::Float(value) => {
                 ins.f64_const((*value).into());

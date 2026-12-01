@@ -150,6 +150,13 @@ impl Layout {
         classes.into_iter().map(|class| self.id(class)).collect()
     }
 
+    /// The id of `class`, or the last id of a class that descends from it
+    /// when `last`.
+    pub fn class_id(&self, class: ClassId, last: bool) -> i32 {
+        let (first, end) = self.ids(class);
+        if last { end } else { first }
+    }
+
     /// The first and the last id of the classes that are `class` or descend
     /// from it.
     pub fn ids(&self, class: ClassId) -> (i32, i32) {
