@@ -201,6 +201,10 @@ impl<'a> Lowering<'a, '_> {
         if let Some(capture) = self.captured(name)? {
             return self.narrowed_name(name, capture);
         }
+        // `cls` in the copy of a `classmethod` for a class is the class.
+        if let Some(class) = self.class_of_cls(name) {
+            return Ok(self.value_of_class(class, self.site(name.range())));
+        }
         let local = match self.scope.borrow().as_ref() {
             Some(scope) if scope.is_local(id) => Some(
                 scope

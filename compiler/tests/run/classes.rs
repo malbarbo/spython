@@ -2112,19 +2112,28 @@ fn an_assignment_to_an_attribute_of_a_class_value_is_unsupported() {
     }
 }
 
+/// `cls` in a `classmethod` is the class as a value.
 #[test]
-fn cls_as_a_value_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
+fn cls_is_the_class_as_a_value() {
+    same_as_cpython(
+        "cls_is_the_class_as_a_value",
+        indoc! {"
             class A:
                 @classmethod
                 def f(cls) -> None:
-                    print(cls)
+                    print(cls, cls.__name__, cls is A)
 
+                @classmethod
+                def g(cls) -> type['A']:
+                    return cls
+
+            class B(A):
+                pass
 
             A.f()
-        "}),
-        "a variable of this type"
+            B.f()
+            print(B.g(), A.g() is A)
+        "},
     );
 }
 
