@@ -34,6 +34,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         ))
     }
 
+    /// The call of the method `name` of `EnumType` on `receiver`, the value
+    /// of a class, with `args`, which may raise at `site`.
+    fn enum_method(&self, receiver: Expr, name: &str, args: Vec<Expr>, site: Site) -> Expr {
+        let func = (self.method_func(self.enum_type(), name)).expect("a method of EnumType");
+        self.call_own(func, receiver, args, site)
+    }
+
     /// The value of `class`, an `Enum`, which the first read makes. Each
     /// read gives the same object, as the class of CPython is one object.
     /// The first read may run out of memory at `site`.
@@ -194,11 +201,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let value = self
             .coerce(value, Rep::Uniform)
             .expect("a value of a builtin type or a member as a uniform value");
-        let func = self
-            .method_func(self.enum_type(), "call")
-            .expect("EnumType has call");
         let site = self.site(call.range());
-        let member = self.call_own(func, receiver, vec![value], site);
+        let member = self.enum_method(receiver, "call", vec![value], site);
         // The program reads a member of an `IntEnum` or of a `StrEnum` as
         // the uniform value that the class holds.
         if self.is_int_enum(class) || self.is_str_enum(class) {
@@ -415,10 +419,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `bits`, as `self.__class__(value)` in an operator of `Flag` gives it.
     fn flag_member(&self, class: ClassId, bits: Expr, site: Site) -> Expr {
         let receiver = self.enum_value(class, site);
-        let func = self
-            .method_func(self.enum_type(), "flag_of")
-            .expect("EnumType has flag_of");
-        let member = self.call_own(func, receiver, vec![bits], site);
+        let member = self.enum_method(receiver, "flag_of", vec![bits], site);
         // The program reads a member of an `IntFlag` as the uniform value
         // that the class holds.
         if self.is_int_enum(class) {
@@ -526,10 +527,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Expr, Error> {
         let bits = self.flag_bits(value, node)?;
         let receiver = self.enum_value(class, site);
-        let func = self
-            .method_func(self.enum_type(), "flag_iter")
-            .expect("EnumType has flag_iter");
-        Ok(self.call_own(func, receiver, vec![bits], site))
+        Ok(self.enum_method(receiver, "flag_iter", vec![bits], site))
     }
 
     /// `~value` at `node`, where `value` is a value of `class`, a flag, as
@@ -542,11 +540,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Expr, Error> {
         let site = self.site(node.range());
         let receiver = self.enum_value(class, site);
-        let func = self
-            .method_func(self.enum_type(), "invert")
-            .expect("EnumType has invert");
         let bits = self.flag_bits(value, value_node)?;
-        let member = self.call_own(func, receiver, vec![bits], site);
+        let member = self.enum_method(receiver, "invert", vec![bits], site);
         if self.is_int_enum(class) {
             return Ok(member);
         }
