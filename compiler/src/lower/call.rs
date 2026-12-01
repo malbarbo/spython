@@ -766,8 +766,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return self.issubclass_of_object(call, b_value, a);
         }
         if let Some(Shape::Class(id)) = expr_shape(self.model(), a)
-            && is_builtins(self.model().db(), id.file)
-            && id.name == "object"
+            && self.is_object(&id)
         {
             return Ok(Expr::after(b_value, Expr::Bool(true)));
         }
