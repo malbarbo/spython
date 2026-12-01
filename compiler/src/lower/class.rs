@@ -2080,8 +2080,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         def: &'d ast::StmtFunctionDef,
         shapes: &[Shape],
     ) -> Option<&'d ast::Expr> {
-        let mut returns = ReturnStatementVisitor::default();
-        returns.visit_body(&def.body);
         let is_one = |shape: &Shape| {
             let shape = match shape {
                 Shape::BoolLit(_) => &Shape::Bool,
@@ -2090,8 +2088,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             };
             shapes.contains(shape)
         };
-        (returns.returns.into_iter())
-            .filter_map(|ret| ret.value.as_deref())
+        return_values(def)
+            .into_iter()
             .find(|value| match expr_shape(self.model(), *value) {
                 Some(Shape::Union(members)) => members.iter().any(is_one),
                 shape => shape.as_ref().is_some_and(is_one),
@@ -7256,6 +7254,15 @@ pub(super) fn widen(object: Expr, rep: Rep) -> Expr {
 }
 
 /// The value of the global `var`, of `rep`.
+/// The value of each `return` of `def` that has one.
+pub(super) fn return_values(def: &ast::StmtFunctionDef) -> Vec<&ast::Expr> {
+    let mut returns = ReturnStatementVisitor::default();
+    returns.visit_body(&def.body);
+    (returns.returns.into_iter())
+        .filter_map(|ret| ret.value.as_deref())
+        .collect()
+}
+
 pub(super) fn load_global(var: VarId, rep: Rep) -> Expr {
     Expr::Load {
         place: Place::Global(var),

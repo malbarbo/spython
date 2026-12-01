@@ -2,12 +2,10 @@
 //! the program.
 
 use ruff_python_ast as ast;
-use ruff_python_ast::helpers::ReturnStatementVisitor;
-use ruff_python_ast::statement_visitor::StatementVisitor;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
-use super::class::{generated_call, load_global, param, switch, try_switch, widen};
+use super::class::{generated_call, load_global, param, return_values, switch, try_switch, widen};
 use super::enums::VALUE;
 use super::expr::bit_op;
 use super::{Lowering, arg_rep, unsupported};
@@ -1627,11 +1625,9 @@ pub(super) fn inplace_method(op: ast::Operator) -> &'static str {
 /// Returns `true` if `def` has a `return NotImplemented`, `false`
 /// otherwise.
 fn returns_not_implemented(def: &ast::StmtFunctionDef) -> bool {
-    let mut returns = ReturnStatementVisitor::default();
-    returns.visit_body(&def.body);
-    (returns.returns.iter()).any(|ret| {
-        matches!(ret.value.as_deref(), Some(ast::Expr::Name(name)) if name.id.as_str() == "NotImplemented")
-    })
+    return_values(def)
+        .into_iter()
+        .any(|value| matches!(value, ast::Expr::Name(name) if name.id.as_str() == "NotImplemented"))
 }
 
 /// The parameter `i`, 0 or 1, of a function of two operands of `reps`,
