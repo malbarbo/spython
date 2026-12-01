@@ -150,7 +150,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             && let Some(method) = self.method(class, &attr.attr)
             && !method.kind.takes_self()
         {
-            let value = self.class_call(call, method, class)?;
+            let value = self.class_call(call, (method, class), true)?;
             return self.after(Binding::Class(class), name, value);
         }
         // CPython calls a method of an object through the class of the

@@ -354,13 +354,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         sig: &Sig<'a, '_>,
         bindings: Option<&[ArgBinding]>,
     ) -> Result<(Vec<Expr>, Option<Vec<u32>>), Error> {
-        let held = self.held_args.borrow().clone();
-        match held {
-            Some(held) => self.arguments_with(call, sig, bindings, &|i, _| {
-                Ok(read(*held.get(i).expect("a held argument")))
-            }),
-            None => self.arguments_with(call, sig, bindings, &|_, arg| self.expr(arg)),
-        }
+        self.arguments_with(call, sig, bindings, &|_, arg| self.expr(arg))
     }
 
     /// [`Self::arguments`] with the value of each argument from `value`,

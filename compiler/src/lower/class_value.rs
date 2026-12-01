@@ -10,7 +10,7 @@ use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_s
 
 use super::call::is_builtins;
 use super::class::{Kind, Objects, generated_call, load_global, widen};
-use super::{Error, Lowering, read, unsupported};
+use super::{Error, HeldNode, Lowering, read, unsupported};
 use crate::cpython::Class;
 use crate::ir::{ClassId, Expr, FuncId, Literal, Place, Rep, Site, Stmt};
 
@@ -108,8 +108,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     arg: Some(Expr::Str(text)),
                     site,
                 })),
-                None => self
-                    .with_held(held, || self.construct_object(call, arm))
+                None => (self.substituting(call, held, || self.construct_object(call, arm, false)))
                     .map(Ok),
             }
         })
@@ -128,7 +127,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let method = (self.method(arm, &attr.attr))
                 .filter(|method| !method.kind.takes_self())
                 .ok_or_else(|| unsupported(call, "a call of this method of a class value"))?;
-            self.with_held(held, || self.class_call(call, method, arm))
+            self.substituting(call, held, || self.class_call(call, (method, arm), false))
                 .map(Ok)
         })
     }
@@ -170,7 +169,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         &self,
         stmts: &mut Vec<Stmt>,
         call: &ast::ExprCall,
-    ) -> Result<Vec<(Place, Rep)>, Error> {
+    ) -> Result<Vec<HeldNode>, Error> {
         let mut held = Vec::new();
         for arg in call.arguments.iter_source_order() {
             let spread = match arg {
@@ -184,18 +183,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ));
             }
             let value = self.expr(arg.value())?;
-            held.push(self.hold(stmts, value));
+            held.push((arg.value().range(), self.hold_value(stmts, value)));
         }
         Ok(held)
-    }
-
-    /// What `lower` gives with the arguments in `held` in place of the
-    /// nodes of the arguments of the call that it lowers.
-    fn with_held<T>(&self, held: &[(Place, Rep)], lower: impl FnOnce() -> T) -> T {
-        *self.held_args.borrow_mut() = Some(held.to_vec());
-        let value = lower();
-        *self.held_args.borrow_mut() = None;
-        value
     }
 
     /// The arm of the class that `value`, a class value of `class` or of a
@@ -208,7 +198,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (value, call): (&ast::Expr, Option<&ast::ExprCall>),
         (class, exact): (ClassId, bool),
         node: &N,
-        mut arm: impl FnMut(ClassId, &[(Place, Rep)]) -> Result<Result<Expr, Stmt>, Error>,
+        mut arm: impl FnMut(ClassId, &[HeldNode]) -> Result<Result<Expr, Stmt>, Error>,
     ) -> Result<Expr, Error> {
         let mut stmts = Vec::new();
         let value = self.expr(value)?;

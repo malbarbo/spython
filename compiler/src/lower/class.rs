@@ -4294,16 +4294,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
         name: &ast::ExprName,
         class: ClassId,
     ) -> Result<Expr, Error> {
-        let value = self.construct_object(call, class)?;
+        let value = self.construct_object(call, class, true)?;
         self.after(Binding::Class(class), name, value)
     }
 
     /// [`Self::construct`] without the test that the name of the class has
-    /// a value.
+    /// a value. `checker` tells whether the bindings of the checker hold
+    /// for `call`, as [`Self::bindings_by_name`] takes it.
     pub(super) fn construct_object(
         &self,
         call: &ast::ExprCall,
         class: ClassId,
+        checker: bool,
     ) -> Result<Expr, Error> {
         let kind = self.classes.borrow().get(class).kind;
         if kind != Kind::Enum {
@@ -4314,15 +4316,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Kind::Plain => {
                 let Some((def, init)) = self.plain_init(class) else {
                     return match self.writer(class, "__init__") {
-                        Some(owner) => self.inherited_init(call, class, owner),
+                        Some(owner) => self.inherited_init(call, (class, owner), checker),
                         None => Ok(Expr::Empty(class)),
                     };
                 };
-                (init, self.param_bindings(call, def, 1)?)
+                (init, self.param_bindings(call, (def, 1), checker)?)
             }
-            Kind::Dataclass(_) | Kind::NamedTuple => {
-                (self.class_init(class), self.field_bindings(call, class)?)
-            }
+            Kind::Dataclass(_) | Kind::NamedTuple => (
+                self.class_init(class),
+                self.field_bindings(call, class, checker)?,
+            ),
             Kind::Tuple => unreachable!("the class of a tuple has no name"),
         };
         let sig = self.funcs.borrow().get(init).clone();
@@ -4370,7 +4373,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let receiver = Stmt::Expr(self.not_none(receiver, text, attr));
             return Ok(Expr::block(
                 vec![receiver],
-                self.class_call(call, method, class)?,
+                self.class_call(call, (method, class), true)?,
             ));
         }
         if method.def.name.as_str() == "__init__" {
@@ -4381,19 +4384,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The call `call` of `method`, a `staticmethod` or a `classmethod`
-    /// with `cls` for `class`, with the arguments of the call.
+    /// with `cls` for `class`, with the arguments of the call. `checker`
+    /// tells whether the bindings of the checker hold for `call`.
     pub(super) fn class_call(
         &self,
         call: &ast::ExprCall,
-        method: Method<'a>,
-        class: ClassId,
+        (method, class): (Method<'a>, ClassId),
+        checker: bool,
     ) -> Result<Expr, Error> {
         let func = match method.kind {
             MethodKind::Class => self.class_method(class, method.func()),
             _ => method.func(),
         };
         let skip = usize::from(method.kind == MethodKind::Class);
-        let bindings = self.param_bindings(call, method.def, skip)?;
+        let bindings = self.param_bindings(call, (method.def, skip), checker)?;
         let sig = self.funcs.borrow().get(func).clone();
         let (args, order) = self.arguments(call, &sig, Some(&bindings))?;
         let value = Expr::Call {
@@ -4510,7 +4514,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         method: Method<'a>,
         func: FuncId,
     ) -> Result<Expr, Error> {
-        let bindings = self.param_bindings(call, method.def, 1)?;
+        let bindings = self.param_bindings(call, (method.def, 1), true)?;
         self.call_self(call, receiver, func, None, &bindings)
     }
 
@@ -4556,14 +4560,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn param_bindings(
         &self,
         call: &ast::ExprCall,
-        def: &ast::StmtFunctionDef,
-        skip: usize,
+        (def, skip): (&ast::StmtFunctionDef, usize),
+        checker: bool,
     ) -> Result<Vec<ArgBinding>, Error> {
         let names: Vec<&str> = params_of(def)
             .skip(skip)
             .map(|param| param.name().as_str())
             .collect();
-        self.bindings_by_name(call, &names)
+        self.bindings_by_name(call, &names, checker)
     }
 
     /// The call `call` of the method of `attr`, whose object is `sup`,
@@ -4591,7 +4595,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 return match (cls, found) {
                     (None, _) => Err(unsupported(sup, "super() in a function in a classmethod")),
                     (Some(cls), Some(method)) if !method.kind.takes_self() => {
-                        self.class_call(call, method, cls)
+                        self.class_call(call, (method, cls), true)
                     }
                     _ => Err(unsupported(
                         attr,
@@ -4607,7 +4611,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         match found {
             // The call drops `self`, whose read has no effect.
             Some(method) if method.kind == MethodKind::Static => {
-                self.class_call(call, method, class)
+                self.class_call(call, (method, class), true)
             }
             // `cls` is the class of `self`, which the slot finds.
             Some(method) if method.kind == MethodKind::Class => {
@@ -4678,7 +4682,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if !self.classes.borrow().get(class).kind.is_assignable() {
             return Err(unsupported(call, "super().__init__ of a frozen dataclass"));
         }
-        let bindings = self.field_bindings(call, class)?;
+        let bindings = self.field_bindings(call, class, true)?;
         self.call_self(call, object, self.reinit(class), Some(class), &bindings)
     }
 
@@ -4750,6 +4754,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         &self,
         call: &ast::ExprCall,
         class: ClassId,
+        checker: bool,
     ) -> Result<Vec<ArgBinding>, Error> {
         let names: Vec<String> = {
             let classes = self.classes.borrow();
@@ -4760,7 +4765,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .collect()
         };
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        self.bindings_by_name(call, &names)
+        self.bindings_by_name(call, &names, checker)
     }
 
     /// The index of each field of `class`, a dataclass, whose options
@@ -5228,17 +5233,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// count `self`, and the name finds the parameter. The checker binds no
     /// argument of a call of an overloaded method, and then a positional
     /// argument goes to the parameter in its place and a keyword argument
-    /// to the parameter of its name.
+    /// to the parameter of its name. Without `checker`, as in an arm of a
+    /// call of a class value, the arguments bind the same way, as CPython
+    /// binds them to the `__init__` of the class of the arm.
     fn bindings_by_name(
         &self,
         call: &ast::ExprCall,
         names: &[&str],
+        checker: bool,
     ) -> Result<Vec<ArgBinding>, Error> {
-        // The arm of a call of a class value binds the arguments to the
-        // `__init__` of its class, by place and by name, as CPython does.
-        let checked = match self.held_args.borrow().is_some() {
-            true => None,
-            false => call_bindings(self.model(), call),
+        let checked = match checker {
+            true => call_bindings(self.model(), call),
+            false => None,
         };
         let Some(bindings) = checked else {
             return call
@@ -5316,13 +5322,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn inherited_init(
         &self,
         call: &ast::ExprCall,
-        class: ClassId,
-        owner: ClassId,
+        (class, owner): (ClassId, ClassId),
+        checker: bool,
     ) -> Result<Expr, Error> {
         let mut stmts = Vec::new();
         let object = self.hold(&mut stmts, Expr::Empty(class));
         stmts.extend(self.class_values(class, || read(object)));
-        let bindings = self.field_bindings(call, owner)?;
+        let bindings = self.field_bindings(call, owner, checker)?;
         let init = self.reinit(owner);
         stmts.push(Stmt::Expr(self.call_self(
             call,

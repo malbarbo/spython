@@ -124,7 +124,6 @@ pub(crate) fn lower(
         late: RefCell::new(Vec::new()),
         late_seen: Cell::new((0, 0, 0)),
         reads_classes: Cell::new(false),
-        held_args: RefCell::new(None),
         program_node: Cell::new(None),
     };
     let suite = main.module.suite().as_slice();
@@ -492,10 +491,6 @@ struct Lowering<'a, 'db> {
     /// Whether the lowering read the list of all the classes, which
     /// [`Lowering::reading_classes`] tells.
     reads_classes: Cell<bool>,
-    /// The places that hold the arguments of the call of a class value,
-    /// which an arm of the dispatch passes to the `__init__` of its class
-    /// in place of the nodes of the arguments.
-    held_args: RefCell<Option<Vec<(Place, Rep)>>>,
     /// The innermost expression of the program that the lowering is at,
     /// where an error of the prelude points.
     program_node: Cell<Option<TextRange>>,
