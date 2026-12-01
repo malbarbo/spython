@@ -351,6 +351,63 @@ impl<'a, 'db> Lowering<'a, 'db> {
         func
     }
 
+    /// The name of the class of `value`, a `str`, as `type(x).__name__`
+    /// gives it. A member of a `StrEnum` gives the name of its class.
+    pub(super) fn str_type_name(&self, value: Expr) -> Expr {
+        if self.classes.borrow().str_member.is_none() {
+            return Expr::after(value, Expr::Str("str".to_owned()));
+        }
+        generated_call(self.member_type_name(), vec![value], Rep::Str, Site::NONE)
+    }
+
+    /// The function of [`Self::str_type_name`] in a program with a
+    /// `StrEnum`. Its code waits for a later round, which knows each
+    /// `StrEnum` of the program.
+    fn member_type_name(&self) -> FuncId {
+        if let Some(func) = self.classes.borrow().member_type_name {
+            return func;
+        }
+        let func = self.reserve_quiet(vec![Rep::Str], Rep::Str);
+        self.classes.borrow_mut().member_type_name = Some(func);
+        self.define_later(
+            func,
+            false,
+            |this| {
+                (this.all_classes())
+                    .filter(|class| this.is_str_enum(*class))
+                    .collect::<Vec<_>>()
+            },
+            |this, classes| {
+                let name = |text: &str| Stmt::Return(Some(Expr::Str(text.to_owned())));
+                let mut body = vec![Stmt::If {
+                    cond: Expr::Not(Box::new(Expr::IsOwnStr(Box::new(param(0, Rep::Str))))),
+                    then: vec![name("str")],
+                    else_: Vec::new(),
+                }];
+                for class in classes {
+                    let member = generated_call(
+                        this.str_member_of(class),
+                        vec![param(0, Rep::Str)],
+                        Rep::ObjectOrNone(class),
+                        Site::NONE,
+                    );
+                    body.push(Stmt::If {
+                        cond: Expr::IsInstance {
+                            value: Box::new(member),
+                            rep: Some(Rep::Object(class)),
+                            check: None,
+                        },
+                        then: vec![name(this.classes.borrow().get(class).name())],
+                        else_: Vec::new(),
+                    });
+                }
+                body.push(name("str"));
+                Ok(body)
+            },
+        );
+        func
+    }
+
     /// The function of the intrinsic `new_member`, which gives a new
     /// pseudo-member of the flag of its first argument, a member, with the
     /// name and the value of the other two. Its code waits for a later

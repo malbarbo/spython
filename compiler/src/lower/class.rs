@@ -124,6 +124,9 @@ pub(super) struct Classes<'a> {
     /// The function that gives the `repr` of a member of a `StrEnum` that
     /// is a `str`, and `None` for another `str`.
     pub member_repr: Option<FuncId>,
+    /// The function that gives the name of the class of a `str`, which is
+    /// a `StrEnum` for a member.
+    pub member_type_name: Option<FuncId>,
     /// The function of the intrinsic `new_member`, which makes a
     /// pseudo-member of a flag.
     pub new_member: Option<FuncId>,

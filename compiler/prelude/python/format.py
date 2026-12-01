@@ -10,6 +10,7 @@ from __spython_prelude__.intrinsics import (
     float_digits,
     plain,
     stop,
+    type_name,
 )
 from __spython_prelude__.str import chr_of, upper
 
@@ -473,9 +474,10 @@ def format_str(s: str, text: str) -> str:
     if len(text) == 0:
         # A member of a `StrEnum` is a `str` of its own.
         return plain(s)
-    spec = parse(text, "str", 115, 60)
+    name = type_name(s)
+    spec = parse(text, name, 115, 60)
     if spec.kind != 115:  # s
-        return unknown(spec.kind, "str")
+        return unknown(spec.kind, name)
     if spec.sign == 32:
         raise ValueError("Space not allowed in string format specifier")
     if spec.sign != 0:

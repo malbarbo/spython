@@ -484,7 +484,7 @@ def give_str(p: Percent, s: str) -> None:
     elif c == 99 and len(s) == 1:  # c
         p.write(s, False)
     else:
-        wrong_type(c, "str")
+        wrong_type(c, type_name(s))
 
 
 def text_of_other(p: Percent, name: str) -> int:

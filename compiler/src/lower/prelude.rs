@@ -865,13 +865,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Rep::Int => Some("int"),
             Rep::Float => Some("float"),
             Rep::Bool => Some("bool"),
-            Rep::Str => Some("str"),
             Rep::None => Some("NoneType"),
             Rep::Func(_) => Some("function"),
             _ => None,
         };
         if let Some(name) = fixed {
             return Ok(Expr::after(value, Expr::Str(name.to_owned())));
+        }
+        if rep == Rep::Str {
+            return Ok(self.str_type_name(value));
         }
         let shape = expr_shape(self.model(), node);
         let classes = move |this: &Self| this.classes_of(rep, || shape.clone());
@@ -902,7 +904,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             });
         }
         if rep == Rep::StrOrNone {
-            body.push(name("str"));
+            let str = self.narrow(param(0, rep), Rep::Str, Site::NONE);
+            body.push(Stmt::Return(Some(self.str_type_name(str))));
         }
         let object = || match rep {
             Rep::ObjectOrNone(class) => Expr::Narrow {
@@ -918,7 +921,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if rep == Rep::Uniform {
             body.extend(primitive_tests(
                 || param(0, rep),
-                |primitive| vec![name(primitive_name(primitive))],
+                |primitive| match primitive {
+                    Rep::Str => {
+                        let str = self.narrow(param(0, rep), Rep::Str, Site::NONE);
+                        vec![Stmt::Return(Some(self.str_type_name(str)))]
+                    }
+                    _ => vec![name(primitive_name(primitive))],
+                },
             ));
         }
         body.push(Stmt::Unreachable);

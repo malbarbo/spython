@@ -1116,6 +1116,36 @@ fn an_error_with_a_member_of_a_str_enum_writes_its_repr() {
     }
 }
 
+/// The message of an error names the class of the member, in a `str` and
+/// in a uniform value.
+#[test]
+fn an_error_with_a_member_of_a_str_enum_names_its_class() {
+    let lines = [
+        "'%d' % S.P",
+        "'%x' % same(S.P)",
+        "format(same(S.P), 'x')",
+        "sorted(['a', S.P, 1])",
+        "f'{same(S.P):=5}'",
+    ];
+    for line in lines {
+        same_as_cpython(
+            "an_error_with_a_member_of_a_str_enum_names_its_class",
+            &formatdoc! {r#"
+                from enum import StrEnum
+
+                class S(StrEnum):
+                    P = 'p'
+
+                def same(o: object) -> object:
+                    return o
+
+                print('%s %s' % (S.P, same('a')), format('a', '3'))
+                {line}
+            "#},
+        );
+    }
+}
+
 #[test]
 fn a_str_enum_with_a_special_method_is_unsupported() {
     assert_eq!(
