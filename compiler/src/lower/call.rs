@@ -239,6 +239,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return self.class_value_call(call, class, exact);
         }
         let callee = self.expr(&call.func)?;
+        self.call_callee(call, callee)
+    }
+
+    /// `call` of `callee`, the value of `call.func`, a function or an
+    /// object whose class has `__call__`.
+    pub(super) fn call_callee(&self, call: &ast::ExprCall, callee: Expr) -> Result<Expr, Error> {
         if let Rep::Object(class) = callee.rep()
             && let Some(method) = self.method(class, "__call__")
         {

@@ -1307,31 +1307,70 @@ fn a_call_of_an_object_calls_dunder_call() {
     );
 }
 
-/// `self.f(1)` with an object in the field `f` reads a method `f`, which
-/// the class does not have, and a value of a union of classes with
-/// `__call__` takes the call apart only later.
+/// A call of a field calls the object or the function that the field
+/// holds, after the object of the field and before the arguments.
 #[test]
-fn a_call_of_an_object_in_a_field_or_a_union_is_unsupported() {
-    let class = indoc! {"
+fn a_call_of_a_field_calls_its_value() {
+    same_as_cpython(
+        "a_call_of_a_field_calls_its_value",
+        indoc! {"
+            from typing import Callable, ClassVar
+
+            class Double:
+                def __call__(self, x: int) -> int:
+                    return 2 * x
+
+            def inc(x: int) -> int:
+                return x + 1
+
+            class Box:
+                shared: ClassVar[Double] = Double()
+
+                def __init__(self) -> None:
+                    self.op = Double()
+                    self.f: Callable[[int], int] = inc
+
+                def run(self) -> int:
+                    return self.op(4)
+
+            def box() -> Box:
+                print('box')
+                return Box()
+
+            def arg(x: int) -> int:
+                print('arg', x)
+                return x
+
+            print(Box().run(), box().op(arg(5)), box().f(arg(6)), Box().shared(7))
+        "},
+    );
+}
+
+/// A value of a union of classes with `__call__` takes the call apart
+/// only later, and CPython binds a function in an attribute of the class
+/// to the object.
+#[test]
+fn a_call_of_a_union_or_of_a_class_attribute_is_unsupported() {
+    let attribute = indoc! {"
+        from typing import Callable, ClassVar
+
+        def inc(x: int) -> int:
+            return x + 1
+
+        class A:
+            f: ClassVar[Callable[[int], int]] = inc
+
+        print(A().f(1))
+    "};
+    assert_eq!(
+        unsupported_at(attribute),
+        ("a call of this method".to_owned(), "A().f(1)")
+    );
+    let union = indoc! {"
         class F:
             def __call__(self, x: int) -> int:
                 return x
 
-    "};
-    let field = formatdoc! {"
-        {class}
-        class G:
-            f: F
-
-            def __init__(self) -> None:
-                self.f = F()
-
-            def run(self) -> int:
-                return self.f(1)
-    "};
-    assert_eq!(unsupported(&field), "a call of this method");
-    let union = formatdoc! {"
-        {class}
         class H:
             def __call__(self, x: int) -> int:
                 return -x
@@ -1340,7 +1379,7 @@ fn a_call_of_an_object_in_a_field_or_a_union_is_unsupported() {
             return u(1)
     "};
     assert_eq!(
-        unsupported_at(&union),
+        unsupported_at(union),
         ("a call of a value of this type".to_owned(), "u")
     );
 }

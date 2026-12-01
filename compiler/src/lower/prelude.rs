@@ -252,10 +252,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 (class, file),
             );
         }
-        if let Rep::Object(class) = receiver.rep()
-            && let Some(method) = self.method(class, name)
-        {
-            return self.call_method(call, attr, receiver, method);
+        if let Rep::Object(class) = receiver.rep() {
+            if let Some(method) = self.method(class, name) {
+                return self.call_method(call, attr, receiver, method);
+            }
+            // A field that holds a function or an object with `__call__`.
+            // CPython binds a function in an attribute of the class to the
+            // object, so the attribute of the class has to hold an object.
+            let field = {
+                let classes = self.classes.borrow();
+                match classes.inherited(class, name) {
+                    Some(inherited) => matches!(inherited.rep, Rep::Object(_)),
+                    None => classes.field_index(class, name).is_some(),
+                }
+            };
+            if field {
+                let callee = self.object_attribute(&call.func, attr, receiver, class)?;
+                return self.call_callee(call, callee);
+            }
         }
         if receiver.rep() == Rep::Uniform
             && let Some(structure) = self.structure(&attr.value)

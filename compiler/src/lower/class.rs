@@ -721,7 +721,7 @@ pub(super) struct Attribute {
 #[derive(Clone, PartialEq)]
 pub(super) struct Inherited {
     pub chain: Vec<VarId>,
-    rep: Rep,
+    pub rep: Rep,
     complete: bool,
 }
 
