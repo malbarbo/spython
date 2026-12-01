@@ -442,9 +442,8 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(target, "a del of this target"));
         }
         let object = self.expr(&target.value)?;
-        let own = object.rep().class().is_some_and(|class| {
-            self.copy_file(class).is_none() && self.method(class, "__delitem__").is_some()
-        });
+        let own = (object.rep().class())
+            .is_some_and(|class| self.program_method(class, "__delitem__").is_some());
         if !own {
             return Err(unsupported(target, "a del of this target"));
         }

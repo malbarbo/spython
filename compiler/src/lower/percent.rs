@@ -26,9 +26,7 @@ impl Lowering<'_, '_> {
         let (classes, any) = self.reading_classes(|| self.classes_of(rep, || shape.clone()));
         // An object with `__getitem__` takes a key of `str`, which a
         // method of the program does not take.
-        if classes.iter().any(|class| {
-            self.copy_file(*class).is_none() && self.method(*class, "__getitem__").is_some()
-        }) {
+        if (classes.iter()).any(|class| self.program_method(*class, "__getitem__").is_some()) {
             return Err(unsupported(node, "% with an object that has __getitem__"));
         }
         if any {

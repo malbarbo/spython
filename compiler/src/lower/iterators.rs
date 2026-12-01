@@ -441,8 +441,7 @@ impl<'a> Lowering<'a, '_> {
         // `reversed` gives what `__reversed__` of a class of the program
         // gives.
         if let Some(class) = value.rep().class()
-            && self.copy_file(class).is_none()
-            && self.method(class, "__reversed__").is_some()
+            && self.program_method(class, "__reversed__").is_some()
         {
             let reversed = self.special_unary(call, "__reversed__", value)?;
             let rep = self

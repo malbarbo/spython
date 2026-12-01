@@ -2499,6 +2499,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
+    /// The method `name` of `class` as [`Self::method`] gives it, for a
+    /// class of the program, and `None` for a copy of a class of the
+    /// prelude.
+    pub(super) fn program_method(&self, class: ClassId, name: &str) -> Option<Method<'a>> {
+        if self.copy_file(class).is_some() {
+            return None;
+        }
+        self.method(class, name)
+    }
+
     /// The file of the generic class of the prelude that `class` copies,
     /// and `None` for a class of the program.
     pub(super) fn copy_file(&self, class: ClassId) -> Option<File> {
