@@ -1625,9 +1625,13 @@ pub(super) fn inplace_method(op: ast::Operator) -> &'static str {
 /// Returns `true` if `def` has a `return NotImplemented`, `false`
 /// otherwise.
 fn returns_not_implemented(def: &ast::StmtFunctionDef) -> bool {
-    return_values(def)
-        .into_iter()
-        .any(|value| matches!(value, ast::Expr::Name(name) if name.id.as_str() == "NotImplemented"))
+    return_values(def).into_iter().any(is_not_implemented)
+}
+
+/// Returns `true` if `expr` is the name `NotImplemented`, `false`
+/// otherwise.
+pub(super) fn is_not_implemented(expr: &ast::Expr) -> bool {
+    matches!(expr, ast::Expr::Name(name) if name.id.as_str() == "NotImplemented")
 }
 
 /// The parameter `i`, 0 or 1, of a function of two operands of `reps`,

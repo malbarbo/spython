@@ -6,6 +6,7 @@ use ty_python_semantic::types::lowering::{Shape, declared_shape, expr_shape};
 
 use super::call::is_builtins;
 use super::flow::{Declared, imported_name, is_pattern};
+use super::special::is_not_implemented;
 use super::{Lowering, dict_part, func_params, params_of, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -960,9 +961,7 @@ impl<'a> Lowering<'a, '_> {
             _ => return Err(unsupported(r, "a return outside a function")),
         };
         match r.value.as_deref() {
-            Some(ast::Expr::Name(name))
-                if not_implemented && name.id.as_str() == "NotImplemented" =>
-            {
+            Some(value) if not_implemented && is_not_implemented(value) => {
                 Ok(Stmt::Return(Some(Expr::NotImplemented)))
             }
             None | Some(ast::Expr::NoneLiteral(_)) if ret == Rep::None => Ok(Stmt::Return(None)),
