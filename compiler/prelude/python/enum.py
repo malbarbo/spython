@@ -5,7 +5,7 @@ from __spython_prelude__.dict import Dict
 from __spython_prelude__.int import bit_count, bit_length
 from __spython_prelude__.intrinsics import (
     as_int,
-    exact_int,
+    is_int_member,
     kind_of,
     new_member,
     same,
@@ -282,6 +282,12 @@ class EnumType[M]:
             if value & self.single_bits[i] != 0:
                 members.append(self.singles[i])
         return members.iter()
+
+
+def exact_int(x: object) -> bool:
+    """Returns `True` if `x` is an `int` other than a `bool` and a member of an `IntEnum` or of an
+    `IntFlag`, `False` otherwise."""
+    return kind_of(x) == 2 and not is_int_member(x)
 
 
 def flag_bin(num: int, max_bits: int) -> str:

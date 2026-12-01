@@ -102,9 +102,8 @@ def exact[T](x: T, other: object) -> T | None:
 def new_member[T](like: T, name: str | None, value: int) -> T:
     """A new pseudo-member of the flag of `like`, a member, with `name` and `value`."""
 
-def exact_int(x: object) -> bool:
-    """Returns `True` if `x` is an `int` other than a `bool` and a member of an `IntEnum`, `False`
-    otherwise."""
+def is_int_member(x: object) -> bool:
+    """Returns `True` if `x` is a member of an `IntEnum` or of an `IntFlag`, `False` otherwise."""
 
 def plain(s: str) -> str:
     """`s`, or a copy of `s` when it is a member of a `StrEnum`, whose identity is the member."""

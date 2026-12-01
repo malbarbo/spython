@@ -1351,14 +1351,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     )
                 })
             }
-            "exact_int" => arg().map(|value| {
+            "is_int_member" => arg().map(|value| {
                 let value = self.coerce(*value, Rep::Uniform).expect("a uniform value");
-                generated_call(
-                    self.exact_int(),
-                    vec![value],
-                    Rep::Bool,
-                    self.site(call.range()),
-                )
+                match self.classes.borrow().int_member {
+                    Some(class) => Expr::IsInstance {
+                        value: Box::new(value),
+                        rep: Some(Rep::Object(class)),
+                        check: None,
+                    },
+                    None => Expr::after(value, Expr::Bool(false)),
+                }
             }),
             "member_repr" => arg().map(|value| {
                 generated_call(self.member_repr(), vec![*value], Rep::StrOrNone, Site::NONE)

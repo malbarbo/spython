@@ -125,8 +125,6 @@ pub(super) struct Classes<'a> {
     /// The function of the intrinsic `new_member`, which makes a
     /// pseudo-member of a flag.
     pub new_member: Option<FuncId>,
-    /// The function of the intrinsic `exact_int`.
-    pub exact_int: Option<FuncId>,
 }
 
 /// What a call through a value of a class calls.

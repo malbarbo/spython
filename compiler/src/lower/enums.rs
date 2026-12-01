@@ -397,39 +397,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         func
     }
 
-    /// The function of the intrinsic `exact_int`, which tells whether its
-    /// argument, a uniform value, is an `int` other than a `bool` and a
-    /// member of an `IntEnum` or of an `IntFlag`.
-    pub(super) fn exact_int(&self) -> FuncId {
-        if let Some(func) = self.classes.borrow().exact_int {
-            return func;
-        }
-        let value = || param(0, Rep::Uniform);
-        let mut body = vec![Stmt::If {
-            cond: Expr::Compare(
-                Box::new(self.kind_of(value())),
-                vec![(CmpOp::Ne, Expr::Int(2))],
-            ),
-            then: vec![Stmt::Return(Some(Expr::Bool(false)))],
-            else_: Vec::new(),
-        }];
-        if let Some(int_member) = self.classes.borrow().int_member {
-            body.push(Stmt::If {
-                cond: Expr::IsInstance {
-                    value: Box::new(value()),
-                    rep: Some(Rep::Object(int_member)),
-                    check: None,
-                },
-                then: vec![Stmt::Return(Some(Expr::Bool(false)))],
-                else_: Vec::new(),
-            });
-        }
-        body.push(Stmt::Return(Some(Expr::Bool(true))));
-        let func = self.generated(vec![Rep::Uniform], Rep::Bool, body);
-        self.classes.borrow_mut().exact_int = Some(func);
-        func
-    }
-
     /// The `Flag` or the `IntFlag` of a value of `node`, a member or an
     /// object of the class, and `None` for another value.
     pub(super) fn flag_of(&self, node: &ast::Expr) -> Option<ClassId> {
@@ -653,12 +620,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let classes = self.int_flags();
         if b.1 == Rep::Uniform {
             for &class in classes.iter().rev() {
-                let exact = generated_call(
-                    self.exact_int(),
-                    vec![self.uniform(read(a))],
-                    Rep::Bool,
-                    site,
-                );
+                let exact =
+                    self.prelude_call_at("enum", "exact_int", vec![self.uniform(read(a))], site)?;
                 let is_flag = Expr::IsExact {
                     value: Box::new(read(b)),
                     class,
