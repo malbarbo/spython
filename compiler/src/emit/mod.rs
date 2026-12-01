@@ -63,6 +63,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
             closures: &closures,
             cells: &cells,
             int_member: program.int_member,
+            identity: program.identity,
         },
     );
     let vars = program
@@ -1804,6 +1805,11 @@ impl<'a> Emitter<'a> {
             Expr::IsOwnStr(value) => {
                 self.expr(f, value);
                 self.reprs.is_own_str(f);
+            }
+            Expr::Identity { object, site } => {
+                self.expr(f, object);
+                let rep = object.rep();
+                self.at(f, *site, |e, f| e.reprs.identity(&mut e.m, f, rep));
             }
             Expr::ClassIdOf(value) => {
                 self.expr(f, value);

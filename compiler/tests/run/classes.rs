@@ -4,7 +4,7 @@ use std::path::Path;
 
 use indoc::{formatdoc, indoc};
 
-use super::{compile, run, same_as_cpython, unsupported};
+use super::{compile, run, same_as_cpython, unsupported, unsupported_at};
 
 #[test]
 fn a_class_with_empty_parentheses_or_object_has_no_base() {
@@ -4014,4 +4014,92 @@ fn init_assigns_a_field_with_an_annotation() {
             print(C().x)
         "},
     );
+}
+
+/// `id` gives each object a number that stays the same, a multiple of 16
+/// as in CPython on Linux, through any static type of the object. The
+/// field of the identity comes before the fields of each class, so the
+/// fields keep their values.
+#[test]
+fn id_of_an_object_stays_the_same() {
+    same_as_cpython(
+        "id_of_an_object_stays_the_same",
+        indoc! {"
+            from dataclasses import dataclass
+            from enum import Enum
+
+            class P:
+                pass
+
+            class Q(P):
+                def __init__(self, x: int, s: str | None) -> None:
+                    self.x = x
+                    self.s = s
+
+            @dataclass(frozen=True)
+            class D:
+                a: int
+                b: str
+
+            class Cor(Enum):
+                R = 1
+                G = 2
+
+            def same(a: P, b: P) -> bool:
+                return id(a) == id(b)
+
+            p = P()
+            q = Q(3, None)
+            print(id(p) == id(p), id(p) != id(q), id(p) % 16, id(q) % 16)
+            print(same(q, q), same(p, q), same(Q(1, 'a'), Q(1, 'a')))
+            print(q.x, q.s, Q(4, 'b').s)
+            d = D(1, 'a')
+            u: D | Q = d
+            print(id(u) == id(d), d, id(Cor.R) == id(Cor(1)), id(Cor.R) == id(Cor.G))
+            xs = [p, q]
+            ys = xs
+            print(id(xs) == id(ys), id(xs) == id(list(xs)), id(xs[1]) == id(q))
+            m = {1: 'a'}
+            s = {1}
+            print(id(m) == id(m), id(s) != id(m), id(enumerate(xs)) > 0)
+        "},
+    );
+}
+
+/// CPython shares an `int`, a `str`, a tuple, a `frozenset` or a `range`
+/// between equal values in ways that the compiler does not follow, and a
+/// value of `object` or of a union with `None` may be one of them. A
+/// parameter keeps the type that the checker would narrow in a variable.
+#[test]
+fn id_of_a_value_without_identity_is_unsupported() {
+    for (setup, value) in [
+        ("x = 1", "x"),
+        ("x = 1.5", "x"),
+        ("x = True", "x"),
+        ("x = 'a'", "x"),
+        ("x = (1, 2)", "x"),
+        ("x = frozenset([1])", "x"),
+        ("x = range(3)", "x"),
+        ("class A:\n    pass", "A"),
+        ("def f() -> None:\n    pass", "f"),
+        (
+            "from typing import NamedTuple\nclass N(NamedTuple):\n    a: int\nx = N(1)",
+            "x",
+        ),
+    ] {
+        let source = format!("{setup}\nprint(id({value}))\n");
+        assert_eq!(
+            unsupported_at(&source),
+            ("id of this type".to_owned(), value),
+            "{setup}"
+        );
+    }
+    for param in ["object", "list[int] | None"] {
+        let source = format!("def f(x: {param}) -> int:\n    return id(x)\n");
+        assert_eq!(
+            unsupported_at(&source),
+            ("id of this type".to_owned(), "x"),
+            "{param}"
+        );
+    }
 }

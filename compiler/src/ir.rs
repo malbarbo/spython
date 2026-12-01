@@ -31,6 +31,9 @@ pub(crate) struct Program {
     /// The base of each `IntEnum`, whose objects are `int`s of the uniform
     /// value with the value of their field `value`.
     pub int_member: Option<ClassId>,
+    /// Whether the program asks for the identity of an object, which then
+    /// gives each object a field for it.
+    pub identity: bool,
 }
 
 pub(crate) struct SiteFrame {
@@ -929,6 +932,13 @@ pub(crate) enum Expr {
     /// The id of the class of the value, an object, or -1 for a value that
     /// is no object, which no class has.
     ClassIdOf(Box<Expr>),
+    /// The identity of an object, a number from 1 that the object takes at
+    /// the first request, in the order of the requests. The request that
+    /// would give a number outside 31 bits stops the program at the site.
+    Identity {
+        object: Box<Expr>,
+        site: Site,
+    },
     /// The `hash` of the value, as CPython gives it.
     Hash(Box<Expr>),
     /// A `hash` as an `int`, for the builtin `hash`. A `hash` outside 31
@@ -1654,6 +1664,7 @@ impl Expr {
             Expr::Int(_)
             | Expr::ClassId { .. }
             | Expr::ClassIdOf(_)
+            | Expr::Identity { .. }
             | Expr::BoolAsInt(_)
             | Expr::Arith { .. }
             | Expr::IntAbs { .. }
@@ -1911,6 +1922,7 @@ impl Expr {
             | Expr::Plain(value)
             | Expr::IsOwnStr(value)
             | Expr::ClassIdOf(value)
+            | Expr::Identity { object: value, .. }
             | Expr::HashAsInt { value, .. }
             | Expr::HashShift(value)
             | Expr::CodePointIs { operand: value, .. }

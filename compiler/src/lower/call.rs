@@ -1166,7 +1166,7 @@ fn classes_in(classes: &ast::Expr) -> Vec<&ast::Expr> {
 }
 
 /// The one positional argument of `call`, which has no keyword argument.
-fn one_arg<'c>(call: &'c ast::ExprCall, what: &str) -> Result<&'c ast::Expr, Error> {
+pub(super) fn one_arg<'c>(call: &'c ast::ExprCall, what: &str) -> Result<&'c ast::Expr, Error> {
     match (&*call.arguments.args, &*call.arguments.keywords) {
         ([arg], []) => Ok(arg),
         _ => Err(unsupported(call, what)),

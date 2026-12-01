@@ -11,6 +11,11 @@ use crate::ir::{ClassId, Rep, UserClass};
 /// of each class, so each struct of a class is a subtype of the root.
 const ID_FIELD: (StorageType, bool) = (StorageType::Val(ValType::I32), false);
 
+/// The field of the identity of an object, after the id of the class, in
+/// a program that asks for one. It holds 0 until the first request gives
+/// the object its number, so it is mutable in every class.
+const IDENTITY_FIELD: (StorageType, bool) = (StorageType::Val(ValType::I32), true);
+
 /// The types of the rec group, from `first`. The root of every object comes
 /// first, with the id of its class. The struct of each class comes next,
 /// each after the struct of its base, which may have a greater
@@ -38,6 +43,8 @@ pub(crate) struct Layout {
     funcs: usize,
     closures: usize,
     cells: usize,
+    /// Whether each object has the field of its identity.
+    identity: bool,
 }
 
 /// What the layout knows of a class.
@@ -64,6 +71,7 @@ impl Layout {
         first: TypeIdx,
         classes: &[UserClass],
         (arrays, funcs, closures, cells): (usize, usize, usize, usize),
+        identity: bool,
     ) -> Self {
         let mut children = vec![Vec::new(); classes.len()];
         for (i, class) in classes.iter().enumerate() {
@@ -115,6 +123,7 @@ impl Layout {
             funcs,
             closures,
             cells,
+            identity,
             ids: Vec::new(),
         };
         for class in (0..layout.classes()).map(ClassId::new) {
@@ -246,23 +255,45 @@ impl Layout {
     }
 
     /// The place of the field at `field` of `class` in its struct, after
-    /// the id, and `None` for a field of `None`.
+    /// the fields of the root, and `None` for a field of `None`.
     pub fn slot(&self, class: ClassId, field: u32) -> Option<u32> {
         self.shape(class)
             .slots
             .get(field as usize)
             .expect("a field of the class")
-            .map(|slot| slot + 1)
+            .map(|slot| slot + self.header())
     }
 
     /// The place of the flag of the field at `field` of `class` in its
-    /// struct, after the id, for a field with a flag.
+    /// struct, after the fields of the root, for a field with a flag.
     pub fn flag(&self, class: ClassId, field: u32) -> Option<u32> {
         self.shape(class)
             .flags
             .get(field as usize)
             .expect("a field of the class")
-            .map(|slot| slot + 1)
+            .map(|slot| slot + self.header())
+    }
+
+    /// Returns `true` if each object has the field of its identity, `false`
+    /// otherwise.
+    pub fn has_identity(&self) -> bool {
+        self.identity
+    }
+
+    /// The place of the field of the identity in the root.
+    pub fn identity_field(&self) -> u32 {
+        assert!(self.identity, "a program that asks for an identity");
+        1
+    }
+
+    /// The fields that every object has before the fields of its class.
+    fn header_fields(&self) -> impl Iterator<Item = (StorageType, bool)> {
+        std::iter::once(ID_FIELD).chain(self.identity.then_some(IDENTITY_FIELD))
+    }
+
+    /// The number of [`Self::header_fields`].
+    fn header(&self) -> u32 {
+        1 + u32::from(self.identity)
     }
 
     /// Returns `true` if `class` has subclasses, `false` otherwise.
@@ -306,16 +337,18 @@ impl Layout {
             .plus(self.class_types() + self.arrays + 2 * self.funcs + self.closures + self.cells)
     }
 
-    /// The struct of the root of every object, with the id of its class.
-    pub fn root_struct() -> Composite {
-        Composite::Struct(vec![ID_FIELD])
+    /// The struct of the root of every object, with the id of its class
+    /// and the identity of the object.
+    pub fn root_struct(&self) -> Composite {
+        Composite::Struct(self.header_fields().collect())
     }
 
-    /// The struct of an object of a class, with the id and then a field of
-    /// each type of `fields`, mutable when `mutable` is `true`.
-    pub fn class_struct(fields: &[ValType], mutable: bool) -> Composite {
+    /// The struct of an object of a class, with the fields of the root and
+    /// then a field of each type of `fields`, mutable when `mutable` is
+    /// `true`.
+    pub fn class_struct(&self, fields: &[ValType], mutable: bool) -> Composite {
         Composite::Struct(
-            std::iter::once(ID_FIELD)
+            self.header_fields()
                 .chain(fields.iter().map(|&ty| (StorageType::Val(ty), mutable)))
                 .collect(),
         )

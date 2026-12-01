@@ -420,6 +420,7 @@ impl<'a> Lowering<'a, '_> {
             Some("abs") => self.abs(call),
             Some("divmod") => self.divmod(call),
             Some("hash") => self.hash(call),
+            Some("id") => self.id(call),
             Some("pow") => self.pow(call),
             Some("round") => self.round(call),
             Some("bool") => self.bool(call),

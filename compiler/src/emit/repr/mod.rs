@@ -95,6 +95,9 @@ pub(crate) struct Reprs {
     /// `(func (param (ref null eq)) (result i64))`, which gives the `hash`
     /// of `None`, a number or a `str` of a union.
     hash_uniform: Option<FuncIdx>,
+    /// `(func (param (ref null $Obj)) (result i32))`, which gives the
+    /// identity of an object.
+    identity: Option<FuncIdx>,
     /// `(func (param (ref null eq)) (result i32))`, which tells whether
     /// the `repr` of an object runs.
     in_repr: Option<FuncIdx>,
@@ -146,6 +149,8 @@ pub(crate) struct Types<'p> {
     pub cells: &'p [Rep],
     /// The base of each `IntEnum`.
     pub int_member: Option<ClassId>,
+    /// Whether the program asks for the identity of an object.
+    pub identity: bool,
 }
 
 /// The field `value` of a member of an `IntEnum`, after `name`.
@@ -166,6 +171,7 @@ impl Reprs {
             closures,
             cells,
             int_member,
+            identity,
         } = *types;
         let own = (classes
             .iter()
@@ -183,6 +189,7 @@ impl Reprs {
             m.next_type_index(),
             classes,
             (arrays.len(), funcs.len(), closures.len(), cells.len()),
+            identity,
         );
         let array_types: Vec<TypeIdx> = (0..arrays.len()).map(|i| layout.array(i)).collect();
         let mut reprs = Reprs {
@@ -196,6 +203,7 @@ impl Reprs {
             str_uniform: None,
             truth_uniform: None,
             hash_uniform: None,
+            identity: None,
             compare_uniform: None,
             uniform_eqs: HashMap::new(),
             in_repr: None,
@@ -237,7 +245,7 @@ impl Reprs {
         let structs: Vec<Composite> = (classes.iter().zip(&empty_fields))
             .map(|(class, fields)| {
                 let types: Vec<ValType> = fields.iter().map(|(ty, _)| *ty).collect();
-                Layout::class_struct(&types, class.mutable)
+                reprs.layout.class_struct(&types, class.mutable)
             })
             .collect();
         reprs.empty_fields = empty_fields;
@@ -256,7 +264,7 @@ impl Reprs {
                 composites.push((i, reprs.layout.class(class), true));
             }
         }
-        let root_struct = Layout::root_struct();
+        let root_struct = reprs.layout.root_struct();
         let mut composites: Vec<(&Composite, Option<TypeIdx>, bool)> =
             std::iter::once((&root_struct, None, false))
                 .chain(composites.into_iter().map(|(i, base, is_final)| {
@@ -421,10 +429,11 @@ impl Reprs {
             }
             // No class has the id -1.
             Rep::Uniform => {
-                ins.i32_const(-1).struct_new(self.layout.root());
+                self.header(&mut ins, -1);
+                ins.struct_new(self.layout.root());
             }
             Rep::Object(class) | Rep::ObjectOrNone(class) => {
-                ins.i32_const(self.layout.id(class));
+                self.header(&mut ins, self.layout.id(class));
                 for (ty, _) in self.empty_fields.get(class.index()).expect("a class") {
                     zero(&mut ins, *ty, str);
                 }
@@ -492,7 +501,7 @@ impl Reprs {
         fields: &[Literal],
         texts: &mut impl Iterator<Item = GlobalIdx>,
     ) {
-        ins.i32_const(self.layout.id(class));
+        self.header(ins, self.layout.id(class));
         for field in fields {
             self.literal(ins, field, texts);
         }
@@ -726,10 +735,75 @@ impl Reprs {
         }
     }
 
-    /// Pushes the id of `class`, which a new object of `class` takes before
-    /// its fields.
+    /// Pushes the id of `class` and the identity that a new object has,
+    /// which a new object of `class` takes before its fields.
     pub fn push_class_id(&self, f: &mut FuncState, class: ClassId) {
-        f.ins().i32_const(self.layout.id(class));
+        self.header(&mut f.ins(), self.layout.id(class));
+    }
+
+    /// Pops an object of `rep`, an object or a uniform value that holds an
+    /// object, and pushes its identity as an `int`.
+    pub fn identity(&mut self, m: &mut ModuleState, f: &mut FuncState, rep: Rep) {
+        let root = self.layout.root();
+        match rep {
+            Rep::Object(_) => {}
+            Rep::Uniform => {
+                f.ins().ref_cast(root.heap_type(), false);
+            }
+            rep => unreachable!("the identity of {rep:?}"),
+        }
+        let func = match self.identity {
+            Some(func) => func,
+            None => {
+                let func = self.add_identity(m);
+                self.identity = Some(func);
+                func
+            }
+        };
+        f.ins().call(func);
+    }
+
+    /// The function of [`Self::identity`]. The global holds the last
+    /// number given, and the check of an `int` stops the program at a
+    /// number outside 31 bits, which would not fit in the result.
+    fn add_identity(&self, m: &mut ModuleState) -> FuncIdx {
+        let root = self.layout.root();
+        let field = self.layout.identity_field();
+        let last = m.global(ValType::I32, &ConstExpr::i32_const(0));
+        let ty = m.func_type(&[root.ref_to(true)], &[self.int_type()]);
+        let mut f = FuncState::new(1);
+        let object = f.param(0);
+        let number = f.local(ValType::I32);
+        f.ins()
+            .local_get(object)
+            .struct_get(root, field)
+            .local_tee(number);
+        f.if_(BlockType::Empty);
+        f.ins().local_get(number).return_();
+        f.end();
+        f.ins()
+            .global_get(last)
+            .i64_extend_i32_u()
+            .i64_const(1)
+            .i64_add();
+        self.int.i64_as_int(&mut f);
+        f.ins()
+            .local_tee(number)
+            .global_set(last)
+            .local_get(object)
+            .local_get(number)
+            .struct_set(root, field)
+            .local_get(number);
+        m.add_func(ty, f.finish())
+    }
+
+    /// Pushes the fields of the root of a new object whose class has the
+    /// id `id`. The object has no identity until the program asks for it.
+    fn header(&self, ins: &mut Ins, id: i32) {
+        ins.i32_const(id);
+        if self.layout.has_identity() {
+            ins.i32_const(0);
+        }
     }
 
     /// Pops the id of `class` and a value for each field of `class`, and

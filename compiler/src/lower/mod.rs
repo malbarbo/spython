@@ -14,6 +14,7 @@ mod flow;
 mod format;
 mod generator;
 mod hash;
+mod identity;
 mod imported;
 mod init;
 mod iterators;
@@ -118,6 +119,7 @@ pub(crate) fn lower(
         raises: Cell::new(false),
         set_use: Cell::new(None),
         uniform_repr: Cell::new(false),
+        identity: Cell::new(false),
         object_str: Cell::new(false),
         annotation: Cell::new(None),
         uniform_hash: Cell::new(None),
@@ -212,6 +214,7 @@ pub(crate) fn lower(
         sites: lowering.sites.into_inner(),
         str_repr,
         int_member,
+        identity: lowering.identity.get(),
     })
 }
 
@@ -470,6 +473,8 @@ struct Lowering<'a, 'db> {
     set_use: Cell<Option<(TextRange, expr::SetUse)>>,
     /// Whether the program gives the `repr` of a uniform value.
     uniform_repr: Cell<bool>,
+    /// Whether the program asks for the identity of an object.
+    identity: Cell<bool>,
     /// Whether the program writes or gives the `str` of a value of
     /// `object`, which may be an object of a copy that the lowering makes
     /// later.
