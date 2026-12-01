@@ -21,7 +21,7 @@ use ty_python_semantic::types::lowering::{
 use super::call::is_module;
 use super::class_value::{TYPE_FIELDS, object_literals};
 use super::closure::return_body;
-use super::enums::{NAME, VALUE};
+use super::enums::{NAME, StrTest, VALUE};
 use super::expr::int_literal;
 use super::flow::{imported_name, names_in};
 use super::init::{
@@ -122,15 +122,9 @@ pub(super) struct Classes<'a> {
     /// The function that gives the member of a `StrEnum` whose field `own`
     /// is a `str`, by the class.
     pub str_members: HashMap<ClassId, FuncId>,
-    /// The function that gives the `repr` of a member of a `StrEnum` that
-    /// is a `str`, and `None` for another `str`.
-    pub member_repr: Option<FuncId>,
-    /// The function that gives the name of the class of a `str`, which is
-    /// a `StrEnum` for a member.
-    pub member_type_name: Option<FuncId>,
-    /// The function that gives the class of a `str`, which is a `StrEnum`
-    /// for a member.
-    pub member_type: Option<FuncId>,
+    /// The function of each test of a `str` that may be a member of a
+    /// `StrEnum`.
+    pub str_tests: HashMap<StrTest, FuncId>,
     /// The objects of `Type` for the classes of the program, once the
     /// program reads one.
     pub objects: Option<Objects>,

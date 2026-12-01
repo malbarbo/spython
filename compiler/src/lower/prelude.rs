@@ -13,6 +13,7 @@ use ty_python_semantic::types::lowering::{
 use std::rc::Rc;
 
 use super::class::{generated_call, if_exact, param, switch};
+use super::enums::StrTest;
 use super::special::{class_pairs_body, same_pairs};
 use super::{
     CopyArgs, Loaded, Lowering, Op, PreludeParams, Side, Sig, TypeArg, Unit, arg_rep, is_plain,
@@ -1456,7 +1457,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
             }),
             "member_repr" => arg().map(|value| {
-                generated_call(self.member_repr(), vec![*value], Rep::StrOrNone, Site::NONE)
+                generated_call(
+                    self.str_test(StrTest::Repr),
+                    vec![*value],
+                    Rep::StrOrNone,
+                    Site::NONE,
+                )
             }),
             "in_repr" => arg().map(Expr::InRepr),
             "during_repr" => arg()

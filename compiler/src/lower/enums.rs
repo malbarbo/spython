@@ -278,16 +278,40 @@ impl<'a, 'db> Lowering<'a, 'db> {
         func
     }
 
-    /// The function of the intrinsic `member_repr`, which gives the `repr`
-    /// of the member of a `StrEnum` that its argument is, and `None` for
-    /// another `str`. Its code waits for a later round, which knows each
-    /// `StrEnum` of the program.
-    pub(super) fn member_repr(&self) -> FuncId {
-        if let Some(func) = self.classes.borrow().member_repr {
-            return func;
+    /// The name of the class of `value`, a `str`, as `type(x).__name__`
+    /// gives it. A member of a `StrEnum` gives the name of its class.
+    pub(super) fn str_type_name(&self, value: Expr) -> Expr {
+        if self.classes.borrow().str_member.is_none() {
+            return Expr::after(value, Expr::Str("str".to_owned()));
         }
-        let func = self.reserve_quiet(vec![Rep::Str], Rep::StrOrNone);
-        self.classes.borrow_mut().member_repr = Some(func);
+        let func = self.str_test(StrTest::TypeName);
+        generated_call(func, vec![value], Rep::Str, Site::NONE)
+    }
+
+    /// The class of `value`, a `str`, as `type(x)` gives it. A member of a
+    /// `StrEnum` gives its class.
+    pub(super) fn str_type(&self, value: Expr) -> Expr {
+        if self.classes.borrow().str_member.is_none() {
+            return Expr::after(value, self.builtin_object("str"));
+        }
+        let ret = Rep::Object(self.type_class());
+        generated_call(self.str_test(StrTest::Type), vec![value], ret, Site::NONE)
+    }
+
+    /// The function that gives what `test` gives for its argument, a
+    /// `str` that may be a member of a `StrEnum`. Its code waits for a
+    /// later round, which knows each `StrEnum` of the program.
+    pub(super) fn str_test(&self, test: StrTest) -> FuncId {
+        if let Some(func) = self.classes.borrow().str_tests.get(&test) {
+            return *func;
+        }
+        let ret = match test {
+            StrTest::Repr => Rep::StrOrNone,
+            StrTest::TypeName => Rep::Str,
+            StrTest::Type => Rep::Object(self.type_class()),
+        };
+        let func = self.reserve_quiet(vec![Rep::Str], ret);
+        self.classes.borrow_mut().str_tests.insert(test, func);
         self.define_later(
             func,
             false,
@@ -296,14 +320,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .filter(|class| this.is_str_enum(*class))
                     .collect::<Vec<_>>()
             },
-            |this, classes| {
-                let none = || {
-                    let none = this.coerce(Expr::None, Rep::StrOrNone);
-                    Stmt::Return(Some(none.expect("None as a str or None")))
+            move |this, classes| {
+                let other = || {
+                    Stmt::Return(Some(match test {
+                        StrTest::Repr => {
+                            (this.coerce(Expr::None, ret)).expect("None as a str or None")
+                        }
+                        StrTest::TypeName => Expr::Str("str".to_owned()),
+                        StrTest::Type => this.builtin_object("str"),
+                    }))
                 };
                 let mut body = vec![Stmt::If {
                     cond: Expr::Not(Box::new(Expr::IsOwnStr(Box::new(param(0, Rep::Str))))),
-                    then: vec![none()],
+                    then: vec![other()],
                     else_: Vec::new(),
                 }];
                 // A member is rare, so the function of a class runs again
@@ -315,80 +344,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         Rep::ObjectOrNone(class),
                         Site::NONE,
                     );
-                    let object = this.member_object(param(0, Rep::Str), class, Site::NONE);
-                    let repr = this.class_conversion(class, true);
-                    let text = generated_call(repr, vec![object], Rep::Str, Site::NONE);
-                    body.push(Stmt::If {
-                        cond: Expr::IsInstance {
-                            value: Box::new(member),
-                            rep: Some(Rep::Object(class)),
-                            check: None,
-                        },
-                        then: vec![Stmt::Return(Some(
-                            this.coerce(text, Rep::StrOrNone).expect("a str or None"),
-                        ))],
-                        else_: Vec::new(),
-                    });
-                }
-                body.push(none());
-                Ok(body)
-            },
-        );
-        func
-    }
-
-    /// The name of the class of `value`, a `str`, as `type(x).__name__`
-    /// gives it. A member of a `StrEnum` gives the name of its class.
-    pub(super) fn str_type_name(&self, value: Expr) -> Expr {
-        if self.classes.borrow().str_member.is_none() {
-            return Expr::after(value, Expr::Str("str".to_owned()));
-        }
-        generated_call(self.member_type_name(), vec![value], Rep::Str, Site::NONE)
-    }
-
-    /// The class of `value`, a `str`, as `type(x)` gives it. A member of a
-    /// `StrEnum` gives its class.
-    pub(super) fn str_type(&self, value: Expr) -> Expr {
-        if self.classes.borrow().str_member.is_none() {
-            return Expr::after(value, self.builtin_object("str"));
-        }
-        let ret = Rep::Object(self.type_class());
-        generated_call(self.member_type(), vec![value], ret, Site::NONE)
-    }
-
-    /// The function of [`Self::str_type`] in a program with a `StrEnum`.
-    /// Its code waits for a later round, which knows each `StrEnum` of the
-    /// program.
-    fn member_type(&self) -> FuncId {
-        if let Some(func) = self.classes.borrow().member_type {
-            return func;
-        }
-        let ret = Rep::Object(self.type_class());
-        let func = self.reserve_quiet(vec![Rep::Str], ret);
-        self.classes.borrow_mut().member_type = Some(func);
-        self.define_later(
-            func,
-            false,
-            |this| {
-                (this.all_classes())
-                    .filter(|class| this.is_str_enum(*class))
-                    .collect::<Vec<_>>()
-            },
-            move |this, classes| {
-                let str = || Stmt::Return(Some(this.builtin_object("str")));
-                let mut body = vec![Stmt::If {
-                    cond: Expr::Not(Box::new(Expr::IsOwnStr(Box::new(param(0, Rep::Str))))),
-                    then: vec![str()],
-                    else_: Vec::new(),
-                }];
-                for class in classes {
-                    let member = generated_call(
-                        this.str_member_of(class),
-                        vec![param(0, Rep::Str)],
-                        Rep::ObjectOrNone(class),
-                        Site::NONE,
-                    );
-                    let value = widen(this.enum_value(class, Site::NONE), ret);
+                    let value = match test {
+                        StrTest::Repr => {
+                            let object = this.member_object(param(0, Rep::Str), class, Site::NONE);
+                            let repr = this.class_conversion(class, true);
+                            let text = generated_call(repr, vec![object], Rep::Str, Site::NONE);
+                            this.coerce(text, ret).expect("a str or None")
+                        }
+                        StrTest::TypeName => {
+                            Expr::Str(this.classes.borrow().get(class).name().to_owned())
+                        }
+                        StrTest::Type => widen(this.enum_value(class, Site::NONE), ret),
+                    };
                     body.push(Stmt::If {
                         cond: Expr::IsInstance {
                             value: Box::new(member),
@@ -399,55 +366,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         else_: Vec::new(),
                     });
                 }
-                body.push(str());
-                Ok(body)
-            },
-        );
-        func
-    }
-
-    /// The function of [`Self::str_type_name`] in a program with a
-    /// `StrEnum`. Its code waits for a later round, which knows each
-    /// `StrEnum` of the program.
-    fn member_type_name(&self) -> FuncId {
-        if let Some(func) = self.classes.borrow().member_type_name {
-            return func;
-        }
-        let func = self.reserve_quiet(vec![Rep::Str], Rep::Str);
-        self.classes.borrow_mut().member_type_name = Some(func);
-        self.define_later(
-            func,
-            false,
-            |this| {
-                (this.all_classes())
-                    .filter(|class| this.is_str_enum(*class))
-                    .collect::<Vec<_>>()
-            },
-            |this, classes| {
-                let name = |text: &str| Stmt::Return(Some(Expr::Str(text.to_owned())));
-                let mut body = vec![Stmt::If {
-                    cond: Expr::Not(Box::new(Expr::IsOwnStr(Box::new(param(0, Rep::Str))))),
-                    then: vec![name("str")],
-                    else_: Vec::new(),
-                }];
-                for class in classes {
-                    let member = generated_call(
-                        this.str_member_of(class),
-                        vec![param(0, Rep::Str)],
-                        Rep::ObjectOrNone(class),
-                        Site::NONE,
-                    );
-                    body.push(Stmt::If {
-                        cond: Expr::IsInstance {
-                            value: Box::new(member),
-                            rep: Some(Rep::Object(class)),
-                            check: None,
-                        },
-                        then: vec![name(this.classes.borrow().get(class).name())],
-                        else_: Vec::new(),
-                    });
-                }
-                body.push(name("str"));
+                body.push(other());
                 Ok(body)
             },
         );
@@ -862,6 +781,17 @@ pub(super) const VALUE: u32 = 1;
 
 /// The field of a member of a `StrEnum` that holds the `str` of the member.
 pub(super) const OWN: usize = 2;
+
+/// What a function of a `str` that may be a member of a `StrEnum` gives.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum StrTest {
+    /// The `repr` of the member, and `None` for another `str`.
+    Repr,
+    /// The name of the class, as `type(x).__name__` gives it.
+    TypeName,
+    /// The class, as `type(x)` gives it.
+    Type,
+}
 
 /// The value of `value`, the value of a member.
 fn literal(value: &Literal) -> Expr {
