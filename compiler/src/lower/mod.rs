@@ -120,7 +120,6 @@ pub(crate) fn lower(
         raises: Cell::new(false),
         set_use: Cell::new(None),
         uniform_repr: Cell::new(false),
-        not_implemented: RefCell::default(),
         identity: RefCell::new(Identity::Roots(Vec::new())),
         converting: Cell::new(None),
         object_str: Cell::new(false),
@@ -476,9 +475,6 @@ struct Lowering<'a, 'db> {
     set_use: Cell<Option<(TextRange, expr::SetUse)>>,
     /// Whether the program gives the `repr` of a uniform value.
     uniform_repr: Cell<bool>,
-    /// The methods of an operator that may give `NotImplemented`, each a
-    /// method of a name that a class of its hierarchy returns it from.
-    not_implemented: RefCell<HashSet<FuncId>>,
     /// The objects whose identity the program asks for.
     identity: RefCell<Identity>,
     /// The range of the innermost call or subscript being lowered, which
@@ -710,6 +706,9 @@ struct Sig<'a, 'db> {
     /// The class that `cls` stands for in the copy of a `classmethod` for
     /// the class, whose function has no parameter for `cls`.
     cls: Option<ClassId>,
+    /// The rep of the result that the `def` declares, for a method of an
+    /// operator that may give `NotImplemented`, whose `ret` is uniform.
+    declared: Option<Rep>,
 }
 
 struct Scope {
@@ -1301,6 +1300,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 types: Vec::new(),
                 ops: Vec::new(),
                 cls: None,
+                declared: None,
             },
         );
         if let Some(first) = funcs.names.insert(name.to_owned(), func) {
@@ -1514,9 +1514,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             example: None,
         });
         scope.frame = self.library_frame(def);
-        scope.not_implemented = (function_info(self.model(), def))
-            .and_then(|info| self.funcs.borrow().ids.get(&info.id).copied())
-            .is_some_and(|func| self.not_implemented.borrow().contains(&func));
+        scope.not_implemented = sig.declared.is_some();
         *self.scope.borrow_mut() = Some(scope);
         let body = self.def_body(def, &bindings, sig.ret, sig.doctest)?;
         let scope = self.scope.take().expect("the scope of the function");
@@ -1884,6 +1882,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 types: Vec::new(),
                 ops: Vec::new(),
                 cls: None,
+                declared: None,
             },
             raises,
         )

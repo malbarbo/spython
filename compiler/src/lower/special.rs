@@ -5,7 +5,7 @@ use ruff_python_ast as ast;
 use ruff_python_ast::helpers::ReturnStatementVisitor;
 use ruff_python_ast::statement_visitor::StatementVisitor;
 use ruff_text_size::Ranged;
-use ty_python_semantic::types::lowering::{Shape, expr_shape, function_info};
+use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, param, switch, try_switch, widen};
 use super::enums::VALUE;
@@ -323,7 +323,7 @@ impl Lowering<'_, '_> {
         // right` only when the method may give `NotImplemented`. The
         // method of a builtin type gives it for an operand of another type.
         let skips = |class| {
-            assigned(class).is_some_and(|func| !self.not_implemented.borrow().contains(&func))
+            assigned(class).is_some_and(|func| !self.gives_not_implemented(func))
                 && !self.is_builtin(Rep::Object(class))
         };
         let binary = lefts.is_empty() || lefts.iter().any(|class| !skips(*class));
@@ -356,9 +356,7 @@ impl Lowering<'_, '_> {
         // The checker gives the operator the result of the method of the
         // left operand, which may give `NotImplemented` and pass to the
         // reflected method of the right operand.
-        let not_implemented = all
-            .iter()
-            .any(|func| self.not_implemented.borrow().contains(func));
+        let not_implemented = all.iter().any(|func| self.gives_not_implemented(*func));
         if not_implemented && !own.is_empty() && rets(&own)? != ret {
             return Err(unsupported(
                 node,
@@ -719,7 +717,7 @@ impl Lowering<'_, '_> {
             || lefts.iter().any(|left| {
                 self.first(op, *left, right)
                     || (self.operator_method(*left, (op, Side::Direct)))
-                        .is_none_or(|(func, _)| self.not_implemented.borrow().contains(&func))
+                        .is_none_or(|(func, _)| self.gives_not_implemented(func))
                     || self.is_builtin(Rep::Object(*left))
             })
     }
@@ -764,7 +762,7 @@ impl Lowering<'_, '_> {
             if !not {
                 return Ok(uniform(call));
             }
-            if !self.not_implemented.borrow().contains(&func) {
+            if !self.gives_not_implemented(func) {
                 return Ok(uniform(Expr::Not(Box::new(call))));
             }
             self.prelude_call_at("operators", "ne_of", vec![uniform(call)], Site::NONE)
@@ -1285,15 +1283,16 @@ impl Lowering<'_, '_> {
     /// The rep of the result of `func`, a method of an operator, as its
     /// declaration gives it. A method that may give `NotImplemented` gives
     /// a uniform value, and the operator never gives the singleton.
-    fn declared_ret(&self, func: FuncId) -> Rep {
-        let sig = self.funcs.borrow().get(func).clone();
-        if !self.not_implemented.borrow().contains(&func) {
-            return sig.ret;
-        }
-        let def = sig.def.expect("a method with a def");
-        let info = function_info(sig.unit.model, def).expect("a method");
-        self.rep_of(Some(info.ret))
-            .expect("the rep of a declared result")
+    pub(super) fn declared_ret(&self, func: FuncId) -> Rep {
+        let funcs = self.funcs.borrow();
+        let sig = funcs.get(func);
+        sig.declared.unwrap_or(sig.ret)
+    }
+
+    /// Returns `true` if `func`, a method of an operator, may give
+    /// `NotImplemented`, `false` otherwise.
+    pub(super) fn gives_not_implemented(&self, func: FuncId) -> bool {
+        self.funcs.borrow().get(func).declared.is_some()
     }
 
     /// The unary operator or the call of `abs` at `node` on `operand`, an

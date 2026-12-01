@@ -2207,10 +2207,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         // A method that may give `NotImplemented` gives a uniform value,
         // whose other values are its declared `bool`.
-        let gives_bool = sig.ret == Rep::Bool
-            || self.not_implemented.borrow().contains(&method.func())
-                && function_info(self.model(), method.def)
-                    .is_some_and(|info| info.ret == Shape::Bool);
+        let gives_bool = self.declared_ret(method.func()) == Rep::Bool;
         if defaults || !params || !gives_bool {
             let what = match other {
                 Some(_) => "an __eq__ or __ne__ other than (self, other: object) -> bool",
@@ -2318,9 +2315,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Declares `method`, a method of `class`.
     fn declare_method(&self, method: Method<'a>, class: ClassId) -> Result<FuncId, Error> {
         let def = method.def;
-        let (id, params, ret) = self.signature(def, Some((class, method.kind)))?;
+        let (id, params, declared) = self.signature(def, Some((class, method.kind)))?;
         let not_implemented = self.may_not_implement(class, def.name.as_str());
-        let ret = if not_implemented { Rep::Uniform } else { ret };
+        let ret = if not_implemented {
+            Rep::Uniform
+        } else {
+            declared
+        };
         let defaults = {
             let mut vars = self.vars.borrow_mut();
             func_params(def, method.kind == MethodKind::Class)
@@ -2340,11 +2341,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 types: Vec::new(),
                 ops: Vec::new(),
                 cls: (method.kind == MethodKind::Class).then_some(class),
+                declared: not_implemented.then_some(declared),
             },
         );
-        if not_implemented {
-            self.not_implemented.borrow_mut().insert(func);
-        }
         Ok(func)
     }
 
@@ -2416,6 +2415,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             types,
             ops: Vec::new(),
             cls: None,
+            declared: None,
         };
         self.funcs.borrow_mut().add_generated(sig, true)
     }
@@ -4598,7 +4598,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Expr, Error> {
         // The checker gives the call the declared result, and the method
         // may give `NotImplemented` in its place.
-        if self.not_implemented.borrow().contains(&method.func()) {
+        if self.gives_not_implemented(method.func()) {
             return Err(unsupported(
                 call,
                 "a call of a method that may give NotImplemented",

@@ -1249,6 +1249,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             types,
             ops,
             cls: None,
+            declared: None,
         };
         // Each copy of a generic function is a function of its own, which
         // no id of the checker names, and so is each copy for an operator.
