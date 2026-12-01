@@ -5589,7 +5589,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
             }
             // An `int` of the program may be a member of an `IntEnum`.
-            Some(Shape::Int | Shape::IntLit(_) | Shape::Float) if !self.in_prelude() => {
+            Some(Shape::Int | Shape::IntLit(_) | Shape::Float)
+                if !self.in_prelude() && self.classes.borrow().int_member.is_some() =>
+            {
                 for class in self.made_classes() {
                     if self.is_int_enum(class) && !found.contains(&class) {
                         found.push(class);

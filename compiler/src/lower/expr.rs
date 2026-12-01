@@ -2620,6 +2620,12 @@ impl<'a> Lowering<'a, '_> {
     /// `shape` with `int` in place of each `IntEnum` and `str` in place of
     /// each `StrEnum`, whose members are `int`s and `str`s.
     pub(super) fn primitive_shape(&self, shape: Shape) -> Shape {
+        {
+            let classes = self.classes.borrow();
+            if classes.int_member.is_none() && classes.str_member.is_none() {
+                return shape;
+            }
+        }
         match shape {
             Shape::Union(shapes) => Shape::Union(
                 shapes
