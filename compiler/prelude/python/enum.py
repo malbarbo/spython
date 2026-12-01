@@ -14,9 +14,10 @@ from __spython_prelude__.intrinsics import (
     widen,
 )
 from __spython_prelude__.list import List, ListIter
+from __spython_prelude__.type import Type
 
 
-class EnumType[M]:
+class EnumType[M](Type):
     """The class `name` of the program, with its members in the order of the class and their
     values in `values`. Each name of `names` gives the member of `named` in the same place, and a
     member has a name for each later assignment of its value in the class. The names of a member
@@ -28,7 +29,6 @@ class EnumType[M]:
     The iteration of the class gives the members of `singles`, which have a single bit, with their
     values in `single_bits` and their own names in `single_names`."""
 
-    name: str
     members: List[M]
     values: List[object]
     by_name: Dict[str, M]
@@ -53,8 +53,14 @@ class EnumType[M]:
         named: List[M],
         flag: bool,
         keep: bool,
+        first: int,
+        last: int,
     ) -> None:
-        self.name = name
+        self.__name__ = name
+        self.__qualname__ = name
+        self.__module__ = "__main__"
+        self.first = first
+        self.last = last
         self.members = members
         self.values = values
         by_name: Dict[str, M] = Dict()
@@ -141,7 +147,7 @@ class EnumType[M]:
             return widen(value)
         member = self.by_value.get_or_none(value)
         if member is None:
-            raise ValueError(repr(value) + " is not a valid " + self.name)
+            raise ValueError(repr(value) + " is not a valid " + self.__name__)
         return member
 
     def is_member(self, x: object) -> bool:
@@ -159,8 +165,8 @@ class EnumType[M]:
 
     def __repr__(self) -> str:
         if self.flag:
-            return "<flag '" + self.name + "'>"
-        return "<enum '" + self.name + "'>"
+            return "<flag '" + self.__name__ + "'>"
+        return "<enum '" + self.__name__ + "'>"
 
     def flag_new(self, value: object) -> M:
         """The member or the pseudo-member that `value` is or whose value `value` is, as
@@ -178,7 +184,7 @@ class EnumType[M]:
 
     def not_int(self, value: object) -> M:
         """Raises for `value`, which is not an `int`, as `Flag._missing_` does."""
-        raise ValueError(repr(value) + " is not a valid " + self.name)
+        raise ValueError(repr(value) + " is not a valid " + self.__name__)
 
     def flag_of(self, value: int) -> M:
         """The member or the pseudo-member of `value`, a valid value, as `self.__class__(value)`
@@ -226,7 +232,7 @@ class EnumType[M]:
                 max_bits = max(bit_length(value), bit_length(flag_mask))
                 raise ValueError(
                     "<flag '"
-                    + self.name
+                    + self.__name__
                     + "'> invalid value "
                     + str(value)
                     + "\n    given "

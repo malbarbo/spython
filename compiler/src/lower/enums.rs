@@ -78,6 +78,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let flags = [
             Expr::Bool(flag.is_some()),
             Expr::Bool(flag == Some(Boundary::Keep)),
+            Expr::ClassId { class, last: false },
+            Expr::ClassId { class, last: true },
         ];
         let value = self.new_copy(
             self.enum_type(),

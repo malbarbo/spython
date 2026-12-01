@@ -47,7 +47,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// itself keeps its own.
     pub(super) fn is_type_field(&self, attr: &ast::ExprAttribute, class: ClassId) -> bool {
         TYPE_FIELDS.contains(&attr.attr.as_str())
-            && self.has_object(class)
+            && (self.has_object(class) || self.is_enum(class))
             && (self.classes.borrow())
                 .inherited(class, attr.attr.as_str())
                 .is_none()
@@ -61,6 +61,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         object: Expr,
     ) -> Result<Expr, Error> {
         self.stored_attribute(attr, object, self.type_class())
+    }
+
+    /// The value of `class`, a class of the program that is an `Enum` or
+    /// that [`Self::has_object`] accepts, read at `site`.
+    pub(super) fn value_of_class(&self, class: ClassId, site: Site) -> Expr {
+        match self.is_enum(class) {
+            true => self.enum_value(class, site),
+            false => self.class_object(class),
+        }
     }
 
     /// The object of `Type` for the builtin class `name`, which the table

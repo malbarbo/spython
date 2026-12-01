@@ -2866,7 +2866,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let value = match member {
             Some(member) => Expr::member(class, member),
             None if self.is_type_field(attr, class) => {
-                self.type_field(attr, self.class_object(class))?
+                self.type_field(attr, self.value_of_class(class, self.site(name.range())))?
             }
             None => {
                 let inherited = (self.classes.borrow())

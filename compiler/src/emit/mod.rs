@@ -1905,6 +1905,10 @@ impl<'a> Emitter<'a> {
                 self.reprs.bool_not(f);
             }
             Expr::Member { class, member } => self.reprs.member(f, *class, *member),
+            Expr::ClassId { class, last } => {
+                let (first, end) = self.reprs.layout().ids(*class);
+                self.reprs.int_literal(f, if *last { end } else { first });
+            }
             Expr::InRepr(object) => {
                 self.expr(f, object);
                 self.reprs.in_repr(&mut self.m, f);

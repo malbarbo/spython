@@ -637,6 +637,12 @@ pub(crate) enum Expr {
         class: ClassId,
         member: u32,
     },
+    /// The id of `class` as an `int`, or with `last` the id of the last
+    /// class that descends from it. Only the emitter numbers the classes.
+    ClassId {
+        class: ClassId,
+        last: bool,
+    },
     /// `value`, once the name of `binding` has a value. A read of the name
     /// before raises the error of `check`, as a read of a name of an
     /// import before the import does.
@@ -1642,6 +1648,7 @@ impl Expr {
             | Expr::Index { .. }
             | Expr::FloatDigits { .. } => Rep::Str,
             Expr::Int(_)
+            | Expr::ClassId { .. }
             | Expr::BoolAsInt(_)
             | Expr::Arith { .. }
             | Expr::IntAbs { .. }
@@ -1843,6 +1850,7 @@ impl Expr {
         match self {
             Expr::Str(_)
             | Expr::Int(_)
+            | Expr::ClassId { .. }
             | Expr::Float(_)
             | Expr::Bool(_)
             | Expr::Defined(_)

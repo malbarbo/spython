@@ -383,7 +383,7 @@ fn an_enum_outside_the_accepted_form_has_its_own_message() {
                 class Cor(Enum):
                     A = 1
 
-                x = Cor.__name__
+                x = Cor.__doc__
             "},
             "this attribute of a class",
         ),
@@ -576,6 +576,32 @@ fn the_class_of_an_enum_is_a_value() {
             print(bool(Cor), bool(Vazio), [Cor, Vazio], (Cor,))
             print(sorted(Cor, key=lambda c: -c.value), max(Cor, key=lambda c: c.value))
             print({c: c.value for c in Cor}, set(Cor) == {Cor.A, Cor.B})
+        "},
+    );
+}
+
+/// The class of an `Enum` is a class as a value, with a name and a
+/// module.
+#[test]
+fn the_class_of_an_enum_has_the_attributes_of_a_class() {
+    same_as_cpython(
+        "the_class_of_an_enum_has_the_attributes_of_a_class",
+        indoc! {"
+            from enum import Enum, IntEnum
+
+            class Cor(Enum):
+                R = 1
+
+            class N(IntEnum):
+                A = 1
+
+            class A:
+                pass
+
+            x = Cor
+            print(Cor.__name__, Cor.__qualname__, Cor.__module__, x.__name__, N.__name__)
+            ys: list[object] = [Cor, A, N]
+            print(ys)
         "},
     );
 }
