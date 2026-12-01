@@ -122,15 +122,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .collect();
         let site = self.site(call.range());
         self.switch_on_class(stmts, (value, (class, exact)), call, |arm| {
-            let error = match self.init_signature(arm) {
-                Some(Signature::Object) if positional + keywords.len() > 0 => {
+            let error = match self.init_signature(call, arm)? {
+                Signature::Object if positional + keywords.len() > 0 => {
                     let name = self.classes.borrow().get(arm).name().to_owned();
                     Some(format!("{name}() takes no arguments"))
                 }
-                Some(Signature::Params(name, params)) => {
+                Signature::Object => None,
+                Signature::Params(name, params) => {
                     binding_error(&name, &params, positional, &keywords)
                 }
-                _ => None,
             };
             match error {
                 Some(text) => Ok(Err(Stmt::Raise {
@@ -286,39 +286,92 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(Expr::block(stmts, read((result, rep))))
     }
 
-    /// The parameters of the `__init__` that a call of `class` runs, and
-    /// `None` for an `__init__` with a parameter that a call of a class
-    /// value does not bind, as `*args`.
-    fn init_signature(&self, class: ClassId) -> Option<Signature> {
+    /// The parameters of the `__init__` that `call`, a call of a class
+    /// value, runs for `class`. An `__init__` with a parameter that the
+    /// call does not bind, as `*args`, is unsupported.
+    fn init_signature(&self, call: &ast::ExprCall, class: ClassId) -> Result<Signature, Error> {
         let (kind, nearest) = {
             let classes = self.classes.borrow();
             (classes.get(class).kind, classes.nearest(class, "__init__"))
         };
         let name = |class: ClassId| self.classes.borrow().get(class).name().to_owned();
-        Some(match (kind, nearest) {
-            (Kind::NamedTuple, _) => {
-                Signature::Params(format!("{}.__new__", name(class)), self.field_params(class))
-            }
+        Ok(match (kind, nearest) {
+            (Kind::NamedTuple, _) => Signature::Params(
+                format!("{}.__new__", name(class)),
+                Params {
+                    positional: self.field_params(class),
+                    keyword: Vec::new(),
+                },
+            ),
             (_, Some((owner, Some(method)))) => {
                 let parameters = &method.def.parameters;
                 if !parameters.posonlyargs.is_empty()
                     || parameters.vararg.is_some()
-                    || !parameters.kwonlyargs.is_empty()
                     || parameters.kwarg.is_some()
                 {
-                    return None;
+                    return Err(unsupported(
+                        call,
+                        "a call of a class value with this __init__",
+                    ));
                 }
-                let params = (parameters.args.iter().skip(1))
-                    .map(|param| (param.name().to_string(), param.default.is_some()))
-                    .collect();
+                let param = |param: &ast::ParameterWithDefault| {
+                    (param.name().to_string(), param.default.is_some())
+                };
+                let params = Params {
+                    positional: parameters.args.iter().skip(1).map(param).collect(),
+                    keyword: parameters.kwonlyargs.iter().map(param).collect(),
+                };
                 Signature::Params(format!("{}.__init__", name(owner)), params)
             }
-            // The decorator of a dataclass writes the `__init__`.
-            (_, Some((owner, None))) => Signature::Params(
-                format!("{}.__init__", name(owner)),
-                self.field_params(owner),
-            ),
+            // The decorator of a dataclass writes the `__init__`, whose
+            // keyword-only fields only the checker knows.
+            (_, Some((owner, None))) => {
+                if self.has_keyword_only_fields(owner) {
+                    return Err(unsupported(
+                        call,
+                        "a call of a class value of a dataclass with keyword-only fields",
+                    ));
+                }
+                Signature::Params(
+                    format!("{}.__init__", name(owner)),
+                    Params {
+                        positional: self.field_params(owner),
+                        keyword: Vec::new(),
+                    },
+                )
+            }
             (_, None) => Signature::Object,
+        })
+    }
+
+    /// Returns `true` if `class`, a dataclass, or a dataclass that it
+    /// descends from takes a field by name alone, through `kw_only=True`,
+    /// `KW_ONLY` or `field(kw_only=...)`, `false` otherwise.
+    fn has_keyword_only_fields(&self, class: ClassId) -> bool {
+        let chain: Vec<ClassId> = self.classes.borrow().chain(class).collect();
+        chain.into_iter().any(|class| {
+            let (kind, def) = {
+                let classes = self.classes.borrow();
+                let declared = classes.get(class);
+                (declared.kind, declared.statement)
+            };
+            let Kind::Dataclass(options) = kind else {
+                return false;
+            };
+            options.kw_only
+                || def.is_some_and(|def| {
+                    def.body.iter().any(|stmt| {
+                        let ast::Stmt::AnnAssign(node) = stmt else {
+                            return false;
+                        };
+                        self.is_kw_only(node)
+                            || (node.value.as_deref())
+                                .and_then(|value| self.field_call(value))
+                                .is_some_and(|field| {
+                                    field.arguments.find_keyword("kw_only").is_some()
+                                })
+                    })
+                })
         })
     }
 
@@ -437,9 +490,18 @@ pub(super) fn object_literals(class: ClassId, name: &str) -> Vec<Literal> {
 enum Signature {
     /// The `__init__` of `object`, which takes no arguments.
     Object,
-    /// An `__init__` of the name that a `TypeError` gives, with each
-    /// parameter after `self` and whether it has a default.
-    Params(String, Vec<(String, bool)>),
+    /// An `__init__` of the name that a `TypeError` gives, with its
+    /// parameters.
+    Params(String, Params),
+}
+
+/// The parameters of an `__init__` after `self`, each with whether it has
+/// a default.
+struct Params {
+    /// The parameters that take an argument by place or by name.
+    positional: Vec<(String, bool)>,
+    /// The parameters that take an argument by name alone.
+    keyword: Vec<(String, bool)>,
 }
 
 /// The text of the `TypeError` that CPython raises for a call of the
@@ -448,45 +510,71 @@ enum Signature {
 /// then the count of the arguments by place, then the missing ones.
 fn binding_error(
     name: &str,
-    params: &[(String, bool)],
+    params: &Params,
     positional: usize,
     keywords: &[&str],
 ) -> Option<String> {
+    let named = |list: &[(String, bool)], keyword: &str| {
+        list.iter().position(|(param, _)| param == keyword)
+    };
     for keyword in keywords {
-        match params.iter().position(|(param, _)| param == keyword) {
-            None => {
-                return Some(format!(
-                    "{name}() got an unexpected keyword argument '{keyword}'"
-                ));
-            }
+        match named(&params.positional, keyword) {
             Some(i) if i < positional => {
                 return Some(format!(
                     "{name}() got multiple values for argument '{keyword}'"
                 ));
             }
             Some(_) => {}
+            None if named(&params.keyword, keyword).is_some() => {}
+            None => {
+                return Some(format!(
+                    "{name}() got an unexpected keyword argument '{keyword}'"
+                ));
+            }
         }
     }
     let plural = |n: usize| if n == 1 { "" } else { "s" };
     // CPython counts `self` among the arguments.
-    if positional > params.len() {
-        let most = params.len() + 1;
-        let least = most - params.iter().filter(|(_, default)| *default).count();
+    if positional > params.positional.len() {
+        let most = params.positional.len() + 1;
+        let least = most
+            - params
+                .positional
+                .iter()
+                .filter(|(_, default)| *default)
+                .count();
         let takes = match least == most {
             true => format!("{most} positional argument{}", plural(most)),
             false => format!("from {least} to {most} positional arguments"),
         };
+        let given = positional + 1;
+        let by_name = (keywords.iter())
+            .filter(|keyword| named(&params.keyword, keyword).is_some())
+            .count();
+        let also = match by_name {
+            0 => String::new(),
+            _ => format!(
+                " positional argument{} (and {by_name} keyword-only argument{})",
+                plural(given),
+                plural(by_name)
+            ),
+        };
         return Some(format!(
-            "{name}() takes {takes} but {} were given",
-            positional + 1
+            "{name}() takes {takes} but {given}{also} were given"
         ));
     }
-    let missing: Vec<String> = (params.iter().enumerate())
-        .filter(|(i, (param, default))| {
-            !default && *i >= positional && !keywords.contains(&param.as_str())
-        })
-        .map(|(_, (param, _))| format!("'{param}'"))
-        .collect();
+    let missing = |list: &[(String, bool)], first: usize| -> Vec<String> {
+        (list.iter().enumerate())
+            .filter(|(i, (param, default))| {
+                !default && *i >= first && !keywords.contains(&param.as_str())
+            })
+            .map(|(_, (param, _))| format!("'{param}'"))
+            .collect()
+    };
+    let (missing, kind) = match missing(&params.positional, positional) {
+        missing if !missing.is_empty() => (missing, "positional"),
+        _ => (missing(&params.keyword, 0), "keyword-only"),
+    };
     let list = match missing.as_slice() {
         [] => return None,
         [one] => one.clone(),
@@ -495,7 +583,7 @@ fn binding_error(
     };
     let count = missing.len();
     Some(format!(
-        "{name}() missing {count} required positional argument{}: {list}",
+        "{name}() missing {count} required {kind} argument{}: {list}",
         plural(count)
     ))
 }

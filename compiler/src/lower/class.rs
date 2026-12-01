@@ -6516,7 +6516,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Returns `true` if the annotation of `node` is `KW_ONLY` of
     /// `dataclasses`, `false` otherwise.
-    fn is_kw_only(&self, node: &ast::StmtAnnAssign) -> bool {
+    pub(super) fn is_kw_only(&self, node: &ast::StmtAnnAssign) -> bool {
         self.annotation_member("dataclasses", node).as_deref() == Some("KW_ONLY")
     }
 

@@ -2013,6 +2013,88 @@ fn a_call_of_a_class_value_raises_where_its_init_does_not_bind() {
     }
 }
 
+/// An arm of the call of a class value binds the keyword-only parameters
+/// of its `__init__` by name alone, and raises the `TypeError` of CPython
+/// where they do not take the arguments.
+#[test]
+fn a_call_of_a_class_value_binds_keyword_only_parameters() {
+    let lines = [
+        "print(two(K1).a, by_name(K1).b, one(K3).a, by_name(K4).b)",
+        "two(K1)",
+        "one(K2)",
+        "two(K2)",
+        "one(K3)",
+        "by_name(K3)",
+        "one(K4)",
+    ];
+    for line in lines {
+        same_as_cpython(
+            "a_call_of_a_class_value_binds_keyword_only_parameters",
+            &formatdoc! {"
+                class A:
+                    def __init__(self, a: int, b: int = 0) -> None:
+                        self.a = a
+                        self.b = b
+
+                class K1(A):
+                    def __init__(self, a: int, *, b: int = 0) -> None:
+                        super().__init__(a, b)
+
+                class K2(A):
+                    def __init__(self, a: int, b: int = 0, *, c: int) -> None:
+                        super().__init__(a, b)
+
+                class K3(A):
+                    def __init__(self, *, a: int = 5, b: int = 0) -> None:
+                        super().__init__(a, b)
+
+                class K4(A):
+                    def __init__(self, a: int, *, b: int = 7, c: int = 8, d: int) -> None:
+                        super().__init__(a, b)
+
+                def one(t: type[A]) -> A:
+                    return t(1)
+
+                def two(t: type[A]) -> A:
+                    return t(1, 2)
+
+                def by_name(t: type[A]) -> A:
+                    return t(1, b=2)
+
+                {line}
+            "},
+        );
+    }
+}
+
+/// A call of a class value whose arm is a dataclass with keyword-only
+/// fields is unsupported.
+#[test]
+fn a_call_of_a_class_value_of_a_dataclass_with_keyword_only_fields_is_unsupported() {
+    let classes = [
+        "@dataclass(kw_only=True)\nclass D(A):\n    y: int = 0",
+        "@dataclass\nclass D(A):\n    _: KW_ONLY\n    y: int = 0",
+        "@dataclass\nclass D(A):\n    y: int = field(default=0, kw_only=True)",
+    ];
+    for class in classes {
+        assert_eq!(
+            unsupported(&formatdoc! {"
+                from dataclasses import KW_ONLY, dataclass, field
+
+                @dataclass
+                class A:
+                    x: int
+
+                {class}
+
+                def make(t: type[A]) -> A:
+                    return t(1)
+            "}),
+            "a call of a class value of a dataclass with keyword-only fields"
+        );
+    }
+}
+
 /// A class value reads the attributes and calls the `classmethod` and
 /// the `staticmethod` of the class that it holds.
 #[test]
