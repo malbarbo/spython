@@ -965,7 +965,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(Shape::Class(class)) = result {
             let id = self.classes.borrow().ids.get(&class).copied();
             if let Some(id) = id
-                && (self.is_enum(id) || self.has_object(id))
+                && self.has_value(id)
             {
                 return Ok(Expr::after(value, self.value_of_class(id, site)));
             }

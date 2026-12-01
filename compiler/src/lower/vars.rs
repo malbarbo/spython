@@ -254,7 +254,7 @@ impl<'a> Lowering<'a, '_> {
                 return self.func_value(name);
             }
             if let Some(class) = self.class_named(name) {
-                if !self.is_enum(class) && !self.has_object(class) {
+                if !self.has_value(class) {
                     return Err(unsupported(name, "a class as a value"));
                 }
                 let value = self.value_of_class(class, self.site(name.range()));

@@ -29,6 +29,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         declared && !self.in_prelude() && !self.is_enum(class) && self.copy_file(class).is_none()
     }
 
+    /// Returns `true` if `class`, a class of the program, has a value,
+    /// which is an `Enum` or an object of `Type`, `false` otherwise.
+    pub(super) fn has_value(&self, class: ClassId) -> bool {
+        self.is_enum(class) || self.has_object(class)
+    }
+
     /// Returns `true` if `class` is `Type` or a class that descends from
     /// it, whose objects are classes, `false` otherwise.
     pub(super) fn is_type_copy(&self, class: ClassId) -> bool {
@@ -75,7 +81,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Returns `true` if `attr` is an attribute of `class` that its object
     /// of `Type` holds, `false` otherwise.
     pub(super) fn is_type_field(&self, attr: &ast::ExprAttribute, class: ClassId) -> bool {
-        TYPE_FIELDS.contains(&attr.attr.as_str()) && (self.has_object(class) || self.is_enum(class))
+        TYPE_FIELDS.contains(&attr.attr.as_str()) && self.has_value(class)
     }
 
     /// The value of `attr`, an attribute that [`Self::is_type_field`]
@@ -88,8 +94,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.stored_attribute(attr, object, self.type_class())
     }
 
-    /// The value of `class`, a class of the program that is an `Enum` or
-    /// that [`Self::has_object`] accepts, read at `site`.
+    /// The value of `class`, a class of the program that
+    /// [`Self::has_value`] accepts, read at `site`.
     pub(super) fn value_of_class(&self, class: ClassId, site: Site) -> Expr {
         match self.is_enum(class) {
             true => self.enum_value(class, site),
@@ -398,7 +404,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// of `Type`. A copy of the prelude and a tuple have the object of
     /// their builtin.
     pub(super) fn class_of_object(&self, class: ClassId, object: Expr) -> Expr {
-        let value = if self.is_enum(class) || self.has_object(class) {
+        let value = if self.has_value(class) {
             Expr::after(object, self.value_of_class(class, Site::NONE))
         } else {
             let name = self.type_name_of(class, object);
