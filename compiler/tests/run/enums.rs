@@ -1034,6 +1034,30 @@ fn a_member_of_a_str_enum_keeps_its_identity() {
 }
 
 #[test]
+fn isinstance_with_a_str_enum_takes_a_str_or_none() {
+    same_as_cpython(
+        "isinstance_with_a_str_enum_takes_a_str_or_none",
+        indoc! {r#"
+            from enum import StrEnum
+
+            class C(StrEnum):
+                A = 'a'
+
+            def f(a: C | None) -> str:
+                if isinstance(a, C):
+                    return a.name
+                return 'none'
+
+            def g(a: str | None) -> bool:
+                return isinstance(a, C)
+
+            xs: list[str | None] = [C.A, None, 'a']
+            print(f(C.A), f(None), g(C.A), g('a'), g(None), [isinstance(x, C) for x in xs])
+        "#},
+    );
+}
+
+#[test]
 fn a_member_of_a_str_enum_has_the_methods_of_its_class() {
     same_as_cpython(
         "a_member_of_a_str_enum_has_the_methods_of_its_class",

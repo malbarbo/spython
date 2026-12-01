@@ -807,7 +807,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         match lowered.rep() {
             Rep::Str => member(lowered, check),
-            Rep::Uniform => {
+            Rep::Uniform | Rep::StrOrNone => {
                 let mut stmts = Vec::new();
                 let held = self.hold_value(&mut stmts, lowered);
                 let str = Expr::IsInstance {
