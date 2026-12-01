@@ -580,6 +580,24 @@ fn the_class_of_an_enum_is_a_value() {
     );
 }
 
+/// The message of a format with a spec names `EnumType`.
+#[test]
+fn a_format_of_the_class_of_an_enum_names_enum_type() {
+    for line in ["f'{Cor:>10}'", "format(Cor, 'x')"] {
+        same_as_cpython(
+            "a_format_of_the_class_of_an_enum_names_enum_type",
+            &formatdoc! {r#"
+                from enum import Enum
+
+                class Cor(Enum):
+                    A = 1
+
+                print({line})
+            "#},
+        );
+    }
+}
+
 /// A read of the class before the `class` statement raises `NameError`.
 #[test]
 fn the_class_of_an_enum_before_its_statement_raises_name_error() {

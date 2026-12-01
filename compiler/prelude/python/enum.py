@@ -154,6 +154,9 @@ class EnumType[M]:
         member = self.by_value.get_or_none(x)
         return member is not None and same(member, x)
 
+    def type_name(self) -> str:
+        return "EnumType"
+
     def __repr__(self) -> str:
         if self.flag:
             return "<flag '" + self.name + "'>"
