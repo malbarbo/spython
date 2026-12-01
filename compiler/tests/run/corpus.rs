@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use engine::Level;
 
 use super::doctests::{docstrings, runner};
-use super::{deno, python, wasmtime};
+use super::{deno, masked, python, wasmtime};
 
 /// Each program of the corpus that the checker accepts at the level of its
 /// chapter and the compiler covers prints what CPython prints, and exits as
@@ -263,9 +263,15 @@ pub(super) fn run_at(file: &Path, level: Level) -> Outcome {
     let name = format!("corpus_{}", path.replace(['/', '.'], "_"));
     let ours = wasmtime(&name, &module, None);
     let theirs = python(file);
-    if (&ours.stdout, &ours.stderr, ours.status.code())
-        == (&theirs.stdout, &theirs.stderr, theirs.status.code())
-        && deno(&name) == ours
+    if (
+        masked(&ours.stdout),
+        masked(&ours.stderr),
+        ours.status.code(),
+    ) == (
+        masked(&theirs.stdout),
+        masked(&theirs.stderr),
+        theirs.status.code(),
+    ) && deno(&name) == ours
     {
         Outcome::Same
     } else {

@@ -277,17 +277,41 @@ fn read_in_thread(mut pipe: impl Read + Send + 'static) -> JoinHandle<Vec<u8>> {
 fn same_as_cpython(name: &str, source: &str) {
     let ours = run(name, source);
     let theirs = cpython(name, source);
-    assert_eq!(
-        String::from_utf8_lossy(&ours.stdout),
-        String::from_utf8_lossy(&theirs.stdout),
-        "stdout"
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&ours.stderr),
-        String::from_utf8_lossy(&theirs.stderr),
-        "stderr"
-    );
+    assert_eq!(masked(&ours.stdout), masked(&theirs.stdout), "stdout");
+    assert_eq!(masked(&ours.stderr), masked(&theirs.stderr), "stderr");
     assert_eq!(ours.status.code(), theirs.status.code(), "exit code");
+}
+
+/// Returns `output` with ` at 0x?>` in place of the address that ends a
+/// default repr, which changes from run to run. Any other hexadecimal
+/// number stays, so a wrong `hex` still shows.
+fn masked(output: &[u8]) -> String {
+    let output = String::from_utf8_lossy(output);
+    let mut masked = String::with_capacity(output.len());
+    let mut rest = &*output;
+    while let Some(start) = rest.find(" at 0x") {
+        let (before, after) = rest.split_at(start + " at 0x".len());
+        masked.push_str(before);
+        let digits = after
+            .find(|c: char| !matches!(c, '0'..='9' | 'a'..='f'))
+            .unwrap_or(after.len());
+        if digits > 0 && after[digits..].starts_with('>') {
+            masked.push('?');
+            rest = &after[digits..];
+        } else {
+            rest = after;
+        }
+    }
+    masked.push_str(rest);
+    masked
+}
+
+#[test]
+fn masked_replaces_only_the_address_of_a_repr() {
+    assert_eq!(
+        masked(b"<__main__.P object at 0x7f3a10> 0xff at 0x10 at 0x1f>"),
+        "<__main__.P object at 0x?> 0xff at 0x10 at 0x?>"
+    );
 }
 
 /// Compiles `source` and runs it in wasmtime and in deno, which have to
