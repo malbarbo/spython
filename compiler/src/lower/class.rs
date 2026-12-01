@@ -2197,7 +2197,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ([object, param], Some(other)) => *object == Rep::Object(class) && *param == other,
             _ => false,
         };
-        if defaults || !params || sig.ret != Rep::Bool {
+        // A method that may give `NotImplemented` gives a uniform value,
+        // whose other values are its declared `bool`.
+        let gives_bool = sig.ret == Rep::Bool
+            || self.not_implemented.borrow().contains(&method.func())
+                && function_info(self.model(), method.def)
+                    .is_some_and(|info| info.ret == Shape::Bool);
+        if defaults || !params || !gives_bool {
             let what = match other {
                 Some(_) => "an __eq__ or __ne__ other than (self, other: object) -> bool",
                 None => "a method of an order other than (self, other) -> bool",

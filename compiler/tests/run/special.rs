@@ -1966,3 +1966,74 @@ fn not_implemented_where_the_checker_misses_it_is_unsupported() {
         assert_eq!(unsupported_at(source), (what.to_owned(), at), "{source}");
     }
 }
+
+/// `__eq__` and the methods of an order may give `NotImplemented`, and the
+/// comparison goes on as in CPython. `==` passes to the `__eq__` of the
+/// right operand and then to the identity, and `!=` without `__ne__`
+/// gives the `not` of `__eq__` only when `__eq__` gives a `bool`. `<`
+/// passes to the `__gt__` of the right operand.
+#[test]
+fn not_implemented_passes_a_comparison_on() {
+    same_as_cpython(
+        "not_implemented_passes_a_comparison_on",
+        indoc! {"
+            class V:
+                def __init__(self, x: int) -> None:
+                    self.x = x
+
+                def __eq__(self, other: object) -> bool:
+                    print('V.eq')
+                    if not isinstance(other, V):
+                        return NotImplemented
+                    return self.x == other.x
+
+                def __lt__(self, other: 'V | W') -> bool:
+                    print('V.lt')
+                    if isinstance(other, W):
+                        return NotImplemented
+                    return self.x < other.x
+
+            class W:
+                def __eq__(self, other: object) -> bool:
+                    print('W.eq')
+                    return isinstance(other, V)
+
+                def __gt__(self, other: V) -> bool:
+                    print('W.gt')
+                    return True
+
+            class X:
+                def __eq__(self, other: object) -> bool:
+                    print('X.eq')
+                    return NotImplemented
+
+            v = V(1)
+            print(v == V(1), v != V(2), v == 2, v != 2)
+            print(v == W(), v != W(), W() == v)
+            print(v < V(2), v < W())
+            x = X()
+            print(x == x, x != x, x == X(), x != X(), x == v, x != v)
+            print(V(1) in [V(0), V(1)], [V(3)] == [V(3)], X() in [X()])
+        "},
+    );
+}
+
+/// The checker gives a call of `__eq__` the declared `bool`, and the
+/// method may give `NotImplemented` in its place.
+#[test]
+fn a_call_of_an_eq_that_may_give_not_implemented_is_unsupported() {
+    let source = indoc! {"
+        class V:
+            def __eq__(self, o: object) -> bool:
+                return NotImplemented
+
+        print(V().__eq__(1))
+    "};
+    assert_eq!(
+        unsupported_at(source),
+        (
+            "a call of a method that may give NotImplemented".to_owned(),
+            "V().__eq__(1)"
+        )
+    );
+}

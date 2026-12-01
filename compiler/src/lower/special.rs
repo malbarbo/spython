@@ -10,7 +10,7 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape, function_info};
 use super::class::{generated_call, param, switch, try_switch, widen};
 use super::enums::VALUE;
 use super::expr::bit_op;
-use super::{Lowering, arg_rep, unsupported};
+use super::{Lowering, arg_rep, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ClassId, CmpOp, Expr, FuncId, Rep, Site, Stmt};
@@ -754,10 +754,36 @@ impl Lowering<'_, '_> {
             .params
             .get(1)
             .expect("a method of an operator has self and other");
-        let finish = |call: Expr| {
-            let value = if not { Expr::Not(Box::new(call)) } else { call };
+        let uniform = |value| {
             self.coerce(value, Rep::Uniform)
                 .expect("a uniform value holds any value")
+        };
+        // The `__ne__` of `object` gives `NotImplemented` when `__eq__`
+        // gives it, and the `not` of the result otherwise.
+        let finish = |call: Expr| {
+            if !not {
+                return uniform(call);
+            }
+            if !self.not_implemented.borrow().contains(&func) {
+                return uniform(Expr::Not(Box::new(call)));
+            }
+            let mut stmts = Vec::new();
+            let held = self.hold(&mut stmts, call);
+            let eq = Expr::Narrow {
+                value: Box::new(read(held)),
+                rep: Rep::Bool,
+            };
+            Expr::Block {
+                stmts,
+                value: Box::new(Expr::IfElse {
+                    cond: Box::new(Expr::Is(
+                        Box::new(read(held)),
+                        Box::new(Expr::NotImplemented),
+                    )),
+                    then: Box::new(Expr::NotImplemented),
+                    else_: Box::new(uniform(Expr::Not(Box::new(eq)))),
+                }),
+            }
         };
         let receiver = self.receiver(func);
         let builtin = self.is_builtin(Rep::Object(receiver));
@@ -1248,14 +1274,18 @@ impl Lowering<'_, '_> {
 
     /// Returns `true` if the method `name` of `class` may give
     /// `NotImplemented`, `false` otherwise. That holds for a method of an
-    /// arithmetic operator when a class of the hierarchy of `class` has a
-    /// method of the name with `return NotImplemented`, so the methods of
-    /// the name keep one result, which holds the singleton.
+    /// operator or of a comparison when a class of the hierarchy of `class`
+    /// has a method of the name with `return NotImplemented`, so the
+    /// methods of the name keep one result, which holds the singleton.
     pub(super) fn may_not_implement(&self, class: ClassId, name: &str) -> bool {
-        let operator = ARITH.iter().any(|op| {
+        let arith = ARITH.iter().any(|op| {
             let (direct, reflected) = arith_methods(*op);
             [direct, reflected, inplace_method(*op)].contains(&name)
         });
+        let compare = COMPARE
+            .iter()
+            .any(|op| Op::Compare(*op).methods().0 == name);
+        let operator = arith || compare;
         if !operator {
             return false;
         }
