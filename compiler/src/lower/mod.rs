@@ -3,6 +3,7 @@
 mod call;
 mod capture;
 mod class;
+mod class_value;
 mod closure;
 mod comprehension;
 mod consumer;
@@ -1998,6 +1999,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 if (self.classes.borrow().ids.get(&class)).is_some_and(|id| self.is_enum(*id)) =>
             {
                 Some(Rep::Object(self.enum_type()))
+            }
+            Shape::Class(class) | Shape::SubclassOf(class)
+                if (self.classes.borrow().ids.get(&class).copied())
+                    .is_some_and(|id| self.has_object(id)) =>
+            {
+                Some(Rep::Object(self.type_class()))
             }
             Shape::Instance(class, _) | Shape::EnumMember(class, _) => self
                 .classes

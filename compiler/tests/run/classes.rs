@@ -1752,6 +1752,88 @@ fn a_call_of_a_classmethod_before_the_class_raises() {
     );
 }
 
+/// A class is a value with a name, a module and the `repr` of `type`.
+#[test]
+fn a_class_is_a_value() {
+    same_as_cpython(
+        "a_class_is_a_value",
+        indoc! {r#"
+            from dataclasses import dataclass
+            from typing import NamedTuple
+
+            class A:
+                k = 1
+
+            class B(A):
+                pass
+
+            @dataclass
+            class D:
+                x: int
+
+            class P(NamedTuple):
+                x: int
+
+            def same(c: type[A]) -> type[A]:
+                return c
+
+            def maybe(c: type[A] | None) -> None:
+                print(c)
+
+            def show() -> None:
+                print(A, A.__name__)
+
+            def go(o: object) -> object:
+                return o
+
+            x = A
+            xs: list[type[A]] = [A, B]
+            ys: list[object] = [B, 1]
+            print(A, B, D, P, x, repr(A), str(B), f'{A}', f'{A!r:>20}|', [A, B], (D,))
+            print('%s %r' % (A, B), ys, A.k, bool(A), A or 1)
+            print(A is A, A is B, x is A, A == A, A != B, same(B) is B, go(A) == go(A), go(A) == B)
+            print(A.__name__, B.__qualname__, D.__module__, P.__name__, x.__name__, same(B).__name__)
+            for y in xs:
+                print(y, y.__name__, y.__module__)
+            maybe(None)
+            maybe(B)
+            show()
+            print('%d' % go(A))
+        "#},
+    );
+}
+
+/// The format of a class with a spec raises in `type.__format__`.
+#[test]
+fn a_format_of_a_class_with_a_spec_raises() {
+    same_as_cpython(
+        "a_format_of_a_class_with_a_spec_raises",
+        indoc! {"
+            class A:
+                pass
+
+            print(f'{A:>20}')
+        "},
+    );
+}
+
+/// The object of a class is a global that no assignment changes.
+#[test]
+fn an_assignment_to_an_attribute_of_a_class_value_is_unsupported() {
+    for line in ["x.__name__ = 'B'", "x.__name__ += 'B'", "A.__name__ = 'B'"] {
+        assert_eq!(
+            unsupported(&formatdoc! {"
+                class A:
+                    pass
+
+                x = A
+                {line}
+            "}),
+            "this target"
+        );
+    }
+}
+
 #[test]
 fn cls_as_a_value_is_unsupported() {
     assert_eq!(

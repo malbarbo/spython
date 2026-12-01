@@ -250,10 +250,13 @@ impl<'a> Lowering<'a, '_> {
                 return self.func_value(name);
             }
             if let Some(class) = self.class_named(name) {
-                if !self.is_enum(class) {
+                let value = if self.is_enum(class) {
+                    self.enum_value(class, self.site(name.range()))
+                } else if self.has_object(class) {
+                    self.class_object(class)
+                } else {
                     return Err(unsupported(name, "a class as a value"));
-                }
-                let value = self.enum_value(class, self.site(name.range()));
+                };
                 return self.after(Binding::Class(class), name, value);
             }
             if self.classes.borrow().names.contains_key(id) {

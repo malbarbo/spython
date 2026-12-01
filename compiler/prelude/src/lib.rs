@@ -30,4 +30,5 @@ pub const FILES: &[(&str, &str)] = &[
     ("sort.py", include_str!("../python/sort.py")),
     ("str.py", include_str!("../python/str.py")),
     ("tuple.py", include_str!("../python/tuple.py")),
+    ("type.py", include_str!("../python/type.py")),
 ];

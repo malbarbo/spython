@@ -123,6 +123,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some((*id, member))
         });
         let Some((class, member)) = member else {
+            let id = self.classes.borrow().ids.get(class).copied();
+            if let Some(id) = id
+                && self.is_type_field(attr, id)
+            {
+                return self.type_field(attr, self.expr(value)?);
+            }
             return Err(unsupported(attr, "this attribute of a class"));
         };
         Ok(Expr::after(self.expr(value)?, Expr::member(class, member)))
@@ -824,7 +830,9 @@ fn literal(value: &Literal) -> Expr {
         Literal::Float(x) => Expr::Float(*x),
         Literal::Bool(b) => Expr::Bool(*b),
         Literal::Str(text) => Expr::Str(text.clone()),
-        Literal::Own(_) | Literal::Unset(_) => unreachable!("a field other than the value"),
+        Literal::Own(_) | Literal::Unset(_) | Literal::ClassId { .. } => {
+            unreachable!("a field other than the value")
+        }
         Literal::Tuple(class, items) => Expr::New {
             class: *class,
             fields: items.iter().map(literal).collect(),

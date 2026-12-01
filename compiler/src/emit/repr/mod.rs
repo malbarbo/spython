@@ -475,7 +475,11 @@ impl Reprs {
             }
             Literal::Boxed(literal) => self.uniform.prepare_box(m, literal.rep()),
             Literal::Unset(Rep::Str) => texts.push(self.str.literal_global(m, "")),
-            Literal::Int(_) | Literal::Float(_) | Literal::Bool(_) | Literal::Unset(_) => {}
+            Literal::Int(_)
+            | Literal::Float(_)
+            | Literal::Bool(_)
+            | Literal::Unset(_)
+            | Literal::ClassId { .. } => {}
         }
     }
 
@@ -505,6 +509,10 @@ impl Reprs {
     ) {
         match literal {
             Literal::Int(value) => self.int.init_literal(ins, *value),
+            Literal::ClassId { class, last } => {
+                let (first, end) = self.layout.ids(*class);
+                self.int.init_literal(ins, if *last { end } else { first });
+            }
             Literal::Float(value) => {
                 ins.f64_const((*value).into());
             }

@@ -19,6 +19,7 @@ use ty_python_semantic::types::lowering::{
 };
 
 use super::call::is_module;
+use super::class_value::object_literals;
 use super::closure::return_body;
 use super::enums::{NAME, VALUE};
 use super::expr::int_literal;
@@ -127,6 +128,11 @@ pub(super) struct Classes<'a> {
     /// The function that gives the name of the class of a `str`, which is
     /// a `StrEnum` for a member.
     pub member_type_name: Option<FuncId>,
+    /// The classes of the program whose object of `Type` the program
+    /// reads, in the order of the objects that `Type` has from the start.
+    pub objects: Vec<ClassId>,
+    /// The copy of `Type`, once the program reads the object of a class.
+    pub type_class: Option<ClassId>,
     /// The function of the intrinsic `new_member`, which makes a
     /// pseudo-member of a flag.
     pub new_member: Option<FuncId>,
@@ -443,6 +449,10 @@ impl<'a> Classes<'a> {
                 .expect("a chain has its class")
                 .index()
         };
+        let type_class = self.type_class;
+        let objects: Vec<Vec<Literal>> = (self.objects.iter())
+            .map(|class| object_literals(*class, self.get(*class).name()))
+            .collect();
         let mut plain_tree = vec![false; self.list.len()];
         for (id, class) in self.list.iter().enumerate() {
             if class.kind == Kind::Plain {
@@ -457,7 +467,8 @@ impl<'a> Classes<'a> {
                 (self.chain(ClassId::new(id))).any(|class| self.get(class).kind.is_dataclass())
             })
             .collect();
-        self.list
+        let mut classes: Vec<UserClass> = self
+            .list
             .into_iter()
             .enumerate()
             .map(|(id, class)| UserClass {
@@ -510,7 +521,12 @@ impl<'a> Classes<'a> {
                     .and_then(|method| method.func),
                 tuple_eq: self.uniform_eqs.get(&ClassId::new(id)).copied(),
             })
-            .collect()
+            .collect();
+        if let Some(type_class) = type_class {
+            let declared = classes.get_mut(type_class.index()).expect("the class Type");
+            declared.members = objects;
+        }
+        classes
     }
 }
 
@@ -1504,9 +1520,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (deletes, stores): (Vec<_>, Vec<_>) = written_attributes(self.unit.get().suite)
             .into_iter()
             .partition(|attr| attr.ctx.is_del());
+        // A class as a value is an object of `Type`, which has no attribute
+        // that the program assigns.
+        let object_class = |value: &ast::Expr| match expr_shape(self.model(), value) {
+            Some(Shape::Class(_) | Shape::SubclassOf(_)) => None,
+            shape => match self.rep_of(shape) {
+                Some(Rep::Object(class)) => Some(class),
+                _ => None,
+            },
+        };
         let mut class_stores: HashMap<ClassId, Vec<&str>> = HashMap::new();
         for attr in stores {
-            if let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), &*attr.value)) {
+            if let Some(class) = object_class(&attr.value) {
                 self.declare_object_attribute(class, attr);
             } else if let Some(name) = attr.value.as_name_expr()
                 && let Some(class) = self.class_named(name)
@@ -1521,7 +1546,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // come after the stores.
         for attr in deletes {
             let name = attr.attr.as_str();
-            if let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), &*attr.value)) {
+            if let Some(class) = object_class(&attr.value) {
                 let mut classes = self.classes.borrow_mut();
                 if classes.deletable(class, name) {
                     classes.get_mut(class).unset.push(name.to_owned());
@@ -2837,6 +2862,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .position(|member| member.is_named(&attr.attr));
         let value = match member {
             Some(member) => Expr::member(class, member),
+            None if self.is_type_field(attr, class) => {
+                self.type_field(attr, self.class_object(class))?
+            }
             None => {
                 let inherited = (self.classes.borrow())
                     .inherited(class, attr.attr.as_str())
@@ -2962,7 +2990,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `name` and `value`, and an object of a dataclass has its fields. A
     /// field without a value, or an object without the field, gives the
     /// attribute of the class of the object.
-    fn stored_attribute(
+    pub(super) fn stored_attribute(
         &self,
         attr: &ast::ExprAttribute,
         object: Expr,
@@ -3460,8 +3488,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         attr: &ast::ExprAttribute,
     ) -> Result<(Expr, ClassId, u32, Rep), Error> {
         // The checker rejects an assignment to a field of a frozen
-        // dataclass, whose fields the struct keeps immutable.
-        let class = match self.rep_of(expr_shape(self.model(), &*attr.value)) {
+        // dataclass, whose fields the struct keeps immutable. The object of
+        // a class is a global that no assignment changes.
+        let shape = expr_shape(self.model(), &*attr.value);
+        if matches!(shape, Some(Shape::Class(_) | Shape::SubclassOf(_))) {
+            return Err(unsupported(attr, "this target"));
+        }
+        let class = match self.rep_of(shape) {
             Some(Rep::Object(class)) if self.classes.borrow().get(class).kind.is_assignable() => {
                 class
             }

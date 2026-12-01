@@ -1533,12 +1533,18 @@ pub(crate) enum Literal {
     /// A value of the rep that no read sees, as a field that the
     /// `__init__` of an `Enum` assigns has before the call.
     Unset(Rep),
+    /// The id of `class` as an `int`, or with `last` the id of the last
+    /// class that descends from it. Only the emitter numbers the classes.
+    ClassId {
+        class: ClassId,
+        last: bool,
+    },
 }
 
 impl Literal {
     pub(crate) fn rep(&self) -> Rep {
         match self {
-            Literal::Int(_) => Rep::Int,
+            Literal::Int(_) | Literal::ClassId { .. } => Rep::Int,
             Literal::Float(_) => Rep::Float,
             Literal::Bool(_) => Rep::Bool,
             Literal::Str(_) | Literal::Own(_) => Rep::Str,
