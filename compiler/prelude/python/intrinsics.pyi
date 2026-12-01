@@ -106,6 +106,9 @@ def exact_int(x: object) -> bool:
     """Returns `True` if `x` is an `int` other than a `bool` and a member of an `IntEnum`, `False`
     otherwise."""
 
+def plain(s: str) -> str:
+    """`s`, or a copy of `s` when it is a member of a `StrEnum`, whose identity is the member."""
+
 def member_repr(s: str) -> str | None:
     """The `repr` of the member of a `StrEnum` that `s` is, and `None` for another `str`."""
 

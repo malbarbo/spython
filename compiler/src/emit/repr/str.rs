@@ -16,6 +16,10 @@ pub(in crate::emit) enum StrRepr {
     /// O(1). The array is mutable only while a function builds it.
     Ucs4 {
         array: TypeIdx,
+        /// The subtype of `array` of the `str` of each member of a
+        /// `StrEnum`, which no other `str` has. A program without a
+        /// `StrEnum` has no such type.
+        own: Option<TypeIdx>,
         /// `(func (param (ref $Str)))`, which writes the `str` to the
         /// standard output.
         write: FuncIdx,
@@ -64,12 +68,24 @@ pub(in crate::emit) enum StrRepr {
 }
 
 impl StrRepr {
-    pub fn ucs4(m: &mut ModuleState, host: &Host) -> Self {
-        let array = m.array_type(StorageType::Val(ValType::I32), true);
+    /// The `str` of a module, whose program has a `StrEnum` when `own` is
+    /// `true`.
+    pub fn ucs4(m: &mut ModuleState, host: &Host, own: bool) -> Self {
+        let element = StorageType::Val(ValType::I32);
+        let (array, own) = if own {
+            let array = m.open_array_type(element, true);
+            (
+                array,
+                Some(m.array_subtype(element, true, Some(array), true)),
+            )
+        } else {
+            (m.array_type(element, true), None)
+        };
         let write = add_write(m, host, array);
         let bytes = m.array_type(StorageType::I8, false);
         StrRepr::Ucs4 {
             array,
+            own,
             write,
             decimal: add_decimal(m, array),
             concat: add_concat(m, array),
@@ -122,12 +138,46 @@ impl StrRepr {
         }
     }
 
-    /// A new global that holds a new `str` with the text `s`, distinct from
-    /// each literal.
+    /// A new global that holds the `str` of a member of a `StrEnum`, with
+    /// the text `s`.
     pub fn own_global(&mut self, m: &mut ModuleState, s: &str) -> GlobalIdx {
         match self {
-            StrRepr::Ucs4 { array, .. } => new_global(m, *array, s),
+            StrRepr::Ucs4 { own, .. } => {
+                new_global(m, own.expect("the type of the str of a member"), s)
+            }
         }
+    }
+
+    /// Pops a `str` and pushes the `bool` of whether it is the `str` of a
+    /// member of a `StrEnum`.
+    pub fn is_own(&self, f: &mut FuncState) {
+        match self {
+            StrRepr::Ucs4 { own: Some(own), .. } => {
+                f.ins().ref_test(own.heap_type());
+            }
+            StrRepr::Ucs4 { own: None, .. } => {
+                f.ins().drop().i32_const(0);
+            }
+        }
+    }
+
+    /// Pops a `str` and pushes a `str` with the same code points that is
+    /// not a member of a `StrEnum`. A `str` of another kind is the result
+    /// itself.
+    pub fn plain(&mut self, m: &mut ModuleState, f: &mut FuncState) {
+        if let StrRepr::Ucs4 { own: None, .. } = self {
+            return;
+        }
+        let s = f.temp(self.val_type(false));
+        f.ins().local_tee(s);
+        self.is_own(f);
+        f.if_(BlockType::Result(self.val_type(false)));
+        f.ins().local_get(s);
+        self.copy(m, f);
+        f.else_();
+        f.ins().local_get(s);
+        f.end();
+        f.free(s);
     }
 
     /// The bytes of `s` in a data segment that [`Self::new_data`] reads.

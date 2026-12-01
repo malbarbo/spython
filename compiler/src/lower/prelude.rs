@@ -1371,6 +1371,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .zip(arg())
                 .map(|(hash, mask)| Expr::HashSlot { hash, mask }),
             "hash_shift" => arg().map(Expr::HashShift),
+            "plain" => arg().map(Expr::Plain),
             "hash_eq" => arg().zip(arg()).map(|(a, b)| Expr::HashEq(a, b)),
             "hash_tuple_start" => Some(Expr::HashTupleStart),
             "unset" => self

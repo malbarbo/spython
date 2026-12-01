@@ -914,6 +914,9 @@ pub(crate) enum Expr {
         mode: Box<Expr>,
         n: Box<Expr>,
     },
+    /// The value, a `str`, or a copy of it when it is a member of a
+    /// `StrEnum`, whose identity is the member.
+    Plain(Box<Expr>),
     /// The `hash` of the value, as CPython gives it.
     Hash(Box<Expr>),
     /// A `hash` as an `int`, for the builtin `hash`. A `hash` outside 31
@@ -1615,6 +1618,7 @@ impl Expr {
             | Expr::Repeat { .. }
             | Expr::StrNew { .. }
             | Expr::Slice { .. }
+            | Expr::Plain(_)
             | Expr::UniformRepr { .. }
             | Expr::UniformStr { .. }
             | Expr::Captured
@@ -1874,6 +1878,7 @@ impl Expr {
             | Expr::DecimalValue(value)
             | Expr::ParseFloat(value)
             | Expr::Hash(value)
+            | Expr::Plain(value)
             | Expr::HashAsInt { value, .. }
             | Expr::HashShift(value)
             | Expr::CodePointIs { operand: value, .. }

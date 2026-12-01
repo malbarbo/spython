@@ -164,7 +164,11 @@ impl Reprs {
             closures,
             cells,
         } = *types;
-        let mut str = StrRepr::ucs4(m, host);
+        let own = (classes
+            .iter()
+            .flat_map(|class| class.members.iter().flatten()))
+        .any(|field| matches!(field, Literal::Own(_)));
+        let mut str = StrRepr::ucs4(m, host, own);
         let exc = Exceptions::new(m, host, &mut str, tests);
         let int = IntRepr::i31(m, &mut str, &exc);
         let float = FloatRepr::f64(host);
@@ -602,9 +606,8 @@ impl Reprs {
         let classes = self.str_classes();
         self.add_uniform_dispatch(m, &results, classes, |reprs, m, f, rep| match rep {
             Rep::None => reprs.str.literal(m, f, "None"),
-            // A new `str`, since the `str` of a member of a `StrEnum` is
-            // not the member.
-            Rep::Str => reprs.str.copy(m, f),
+            // The `str` of a member of a `StrEnum` is not the member.
+            Rep::Str => reprs.str.plain(m, f),
             Rep::Object(class) => {
                 f.ins().call(reprs.class_str(class));
             }
@@ -2116,6 +2119,12 @@ impl Reprs {
 
     /// Pops a `str`, an `int` `start` and a `stop`, and pushes the slice of
     /// the `str` between the two.
+    /// Pops a `str` and pushes it, or a copy of it when it is a member of a
+    /// `StrEnum`.
+    pub fn plain(&mut self, m: &mut ModuleState, f: &mut FuncState) {
+        self.str.plain(m, f);
+    }
+
     pub fn str_slice(&mut self, m: &mut ModuleState, f: &mut FuncState) {
         let stop = f.temp(ValType::I32);
         f.ins().local_set(stop);

@@ -184,6 +184,43 @@ impl ModuleState {
         index
     }
 
+    /// The array type of `array_type(element, mutable)`, which is open to a
+    /// subtype. Each later call of [`Self::array_type`] gives it.
+    pub fn open_array_type(&mut self, element: StorageType, mutable: bool) -> TypeIdx {
+        assert!(
+            !self.array_types.contains_key(&(element, mutable)),
+            "an open array type before its other uses"
+        );
+        let index = self.array_subtype(element, mutable, None, false);
+        self.array_types.insert((element, mutable), index);
+        index
+    }
+
+    /// An array type with `base` as its supertype, which is final when
+    /// `is_final` is `true`.
+    pub fn array_subtype(
+        &mut self,
+        element: StorageType,
+        mutable: bool,
+        base: Option<TypeIdx>,
+        is_final: bool,
+    ) -> TypeIdx {
+        self.types.ty().subtype(&SubType {
+            is_final,
+            supertype_idxs: base.map(TypeIdx::index).into_iter().collect(),
+            composite_type: CompositeType {
+                inner: CompositeInnerType::Array(ArrayType(FieldType {
+                    element_type: element,
+                    mutable,
+                })),
+                shared: false,
+                descriptor: None,
+                describes: None,
+            },
+        });
+        self.next_type()
+    }
+
     /// A struct type with the fields, each with its type and whether it is
     /// mutable. A field can refer to the struct by [`Self::next_type_index`].
     pub fn struct_type(&mut self, fields: &[(StorageType, bool)]) -> TypeIdx {
