@@ -291,8 +291,9 @@ impl Layout {
         std::iter::once(ID_FIELD).chain(self.identity.then_some(IDENTITY_FIELD))
     }
 
-    /// The number of [`Self::header_fields`].
-    fn header(&self) -> u32 {
+    /// The number of fields that every object has before the fields of its
+    /// class.
+    pub fn header(&self) -> u32 {
         1 + u32::from(self.identity)
     }
 

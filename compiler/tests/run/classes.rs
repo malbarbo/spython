@@ -4103,3 +4103,30 @@ fn id_of_a_value_without_identity_is_unsupported() {
         );
     }
 }
+
+/// The field of the identity comes before the fields of a class whose
+/// fields may have no value, and a read of a field without one still
+/// raises `AttributeError`.
+#[test]
+fn id_of_an_object_whose_fields_may_have_no_value() {
+    same_as_cpython(
+        "id_of_an_object_whose_fields_may_have_no_value",
+        indoc! {"
+            class Base:
+                numero: int
+                texto: str
+                talvez: str | None
+
+                def __init__(self, tem: bool) -> None:
+                    if tem:
+                        self.numero = 1
+                        self.texto = 'a'
+                        self.talvez = None
+
+            x = Base(True)
+            y = Base(False)
+            print(id(x) != id(y), x.numero, x.texto, x.talvez)
+            print(y.texto)
+        "},
+    );
+}

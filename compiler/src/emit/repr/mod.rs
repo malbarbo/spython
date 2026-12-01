@@ -924,17 +924,20 @@ impl Reprs {
     }
 
     /// The type of the place `slot` of the struct of `class`, which counts
-    /// the id, and how the place shows that its field has no value.
+    /// the fields of the root, and how the place shows that its field has
+    /// no value.
     fn place(&self, class: ClassId, slot: u32) -> &(ValType, Option<Absent>) {
+        let place = (slot - self.layout.header()) as usize;
         (self.empty_fields.get(class.index()))
-            .and_then(|fields| fields.get(slot as usize - 1))
+            .and_then(|fields| fields.get(place))
             .expect("a place of the struct")
     }
 
     /// [`Self::place`], to change.
     fn place_mut(&mut self, class: ClassId, slot: u32) -> &mut (ValType, Option<Absent>) {
+        let place = (slot - self.layout.header()) as usize;
         (self.empty_fields.get_mut(class.index()))
-            .and_then(|fields| fields.get_mut(slot as usize - 1))
+            .and_then(|fields| fields.get_mut(place))
             .expect("a place of the struct")
     }
 
