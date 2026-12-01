@@ -593,6 +593,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut value = self.uniform(plain(read(a), read(b))?);
         let classes = self.int_flags();
         if b.1 == Rep::Uniform {
+            let member = self.hold_member_test(&mut stmts, b);
             for &class in classes.iter().rev() {
                 let exact =
                     self.prelude_call_at("enum", "exact_int", vec![self.uniform(read(a))], site)?;
@@ -600,14 +601,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     value: Box::new(read(b)),
                     class,
                 };
+                let cond = Expr::logic(LogicOp::And, is_flag, exact);
                 value = Expr::IfElse {
-                    cond: Box::new(Expr::logic(LogicOp::And, is_flag, exact)),
+                    cond: Box::new(Expr::logic(LogicOp::And, read(member), cond)),
                     then: Box::new(self.flag_member(class, bits(read(a), read(b))?, site)),
                     else_: Box::new(value),
                 };
             }
         }
         if a.1 == Rep::Uniform {
+            let member = self.hold_member_test(&mut stmts, a);
             for &class in classes.iter().rev() {
                 let right = self.no_other_flag(read(b), (class, &classes), site);
                 let is_flag = Expr::IsExact {
@@ -615,7 +618,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     class,
                 };
                 value = Expr::IfElse {
-                    cond: Box::new(is_flag),
+                    cond: Box::new(Expr::logic(LogicOp::And, read(member), is_flag)),
                     then: Box::new(self.flag_member(class, bits(read(a), right)?, site)),
                     else_: Box::new(value),
                 };
@@ -636,18 +639,33 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut stmts = Vec::new();
         let held = self.hold(&mut stmts, value);
         let mut value = self.uniform(plain(read(held))?);
+        let member = self.hold_member_test(&mut stmts, held);
         for class in self.int_flags().into_iter().rev() {
             let is_flag = Expr::IsExact {
                 value: Box::new(read(held)),
                 class,
             };
             value = Expr::IfElse {
-                cond: Box::new(is_flag),
+                cond: Box::new(Expr::logic(LogicOp::And, read(member), is_flag)),
                 then: Box::new(self.flag_invert(node, class, (read(held), operand))?),
                 else_: Box::new(value),
             };
         }
         Ok(Expr::block(stmts, value))
+    }
+
+    /// A new hidden variable, assigned at the end of `stmts`, that holds
+    /// whether `held`, a uniform value, is a member of an `IntEnum` or of an
+    /// `IntFlag`. A test of each `IntFlag` follows it only for a member.
+    fn hold_member_test(&self, stmts: &mut Vec<Stmt>, held: (Place, Rep)) -> (Place, Rep) {
+        let base =
+            (self.classes.borrow().int_member).expect("the base of the members of an IntFlag");
+        let test = Expr::IsInstance {
+            value: Box::new(read(held)),
+            rep: Some(Rep::Object(base)),
+            check: None,
+        };
+        self.hold(stmts, test)
     }
 
     /// `value` as a uniform value.
