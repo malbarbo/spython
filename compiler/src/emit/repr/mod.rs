@@ -1202,9 +1202,18 @@ impl Reprs {
                     .ref_cast(self.str.type_index().heap_type(), to == Rep::StrOrNone);
             }
             (Rep::Uniform, Rep::Int) => match self.int_member {
+                // An `int` in a box is more common than a member, and a
+                // `bool` is the rest.
                 Some(class) => {
                     let value = f.temp(UNIFORM);
-                    f.ins().local_tee(value);
+                    let i31 = self.uniform.box_type(m, Rep::Int);
+                    f.ins().local_tee(value).ref_test(i31);
+                    f.if_(BlockType::Result(self.int_type()));
+                    f.ins().local_get(value);
+                    self.uniform.unbox_int(m, f);
+                    self.int.small_as_int(f);
+                    f.else_();
+                    f.ins().local_get(value);
                     self.is_int_member(f, class);
                     f.if_(BlockType::Result(self.int_type()));
                     f.ins().local_get(value);
@@ -1212,8 +1221,9 @@ impl Reprs {
                     self.field(f, class, INT_MEMBER_VALUE, Rep::Int);
                     f.else_();
                     f.ins().local_get(value);
-                    self.uniform.unbox_int(m, f);
+                    self.uniform.unbox_bool(m, f);
                     self.int.small_as_int(f);
+                    f.end();
                     f.end();
                     f.free(value);
                 }

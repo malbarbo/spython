@@ -1670,3 +1670,22 @@ fn an_init_of_an_enum_that_may_leave_a_field_unset_is_unsupported() {
         "an __init__ of an Enum that may leave a field without a value"
     );
 }
+
+#[test]
+fn an_int_of_a_program_with_an_int_enum_may_be_a_bool_or_a_member() {
+    same_as_cpython(
+        "an_int_of_a_program_with_an_int_enum_may_be_a_bool_or_a_member",
+        indoc! {"
+            from enum import IntEnum
+
+            class N(IntEnum):
+                A = 5
+
+            def dobro(n: int) -> int:
+                return n * 2
+
+            for n in [True, False, 7, N.A]:
+                print(dobro(n), n + 1)
+        "},
+    );
+}
