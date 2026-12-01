@@ -2345,6 +2345,34 @@ cobre os operadores de `ARITH` e o `+=`, e o 17 as comparações, o `!=`
 e as recusas das chamadas diretas. O 9 vem antes do 10, que usa o
 `__index__` como alternativa.
 
+Na implementação, o `default_repr` virou a intrínseca `identity`, que dá
+o número do objeto, e a função `address` do módulo `format` do prelude,
+que escreve os dígitos hexadecimais do número seguidos de um 0. Assim o
+endereço nunca passa por um `int` de mais de 31 bits. O `Program` diz se
+o campo da identidade entra no `$Obj`, por um sinal que a lowering liga
+ao gerar um `Expr::Identity`, sem uma busca na IR pronta. O commit 6
+ficou só com o `id`, porque o `hash` de um objeto de classe já saía do
+commit 5, e o `id` aceita também um valor de `type[A]`.
+
+O `__index__` converte na ligação dos argumentos do prelude, que serve à
+chamada de um builtin, de um método de cópia e de uma função genérica, e
+no `call_special`, que serve ao índice de uma lista. Uma fatia com passo
+converte o passo antes dos limites, como o `PySlice_Unpack`. O índice de
+`xs[i] += 1` converte duas vezes, uma para o `__getitem__` e outra para
+o `__setitem__`. O `+=` numa fatia com um limite desses fica recusado,
+porque o CPython também converte duas vezes. O `__float__` converte no
+`math_number`, e não no `float_value`, porque os operadores nunca
+chegam a ele com um objeto.
+
+O checker tipa `a + b` pelo método da esquerda, e com `NotImplemented` o
+valor pode vir do refletido da direita. Por isso um refletido que dá
+outro tipo fica recusado quando algum método do operador pode dar
+`NotImplemented`. A chamada de um objeto de uma união de classes com
+`__call__` fica recusada. Três commits entraram no caminho: a mudança
+das etiquetas das sondas virou um commit próprio, o lugar de um campo
+que pode não ter valor passou a contar o campo da identidade, e os
+dígitos do `round` de um número passaram a aceitar o `__index__`.
+
 ## Testes
 
 - Cada parte traz os testes do que compila, em `compiler/tests/run/`, com
