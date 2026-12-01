@@ -9,7 +9,7 @@ use ty_python_semantic::types::lowering::{
 };
 use ty_python_semantic::{Db, SemanticModel};
 
-use super::class::{generated_call, param, widen};
+use super::class::{generated_call, param};
 use super::expr::float_value;
 use super::iterators::builtin_collection;
 use super::structural::Method;
@@ -705,49 +705,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let method = self
             .method(class, "__round__")
             .ok_or_else(|| unsupported(call, "round of this type"))?;
-        let func = self.method_slot(class, method);
-        let sig = self.funcs.borrow().get(func).clone();
-        let mut given = match digits {
-            Some(digits) => {
-                let value = self.expr(digits)?;
-                if !matches!(value.rep(), Rep::Int | Rep::Bool) && !self.is_int_only(digits) {
-                    return Err(unsupported(digits, "round to this number of digits"));
-                }
-                vec![value]
+        let mut args = vec![object];
+        if let Some(digits) = digits {
+            let value = self.expr(digits)?;
+            if !matches!(value.rep(), Rep::Int | Rep::Bool) && !self.is_int_only(digits) {
+                return Err(unsupported(digits, "round to this number of digits"));
             }
-            None => Vec::new(),
+            args.push(value);
         }
-        .into_iter();
-        let mut args = vec![widen(object, self.self_rep(func))];
-        for (rep, default) in sig.params.iter().zip(&sig.defaults).skip(1) {
-            let arg = match (given.next(), default) {
-                (Some(value), _) => self.coerce(value, *rep),
-                (None, Some(var)) => Some(Expr::Load {
-                    place: Place::Global(*var),
-                    rep: *rep,
-                    check: None,
-                }),
-                (None, None) => None,
-            };
-            args.push(
-                arg.ok_or_else(|| unsupported(call, "a call of __round__ with these arguments"))?,
-            );
-        }
-        if given.next().is_some() {
-            return Err(unsupported(
-                call,
-                "a call of __round__ with these arguments",
-            ));
-        }
-        let value = Expr::Call {
-            func,
-            args,
-            order: None,
-            rep: sig.ret,
-            site: self.call_site(func, call),
-            check: None,
-        };
-        self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)))
+        let func = self.method_slot(class, method);
+        let model = self.funcs.borrow().get(func).unit.model;
+        let params: Vec<usize> = (0..args.len()).collect();
+        let value = self.call_special(call, "__round__", args, (&params, &[]))?;
+        self.call_result(call, value, Some((model, method.def)))
     }
 
     /// The number of digits of `round`, an `int`, a `bool` or an object of a

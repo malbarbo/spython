@@ -7,7 +7,7 @@ use ruff_python_ast::statement_visitor::StatementVisitor;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
-use super::class::{generated_call, param, switch, try_switch, widen};
+use super::class::{generated_call, load_global, param, switch, try_switch, widen};
 use super::enums::VALUE;
 use super::expr::bit_op;
 use super::{Lowering, arg_rep, unsupported};
@@ -1145,8 +1145,9 @@ impl Lowering<'_, '_> {
     /// with `args` in the order that they run. `params` has the parameter
     /// of each argument, and the object goes to the parameter 0, `self`.
     /// `ints` says what [`Self::int_arg`] takes of each argument, and an
-    /// argument without an entry takes `false`.
-    fn call_special(
+    /// argument without an entry takes `false`. Each parameter without an
+    /// argument takes its default.
+    pub(super) fn call_special(
         &self,
         node: &impl Ranged,
         name: &str,
@@ -1166,7 +1167,11 @@ impl Lowering<'_, '_> {
             .ok_or_else(|| unsupported(node, "this operation on an object"))?;
         let func = self.method_slot(class, method);
         let sig = self.funcs.borrow().get(func).clone();
-        let args = (args.into_iter().zip(params).enumerate())
+        let arity = || unsupported(node, &format!("a call of {name} with these arguments"));
+        if params.iter().any(|param| *param >= sig.params.len()) {
+            return Err(arity());
+        }
+        let mut args = (args.into_iter().zip(params).enumerate())
             .map(|(i, (arg, param))| {
                 let rep = *sig
                     .params
@@ -1183,6 +1188,16 @@ impl Lowering<'_, '_> {
                     .ok_or_else(|| unsupported(node, "an argument of this type"))
             })
             .collect::<Result<Vec<_>, Error>>()?;
+        // The `def` gives each default its value, and the call comes after
+        // the `def`.
+        let mut params = params.to_vec();
+        for (param, (rep, default)) in sig.params.iter().zip(&sig.defaults).enumerate() {
+            if !params.contains(&param) {
+                let var = default.ok_or_else(arity)?;
+                params.push(param);
+                args.push(load_global(var, *rep));
+            }
+        }
         let mut order = vec![0; params.len()];
         for (arg, param) in params.iter().enumerate() {
             *order
