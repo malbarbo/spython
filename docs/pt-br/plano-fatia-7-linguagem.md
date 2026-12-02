@@ -2551,6 +2551,24 @@ default passa um marcador de ausente, e a adaptadora de cada função põe
 no lugar dele o default da própria função, como o CPython faz. O
 desenho detalhado entra nesta seção quando o item 44 terminar.
 
+#### O protocolo como união fechada, com o `__call__`
+
+O `/simplify` do item 41 propôs que o valor de um protocolo seja a união
+das classes que o satisfazem, com `int` e `str` quando um builtin ou um
+`IntEnum` o satisfaz. A chamada de um método passa então pelo
+`union_method_call` e pelo `members`, que já tratam o campo chamável, o
+`classmethod`, o `IntEnum`, o `int` e o `str`. Saem o `protocol_call`, o
+`builtin_satisfies` e os ramos de `is_protocol` do `rep_of`, do
+`holds_any_class`, do `hash`, do `always_object` e do prelude, e o
+`hash(p)` passa a valer quando toda classe da união tem `hash`. A união
+só fecha depois que todas as classes têm declaração, e por isso a rep do
+protocolo sai numa fase depois do `declare_class`. A mudança entra junto
+do `Protocol` com `__call__`, porque uma função satisfaz esse protocolo
+e o caminho de hoje a recusaria. A monomorfização de uma função com
+parâmetro de protocolo não substitui a união, porque uma lista, um
+campo e um retorno de protocolo misturam classes. Ela fica para as
+funções genéricas com bound, se o pygments as usar.
+
 #### Para depois
 
 O `abc` e o `__future__` ficam no resto da fatia, e a revisão achou o
