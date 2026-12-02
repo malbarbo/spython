@@ -2115,13 +2115,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // The function of a method has `self` first. A decorated
             // method, as a `classmethod`, has no bound method as a value.
             Shape::BoundMethod(_, def) => {
-                let funcs = self.funcs.borrow();
-                let func = *funcs.ids.get(&def)?;
-                let sig = funcs.get(func);
-                let decorated = sig.def.is_none_or(|def| !def.decorator_list.is_empty());
-                let (params, ret) = (sig.params.get(1..)?.to_vec(), sig.ret);
-                drop(funcs);
-                (!decorated).then(|| Rep::Func(self.func_type(params, ret)))
+                let func = *self.funcs.borrow().ids.get(&def)?;
+                let decorated = (self.funcs.borrow().get(func).def)
+                    .is_none_or(|def| !def.decorator_list.is_empty());
+                if decorated {
+                    return None;
+                }
+                self.bound_type(func).map(Rep::Func)
             }
             Shape::TypeVar(name) => self
                 .types

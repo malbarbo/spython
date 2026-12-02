@@ -383,6 +383,17 @@ impl<'a> Lowering<'a, '_> {
         })
     }
 
+    /// The type of the value of a bound method of `func`, which takes the
+    /// parameters after `self`, and `None` for a function without `self`.
+    pub(super) fn bound_type(&self, func: FuncId) -> Option<FuncTypeId> {
+        let (params, ret) = {
+            let funcs = self.funcs.borrow();
+            let sig = funcs.get(func);
+            (sig.params.get(1..)?.to_vec(), sig.ret)
+        };
+        Some(self.func_type(params, ret))
+    }
+
     /// The value of `attr`, a read of `method` on `object`, an object of
     /// `class`, as a bound method. Its code calls the slot of the method,
     /// which finds the method of the exact class of the object, as CPython
@@ -397,9 +408,8 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         self.check_bound(attr, class, method)?;
         let slot = self.method_slot(class, method);
-        let sig = self.funcs.borrow().get(slot).clone();
-        let params = sig.params.get(1..).expect("a method has self").to_vec();
-        let ty = self.func_type(params.clone(), sig.ret);
+        let ty = self.bound_type(slot).expect("a method has self");
+        let FuncType { params, ret } = self.func_type_of(ty);
         let known = self.bound_methods.borrow().get(&slot).copied();
         let code = match known {
             Some(code) => code,
@@ -418,18 +428,18 @@ impl<'a> Lowering<'a, '_> {
                     func: slot,
                     args,
                     order: None,
-                    rep: sig.ret,
+                    rep: ret,
                     site: None,
                     check: None,
                 };
-                let code = self.reserve(params, sig.ret);
+                let code = self.reserve(params, ret);
                 let func = Func {
                     value: Some(ty),
                     captures: [Rep::Object(class), Rep::Int]
                         .map(|rep| Capture { rep, cell: false })
                         .to_vec(),
                     bound: true,
-                    ..self.func_of_sig(code, false, &[], return_body(call, sig.ret))
+                    ..self.func_of_sig(code, false, &[], return_body(call, ret))
                 };
                 self.lowered.borrow_mut().insert(code.index(), func);
                 self.bound_methods.borrow_mut().insert(slot, code);
