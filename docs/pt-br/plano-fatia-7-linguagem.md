@@ -2524,6 +2524,23 @@ O 1 tira a `ellipsis_stmt` e a `class_docstring_ellipsis`, e o 4 tira a
    com as recusas da declaração, o `holds_any_class` e o `always_object`.
 4. `compiler: call a method of a Protocol by the classes that satisfy it`
 
+#### O que a implementação mudou
+
+A chamada não ganhou uma função gerada pelo `define_later`. As classes
+que satisfazem o protocolo são classes do programa, que o compilador
+conhece todas antes de baixar o código, então a chamada guarda o objeto
+e os argumentos e faz ali mesmo um `Stmt::Switch` completo pela classe
+exata, com um braço para cada classe que satisfaz, inclusive as
+subclasses. O braço não estreita o resultado para o tipo que o checker
+dá à chamada, que é o do método do protocolo, e por isso o `call_self`
+se dividiu em `self_call`, que monta a chamada, e o `call_result`. A
+recusa dos nomes dos tipos do prelude virou a consulta
+`builtin_satisfies` do fork, que pergunta se uma instância de `str`, de
+um número, de `list`, de `dict` e dos outros tipos sem `class` satisfaz
+o protocolo. Uma chamada sobre um protocolo que nenhuma classe satisfaz
+é recusada. O `/` nos parâmetros de um método de classe espera o item
+44, e o `_StringWriter` do pygments depende dele.
+
 #### O `Protocol` com `__call__`, depois do item 44
 
 Um protocolo cujo único membro é `__call__` tem a `Rep::Func` da
