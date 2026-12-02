@@ -121,7 +121,9 @@ impl Lowering<'_, '_> {
             // of more than one type.
             Shape::Tuple(items) => return items.iter().all(|item| self.hashable_in(item, seen)),
             Shape::TupleOf(item) => return self.hashable_in(item, seen),
-            Shape::Instance(class, _) if self.is_object(class) => return false,
+            Shape::Instance(class, _) if self.is_object(class) || self.is_protocol(class) => {
+                return false;
+            }
             Shape::Dict(..) | Shape::Set(_) | Shape::List(_) => return false,
             _ => {}
         }

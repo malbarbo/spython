@@ -38,6 +38,7 @@ mod numeric;
 mod percent;
 mod print;
 mod probes;
+mod protocols;
 mod raise;
 mod recursion;
 mod repr;

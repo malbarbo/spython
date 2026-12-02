@@ -74,6 +74,7 @@ impl<'a> Lowering<'a, '_> {
             }
             if let ast::Stmt::ClassDef(def) = stmt
                 && !self.is_typed_dict(def)
+                && !self.is_protocol_def(def)
             {
                 lowered.extend(self.class_body(def)?);
             }
@@ -346,6 +347,10 @@ impl<'a> Lowering<'a, '_> {
                 Ok(Some(Stmt::Def(self.def_func(def))))
             }
             ast::Stmt::ClassDef(def) if self.is_typed_dict(def) => self.typed_dict_stmt(def),
+            ast::Stmt::ClassDef(def) if self.is_protocol_def(def) => {
+                self.protocol_stmt(def)?;
+                Ok(None)
+            }
             ast::Stmt::ClassDef(def) => Ok(Some(Stmt::Class(self.class_of(def)?))),
             ast::Stmt::Return(r) => self.return_(r).map(Some),
             ast::Stmt::Raise(r) => self.raise(r).map(Some),
@@ -403,6 +408,7 @@ impl<'a> Lowering<'a, '_> {
                             || [
                                 "NamedTuple",
                                 "NewType",
+                                "Protocol",
                                 "TypedDict",
                                 "assert_never",
                                 "final",

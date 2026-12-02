@@ -106,7 +106,7 @@ impl Lowering<'_, '_> {
 
     /// Returns `true` if `decorator` reads `overload` of `typing`, `false`
     /// otherwise.
-    fn is_overload_decorator(&self, decorator: &ast::Decorator) -> bool {
+    pub(super) fn is_overload_decorator(&self, decorator: &ast::Decorator) -> bool {
         self.typing_decorator(decorator).as_deref() == Some("overload")
     }
 

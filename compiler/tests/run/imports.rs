@@ -73,7 +73,7 @@ fn an_import_outside_what_the_compiler_covers_has_its_own_message() {
     );
     assert_eq!(
         unsupported(indoc! {"
-            from typing import Protocol
+            from typing import runtime_checkable
         "}),
         "an import of this name"
     );

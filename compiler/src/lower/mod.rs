@@ -24,6 +24,7 @@ mod math;
 mod name_error;
 mod percent;
 mod prelude;
+mod protocol;
 mod set;
 mod special;
 mod stmt;
@@ -114,6 +115,7 @@ pub(crate) fn lower(
         lowered: RefCell::new(HashMap::new()),
         prelude_funcs: RefCell::new(HashMap::new()),
         structurals: RefCell::default(),
+        protocols: RefCell::default(),
         prelude_params: RefCell::new(HashMap::new()),
         types: RefCell::new(Vec::new()),
         ops: RefCell::new(Vec::new()),
@@ -462,6 +464,8 @@ struct Lowering<'a, 'db> {
     prelude_params: RefCell<HashMap<(File, &'a str), Rc<PreludeParams>>>,
     /// The functions that call a method on a value of a structural type.
     structurals: RefCell<Vec<structural::Structural>>,
+    /// The protocols of the program, in the order of their statements.
+    protocols: RefCell<Vec<protocol::Protocol<'a>>>,
     /// The rep of each type variable of the copy of a generic function of
     /// the prelude whose signature or body the lowering is in.
     types: RefCell<Vec<(String, TypeArg)>>,
@@ -853,7 +857,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
             for (name, alias, from) in &bindings.imports {
                 self.declare_import(name, alias, *from)?;
             }
+            // A class may hold a value of a protocol that comes later.
             for class in &bindings.classes {
+                if self.is_protocol_def(class) {
+                    self.declare_protocol(class)?;
+                }
+            }
+            for class in &bindings.classes {
+                if self.is_protocol_def(class) {
+                    continue;
+                }
                 if self.is_typed_dict(class) {
                     self.declare_typed_dict(class)?;
                 } else {
@@ -2007,7 +2020,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             {
                 self.prelude_object(module, name, args.to_vec())
             }
-            Shape::Instance(class, _) if self.is_structural(&class) => Some(Rep::Uniform),
+            Shape::Instance(class, _) if self.is_structural(&class) || self.is_protocol(&class) => {
+                Some(Rep::Uniform)
+            }
             Shape::Instance(class, args)
                 if let Some(unit) = self.prelude.iter().find(|unit| unit.file == class.file) =>
             {

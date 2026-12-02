@@ -269,6 +269,9 @@ impl<'a> Lowering<'a, '_> {
             if self.classes.borrow().names.contains_key(id) {
                 return Err(unsupported(name, "a class as a value"));
             }
+            if self.is_protocol_name(id) {
+                return Err(unsupported(name, "a Protocol as a value"));
+            }
             if let Some(Shape::Class(class)) = expr_shape(self.model(), name)
                 && self.is_builtin_class(&class)
             {

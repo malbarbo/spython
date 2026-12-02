@@ -1120,6 +1120,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // A decorator other than `dataclass` may make the class something
         // else, which the checker does not describe.
         let options = self.dataclass_decorator(def)?;
+        self.check_protocol_bases(def)?;
         let info = class_info(self.model(), def).ok_or_else(|| unsupported(def, "this class"))?;
         let mut base = self.program_base(def, &info, options)?;
         let mut init_escapes = false;
@@ -5683,10 +5684,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// Returns `true` if a value of `class` may be an object of any class
-    /// of the program, as a value of `object` or of a structural type,
-    /// `false` otherwise.
+    /// of the program, as a value of `object`, of a structural type or of
+    /// a protocol, `false` otherwise.
     pub(super) fn holds_any_class(&self, class: &CheckerClass) -> bool {
-        self.is_object(class) || self.is_structural(class)
+        self.is_object(class) || self.is_structural(class) || self.is_protocol(class)
     }
 
     pub(super) fn is_enum(&self, class: ClassId) -> bool {
@@ -6103,7 +6104,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         annotations: impl Iterator<Item = &'e ast::Expr>,
     ) -> Result<(), Error> {
         for name in annotations.flat_map(names_in) {
-            let is_class = self.classes.borrow().names.contains_key(name.id.as_str());
+            let is_class = self.classes.borrow().names.contains_key(name.id.as_str())
+                || self.is_protocol_name(name.id.as_str());
             if is_class && self.global_check(name)?.is_some() {
                 return Err(unsupported(
                     name,
