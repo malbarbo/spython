@@ -473,7 +473,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     let items = self.expr(value)?;
                     match self.list_class(items.rep()) {
                         Some(_) => items,
-                        None => self.items_list(value, items)?,
+                        None => self.items_list(call, value, items)?,
                     }
                 }
                 value => self.expr(value)?,

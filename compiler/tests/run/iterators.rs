@@ -1833,3 +1833,28 @@ fn enumerate_from_the_int_limit_gives_its_first_item() {
         "},
     );
 }
+
+/// An exception while `list`, `sorted` or `join` takes the items of an
+/// iterator has the site of the whole call, as in CPython.
+#[test]
+fn an_exception_while_a_call_takes_the_items_has_the_site_of_the_call() {
+    for (i, line) in [
+        "print(list(map(lambda s: int(s), ['1', 'x'])))",
+        "print(sorted(map(lambda s: int(s), ['1', 'x'])))",
+        "print(''.join(map(lambda s: str(int(s)), ['1', 'x'])))",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        same_as_cpython(
+            &format!("an_exception_while_a_call_takes_the_items_has_the_site_of_the_call_{i}"),
+            &formatdoc! {"
+                def f() -> None:
+                    {line}
+
+
+                f()
+            "},
+        );
+    }
+}

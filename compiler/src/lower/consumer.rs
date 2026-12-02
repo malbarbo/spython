@@ -196,7 +196,7 @@ impl Lowering<'_, '_> {
                 let sorted = self.sort_call(call, value, key, reverse, true)?;
                 return Ok(Expr::block(stmts, sorted));
             }
-            _ => self.items_list(arg, value)?,
+            _ => self.items_list(call, arg, value)?,
         };
         let (key, reverse) = self.sort_options(call)?;
         let key = key.map(|key| read(self.hold(&mut stmts, key)));
@@ -212,10 +212,17 @@ impl Lowering<'_, '_> {
         Ok(Expr::block(stmts, read(list)))
     }
 
-    /// A new list of the items of `value`, the value of the iterable `arg`.
-    pub(super) fn items_list(&self, arg: &ast::Expr, value: Expr) -> Result<Expr, Error> {
-        let it = self.iter_from(arg, value, self.site(arg.range()))?;
-        self.module_call(arg, "list", "items_of", vec![it])
+    /// A new list of the items of `value`, the value of the iterable `arg`
+    /// of `call`. An exception of the iteration has the site of the call,
+    /// as in CPython.
+    pub(super) fn items_list(
+        &self,
+        call: &ast::ExprCall,
+        arg: &ast::Expr,
+        value: Expr,
+    ) -> Result<Expr, Error> {
+        let it = self.iter_from(arg, value, self.site(call.range()))?;
+        self.module_call(call, "list", "items_of", vec![it])
     }
 
     /// The `key` and the `reverse` of `call`, a call of `sort` or of
