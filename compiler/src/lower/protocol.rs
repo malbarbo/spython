@@ -25,8 +25,7 @@ impl<'a> Lowering<'a, '_> {
     /// Returns `true` if `def` names `Protocol` of `typing` among its
     /// bases, `false` otherwise.
     pub(super) fn is_protocol_def(&self, def: &ast::StmtClassDef) -> bool {
-        let bases = def.arguments.as_deref().map_or(&[][..], |a| &a.args);
-        bases.iter().any(|base| {
+        def.bases().iter().any(|base| {
             let base = match base {
                 ast::Expr::Subscript(subscript) => &*subscript.value,
                 base => base,
@@ -130,8 +129,7 @@ impl<'a> Lowering<'a, '_> {
     /// Refuses `def`, a class of the program, when a base of it is a
     /// protocol.
     pub(super) fn check_protocol_bases(&self, def: &ast::StmtClassDef) -> Result<(), Error> {
-        let bases = def.arguments.as_deref().map_or(&[][..], |a| &a.args);
-        match bases.iter().find(|base| {
+        match def.bases().iter().find(|base| {
             base.as_name_expr()
                 .is_some_and(|name| self.is_protocol_name(name.id.as_str()))
         }) {
