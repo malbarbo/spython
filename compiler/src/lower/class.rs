@@ -2051,22 +2051,32 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Checks that `method` may take the place of `overridden`, a method of
     /// a class that the class of `method` descends from, in a call through
-    /// a value of that class. The call binds the arguments by the
-    /// parameters of `overridden`, so both have the same parameters, of
-    /// the same kinds and reps, without defaults, whose values CPython
-    /// takes from the method that runs.
+    /// a value of that class. A call with an argument for each parameter of
+    /// `overridden`, by place, goes through a slot, so the parameters of
+    /// both keep their names, kinds and reps. A method may add parameters
+    /// with defaults after them, which the slot fills, and a call that
+    /// leaves out a default or names an argument binds by the method that
+    /// runs, as [`Self::binds_by_method`] says. A method of another kind
+    /// than an instance method takes no default.
     fn check_override(&self, method: Method<'a>, overridden: Method<'a>) -> Result<(), Error> {
         let funcs = self.funcs.borrow();
         let (ours, theirs) = (funcs.get(method.func()), funcs.get(overridden.func()));
-        let names = |def: &ast::StmtFunctionDef| {
+        let params = |def: &'a ast::StmtFunctionDef| {
             params_of(def)
                 .skip(1)
-                .map(|param| (param.name().to_string(), param.kind))
+                .map(|param| {
+                    (
+                        param.name().to_string(),
+                        param.kind,
+                        param.default().is_some(),
+                    )
+                })
                 .collect::<Vec<_>>()
         };
-        let defaults =
-            |def: &ast::StmtFunctionDef| params_of(def).any(|param| param.default().is_some());
-        if defaults(method.def) || defaults(overridden.def) {
+        let (our_params, their_params) = (params(method.def), params(overridden.def));
+        let defaults = |params: &[(String, ParamKind, bool)]| params.iter().any(|param| param.2);
+        if method.kind != MethodKind::Instance && (defaults(&our_params) || defaults(&their_params))
+        {
             return Err(unsupported(
                 method.def,
                 "an override of a method with defaults",
@@ -2074,10 +2084,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let ret = ours.ret == theirs.ret
             || (ours.ret.class().is_some() && self.holds(theirs.ret, ours.ret));
+        let (same, added) = our_params.split_at(their_params.len().min(our_params.len()));
+        let same = (same.iter().zip(&their_params)).all(
+            |((ours, our_kind, _), (theirs, their_kind, _))| {
+                ours == theirs && our_kind == their_kind
+            },
+        );
+        let added = (added.iter()).all(|(_, kind, default)| *default && !kind.gathers());
         // The function of a `classmethod` has no parameter for `cls`.
         let skip = usize::from(method.kind.takes_self());
-        if names(method.def) != names(overridden.def)
-            || ours.params.get(skip..) != theirs.params.get(skip..)
+        let count = skip + their_params.len();
+        if our_params.len() < their_params.len()
+            || !same
+            || !added
+            || ours.params.get(skip..count) != theirs.params.get(skip..)
             || !ret
         {
             return Err(unsupported(
@@ -3829,7 +3849,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 continue;
             };
             let receiver = self.receiver(first);
-            if arms.iter().all(|(_, body)| *body == first) && self.descends(class, receiver) {
+            // An override that adds parameters takes more than the slot.
+            let fits = self.funcs.borrow().get(first).params.len() == sig.params.len();
+            if arms.iter().all(|(_, body)| *body == first) && self.descends(class, receiver) && fits
+            {
                 self.alias(func, first);
             } else {
                 let body = self.dispatch_body(class, arms, &sig.params, sig.ret)?;
@@ -3873,19 +3896,28 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // `Iter[tuple[int, T]]`, takes and gives values of other reps than
         // the method of the base.
         let call = |func: FuncId, object: Expr| {
-            let (own, own_ret) = {
+            let (own, own_ret, fills) = {
                 let funcs = self.funcs.borrow();
                 let sig = funcs.get(func);
-                (sig.params.clone(), sig.ret)
+                (sig.params.clone(), sig.ret, sig.fills.clone())
             };
             // A value of `float` may be an `int`, so a uniform value does
             // not convert to a parameter or a result of `float`.
             let unsupported = || unsupported(&TextRange::default(), "a method of this type");
+            // An override takes the default of each parameter that it adds.
+            let added = (own.iter().zip(&fills).skip(params.len())).map(|(rep, fill)| {
+                fill.default().map(|var| Expr::Load {
+                    place: Place::Global(var),
+                    rep: *rep,
+                    check: None,
+                })
+            });
             let args = std::iter::once(Some(widen(object, self.self_rep(func))))
                 .chain(
                     (params.iter().zip(&own).enumerate().skip(1))
                         .map(|(i, (rep, own))| self.convert(param(i, *rep), *own, Site::NONE)),
                 )
+                .chain(added)
                 .collect::<Option<_>>()
                 .ok_or_else(unsupported)?;
             let value = self
@@ -4660,13 +4692,37 @@ impl<'a, 'db> Lowering<'a, 'db> {
         func: FuncId,
     ) -> Result<Expr, Error> {
         self.check_not_implemented(call, method)?;
-        if unpacks(call) {
-            // Only a slot dispatches on the class of the object.
-            let dispatch = func != method.func();
+        // Only a slot dispatches on the class of the object.
+        let dispatch = func != method.func();
+        let binds = |class| dispatch && self.binds_by_method(call, class, method);
+        if unpacks(call) || receiver.rep().class().is_some_and(binds) {
             return self.run_time_method_call(call, receiver, method, dispatch);
         }
         let bindings = self.param_bindings(call, (method.def, 1), true)?;
         self.call_self(call, receiver, func, None, &bindings)
+    }
+
+    /// Returns `true` if `call`, a call of `method` through an object of
+    /// `class`, leaves out a parameter or names an argument, and a class
+    /// that descends from `class` overrides `method`, where one of the two
+    /// has a default, `false` otherwise. CPython takes the names and the
+    /// defaults of the method that runs.
+    fn binds_by_method(&self, call: &ast::ExprCall, class: ClassId, method: Method<'a>) -> bool {
+        let positional = params_of(method.def)
+            .skip(1)
+            .filter(|param| param.takes_position());
+        if call.arguments.keywords.is_empty() && call.arguments.args.len() >= positional.count() {
+            return false;
+        }
+        let name = method.def.name.as_str();
+        let defaults =
+            |def: &ast::StmtFunctionDef| params_of(def).any(|param| param.default().is_some());
+        let overrides: Vec<_> = (self.descendants(class).into_iter())
+            .filter_map(|descendant| self.classes.borrow().own_method(descendant, name))
+            .filter(|own| !std::ptr::eq(own.def, method.def))
+            .collect();
+        !overrides.is_empty()
+            && (defaults(method.def) || overrides.iter().any(|own| defaults(own.def)))
     }
 
     /// The call `call` of `method`, the method of the exact class of

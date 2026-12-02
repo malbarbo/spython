@@ -3467,17 +3467,92 @@ fn an_override_may_take_a_wider_parameter() {
     );
 }
 
+/// An override may have defaults, and may add parameters with defaults.
+/// A call that leaves out a default or names an argument takes the
+/// default of the method that runs, as a call through a slot that adds
+/// the parameters of the override does.
+#[test]
+fn an_override_takes_its_own_defaults() {
+    same_as_cpython(
+        "an_override_takes_its_own_defaults",
+        indoc! {"
+            class Base:
+                def get(self, arg: str = '') -> str:
+                    return 'base' + arg
+
+                def tokens(self, text: str) -> str:
+                    return 'base:' + text
+
+                def add(self, x: int, acc: list[int] = []) -> list[int]:
+                    acc.append(x)
+                    return acc
+
+
+            class Same(Base):
+                def get(self, arg: str = '') -> str:
+                    return 'same' + arg
+
+
+            class Other(Base):
+                def get(self, arg: str = '!') -> str:
+                    return 'other' + arg
+
+                def tokens(self, text: str, context: int = 7) -> str:
+                    return 'other:' + text + str(context)
+
+                def add(self, x: int, acc: list[int] = [0]) -> list[int]:
+                    acc.append(x * 10)
+                    return acc
+
+
+            def show(b: Base) -> None:
+                f = b.tokens
+                print(b.get(), b.get('x'), b.get(arg='y'), b.tokens('t'), b.tokens(text='u'), f('v'))
+                print(b.add(1), b.add(2), b.add(3, []), b.add(x=4))
+
+
+            for b in [Base(), Same(), Other(), Other()]:
+                show(b)
+            print(Other().tokens('w', 8), Other().get())
+        "},
+    );
+    // Only the class of the override has objects, and the slot takes
+    // fewer parameters than the method.
+    same_as_cpython(
+        "an_override_takes_its_own_defaults",
+        indoc! {"
+            class Base:
+                def tokens(self, text: str) -> str:
+                    return 'base:' + text
+
+
+            class Other(Base):
+                def tokens(self, text: str, context: int = 7) -> str:
+                    return 'other:' + text + str(context)
+
+
+            def show(b: Base) -> None:
+                print(b.tokens('t'))
+
+
+            show(Other())
+        "},
+    );
+}
+
 #[test]
 fn a_subclass_outside_the_accepted_form_is_unsupported() {
     for (source, what) in [
         (
             indoc! {"
                 class A:
-                    def f(self, x: int = 1) -> int:
+                    @classmethod
+                    def f(cls, x: int = 1) -> int:
                         return x
 
                 class B(A):
-                    def f(self, x: int = 1) -> int:
+                    @classmethod
+                    def f(cls, x: int = 1) -> int:
                         return 2
             "},
             "an override of a method with defaults",
@@ -3485,14 +3560,14 @@ fn a_subclass_outside_the_accepted_form_is_unsupported() {
         (
             indoc! {"
                 class A:
-                    def f(self, x: int) -> int:
+                    def f(self, x: int, *, k: int) -> int:
                         return x
 
                 class B(A):
-                    def f(self, x: int, y: int = 2) -> int:
+                    def f(self, x: int, y: int = 2, *, k: int) -> int:
                         return y
             "},
-            "an override of a method with defaults",
+            "an override with other parameters or result",
         ),
         (
             indoc! {"

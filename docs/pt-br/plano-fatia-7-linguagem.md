@@ -2970,17 +2970,15 @@ arg='')` do `LatexFormatter`, com o mesmo default da base, e o
 `context=None` e muda o tipo de `text`.
 
 A chamada de um método que omite um parâmetro com default, ou que passa
-um argumento pelo nome, passa a despachar pela classe, como a ligadora de
-método da seção anterior, e cada braço liga os argumentos pela assinatura
-do método que roda e completa os defaults com os globais dele, como o
-braço do protocolo do item 41. A chamada com todos os argumentos
-posicionais continua pelo slot. O `check_override` passa a aceitar um
-override com defaults e com parâmetros a mais que têm default, quando os
-parâmetros da base mantêm a posição e a `Rep`, que o `ty` já confere
-pela regra de substituição. Os nomes podem mudar só em parâmetros que a
-chamada passa pela posição, e um nome diferente num parâmetro que a
-chamada passa pelo nome fica recusado, porque o `ty` liga pelo nome da
-base e o CPython pelo do método que roda.
+um argumento pelo nome, passa a despachar pela classe para a ligadora do
+método que roda, a da seção anterior, quando uma classe abaixo sobrescreve
+o método e um dos dois tem default. A ligadora usa os nomes e os defaults
+do método que roda, como o CPython. A chamada com todos os argumentos
+posicionais continua pelo slot, e o braço do slot completa com os
+defaults do override os parâmetros que ele acrescenta. O `check_override`
+passa a aceitar um override com defaults e com parâmetros a mais que têm
+default, depois dos da base, quando os parâmetros da base mantêm o nome,
+o tipo e a `Rep`. O `classmethod` com default continua recusado.
 
 #### O default num `def` interno e num `lambda`
 
