@@ -238,7 +238,7 @@ impl<'a> Lowering<'a, '_> {
             let mut stmts = Vec::new();
             let object = self.hold(&mut stmts, receiver);
             let out = (ret != Rep::None).then(|| self.hidden_var(ret));
-            let switch = try_switch(
+            let mut switch = try_switch(
                 || read(object),
                 methods.iter().copied(),
                 |method, object| {
@@ -256,14 +256,11 @@ impl<'a> Lowering<'a, '_> {
                     })
                 },
             )?;
-            let Stmt::Switch { value, arms, .. } = switch else {
-                unreachable!("try_switch gives a switch");
-            };
-            stmts.push(Stmt::Switch {
-                value,
-                arms,
-                complete: true,
-            });
+            // `satisfying` has every class whose objects reach the call.
+            if let Stmt::Switch { complete, .. } = &mut switch {
+                *complete = true;
+            }
+            stmts.push(switch);
             Ok(Expr::Block {
                 stmts,
                 value: Box::new(match out {
