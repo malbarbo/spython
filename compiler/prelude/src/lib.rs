@@ -9,6 +9,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("__init__.py", include_str!("../python/__init__.py")),
     ("arrays.py", include_str!("../python/arrays.py")),
     ("builtins.py", include_str!("../python/builtins.py")),
+    ("calls.py", include_str!("../python/calls.py")),
     ("consumers.py", include_str!("../python/consumers.py")),
     ("dict.py", include_str!("../python/dict.py")),
     ("doctest.py", include_str!("../python/doctest.py")),

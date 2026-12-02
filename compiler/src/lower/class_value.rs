@@ -95,17 +95,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let error = match self.init_signature(call, arm)? {
                 Signature::Object if positional + keywords.len() > 0 => {
                     let name = self.classes.borrow().get(arm).name().to_owned();
-                    Some(format!("{name}() takes no arguments"))
+                    Some(("takes_no_arguments", vec![Expr::Str(name)]))
                 }
                 Signature::Object => None,
                 Signature::Params(name, params) => {
-                    binding_error(&name, &params, positional, &keywords)
+                    self.binding_error(&name, &params, positional, &keywords)
                 }
             };
             match error {
-                Some(text) => Ok(Err(Stmt::Raise {
+                Some((message, args)) => Ok(Err(Stmt::Raise {
                     class: Class::TypeError,
-                    arg: Some(Expr::Str(text)),
+                    arg: Some(self.prelude_call_at("calls", message, args, site)?),
                     site,
                 })),
                 None => (self.substituting(call, held, || self.construct_object(call, arm, false)))
@@ -489,98 +489,101 @@ struct Params {
     keyword: Vec<(String, bool)>,
 }
 
-/// The text of the `TypeError` that CPython raises for a call of the
-/// function `name` with `positional` arguments by place and `keywords`
-/// by name, and `None` when `params` take them. CPython tests the names,
-/// then the count of the arguments by place, then the missing ones.
-fn binding_error(
-    name: &str,
-    params: &Params,
-    positional: usize,
-    keywords: &[&str],
-) -> Option<String> {
-    let named = |list: &[(String, bool)], keyword: &str| {
-        list.iter().position(|(param, _)| param == keyword)
-    };
-    let (only, by_place) = params.positional.split_at(params.positional_only);
-    for keyword in keywords {
-        match named(by_place, keyword) {
-            Some(i) if i + only.len() < positional => {
-                return Some(format!(
-                    "{name}() got multiple values for argument '{keyword}'"
-                ));
-            }
-            Some(_) => {}
-            None if named(&params.keyword, keyword).is_some() => {}
-            None => {
-                // CPython names each positional-only parameter that an
-                // argument by name gives, in the order of the parameters.
-                let given: Vec<&str> = (only.iter())
-                    .map(|(param, _)| param.as_str())
-                    .filter(|param| keywords.contains(param))
-                    .collect();
-                return Some(match given.is_empty() {
-                    true => format!("{name}() got an unexpected keyword argument '{keyword}'"),
-                    false => format!(
-                        "{name}() got some positional-only arguments passed as keyword \
-                         arguments: '{}'",
-                        given.join(", ")
-                    ),
-                });
+impl Lowering<'_, '_> {
+    /// The function of the module `calls` of the prelude, with its
+    /// arguments, that gives the text of the `TypeError` that CPython
+    /// raises for a call of the function `name` with `positional`
+    /// arguments by place and `keywords` by name, and `None` when `params`
+    /// take them. CPython tests the names, then the count of the arguments
+    /// by place, then the missing ones.
+    fn binding_error(
+        &self,
+        name: &str,
+        params: &Params,
+        positional: usize,
+        keywords: &[&str],
+    ) -> Option<(&'static str, Vec<Expr>)> {
+        let name = || Expr::Str(name.to_owned());
+        let int = |n: usize| Expr::Int(n as i32);
+        let named = |list: &[(String, bool)], keyword: &str| {
+            list.iter().position(|(param, _)| param == keyword)
+        };
+        let (only, by_place) = params.positional.split_at(params.positional_only);
+        for keyword in keywords {
+            match named(by_place, keyword) {
+                Some(i) if i + only.len() < positional => {
+                    let keyword = Expr::Str((*keyword).to_owned());
+                    return Some(("multiple_values", vec![name(), keyword]));
+                }
+                Some(_) => {}
+                None if named(&params.keyword, keyword).is_some() => {}
+                None => {
+                    // CPython names each positional-only parameter that an
+                    // argument by name gives, in the order of the parameters.
+                    let given: Vec<&str> = (only.iter())
+                        .map(|(param, _)| param.as_str())
+                        .filter(|param| keywords.contains(param))
+                        .collect();
+                    return Some(match given.is_empty() {
+                        true => {
+                            let keyword = Expr::Str((*keyword).to_owned());
+                            ("unexpected_keyword", vec![name(), keyword])
+                        }
+                        false => {
+                            let names = self.str_list(&given);
+                            ("positional_only_as_keyword", vec![name(), names])
+                        }
+                    });
+                }
             }
         }
-    }
-    let plural = |n: usize| if n == 1 { "" } else { "s" };
-    // CPython counts `self` among the arguments.
-    if positional > params.positional.len() {
-        let most = params.positional.len() + 1;
-        let least = most
-            - params
-                .positional
-                .iter()
+        // CPython counts `self` among the arguments.
+        if positional > params.positional.len() {
+            let most = params.positional.len() + 1;
+            let defaults = (params.positional.iter())
                 .filter(|(_, default)| *default)
                 .count();
-        let takes = match least == most {
-            true => format!("{most} positional argument{}", plural(most)),
-            false => format!("from {least} to {most} positional arguments"),
+            let by_name = (keywords.iter())
+                .filter(|keyword| named(&params.keyword, keyword).is_some())
+                .count();
+            let counts = [most - defaults, most, positional + 1, by_name].map(int);
+            return Some((
+                "too_many_positional",
+                std::iter::once(name()).chain(counts).collect(),
+            ));
+        }
+        fn missing<'p>(
+            list: &'p [(String, bool)],
+            first: usize,
+            keywords: &[&str],
+        ) -> Vec<&'p str> {
+            (list.iter().enumerate())
+                .filter(|(i, (param, default))| {
+                    !default && *i >= first && !keywords.contains(&param.as_str())
+                })
+                .map(|(_, (param, _))| param.as_str())
+                .collect()
+        }
+        let (missing, keyword_only) = match missing(&params.positional, positional, keywords) {
+            missing if !missing.is_empty() => (missing, false),
+            _ => (missing(&params.keyword, 0, keywords), true),
         };
-        let given = positional + 1;
-        let by_name = (keywords.iter())
-            .filter(|keyword| named(&params.keyword, keyword).is_some())
-            .count();
-        let also = match by_name {
-            0 => String::new(),
-            _ => format!(
-                " positional argument{} (and {by_name} keyword-only argument{})",
-                plural(given),
-                plural(by_name)
-            ),
-        };
-        return Some(format!(
-            "{name}() takes {takes} but {given}{also} were given"
-        ));
+        (!missing.is_empty()).then(|| {
+            let names = self.str_list(&missing);
+            (
+                "missing_arguments",
+                vec![name(), Expr::Bool(keyword_only), names],
+            )
+        })
     }
-    let missing = |list: &[(String, bool)], first: usize| -> Vec<String> {
-        (list.iter().enumerate())
-            .filter(|(i, (param, default))| {
-                !default && *i >= first && !keywords.contains(&param.as_str())
-            })
-            .map(|(_, (param, _))| format!("'{param}'"))
-            .collect()
-    };
-    let (missing, kind) = match missing(&params.positional, positional) {
-        missing if !missing.is_empty() => (missing, "positional"),
-        _ => (missing(&params.keyword, 0), "keyword-only"),
-    };
-    let list = match missing.as_slice() {
-        [] => return None,
-        [one] => one.clone(),
-        [first, second] => format!("{first} and {second}"),
-        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
-    };
-    let count = missing.len();
-    Some(format!(
-        "{name}() missing {count} required {kind} argument{}: {list}",
-        plural(count)
-    ))
+
+    /// A new `list[str]` of `items`.
+    fn str_list(&self, items: &[&str]) -> Expr {
+        let list = self.prelude_class_named("list", "List");
+        let items = items
+            .iter()
+            .map(|item| Expr::Str((*item).to_owned()))
+            .collect();
+        self.list_from(list, items, Site::NONE)
+    }
 }
