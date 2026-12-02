@@ -115,6 +115,9 @@ pub(crate) struct Reprs {
     /// tells whether two functions are equal, as [`Self::add_func_eq`]
     /// says.
     func_eq: Option<FuncIdx>,
+    /// The struct of each adapter, with the field of the function that it
+    /// calls.
+    adapters: Vec<(TypeIdx, u32)>,
     exc: Exceptions,
     layout: Layout,
     /// The type of each place of the struct of each class after the id,
@@ -166,6 +169,8 @@ pub(crate) struct Types<'p> {
     pub closures: &'p [(FuncTypeId, &'p [CaptureOf])],
     /// The place among `closures` of each bound method.
     pub bound: &'p [usize],
+    /// The place among `closures` of each adapter.
+    pub adapters: &'p [usize],
     /// The rep of each cell.
     pub cells: &'p [Rep],
     /// The base of each `IntEnum`.
@@ -191,6 +196,7 @@ impl Reprs {
             funcs,
             closures,
             bound,
+            adapters,
             cells,
             int_member,
             identity,
@@ -233,6 +239,7 @@ impl Reprs {
             bound: Vec::new(),
             is_bound: None,
             func_eq: None,
+            adapters: Vec::new(),
             exc,
             layout,
             members: Vec::new(),
@@ -280,6 +287,15 @@ impl Reprs {
             .collect();
         reprs.empty_fields = empty_fields;
         reprs.bound = bound.iter().map(|i| reprs.layout.closure(*i)).collect();
+        // The capture of an adapter follows the code and the defaults.
+        reprs.adapters = (adapters.iter())
+            .map(|i| {
+                let (ty, _) = closures.get(*i).expect("an adapter captures");
+                let defaults = funcs.get(ty.index()).expect("a type of function").defaults;
+                let field = 1 + u32::try_from(defaults).expect("few defaults");
+                (reprs.layout.closure(*i), field)
+            })
+            .collect();
         let root = reprs.layout.root();
         let mut composites = Vec::new();
         for &class in reprs.layout.order() {
@@ -1551,14 +1567,29 @@ impl Reprs {
     }
 
     /// Defines the function that tells whether two values are equal when
-    /// one of them may be a function. Two bound methods are equal when
-    /// they hold the same object and the same name, as the class of the
-    /// object fixes the method, and any other value is equal to itself
-    /// alone.
+    /// one of them may be a function. An adapter is equal to the function
+    /// that it calls. Two bound methods are equal when they hold the same
+    /// object and the same name, as the class of the object fixes the
+    /// method, and any other value is equal to itself alone.
     fn add_func_eq(&self, m: &mut ModuleState) -> FuncIdx {
         let ty = m.func_type(&[UNIFORM, UNIFORM], &[ValType::I32]);
         let mut f = FuncState::new(2);
         let (a, b) = (f.param(0), f.param(1));
+        for value in [a, b] {
+            let unwrap = f.loop_(BlockType::Empty);
+            for (adapter, field) in &self.adapters {
+                f.ins().local_get(value).ref_test(adapter.heap_type());
+                f.if_(BlockType::Empty);
+                f.ins()
+                    .local_get(value)
+                    .ref_cast(adapter.heap_type(), false)
+                    .struct_get(*adapter, *field)
+                    .local_set(value);
+                f.br(unwrap);
+                f.end();
+            }
+            f.end();
+        }
         let mut parts = Vec::new();
         for (value, other) in [(a, b), (b, a)] {
             let (object, name) = (f.local(UNIFORM), f.local(self.int.val_type()));

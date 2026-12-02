@@ -2178,16 +2178,26 @@ impl<'a> Lowering<'a, '_> {
                 ops.into_iter().zip(operands).collect(),
             ));
         }
-        // A function is equal to itself alone.
+        // A function is equal to itself alone, and to an adapter of itself,
+        // which has another type, as uniform values.
         if let Some((first, _)) = operands.first()
             && let rep @ Rep::Func(_) = first.rep()
         {
-            if operands.iter().any(|(lowered, _)| lowered.rep() != rep)
+            if operands
+                .iter()
+                .any(|(lowered, _)| !matches!(lowered.rep(), Rep::Func(_)))
                 || ops.iter().any(|op| !matches!(op, CmpOp::Eq | CmpOp::Ne))
             {
                 return Err(unsupported(c, "this comparison of functions"));
             }
-            let mut operands = operands.into_iter().map(|(lowered, _)| lowered);
+            let rep = match operands.iter().all(|(lowered, _)| lowered.rep() == rep) {
+                true => rep,
+                false => Rep::Uniform,
+            };
+            let mut operands = operands.into_iter().map(|(lowered, _)| {
+                self.coerce(lowered, rep)
+                    .expect("a uniform value holds a function")
+            });
             let first = operands.next().expect("a comparison has a first operand");
             return Ok(Expr::Compare(
                 Box::new(first),

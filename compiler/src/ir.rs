@@ -234,6 +234,9 @@ pub(crate) struct Func {
     /// `true` for the code of a bound method, whose captures are the
     /// object and the number of the name of the method.
     pub bound: bool,
+    /// `true` for the code of an adapter, whose capture is the function
+    /// that it calls.
+    pub adapter: bool,
     /// The function that a call of this one calls in its place, with the
     /// same arguments, when this one has no code of its own. The first
     /// parameter of the other one may be of a class that this one's
@@ -298,6 +301,7 @@ impl Func {
             value: None,
             captures: Vec::new(),
             bound: false,
+            adapter: false,
             alias: None,
             ordered: false,
             frame,

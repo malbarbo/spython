@@ -547,6 +547,35 @@ fn a_function_value_with_defaults_takes_fewer_arguments() {
     );
 }
 
+/// An adapter of a function is equal to the function, as the function
+/// itself is in CPython, and so is another adapter of it.
+#[test]
+fn an_adapter_of_a_function_is_equal_to_the_function() {
+    same_as_cpython(
+        "an_adapter_of_a_function_is_equal_to_the_function",
+        indoc! {"
+            from typing import Callable
+
+
+            def f(x: int, k: int = 2) -> int:
+                return x * k
+
+
+            def dobro(x: int) -> int:
+                return 2 * x
+
+
+            h: Callable[[int], int] = f
+            g: Callable[[int], int] = h
+            h2: Callable[[int], int] = f
+            fs: list[Callable[[int], int]] = [f, dobro]
+            print(h == f, f == h, h != f, g == f, h == dobro, h(3))
+            print(fs == [h, dobro], f in fs, fs.index(f), fs.count(h))
+            print(h == h2, h2 != h)
+        "},
+    );
+}
+
 #[test]
 fn a_default_before_a_parameter_without_one_in_a_def_inside_a_function_is_unsupported() {
     assert_eq!(

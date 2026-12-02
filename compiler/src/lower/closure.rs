@@ -439,6 +439,9 @@ impl<'a> Lowering<'a, '_> {
                 let body = return_body(self.convert(call, outer.ret, Site::NONE)?, outer.ret);
                 let code = self.reserve(outer.params.clone(), outer.ret);
                 self.define_value(code, to, &[Rep::Func(from)], body);
+                if let Some(func) = self.lowered.borrow_mut().get_mut(&code.index()) {
+                    func.adapter = true;
+                }
                 self.func_adapters.borrow_mut().insert((from, to), code);
                 code
             }
