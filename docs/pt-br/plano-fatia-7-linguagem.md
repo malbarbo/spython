@@ -146,6 +146,21 @@ números, e a ordem do que falta passa a ser esta:
    classes e as dataclasses da 7f.
 7. 7j e 7k, do item 51 ao 56.
 
+Em 1/dez/2026, com os itens 32 a 38 feitos, o usuário pôs o pygments à
+frente, e a ordem segue o que ele usa. O pygments não define genéricos,
+nem `match`, nem herança múltipla, nem `nonlocal`, e tem uma classe
+aninhada só, num lexer. Ele usa dois `Protocol`, 141 `def` com
+`**kwargs`, 175 chamadas com `**d`, 147 `raise`, 78 `try`, 349 módulos e
+537 `yield`. A ordem do que falta passa a ser esta:
+
+1. O item 41, com o `Protocol` primeiro.
+2. Os itens 43 e 44.
+3. 7h, as exceções, do item 46 ao 49.
+4. O item 27 inteiro e o item 50.
+5. Os módulos, do item 51 ao 54.
+6. As funções com `yield`, da seção "Geradores, para o fim".
+7. O resto, com os itens 39, 40, 42, 45, 28 a 31, 55 e 56.
+
 **7a. O portão e os buracos dos níveis 0 a 3**
 
 1. As sondas viram um teste do compilador, com o resultado esperado de
