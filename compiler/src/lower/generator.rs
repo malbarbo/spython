@@ -192,6 +192,7 @@ impl Lowering<'_, '_> {
                 func: code,
                 ty,
                 captures: Some(captured),
+                defaults: Vec::new(),
             }),
             args: vec![first_arg],
             rep: ret,

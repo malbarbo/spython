@@ -286,7 +286,7 @@ struct Code {
     logic: Option<LocalIdx>,
     /// The local that holds the value of the function, as its own struct,
     /// for the code of a value that captures variables.
-    env: Option<(LocalIdx, TypeIdx)>,
+    env: Option<(LocalIdx, TypeIdx, u32)>,
 }
 
 struct Loop {
@@ -353,6 +353,7 @@ impl<'a> Emitter<'a> {
                 self.set_cell(&mut f, cell, var.rep, slots.value);
             }
         }
+        // The captures follow the code and the defaults of the value.
         let env = self.closure_of(id).map(|closure| {
             let ty = self.reprs.closure_type(closure);
             let env = f.local(ty.ref_to(true));
@@ -361,7 +362,8 @@ impl<'a> Emitter<'a> {
                 .local_get(value)
                 .ref_cast(ty.heap_type(), false)
                 .local_set(env);
-            (env, ty)
+            let value_ty = func.value.expect("the code of a value captures");
+            (env, ty, self.reprs.func_default_count(value_ty))
         });
         self.code = Code {
             func: Some(id),
@@ -836,8 +838,8 @@ impl<'a> Emitter<'a> {
     /// Pushes the field of the capture at `index` of the code that runs,
     /// which is a value or a cell.
     fn capture_field(&self, f: &mut FuncState, index: u32) {
-        let (env, ty) = self.code.env.expect("the value of the code");
-        f.ins().local_get(env).struct_get(ty, index + 1);
+        let (env, ty, defaults) = self.code.env.expect("the value of the code");
+        f.ins().local_get(env).struct_get(ty, 1 + defaults + index);
     }
 
     /// Pops the flag of a name, and raises the error of `check` when it is
@@ -1380,10 +1382,14 @@ impl<'a> Emitter<'a> {
                 func,
                 ty,
                 captures: Some(captures),
+                defaults,
             } => {
                 let index = self.func_slots(*func).index;
                 self.m.declare_func(index);
                 f.ins().ref_func(index);
+                for value in defaults {
+                    self.expr(f, value);
+                }
                 for capture in captures {
                     match capture {
                         Captured::Value(value) => self.expr(f, value),
@@ -1403,10 +1409,17 @@ impl<'a> Emitter<'a> {
             Expr::Capture { index, rep, check } => {
                 self.capture(f, *index, *rep, check.as_ref());
             }
+            Expr::FuncDefault {
+                value, ty, index, ..
+            } => {
+                self.expr(f, value);
+                f.ins().struct_get(self.reprs.func_value(*ty), 1 + index);
+            }
             Expr::Closure {
                 func,
                 ty,
                 captures: None,
+                ..
             } => {
                 let global = match self.values.get(func) {
                     Some(global) => *global,

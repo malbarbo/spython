@@ -46,6 +46,16 @@ impl<'a> Lowering<'a, '_> {
         };
         let names = lambda_params(lambda)?;
         let ty_of = self.func_type_of(ty);
+        let defaults: Vec<(&ast::Expr, Rep)> = (lambda.parameters.iter())
+            .flat_map(|parameters| &parameters.args)
+            .zip(&ty_of.params)
+            .filter_map(|(param, rep)| Some((param.default.as_deref()?, *rep)))
+            .collect();
+        if defaults.len() != ty_of.defaults {
+            return Err(unsupported(expr, "a lambda of this type"));
+        }
+        let mut stmts = Vec::new();
+        let defaults = self.closure_defaults(&mut stmts, &defaults)?;
         let free = free_names_of_lambda(lambda);
         // Each value of a `lambda` in a comprehension shares the cell of a
         // name of the comprehension, which the compiler does not make.
@@ -86,11 +96,13 @@ impl<'a> Lowering<'a, '_> {
             })
         });
         let code = self.define_code(ty, scope, body?);
-        Ok(Expr::Closure {
+        let value = Expr::Closure {
             func: code,
             ty,
             captures: Some(captured),
-        })
+            defaults,
+        };
+        Ok(Expr::block(stmts, value))
     }
 
     /// The assignment of the value of `def`, a `def` inside a function, to
@@ -99,9 +111,6 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn inner_def(&self, def: &'a ast::StmtFunctionDef) -> Result<Stmt, Error> {
         if self.in_doctest() {
             return Err(unsupported(def, "a def in a doctest"));
-        }
-        if let Some(param) = params_of(def).find(|param| param.default().is_some()) {
-            return Err(unsupported(&param, "a default of a def inside a function"));
         }
         // A `def` inside a function evaluates its annotations.
         let annotations = params_of(def)
@@ -117,26 +126,56 @@ impl<'a> Lowering<'a, '_> {
         let Rep::Func(ty) = rep else {
             unreachable!("the variable of a def holds a function");
         };
-        let FuncType { params, ret } = self.func_type_of(ty);
+        let FuncType { params, ret, .. } = self.func_type_of(ty);
+        let mut stmts = Vec::new();
+        let defaults = (params_of(def).zip(&params))
+            .filter_map(|(param, rep)| Some((param.default()?, *rep)))
+            .collect::<Vec<_>>();
+        let defaults = self.closure_defaults(&mut stmts, &defaults)?;
         let (captured, captures) =
             self.closure_captures(def, def.range(), free_names_of_def(def))?;
         let (scope, bindings) = self.def_scope(def, false, &params, ret, captures);
         let (scope, body) = self.in_scope(scope, || self.def_body(def, &bindings, ret, None));
         let code = self.define_code(ty, scope, body?);
+        let value = Expr::Closure {
+            func: code,
+            ty,
+            captures: Some(captured),
+            defaults,
+        };
         Ok(Stmt::Assign {
             targets: vec![Place::Local(var)],
-            value: Expr::Closure {
-                func: code,
-                ty,
-                captures: Some(captured),
-            },
+            value: Expr::block(stmts, value),
         })
+    }
+
+    /// The value of each default of `defaults`, the defaults of a function
+    /// with the reps of their parameters, for a new value of the function.
+    /// Each one runs when the `def` or the `lambda` runs, in the order of
+    /// the parameters, at the end of `stmts`, and the value of the
+    /// function holds them from the last parameter to the first.
+    fn closure_defaults(
+        &self,
+        stmts: &mut Vec<Stmt>,
+        defaults: &[(&ast::Expr, Rep)],
+    ) -> Result<Vec<Expr>, Error> {
+        let mut values = Vec::new();
+        for (node, rep) in defaults {
+            let value = (self.coerce(self.expr(node)?, *rep))
+                .ok_or_else(|| unsupported(*node, "a default of this type"))?;
+            values.push(match defaults.len() {
+                1 => value,
+                _ => self.kept(stmts, value),
+            });
+        }
+        values.reverse();
+        Ok(values)
     }
 
     /// The code of a value of the type of function `ty`, whose body is
     /// `body`, in `scope`, with a frame in a traceback.
     pub(super) fn define_code(&self, ty: FuncTypeId, scope: Scope, body: Vec<Stmt>) -> FuncId {
-        let FuncType { params, ret } = self.func_type_of(ty);
+        let FuncType { params, ret, .. } = self.func_type_of(ty);
         let code = self.reserve(params, ret);
         let func = Func {
             value: Some(ty),
@@ -391,6 +430,7 @@ impl<'a> Lowering<'a, '_> {
             func: code,
             ty: to,
             captures: Some(vec![Captured::Value(value)]),
+            defaults: Vec::new(),
         })
     }
 
@@ -420,7 +460,7 @@ impl<'a> Lowering<'a, '_> {
         self.check_bound(attr, class, method)?;
         let slot = self.method_slot(class, method);
         let ty = self.bound_type(slot).expect("a method has self");
-        let FuncType { params, ret } = self.func_type_of(ty);
+        let FuncType { params, ret, .. } = self.func_type_of(ty);
         let known = self.bound_methods.borrow().get(&slot).copied();
         let code = match known {
             Some(code) => code,
@@ -476,6 +516,7 @@ impl<'a> Lowering<'a, '_> {
                 Captured::Value(object),
                 Captured::Value(Expr::Int(name)),
             ]),
+            defaults: Vec::new(),
         })
     }
 
@@ -630,6 +671,7 @@ impl<'a> Lowering<'a, '_> {
             func: code,
             ty,
             captures: None,
+            defaults: Vec::new(),
         }
     }
 }
@@ -670,7 +712,6 @@ fn lambda_params(lambda: &ast::ExprLambda) -> Result<Vec<&ast::Identifier>, Erro
         || parameters.kwarg.is_some()
         || !parameters.posonlyargs.is_empty()
         || !parameters.kwonlyargs.is_empty()
-        || parameters.args.iter().any(|param| param.default.is_some())
     {
         return Err(unsupported(parameters, "these parameters"));
     }

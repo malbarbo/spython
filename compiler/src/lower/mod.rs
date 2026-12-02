@@ -1419,8 +1419,21 @@ impl<'a, 'db> Lowering<'a, 'db> {
             };
             return Err(unsupported(&param, what));
         }
+        // A value of a function holds the defaults of its last parameters.
+        let params: Vec<_> = params_of(def).collect();
+        let defaults = (params.iter().rev())
+            .take_while(|param| param.default().is_some())
+            .count();
+        if let Some(param) =
+            (params.iter().rev().skip(defaults)).find(|param| param.default().is_some())
+        {
+            return Err(unsupported(
+                param,
+                "a default of a def inside a function before a parameter without one",
+            ));
+        }
         let (id, params, ret) = self.signature(def, None)?;
-        let ty = self.func_type(params, ret);
+        let ty = self.func_type_with(params, ret, defaults);
         self.inner_defs.borrow_mut().insert(id, ty);
         let local = self
             .scope
@@ -2166,13 +2179,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 self.prelude_class(unit, "List", vec![*item])
                     .map(Rep::Object)
             }
-            Shape::Callable(params, ret, _) => {
+            Shape::Callable(params, ret, defaults) => {
                 let params = params
                     .into_iter()
                     .map(|param| self.rep_of(Some(param)))
                     .collect::<Option<Vec<_>>>()?;
                 let ret = self.value_rep(Some(*ret))?;
-                Some(Rep::Func(self.func_type(params, ret)))
+                Some(Rep::Func(self.func_type_with(params, ret, defaults)))
             }
             Shape::Function(def) if let Some(ty) = self.inner_defs.borrow().get(&def) => {
                 Some(Rep::Func(*ty))
@@ -2218,11 +2231,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The type of a function with parameters of `params` and a result of
     /// `ret`, which the first call for it creates.
     fn func_type(&self, params: Vec<Rep>, ret: Rep) -> FuncTypeId {
-        let mut types = self.func_types.borrow_mut();
-        let ty = FuncType { params, ret };
-        if let Some(id) = types.ids.get(&ty) {
+        self.func_type_with(params, ret, 0)
+    }
+
+    /// [`Self::func_type`] where the last `defaults` parameters have a
+    /// default. The type with one default less comes first, since the
+    /// struct of a value of the type is a subtype of its struct.
+    fn func_type_with(&self, params: Vec<Rep>, ret: Rep, defaults: usize) -> FuncTypeId {
+        let ty = FuncType {
+            params,
+            ret,
+            defaults,
+        };
+        if let Some(id) = self.func_types.borrow().ids.get(&ty) {
             return *id;
         }
+        if let Some(fewer) = defaults.checked_sub(1) {
+            self.func_type_with(ty.params.clone(), ty.ret, fewer);
+        }
+        let mut types = self.func_types.borrow_mut();
         let id = FuncTypeId::new(types.list.len());
         types.list.push(ty.clone());
         types.ids.insert(ty, id);
@@ -2604,6 +2631,10 @@ impl Lowering<'_, '_> {
     /// that descends from it.
     fn holds(&self, rep: Rep, value: Rep) -> bool {
         match (rep, value) {
+            (Rep::Func(to), Rep::Func(from)) => {
+                let (to, from) = (self.func_type_of(to), self.func_type_of(from));
+                to.params == from.params && to.ret == from.ret && to.defaults <= from.defaults
+            }
             (Rep::Object(class), Rep::Object(other))
             | (Rep::ObjectOrNone(class), Rep::Object(other) | Rep::ObjectOrNone(other)) => {
                 self.descends(other, class)

@@ -148,6 +148,11 @@ pub(crate) struct Reprs {
     /// The base of each `IntEnum`, whose objects are `int`s of the uniform
     /// value.
     int_member: Option<ClassId>,
+    /// The type without defaults of each type of function.
+    func_roots: Vec<usize>,
+    /// The type of the field of each default of each type of function,
+    /// from the last parameter to the first.
+    func_defaults: Vec<Vec<ValType>>,
 }
 
 /// The types of the program that the module lays out.
@@ -241,6 +246,8 @@ impl Reprs {
             repr_stack: None,
             cells: cells.to_vec(),
             int_member,
+            func_roots: Vec::new(),
+            func_defaults: Vec::new(),
         };
         let field_type = |class: &UserClass, rep| {
             let ty = if class.unset {
@@ -300,10 +307,30 @@ impl Reprs {
             let item = reprs.local_type(array.item).expect("an item has a value");
             others.push((ArrayRepr::composite(item), None, true));
         }
+        // The code of a value of a type with defaults has the type of the
+        // code of the type without them.
+        reprs.func_roots = (funcs.iter())
+            .map(|func| {
+                (funcs.iter())
+                    .position(|root| {
+                        root.defaults == 0 && root.params == func.params && root.ret == func.ret
+                    })
+                    .expect("the type of function without defaults")
+            })
+            .collect();
+        reprs.func_defaults = (funcs.iter())
+            .map(|func| {
+                let first = func.params.len() - func.defaults;
+                (func.params.get(first..).unwrap_or_default().iter().rev())
+                    .map(|rep| reprs.local_type(*rep).expect("a parameter has a value"))
+                    .collect()
+            })
+            .collect();
         // The struct of a value of a type of function is open, for the
-        // values whose code captures variables.
+        // values whose code captures variables and for the values of the
+        // type with one more default, which add its field.
         for (i, func) in funcs.iter().enumerate() {
-            let (value, code) = reprs.layout.func(i);
+            let (value, _) = reprs.layout.func(i);
             let params = std::iter::once(value.ref_to(true))
                 .chain(
                     func.params
@@ -312,16 +339,24 @@ impl Reprs {
                 )
                 .collect();
             let results = reprs.value_type(func.ret).into_iter().collect();
-            others.push((
-                Composite::Struct(vec![(StorageType::Val(code.ref_to(false)), false)]),
-                None,
-                false,
-            ));
+            let fields = reprs.value_fields(FuncTypeId::new(i));
+            let base = (func.defaults > 0).then(|| {
+                let fewer = (funcs.iter()).position(|other| {
+                    other.defaults + 1 == func.defaults
+                        && other.params == func.params
+                        && other.ret == func.ret
+                });
+                reprs
+                    .layout
+                    .func(fewer.expect("the type with one default less"))
+                    .0
+            });
+            others.push((Composite::Struct(fields), base, false));
             others.push((Composite::Func(params, results), None, true));
         }
         for (ty, captures) in closures {
-            let (value, code) = reprs.layout.func(ty.index());
-            let fields = std::iter::once((StorageType::Val(code.ref_to(false)), false))
+            let (value, _) = reprs.layout.func(ty.index());
+            let fields = (reprs.value_fields(*ty).into_iter())
                 .chain(captures.iter().map(|capture| {
                     let ty = if capture.cell {
                         reprs.cell_type(capture.rep).ref_to(true)
@@ -1144,9 +1179,34 @@ impl Reprs {
         self.layout.func(ty.index()).0
     }
 
-    /// The type of the code of a value of the type of function `ty`.
+    /// The type of the code of a value of the type of function `ty`, the
+    /// code of the type without defaults.
     pub fn func_code(&self, ty: FuncTypeId) -> TypeIdx {
-        self.layout.func(ty.index()).1
+        let root = *self.func_roots.get(ty.index()).expect("a type of function");
+        self.layout.func(root).1
+    }
+
+    /// The count of the defaults of a value of the type of function `ty`,
+    /// whose fields follow the code.
+    pub fn func_default_count(&self, ty: FuncTypeId) -> u32 {
+        let defaults = self
+            .func_defaults
+            .get(ty.index())
+            .expect("a type of function");
+        u32::try_from(defaults.len()).expect("few defaults")
+    }
+
+    /// The fields of the struct of a value of the type of function `ty`,
+    /// the code and then the defaults.
+    fn value_fields(&self, ty: FuncTypeId) -> Vec<(StorageType, bool)> {
+        let code = self.func_code(ty);
+        let defaults = self
+            .func_defaults
+            .get(ty.index())
+            .expect("a type of function");
+        std::iter::once((StorageType::Val(code.ref_to(false)), false))
+            .chain(defaults.iter().map(|ty| (StorageType::Val(*ty), false)))
+            .collect()
     }
 
     /// The wasm type of an array of the type `array`.
@@ -1295,6 +1355,9 @@ impl Reprs {
             (Rep::None, Rep::ObjectOrNone(class)) => {
                 f.ins().ref_null(self.class(class).heap_type());
             }
+            // The struct of a type of function with more defaults is a
+            // subtype of the struct of the type with fewer.
+            (Rep::Func(_), Rep::Func(_)) => {}
             _ => unreachable!("a widening of {from:?} to {to:?}"),
         }
     }

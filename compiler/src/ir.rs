@@ -209,7 +209,8 @@ pub(crate) struct ArrayType {
 }
 
 /// A type of function of the program, which the reps of its parameters
-/// and of its result tell apart.
+/// and of its result tell apart, with the count of its last parameters
+/// that have a default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct FuncTypeId(u32);
 
@@ -217,6 +218,10 @@ pub(crate) struct FuncTypeId(u32);
 pub(crate) struct FuncType {
     pub params: Vec<Rep>,
     pub ret: Rep,
+    /// How many of the last parameters have a default, which a value of
+    /// the type holds, from the last parameter to the first. A value of a
+    /// type with more defaults is also a value of the type with fewer.
+    pub defaults: usize,
 }
 
 pub(crate) struct Func {
@@ -549,10 +554,21 @@ pub(crate) enum Expr {
     /// function with [`Func::value`]. Without `captures`, the value is the
     /// one value of the function, the same at each read, as the value of a
     /// `def` is. With them, it is a new value, as a `lambda` makes.
+    /// `defaults` holds the value of each default of the type, from the
+    /// last parameter to the first.
     Closure {
         func: FuncId,
         ty: FuncTypeId,
         captures: Option<Vec<Captured>>,
+        defaults: Vec<Expr>,
+    },
+    /// The default at `index` of `value`, a value of the type of function
+    /// `ty`, of `rep`, where the default of the last parameter is at 0.
+    FuncDefault {
+        value: Box<Expr>,
+        ty: FuncTypeId,
+        index: u32,
+        rep: Rep,
     },
     /// The variable at `index` among the captures of the code that runs, of
     /// `rep`. A read of a cell without a value raises the error of `check`.
@@ -1768,6 +1784,7 @@ impl Expr {
             | Expr::Call { rep, .. }
             | Expr::CallValue { rep, .. }
             | Expr::Capture { rep, .. }
+            | Expr::FuncDefault { rep, .. }
             | Expr::Widen { rep, .. }
             | Expr::Narrow { rep, .. }
             | Expr::Expect { rep, .. }
@@ -2095,13 +2112,19 @@ impl Expr {
                     v.expr(arg);
                 }
             }
-            Expr::Closure { captures, .. } => {
+            Expr::Closure {
+                captures, defaults, ..
+            } => {
+                for value in defaults {
+                    v.expr(value);
+                }
                 for captured in captures.iter_mut().flatten() {
                     if let Captured::Value(value) = captured {
                         v.expr(value);
                     }
                 }
             }
+            Expr::FuncDefault { value, .. } => v.expr(value),
             Expr::IsClose {
                 a, b, tolerances, ..
             } => {

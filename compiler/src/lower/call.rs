@@ -263,24 +263,64 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let func = self.method_slot(class, method);
             return self.call_with(call, callee, method, func);
         }
-        let Rep::Func(ty) = callee.rep() else {
+        let Rep::Func(id) = callee.rep() else {
             return Err(unsupported(&*call.func, "a call of a value of this type"));
         };
-        let ty = self.func_type_of(ty);
-        if !call.arguments.keywords.is_empty() || call.arguments.args.len() != ty.params.len() {
-            return Err(unsupported(
-                call,
-                "a call of a function value with these arguments",
-            ));
+        let ty = self.func_type_of(id);
+        let refused = || unsupported(call, "a call of a function value with these arguments");
+        // An argument by name binds by the names of a `def`, which only the
+        // value of a `def` inside a function has for sure.
+        let bindings = match call.arguments.keywords.is_empty() {
+            true => None,
+            false => match expr_shape(self.model(), &*call.func) {
+                Some(Shape::Function(def)) if self.inner_defs.borrow().contains_key(&def) => {
+                    Some(call_bindings(self.model(), call).ok_or_else(refused)?)
+                }
+                _ => return Err(refused()),
+            },
+        };
+        if unpacks(call) || call.arguments.len() > ty.params.len() {
+            return Err(refused());
         }
-        let args = call
-            .arguments
-            .args
-            .iter()
-            .zip(&ty.params)
-            .map(|(arg, rep)| {
-                self.coerce(self.expr(arg)?, *rep)
-                    .ok_or_else(|| unsupported(arg, "an argument of this type"))
+        let mut stmts = Vec::new();
+        // The value runs before the arguments, which may wait in variables.
+        let (callee, held) = match call.arguments.len() < ty.params.len() || bindings.is_some() {
+            true => {
+                let held = self.hold(&mut stmts, callee);
+                (read(held), Some(held))
+            }
+            false => (callee, None),
+        };
+        // The arguments run in the order of the call, and a parameter
+        // without one takes its default from the value.
+        let mut args: Vec<Option<Expr>> = ty.params.iter().map(|_| None).collect();
+        for (i, arg) in call.arguments.iter_source_order().enumerate() {
+            let param = match &bindings {
+                Some(bindings) => {
+                    (bindings.get(i).and_then(|binding| binding.parameter)).ok_or_else(refused)?
+                }
+                None => i,
+            };
+            let rep = *ty.params.get(param).ok_or_else(refused)?;
+            let value = (self.coerce(self.expr(arg.value())?, rep))
+                .ok_or_else(|| unsupported(arg.value(), "an argument of this type"))?;
+            let value = match bindings {
+                Some(_) => self.kept(&mut stmts, value),
+                None => value,
+            };
+            *args.get_mut(param).expect("a parameter") = Some(value);
+        }
+        let first = ty.params.len() - ty.defaults;
+        let args = (args.into_iter().enumerate())
+            .map(|(param, arg)| match arg {
+                Some(arg) => Ok(arg),
+                None if param >= first => Ok(Expr::FuncDefault {
+                    value: Box::new(read(held.expect("the value of the function"))),
+                    ty: id,
+                    index: u32::try_from(ty.params.len() - 1 - param).expect("few parameters"),
+                    rep: *ty.params.get(param).expect("a parameter"),
+                }),
+                None => Err(refused()),
             })
             .collect::<Result<_, _>>()?;
         let site = self.site(call.range());
@@ -291,7 +331,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             site,
             limit: site,
         };
-        self.call_result(call, value, None)
+        self.call_result(call, Expr::block(stmts, value), None)
     }
 
     /// `call` of `name`, a name with the functions `defs`, which calls the

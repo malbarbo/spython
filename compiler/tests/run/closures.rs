@@ -465,16 +465,67 @@ fn a_def_that_calls_a_later_def_raises_name_error_before_it() {
     );
 }
 
+/// A default of a `def` inside a function or of a `lambda` runs each time
+/// the `def` or the `lambda` runs, and each value of the function keeps
+/// its own, so a mutable default is shared by the calls of one value. An
+/// error in a default has the line of the `def`.
 #[test]
-fn a_default_of_a_def_inside_a_function_is_unsupported() {
+fn a_default_of_a_def_inside_a_function_runs_with_the_def() {
+    let source = |line: &str| {
+        formatdoc! {"
+            from typing import Callable
+
+
+            def efeito(n: int) -> int:
+                print('efeito', n)
+                return n
+
+
+            def outer(n: int) -> None:
+                def add(x: int, k: int = efeito(n * 2), acc: list[int] = []) -> list[int]:
+                    acc.append(x + k)
+                    return acc
+
+                def conta(i: int, passo: int = 1) -> int:
+                    if i <= 0:
+                        return 0
+                    return 1 + conta(i - passo)
+
+                print(add(1), add(2, 0), add(3, k=1), add(x=4), add(acc=[], x=5))
+                f: Callable[[int, int], int] = lambda a, b=efeito(10): a + b + n
+                print(f(1, 2), conta(5), conta(6, 2))
+
+
+            def boom() -> int:
+                raise ValueError('x')
+
+
+            def outer2() -> None:
+                def g(x: int = boom()) -> int:
+                    return x
+                print(g())
+
+
+            outer(1)
+            outer(5)
+            {line}
+        "}
+    };
+    let name = "a_default_of_a_def_inside_a_function_runs_with_the_def";
+    same_as_cpython(name, &source(""));
+    same_as_cpython(name, &source("outer2()"));
+}
+
+#[test]
+fn a_default_before_a_parameter_without_one_in_a_def_inside_a_function_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"
             def f() -> int:
-                def g(n: int = 1) -> int:
-                    return n
-                return g(2)
+                def g(n: int = 1, *, k: int) -> int:
+                    return n + k
+                return g(k=2)
         "}),
-        "a default of a def inside a function"
+        "a default of a def inside a function before a parameter without one"
     );
 }
 
