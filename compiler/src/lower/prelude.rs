@@ -17,7 +17,7 @@ use super::enums::StrTest;
 use super::special::{class_pairs_body, same_pairs};
 use super::{
     CopyArgs, Loaded, Lowering, Op, PreludeParams, Side, Sig, TypeArg, Unit, arg_rep, is_plain,
-    params_of, unsupported,
+    params_of, read, unsupported,
 };
 use crate::Error;
 use crate::cpython::{Class, names};
@@ -940,12 +940,21 @@ impl<'a, 'db> Lowering<'a, 'db> {
         site: Site,
     ) -> Result<Expr, Error> {
         let rep = value.rep();
+        if let Rep::Func(_) = rep {
+            let mut stmts = Vec::new();
+            let held = self.hold(&mut stmts, value);
+            let test = Expr::IfElse {
+                cond: Box::new(Expr::IsBound(Box::new(read(held)))),
+                then: Box::new(self.leaf_named(leaf, "method")),
+                else_: Box::new(self.leaf_named(leaf, "function")),
+            };
+            return Ok(Expr::block(stmts, test));
+        }
         let fixed = match rep {
             Rep::Int => Some("int"),
             Rep::Float => Some("float"),
             Rep::Bool => Some("bool"),
             Rep::None => Some("NoneType"),
-            Rep::Func(_) => Some("function"),
             _ => None,
         };
         if let Some(name) = fixed {

@@ -2,9 +2,9 @@
 //! `lambda` and a `def` inside a function, with the variables that they
 //! capture.
 
-use indoc::indoc;
+use indoc::{formatdoc, indoc};
 
-use super::{same_as_cpython, unsupported};
+use super::{same_as_cpython, unsupported, unsupported_at};
 
 #[test]
 fn the_name_of_a_function_is_a_value() {
@@ -476,4 +476,300 @@ fn a_default_of_a_def_inside_a_function_is_unsupported() {
         "}),
         "a default of a def inside a function"
     );
+}
+
+/// A method read on an object of a class of the program is a function
+/// that calls the method of the exact class of the object with the object
+/// as `self`.
+#[test]
+fn a_method_of_an_object_is_a_value() {
+    same_as_cpython(
+        "a_method_of_an_object_is_a_value",
+        indoc! {"
+            from dataclasses import dataclass
+            from enum import Enum
+            from typing import Callable, NamedTuple
+
+
+            class Conta:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def soma(self, k: int) -> int:
+                    return self.n + k
+
+                def diga(self) -> None:
+                    print('conta', self.n)
+
+
+            class Dobro(Conta):
+                def soma(self, k: int) -> int:
+                    return 2 * self.n + k
+
+
+            class Guarda:
+                def __init__(self, f: Callable[[int], int]) -> None:
+                    self.f = f
+
+                def usa(self) -> int:
+                    return self.f(1)
+
+                def liga(self) -> Callable[[], int]:
+                    return self.usa
+
+
+            @dataclass
+            class P:
+                x: int
+
+                def mais(self, k: int) -> int:
+                    return self.x + k
+
+
+            class Q(NamedTuple):
+                a: int
+
+                def vezes(self, k: int) -> int:
+                    return self.a * k
+
+
+            class Cor(Enum):
+                RED = 1
+
+                def nome(self) -> str:
+                    return self.name.lower()
+
+
+            def aplica(f: Callable[[int], int], v: int) -> int:
+                return f(v)
+
+
+            def cria(n: int) -> Conta:
+                print('cria', n)
+                return Conta(n)
+
+
+            c = Conta(1)
+            f = c.soma
+            print(f(2), aplica(c.soma, 3), aplica(Dobro(5).soma, 1))
+            c.n = 10
+            print(f(2))
+            g = cria(7).soma
+            print(g(1), g(2))
+            fs: list[Callable[[int], int]] = [c.soma, Dobro(1).soma]
+            print([h(1) for h in fs])
+            print(Guarda(c.soma).usa(), Guarda(Dobro(2).soma).liga()())
+            d = c.diga
+            d()
+            x: Conta = Dobro(4)
+            print(aplica(x.soma, 0))
+            o: Conta | None = Conta(3) if len(fs) > 1 else None
+            if o:
+                print(aplica(o.soma, 1))
+            print(aplica(P(1).mais, 2), aplica(Q(3).vezes, 2))
+            n = Cor.RED.nome
+            print(n())
+            w: Callable[[int], object] = c.soma
+            print(w(5))
+
+
+            def de(u: Conta | P) -> Callable[[int], int]:
+                return u.soma if isinstance(u, Conta) else u.mais
+
+
+            def ambos(u: Conta | Dobro, v: Conta | Dobro) -> None:
+                print(u.soma(1), aplica(u.soma, 1), u.soma == v.soma)
+
+
+            print(de(c)(1), de(P(2))(1))
+            ambos(Dobro(1), Conta(1))
+            dd = Dobro(1)
+            ambos(dd, dd)
+        "},
+    );
+}
+
+/// Two bound methods are equal when they have the same object and the
+/// same name, and each read makes a new one.
+#[test]
+fn a_bound_method_is_equal_to_a_method_of_the_same_object() {
+    same_as_cpython(
+        "a_bound_method_is_equal_to_a_method_of_the_same_object",
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import Callable
+
+
+            class A:
+                def f(self, k: int) -> int:
+                    return k
+
+                def g(self, k: int) -> int:
+                    return -k
+
+
+            class B(A):
+                def f(self, k: int) -> int:
+                    return 2 * k
+
+
+            def dobro(k: int) -> int:
+                return 2 * k
+
+
+            @dataclass
+            class H:
+                f: Callable[[int], int]
+
+
+            a = A()
+            b = B()
+            m = a.f
+            print(m == a.f, m is a.f, m != a.f, m == b.f, m == a.g, m == dobro)
+            print(dobro == m, a.f == A().f)
+            y: A = b
+            print(y.f == b.f, y.f(1), b.f(1))
+            gs: list[Callable[[int], int]] = [a.g, a.f]
+            hs: list[Callable[[int], int]] = [a.f, b.g]
+            ks: list[Callable[[int], int]] = [a.f, b.g]
+            print(m in gs, b.f in gs, hs == ks, hs.index(a.f), hs.count(b.g))
+            print(H(a.f) == H(a.f), H(a.f) == H(b.f))
+            print(type(m), type(dobro), type(m) == type(a.g), type(m) is type(dobro))
+            fs: list[Callable[[int], int]] = [dobro, m]
+            print([type(f) for f in fs])
+            print(bool(m), 'sim' if m else 'não')
+        "},
+    );
+}
+
+#[test]
+fn an_exception_in_a_bound_method_has_the_frame_of_the_method() {
+    same_as_cpython(
+        "an_exception_in_a_bound_method_has_the_frame_of_the_method",
+        indoc! {"
+            from typing import Callable
+
+
+            class A:
+                def divide(self, n: int) -> int:
+                    return 10 // n
+
+
+            def aplica(f: Callable[[int], int], v: int) -> int:
+                return f(v)
+
+
+            print(aplica(A().divide, 2))
+            print(aplica(A().divide, 0))
+        "},
+    );
+}
+
+#[test]
+fn a_method_of_these_forms_as_a_value_is_unsupported() {
+    for (body, what, at) in [
+        ("print(a.d)", "a method of this kind as a value", "a.d"),
+        ("print(a.k)", "a method of this kind as a value", "a.k"),
+        (
+            "print(a.__len__)",
+            "a method of this kind as a value",
+            "a.__len__",
+        ),
+        (
+            "print(a.__init__)",
+            "a method of this kind as a value",
+            "a.__init__",
+        ),
+        ("print(a.s)", "a method of this kind as a value", "a.s"),
+        ("print(a.c)", "a method of this kind as a value", "a.c"),
+        ("print(A.s)", "a method of this kind as a value", "A.s"),
+        ("print(A.c)", "a method of this kind as a value", "A.c"),
+        (
+            "print(a.__eq__)",
+            "a method of this kind as a value",
+            "a.__eq__",
+        ),
+        ("print(I.X.f)", "a method of this kind as a value", "I.X.f"),
+        ("print(S.X.f)", "a method of this kind as a value", "S.X.f"),
+        (
+            "print(p.f)",
+            "a method of a value of a Protocol as a value",
+            "p.f",
+        ),
+        (
+            "print(xs.append)",
+            "a method of this type as a value",
+            "xs.append",
+        ),
+        (
+            "print('a'.lower)",
+            "a method of this type as a value",
+            "'a'.lower",
+        ),
+        ("print(a.f)", "print of a function", "a.f"),
+        ("print(hash(a.f))", "hash of this type", "a.f"),
+        ("print(f'{a.f}')", "str of a function", "a.f"),
+    ] {
+        let source = formatdoc! {"
+            from enum import IntEnum, StrEnum
+            from typing import Protocol
+
+
+            class A:
+                def __init__(self) -> None:
+                    self.n = 1
+
+                def f(self) -> int:
+                    return 1
+
+                def d(self, x: int = 1) -> int:
+                    return x
+
+                def k(self, *, x: int) -> int:
+                    return x
+
+                def __len__(self) -> int:
+                    return 1
+
+                def __eq__(self, other: object) -> bool:
+                    if not isinstance(other, A):
+                        return NotImplemented
+                    return True
+
+                @staticmethod
+                def s() -> int:
+                    return 1
+
+                @classmethod
+                def c(cls) -> int:
+                    return 1
+
+
+            class P(Protocol):
+                def f(self) -> int: ...
+
+
+            class I(IntEnum):
+                X = 1
+
+                def f(self) -> int:
+                    return 1
+
+
+            class S(StrEnum):
+                X = 'x'
+
+                def f(self) -> int:
+                    return 1
+
+
+            a = A()
+            xs = [1]
+
+
+            def g(p: P) -> None:
+                {body}
+        "};
+        assert_eq!(unsupported_at(&source), (what.to_owned(), at), "{body}");
+    }
 }

@@ -105,6 +105,16 @@ pub(crate) struct Reprs {
     /// `(func (param (ref null eq)) (result i32))`, which tells whether
     /// the `repr` of an object runs.
     in_repr: Option<FuncIdx>,
+    /// The struct of the value of each bound method, whose fields after
+    /// the code are the object and the number of the name of the method.
+    bound: Vec<TypeIdx>,
+    /// `(func (param (ref null eq)) (result i32))`, which tells whether a
+    /// value is a bound method.
+    is_bound: Option<FuncIdx>,
+    /// `(func (param (ref null eq) (ref null eq)) (result i32))`, which
+    /// tells whether two functions are equal, as [`Self::add_func_eq`]
+    /// says.
+    func_eq: Option<FuncIdx>,
     exc: Exceptions,
     layout: Layout,
     /// The type of each place of the struct of each class after the id,
@@ -149,6 +159,8 @@ pub(crate) struct Types<'p> {
     /// The type of function and the captures of each function that
     /// captures variables.
     pub closures: &'p [(FuncTypeId, &'p [CaptureOf])],
+    /// The place among `closures` of each bound method.
+    pub bound: &'p [usize],
     /// The rep of each cell.
     pub cells: &'p [Rep],
     /// The base of each `IntEnum`.
@@ -173,6 +185,7 @@ impl Reprs {
             arrays,
             funcs,
             closures,
+            bound,
             cells,
             int_member,
             identity,
@@ -212,6 +225,9 @@ impl Reprs {
             compare_uniform: None,
             uniform_eqs: HashMap::new(),
             in_repr: None,
+            bound: Vec::new(),
+            is_bound: None,
+            func_eq: None,
             exc,
             layout,
             members: Vec::new(),
@@ -256,6 +272,7 @@ impl Reprs {
             })
             .collect();
         reprs.empty_fields = empty_fields;
+        reprs.bound = bound.iter().map(|i| reprs.layout.closure(*i)).collect();
         let root = reprs.layout.root();
         let mut composites = Vec::new();
         for &class in reprs.layout.order() {
@@ -1437,6 +1454,80 @@ impl Reprs {
         }
     }
 
+    /// Pops a function and pushes the `bool` of whether it is a bound
+    /// method.
+    pub fn is_bound(&mut self, m: &mut ModuleState, f: &mut FuncState) {
+        let func = match self.is_bound {
+            Some(func) => func,
+            None => {
+                let ty = m.func_type(&[UNIFORM], &[ValType::I32]);
+                let mut g = FuncState::new(1);
+                let value = g.param(0);
+                for bound in &self.bound {
+                    g.ins().local_get(value).ref_test(bound.heap_type());
+                    g.if_(BlockType::Empty);
+                    g.ins().i32_const(1).return_();
+                    g.end();
+                }
+                g.ins().i32_const(0);
+                let func = m.add_func(ty, g.finish());
+                self.is_bound = Some(func);
+                func
+            }
+        };
+        f.ins().call(func);
+    }
+
+    fn func_eq(&mut self, m: &mut ModuleState) -> FuncIdx {
+        if let Some(func) = self.func_eq {
+            return func;
+        }
+        let func = self.add_func_eq(m);
+        self.func_eq = Some(func);
+        func
+    }
+
+    /// Defines the function that tells whether two functions are equal.
+    /// Two bound methods are equal when they hold the same object and the
+    /// same name, as the class of the object fixes the method, and any
+    /// other function is equal to itself alone.
+    fn add_func_eq(&self, m: &mut ModuleState) -> FuncIdx {
+        let ty = m.func_type(&[UNIFORM, UNIFORM], &[ValType::I32]);
+        let mut f = FuncState::new(2);
+        let (a, b) = (f.param(0), f.param(1));
+        let parts = [a, b].map(|value| {
+            let (object, name) = (f.local(UNIFORM), f.local(self.int.val_type()));
+            for bound in &self.bound {
+                f.ins().local_get(value).ref_test(bound.heap_type());
+                f.if_(BlockType::Empty);
+                for (field, local) in [(1, object), (2, name)] {
+                    f.ins()
+                        .local_get(value)
+                        .ref_cast(bound.heap_type(), false)
+                        .struct_get(*bound, field)
+                        .local_set(local);
+                }
+                f.end();
+            }
+            (object, name)
+        });
+        let [(a_object, a_name), (b_object, b_name)] = parts;
+        // The object of a bound method is never `None`.
+        f.ins().local_get(a_object).ref_is_null();
+        f.if_(BlockType::Empty);
+        f.ins().local_get(a).local_get(b).ref_eq().return_();
+        f.end();
+        f.ins()
+            .local_get(a_object)
+            .local_get(b_object)
+            .ref_eq()
+            .local_get(a_name)
+            .local_get(b_name)
+            .i32_eq()
+            .i32_and();
+        m.add_func(ty, f.finish())
+    }
+
     /// Raises the exception of `message`.
     pub fn raise(&mut self, m: &mut ModuleState, f: &mut FuncState, message: &Message) {
         self.exc.raise(m, &mut self.str, f, message);
@@ -2313,6 +2404,17 @@ impl Reprs {
                     CmpOp::Ge => ins.i32_ge_u(),
                 };
             }
+            Rep::Func(_) if !self.bound.is_empty() => {
+                let eq = self.func_eq(m);
+                f.ins().call(eq);
+                match op {
+                    CmpOp::Eq => {}
+                    CmpOp::Ne => {
+                        f.ins().i32_eqz();
+                    }
+                    _ => unreachable!("an order of functions"),
+                }
+            }
             // A member of an `Enum` and a function are equal to themselves
             // alone.
             Rep::Object(_) | Rep::ObjectOrNone(_) | Rep::Func(_) => {
@@ -2511,6 +2613,21 @@ impl Reprs {
             .i32_mul()
             .return_();
         f.end();
+        if !self.bound.is_empty() {
+            f.ins().local_get(a);
+            self.is_bound(m, &mut f);
+            f.if_(BlockType::Empty);
+            let eq = self.func_eq(m);
+            f.ins()
+                .local_get(a)
+                .local_get(b)
+                .call(eq)
+                .i32_eqz()
+                .i32_const(unordered)
+                .i32_mul()
+                .return_();
+            f.end();
+        }
         let str = self.str.type_index().heap_type();
         f.ins().local_get(a).ref_test(str);
         f.ins().local_get(b).ref_test(str);

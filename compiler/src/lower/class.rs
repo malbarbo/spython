@@ -2985,7 +2985,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
             None => {
                 let inherited = (self.classes.borrow())
                     .inherited(class, attr.attr.as_str())
-                    .ok_or_else(|| unsupported(attr, "this attribute of a class"))?;
+                    .ok_or_else(|| match self.method(class, &attr.attr) {
+                        Some(method)
+                            if matches!(method.kind, MethodKind::Static | MethodKind::Class) =>
+                        {
+                            unsupported(attr, "a method of this kind as a value")
+                        }
+                        _ => unsupported(attr, "this attribute of a class"),
+                    })?;
                 let value = if inherited.complete {
                     inherited.load()
                 } else {
@@ -3097,7 +3104,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(method) if method.kind == MethodKind::Property => {
                 (self.getter_call(attr, object, class, method), "property")
             }
-            _ => (self.stored_attribute(attr, object, class)?, "field"),
+            Some(method) => return self.bound_method(attr, object, class, method),
+            None => (self.stored_attribute(attr, object, class)?, "field"),
         };
         self.narrowed_field(expr, attr, noun, value)
     }

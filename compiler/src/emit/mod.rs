@@ -28,11 +28,15 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
     // and the rep of each cell.
     let mut closures: Vec<(FuncTypeId, &[Capture])> = Vec::new();
     let mut closure_of = Vec::new();
+    let mut bound = Vec::new();
     for func in &program.funcs {
         if func.captures.is_empty() {
             closure_of.push(None);
         } else {
             closure_of.push(Some(closures.len()));
+            if func.bound {
+                bound.push(closures.len());
+            }
             let ty = func.value.expect("the code of a value captures");
             closures.push((ty, &func.captures));
         }
@@ -61,6 +65,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
             arrays: &program.arrays,
             funcs: &program.func_types,
             closures: &closures,
+            bound: &bound,
             cells: &cells,
             int_member: program.int_member,
             identity: &program.identity,
@@ -1344,6 +1349,10 @@ impl<'a> Emitter<'a> {
             Expr::IsNone(value) => {
                 self.expr(f, value);
                 self.reprs.is_none(f, value.rep());
+            }
+            Expr::IsBound(value) => {
+                self.expr(f, value);
+                self.reprs.is_bound(&mut self.m, f);
             }
             Expr::Is(left, right) => {
                 self.expr(f, left);

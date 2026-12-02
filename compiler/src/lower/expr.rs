@@ -300,6 +300,12 @@ impl<'a> Lowering<'a, '_> {
                             {
                                 self.number_property(expr, attr, self.expr(value)?)
                             }
+                            Some(Rep::Uniform) if self.reads_bound_method(expr) => Err(
+                                unsupported(expr, "a method of a value of a Protocol as a value"),
+                            ),
+                            _ if self.reads_bound_method(expr) => {
+                                Err(unsupported(expr, "a method of this type as a value"))
+                            }
                             _ => Err(unsupported(expr, "this expression")),
                         },
                     },
@@ -1811,6 +1817,12 @@ impl<'a> Lowering<'a, '_> {
             .filter(|reps| reps.iter().all(|rep| rep.class().is_some()))
             .ok_or_else(|| unsupported(expr, "an attribute of a value of this union"))?;
         self.union_field(expr, attr, self.expr(&attr.value)?, reps)
+    }
+
+    /// Returns `true` if `expr` reads a method of an object, which the
+    /// checker binds to the object, `false` otherwise.
+    fn reads_bound_method(&self, expr: &ast::Expr) -> bool {
+        matches!(expr_shape(self.model(), expr), Some(Shape::BoundMethod(..)))
     }
 
     /// `expr`, the read of the field `attr` of `object`, a uniform value

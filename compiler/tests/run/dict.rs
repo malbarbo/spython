@@ -51,13 +51,13 @@ fn the_keys_and_the_values_of_a_dict_literal_run_in_turns() {
 }
 
 #[test]
-fn a_read_of_an_attribute_of_a_dict_is_unsupported() {
+fn a_method_of_a_dict_as_a_value_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"
             def f(d: dict[str, int]) -> None:
                 print(d.keys)
         "}),
-        "this attribute of an object"
+        "a method of this type as a value"
     );
 }
 

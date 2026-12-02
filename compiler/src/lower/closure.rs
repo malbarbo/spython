@@ -6,15 +6,15 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::lowering::expr_shape;
 
 use super::capture::{free_names_of_def, free_names_of_lambda};
-use super::class::param;
+use super::class::{Method, MethodKind, param};
 use super::name_error::free_variable;
 use super::{
     Lowering, Scope, ScopeCapture, Vars, check_params, check_self, params_of, unsupported,
 };
 use crate::Error;
 use crate::ir::{
-    Binding, Capture, Captured, Check, CmpOp, Expr, Func, FuncId, FuncType, FuncTypeId, Place, Rep,
-    Site, Stmt, Undefined,
+    Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncType, FuncTypeId,
+    Place, Rep, Site, Stmt, Undefined,
 };
 
 impl<'a> Lowering<'a, '_> {
@@ -380,6 +380,113 @@ impl<'a> Lowering<'a, '_> {
             ty: to,
             captures: Some(vec![Captured::Value(value)]),
         })
+    }
+
+    /// The value of `attr`, a read of `method` on `object`, an object of
+    /// `class`, as a bound method. Its code calls the slot of the method,
+    /// which finds the method of the exact class of the object, as CPython
+    /// binds it on the read. The value holds the object and the number of
+    /// the name, which tell whether two bound methods are equal.
+    pub(super) fn bound_method(
+        &self,
+        attr: &ast::ExprAttribute,
+        object: Expr,
+        class: ClassId,
+        method: Method<'a>,
+    ) -> Result<Expr, Error> {
+        self.check_bound(attr, class, method)?;
+        let slot = self.method_slot(class, method);
+        let sig = self.funcs.borrow().get(slot).clone();
+        let params = sig.params.get(1..).expect("a method has self").to_vec();
+        let ty = self.func_type(params.clone(), sig.ret);
+        let known = self.bound_methods.borrow().get(&slot).copied();
+        let code = match known {
+            Some(code) => code,
+            None => {
+                let object = Expr::Capture {
+                    index: 0,
+                    rep: Rep::Object(class),
+                    check: None,
+                };
+                let args = std::iter::once(object)
+                    .chain(params.iter().enumerate().map(|(i, rep)| param(i, *rep)))
+                    .collect();
+                // The method checks the limit of the recursion and has the
+                // frame of its code.
+                let call = Expr::Call {
+                    func: slot,
+                    args,
+                    order: None,
+                    rep: sig.ret,
+                    site: None,
+                    check: None,
+                };
+                let code = self.reserve(params, sig.ret);
+                let func = Func {
+                    value: Some(ty),
+                    captures: [Rep::Object(class), Rep::Int]
+                        .map(|rep| Capture { rep, cell: false })
+                        .to_vec(),
+                    bound: true,
+                    ..self.func_of_sig(code, false, &[], return_body(call, sig.ret))
+                };
+                self.lowered.borrow_mut().insert(code.index(), func);
+                self.bound_methods.borrow_mut().insert(slot, code);
+                code
+            }
+        };
+        let text = format!("'NoneType' object has no attribute '{}'", attr.attr);
+        let object = match self.not_none(object, text, attr) {
+            object if let Rep::ObjectOrNone(class) = object.rep() => Expr::Narrow {
+                value: Box::new(object),
+                rep: Rep::Object(class),
+            },
+            object => object,
+        };
+        let object = self
+            .coerce(object, Rep::Object(class))
+            .expect("an object of the class or of a subclass");
+        let name = {
+            let mut names = self.method_names.borrow_mut();
+            let next = i32::try_from(names.len()).expect("fewer than 2^31 names");
+            *names.entry(attr.attr.to_string()).or_insert(next)
+        };
+        Ok(Expr::Closure {
+            func: code,
+            ty,
+            captures: Some(vec![
+                Captured::Value(object),
+                Captured::Value(Expr::Int(name)),
+            ]),
+        })
+    }
+
+    /// Refuses `attr`, a read of `method` of `class` as a value, when the
+    /// bound method takes what a value of a function does not, or when the
+    /// object is not an object of a class of the program.
+    fn check_bound(
+        &self,
+        attr: &ast::ExprAttribute,
+        class: ClassId,
+        method: Method<'a>,
+    ) -> Result<(), Error> {
+        let program =
+            self.copy_file(class).is_none() && self.classes.borrow().get(class).statement.is_some();
+        if !program {
+            return Err(unsupported(attr, "a method of this type as a value"));
+        }
+        let name = method.def.name.as_str();
+        let plain = method.kind == MethodKind::Instance
+            && !(name.starts_with("__") && name.ends_with("__"))
+            && method.def.parameters.kwonlyargs.is_empty()
+            && params_of(method.def).all(|param| param.default().is_none())
+            && !self.gives_not_implemented(method.func())
+            && !self.is_int_enum(class)
+            && !self.is_str_enum(class);
+        if !plain {
+            return Err(unsupported(attr, "a method of this kind as a value"));
+        }
+        Ok(())
     }
 
     /// The value of `func`, a function of the module, whose code calls the

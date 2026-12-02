@@ -104,6 +104,8 @@ pub(crate) fn lower(
         func_types: RefCell::new(FuncTypes::default()),
         values: RefCell::new(HashMap::new()),
         func_adapters: RefCell::new(HashMap::new()),
+        bound_methods: RefCell::new(HashMap::new()),
+        method_names: RefCell::new(HashMap::new()),
         inner_defs: RefCell::new(HashMap::new()),
         never_returns: RefCell::new(HashSet::new()),
         assigned_globals: RefCell::new(HashSet::new()),
@@ -423,6 +425,11 @@ struct Lowering<'a, 'db> {
     /// The code of a value of the second type of function that calls a
     /// value of the first, for each pair that [`Self::adapt_func`] made.
     func_adapters: RefCell<HashMap<(FuncTypeId, FuncTypeId), FuncId>>,
+    /// The code of a bound method that calls each slot of a method, for
+    /// each slot that [`Self::bound_method`] took.
+    bound_methods: RefCell<HashMap<FuncId, FuncId>>,
+    /// The number of each name of a method that a bound method holds.
+    method_names: RefCell<HashMap<String, i32>>,
     /// The type of function of each `def` inside a function.
     inner_defs: RefCell<HashMap<DefId, FuncTypeId>>,
     /// The `def`s that declare a result of `Never` or `NoReturn`.
@@ -2095,6 +2102,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let (params, ret) = (sig.params.clone(), sig.ret);
                 drop(funcs);
                 Some(Rep::Func(self.func_type(params, ret)))
+            }
+            // The function of a method has `self` first. A decorated
+            // method, as a `classmethod`, has no bound method as a value.
+            Shape::BoundMethod(_, def) => {
+                let funcs = self.funcs.borrow();
+                let func = *funcs.ids.get(&def)?;
+                let sig = funcs.get(func);
+                let decorated = sig.def.is_none_or(|def| !def.decorator_list.is_empty());
+                let (params, ret) = (sig.params.get(1..)?.to_vec(), sig.ret);
+                drop(funcs);
+                (!decorated).then(|| Rep::Func(self.func_type(params, ret)))
             }
             Shape::TypeVar(name) => self
                 .types

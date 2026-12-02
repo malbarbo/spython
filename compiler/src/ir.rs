@@ -226,6 +226,9 @@ pub(crate) struct Func {
     /// The variables that the value holds for the code, which
     /// [`Expr::Capture`] reads.
     pub captures: Vec<Capture>,
+    /// `true` for the code of a bound method, whose captures are the
+    /// object and the number of the name of the method.
+    pub bound: bool,
     /// The function that a call of this one calls in its place, with the
     /// same arguments, when this one has no code of its own. The first
     /// parameter of the other one may be of a class that this one's
@@ -289,6 +292,7 @@ impl Func {
         Func {
             value: None,
             captures: Vec::new(),
+            bound: false,
             alias: None,
             ordered: false,
             frame,
@@ -473,6 +477,8 @@ pub(crate) enum Expr {
     },
     /// Whether a value is `None`, as a `bool`.
     IsNone(Box<Expr>),
+    /// Whether a value of a function is a bound method, as a `bool`.
+    IsBound(Box<Expr>),
     /// Whether the global `var`, a flagged variable, has a value, as a
     /// `bool`.
     Defined(VarId),
@@ -1740,6 +1746,7 @@ impl Expr {
             | Expr::HashShift(_) => Rep::Hash,
             Expr::Bool(_)
             | Expr::IsNone(_)
+            | Expr::IsBound(_)
             | Expr::Defined(_)
             | Expr::Is(..)
             | Expr::IsExact { .. }
@@ -1915,6 +1922,7 @@ impl Expr {
             Expr::Widen { value, .. }
             | Expr::Narrow { value, .. }
             | Expr::IsNone(value)
+            | Expr::IsBound(value)
             | Expr::BoolAsInt(value)
             | Expr::IntAsFloat(value)
             | Expr::FloatNeg(value)
