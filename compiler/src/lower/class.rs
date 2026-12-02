@@ -6751,8 +6751,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if self.scope.borrow().is_some() {
             return Err(unsupported(def, "a class in a function"));
         }
-        let bases = def.arguments.as_deref().map_or(&[][..], |a| &a.args);
-        for base in bases.iter().filter_map(ast::Expr::as_name_expr) {
+        for base in def.bases().iter().filter_map(ast::Expr::as_name_expr) {
             if self.type_form(base).is_some() && self.global_check(base)?.is_some() {
                 return Err(unsupported(
                     base,
