@@ -2,6 +2,8 @@
 //! uniform value, and a protocol has no class of its own when the program
 //! runs.
 
+use std::cell::OnceCell;
+
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::HasType;
@@ -21,6 +23,8 @@ pub(super) struct Protocol<'a> {
     pub def: &'a ast::StmtClassDef,
     /// The class that the checker gives the protocol.
     pub class: CheckerClass,
+    /// What [`Lowering::satisfying`] gives, once a call needs it.
+    satisfying: OnceCell<Vec<ClassId>>,
 }
 
 impl<'a> Lowering<'a, '_> {
@@ -104,7 +108,11 @@ impl<'a> Lowering<'a, '_> {
         let class = class_info(self.model(), def)
             .ok_or_else(|| unsupported(def, "this class"))?
             .id;
-        self.protocols.borrow_mut().push(Protocol { def, class });
+        self.protocols.borrow_mut().push(Protocol {
+            def,
+            class,
+            satisfying: OnceCell::new(),
+        });
         Ok(())
     }
 
@@ -274,19 +282,23 @@ impl<'a> Lowering<'a, '_> {
 
     /// The classes of the program whose objects may be values of
     /// `protocol`, including the classes that descend from one of them.
+    /// Every class of the program has its declaration before the first
+    /// call, which comes in the code of a function or of the module.
     fn satisfying(&self, protocol: &CheckerClass) -> Vec<ClassId> {
         let protocols = self.protocols.borrow();
         let protocol = (protocols.iter())
             .find(|p| p.class == *protocol)
-            .expect("a protocol of the program")
-            .def;
-        self.all_classes()
-            .filter(|class| {
-                let statement = self.classes.borrow().get(*class).statement;
-                self.copy_file(*class).is_none()
-                    && statement.is_some_and(|def| satisfies(self.model(), def, protocol))
-            })
-            .collect()
+            .expect("a protocol of the program");
+        let classes = protocol.satisfying.get_or_init(|| {
+            self.all_classes()
+                .filter(|class| {
+                    let statement = self.classes.borrow().get(*class).statement;
+                    self.copy_file(*class).is_none()
+                        && statement.is_some_and(|def| satisfies(self.model(), def, protocol.def))
+                })
+                .collect()
+        });
+        classes.clone()
     }
 }
 
