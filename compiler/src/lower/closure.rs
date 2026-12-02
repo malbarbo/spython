@@ -363,15 +363,7 @@ impl<'a> Lowering<'a, '_> {
                 };
                 let body = return_body(self.convert(call, outer.ret, Site::NONE)?, outer.ret);
                 let code = self.reserve(outer.params.clone(), outer.ret);
-                let func = Func {
-                    value: Some(to),
-                    captures: vec![Capture {
-                        rep: Rep::Func(from),
-                        cell: false,
-                    }],
-                    ..self.func_of_sig(code, false, &[], body)
-                };
-                self.lowered.borrow_mut().insert(code.index(), func);
+                self.define_value(code, to, &[Rep::Func(from)], body);
                 self.func_adapters.borrow_mut().insert((from, to), code);
                 code
             }
@@ -433,15 +425,11 @@ impl<'a> Lowering<'a, '_> {
                     check: None,
                 };
                 let code = self.reserve(params, ret);
-                let func = Func {
-                    value: Some(ty),
-                    captures: [Rep::Object(class), Rep::Int]
-                        .map(|rep| Capture { rep, cell: false })
-                        .to_vec(),
-                    bound: true,
-                    ..self.func_of_sig(code, false, &[], return_body(call, ret))
-                };
-                self.lowered.borrow_mut().insert(code.index(), func);
+                let captures = [Rep::Object(class), Rep::Int];
+                self.define_value(code, ty, &captures, return_body(call, ret));
+                if let Some(func) = self.lowered.borrow_mut().get_mut(&code.index()) {
+                    func.bound = true;
+                }
                 self.bound_methods.borrow_mut().insert(slot, code);
                 code
             }
@@ -616,7 +604,7 @@ impl<'a> Lowering<'a, '_> {
             };
             let body = return_body(call, sig.ret);
             let code = self.reserve(sig.params.clone(), sig.ret);
-            self.define_value(code, ty, body);
+            self.define_value(code, ty, &[], body);
             code
         });
         Expr::Closure {
