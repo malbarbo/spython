@@ -165,13 +165,15 @@ impl<'a> Lowering<'a, '_> {
     /// object. The protocols of a module come before its classes.
     pub(super) fn check_class_object(&self, def: &ast::StmtClassDef) -> Result<(), Error> {
         let protocols = self.protocols.borrow();
-        match (protocols.iter()).find(|p| class_object_satisfies(self.model(), def, p.def)) {
-            Some(protocol) => Err(unsupported(
+        if let Some(protocol) =
+            (protocols.iter()).find(|p| class_object_satisfies(self.model(), def, p.def))
+        {
+            return Err(unsupported(
                 protocol.def,
                 "a Protocol that a class object satisfies",
-            )),
-            None => Ok(()),
+            ));
         }
+        Ok(())
     }
 
     /// `call`, the call of the method `attr` on `receiver`, a value of
