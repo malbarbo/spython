@@ -1406,6 +1406,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 arg().map(|operand| Expr::CodePointIs { set, operand })
             }
             "write_err" => arg().map(Expr::WriteErr),
+            "write" => arg().map(|value| Expr::Write {
+                value,
+                site: self.site(call.range()),
+            }),
+            "flush" => Some(Expr::Flush(self.site(call.range()))),
             "decimal_value" => arg().map(Expr::DecimalValue),
             "parse_float" => arg().map(Expr::ParseFloat),
             "float_digits" => {

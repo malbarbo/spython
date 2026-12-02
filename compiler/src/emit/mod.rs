@@ -2053,6 +2053,16 @@ impl<'a> Emitter<'a> {
             }
             Expr::MinMax { op, args } => self.min_max(f, *op, args),
             Expr::Print { args, site } => self.print(f, args, *site),
+            Expr::Write { value, site } => self.write(f, value, *site),
+            Expr::Flush(site) => self.at(f, *site, |e, f| {
+                let error = f.temp(ValType::I32);
+                f.ins().call(e.host.flush).local_tee(error);
+                f.if_(BlockType::Empty);
+                f.ins().local_get(error);
+                e.reprs.raise_os_error(f);
+                f.end();
+                f.free(error);
+            }),
         }
     }
 
@@ -2215,6 +2225,34 @@ impl<'a> Emitter<'a> {
     }
 
     /// Python evaluates every argument before it writes the first one.
+    /// Writes `value`, as [`Expr::Write`] says.
+    fn write(&mut self, f: &mut FuncState, value: &Expr, site: Site) {
+        self.expr(f, value);
+        let rep = value.rep();
+        // The write of an object calls the `str` of its class.
+        if matches!(rep, Rep::Uniform | Rep::Object(_) | Rep::ObjectOrNone(_)) {
+            self.at(f, site, |e, f| e.reprs.write(&mut e.m, f, rep));
+        } else {
+            self.reprs.write(&mut self.m, f, rep);
+        }
+        f.ins().call(self.host.end_write);
+        self.raise_write_error(f, site);
+    }
+
+    /// Raises the `OSError` of a write that failed, at `site`.
+    fn raise_write_error(&mut self, f: &mut FuncState, site: Site) {
+        self.at(f, site, |e, f| {
+            f.ins().global_get(e.host.error);
+            f.if_(BlockType::Empty);
+            f.ins()
+                .global_get(e.host.error)
+                .i32_const(0)
+                .global_set(e.host.error);
+            e.reprs.raise_os_error(f);
+            f.end();
+        });
+    }
+
     fn print(&mut self, f: &mut FuncState, args: &[Expr], site: Site) {
         let mut values = Vec::new();
         for arg in args {
@@ -2249,16 +2287,7 @@ impl<'a> Emitter<'a> {
             .i32_const('\n' as i32)
             .call(self.host.write_char)
             .call(self.host.end_write);
-        self.at(f, site, |e, f| {
-            f.ins().global_get(e.host.error);
-            f.if_(BlockType::Empty);
-            f.ins()
-                .global_get(e.host.error)
-                .i32_const(0)
-                .global_set(e.host.error);
-            e.reprs.raise_os_error(f);
-            f.end();
-        });
+        self.raise_write_error(f, site);
     }
 }
 

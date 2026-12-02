@@ -895,6 +895,16 @@ pub(crate) enum Expr {
     CapturedException,
     /// Writes a `str` to the standard error, and flushes it.
     WriteErr(Box<Expr>),
+    /// Writes a value as `str` gives it, as one call of `write` of the
+    /// standard output. The conversion of an object, and a write that
+    /// fails, raise at the site.
+    Write {
+        value: Box<Expr>,
+        site: Site,
+    },
+    /// Flushes the standard output. A flush that fails raises `OSError` at
+    /// the site.
+    Flush(Site),
     /// Stops the program at the site with the error of spython of a `str`,
     /// for what CPython does and spython cannot.
     Stop {
@@ -1812,6 +1822,8 @@ impl Expr {
             Expr::MinMax { args, .. } => args.first().expect("min or max has values").rep(),
             Expr::Print { .. }
             | Expr::WriteErr(_)
+            | Expr::Write { .. }
+            | Expr::Flush(_)
             | Expr::Stop { .. }
             | Expr::ArrayClear { .. }
             | Expr::SetItem { .. }
@@ -1939,7 +1951,8 @@ impl Expr {
             | Expr::LogicLeft(_)
             | Expr::Target(_)
             | Expr::ChainLeft(_)
-            | Expr::ChainRight(_) => {}
+            | Expr::ChainRight(_)
+            | Expr::Flush(_) => {}
             Expr::Widen { value, .. }
             | Expr::Narrow { value, .. }
             | Expr::IsNone(value)
@@ -1968,6 +1981,7 @@ impl Expr {
             | Expr::UniformRepr { value, .. }
             | Expr::UniformStr { value, .. }
             | Expr::WriteErr(value)
+            | Expr::Write { value, .. }
             | Expr::Stop { text: value, .. }
             | Expr::StrNew { len: value, .. }
             | Expr::ArrayLen(value)

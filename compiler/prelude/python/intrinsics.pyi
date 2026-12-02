@@ -145,6 +145,12 @@ def is_printable(code_point: int) -> bool:
 def write_err(text: str) -> None:
     """Writes `text` to the standard error, and flushes it."""
 
+def write[T](x: T) -> None:
+    """Writes `x` to the standard output as `str` gives it, as one call of `write` of the file."""
+
+def flush() -> None:
+    """Flushes the standard output."""
+
 def captured_output() -> str:
     """What the last example of a docstring wrote to the standard output."""
 
