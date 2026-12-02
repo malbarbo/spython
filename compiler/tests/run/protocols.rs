@@ -262,7 +262,8 @@ fn a_call_of_a_method_of_a_protocol_of_these_forms_is_unsupported() {
             "x=1",
         ),
         (
-            "class A:\n    @staticmethod\n    def f(x: int = 0) -> int:\n        return x\n\
+            "class H:\n    def __call__(self, x: int = 0) -> int:\n        return x\n\
+             class A:\n    @property\n    def f(self) -> H:\n        return H()\n\
              def g(p: P) -> int:\n    return p.f(1)\n",
             "a call of a method of a Protocol that a class has as a decorated method",
             "p.f(1)",
@@ -286,44 +287,64 @@ fn a_call_of_a_method_of_a_protocol_of_these_forms_is_unsupported() {
         );
         assert_eq!(unsupported_at(&source), (what.to_owned(), at), "{body}");
     }
-    for source in [
-        indoc! {"
-            from dataclasses import dataclass
-            from typing import Callable, Protocol
+    for (source, what) in [
+        (
+            indoc! {"
+                from typing import NamedTuple, Protocol
 
 
-            class P(Protocol):
-                def f(self) -> int: ...
+                class P(Protocol):
+                    def _asdict(self) -> dict[str, object]: ...
 
 
-            @dataclass
-            class A:
-                f: Callable[[], int]
+                class A(NamedTuple):
+                    x: int
 
 
-            def g(p: P) -> int:
-                return p.f()
-        "},
-        indoc! {"
-            from typing import NamedTuple, Protocol
-
-
-            class P(Protocol):
-                def _asdict(self) -> dict[str, object]: ...
-
-
-            class A(NamedTuple):
-                x: int
-
-
-            def g(p: P) -> None:
-                print(p._asdict())
-        "},
-    ] {
-        assert_eq!(
-            unsupported_at(source).0,
+                def g(p: P) -> None:
+                    print(p._asdict())
+            "},
             "a call of a method of a Protocol that a class has without a def",
-            "{source}"
-        );
+        ),
+        (
+            indoc! {"
+                from typing import Protocol
+
+
+                class A:
+                    def f(self) -> int:
+                        return 1
+
+
+                class P(Protocol):
+                    def f(self, x: A, /) -> int: ...
+
+
+                def g(p: P) -> int:
+                    return p.f(A())
+
+
+                print(g(A))
+            "},
+            "a Protocol that a class object satisfies",
+        ),
+        (
+            indoc! {"
+                from dataclasses import dataclass
+                from typing import Callable, Protocol
+
+
+                class P(Protocol):
+                    def f(self) -> int: ...
+
+
+                @dataclass
+                class A:
+                    f: Callable[[], int]
+            "},
+            "a Protocol that a class object satisfies",
+        ),
+    ] {
+        assert_eq!(unsupported_at(source).0, what, "{source}");
     }
 }

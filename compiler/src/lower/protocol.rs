@@ -5,7 +5,8 @@
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{
-    ClassId as CheckerClass, builtin_satisfies, class_info, expr_shape, satisfies,
+    ClassId as CheckerClass, builtin_satisfies, class_info, class_object_satisfies, expr_shape,
+    satisfies,
 };
 
 use super::class::{MethodKind, try_switch};
@@ -135,6 +136,21 @@ impl<'a> Lowering<'a, '_> {
                 .is_some_and(|name| self.is_protocol_name(name.id.as_str()))
         }) {
             Some(base) => Err(unsupported(base, "a class with a Protocol as a base")),
+            None => Ok(()),
+        }
+    }
+
+    /// Refuses `def`, a class of the program, when its class object
+    /// satisfies a protocol of the program. A call through the protocol
+    /// switches on the classes of the objects, which leave out a class
+    /// object. The protocols of a module come before its classes.
+    pub(super) fn check_class_object(&self, def: &ast::StmtClassDef) -> Result<(), Error> {
+        let protocols = self.protocols.borrow();
+        match (protocols.iter()).find(|p| class_object_satisfies(self.model(), def, p.def)) {
+            Some(protocol) => Err(unsupported(
+                protocol.def,
+                "a Protocol that a class object satisfies",
+            )),
             None => Ok(()),
         }
     }
