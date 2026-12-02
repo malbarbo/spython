@@ -1,5 +1,6 @@
 //! The programs of the corpus, compared with CPython.
 
+use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -202,7 +203,7 @@ pub(super) enum Outcome {
 }
 
 /// Checks `file`, compiles its doctests and runs them, and runs them with
-/// the runner of spython too.
+/// the runner of spython too, in each mode of [`modes`].
 fn tests_from_corpus(file: &Path) -> Outcome {
     let Ok(checked) = engine::check::check_file_keeping_db(file, level(file)) else {
         return Outcome::Rejected;
@@ -210,38 +211,42 @@ fn tests_from_corpus(file: &Path) -> Outcome {
     let path = file.to_str().expect("a path in utf-8");
     let program = checked.into_doctests();
     let docstrings = docstrings(program.docstrings);
-    let module = match compiler::compile_tests(
-        &program.db,
-        program.file,
-        path,
-        &docstrings,
-        &program.copies,
-        false,
-        compiler::Options::default(),
-    ) {
-        Ok(module) => module,
-        Err(compiler::Error::Unsupported(_)) => return Outcome::Unsupported,
-        Err(err) => panic!("{path}: {err:?}"),
-    };
-    let name = format!("corpus_tests_{}", path.replace(['/', '.'], "_"));
-    let ours = wasmtime(&name, &module, None);
-    if String::from_utf8_lossy(&ours.stderr).contains("\nspython: the result ") {
-        return Outcome::PastLimit;
-    }
     let source = std::fs::read_to_string(file).expect("a file of the corpus");
-    let theirs = runner(&name, file, &source, false);
-    if (&ours.stdout, &ours.stderr, ours.status.code())
-        == (
-            &theirs.stdout,
-            &theirs.stderr,
-            theirs.status.code().map(|code| code.min(1)),
-        )
-        && deno(&name) == ours
-    {
-        Outcome::Same
-    } else {
-        Outcome::Differs
-    }
+    let name = format!("corpus_tests_{}", path.replace(['/', '.'], "_"));
+    let theirs = OnceCell::new();
+    each_mode(|options, mode| {
+        let module = match compiler::compile_tests(
+            &program.db,
+            program.file,
+            path,
+            &docstrings,
+            &program.copies,
+            false,
+            options,
+        ) {
+            Ok(module) => module,
+            Err(compiler::Error::Unsupported(_)) => return Outcome::Unsupported,
+            Err(err) => panic!("{path}: {err:?}"),
+        };
+        let name = format!("{name}_{mode}");
+        let ours = wasmtime(&name, &module, None);
+        if String::from_utf8_lossy(&ours.stderr).contains("\nspython: the result ") {
+            return Outcome::PastLimit;
+        }
+        let theirs = theirs.get_or_init(|| runner(&name, file, &source, false));
+        if (&ours.stdout, &ours.stderr, ours.status.code())
+            == (
+                &theirs.stdout,
+                &theirs.stderr,
+                theirs.status.code().map(|code| code.min(1)),
+            )
+            && deno(&name) == ours
+        {
+            Outcome::Same
+        } else {
+            Outcome::Differs
+        }
+    })
 }
 
 /// Checks, compiles and runs `file`, and runs it in CPython too.
@@ -250,36 +255,63 @@ fn run_from_corpus(file: &Path) -> Outcome {
 }
 
 /// Checks `file` at `level`, compiles and runs it, and runs it in CPython
-/// too.
+/// too, in each mode of [`modes`].
 pub(super) fn run_at(file: &Path, level: Level) -> Outcome {
     let Ok(checked) = engine::check::check_file_keeping_db(file, level) else {
         return Outcome::Rejected;
     };
     let path = file.to_str().expect("a path in utf-8");
-    let module = match compiler::compile(
-        &checked.db,
-        checked.file,
-        path,
-        compiler::Options::default(),
-    ) {
-        Ok(module) => module,
-        Err(compiler::Error::Unsupported(_)) => return Outcome::Unsupported,
-        Err(err) => panic!("{path}: {err:?}"),
-    };
-    let name = format!("corpus_{}", path.replace(['/', '.'], "_"));
-    let ours = wasmtime(&name, &module, None);
-    let theirs = python(file);
-    if (
-        masked(&ours.stdout),
-        masked(&ours.stderr),
-        ours.status.code(),
-    ) == (
-        masked(&theirs.stdout),
-        masked(&theirs.stderr),
-        theirs.status.code(),
-    ) && deno(&name) == ours
-    {
-        Outcome::Same
+    let theirs = OnceCell::new();
+    each_mode(|options, mode| {
+        let module = match compiler::compile(&checked.db, checked.file, path, options) {
+            Ok(module) => module,
+            Err(compiler::Error::Unsupported(_)) => return Outcome::Unsupported,
+            Err(err) => panic!("{path}: {err:?}"),
+        };
+        let name = format!("corpus_{}_{mode}", path.replace(['/', '.'], "_"));
+        let ours = wasmtime(&name, &module, None);
+        let theirs = theirs.get_or_init(|| python(file));
+        if (
+            masked(&ours.stdout),
+            masked(&ours.stderr),
+            ours.status.code(),
+        ) == (
+            masked(&theirs.stdout),
+            masked(&theirs.stderr),
+            theirs.status.code(),
+        ) && deno(&name) == ours
+        {
+            Outcome::Same
+        } else {
+            Outcome::Differs
+        }
+    })
+}
+
+/// The options of each mode of the compiler that the corpus and the probes
+/// run in, with the name of the mode. The function without a copy for the
+/// shape of a call has to give the same output as the copies.
+fn modes() -> [(compiler::Options, &'static str); 2] {
+    [
+        (compiler::Options::default(), "copies"),
+        (
+            compiler::Options {
+                copy_varargs: false,
+            },
+            "no_copies",
+        ),
+    ]
+}
+
+/// The outcome of `run` in each mode of [`modes`], which is
+/// [`Outcome::Differs`] when two modes have two outcomes.
+fn each_mode(run: impl Fn(compiler::Options, &str) -> Outcome) -> Outcome {
+    let mut outcomes = modes()
+        .into_iter()
+        .map(|(options, mode)| run(options, mode));
+    let first = outcomes.next().expect("a mode");
+    if outcomes.all(|outcome| outcome == first) {
+        first
     } else {
         Outcome::Differs
     }
