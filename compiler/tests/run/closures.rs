@@ -773,3 +773,20 @@ fn a_method_of_these_forms_as_a_value_is_unsupported() {
         assert_eq!(unsupported_at(&source), (what.to_owned(), at), "{body}");
     }
 }
+
+#[test]
+fn a_builtin_as_a_value_in_these_places_is_unsupported() {
+    for (body, at) in [("f = len", "len")] {
+        let source = formatdoc! {"
+            ss = ['1', '2']
+            bs = [True]
+            us: list[str | list[int]] = ['a', [1]]
+            {body}
+        "};
+        assert_eq!(
+            unsupported_at(&source),
+            ("this builtin as a value".to_owned(), at),
+            "{body}"
+        );
+    }
+}
