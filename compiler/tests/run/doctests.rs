@@ -35,6 +35,7 @@ pub(super) fn compile_tests(
         &docstrings,
         &program.copies,
         verbose,
+        compiler::Options::default(),
     )
 }
 

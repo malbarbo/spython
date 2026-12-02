@@ -61,7 +61,12 @@ mod vars;
 fn compile(source: &str, path: &Path) -> Result<compiler::Module, compiler::Error> {
     let path = path.to_str().expect("a path in utf-8");
     match check_source(source, Level::Full, false) {
-        Ok(checked) => compiler::compile(&checked.db, checked.file, path),
+        Ok(checked) => compiler::compile(
+            &checked.db,
+            checked.file,
+            path,
+            compiler::Options::default(),
+        ),
         Err(errors)
             if errors
                 .diagnostics
@@ -69,7 +74,7 @@ fn compile(source: &str, path: &Path) -> Result<compiler::Module, compiler::Erro
                 .filter(|d| d.severity() == Severity::Error)
                 .all(|d| d.id().is_lint_named("ignore-comment")) =>
         {
-            compiler::compile(&errors.db, errors.file, path)
+            compiler::compile(&errors.db, errors.file, path, compiler::Options::default())
         }
         Err(errors) => panic!("the checker rejects the program: {:?}", errors.diagnostics),
     }

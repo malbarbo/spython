@@ -56,10 +56,24 @@ pub struct Module {
     sites: Vec<ir::SiteFrame>,
 }
 
+/// The choices of a compile.
+#[derive(Debug, Clone, Copy)]
+pub struct Options {
+    /// Whether a call of a function with `*args` calls a copy of the
+    /// function for the reps of its arguments.
+    pub copy_varargs: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options { copy_varargs: true }
+    }
+}
+
 /// The module of the program in `file`, which the checker has accepted.
 /// A traceback names the file by `path`.
-pub fn compile(db: &dyn Db, file: File, path: &str) -> Result<Module, Error> {
-    module(lower::lower(db, file, path, None)?)
+pub fn compile(db: &dyn Db, file: File, path: &str, options: Options) -> Result<Module, Error> {
+    module(lower::lower(db, file, path, None, options)?)
 }
 
 /// A docstring of a file that has doctests. The checker of spython writes
@@ -101,12 +115,14 @@ pub fn compile_tests(
     docstrings: &[Docstring],
     copies: &[String],
     verbose: bool,
+    options: Options,
 ) -> Result<Module, Error> {
     module(lower::lower(
         db,
         file,
         path,
         Some((docstrings, copies, verbose)),
+        options,
     )?)
 }
 

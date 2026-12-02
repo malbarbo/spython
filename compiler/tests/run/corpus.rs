@@ -217,6 +217,7 @@ fn tests_from_corpus(file: &Path) -> Outcome {
         &docstrings,
         &program.copies,
         false,
+        compiler::Options::default(),
     ) {
         Ok(module) => module,
         Err(compiler::Error::Unsupported(_)) => return Outcome::Unsupported,
@@ -255,7 +256,12 @@ pub(super) fn run_at(file: &Path, level: Level) -> Outcome {
         return Outcome::Rejected;
     };
     let path = file.to_str().expect("a path in utf-8");
-    let module = match compiler::compile(&checked.db, checked.file, path) {
+    let module = match compiler::compile(
+        &checked.db,
+        checked.file,
+        path,
+        compiler::Options::default(),
+    ) {
         Ok(module) => module,
         Err(compiler::Error::Unsupported(_)) => return Outcome::Unsupported,
         Err(err) => panic!("{path}: {err:?}"),

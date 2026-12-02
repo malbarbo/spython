@@ -1976,7 +1976,13 @@ mod tests {
         let Ok(checked) = check_source(source, Level::Full, false) else {
             panic!("the checker rejects the program");
         };
-        match crate::lower::lower(&checked.db, checked.file, "test.py", None) {
+        match crate::lower::lower(
+            &checked.db,
+            checked.file,
+            "test.py",
+            None,
+            crate::Options::default(),
+        ) {
             Ok(program) => program.funcs.len(),
             Err(error) => panic!("{error:?}"),
         }
@@ -1987,7 +1993,13 @@ mod tests {
         let Ok(checked) = check_source(source, Level::Full, false) else {
             panic!("the checker rejects the program");
         };
-        match crate::lower::lower(&checked.db, checked.file, "test.py", None) {
+        match crate::lower::lower(
+            &checked.db,
+            checked.file,
+            "test.py",
+            None,
+            crate::Options::default(),
+        ) {
             Ok(program) => program.classes.len(),
             Err(error) => panic!("{error:?}"),
         }

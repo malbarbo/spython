@@ -12,8 +12,13 @@ use engine::{Level, SpythonError, read_file};
 pub fn run(file: &Path, level: Level) -> Result<(), SpythonError> {
     let checked = check_file_keeping_db(file, level)?;
     let name = file.to_string_lossy();
-    let module = compiler::compile(&checked.db, checked.file, &name)
-        .map_err(|error| compile_error(file, &error))?;
+    let module = compiler::compile(
+        &checked.db,
+        checked.file,
+        &name,
+        compiler::Options::default(),
+    )
+    .map_err(|error| compile_error(file, &error))?;
     if execute(&module)? {
         Ok(())
     } else {
@@ -65,6 +70,7 @@ pub fn test(files: &[PathBuf], level: Level, verbose: bool) -> Result<(), Spytho
             &docstrings,
             &program.copies,
             verbose,
+            compiler::Options::default(),
         )
         .map_err(|error| compile_error(file, &error))?;
         passed &= execute(&module)?;

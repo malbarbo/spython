@@ -56,7 +56,7 @@ use crate::ir::{
     ArrayId, ArrayType, Binding, Capture, ClassId, Expr, Func, FuncId, FuncType, FuncTypeId,
     Identity, Import, ImportId, Place, Program, Rep, Site, SiteFrame, Stmt, Var, VarId,
 };
-use crate::{Docstring, Error, Unsupported};
+use crate::{Docstring, Error, Options, Unsupported};
 use capture::Captures;
 use class::{Classes, MethodKind};
 use doctest::{DoctestScope, Tests};
@@ -72,6 +72,7 @@ pub(crate) fn lower(
     file: File,
     path: &str,
     tests: Option<(&[Docstring], &[String], bool)>,
+    options: Options,
 ) -> Result<Program, Error> {
     let main = Loaded::new(db, file);
     let prelude = prelude::load(db, file);
@@ -93,6 +94,7 @@ pub(crate) fn lower(
     let lowering = Lowering {
         unit: Cell::new(&unit),
         tests,
+        options,
         prelude: &prelude,
         extended,
         intrinsics: prelude::intrinsics(db, file),
@@ -408,6 +410,8 @@ struct Lowering<'a, 'db> {
     unit: Cell<&'a Unit<'a, 'db>>,
     /// The doctests of a program that tests its file.
     tests: Option<Tests<'a>>,
+    #[expect(dead_code, reason = "the copy of a function with *args reads it")]
+    options: Options,
     /// The modules of the prelude.
     prelude: &'a [Unit<'a, 'db>],
     /// The generic classes of the prelude that another class of the

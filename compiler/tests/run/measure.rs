@@ -105,8 +105,13 @@ fn measure_level_0() {
     let time = (0..RUNS)
         .map(|_| {
             let start = Instant::now();
-            let module = compiler::compile(&checked.db, checked.file, "level_0.py")
-                .expect("the program to compile");
+            let module = compiler::compile(
+                &checked.db,
+                checked.file,
+                "level_0.py",
+                compiler::Options::default(),
+            )
+            .expect("the program to compile");
             let elapsed = start.elapsed();
             size = module.bytes.len();
             elapsed
@@ -130,7 +135,12 @@ fn measure_corpus() {
         };
         let path = file.to_str().expect("a path in utf-8");
         let start = Instant::now();
-        let compiled = compiler::compile(&checked.db, checked.file, path);
+        let compiled = compiler::compile(
+            &checked.db,
+            checked.file,
+            path,
+            compiler::Options::default(),
+        );
         let elapsed = start.elapsed();
         if let Ok(module) = compiled {
             files += 1;
