@@ -2596,6 +2596,177 @@ que o desenho deles precisa resolver:
   olhar o nome. O `check_annotations` também serve ao valor de um alias
   de tipo e às bases de um `TypedDict`, que rodam mesmo com o import.
 
+### O item 43
+
+O pygments usa do item três coisas. Um método ligado de um objeto do
+programa como valor, em `translate = self._translate_parts` do
+`HtmlFormatter` e em `self._make_setting(self.set_test_template)` do
+lexer do Robot Framework. Um builtin como função do `map`, em
+`map(str, allowed)` do `util`. Um método de `str` como função do `map`,
+em `map(str.lower, KEYWORDS)` do lexer do Postgres. Ele não usa o
+`repr`, o `id`, o `hash` nem o `print` de uma função, e nenhuma classe
+dele define `__call__`. O item entra só com as três coisas, como o item
+41, e o resto vai para "Fora do item".
+
+#### O método ligado
+
+`obj.m`, com `obj` um objeto de uma classe do programa e `m` um método
+de instância, fora da posição de chamada, dá um valor `Rep::Func` com a
+assinatura de `m` sem o `self`. Hoje o `rep_of` não tem braço para o
+`Shape::BoundMethod`, e o acesso cai em "this attribute of an object".
+O braço novo vale só quando o `obj` tem a `Rep::Object` de uma classe
+do programa, ou a `ObjectOrNone`, que passa pelo `not_none` como no
+`call_method`, para que o `None` lance o `AttributeError` no acesso. O
+acesso entra no `object_attribute`, antes do `field_of`. O mesmo shape
+vem de `a.c` de um `classmethod`, de `xs.append` e de `s.lower`, que
+ficam recusados.
+
+O valor é um closure com o objeto como a captura 0. O código dele chama
+o `method_slot` de `m` na classe estática do `obj`, pelo
+`receiver.rep().class()`, com um `Expr::Call` como o do `value_of`. O
+slot despacha pelas subclasses, e o método confere o limite de recursão
+e tem o quadro do traceback. O CPython liga o método da classe exata do
+objeto no acesso, e a classe de um objeto não muda, então o slot dá o
+mesmo método na chamada. O objeto roda uma vez, no acesso, como no
+CPython. O código fica em cache por `(classe, m)`. Um campo com o nome
+de um método, que tomaria o lugar dele no objeto, o checker já recusa.
+
+O valor de um método ligado é visível ao programa, e o CPython dá
+`a.m == a.m` igual a `True`, `a.m is a.m` igual a `False` e
+`type(a.m)` igual a `method`. O closure de um método ligado ganha um
+tipo próprio, subtipo do closure da assinatura, com o nome do método
+como um `int` do nome internado além do objeto. Dois métodos ligados
+são iguais quando têm o mesmo objeto e o mesmo nome, porque a classe do
+objeto fixa o método. O `==` de duas `Rep::Func`, hoje uma comparação
+de referências, e o `==` de dois `Uniform` passam a testar esse
+subtipo, o que cobre a lista, o `in`, o `index` e o `__eq__` de uma
+dataclass com um campo `Callable`. O `type` de uma `Rep::Func` deixa de
+ser fixo e dá `method` para esse subtipo.
+
+Ficam recusados, com "a method of this kind as a value": um método com
+default, com parâmetro só nomeado, com `*args` ou com `**kwargs`, um
+método que pode devolver `NotImplemented`, um método especial, o
+`__init__`, um método de um membro de `IntEnum` ou de `StrEnum`, que têm
+a `Rep::Int` e a `Rep::Str`, e o `staticmethod` e o `classmethod` lidos
+por um objeto ou pela classe, que hoje caem em "this attribute". Um
+`obj` cujo valor é uma união ou um protocolo fica recusado com "a
+method of a value of these classes as a value", porque o valor de um
+protocolo espera a união fechada.
+
+#### O builtin como função do `map`
+
+Um builtin como valor só vale onde o valor não chega ao programa: a
+função do `map` com um iterável só, a do `filter` e o `key` do
+`sorted`, do `min`, do `max` e do `list.sort`. Ali o valor não pode ser
+comparado, guardado nem passado adiante, e por isso o `str` como função
+não precisa ser o objeto da classe `str`, que o CPython dá em
+`g = str; g is str`. O checker dá o mesmo `Shape::Class(str)` em
+`map(str, xs)` e em `print(int)`, e por isso a escolha fica num
+`func_arg` chamado nesses lugares (`consumer.rs`, `iterators.rs`). Um
+builtin num outro lugar, como `f = len` e `apply(str, 3)`, fica
+recusado com "this builtin as a value".
+
+O valor é uma função do prelude, escolhida pelo tipo estático do item
+do iterável, e convertida pelo `adapt_func` para o tipo que o lugar
+espera. As funções ficam num módulo novo, `values.py`, que entra no
+`FILES` do crate do prelude, com o nome do builtin, o tipo do
+parâmetro e o sufixo `_value`, como `int_of_str_value`. O nome do
+próprio builtin chamaria a função dentro do corpo. O caminho é o
+`prelude_named` seguido do `value_of`, que passa a `pub(super)`, porque
+o `func_value` só lê as funções do módulo.
+
+```python
+def str_value(x: object) -> str:
+    return str(x)
+
+
+def int_of_str_value(x: str) -> int:
+    return int(x)
+```
+
+O parâmetro da função tem de ter a rep do item, nunca uma mais
+estreita. Os tipos do `Callable` dos genéricos do prelude viram
+`Uniform`, e o `adapt_func` estreita o `Uniform` sem site, então um
+`int_of_str_value` sob `map(int, [1.5])` pararia o programa. A lista é
+esta, e um par fora dela fica recusado:
+
+- `str`, `repr` e `bool` de qualquer item, com `object`;
+- `len` de `str`, `list`, `tuple`, `dict` e `set`;
+- `abs` de `int` e `float`;
+- `int` e `float` de `str`, `int` e `float`;
+- `ord` de `str` e `chr` de `int`.
+
+O `hash` fica de fora, porque devolve a `Rep::Hash` e o CPython sorteia
+o `hash` de uma `str`. O `map` com dois iteráveis, como
+`map(int, xs, bases)`, fica recusado. A função do prelude não tem
+quadro no traceback, como o builtin do CPython, e o teste confere o
+traceback de `list(map(int, ["x"]))`, de `ord("ab")` pelo `map` e de um
+`sorted` com `key=len`.
+
+#### O método de `str` como função do `map`
+
+`str.lower`, nos mesmos lugares, vira o valor da função `lower` de
+`str.py` do prelude, que já recebe a string como primeiro parâmetro.
+Hoje o acesso cai no `class_value_attribute`, pelo braço do
+`Shape::Class` em `expr.rs`, e o `func_arg` vem antes. Ficam recusados,
+com "this method of str as a value", o `join`, que o `bound_call` trata
+à parte, um método com default, como `strip`, um método genérico, e um
+método cuja função no prelude tem um parâmetro mais estreito que o
+stub, como o `startswith` com tupla. O `s.lower` como valor, o
+`str.lower` fora desses lugares e o método de `int`, de `float`, de
+`list` e de `dict` ficam recusados com "a method of this type as a
+value".
+
+#### O resultado mais largo
+
+A atribuição `f: Callable[[int], int | None] = dobro` já funciona, com
+`f is dobro` igual a `True`. O item traz o teste dela, que faltava,
+num módulo, numa função e como argumento.
+
+#### Fora do item
+
+- O `repr`, o `str`, o `print`, o `id` e o `hash` de uma função e de um
+  método ligado. Já são recusados, e ficam na tabela "O que fica de
+  fora", porque o pygments não os usa.
+- O objeto com `__call__` como `Callable`, com o `Protocol` com
+  `__call__` e a união fechada, depois do item 44.
+- A chamada de um builtin por um valor de classe, como `t = type(x)` e
+  `t("3")`, com o `**options` da chamada por valor de classe no item 44.
+- O builtin e o método de `str` como valor fora da função do `map`, do
+  `filter` e do `key`, o método de um objeto do prelude e o método de
+  um valor de união ou de protocolo.
+
+#### Os testes
+
+Com o CPython como oráculo:
+
+- o método ligado guardado numa variável, num campo e numa lista,
+  passado a uma função como `self.m`, com uma subclasse que sobrescreve
+  o método, um objeto que roda uma vez com efeito, e um receptor
+  estreitado de `A | None`;
+- o método ligado de uma dataclass, de um `NamedTuple` e de um membro
+  de `Enum`;
+- o `==`, o `is`, o `in`, o `==` de listas e de dataclasses e o `type`
+  de métodos ligados, e o `bool` e o `if` de uma função;
+- o `map`, o `filter` e o `key` com cada par da lista, e os tracebacks;
+- o `map(str.lower, xs)`;
+- o resultado mais largo.
+
+Um teste de recusas com cada mensagem nova, no lugar dela, e um com as
+operações já recusadas sobre uma função, como o f-string, o `hash`, o
+`sorted` sem `key` e o `__name__`. As sondas `bound_method_ann`,
+`bound_method_value`, `key_len` e `l0_sorted_keylen` passam de
+`Unsupported` para o que o CPython dá.
+
+#### Os commits
+
+1. `compiler: test a function value with a wider result`
+2. `compiler: lower a bound method of a program class as a value`, com
+   o subtipo, o `==` e o `type`.
+3. `compiler: lower a builtin as the function of map and filter`, com o
+   `values.py` e o `key`.
+4. `compiler: lower a method of str as the function of map`
+
 ## Testes
 
 - Cada parte traz os testes do que compila, em `compiler/tests/run/`, com
