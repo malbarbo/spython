@@ -869,6 +869,23 @@ fn a_builtin_as_a_value_in_these_places_is_unsupported() {
     }
 }
 
+/// A method of `str` read on the class is the function of `map` or of
+/// `filter`, or a `key`, that calls the method on each item.
+#[test]
+fn a_method_of_str_is_the_function_of_map() {
+    same_as_cpython(
+        "a_method_of_str_is_the_function_of_map",
+        indoc! {"
+            KEYWORDS = ('SELECT', 'From', 'where')
+            ws = ['Ana', 'bia', '42', ' x ']
+            print(list(map(str.lower, KEYWORDS)), set(map(str.upper, ws)))
+            print(list(filter(str.isdigit, ws)), sorted(ws, key=str.lower))
+            print(max(ws, key=str.upper), list(map(str.title, ws)))
+            print(','.join(map(str.casefold, ws)))
+        "},
+    );
+}
+
 #[test]
 fn a_method_of_str_as_a_value_in_these_forms_is_unsupported() {
     for (body, what, at) in [
@@ -878,9 +895,34 @@ fn a_method_of_str_as_a_value_in_these_forms_is_unsupported() {
             "str.lower",
         ),
         (
+            "print(list(map(str.strip, ws)))",
+            "this method of str as a value",
+            "str.strip",
+        ),
+        (
+            "print(list(map(str.split, ws)))",
+            "this method of str as a value",
+            "str.split",
+        ),
+        (
+            "print(list(map(str.join, ws, [ws, ws])))",
+            "this method of str as a value",
+            "str.join",
+        ),
+        (
+            "print(list(map(str.startswith, ws, ws)))",
+            "this method of str as a value",
+            "str.startswith",
+        ),
+        (
             "print(list(map(int.bit_length, ns)))",
             "a method of this type as a value",
             "int.bit_length",
+        ),
+        (
+            "g = 'a'.upper",
+            "a method of this type as a value",
+            "'a'.upper",
         ),
     ] {
         let source = formatdoc! {"

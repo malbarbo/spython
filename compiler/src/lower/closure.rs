@@ -495,6 +495,13 @@ impl<'a> Lowering<'a, '_> {
     /// of the items, since the value never reaches the program, which
     /// would see that `str` as a function is not the class `str`.
     pub(super) fn func_arg(&self, node: &ast::Expr, item: Option<Shape>) -> Result<Expr, Error> {
+        if let ast::Expr::Attribute(attr) = node
+            && let Some(Shape::Class(class)) = expr_shape(self.model(), &*attr.value)
+            && self.is_builtin_class(&class)
+            && class.name == "str"
+        {
+            return self.str_method_value(attr, item);
+        }
         let Some(builtin) = self.builtin_name(node) else {
             return self.expr(node);
         };
@@ -510,6 +517,34 @@ impl<'a> Lowering<'a, '_> {
             .expect("a module of the prelude");
         let found = self.prelude_for(node, unit, &name, &[rep], &[param(0, rep)])?;
         let (func, _) = found.expect("a function of values");
+        Ok(self.value_of(func))
+    }
+
+    /// The value of `attr`, a method of `str` read on the class, as the
+    /// function of `map` or of `filter`, or as a `key`, for items of the
+    /// type `item`. It is the function of the method in the prelude, which
+    /// takes the `str` first. The compiler takes a method whose function
+    /// has the `str` as its one parameter, without a default.
+    fn str_method_value(
+        &self,
+        attr: &ast::ExprAttribute,
+        item: Option<Shape>,
+    ) -> Result<Expr, Error> {
+        let unit = self.prelude_unit("str").expect("a module of the prelude");
+        let name = attr.attr.as_str();
+        // `join` takes an iterable that the call of the method converts.
+        let plain = name != "join"
+            && item.is_some_and(|item| self.rep_of(Some(item)) == Some(Rep::Str))
+            && unit.defs.get(name).is_some_and(|def| {
+                def.type_params.is_none()
+                    && params_of(def).count() == 1
+                    && params_of(def).all(|param| param.default().is_none())
+            });
+        if !plain {
+            return Err(unsupported(attr, "this method of str as a value"));
+        }
+        let found = self.prelude_for(attr, unit, name, &[Rep::Str], &[param(0, Rep::Str)])?;
+        let (func, _) = found.expect("a function of str");
         Ok(self.value_of(func))
     }
 
