@@ -368,6 +368,13 @@ impl Lowering<'_, '_> {
         }
     }
 
+    /// A new tuple of `class`, a copy of `Tuple`, with `items`, whose values
+    /// run in order.
+    pub(super) fn copy_of_items(&self, class: ClassId, items: Vec<Expr>) -> Expr {
+        let array = self.copy_array(class);
+        self.copy_with(class, Expr::Array { array, items })
+    }
+
     /// A new tuple of `class`, a copy of `Tuple`, with `items`, an array of
     /// its items.
     fn copy_with(&self, class: ClassId, items: Expr) -> Expr {

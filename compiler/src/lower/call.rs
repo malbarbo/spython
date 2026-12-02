@@ -1,5 +1,7 @@
 //! Calls of the functions of the module and of the builtins.
 
+use std::mem::take;
+
 use ruff_db::files::File;
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
@@ -13,7 +15,7 @@ use super::class::{generated_call, param};
 use super::expr::float_value;
 use super::iterators::builtin_collection;
 use super::structural::Method;
-use super::{Lowering, Sig, Unit, params_of, read, read_held, unsupported};
+use super::{Fill, Lowering, Sig, Unit, params_of, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{
@@ -359,7 +361,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The arguments of `call` in the order of the call, and the argument
     /// of each parameter of `sig`, or `None` when each parameter takes the
     /// argument in its place. Without the `bindings` of the checker, a
-    /// keyword argument goes to the parameter of its name.
+    /// keyword argument goes to the parameter of its name. The arguments of
+    /// `*args` are the last positional ones, and they make one tuple in
+    /// the place of the first, since a keyword argument comes after them.
     pub(super) fn arguments(
         &self,
         call: &ast::ExprCall,
@@ -380,10 +384,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<(Vec<Expr>, Option<Vec<u32>>), Error> {
         let mut order: Vec<Option<u32>> = sig.params.iter().map(|_| None).collect();
         let mut args = Vec::new();
+        let rest = sig.fills.iter().position(|fill| *fill == Fill::Rest);
+        let mut items = Vec::new();
         for (i, arg) in call.arguments.iter_source_order().enumerate() {
             let param = match (bindings, arg) {
+                (_, ast::ArgOrKeyword::Arg(ast::Expr::Starred(_))) => None,
+                (_, ast::ArgOrKeyword::Keyword(ast::Keyword { arg: None, .. })) => None,
                 (Some(bindings), _) => bindings.get(i).and_then(|binding| binding.parameter),
-                (None, ast::ArgOrKeyword::Arg(_)) => Some(i),
+                (None, ast::ArgOrKeyword::Arg(_)) => Some(rest.map_or(i, |rest| i.min(rest))),
                 (None, ast::ArgOrKeyword::Keyword(keyword)) => {
                     keyword.arg.as_ref().and_then(|name| {
                         params_of(sig.def.expect("a call of a function with a def")).position(
@@ -392,6 +400,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     })
                 }
             };
+            if let Some(rest) = rest.filter(|rest| param == Some(*rest)) {
+                let class = self.rest_class(sig, rest);
+                let item = self
+                    .coerce_item(value(i, arg.value())?, self.copy_item(class))
+                    .ok_or_else(|| unsupported(arg.value(), "an argument of this type"))?;
+                items.push(item);
+                continue;
+            }
+            if let Some(rest) = rest.filter(|_| !items.is_empty()) {
+                let tuple = self.copy_of_items(self.rest_class(sig, rest), take(&mut items));
+                push_arg(&mut order, rest, &mut args, tuple);
+            }
             let slot = param
                 .and_then(|param| Some((order.get_mut(param)?, sig.params.get(param)?)))
                 .filter(|(slot, _)| slot.is_none());
@@ -406,15 +426,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         // The `def` gives each default its value, and a call that finds the
         // function comes after the `def`.
-        for ((slot, fill), rep) in order.iter_mut().zip(&sig.fills).zip(&sig.params) {
-            if let (None, Some(var)) = (&slot, fill.default()) {
-                *slot = Some(u32::try_from(args.len()).expect("fewer than 2^32 arguments"));
-                args.push(Expr::Load {
-                    place: Place::Global(var),
+        for (param, (fill, rep)) in sig.fills.iter().zip(&sig.params).enumerate() {
+            if order.get(param).is_some_and(Option::is_some) {
+                continue;
+            }
+            let value = match fill {
+                Fill::Required => continue,
+                Fill::Default(var) => Expr::Load {
+                    place: Place::Global(*var),
                     rep: *rep,
                     check: None,
-                });
-            }
+                },
+                Fill::Rest => self.copy_of_items(self.rest_class(sig, param), take(&mut items)),
+            };
+            push_arg(&mut order, param, &mut args, value);
         }
         let order: Vec<u32> = order
             .into_iter()
@@ -422,6 +447,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .ok_or_else(|| unsupported(call, "a call with these arguments"))?;
         let in_place = order.iter().map(|arg| *arg as usize).eq(0..args.len());
         Ok((args, (!in_place).then_some(order)))
+    }
+
+    /// The class of the tuple of `*args`, the parameter `rest` of `sig`.
+    fn rest_class(&self, sig: &Sig<'a, '_>, rest: usize) -> ClassId {
+        sig.params
+            .get(rest)
+            .and_then(|rep| self.tuple_copy(*rep))
+            .expect("*args holds a tuple")
     }
 
     pub(super) fn print(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
@@ -1247,4 +1280,13 @@ fn holds_function(shape: &Shape) -> bool {
         }
         _ => false,
     }
+}
+
+/// Pushes `value`, the argument of the parameter `param`, to `args`, and
+/// its place to `order`.
+fn push_arg(order: &mut [Option<u32>], param: usize, args: &mut Vec<Expr>, value: Expr) {
+    if let Some(slot) = order.get_mut(param) {
+        *slot = Some(u32::try_from(args.len()).expect("fewer than 2^32 arguments"));
+    }
+    args.push(value);
 }

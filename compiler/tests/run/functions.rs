@@ -641,3 +641,152 @@ fn a_def_with_positional_only_parameters_binds_its_arguments() {
         "},
     );
 }
+
+#[test]
+fn a_def_with_args_takes_the_extra_positional_arguments_as_a_tuple() {
+    same_as_cpython(
+        "a_def_with_args_takes_the_extra_positional_arguments_as_a_tuple",
+        indoc! {"
+            def soma(*xs: int) -> int:
+                total = 0
+                for x in xs:
+                    total += x
+                return total
+
+            def junta(sep: str, *partes: str, fim: str = '.') -> str:
+                return sep.join(partes) + fim
+
+            def mostra(primeiro: object, *resto: object) -> None:
+                print(primeiro, resto, len(resto), type(resto).__name__)
+
+            def efeito(n: int) -> int:
+                print('efeito', n)
+                return n
+
+            def ordem(a: int, *xs: int, k: int) -> None:
+                print(a, xs, k)
+
+            print(soma(), soma(1), soma(1, 2, 3))
+            print(junta('-'), junta('-', 'a'), junta('-', 'a', 'b', fim='!'))
+            mostra(1)
+            mostra(1, 'a', 2.5, None, [3])
+            ordem(efeito(1), efeito(2), efeito(3), k=efeito(4))
+            ordem(efeito(1), k=efeito(2))
+
+            class P:
+                def __init__(self, *xs: int) -> None:
+                    self.xs = xs
+
+                def mais(self, *ys: int) -> tuple[int, ...]:
+                    return self.xs + ys
+
+                @classmethod
+                def de(cls, *xs: int) -> 'P':
+                    return cls(len(xs), 0)
+
+                @staticmethod
+                def conta(*xs: str) -> int:
+                    return len(xs)
+
+            class Q(P):
+                def __init__(self, a: int, *xs: int) -> None:
+                    super().__init__(a, len(xs))
+
+                def mais(self, *ys: int) -> tuple[int, ...]:
+                    return ys
+
+            p = P(1, 2)
+            print(p.xs, P().xs, p.mais(), p.mais(3, 4), P.conta('a', 'b'), P.de(1, 2, 3).xs)
+            q: P = Q(5, 6)
+            print(q.xs, q.mais(7, 8))
+        "},
+    );
+}
+
+#[test]
+fn a_call_binds_its_extra_arguments_to_args_without_the_checker() {
+    same_as_cpython(
+        "a_call_binds_its_extra_arguments_to_args_without_the_checker",
+        indoc! {"
+            def f(a: int = 1, *xs: int) -> str:
+                return f'{a} {xs}'
+
+            def usa() -> None:
+                print(f(), f(5), f(5, 6, 7))
+
+            usa()
+
+            def f(a: int = 1, *xs: int) -> str:
+                return f'outro {a} {len(xs)}'
+
+            usa()
+
+            def conta(n: int, *acc: int) -> tuple[int, ...]:
+                if n == 0:
+                    return acc
+                return conta(n - 1, n)
+
+            print(conta(0), conta(0, 1, 2), conta(3))
+        "},
+    );
+}
+
+#[test]
+fn a_def_with_args_outside_what_the_compiler_covers_is_unsupported() {
+    let cases = [
+        (
+            indoc! {"
+                def f(*xs: int) -> int:
+                    return len(xs)
+
+                g = f
+            "},
+            "a function with *args as a value",
+        ),
+        (
+            indoc! {"
+                def f() -> None:
+                    def g(*xs: int) -> int:
+                        return len(xs)
+
+                    print(g(1))
+            "},
+            "*args in a def inside a function",
+        ),
+        (
+            indoc! {"
+                def f(*xs: int) -> int:
+                    return len(xs)
+
+                ys = [1, 2]
+                print(f(*ys))
+            "},
+            "a call with these arguments",
+        ),
+        (
+            indoc! {"
+                class A:
+                    def m(self, xs: tuple[int, ...]) -> int:
+                        return len(xs)
+
+                class B(A):
+                    def m(self, *xs: int) -> int:  # ty: ignore[invalid-method-override]
+                        return len(xs)
+            "},
+            "an override with other parameters or result",
+        ),
+        (
+            indoc! {"
+                class A:
+                    def __add__(self, *xs: int) -> int:
+                        return len(xs)
+
+                print(A() + 1)
+            "},
+            "a method of an operator other than (self, other)",
+        ),
+    ];
+    for (source, what) in cases {
+        assert_eq!(unsupported(source), what, "{source}");
+    }
+}

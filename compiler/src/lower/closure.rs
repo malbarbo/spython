@@ -10,7 +10,7 @@ use super::class::{Method, MethodKind, is_special, param};
 use super::name_error::free_variable;
 use super::prelude::builtin_module;
 use super::{
-    Lowering, ParamKind, Scope, ScopeCapture, Vars, check_params, check_self, params_of,
+    Fill, Lowering, ParamKind, Scope, ScopeCapture, Vars, check_params, check_self, params_of,
     unsupported,
 };
 use crate::Error;
@@ -287,13 +287,23 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn func_value(&self, name: &ast::ExprName) -> Result<Expr, Error> {
         let id = name.id.as_str();
         let redefined = self.funcs.borrow().redefined.get(id).cloned();
+        let funcs = match &redefined {
+            Some((_, defs)) => defs.clone(),
+            None => vec![
+                *self
+                    .funcs
+                    .borrow()
+                    .names
+                    .get(id)
+                    .expect("a function of the module"),
+            ],
+        };
+        // The type of a function value has no `*args`.
+        if (funcs.iter()).any(|func| self.funcs.borrow().get(*func).fills.contains(&Fill::Rest)) {
+            return Err(unsupported(name, "a function with *args as a value"));
+        }
         let Some((current, defs)) = redefined else {
-            let func = *self
-                .funcs
-                .borrow()
-                .names
-                .get(id)
-                .expect("a function of the module");
+            let func = *funcs.first().expect("a function of the module");
             let value = self.value_of(func);
             return self.after(Binding::Func(func), name, value);
         };
@@ -649,7 +659,8 @@ fn lambda_params(lambda: &ast::ExprLambda) -> Result<Vec<&ast::Identifier>, Erro
         return Ok(Vec::new());
     };
     check_params(parameters)?;
-    if !parameters.posonlyargs.is_empty()
+    if parameters.vararg.is_some()
+        || !parameters.posonlyargs.is_empty()
         || !parameters.kwonlyargs.is_empty()
         || parameters.args.iter().any(|param| param.default.is_some())
     {

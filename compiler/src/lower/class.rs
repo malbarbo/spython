@@ -33,7 +33,7 @@ use super::name_error::may_suggest;
 use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;
 use super::{
-    Comprehension, Fill, HashSet, Held, Lowering, Scope, Sig, TypeArg, Unit, Vars, fill,
+    Comprehension, Fill, HashSet, Held, Lowering, ParamKind, Scope, Sig, TypeArg, Unit, Vars, fill,
     func_params, params_of, read, read_held, unsupported,
 };
 use crate::Error;
@@ -2046,15 +2046,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// a class that the class of `method` descends from, in a call through
     /// a value of that class. The call binds the arguments by the
     /// parameters of `overridden`, so both have the same parameters, of
-    /// the same reps, without defaults, whose values CPython takes from
-    /// the method that runs.
+    /// the same kinds and reps, without defaults, whose values CPython
+    /// takes from the method that runs.
     fn check_override(&self, method: Method<'a>, overridden: Method<'a>) -> Result<(), Error> {
         let funcs = self.funcs.borrow();
         let (ours, theirs) = (funcs.get(method.func()), funcs.get(overridden.func()));
         let names = |def: &ast::StmtFunctionDef| {
             params_of(def)
                 .skip(1)
-                .map(|param| param.name().to_string())
+                .map(|param| (param.name().to_string(), param.kind))
                 .collect::<Vec<_>>()
         };
         let defaults =
@@ -2122,7 +2122,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let name = method.def.name.as_str();
         let funcs = self.funcs.borrow();
         let sig = funcs.get(method.func());
-        let defaults = params_of(method.def).any(|param| param.default().is_some());
+        // A default or `*args` lets the count of the arguments vary, and an
+        // operator gives the same count each time.
+        let defaults = params_of(method.def)
+            .any(|param| param.default().is_some() || param.kind == ParamKind::Args);
         let unary = match name {
             "__neg__" | "__pos__" | "__invert__" | "__abs__" | "__reversed__" => Some(None),
             "__len__" => Some(Some(Rep::Int)),
@@ -4718,9 +4721,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (def, skip): (&ast::StmtFunctionDef, usize),
         checker: bool,
     ) -> Result<Vec<ArgBinding>, Error> {
-        let params: Vec<(&str, bool)> = params_of(def)
+        let params: Vec<(&str, ParamKind)> = params_of(def)
             .skip(skip)
-            .map(|param| (param.name().as_str(), param.takes_name()))
+            .map(|param| (param.name().as_str(), param.kind))
             .collect();
         self.bindings_by_name(call, &params, checker)
     }
@@ -4920,7 +4923,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .chain(declared.init_vars.iter().map(|(name, _, _)| name.clone()))
                 .collect()
         };
-        let params: Vec<(&str, bool)> = names.iter().map(|name| (name.as_str(), true)).collect();
+        let params: Vec<(&str, ParamKind)> = (names.iter())
+            .map(|name| (name.as_str(), ParamKind::Positional))
+            .collect();
         self.bindings_by_name(call, &params, checker)
     }
 
@@ -5387,19 +5392,21 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The bindings of the checker for the arguments of `call`, with the
     /// index of each parameter in `params`, which pair the name of each
-    /// parameter with whether an argument by name goes to it. The index of
-    /// the checker may count `self`, and the name finds the parameter. The
-    /// checker binds no argument of a call of an overloaded method, and
-    /// then a positional argument goes to the parameter in its place and a
-    /// keyword argument to the parameter of its name. Without `checker`, as
-    /// in an arm of a call of a class value, the arguments bind the same
-    /// way, as CPython binds them to the `__init__` of the class of the arm.
+    /// parameter with its kind. The index of the checker may count `self`,
+    /// and the name finds the parameter. The checker binds no argument of a
+    /// call of an overloaded method, and then a positional argument goes to
+    /// the parameter in its place, or to `*args` after the parameters that
+    /// a position fills, and a keyword argument to the parameter of its
+    /// name. Without `checker`, as in an arm of a call of a class value, the
+    /// arguments bind the same way, as CPython binds them to the `__init__`
+    /// of the class of the arm.
     fn bindings_by_name(
         &self,
         call: &ast::ExprCall,
-        params: &[(&str, bool)],
+        params: &[(&str, ParamKind)],
         checker: bool,
     ) -> Result<Vec<ArgBinding>, Error> {
+        let rest = params.iter().position(|(_, kind)| *kind == ParamKind::Args);
         let checked = match checker {
             true => call_bindings(self.model(), call),
             false => None,
@@ -5413,13 +5420,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     let (parameter, parameter_name) = match arg {
                         ast::ArgOrKeyword::Arg(ast::Expr::Starred(_)) => (None, None),
                         ast::ArgOrKeyword::Arg(_) => {
+                            let i = rest.map_or(i, |rest| i.min(rest));
                             (Some(i), params.get(i).map(|(name, _)| *name))
                         }
                         ast::ArgOrKeyword::Keyword(keyword) => {
                             let name = keyword.arg.as_ref().map(ast::Identifier::as_str);
-                            let parameter = params
-                                .iter()
-                                .position(|(param, by_name)| *by_name && Some(*param) == name);
+                            let parameter = params.iter().position(|(param, kind)| {
+                                kind.takes_name() && Some(*param) == name
+                            });
                             (parameter, name)
                         }
                     };
@@ -5436,10 +5444,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(bindings
             .into_iter()
             .map(|binding| ArgBinding {
-                parameter: binding
-                    .parameter_name
-                    .as_deref()
-                    .and_then(|param| params.iter().position(|(name, _)| *name == param)),
+                parameter: binding.parameter_name.as_deref().and_then(|bound| {
+                    (params.iter())
+                        .position(|(name, kind)| bound.strip_prefix(kind.prefix()) == Some(*name))
+                }),
                 parameter_name: binding.parameter_name,
                 parameter_shape: None,
             })

@@ -735,6 +735,9 @@ enum Fill {
     /// The variable of the module that holds the default, which the `def`
     /// gives its value.
     Default(VarId),
+    /// The tuple of the positional arguments after the ones that bind to
+    /// the parameters before it, as `*args` takes them.
+    Rest,
 }
 
 impl From<Option<VarId>> for Fill {
@@ -749,7 +752,7 @@ impl Fill {
     fn default(self) -> Option<VarId> {
         match self {
             Fill::Default(var) => Some(var),
-            Fill::Required => None,
+            Fill::Required | Fill::Rest => None,
         }
     }
 }
@@ -1384,6 +1387,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Declares the variable of `def`, a `def` inside a function, which
     /// holds a value of the function.
     fn declare_inner(&self, def: &'a ast::StmtFunctionDef) -> Result<(), Error> {
+        // The type of a function value has no `*args`.
+        if let Some(param) = params_of(def).find(|param| param.kind == ParamKind::Args) {
+            return Err(unsupported(&param, "*args in a def inside a function"));
+        }
         let (id, params, ret) = self.signature(def, None)?;
         let ty = self.func_type(params, ret);
         self.inner_defs.borrow_mut().insert(id, ty);
@@ -1469,8 +1476,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 if let Some(class) = receiver.filter(|_| i == 0) {
                     return Ok(Rep::Object(class));
                 }
+                // The checker gives `*args` the type of one item.
+                let shape = match param.kind {
+                    ParamKind::Args => Shape::TupleOf(Box::new(info.shape.clone())),
+                    _ => info.shape.clone(),
+                };
                 let rep = self
-                    .rep_of(Some(info.shape.clone()))
+                    .rep_of(Some(shape))
                     .ok_or_else(|| unsupported(&param, "a parameter of this type"))?;
                 check_self(param.name(), rep, &param)?;
                 Ok(rep)
@@ -2137,6 +2149,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Shape::Function(def) => {
                 let funcs = self.funcs.borrow();
                 let sig = funcs.get(*funcs.ids.get(&def)?);
+                if sig.fills.contains(&Fill::Rest) {
+                    return None;
+                }
                 let (params, ret) = (sig.params.clone(), sig.ret);
                 drop(funcs);
                 Some(Rep::Func(self.func_type(params, ret)))
@@ -2390,17 +2405,37 @@ struct Param<'a> {
     param: ast::AnyParameterRef<'a>,
 }
 
-impl<'a> Param<'a> {
-    /// Returns `true` if an argument by place goes to the parameter, and
-    /// not to `*args`, `false` otherwise.
+impl ParamKind {
+    /// Returns `true` if an argument by place goes to a parameter of the
+    /// kind, and not to `*args`, `false` otherwise.
     fn takes_position(self) -> bool {
-        matches!(self.kind, ParamKind::PositionalOnly | ParamKind::Positional)
+        matches!(self, ParamKind::PositionalOnly | ParamKind::Positional)
     }
 
-    /// Returns `true` if an argument by name goes to the parameter, and
-    /// not to `**kwargs`, `false` otherwise.
+    /// Returns `true` if an argument by name goes to a parameter of the
+    /// kind, and not to `**kwargs`, `false` otherwise.
     fn takes_name(self) -> bool {
-        matches!(self.kind, ParamKind::Positional | ParamKind::KeywordOnly)
+        matches!(self, ParamKind::Positional | ParamKind::KeywordOnly)
+    }
+
+    /// What the checker writes before the name of a parameter of the kind
+    /// in the bindings of a call.
+    fn prefix(self) -> &'static str {
+        match self {
+            ParamKind::Args => "*",
+            ParamKind::Kwargs => "**",
+            ParamKind::PositionalOnly | ParamKind::Positional | ParamKind::KeywordOnly => "",
+        }
+    }
+}
+
+impl<'a> Param<'a> {
+    fn takes_position(self) -> bool {
+        self.kind.takes_position()
+    }
+
+    fn takes_name(self) -> bool {
+        self.kind.takes_name()
     }
 
     fn name(self) -> &'a ast::Identifier {
@@ -2468,9 +2503,10 @@ fn func_params(def: &ast::StmtFunctionDef, classmethod: bool) -> impl Iterator<I
 /// The fill of `param`, a parameter of the rep `rep`. A default gets a new
 /// variable of the module in `vars`.
 fn fill(param: Param, rep: Rep, vars: &mut Vars) -> Fill {
-    match param.default() {
-        Some(_) => Fill::Default(vars.add_unnamed(rep)),
-        None => Fill::Required,
+    match (param.kind, param.default()) {
+        (ParamKind::Args, _) => Fill::Rest,
+        (_, Some(_)) => Fill::Default(vars.add_unnamed(rep)),
+        (_, None) => Fill::Required,
     }
 }
 
@@ -2602,9 +2638,9 @@ fn check_self(name: &str, rep: Rep, node: &impl Ranged) -> Result<(), Error> {
     }
 }
 
-/// Checks that `parameters` has no `*args` and no `**kwargs`.
+/// Checks that `parameters` has no `**kwargs`.
 fn check_params(parameters: &ast::Parameters) -> Result<(), Error> {
-    if parameters.vararg.is_some() || parameters.kwarg.is_some() {
+    if parameters.kwarg.is_some() {
         return Err(unsupported(parameters, "these parameters"));
     }
     Ok(())
