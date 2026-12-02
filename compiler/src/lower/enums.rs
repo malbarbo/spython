@@ -109,6 +109,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some((*id, member))
         });
         let Some((class, member)) = member else {
+            if self.is_builtin_class(class)
+                && let Some(Shape::Function(_)) = expr_shape(self.model(), attr)
+            {
+                return Err(unsupported(attr, "a method of this type as a value"));
+            }
             return Err(unsupported(attr, "this attribute of a class"));
         };
         Ok(Expr::after(self.expr(value)?, Expr::member(class, member)))
