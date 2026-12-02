@@ -4612,14 +4612,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         method: Method<'a>,
         func: FuncId,
     ) -> Result<Expr, Error> {
-        // The checker gives the call the declared result, and the method
-        // may give `NotImplemented` in its place.
-        if self.gives_not_implemented(method.func()) {
-            return Err(unsupported(
-                call,
-                "a call of a method that may give NotImplemented",
-            ));
-        }
+        self.check_not_implemented(call, method)?;
         let bindings = self.param_bindings(call, (method.def, 1), true)?;
         self.call_self(call, receiver, func, None, &bindings)
     }
@@ -4635,14 +4628,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
         receiver: Expr,
         method: Method<'a>,
     ) -> Result<Expr, Error> {
+        self.check_not_implemented(call, method)?;
+        let bindings = self.param_bindings(call, (method.def, 1), false)?;
+        self.self_call(call, receiver, method.func(), None, &bindings)
+    }
+
+    /// Refuses `call`, a call of `method`, when the method may give
+    /// `NotImplemented`. The checker gives the call the declared result,
+    /// and the method may give `NotImplemented` in its place.
+    fn check_not_implemented(&self, call: &ast::ExprCall, method: Method<'a>) -> Result<(), Error> {
         if self.gives_not_implemented(method.func()) {
             return Err(unsupported(
                 call,
                 "a call of a method that may give NotImplemented",
             ));
         }
-        let bindings = self.param_bindings(call, (method.def, 1), false)?;
-        self.self_call(call, receiver, method.func(), None, &bindings)
+        Ok(())
     }
 
     /// The call of `func`, a method, with `receiver` as `self` and the
