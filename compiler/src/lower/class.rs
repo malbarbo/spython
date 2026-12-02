@@ -1120,7 +1120,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // A decorator other than `dataclass` may make the class something
         // else, which the checker does not describe.
         let options = self.dataclass_decorator(def)?;
-        self.check_protocol_bases(def)?;
         self.check_class_object(def)?;
         let info = class_info(self.model(), def).ok_or_else(|| unsupported(def, "this class"))?;
         let mut base = self.program_base(def, &info, options)?;
@@ -6857,6 +6856,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         info: &ClassInfo,
         options: Option<Options>,
     ) -> Result<Option<ClassId>, Error> {
+        self.check_protocol_bases(def, &info.mro)?;
         let Some(arguments) = def.arguments.as_deref() else {
             return Ok(None);
         };

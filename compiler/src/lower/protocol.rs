@@ -5,8 +5,8 @@
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{
-    ClassId as CheckerClass, builtin_satisfies, class_info, class_object_satisfies, expr_shape,
-    satisfies,
+    ClassId as CheckerClass, Shape, builtin_satisfies, class_info, class_object_satisfies,
+    expr_shape, satisfies,
 };
 
 use super::class::{MethodKind, try_switch};
@@ -127,16 +127,25 @@ impl<'a> Lowering<'a, '_> {
         self.check_annotations(annotations)
     }
 
-    /// Refuses `def`, a class of the program, when a base of it is a
-    /// protocol.
-    pub(super) fn check_protocol_bases(&self, def: &ast::StmtClassDef) -> Result<(), Error> {
-        match def.bases().iter().find(|base| {
-            base.as_name_expr()
-                .is_some_and(|name| self.is_protocol_name(name.id.as_str()))
-        }) {
-            Some(base) => Err(unsupported(base, "a class with a Protocol as a base")),
-            None => Ok(()),
+    /// Refuses `def`, a class of the program, when a class of `mro`, the
+    /// classes that it descends from, is a protocol.
+    pub(super) fn check_protocol_bases(
+        &self,
+        def: &ast::StmtClassDef,
+        mro: &[CheckerClass],
+    ) -> Result<(), Error> {
+        if !mro.iter().any(|class| self.is_protocol(class)) {
+            return Ok(());
         }
+        let message = "a class with a Protocol as a base";
+        let is_protocol = |base: &&ast::Expr| match expr_shape(self.model(), *base) {
+            Some(Shape::Class(class)) => self.is_protocol(&class),
+            _ => false,
+        };
+        Err(match def.bases().iter().find(is_protocol) {
+            Some(base) => unsupported(base, message),
+            None => unsupported(def, message),
+        })
     }
 
     /// Refuses `def`, a class of the program, when its class object
