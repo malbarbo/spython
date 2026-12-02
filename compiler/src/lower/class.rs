@@ -7296,7 +7296,7 @@ pub(super) const COMPILED_SPECIAL: &[&str] = &[
 
 /// Returns `true` if `name` is the name of a special method, as `__eq__`
 /// is, `false` otherwise.
-fn is_special(name: &str) -> bool {
+pub(super) fn is_special(name: &str) -> bool {
     name.len() > 4 && name.starts_with("__") && name.ends_with("__")
 }
 

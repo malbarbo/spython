@@ -6,7 +6,7 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::capture::{free_names_of_def, free_names_of_lambda};
-use super::class::{Method, MethodKind, param};
+use super::class::{Method, MethodKind, is_special, param};
 use super::name_error::free_variable;
 use super::prelude::builtin_module;
 use super::{
@@ -476,12 +476,10 @@ impl<'a> Lowering<'a, '_> {
         if !program {
             return Err(unsupported(attr, "a method of this type as a value"));
         }
-        let name = method.def.name.as_str();
         let plain = method.kind == MethodKind::Instance
-            && !(name.starts_with("__") && name.ends_with("__"))
+            && !is_special(&method.def.name)
             && method.def.parameters.kwonlyargs.is_empty()
             && params_of(method.def).all(|param| param.default().is_none())
-            && !self.gives_not_implemented(method.func())
             && !self.is_int_enum(class)
             && !self.is_str_enum(class);
         if !plain {
