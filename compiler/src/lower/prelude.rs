@@ -943,12 +943,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Rep::Func(_) = rep {
             let mut stmts = Vec::new();
             let held = self.hold(&mut stmts, value);
-            let test = Expr::IfElse {
-                cond: Box::new(Expr::IsBound(Box::new(read(held)))),
-                then: Box::new(self.leaf_named(leaf, "method")),
-                else_: Box::new(self.leaf_named(leaf, "function")),
-            };
-            return Ok(Expr::block(stmts, test));
+            return Ok(Expr::block(stmts, self.func_class(leaf, read(held))));
         }
         let fixed = match rep {
             Rep::Int => Some("int"),
@@ -1018,9 +1013,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     _ => vec![give(self.leaf_named(leaf, primitive_name(primitive)))],
                 },
             ));
+            // A uniform value that is no object and no primitive is a function.
+            body.push(give(self.func_class(leaf, param(0, rep))));
+        } else {
+            body.push(Stmt::Unreachable);
         }
-        body.push(Stmt::Unreachable);
         body
+    }
+
+    /// What `leaf` gives for the class of `func`, a function or a bound
+    /// method.
+    fn func_class(&self, leaf: Leaf, func: Expr) -> Expr {
+        Expr::IfElse {
+            cond: Box::new(Expr::IsBound(Box::new(func))),
+            then: Box::new(self.leaf_named(leaf, "method")),
+            else_: Box::new(self.leaf_named(leaf, "function")),
+        }
     }
 
     /// What `leaf` gives for the builtin class `name`.

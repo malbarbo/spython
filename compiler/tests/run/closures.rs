@@ -642,6 +642,28 @@ fn a_bound_method_is_equal_to_a_method_of_the_same_object() {
     );
 }
 
+/// A function or a bound method held as an `object` keeps its class.
+#[test]
+fn the_class_of_a_function_held_as_an_object_is_its_type() {
+    same_as_cpython(
+        "the_class_of_a_function_held_as_an_object_is_its_type",
+        indoc! {"
+            class A:
+                def f(self) -> int:
+                    return 1
+
+
+            def g(x: int) -> int:
+                return x
+
+
+            xs: list[object] = [A().f, g, 1, 'a', None, A(), [1], (1, 2)]
+            for x in xs:
+                print(type(x), type(x).__name__)
+        "},
+    );
+}
+
 #[test]
 fn an_exception_in_a_bound_method_has_the_frame_of_the_method() {
     same_as_cpython(
