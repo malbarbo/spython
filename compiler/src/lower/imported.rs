@@ -143,7 +143,7 @@ impl Lowering<'_, '_> {
             return Err(unsupported(decorator, "this decorator of an overload"));
         }
         let defaults = params_of(def)
-            .filter_map(|param| param.default.as_deref())
+            .filter_map(|param| param.default())
             .map(|default| Ok(Stmt::Expr(self.expr(default)?)))
             .collect::<Result<_, Error>>()?;
         let annotations = params_of(def)

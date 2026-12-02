@@ -134,7 +134,7 @@ impl<'a> Lowering<'a, '_> {
         let sig = self.funcs.borrow().get(id).clone();
         func_params(def, sig.cls.is_some())
             .zip(&sig.defaults)
-            .filter_map(|(param, var)| Some((param.default.as_deref()?, (*var)?)))
+            .filter_map(|(param, var)| Some((param.default()?, (*var)?)))
             .map(|(default, var)| {
                 let rep = self.vars.borrow().get(var).rep;
                 let value = self

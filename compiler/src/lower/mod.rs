@@ -1310,7 +1310,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut vars = self.vars.borrow_mut();
         let defaults = params_of(def)
             .zip(&params)
-            .map(|(param, rep)| param.default.as_ref().map(|_| vars.add_unnamed(*rep)))
+            .map(|(param, rep)| param.default().map(|_| vars.add_unnamed(*rep)))
             .collect();
         let doctest = self.tests.as_ref().and_then(|tests| {
             tests
@@ -1412,7 +1412,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let parameters = &def.parameters;
         check_params(parameters)?;
         if let Some(param) = params_of(def).nth(MAX_PARAMS) {
-            return Err(unsupported(param, "a def with more than 1000 parameters"));
+            return Err(unsupported(&param, "a def with more than 1000 parameters"));
         }
         let first = parameters.args.first();
         if receiver.is_some() && first.is_none_or(|param| param.default.is_some()) {
@@ -1432,6 +1432,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         }
         let info = function_info(self.model(), def).ok_or_else(|| unsupported(def, "this def"))?;
+        // The parameters zip with the ones of the checker by position.
+        debug_assert_eq!(params_of(def).count(), info.params.len(), "{}", def.name);
         let params = func_params(def, classmethod)
             .zip(info.params.iter().skip(usize::from(classmethod)))
             .enumerate()
@@ -1441,8 +1443,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
                 let rep = self
                     .rep_of(Some(info.shape.clone()))
-                    .ok_or_else(|| unsupported(param, "a parameter of this type"))?;
-                check_self(param.name(), rep, param)?;
+                    .ok_or_else(|| unsupported(&param, "a parameter of this type"))?;
+                check_self(param.name(), rep, &param)?;
                 Ok(rep)
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -1573,7 +1575,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut locals = HashSet::new();
         let mut order = Vec::new();
         for (param, rep) in func_params(def, classmethod).zip(params) {
-            let name = param.parameter.name.as_str();
+            let name = param.name().as_str();
             vars.add(name, *rep);
             locals.insert(name.to_owned());
             order.push(name);
@@ -1650,9 +1652,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Finds what the functions inside `def` capture from it, and puts each
     /// variable that needs one in a cell.
     fn declare_cells(&self, def: &ast::StmtFunctionDef) -> Result<(), Error> {
-        let params: Vec<&str> = params_of(def)
-            .map(|param| param.parameter.name.as_str())
-            .collect();
+        let params: Vec<&str> = params_of(def).map(|param| param.name().as_str()).collect();
         let mut scope = self.scope.borrow_mut();
         let scope = scope.as_mut().expect("the scope of the function");
         let inner = capture::captures(&params, &def.body, &|name| scope.is_local(name));
@@ -2351,20 +2351,83 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 }
 
-/// The parameters of `def` in the order of the arguments of a call of the
-/// function, which is the order of the checker and of a frame of CPython.
-/// A keyword-only parameter comes after the others.
-fn params_of(def: &ast::StmtFunctionDef) -> impl Iterator<Item = &ast::ParameterWithDefault> {
+/// The kind of a parameter of a `def`, in the order of the checker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ParamKind {
+    PositionalOnly,
+    Positional,
+    Args,
+    KeywordOnly,
+    Kwargs,
+}
+
+/// A parameter of a `def` together with its kind.
+#[derive(Debug, Clone, Copy)]
+struct Param<'a> {
+    kind: ParamKind,
+    param: ast::AnyParameterRef<'a>,
+}
+
+impl<'a> Param<'a> {
+    fn name(self) -> &'a ast::Identifier {
+        self.param.name()
+    }
+
+    fn default(self) -> Option<&'a ast::Expr> {
+        self.param.default()
+    }
+
+    fn annotation(self) -> Option<&'a ast::Expr> {
+        self.param.annotation()
+    }
+}
+
+impl Ranged for Param<'_> {
+    fn range(&self) -> TextRange {
+        self.param.range()
+    }
+}
+
+/// The parameters of `def` in the order of the checker, which is the order
+/// of the parameters in the `function_info` of the fork and in a frame of
+/// CPython. The positional-only parameters come first, then the others
+/// that a position fills, then `*args`, the keyword-only parameters and
+/// `**kwargs`.
+fn params_of<'a>(def: &'a ast::StmtFunctionDef) -> impl Iterator<Item = Param<'a>> {
     let parameters = &def.parameters;
-    parameters.args.iter().chain(&parameters.kwonlyargs)
+    let with_default = |kind| {
+        move |param| Param {
+            kind,
+            param: ast::AnyParameterRef::NonVariadic(param),
+        }
+    };
+    let variadic = |kind| {
+        move |param: &'a ast::Parameter| Param {
+            kind,
+            param: ast::AnyParameterRef::Variadic(param),
+        }
+    };
+    (parameters.posonlyargs.iter())
+        .map(with_default(ParamKind::PositionalOnly))
+        .chain(
+            parameters
+                .args
+                .iter()
+                .map(with_default(ParamKind::Positional)),
+        )
+        .chain(parameters.vararg.as_deref().map(variadic(ParamKind::Args)))
+        .chain(
+            parameters
+                .kwonlyargs
+                .iter()
+                .map(with_default(ParamKind::KeywordOnly)),
+        )
+        .chain(parameters.kwarg.as_deref().map(variadic(ParamKind::Kwargs)))
 }
 
 /// The parameters of `def` that its function takes. The function of a
 /// `classmethod` has no parameter for `cls`.
-fn func_params(
-    def: &ast::StmtFunctionDef,
-    classmethod: bool,
-) -> impl Iterator<Item = &ast::ParameterWithDefault> {
+fn func_params(def: &ast::StmtFunctionDef, classmethod: bool) -> impl Iterator<Item = Param<'_>> {
     params_of(def).skip(usize::from(classmethod))
 }
 

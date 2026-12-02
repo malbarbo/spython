@@ -16,8 +16,8 @@ use super::class::{generated_call, if_exact, param, switch};
 use super::enums::StrTest;
 use super::special::{class_pairs_body, same_pairs};
 use super::{
-    CopyArgs, Loaded, Lowering, Op, PreludeParams, Side, Sig, TypeArg, Unit, arg_rep, is_plain,
-    params_of, read, unsupported,
+    CopyArgs, Loaded, Lowering, Op, Param, PreludeParams, Side, Sig, TypeArg, Unit, arg_rep,
+    is_plain, params_of, read, unsupported,
 };
 use crate::Error;
 use crate::cpython::{Class, names};
@@ -428,7 +428,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .defs
             .get(name)
             .ok_or_else(|| unsupported(call, &format!("a call of this {what}")))?;
-        let params: Vec<&ast::ParameterWithDefault> = params_of(def).collect();
+        let params: Vec<Param> = params_of(def).collect();
         let bindings = call_bindings(self.model(), call)
             .ok_or_else(|| unsupported(call, "a call with these arguments"))?;
         // `join` makes a list of an iterable that is not a list first, as
@@ -482,7 +482,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         for (slot, param) in slots.iter_mut().zip(&params) {
             if slot.is_none() {
-                let default = param.default.as_deref().and_then(literal).ok_or_else(|| {
+                let default = param.default().and_then(literal).ok_or_else(|| {
                     unsupported(call, &format!("a call of this {what} with these arguments"))
                 })?;
                 *slot = Some(u32::try_from(args.len()).expect("fewer than 2^32 arguments"));

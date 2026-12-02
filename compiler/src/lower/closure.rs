@@ -10,7 +10,8 @@ use super::class::{Method, MethodKind, is_special, param};
 use super::name_error::free_variable;
 use super::prelude::builtin_module;
 use super::{
-    Lowering, Scope, ScopeCapture, Vars, check_params, check_self, params_of, unsupported,
+    Lowering, ParamKind, Scope, ScopeCapture, Vars, check_params, check_self, params_of,
+    unsupported,
 };
 use crate::Error;
 use crate::ir::{
@@ -102,8 +103,8 @@ impl<'a> Lowering<'a, '_> {
         if self.in_doctest() {
             return Err(unsupported(def, "a def in a doctest"));
         }
-        if let Some(param) = params_of(def).find(|param| param.default.is_some()) {
-            return Err(unsupported(param, "a default of a def inside a function"));
+        if let Some(param) = params_of(def).find(|param| param.default().is_some()) {
+            return Err(unsupported(&param, "a default of a def inside a function"));
         }
         // A `def` inside a function evaluates its annotations.
         let annotations = params_of(def)
@@ -476,8 +477,8 @@ impl<'a> Lowering<'a, '_> {
         }
         let plain = method.kind == MethodKind::Instance
             && !is_special(&method.def.name)
-            && method.def.parameters.kwonlyargs.is_empty()
-            && params_of(method.def).all(|param| param.default().is_none())
+            && params_of(method.def)
+                .all(|param| param.kind == ParamKind::Positional && param.default().is_none())
             && !self.is_int_enum(class)
             && !self.is_str_enum(class);
         if !plain {

@@ -2058,7 +2058,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .collect::<Vec<_>>()
         };
         let defaults =
-            |def: &ast::StmtFunctionDef| params_of(def).any(|param| param.default.is_some());
+            |def: &ast::StmtFunctionDef| params_of(def).any(|param| param.default().is_some());
         if defaults(method.def) || defaults(overridden.def) {
             return Err(unsupported(
                 method.def,
@@ -2122,7 +2122,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let name = method.def.name.as_str();
         let funcs = self.funcs.borrow();
         let sig = funcs.get(method.func());
-        let defaults = params_of(method.def).any(|param| param.default.is_some());
+        let defaults = params_of(method.def).any(|param| param.default().is_some());
         let unary = match name {
             "__neg__" | "__pos__" | "__invert__" | "__abs__" | "__reversed__" => Some(None),
             "__len__" => Some(Some(Rep::Int)),
@@ -2243,7 +2243,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(parameters, "a property with parameters"));
         }
         if kind == MethodKind::Setter
-            && (params_of(def).count() != 2 || params_of(def).any(|param| param.default.is_some()))
+            && (params_of(def).count() != 2
+                || params_of(def).any(|param| param.default().is_some()))
         {
             return Err(unsupported(
                 parameters,
@@ -2336,7 +2337,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let mut vars = self.vars.borrow_mut();
             func_params(def, method.kind == MethodKind::Class)
                 .zip(&params)
-                .map(|(param, rep)| param.default.as_ref().map(|_| vars.add_unnamed(*rep)))
+                .map(|(param, rep)| param.default().map(|_| vars.add_unnamed(*rep)))
                 .collect()
         };
         let func = self.funcs.borrow_mut().add(
