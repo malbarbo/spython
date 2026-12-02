@@ -5,7 +5,8 @@
 use std::collections::HashSet;
 
 use ruff_python_ast as ast;
-use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
+use ruff_python_ast::visitor::{Visitor, walk_except_handler, walk_expr, walk_pattern, walk_stmt};
+use ruff_text_size::{Ranged, TextRange};
 
 /// The name that `alias` binds, in a `from` import or not. `import a.b`
 /// binds `a`.
@@ -386,4 +387,231 @@ pub(super) fn named_in(expr: &ast::Expr) -> Vec<&ast::ExprNamed> {
     let mut named = Named(Vec::new());
     named.visit_expr(expr);
     named.0
+}
+
+/// The `for` statements of `body`, the body of a function whose `*args` is
+/// `rest`, that may run their body once for each item of `*args`, with the
+/// target read as the item. The target is a name that the function reads
+/// in the body of the `for` alone, outside any function, class or
+/// comprehension, and binds in the `for` alone. The body has no function,
+/// class or comprehension, and the function never binds `rest`.
+pub(super) fn item_loops(body: &[ast::Stmt], rest: &str) -> Vec<TextRange> {
+    let names = Uses::of(body);
+    if (names.iter()).any(|name| name.id == rest && name.binds) {
+        return Vec::new();
+    }
+    let mut loops = Loops(Vec::new());
+    loops.visit_body(body);
+    (loops.0.into_iter())
+        .filter(|f| matches!(&*f.iter, ast::Expr::Name(iter) if iter.id == rest))
+        .filter(|f| !f.is_async && !has_scope(&f.body))
+        .filter_map(|f| {
+            let ast::Expr::Name(target) = &*f.target else {
+                return None;
+            };
+            let inside = |range: TextRange| {
+                (f.body.first().zip(f.body.last())).is_some_and(|(first, last)| {
+                    first.start() <= range.start() && range.end() <= last.end()
+                })
+            };
+            let only_here = names
+                .iter()
+                .filter(|name| name.id == target.id)
+                .all(|name| {
+                    name.range == target.range
+                        || (!name.binds && !name.nested && inside(name.range))
+                });
+            only_here.then_some(f.range)
+        })
+        .collect()
+}
+
+/// The ranges of the reads of `name` in `body`.
+pub(super) fn reads_of(body: &[ast::Stmt], name: &str) -> Vec<TextRange> {
+    (Uses::of(body).into_iter())
+        .filter(|use_| use_.id == name && !use_.binds)
+        .map(|use_| use_.range)
+        .collect()
+}
+
+/// Returns `true` if `body`, the body of a loop, has a `break` or a
+/// `continue` of the loop, `false` otherwise.
+pub(super) fn jumps(body: &[ast::Stmt]) -> bool {
+    struct Jumps(bool);
+    impl<'a> Visitor<'a> for Jumps {
+        fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
+            match stmt {
+                ast::Stmt::Break(_) | ast::Stmt::Continue(_) => self.0 = true,
+                // A jump in the body of an inner loop goes to that loop, and
+                // one in its `else` goes to this one.
+                ast::Stmt::For(ast::StmtFor { orelse, .. })
+                | ast::Stmt::While(ast::StmtWhile { orelse, .. }) => self.visit_body(orelse),
+                ast::Stmt::FunctionDef(_) | ast::Stmt::ClassDef(_) => {}
+                _ => walk_stmt(self, stmt),
+            }
+        }
+        fn visit_expr(&mut self, _: &'a ast::Expr) {}
+    }
+    let mut jumps = Jumps(false);
+    jumps.visit_body(body);
+    jumps.0
+}
+
+/// Returns `true` if `body` has a function, a class, a `lambda` or a
+/// comprehension, `false` otherwise.
+fn has_scope(body: &[ast::Stmt]) -> bool {
+    struct Scopes(bool);
+    impl<'a> Visitor<'a> for Scopes {
+        fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
+            match stmt {
+                ast::Stmt::FunctionDef(_) | ast::Stmt::ClassDef(_) => self.0 = true,
+                _ => walk_stmt(self, stmt),
+            }
+        }
+        fn visit_expr(&mut self, expr: &'a ast::Expr) {
+            match expr {
+                ast::Expr::Lambda(_)
+                | ast::Expr::Generator(_)
+                | ast::Expr::ListComp(_)
+                | ast::Expr::SetComp(_)
+                | ast::Expr::DictComp(_) => self.0 = true,
+                _ => walk_expr(self, expr),
+            }
+        }
+    }
+    let mut scopes = Scopes(false);
+    scopes.visit_body(body);
+    scopes.0
+}
+
+/// The `for` statements of a body, out of its functions and classes.
+struct Loops<'a>(Vec<&'a ast::StmtFor>);
+
+impl<'a> Visitor<'a> for Loops<'a> {
+    fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
+        match stmt {
+            ast::Stmt::FunctionDef(_) | ast::Stmt::ClassDef(_) => {}
+            ast::Stmt::For(f) => {
+                self.0.push(f);
+                walk_stmt(self, stmt);
+            }
+            _ => walk_stmt(self, stmt),
+        }
+    }
+}
+
+/// A use of a name in a body.
+struct Use<'a> {
+    id: &'a str,
+    range: TextRange,
+    /// Whether the use binds the name, as a target, a `del`, a `global` or
+    /// a `nonlocal` does.
+    binds: bool,
+    /// Whether the use is in a function, a class, a `lambda` or a
+    /// comprehension inside the body.
+    nested: bool,
+}
+
+/// Each use of a name in a body, inner scopes included.
+struct Uses<'a> {
+    list: Vec<Use<'a>>,
+    depth: usize,
+}
+
+impl<'a> Uses<'a> {
+    fn of(body: &'a [ast::Stmt]) -> Vec<Use<'a>> {
+        let mut uses = Uses {
+            list: Vec::new(),
+            depth: 0,
+        };
+        uses.visit_body(body);
+        uses.list
+    }
+
+    fn push_names(&mut self, names: impl IntoIterator<Item = &'a ast::Identifier>) {
+        for name in names {
+            self.list.push(Use {
+                id: name.as_str(),
+                range: name.range,
+                binds: true,
+                nested: self.depth > 0,
+            });
+        }
+    }
+}
+
+impl<'a> Visitor<'a> for Uses<'a> {
+    fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
+        match stmt {
+            ast::Stmt::Global(global) => self.push_names(&global.names),
+            ast::Stmt::Nonlocal(nonlocal) => self.push_names(&nonlocal.names),
+            ast::Stmt::Import(ast::StmtImport { names, .. })
+            | ast::Stmt::ImportFrom(ast::StmtImportFrom { names, .. }) => {
+                self.push_names(
+                    names
+                        .iter()
+                        .map(|alias| alias.asname.as_ref().unwrap_or(&alias.name)),
+                );
+            }
+            ast::Stmt::FunctionDef(def) => {
+                // A parameter of an inner function binds the name there.
+                for param in def.parameters.iter() {
+                    self.list.push(Use {
+                        id: param.name().as_str(),
+                        range: param.name().range,
+                        binds: true,
+                        nested: true,
+                    });
+                }
+                self.depth += 1;
+                walk_stmt(self, stmt);
+                self.depth -= 1;
+            }
+            ast::Stmt::ClassDef(_) => {
+                self.depth += 1;
+                walk_stmt(self, stmt);
+                self.depth -= 1;
+            }
+            _ => walk_stmt(self, stmt),
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'a ast::Expr) {
+        match expr {
+            ast::Expr::Name(name) => self.list.push(Use {
+                id: name.id.as_str(),
+                range: name.range,
+                binds: !matches!(name.ctx, ast::ExprContext::Load),
+                nested: self.depth > 0,
+            }),
+            ast::Expr::Lambda(_)
+            | ast::Expr::Generator(_)
+            | ast::Expr::ListComp(_)
+            | ast::Expr::SetComp(_)
+            | ast::Expr::DictComp(_) => {
+                self.depth += 1;
+                walk_expr(self, expr);
+                self.depth -= 1;
+            }
+            _ => walk_expr(self, expr),
+        }
+    }
+
+    fn visit_except_handler(&mut self, handler: &'a ast::ExceptHandler) {
+        let ast::ExceptHandler::ExceptHandler(handler_) = handler;
+        self.push_names(&handler_.name);
+        walk_except_handler(self, handler);
+    }
+
+    fn visit_pattern(&mut self, pattern: &'a ast::Pattern) {
+        match pattern {
+            ast::Pattern::MatchAs(ast::PatternMatchAs { name, .. })
+            | ast::Pattern::MatchStar(ast::PatternMatchStar { name, .. }) => self.push_names(name),
+            ast::Pattern::MatchMapping(ast::PatternMatchMapping { rest, .. }) => {
+                self.push_names(rest);
+            }
+            _ => {}
+        }
+        walk_pattern(self, pattern);
+    }
 }

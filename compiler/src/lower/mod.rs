@@ -836,6 +836,16 @@ struct Scope {
     /// Whether a `return NotImplemented` of the body gives the singleton,
     /// in a method of an operator that may give it.
     not_implemented: bool,
+    items: Option<Items>,
+}
+
+/// The items of `*args` in a copy of a function with a parameter for each
+/// of them.
+struct Items {
+    /// The variable and the rep of each item.
+    vars: Vec<(VarId, Rep)>,
+    /// The `for` statements that run their body once for each item.
+    loops: Vec<TextRange>,
 }
 
 /// The comprehensions around the code that the lowering is in, in the
@@ -889,6 +899,7 @@ impl Scope {
             cls: None,
             frame: None,
             not_implemented: false,
+            items: None,
         }
     }
 
@@ -1652,6 +1663,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         });
         scope.frame = self.library_frame(def);
         scope.not_implemented = sig.declared.is_some();
+        scope.items = sig.rest_items.map(|(first, count, _)| {
+            let items = (first..first + count)
+                .map(|i| (VarId::new(i), *sig.params.get(i).expect("an item")))
+                .collect();
+            let rest = params_of(def).find(|param| param.kind == ParamKind::Args);
+            let rest = rest.expect("a def with *args").name().as_str();
+            Items {
+                vars: items,
+                loops: flow::item_loops(&def.body, rest),
+            }
+        });
         *self.scope.borrow_mut() = Some(scope);
         let rest = sig.rest_items.map(|rest| self.rest_tuple(def, sig, rest));
         let body = self.def_body(def, &bindings, sig.ret, sig.doctest)?;

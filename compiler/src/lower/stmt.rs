@@ -503,7 +503,78 @@ impl<'a> Lowering<'a, '_> {
         if f.is_async {
             return Err(unsupported(f, "this statement"));
         }
+        let items = (self.scope.borrow().as_ref())
+            .and_then(|scope| scope.items.as_ref())
+            .filter(|items| items.loops.contains(&f.range))
+            .map(|items| items.vars.clone());
+        // A body that the items do not fit, as `x + 1` for an item of
+        // `str` in a branch that never runs for it, goes back to the loop.
+        if let Some(items) = items
+            && let Ok(stmts) = self.for_items(f, &items)
+        {
+            return Ok(stmts);
+        }
         self.for_loop(&f.target, &f.iter, &mut || self.body(&f.body), &f.orelse)
+    }
+
+    /// `f`, a `for` over `*args` in a copy with a parameter for each item,
+    /// with the body once for each of `items`, where a read of the target
+    /// reads the item. Without a `break` or a `continue`, the bodies follow
+    /// one another, and otherwise a counter picks the body at each turn.
+    fn for_items(
+        &self,
+        f: &'a ast::StmtFor,
+        items: &[(crate::ir::VarId, Rep)],
+    ) -> Result<Vec<Stmt>, Error> {
+        let ast::Expr::Name(target) = &*f.target else {
+            unreachable!("a for over the items with a name as the target");
+        };
+        let reads = super::flow::reads_of(&f.body, target.id.as_str());
+        let mut bodies = Vec::new();
+        for (var, rep) in items {
+            let loads = reads.iter().map(|range| {
+                let load = Expr::Load {
+                    place: Place::Local(*var),
+                    rep: *rep,
+                    check: None,
+                };
+                (*range, load)
+            });
+            self.substitutes.borrow_mut().extend(loads);
+            let body = self.body(&f.body);
+            (self.substitutes.borrow_mut()).retain(|(range, _)| !reads.contains(range));
+            bodies.push(body?);
+        }
+        let else_ = self.body(&f.orelse)?;
+        if !super::flow::jumps(&f.body) {
+            return Ok(bodies.into_iter().flatten().chain(else_).collect());
+        }
+        let counter = self.hidden_var(Rep::Int);
+        let chosen = (bodies.into_iter().enumerate().rev()).fold(Vec::new(), |rest, (i, body)| {
+            let i = i32::try_from(i).expect("fewer than 2^31 items");
+            vec![Stmt::If {
+                cond: Expr::Compare(
+                    Box::new(Expr::Load {
+                        place: counter,
+                        rep: Rep::Int,
+                        check: None,
+                    }),
+                    vec![(CmpOp::Eq, Expr::Int(i))],
+                ),
+                then: body,
+                else_: rest,
+            }]
+        });
+        let count = i32::try_from(items.len()).expect("fewer than 2^31 items");
+        Ok(vec![Stmt::ForRange {
+            var: counter,
+            start: Expr::Int(0),
+            stop: Expr::Int(count),
+            step: Expr::Int(1),
+            body: chosen,
+            else_,
+            site: self.site(f.iter.range()),
+        }])
     }
 
     /// The iterator of a `for` with `target` over `seq`, the value of

@@ -286,3 +286,50 @@ fn a_step_of_zero_raises_value_error() {
         );
     }
 }
+
+/// A `for` over `*args` in a copy of a function for the shape of a call
+/// runs its body once for each item, with a `break`, a `continue` and an
+/// `else` as in a loop. A body that an item does not fit, in a branch that
+/// never runs for it, goes back to the loop over the tuple.
+#[test]
+fn a_for_over_star_args_runs_its_body_once_per_item() {
+    same_as_cpython(
+        "a_for_over_star_args_runs_its_body_once_per_item",
+        indoc! {r#"
+            def mostra(*xs: object) -> None:
+                s = ""
+                for x in xs:
+                    s = s + str(x) + " "
+                print(s)
+
+
+            def ate_none(*xs: object) -> str:
+                r = ""
+                for x in xs:
+                    if x is None:
+                        break
+                    if x == 0:
+                        continue
+                    r = r + "<" + str(x) + ">"
+                else:
+                    r = r + "fim"
+                return r
+
+
+            def tamanhos(*xs: object) -> int:
+                t = 0
+                for x in xs:
+                    if isinstance(x, str):
+                        t += len(x)
+                return t
+
+
+            mostra(1, "a", 2.5, [1], None)
+            mostra()
+            print(ate_none(1, "a", 0, 2.5))
+            print(ate_none(1, None, "b"))
+            print(ate_none())
+            print(tamanhos(1, "dois", 3, "quatro", True))
+        "#},
+    );
+}

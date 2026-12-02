@@ -2674,6 +2674,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             cls: None,
             frame: None,
             not_implemented: false,
+            items: None,
         });
         let body = self.class_statements(def, class, &fields, &defaults, &attributes);
         let scope = self.scope.take().expect("the scope of the class");
