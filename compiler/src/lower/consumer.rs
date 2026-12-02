@@ -317,8 +317,7 @@ impl Lowering<'_, '_> {
     }
 
     /// The type of the values that `min` or `max` of `args` compares, the
-    /// items of an iterable or the values themselves. Values of one rep
-    /// take the type of the first.
+    /// items of an iterable or the values themselves.
     fn values_item(&self, args: &[ast::Expr]) -> Option<Shape> {
         if let [arg] = args {
             return self.item_of(arg);
@@ -326,18 +325,6 @@ impl Lowering<'_, '_> {
         let shapes = (args.iter())
             .map(|arg| expr_shape(self.model(), arg))
             .collect::<Option<Vec<_>>>()?;
-        let rep = self.rep_of(shapes.first().cloned());
-        if shapes
-            .iter()
-            .all(|shape| self.rep_of(Some(shape.clone())) == rep)
-        {
-            // An int and a float have the same rep, and the function of the
-            // builtin for a float takes an int too.
-            if shapes.contains(&Shape::Float) {
-                return Some(Shape::Float);
-            }
-            return shapes.into_iter().next();
-        }
         Some(Shape::Union(shapes))
     }
 

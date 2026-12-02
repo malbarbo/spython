@@ -835,6 +835,9 @@ fn a_builtin_is_the_function_of_map_filter_and_key() {
             x = 1
             y = 2.5
             print(max(1, -2.5, key=abs), max(x, y, key=int), max(x, y, key=float))
+            nfs: list[int | float] = [3, -4.5, 1]
+            print(list(map(abs, nfs)), sorted(nfs, key=abs), min(nfs, key=float))
+            print(sorted((w + w for w in ws), key=len), sorted((n for n in ns), key=abs))
             ws.sort(key=len)
             print(ws)
             print(sorted(ss, key=str), sorted(vs, key=repr))

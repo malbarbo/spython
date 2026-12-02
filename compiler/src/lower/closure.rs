@@ -508,6 +508,7 @@ impl<'a> Lowering<'a, '_> {
         let unit = self
             .prelude_unit("values")
             .expect("a module of the prelude");
+        let item = item.map(|item| self.value_item(item));
         let rep = item.clone().and_then(|item| self.rep_of(Some(item)));
         let typed = item.as_ref().and_then(type_name);
         let names = std::iter::once(format!("{builtin}_value"))
@@ -522,6 +523,31 @@ impl<'a> Lowering<'a, '_> {
             }
         }
         Err(unsupported(node, "this builtin as a value"))
+    }
+
+    /// The type of the items of the type `item` for the function of a
+    /// builtin. A union whose types have one rep takes the type of the
+    /// first, or `float` when one is a `float`, since an `int` and a
+    /// `float` have the same rep and the function for a `float` takes an
+    /// `int` too.
+    fn value_item(&self, item: Shape) -> Shape {
+        let Shape::Union(shapes) = &item else {
+            return item;
+        };
+        let Some(first) = shapes.first() else {
+            return item;
+        };
+        let rep = self.rep_of(Some(first.clone()));
+        if !shapes
+            .iter()
+            .all(|shape| self.rep_of(Some(shape.clone())) == rep)
+        {
+            return item;
+        }
+        if shapes.contains(&Shape::Float) {
+            return Shape::Float;
+        }
+        first.clone()
     }
 
     /// The value of `attr`, a method of `str` read on the class, as the
