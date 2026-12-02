@@ -213,28 +213,23 @@ impl<'a> Lowering<'a, '_> {
             ));
         }
         let name = attr.attr.as_str();
-        for class in &classes {
-            // A field or a method that the compiler writes, as `_asdict` of
-            // a `NamedTuple`, may satisfy the protocol.
-            let Some(method) = self.method(*class, name) else {
-                return Err(unsupported(
-                    call,
-                    "a call of a method of a Protocol that a class has without a def",
-                ));
-            };
-            if method.kind != MethodKind::Instance {
-                return Err(unsupported(
-                    call,
-                    "a call of a method of a Protocol that a class has as a decorated method",
-                ));
-            }
-            if self.is_int_enum(*class) || self.is_str_enum(*class) {
-                return Err(unsupported(
-                    call,
-                    "a call of a method of a Protocol that an IntEnum or a StrEnum satisfies",
-                ));
-            }
-        }
+        let methods = (classes.iter())
+            .map(|&class| {
+                let what = match self.method(class, name) {
+                    // A field or a method that the compiler writes, as
+                    // `_asdict` of a `NamedTuple`, may satisfy the protocol.
+                    None => "a call of a method of a Protocol that a class has without a def",
+                    Some(method) if method.kind != MethodKind::Instance => {
+                        "a call of a method of a Protocol that a class has as a decorated method"
+                    }
+                    Some(_) if self.is_int_enum(class) || self.is_str_enum(class) => {
+                        "a call of a method of a Protocol that an IntEnum or a StrEnum satisfies"
+                    }
+                    Some(method) => return Ok((class, method)),
+                };
+                Err(unsupported(call, what))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let ret = self
             .value_rep(expr_shape(self.model(), call))
             .ok_or_else(|| unsupported(call, "a value of this type"))?;
@@ -245,9 +240,8 @@ impl<'a> Lowering<'a, '_> {
             let out = (ret != Rep::None).then(|| self.hidden_var(ret));
             let switch = try_switch(
                 || read(object),
-                classes.iter().map(|class| (*class, *class)),
-                |class, object| {
-                    let method = self.method(class, name).expect("a method of the protocol");
+                methods.iter().copied(),
+                |method, object| {
                     let value = self
                         .substituting(call, held, || self.call_positional(call, object, method))?;
                     let value = self
