@@ -2,7 +2,7 @@
 
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
-use ty_python_semantic::types::lowering::{Shape, expr_shape};
+use ty_python_semantic::types::lowering::expr_shape;
 
 use super::consumer::start_keyword;
 use super::expr::float_value;
@@ -176,7 +176,7 @@ impl<'a> Lowering<'a, '_> {
     /// its first iterable first, and its values one at a time, up to the
     /// first sum that overflows.
     fn fsum(&self, call: &ast::ExprCall, arg: &ast::Expr) -> Result<Expr, Error> {
-        if !self.is_number_shape(self.items_shape(arg)) {
+        if !self.is_number_shape(self.item_of(arg)) {
             return Err(unsupported(arg, "fsum of an iterable of this type"));
         }
         if let ast::Expr::Generator(generator) = arg {
@@ -200,7 +200,7 @@ impl<'a> Lowering<'a, '_> {
         arg: &ast::Expr,
         keywords: &[ast::Keyword],
     ) -> Result<Expr, Error> {
-        if !self.is_number_shape(self.items_shape(arg)) {
+        if !self.is_number_shape(self.item_of(arg)) {
             return Err(unsupported(arg, "prod of an iterable of this type"));
         }
         let start =
@@ -233,7 +233,7 @@ impl<'a> Lowering<'a, '_> {
             if arg.is_generator_expr() {
                 return Err(unsupported(arg, "sumprod of a generator"));
             }
-            if !self.is_number_shape(self.items_shape(arg)) {
+            if !self.is_number_shape(self.item_of(arg)) {
                 return Err(unsupported(arg, "sumprod of an iterable of this type"));
             }
         }
@@ -245,7 +245,7 @@ impl<'a> Lowering<'a, '_> {
     /// its first iterable with its argument, and its values after.
     fn dist(&self, call: &ast::ExprCall, p: &ast::Expr, q: &ast::Expr) -> Result<Expr, Error> {
         for arg in [p, q] {
-            if !self.is_number_shape(self.items_shape(arg)) {
+            if !self.is_number_shape(self.item_of(arg)) {
                 return Err(unsupported(arg, "dist of an iterable of this type"));
             }
         }
@@ -291,14 +291,6 @@ impl<'a> Lowering<'a, '_> {
             .collect::<Result<_, Error>>()?;
         let list = self.list_from(list, items, self.site(call.range()));
         self.module_call(call, "math", "hypot", vec![list])
-    }
-
-    /// The shape of the items of `arg`, an iterable or a generator.
-    fn items_shape(&self, arg: &ast::Expr) -> Option<Shape> {
-        match arg {
-            ast::Expr::Generator(generator) => expr_shape(self.model(), &*generator.elt),
-            arg => expr_shape(self.model(), arg).and_then(|shape| self.item_shape(shape)),
-        }
     }
 
     /// A call of `member`, a function of `math` of one number. `None` when

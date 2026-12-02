@@ -230,7 +230,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // `sort` takes a key, and its items need an order, which a method
         // of `List` cannot ask of them.
         if name == "sort" && self.list_object(receiver.rep()).is_some() {
-            return self.list_sort(call, receiver);
+            return self.list_sort(call, self.item_of(&attr.value), receiver);
         }
         if let Some(class) = receiver.rep().class()
             && let Some(special) = self.special_method(class, name)

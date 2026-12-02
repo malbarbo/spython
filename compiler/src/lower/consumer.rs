@@ -170,15 +170,18 @@ impl Lowering<'_, '_> {
 }
 
 impl Lowering<'_, '_> {
-    /// `xs.sort(key=key, reverse=reverse)` of `list`, the value of `xs`.
-    pub(super) fn list_sort(&self, call: &ast::ExprCall, list: Expr) -> Result<Expr, Error> {
+    /// `xs.sort(key=key, reverse=reverse)` of `list`, the value of `xs`,
+    /// whose items have the type `item`.
+    pub(super) fn list_sort(
+        &self,
+        call: &ast::ExprCall,
+        item: Option<Shape>,
+        list: Expr,
+    ) -> Result<Expr, Error> {
         if !call.arguments.args.is_empty() {
             return Err(unsupported(call, "a call of sort with these arguments"));
         }
-        let ast::Expr::Attribute(attr) = &*call.func else {
-            unreachable!("a call of the method sort");
-        };
-        let (key, reverse) = self.sort_options(call, &attr.value)?;
+        let (key, reverse) = self.sort_options(call, item)?;
         self.sort_call(call, list, key, reverse, false)
     }
 
@@ -192,16 +195,17 @@ impl Lowering<'_, '_> {
             return Err(unsupported(call, "a call of sorted with these arguments"));
         };
         let (mut stmts, value) = self.held_iterable(call, arg)?;
+        let item = self.item_of(arg);
         let items = match arg {
             ast::Expr::Generator(_) => value,
             _ if self.list_class(value.rep()).is_some() => {
-                let (key, reverse) = self.sort_options(call, arg)?;
+                let (key, reverse) = self.sort_options(call, item.clone())?;
                 let sorted = self.sort_call(call, value, key, reverse, true)?;
                 return Ok(Expr::block(stmts, sorted));
             }
             _ => self.items_list(call, arg, value)?,
         };
-        let (key, reverse) = self.sort_options(call, arg)?;
+        let (key, reverse) = self.sort_options(call, item)?;
         let key = key.map(|key| read(self.hold(&mut stmts, key)));
         let reverse = read(self.hold(&mut stmts, reverse));
         let list = self.hold(&mut stmts, items);
@@ -229,18 +233,18 @@ impl Lowering<'_, '_> {
     }
 
     /// The `key` and the `reverse` of `call`, a call of `sort` or of
-    /// `sorted` of the items of `items`, in the order of the call. A `key`
-    /// of `None` is no key.
+    /// `sorted` of items of the type `item`, in the order of the call. A
+    /// `key` of `None` is no key.
     fn sort_options(
         &self,
         call: &ast::ExprCall,
-        items: &ast::Expr,
+        item: Option<Shape>,
     ) -> Result<(Option<Expr>, Expr), Error> {
         let mut key = None;
         let mut reverse = Expr::Bool(false);
         for keyword in &call.arguments.keywords {
             match keyword.arg.as_ref().map(ast::Identifier::as_str) {
-                Some("key") => key = self.optional_key(&keyword.value, self.item_of(items))?,
+                Some("key") => key = self.optional_key(&keyword.value, item.clone())?,
                 Some("reverse") => {
                     reverse = self.expr(&keyword.value)?;
                     if reverse.rep() != Rep::Bool {

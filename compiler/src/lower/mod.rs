@@ -1082,9 +1082,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         })
     }
 
-    /// The type of the items that a `for` takes from `iterable`.
+    /// The type of the items that a `for` takes from `iterable`, an
+    /// iterable or a generator.
     pub(super) fn item_of(&self, iterable: &ast::Expr) -> Option<Shape> {
-        self.item_shape(expr_shape(self.model(), iterable)?)
+        match iterable {
+            ast::Expr::Generator(generator) => expr_shape(self.model(), &*generator.elt),
+            _ => self.item_shape(expr_shape(self.model(), iterable)?),
+        }
     }
 
     /// The type of the items that a `for` takes from a value of `shape`. A
