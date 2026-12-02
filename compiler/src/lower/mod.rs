@@ -432,8 +432,8 @@ struct Lowering<'a, 'db> {
     /// each slot that [`Self::bound_method`] took.
     bound_methods: RefCell<HashMap<FuncId, FuncId>>,
     /// The binder of each function that a call with `*xs` or `**d` calls,
-    /// as [`Self::binder`] makes it.
-    binders: RefCell<HashMap<FuncId, FuncId>>,
+    /// as [`Self::binder`] makes it, by whether it takes the object apart.
+    binders: RefCell<HashMap<(FuncId, bool), FuncId>>,
     /// The function that gives the name of each method in the error of an
     /// argument by name that a call gives twice, as [`Self::name_of`]
     /// makes it.

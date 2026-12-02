@@ -22,9 +22,10 @@ pub(super) fn unpacks(call: &ast::ExprCall) -> bool {
 }
 
 impl<'a> Lowering<'a, '_> {
-    /// `call` of `func`, a function of the module or a `staticmethod`, with
-    /// a `*xs` or a `**d`, whose binder takes the arguments. `check` raises
-    /// `NameError` before the `def`, and before the arguments.
+    /// `call` of `func`, a function of the module, a `staticmethod` or a
+    /// method through its class, with a `*xs` or a `**d`, whose binder
+    /// takes the arguments. `check` raises `NameError` before the `def`,
+    /// and before the arguments.
     pub(super) fn run_time_call(
         &self,
         call: &ast::ExprCall,
@@ -37,13 +38,13 @@ impl<'a> Lowering<'a, '_> {
         };
         let site = self.site(call.range());
         let mut stmts = Vec::new();
-        let name = format!("__main__.{}", self.qualified(def).0);
+        let name = format!("__main__.{}", self.qualified(def));
         let (positional, kw) =
             self.run_time_arguments(call, &mut stmts, &|| Expr::Str(name.clone()), site)?;
         let args = vec![positional, read(kw)];
         let value = Expr::block(
             stmts,
-            generated_call(self.binder(func), args, sig.ret, site),
+            generated_call(self.binder(func, false), args, sig.ret, site),
         );
         Ok(match check {
             Some(check) => Expr::After {
@@ -94,11 +95,11 @@ impl<'a> Lowering<'a, '_> {
                 (Box::new(name), binder, read(object))
             }
             _ => {
-                let name = format!("__main__.{}", self.qualified(method.def).0);
+                let name = format!("__main__.{}", self.qualified(method.def));
                 let receiver = widen(read(object), self.self_rep(func));
                 (
                     Box::new(move || Expr::Str(name.clone())),
-                    self.binder(func),
+                    self.binder(func, true),
                     receiver,
                 )
             }
@@ -197,20 +198,22 @@ impl<'a> Lowering<'a, '_> {
     /// The binder of `func`, a function of the program, which takes the
     /// list of the arguments by place and the `dict` of the arguments by
     /// name, binds them with `bind` of the prelude, and calls `func` with
-    /// the value of each parameter. The binder of a method takes the object
-    /// before the list, and binds it to `self`.
-    pub(super) fn binder(&self, func: FuncId) -> FuncId {
-        if let Some(binder) = self.binders.borrow().get(&func) {
+    /// the value of each parameter. With `bound`, the binder of a method
+    /// takes the object before the list, and binds it to `self`. Without
+    /// it, the list has the object, as in a call of a method through its
+    /// class.
+    pub(super) fn binder(&self, func: FuncId, bound: bool) -> FuncId {
+        if let Some(binder) = self.binders.borrow().get(&(func, bound)) {
             return *binder;
         }
         let sig = self.funcs.borrow().get(func).clone();
         let def = sig.def.expect("a function of the program");
-        let (qualified, kind) = self.qualified(def);
-        let receiver = (kind.is_some_and(MethodKind::takes_self)).then(|| self.self_rep(func));
+        let qualified = self.qualified(def);
+        let receiver = bound.then(|| self.self_rep(func));
         let (lists, dicts) = self.binder_lists();
         let inputs: Vec<Rep> = receiver.into_iter().chain([lists, dicts]).collect();
         let binder = self.reserve(inputs.clone(), sig.ret);
-        self.binders.borrow_mut().insert(func, binder);
+        self.binders.borrow_mut().insert((func, bound), binder);
         // Each parameter of `def` in the order of `bind`, which gives the
         // values of the parameters by place, then of the keyword-only ones,
         // then the tuple of `*args` and the `dict` of `**kwargs`. Each one
@@ -333,7 +336,7 @@ impl<'a> Lowering<'a, '_> {
             .get(func)
             .def
             .expect("a method of the program");
-        let name = Expr::Str(format!("__main__.{}", self.qualified(def).0));
+        let name = Expr::Str(format!("__main__.{}", self.qualified(def)));
         let named = self.generated(
             vec![self.self_rep(func)],
             Rep::Str,
@@ -344,18 +347,16 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The qualified name of `def`, as CPython gives it in the errors of a
-    /// call, with the kind of the method when a class of the program has
-    /// `def` as a method.
-    fn qualified(&self, def: &ast::StmtFunctionDef) -> (String, Option<MethodKind>) {
+    /// call.
+    fn qualified(&self, def: &ast::StmtFunctionDef) -> String {
         let classes = self.classes.borrow();
-        let owner = classes.list.iter().find_map(|declared| {
-            (declared.methods.iter())
-                .find(|method| std::ptr::eq(method.def, def))
-                .map(|method| (declared.name(), method.kind))
-        });
+        let owner = classes
+            .list
+            .iter()
+            .find(|declared| (declared.methods.iter()).any(|method| std::ptr::eq(method.def, def)));
         match owner {
-            Some((class, kind)) => (format!("{class}.{}", def.name), Some(kind)),
-            None => (def.name.to_string(), None),
+            Some(class) => format!("{}.{}", class.name(), def.name),
+            None => def.name.to_string(),
         }
     }
 }

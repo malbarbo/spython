@@ -12,7 +12,7 @@ use ty_python_semantic::types::lowering::{
 
 use std::rc::Rc;
 
-use super::class::{generated_call, if_exact, param, switch};
+use super::class::{MethodKind, generated_call, if_exact, param, switch};
 use super::enums::StrTest;
 use super::special::{class_pairs_body, same_pairs};
 use super::{
@@ -150,6 +150,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
             && let Some(method) = self.method(class, &attr.attr)
             && !method.kind.takes_self()
         {
+            let value = self.class_call(call, (method, class), true)?;
+            return self.after(Binding::Class(class), name, value);
+        }
+        // A method through its class, as `Base.__init__(self)`, is the
+        // function of the class, with the object as its first argument. A
+        // `cls` may hold a class that descends from its class, whose method
+        // may differ.
+        if let ast::Expr::Name(name) = &*attr.value
+            && let Some(class) = self.class_named(name)
+            && let Some(method) = self.method(class, &attr.attr)
+            && method.kind == MethodKind::Instance
+        {
+            self.check_not_implemented(call, method)?;
             let value = self.class_call(call, (method, class), true)?;
             return self.after(Binding::Class(class), name, value);
         }

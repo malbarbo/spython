@@ -4358,3 +4358,64 @@ fn a_class_as_a_value_has_an_identity() {
         "},
     );
 }
+
+/// A method through its class is the function of the class, which takes
+/// the object as its first argument and calls that method even when the
+/// class of the object overrides it.
+#[test]
+fn a_method_through_its_class_takes_the_object_as_its_first_argument() {
+    same_as_cpython(
+        "a_method_through_its_class_takes_the_object_as_its_first_argument",
+        indoc! {"
+            from enum import Enum
+
+
+            class B:
+                def __init__(self, a: int, b: int = 2) -> None:
+                    self.a = a
+                    self.b = b
+
+                def m(self, x: int) -> int:
+                    return self.a + x
+
+
+            class C(B):
+                def __init__(self, a: int) -> None:
+                    B.__init__(self, a, b=5)
+
+                def m(self, x: int) -> int:
+                    return B.m(self, x) * 10
+
+
+            class D(C):
+                pass
+
+
+            class Cor(Enum):
+                R = 1
+
+                def nome(self, s: str) -> str:
+                    return s + self.name
+
+
+            c = C(1)
+            print(c.a, c.b, c.m(3), B.m(c, 3), C.m(c, 3), D.m(D(2), 3))
+            print(Cor.nome(Cor.R, 'x'))
+        "},
+    );
+    same_as_cpython(
+        "a_method_through_its_class_takes_the_object_as_its_first_argument",
+        indoc! {"
+            def antes() -> int:
+                return B.m(B())
+
+
+            print(antes())
+
+
+            class B:
+                def m(self) -> int:
+                    return 1
+        "},
+    );
+}

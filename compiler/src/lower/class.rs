@@ -3800,7 +3800,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                                 "a method of a class that descends from the class of the call",
                             );
                             match key {
-                                Key::Binder(_) => self.binder(method.func()),
+                                Key::Binder(_) => self.binder(method.func(), true),
                                 _ => self.name_of(method.func()),
                             }
                         }
@@ -4509,9 +4509,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.call_with(call, self.not_none(receiver, text, attr), method, func)
     }
 
-    /// The call `call` of `method`, a `staticmethod` or a `classmethod`
-    /// with `cls` for `class`, with the arguments of the call. `checker`
-    /// tells whether the bindings of the checker hold for `call`.
+    /// The call `call` of `method`, a `staticmethod`, a `classmethod` with
+    /// `cls` for `class`, or a method through its class, which takes the
+    /// object as its first argument, with the arguments of the call.
+    /// `checker` tells whether the bindings of the checker hold for `call`.
     pub(super) fn class_call(
         &self,
         call: &ast::ExprCall,
@@ -4524,7 +4525,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let sig = self.funcs.borrow().get(func).clone();
         if unpacks(call) {
-            if method.kind != MethodKind::Static {
+            if method.kind == MethodKind::Class {
                 return Err(unsupported(call, "a call with these arguments"));
             }
             let value = self.run_time_call(call, func, None)?;
@@ -4676,7 +4677,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Refuses `call`, a call of `method`, when the method may give
     /// `NotImplemented`. The checker gives the call the declared result,
     /// and the method may give `NotImplemented` in its place.
-    fn check_not_implemented(&self, call: &ast::ExprCall, method: Method<'a>) -> Result<(), Error> {
+    pub(super) fn check_not_implemented(
+        &self,
+        call: &ast::ExprCall,
+        method: Method<'a>,
+    ) -> Result<(), Error> {
         if self.gives_not_implemented(method.func()) {
             return Err(unsupported(
                 call,

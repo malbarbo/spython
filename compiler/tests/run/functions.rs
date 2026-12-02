@@ -1081,6 +1081,61 @@ fn a_call_of_a_method_with_star_args_raises_where_its_arguments_do_not_bind() {
     }
 }
 
+/// A call of a method through its class with `*xs` or `**d` binds the
+/// object as the first argument, as a call of the function does, and calls
+/// that method even when the class of the object overrides it.
+#[test]
+fn a_call_of_a_method_through_its_class_with_star_args_binds_at_run_time() {
+    let source = |line: &str| {
+        formatdoc! {"
+            class B:
+                def __init__(self, a: int, b: int = 2) -> None:
+                    self.a = a
+                    self.b = b
+
+                def m(self, x: int, y: int) -> int:
+                    return self.a + x + y
+
+
+            class C(B):
+                def __init__(self, xs: list[int], d: dict[str, int]) -> None:
+                    B.__init__(self, *xs, **d)
+
+                def m(self, x: int, y: int) -> int:
+                    return 100
+
+
+            def efeito(n: int) -> list[int]:
+                print('efeito', n)
+                return [n]
+
+
+            def dd(**kw: int) -> dict[str, int]:
+                return kw
+
+
+            c = C([1], {{'b': 7}})
+            um = [1]
+            tres = [1, 2, 3]
+            print(c.a, c.b, B.m(c, *um, **dd(y=2)), C.m(c, *um, y=2))
+            print(B.m(c, *efeito(1), *efeito(2)))
+            {line}
+        "}
+    };
+    let name = "a_call_of_a_method_through_its_class_with_star_args_binds_at_run_time";
+    same_as_cpython(name, &source(""));
+    let lines = [
+        "C(tres, {})",
+        "C(um, dd(a=1))",
+        "B.m(c, *tres)",
+        "B.m(c, *um, **dd(self=5))",
+        "B.m(c, x=1, **dd(x=5))",
+    ];
+    for line in lines {
+        same_as_cpython(name, &source(line));
+    }
+}
+
 #[test]
 fn a_call_binds_its_extra_arguments_to_args_without_the_checker() {
     same_as_cpython(
