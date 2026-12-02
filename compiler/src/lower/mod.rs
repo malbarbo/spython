@@ -738,6 +738,9 @@ enum Fill {
     /// The tuple of the positional arguments after the ones that bind to
     /// the parameters before it, as `*args` takes them.
     Rest,
+    /// The `dict` of the keyword arguments without a parameter of their
+    /// name, as `**kwargs` takes them.
+    Keywords,
 }
 
 impl From<Option<VarId>> for Fill {
@@ -752,8 +755,14 @@ impl Fill {
     fn default(self) -> Option<VarId> {
         match self {
             Fill::Default(var) => Some(var),
-            Fill::Required | Fill::Rest => None,
+            Fill::Required | Fill::Rest | Fill::Keywords => None,
         }
+    }
+
+    /// Returns `true` if the parameter takes the arguments that bind to no
+    /// other parameter, as `*args` and `**kwargs` do, `false` otherwise.
+    fn gathers(self) -> bool {
+        matches!(self, Fill::Rest | Fill::Keywords)
     }
 }
 
@@ -1387,9 +1396,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Declares the variable of `def`, a `def` inside a function, which
     /// holds a value of the function.
     fn declare_inner(&self, def: &'a ast::StmtFunctionDef) -> Result<(), Error> {
-        // The type of a function value has no `*args`.
-        if let Some(param) = params_of(def).find(|param| param.kind == ParamKind::Args) {
-            return Err(unsupported(&param, "*args in a def inside a function"));
+        // The type of a function value has no `*args` and no `**kwargs`.
+        if let Some(param) = params_of(def).find(|param| param.kind.gathers()) {
+            let what = match param.kind {
+                ParamKind::Args => "*args in a def inside a function",
+                _ => "**kwargs in a def inside a function",
+            };
+            return Err(unsupported(&param, what));
         }
         let (id, params, ret) = self.signature(def, None)?;
         let ty = self.func_type(params, ret);
@@ -1445,7 +1458,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(def, "this def"));
         }
         let parameters = &def.parameters;
-        check_params(parameters)?;
         if let Some(param) = params_of(def).nth(MAX_PARAMS) {
             return Err(unsupported(&param, "a def with more than 1000 parameters"));
         }
@@ -1476,9 +1488,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 if let Some(class) = receiver.filter(|_| i == 0) {
                     return Ok(Rep::Object(class));
                 }
-                // The checker gives `*args` the type of one item.
+                // The checker gives `*args` and `**kwargs` the type of one
+                // item.
                 let shape = match param.kind {
                     ParamKind::Args => Shape::TupleOf(Box::new(info.shape.clone())),
+                    ParamKind::Kwargs => {
+                        Shape::Dict(Box::new(Shape::Str), Box::new(info.shape.clone()))
+                    }
                     _ => info.shape.clone(),
                 };
                 let rep = self
@@ -2149,7 +2165,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Shape::Function(def) => {
                 let funcs = self.funcs.borrow();
                 let sig = funcs.get(*funcs.ids.get(&def)?);
-                if sig.fills.contains(&Fill::Rest) {
+                if sig.fills.iter().any(|fill| fill.gathers()) {
                     return None;
                 }
                 let (params, ret) = (sig.params.clone(), sig.ret);
@@ -2418,6 +2434,13 @@ impl ParamKind {
         matches!(self, ParamKind::Positional | ParamKind::KeywordOnly)
     }
 
+    /// Returns `true` if a parameter of the kind takes the arguments that
+    /// bind to no other parameter, as `*args` and `**kwargs` do, `false`
+    /// otherwise.
+    fn gathers(self) -> bool {
+        matches!(self, ParamKind::Args | ParamKind::Kwargs)
+    }
+
     /// What the checker writes before the name of a parameter of the kind
     /// in the bindings of a call.
     fn prefix(self) -> &'static str {
@@ -2505,6 +2528,7 @@ fn func_params(def: &ast::StmtFunctionDef, classmethod: bool) -> impl Iterator<I
 fn fill(param: Param, rep: Rep, vars: &mut Vars) -> Fill {
     match (param.kind, param.default()) {
         (ParamKind::Args, _) => Fill::Rest,
+        (ParamKind::Kwargs, _) => Fill::Keywords,
         (_, Some(_)) => Fill::Default(vars.add_unnamed(rep)),
         (_, None) => Fill::Required,
     }
@@ -2636,14 +2660,6 @@ fn check_self(name: &str, rep: Rep, node: &impl Ranged) -> Result<(), Error> {
         Rep::Func(_) => Err(unsupported(node, "a variable self of a function")),
         Rep::Int | Rep::Float | Rep::Bool | Rep::Str | Rep::None => Ok(()),
     }
-}
-
-/// Checks that `parameters` has no `**kwargs`.
-fn check_params(parameters: &ast::Parameters) -> Result<(), Error> {
-    if parameters.kwarg.is_some() {
-        return Err(unsupported(parameters, "these parameters"));
-    }
-    Ok(())
 }
 
 /// The read of a variable that [`Lowering::hold`] gives.

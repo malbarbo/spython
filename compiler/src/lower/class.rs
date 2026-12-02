@@ -2122,10 +2122,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let name = method.def.name.as_str();
         let funcs = self.funcs.borrow();
         let sig = funcs.get(method.func());
-        // A default or `*args` lets the count of the arguments vary, and an
-        // operator gives the same count each time.
-        let defaults = params_of(method.def)
-            .any(|param| param.default().is_some() || param.kind == ParamKind::Args);
+        // A default, `*args` or `**kwargs` lets the count of the arguments
+        // vary, and an operator gives the same count each time.
+        let defaults =
+            params_of(method.def).any(|param| param.default().is_some() || param.kind.gathers());
         let unary = match name {
             "__neg__" | "__pos__" | "__invert__" | "__abs__" | "__reversed__" => Some(None),
             "__len__" => Some(Some(Rep::Int)),
@@ -5397,9 +5397,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// call of an overloaded method, and then a positional argument goes to
     /// the parameter in its place, or to `*args` after the parameters that
     /// a position fills, and a keyword argument to the parameter of its
-    /// name. Without `checker`, as in an arm of a call of a class value, the
-    /// arguments bind the same way, as CPython binds them to the `__init__`
-    /// of the class of the arm.
+    /// name, or to `**kwargs` without one. Without `checker`, as in an arm
+    /// of a call of a class value, the arguments bind the same way, as
+    /// CPython binds them to the `__init__` of the class of the arm.
     fn bindings_by_name(
         &self,
         call: &ast::ExprCall,
@@ -5407,6 +5407,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         checker: bool,
     ) -> Result<Vec<ArgBinding>, Error> {
         let rest = params.iter().position(|(_, kind)| *kind == ParamKind::Args);
+        let keywords = params
+            .iter()
+            .position(|(_, kind)| *kind == ParamKind::Kwargs);
         let checked = match checker {
             true => call_bindings(self.model(), call),
             false => None,
@@ -5425,9 +5428,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         }
                         ast::ArgOrKeyword::Keyword(keyword) => {
                             let name = keyword.arg.as_ref().map(ast::Identifier::as_str);
-                            let parameter = params.iter().position(|(param, kind)| {
-                                kind.takes_name() && Some(*param) == name
-                            });
+                            let parameter = (params.iter())
+                                .position(|(param, kind)| kind.takes_name() && Some(*param) == name)
+                                .or(keywords.filter(|_| name.is_some()));
                             (parameter, name)
                         }
                     };

@@ -309,7 +309,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .iter()
             .map(|func| {
                 let sig = self.funcs.borrow().get(*func).clone();
-                let (args, order) = self.arguments_with(call, &sig, None, &value)?;
+                let (args, order) = self.arguments_with(call, &sig, None, &value, true)?;
                 Ok(Expr::Call {
                     func: *func,
                     args,
@@ -364,28 +364,37 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// keyword argument goes to the parameter of its name. The arguments of
     /// `*args` are the last positional ones, and they make one tuple in
     /// the place of the first, since a keyword argument comes after them.
+    /// The keyword arguments of `**kwargs` make one `dict` after the other
+    /// arguments.
     pub(super) fn arguments(
         &self,
         call: &ast::ExprCall,
         sig: &Sig<'a, '_>,
         bindings: Option<&[ArgBinding]>,
     ) -> Result<(Vec<Expr>, Option<Vec<u32>>), Error> {
-        self.arguments_with(call, sig, bindings, &|_, arg| self.expr(arg))
+        self.arguments_with(call, sig, bindings, &|_, arg| self.expr(arg), false)
     }
 
     /// [`Self::arguments`] with the value of each argument from `value`,
-    /// which takes its place in the call and its node.
+    /// which takes its place in the call and its node. When `pure`, a value
+    /// runs nothing, and the order of the values does not show.
     fn arguments_with(
         &self,
         call: &ast::ExprCall,
         sig: &Sig<'a, '_>,
         bindings: Option<&[ArgBinding]>,
         value: &dyn Fn(usize, &ast::Expr) -> Result<Expr, Error>,
+        pure: bool,
     ) -> Result<(Vec<Expr>, Option<Vec<u32>>), Error> {
         let mut order: Vec<Option<u32>> = sig.params.iter().map(|_| None).collect();
         let mut args = Vec::new();
         let rest = sig.fills.iter().position(|fill| *fill == Fill::Rest);
         let mut items = Vec::new();
+        let keywords = sig.fills.iter().position(|fill| *fill == Fill::Keywords);
+        // The values of `**kwargs` wait in the variables that `held` gives
+        // them, since another keyword argument may come between two of them,
+        // unless they are `pure`.
+        let (mut held, mut names, mut values) = (Vec::new(), Vec::new(), Vec::new());
         for (i, arg) in call.arguments.iter_source_order().enumerate() {
             let param = match (bindings, arg) {
                 (_, ast::ArgOrKeyword::Arg(ast::Expr::Starred(_))) => None,
@@ -394,9 +403,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 (None, ast::ArgOrKeyword::Arg(_)) => Some(rest.map_or(i, |rest| i.min(rest))),
                 (None, ast::ArgOrKeyword::Keyword(keyword)) => {
                     keyword.arg.as_ref().and_then(|name| {
-                        params_of(sig.def.expect("a call of a function with a def")).position(
-                            |param| param.takes_name() && param.name().as_str() == name.as_str(),
-                        )
+                        params_of(sig.def.expect("a call of a function with a def"))
+                            .position(|param| {
+                                param.takes_name() && param.name().as_str() == name.as_str()
+                            })
+                            .or(keywords)
                     })
                 }
             };
@@ -412,6 +423,27 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let tuple = self.copy_of_items(self.rest_class(sig, rest), take(&mut items));
                 push_arg(&mut order, rest, &mut args, tuple);
             }
+            if let (Some(keywords), ast::ArgOrKeyword::Keyword(keyword)) = (keywords, arg)
+                && param == Some(keywords)
+            {
+                let class = self.keywords_class(sig, keywords);
+                let (_, key_rep, value_rep) = self.dict_setitem(class);
+                let name = keyword
+                    .arg
+                    .as_ref()
+                    .expect("a keyword argument with a name");
+                let name = self.coerce(Expr::Str(name.to_string()), key_rep);
+                let value = self.coerce_item(value(i, arg.value())?, value_rep);
+                let (Some(name), Some(value)) = (name, value) else {
+                    return Err(unsupported(arg.value(), "an argument of this type"));
+                };
+                names.push(name);
+                values.push(match pure {
+                    true => value,
+                    false => self.kept(&mut held, value),
+                });
+                continue;
+            }
             let slot = param
                 .and_then(|param| Some((order.get_mut(param)?, sig.params.get(param)?)))
                 .filter(|(slot, _)| slot.is_none());
@@ -422,7 +454,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .coerce(value(i, arg.value())?, *rep)
                 .ok_or_else(|| unsupported(arg.value(), "an argument of this type"))?;
             *slot = Some(u32::try_from(args.len()).expect("fewer than 2^32 arguments"));
-            args.push(lowered);
+            args.push(Expr::block(take(&mut held), lowered));
         }
         // The `def` gives each default its value, and a call that finds the
         // function comes after the `def`.
@@ -438,6 +470,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     check: None,
                 },
                 Fill::Rest => self.copy_of_items(self.rest_class(sig, param), take(&mut items)),
+                Fill::Keywords => {
+                    let class = self.keywords_class(sig, param);
+                    let pairs = (take(&mut names), take(&mut values));
+                    let dict = self.dict_done(class, pairs, self.site(call.range()));
+                    Expr::block(take(&mut held), dict)
+                }
             };
             push_arg(&mut order, param, &mut args, value);
         }
@@ -455,6 +493,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .get(rest)
             .and_then(|rep| self.tuple_copy(*rep))
             .expect("*args holds a tuple")
+    }
+
+    /// The class of the `dict` of `**kwargs`, the parameter `keywords` of
+    /// `sig`.
+    fn keywords_class(&self, sig: &Sig<'a, '_>, keywords: usize) -> ClassId {
+        sig.params
+            .get(keywords)
+            .and_then(|rep| rep.class())
+            .filter(|class| self.is_copy(*class, "dict", "Dict"))
+            .expect("**kwargs holds a dict")
     }
 
     pub(super) fn print(&self, call: &ast::ExprCall) -> Result<Expr, Error> {

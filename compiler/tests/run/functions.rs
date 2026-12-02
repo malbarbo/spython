@@ -704,6 +704,79 @@ fn a_def_with_args_takes_the_extra_positional_arguments_as_a_tuple() {
 }
 
 #[test]
+fn a_def_with_kwargs_takes_the_extra_keyword_arguments_as_a_dict() {
+    same_as_cpython(
+        "a_def_with_kwargs_takes_the_extra_keyword_arguments_as_a_dict",
+        indoc! {"
+            def efeito(n: int) -> int:
+                print('efeito', n)
+                return n
+
+
+            def f(a: int, b: int = 0, **kw: int) -> None:
+                print(a, b, kw)
+
+
+            def g(*xs: int, sep: str = ' ', **opts: object) -> None:
+                print(xs, sep, opts)
+
+
+            def h(a: int, /, **kw: int) -> None:
+                print(a, kw)
+
+
+            f(1)
+            f(1, 2, x=3, y=4)
+            f(a=efeito(1), extra=efeito(2), b=efeito(3), mais=efeito(4))
+            f(x=efeito(5), a=efeito(6))
+            f(1, z=True)
+            g()
+            g(1, 2, sep='-', k='v', n=None, l=[1])
+            h(1, a=2)
+
+            def tudo(*xs: int, k: int = 0, **kw: int) -> None:
+                print(xs, k, kw)
+
+            tudo(efeito(1), x=efeito(2))
+            tudo(efeito(1), efeito(2), x=efeito(3), k=efeito(4), y=efeito(5))
+
+
+            class P:
+                def __init__(self, **kw: str) -> None:
+                    self.kw = kw
+
+                def m(self, a: int, **kw: str) -> dict[str, str]:
+                    kw['a'] = str(a)
+                    return kw
+
+                @classmethod
+                def de(cls, **kw: str) -> 'P':
+                    return cls()
+
+                @staticmethod
+                def s(**kw: int) -> int:
+                    return sum(kw.values())
+
+
+            p = P(x='1', y='2')
+            print(p.kw)
+            print(p.m(1, b='2'))
+            print(p.m(b=str(efeito(7)), a=efeito(8)))
+            print(P.de(q='1').kw)
+            print(P.s(a=1, b=2), P.s())
+
+
+            class Q(P):
+                def __init__(self, n: int, **kw: str) -> None:
+                    super().__init__(n=str(n), outro='x')
+
+
+            print(Q(3, z='1').kw)
+        "},
+    );
+}
+
+#[test]
 fn a_call_binds_its_extra_arguments_to_args_without_the_checker() {
     same_as_cpython(
         "a_call_binds_its_extra_arguments_to_args_without_the_checker",
@@ -727,6 +800,23 @@ fn a_call_binds_its_extra_arguments_to_args_without_the_checker() {
                 return conta(n - 1, n)
 
             print(conta(0), conta(0, 1, 2), conta(3))
+
+            def efeito(n: int) -> int:
+                print('efeito', n)
+                return n
+
+            def g(a: int = 1, **kw: int) -> str:
+                return f'{a} {kw}'
+
+            def usa_g() -> None:
+                print(g(), g(x=1), g(x=efeito(1), a=efeito(2), y=efeito(3)))
+
+            usa_g()
+
+            def g(a: int = 1, **kw: int) -> str:
+                return f'outro {a} {len(kw)}'
+
+            usa_g()
         "},
     );
 }
@@ -741,7 +831,71 @@ fn a_def_with_args_outside_what_the_compiler_covers_is_unsupported() {
 
                 g = f
             "},
-            "a function with *args as a value",
+            "a function with *args or **kwargs as a value",
+        ),
+        (
+            indoc! {"
+                def f(**kw: int) -> int:
+                    return len(kw)
+
+                g = f
+            "},
+            "a function with *args or **kwargs as a value",
+        ),
+        (
+            indoc! {"
+                def f() -> None:
+                    def g(**kw: int) -> int:
+                        return len(kw)
+
+                    print(g(a=1))
+            "},
+            "**kwargs in a def inside a function",
+        ),
+        (
+            indoc! {"
+                def f(**kw: int) -> int:
+                    return len(kw)
+
+                d = {'a': 1}
+                print(f(**d))
+            "},
+            "a call with these arguments",
+        ),
+        (
+            indoc! {"
+                class A:
+                    def __init__(self, **kw: int) -> None:
+                        self.n = len(kw)
+
+                def novo(t: type[A]) -> A:
+                    return t(a=1)
+
+                print(novo(A).n)
+            "},
+            "a call of a class value with this __init__",
+        ),
+        (
+            indoc! {"
+                class A:
+                    def m(self, kw: dict[str, int]) -> int:
+                        return len(kw)
+
+                class B(A):
+                    def m(self, **kw: int) -> int:  # ty: ignore[invalid-method-override]
+                        return len(kw)
+            "},
+            "an override with other parameters or result",
+        ),
+        (
+            indoc! {"
+                class A:
+                    def __add__(self, **kw: int) -> int:
+                        return len(kw)
+
+                print(A().__add__())
+            "},
+            "a method of an operator other than (self, other)",
         ),
         (
             indoc! {"

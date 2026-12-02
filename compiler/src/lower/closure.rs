@@ -9,10 +9,7 @@ use super::capture::{free_names_of_def, free_names_of_lambda};
 use super::class::{Method, MethodKind, is_special, param};
 use super::name_error::free_variable;
 use super::prelude::builtin_module;
-use super::{
-    Fill, Lowering, ParamKind, Scope, ScopeCapture, Vars, check_params, check_self, params_of,
-    unsupported,
-};
+use super::{Lowering, ParamKind, Scope, ScopeCapture, Vars, check_self, params_of, unsupported};
 use crate::Error;
 use crate::ir::{
     Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncType, FuncTypeId,
@@ -298,9 +295,20 @@ impl<'a> Lowering<'a, '_> {
                     .expect("a function of the module"),
             ],
         };
-        // The type of a function value has no `*args`.
-        if (funcs.iter()).any(|func| self.funcs.borrow().get(*func).fills.contains(&Fill::Rest)) {
-            return Err(unsupported(name, "a function with *args as a value"));
+        // The type of a function value has no `*args` and no `**kwargs`.
+        let gathers = |func: &FuncId| {
+            self.funcs
+                .borrow()
+                .get(*func)
+                .fills
+                .iter()
+                .any(|fill| fill.gathers())
+        };
+        if funcs.iter().any(gathers) {
+            return Err(unsupported(
+                name,
+                "a function with *args or **kwargs as a value",
+            ));
         }
         let Some((current, defs)) = redefined else {
             let func = *funcs.first().expect("a function of the module");
@@ -658,8 +666,8 @@ fn lambda_params(lambda: &ast::ExprLambda) -> Result<Vec<&ast::Identifier>, Erro
     let Some(parameters) = lambda.parameters.as_deref() else {
         return Ok(Vec::new());
     };
-    check_params(parameters)?;
     if parameters.vararg.is_some()
+        || parameters.kwarg.is_some()
         || !parameters.posonlyargs.is_empty()
         || !parameters.kwonlyargs.is_empty()
         || parameters.args.iter().any(|param| param.default.is_some())
