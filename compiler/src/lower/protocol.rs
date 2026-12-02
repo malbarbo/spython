@@ -282,12 +282,9 @@ impl<'a> Lowering<'a, '_> {
             .def;
         self.all_classes()
             .filter(|class| {
-                let classes = self.classes.borrow();
-                let declared = classes.get(*class);
-                declared.copy.is_none()
-                    && declared
-                        .statement
-                        .is_some_and(|def| satisfies(self.model(), def, protocol))
+                let statement = self.classes.borrow().get(*class).statement;
+                self.copy_file(*class).is_none()
+                    && statement.is_some_and(|def| satisfies(self.model(), def, protocol))
             })
             .collect()
     }
