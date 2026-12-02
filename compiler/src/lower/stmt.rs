@@ -166,10 +166,9 @@ impl<'a> Lowering<'a, '_> {
                         return Err(unsupported(&*e.value, "an example whose value may be None"));
                     }
                     let text = self.repr_of(value, &e.value, e.range())?;
-                    return Ok(Some(Stmt::Expr(Expr::Print {
-                        args: vec![text],
-                        site: self.site(e.range()),
-                    })));
+                    let site = self.site(e.range());
+                    let write = self.prelude_call_at("builtins", "write_line", vec![text], site)?;
+                    return Ok(Some(Stmt::Expr(write)));
                 }
                 Ok(Some(Stmt::Expr(value)))
             }
@@ -509,10 +508,16 @@ impl<'a> Lowering<'a, '_> {
             .map(|items| items.vars.clone());
         // A body that the items do not fit, as `x + 1` for an item of
         // `str` in a branch that never runs for it, goes back to the loop.
-        if let Some(items) = items
-            && let Ok(stmts) = self.for_items(f, &items)
-        {
-            return Ok(stmts);
+        if let Some(items) = items {
+            if let Ok(stmts) = self.for_items(f, &items) {
+                return Ok(stmts);
+            }
+            let read = (self.scope.borrow().as_ref())
+                .and_then(|scope| scope.items.as_ref())
+                .is_some_and(|items| items.tuple);
+            if !read {
+                self.declare_rest_tuple(f)?;
+            }
         }
         self.for_loop(&f.target, &f.iter, &mut || self.body(&f.body), &f.orelse)
     }

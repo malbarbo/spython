@@ -593,7 +593,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Expr, Error> {
         let value = |_, arg: &ast::Expr| self.expr(arg);
         let (args, order, rest) = self.each_argument(call, sig, bindings, &value, false, true)?;
-        let (rest, range) = rest.expect("a function with *args");
+        let rest = rest.expect("a function with *args");
+        let value = self.call_with_rest(call, (&|| Ok(func), sig), (args, order), rest, check)?;
+        self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)))
+    }
+
+    /// The call of the function of `sig`, which `func` gives, with `args`, where `order`
+    /// gives the place of the argument of each parameter, and the
+    /// arguments of `range` go to `*args`, the parameter `rest`. The call
+    /// goes to the copy of the function for the reps of the arguments of
+    /// `*args`, or to the function itself with the tuple of them when the
+    /// option is off or each of them is uniform.
+    fn call_with_rest(
+        &self,
+        call: &ast::ExprCall,
+        (func, sig): (&dyn Fn() -> Result<FuncId, Error>, &Sig<'a, 'db>),
+        (args, order): (Vec<Expr>, Vec<u32>),
+        (rest, range): (usize, Range<usize>),
+        check: Option<Check>,
+    ) -> Result<Expr, Error> {
         // `None` has no value of the wasm for a parameter of its own.
         let args: Vec<Expr> = (args.into_iter().enumerate())
             .map(|(i, arg)| match arg.rep() {
@@ -606,42 +624,59 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let reps: Vec<Rep> = (args.get(range.clone()).unwrap_or_default().iter())
             .map(Expr::rep)
             .collect();
-        let (func, args, order) = if reps.iter().all(|rep| *rep == Rep::Uniform) {
-            let class = self.rest_class(sig, rest);
+        // A copy has a parameter for each argument, and a function of the
+        // wasm has at most 1000 of them.
+        let (func, args, order) = if !self.options.copy_varargs
+            || args.len() > super::MAX_PARAMS
+            || reps.iter().all(|rep| *rep == Rep::Uniform)
+        {
+            // The rep of `*args` comes from the function itself, since a
+            // signature of a copy may leave it out.
+            let func = func()?;
+            let full = self.funcs.borrow().get(func).clone();
+            let class = self.rest_class(&full, rest);
+            let item = self.copy_item(class);
+            let mut args = args;
+            for arg in args.get_mut(range.clone()).unwrap_or_default() {
+                let value = std::mem::replace(arg, Expr::None);
+                *arg = self
+                    .coerce_item(value, item)
+                    .ok_or_else(|| unsupported(call, "an argument of this type"))?;
+            }
             let (args, order) = collapse_rest(args, order, rest, range, |items| {
                 self.copy_of_items(class, items)
             });
             (func, args, order)
         } else {
             let order = expand_rest(&order, rest, range);
-            (self.rest_copy(func, sig, rest, reps), args, order)
+            (self.rest_copy(sig, rest, reps), args, order)
         };
         let order = in_place(order, args.len());
-        let value = Expr::Call {
+        Ok(Expr::Call {
             func,
             args,
             order,
             rep: sig.ret,
             site: self.call_site(func, call),
             check,
-        };
-        self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)))
+        })
     }
 
-    /// The copy of `func`, a function of `sig` whose parameter `rest` is
+    /// The copy of the function of `sig`, whose parameter `rest` is
     /// `*args`, with a parameter of each of `reps` in place of `*args`.
-    fn rest_copy(&self, func: FuncId, sig: &Sig<'a, 'db>, rest: usize, reps: Vec<Rep>) -> FuncId {
-        let key = (func, reps);
+    fn rest_copy(&self, sig: &Sig<'a, 'db>, rest: usize, reps: Vec<Rep>) -> FuncId {
+        let def = sig.def.expect("a function with a def");
+        let key = (sig.unit.file, def.range, reps);
         if let Some(copy) = self.rest_copies.borrow().get(&key) {
             return *copy;
         }
-        let reps = &key.1;
+        let reps = &key.2;
         let mut copy = sig.clone();
-        let tuple = copy.params.splice(rest..=rest, reps.iter().copied()).next();
+        copy.params.splice(rest..=rest, reps.iter().copied());
         copy.fills
             .splice(rest..=rest, reps.iter().map(|_| Fill::Required));
         copy.doctest = None;
-        copy.rest_items = Some((rest, reps.len(), tuple.expect("the rep of *args")));
+        copy.rest_items = Some((rest, reps.len()));
         // The copy goes to the queue of the functions, and to the cache
         // before its body, which may call it.
         let id = self.funcs.borrow_mut().add_generated(copy, true);
@@ -680,43 +715,162 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .expect("**kwargs holds a dict")
     }
 
+    /// `call` of `print`, a call of the `print` of the prelude, whose
+    /// parameters are `*values`, `sep`, `end` and the `flush` of CPython.
+    /// The `file` of a call is `None` alone, since the module has no other
+    /// file to write to.
     pub(super) fn print(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
-        if !call.arguments.keywords.is_empty() {
-            return Err(unsupported(call, "print with keyword arguments"));
+        // The `print` of the prelude itself is for a call that does not
+        // go to a copy, and the module has it only for such a call.
+        let func = || Ok((self.prelude_named("builtins", "print")?).expect("print in the prelude"));
+        let mut sig = self.prelude_sig("builtins", "print")?;
+        if let Some(fill) = sig.fills.first_mut() {
+            *fill = Fill::Rest;
         }
-        let args = call
-            .arguments
-            .args
-            .iter()
-            .map(|arg| {
-                let value = self.expr(arg)?;
-                // The write of an object calls the `str` of its class.
-                match value.rep() {
-                    Rep::Object(class) | Rep::ObjectOrNone(class) => {
-                        self.refuse_function_repr(arg, call.range())?;
-                        if self.list_class(value.rep()).is_some() {
-                            self.list_repr_func(value.rep())?;
-                        }
-                        self.class_conversion(class, false);
-                    }
-                    Rep::Uniform => {
-                        let shape = self.refuse_function_repr(arg, call.range())?;
-                        for class in self.str_classes_in(shape) {
-                            self.class_conversion(class, false);
-                        }
-                    }
-                    // CPython writes the address of the function too, which
-                    // changes from one run to the next.
-                    Rep::Func(_) => return Err(unsupported(arg, "print of a function")),
-                    _ => {}
-                }
-                Ok(value)
-            })
-            .collect::<Result<_, _>>()?;
-        Ok(Expr::Print {
+        let param = |keyword: &ast::Keyword| match keyword.arg.as_ref().map(|name| name.as_str()) {
+            Some("sep") => Ok(Some(1)),
+            Some("end") => Ok(Some(2)),
+            Some("flush") => Ok(Some(3)),
+            Some("file") if keyword.value.is_none_literal_expr() => Ok(None),
+            Some("file") => Err(unsupported(keyword, "print to a file")),
+            _ => Err(unsupported(keyword, "print with **")),
+        };
+        if call.arguments.args.iter().any(ast::Expr::is_starred_expr) {
+            return self.print_unpacked(call, func()?, &sig, &param);
+        }
+        let mut args = Vec::new();
+        for arg in &call.arguments.args {
+            args.push(self.printed(arg, call)?);
+        }
+        let items = args.len();
+        let mut order: Vec<Option<u32>> = vec![None; 3];
+        for keyword in &call.arguments.keywords {
+            let Some(param) = param(keyword)? else {
+                continue;
+            };
+            let rep = *sig.params.get(param).expect("a parameter of print");
+            let value = self.expr(&keyword.value)?;
+            let value = (self.coerce(value, rep))
+                .ok_or_else(|| unsupported(&keyword.value, "an argument of this type"))?;
+            push_arg(&mut order, param - 1, &mut args, value);
+        }
+        for (param, default) in print_defaults().into_iter().enumerate() {
+            if order.get(param).is_some_and(Option::is_none) {
+                let rep = *sig.params.get(param + 1).expect("a parameter of print");
+                let default = self.coerce(default, rep).expect("a default of print");
+                push_arg(&mut order, param, &mut args, default);
+            }
+        }
+        let order = std::iter::once(0)
+            .chain(order.into_iter().map(|place| place.expect("an argument")))
+            .collect();
+        let rest = (0, 0..items);
+        self.call_with_rest(call, (&func, &sig), (args, order), rest, None)
+    }
+
+    /// `call` of `print` with a `*xs`, through `func`, the `print` of the
+    /// prelude, of `sig`, with the tuple of the arguments by place. The
+    /// arguments by name take their parameters from `param`. A lone `*xs`
+    /// makes its tuple after the arguments by name, as in CPython.
+    fn print_unpacked(
+        &self,
+        call: &ast::ExprCall,
+        func: FuncId,
+        sig: &Sig<'a, 'db>,
+        param: &dyn Fn(&ast::Keyword) -> Result<Option<usize>, Error>,
+    ) -> Result<Expr, Error> {
+        let list = self.prelude_class_named("list", "List");
+        let site = self.site(call.range());
+        let args = &call.arguments.args;
+        for arg in args {
+            let value = match arg {
+                ast::Expr::Starred(starred) => &*starred.value,
+                arg => arg,
+            };
+            let shape = self.refuse_function_repr(value, call.range())?;
+            for class in self.str_classes_in(shape) {
+                self.class_conversion(class, false);
+            }
+        }
+        let mut stmts = Vec::new();
+        let (lone, mut positional) = match &args[..] {
+            [ast::Expr::Starred(starred)] => {
+                let value = self.expr(&starred.value)?;
+                (
+                    Some([(starred.value.range(), self.hold_value(&mut stmts, value))]),
+                    None,
+                )
+            }
+            _ => {
+                let positional = self.list_of_items(list, args, site)?;
+                (None, Some(read(self.hold(&mut stmts, positional))))
+            }
+        };
+        let mut values: Vec<Option<Expr>> = vec![None, None, None];
+        for keyword in &call.arguments.keywords {
+            let Some(param) = param(keyword)? else {
+                continue;
+            };
+            let rep = *sig.params.get(param).expect("a parameter of print");
+            let value = self.expr(&keyword.value)?;
+            let value = (self.coerce(value, rep))
+                .ok_or_else(|| unsupported(&keyword.value, "an argument of this type"))?;
+            if let Some(slot) = values.get_mut(param - 1) {
+                *slot = Some(read(self.hold(&mut stmts, value)));
+            }
+        }
+        if let Some(held) = lone {
+            let items = self.substituting(call, &held, || self.list_of_items(list, args, site))?;
+            positional = Some(items);
+        }
+        let positional = positional.expect("the arguments by place");
+        let tuple = self.module_call(call, "tuple", "list_tuple", vec![positional])?;
+        let rep = *sig.params.first().expect("*values");
+        let tuple = (self.coerce(tuple, rep))
+            .ok_or_else(|| unsupported(call, "an argument of this type"))?;
+        let mut args = vec![tuple];
+        for ((param, value), default) in values.into_iter().enumerate().zip(print_defaults()) {
+            let rep = *sig.params.get(param + 1).expect("a parameter of print");
+            args.push(match value {
+                Some(value) => value,
+                None => self.coerce(default, rep).expect("a default of print"),
+            });
+        }
+        let value = Expr::Call {
+            func,
             args,
-            site: self.site(call.range()),
-        })
+            order: None,
+            rep: sig.ret,
+            site: self.call_site(func, call),
+            check: None,
+        };
+        Ok(Expr::block(stmts, value))
+    }
+
+    /// The value of `arg`, an argument by place of `call` of `print`. The
+    /// write of an object calls the `str` of its class.
+    fn printed(&self, arg: &ast::Expr, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let value = self.expr(arg)?;
+        match value.rep() {
+            Rep::Object(class) | Rep::ObjectOrNone(class) => {
+                self.refuse_function_repr(arg, call.range())?;
+                if self.list_class(value.rep()).is_some() {
+                    self.list_repr_func(value.rep())?;
+                }
+                self.class_conversion(class, false);
+            }
+            Rep::Uniform => {
+                let shape = self.refuse_function_repr(arg, call.range())?;
+                for class in self.str_classes_in(shape) {
+                    self.class_conversion(class, false);
+                }
+            }
+            // CPython writes the address of the function too, which
+            // changes from one run to the next.
+            Rep::Func(_) => return Err(unsupported(arg, "print of a function")),
+            _ => {}
+        }
+        Ok(value)
     }
 
     /// `len` of one `str` or one object.
@@ -1507,6 +1661,15 @@ fn holds_function(shape: &Shape) -> bool {
 
 /// Pushes `value`, the argument of the parameter `param`, to `args`, and
 /// its place to `order`.
+/// The `sep`, the `end` and the `flush` of a call of `print` without them.
+fn print_defaults() -> [Expr; 3] {
+    [
+        Expr::Str(" ".to_owned()),
+        Expr::Str("\n".to_owned()),
+        Expr::Bool(false),
+    ]
+}
+
 /// The arguments of a call, the place among them of the argument of each
 /// parameter, and the parameter of `*args` with the range of its arguments.
 type EachArgument = (Vec<Expr>, Vec<u32>, Option<(usize, Range<usize>)>);

@@ -435,8 +435,8 @@ struct Lowering<'a, 'db> {
     /// module with defaults, which holds them.
     value_getters: RefCell<HashMap<FuncId, FuncId>>,
     /// The copy of a function with `*args` for the reps of the items of
-    /// `*args` in a call.
-    rest_copies: RefCell<HashMap<(FuncId, Vec<Rep>), FuncId>>,
+    /// `*args` in a call, by the file and the range of the `def`.
+    rest_copies: RefCell<HashMap<RestKey, FuncId>>,
     /// The code of a value of the second type of function that calls a
     /// value of the first, for each pair that [`Self::adapt_func`] made.
     func_adapters: RefCell<HashMap<(FuncTypeId, FuncTypeId), FuncId>>,
@@ -750,10 +750,10 @@ struct Sig<'a, 'db> {
     /// The rep of the result that the `def` declares, for a method of an
     /// operator that may give `NotImplemented`, whose `ret` is uniform.
     declared: Option<Rep>,
-    /// The place of the first parameter, the count of the parameters and
-    /// the rep of the tuple of `*args`, for a copy of a function whose
-    /// `*args` takes one parameter for each item.
-    rest_items: Option<(usize, usize, Rep)>,
+    /// The place of the first parameter and the count of the parameters,
+    /// for a copy of a function whose `*args` takes one parameter for each
+    /// item.
+    rest_items: Option<(usize, usize)>,
 }
 
 /// What a call gives a parameter of a function besides an argument that
@@ -839,6 +839,10 @@ struct Scope {
     items: Option<Items>,
 }
 
+/// The file and the range of the `def` of a function with `*args`, with the
+/// reps of the items of a copy of it.
+type RestKey = (File, TextRange, Vec<Rep>);
+
 /// The items of `*args` in a copy of a function with a parameter for each
 /// of them.
 struct Items {
@@ -846,6 +850,14 @@ struct Items {
     vars: Vec<(VarId, Rep)>,
     /// The `for` statements that run their body once for each item.
     loops: Vec<TextRange>,
+    /// Whether the function reads the tuple of `*args`, outside a `for`
+    /// of `loops` or in one that goes back to the loop over the tuple.
+    tuple: bool,
+    /// The name of `*args`, whose variable the function has once it reads
+    /// the tuple.
+    name: String,
+    /// The type of an item of `*args`.
+    item: Shape,
 }
 
 /// The comprehensions around the code that the lowering is in, in the
@@ -1018,6 +1030,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     let rep = match slot_shape(self.model(), target) {
                         Some(shape) => self.rep_of(Some(shape)),
                         None if self.range_call(iter).is_some() => Some(Rep::Int),
+                        // The tuple of `*args` in a copy with a parameter for
+                        // each item may have no class, and the type of an
+                        // item gives the rep.
+                        None if self.is_rest_of_copy(iter) => {
+                            self.rep_of(self.loop_item_shape(target, iter))
+                        }
                         None => match self.rep_of(expr_shape(self.model(), *iter)) {
                             Some(Rep::Str) => Some(Rep::Str),
                             Some(rep) => self
@@ -1499,6 +1517,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
         def: &ast::StmtFunctionDef,
         method: Option<(ClassId, MethodKind)>,
     ) -> Result<(DefId, Vec<Rep>, Rep), Error> {
+        self.signature_of(def, method, true)
+    }
+
+    /// [`Self::signature`], where `*args` has a uniform rep in place of its
+    /// own unless `rest`. A copy with a parameter for each item of `*args`
+    /// does not need the class of the tuple, which the module would have
+    /// with its methods.
+    pub(super) fn signature_of(
+        &self,
+        def: &ast::StmtFunctionDef,
+        method: Option<(ClassId, MethodKind)>,
+        rest: bool,
+    ) -> Result<(DefId, Vec<Rep>, Rep), Error> {
         let receiver = method
             .filter(|(_, kind)| kind.takes_self())
             .map(|(class, _)| class);
@@ -1546,6 +1577,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 // The checker gives `*args` and `**kwargs` the type of one
                 // item.
                 let shape = match param.kind {
+                    ParamKind::Args if !rest => return Ok(Rep::Uniform),
                     ParamKind::Args => Shape::TupleOf(Box::new(info.shape.clone())),
                     ParamKind::Kwargs => {
                         Shape::Dict(Box::new(Shape::Str), Box::new(info.shape.clone()))
@@ -1663,20 +1695,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
         });
         scope.frame = self.library_frame(def);
         scope.not_implemented = sig.declared.is_some();
-        scope.items = sig.rest_items.map(|(first, count, _)| {
-            let items = (first..first + count)
-                .map(|i| (VarId::new(i), *sig.params.get(i).expect("an item")))
-                .collect();
-            let rest = params_of(def).find(|param| param.kind == ParamKind::Args);
-            let rest = rest.expect("a def with *args").name().as_str();
-            Items {
-                vars: items,
-                loops: flow::item_loops(&def.body, rest),
-            }
-        });
+        scope.items = match sig.rest_items {
+            Some((first, count)) => Some(self.items(def, &sig.params, (first, count))?),
+            None => None,
+        };
         *self.scope.borrow_mut() = Some(scope);
-        let rest = sig.rest_items.map(|rest| self.rest_tuple(def, sig, rest));
+        if (self.scope.borrow().as_ref())
+            .and_then(|scope| scope.items.as_ref())
+            .is_some_and(|items| items.tuple)
+        {
+            self.declare_rest_tuple(def)?;
+        }
         let body = self.def_body(def, &bindings, sig.ret, sig.doctest)?;
+        let rest = self.rest_tuple(sig);
         let body = rest.into_iter().chain(body).collect();
         let scope = self.scope.take().expect("the scope of the function");
         Ok(Func::new(
@@ -1688,14 +1719,70 @@ impl<'a, 'db> Lowering<'a, 'db> {
         ))
     }
 
-    /// The statement that gives `*args` of `def`, in a copy of `sig` with
-    /// a parameter for each item, the tuple of the items.
-    fn rest_tuple(
+    /// The items of `*args` of `def`, in a copy with the parameters
+    /// `params`, of which `count` from `first` are the items.
+    fn items(
         &self,
         def: &ast::StmtFunctionDef,
-        sig: &Sig<'a, 'db>,
-        (first, count, rep): (usize, usize, Rep),
-    ) -> Stmt {
+        params: &[Rep],
+        (first, count): (usize, usize),
+    ) -> Result<Items, Error> {
+        let vars = (first..first + count)
+            .map(|i| (VarId::new(i), *params.get(i).expect("an item")))
+            .collect();
+        let info = function_info(self.model(), def).ok_or_else(|| unsupported(def, "this def"))?;
+        let (param, info) = (params_of(def).zip(info.params))
+            .find(|(param, _)| param.kind == ParamKind::Args)
+            .expect("a def with *args");
+        let name = param.name().as_str();
+        let (loops, alone) = flow::item_loops(&def.body, name);
+        Ok(Items {
+            vars,
+            loops,
+            tuple: !alone,
+            name: name.to_owned(),
+            item: info.shape,
+        })
+    }
+
+    /// Returns `true` if `expr` is the name of `*args` in a copy with a
+    /// parameter for each item, `false` otherwise.
+    fn is_rest_of_copy(&self, expr: &ast::Expr) -> bool {
+        let ast::Expr::Name(name) = expr else {
+            return false;
+        };
+        (self.scope.borrow().as_ref())
+            .and_then(|scope| scope.items.as_ref())
+            .is_some_and(|items| items.name == name.id.as_str())
+    }
+
+    /// Gives `*args` its variable, in a copy with a parameter for each
+    /// item, once the function reads the tuple.
+    pub(super) fn declare_rest_tuple(&self, node: &impl Ranged) -> Result<(), Error> {
+        let item = (self.scope.borrow().as_ref())
+            .and_then(|scope| scope.items.as_ref())
+            .map(|items| items.item.clone())
+            .expect("the items of *args");
+        let rep = (self.rep_of(Some(Shape::TupleOf(Box::new(item)))))
+            .ok_or_else(|| unsupported(node, "a parameter of this type"))?;
+        let mut scope = self.scope.borrow_mut();
+        let scope = scope.as_mut().expect("the scope of the function");
+        let items = scope.items.as_mut().expect("the items of *args");
+        items.tuple = true;
+        scope.vars.add(&items.name, rep);
+        Ok(())
+    }
+
+    /// The statement that gives `*args`, in a copy of `sig` with a
+    /// parameter for each item, the tuple of the items, when the function
+    /// reads the tuple.
+    fn rest_tuple(&self, sig: &Sig<'a, 'db>) -> Option<Stmt> {
+        let (first, count) = sig.rest_items?;
+        let name = (self.scope.borrow().as_ref())
+            .and_then(|scope| scope.items.as_ref())
+            .filter(|items| items.tuple)
+            .map(|items| items.name.clone())?;
+        let (var, rep) = self.find_var(&name).expect("the variable of *args");
         let class = self.tuple_copy(rep).expect("*args holds a tuple");
         let item = self.copy_item(class);
         let items = (first..first + count)
@@ -1710,26 +1797,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .expect("a uniform value holds an item")
             })
             .collect();
-        let name =
-            (params_of(def).find(|param| param.kind == ParamKind::Args)).expect("a def with *args");
-        let (var, _) = (self.find_var(name.name().as_str())).expect("the variable of *args");
-        Stmt::Assign {
+        Some(Stmt::Assign {
             targets: vec![var],
             value: self.copy_of_items(class, items),
-        }
+        })
     }
 
     /// The scope of the body of `def`, a function with parameters of
     /// `params`, a result of `ret` and the captures `captures`, together
     /// with what the body binds. `classmethod` tells whether `def` is a
     /// `classmethod`. In a copy with a parameter for each item of `*args`,
-    /// `rest` has the place and the count of these parameters and the rep
-    /// of the tuple, which `*args` names in a variable of its own.
+    /// `rest` has the place and the count of these parameters.
     fn def_scope(
         &self,
         def: &'a ast::StmtFunctionDef,
         classmethod: bool,
-        (params, rest): (&[Rep], Option<(usize, usize, Rep)>),
+        (params, rest): (&[Rep], Option<(usize, usize)>),
         ret: Rep,
         captures: Vec<ScopeCapture>,
     ) -> (Scope, Bindings<'a>) {
@@ -1737,15 +1820,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut locals = HashSet::new();
         let mut order = Vec::new();
         let mut reps = params.iter();
-        let mut tuple = None;
         for (i, param) in func_params(def, classmethod).enumerate() {
             let name = param.name().as_str();
             match rest {
-                Some((first, count, rep)) if i == first => {
+                Some((first, count)) if i == first => {
                     for item in reps.by_ref().take(count) {
                         vars.add_unnamed(*item);
                     }
-                    tuple = Some((name, rep));
                 }
                 _ => {
                     let Some(rep) = reps.next() else { break };
@@ -1754,9 +1835,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             locals.insert(name.to_owned());
             order.push(name);
-        }
-        if let Some((name, rep)) = tuple {
-            vars.add(name, rep);
         }
         let bindings = Bindings::of(&def.body);
         locals.extend(bindings.assigned.iter().map(|name| (*name).to_owned()));

@@ -1153,13 +1153,6 @@ pub(crate) enum Expr {
     /// The value on the right of the test of the [`Expr::Chain`] that
     /// encloses the expression, a value of `rep`.
     ChainRight(Rep),
-    /// `print` with the default `sep` and `end`. As in CPython, `print`
-    /// converts each argument to `str` after every argument has its value,
-    /// and the conversion and a write that fails raise at the site.
-    Print {
-        args: Vec<Expr>,
-        site: Site,
-    },
 }
 
 /// What a read or a call raises at the site when the name has no value.
@@ -1820,8 +1813,7 @@ impl Expr {
             | Expr::DuringRepr { value, .. }
             | Expr::NotNone { value, .. } => value.rep(),
             Expr::MinMax { args, .. } => args.first().expect("min or max has values").rep(),
-            Expr::Print { .. }
-            | Expr::WriteErr(_)
+            Expr::WriteErr(_)
             | Expr::Write { .. }
             | Expr::Flush(_)
             | Expr::Stop { .. }
@@ -2118,8 +2110,7 @@ impl Expr {
             | Expr::IntLcm { args: values, .. }
             | Expr::Join { parts: values, .. }
             | Expr::HashTuple(values)
-            | Expr::MinMax { args: values, .. }
-            | Expr::Print { args: values, .. } => {
+            | Expr::MinMax { args: values, .. } => {
                 for value in values {
                     v.expr(value);
                 }

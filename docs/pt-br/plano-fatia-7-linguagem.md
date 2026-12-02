@@ -3111,6 +3111,16 @@ O portão é a medida de antes. Com a cópia, `print("x", n)` fica a 5% do
 tempo de hoje, e o módulo do nível 0 fica a 10% do tamanho. Sem a cópia,
 os números ficam no plano, com o do `print(*xs)`.
 
+A medida de 2/dez/2026, com o `print` no prelude e a cópia, deu 77 ns
+por linha para `print(i)`, 278 para `print(i + 0.5)`, 21 para
+`print("x")` e para `print(p)`, e 98 para `print("x", i)`, todos nas
+faixas de antes. O módulo do nível 0 tem 27.047 bytes, 5% mais, e os 76
+programas do corpus somam 1.991.492 bytes, 1,4% mais. A cópia do `print`
+não tem a classe da tupla de `values`, que o módulo ganha só quando um
+`for` sobre ela volta ao laço comum ou quando o código lê a tupla de
+outro jeito. Uma chamada com mais de 1000 argumentos usa o `print` sem
+cópia, porque uma função do wasm tem no máximo 1000 parâmetros.
+
 #### Fora do item
 
 - Os decoradores de função, que o pygments não usa e que pedem uma

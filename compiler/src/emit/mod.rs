@@ -2052,7 +2052,6 @@ impl<'a> Emitter<'a> {
                 f.ins().local_get(right);
             }
             Expr::MinMax { op, args } => self.min_max(f, *op, args),
-            Expr::Print { args, site } => self.print(f, args, *site),
             Expr::Write { value, site } => self.write(f, value, *site),
             Expr::Flush(site) => self.at(f, *site, |e, f| {
                 let error = f.temp(ValType::I32);
@@ -2251,43 +2250,6 @@ impl<'a> Emitter<'a> {
             e.reprs.raise_os_error(f);
             f.end();
         });
-    }
-
-    fn print(&mut self, f: &mut FuncState, args: &[Expr], site: Site) {
-        let mut values = Vec::new();
-        for arg in args {
-            self.expr(f, arg);
-            let rep = arg.rep();
-            // `None` has no value to keep.
-            let local = self.reprs.local_type(rep).map(|ty| f.temp(ty));
-            if let Some(local) = local {
-                f.ins().local_set(local);
-            }
-            values.push((rep, local));
-        }
-        for (i, (rep, local)) in values.into_iter().enumerate() {
-            if i > 0 {
-                f.ins()
-                    .i32_const(' ' as i32)
-                    .call(self.host.write_char)
-                    .call(self.host.end_write);
-            }
-            if let Some(local) = local {
-                self.reprs.load(f, rep, local);
-                f.free(local);
-            }
-            // The write of an object calls the `str` of its class.
-            if matches!(rep, Rep::Uniform | Rep::Object(_) | Rep::ObjectOrNone(_)) {
-                self.at(f, site, |e, f| e.reprs.write(&mut e.m, f, rep));
-            } else {
-                self.reprs.write(&mut self.m, f, rep);
-            }
-        }
-        f.ins()
-            .i32_const('\n' as i32)
-            .call(self.host.write_char)
-            .call(self.host.end_write);
-        self.raise_write_error(f, site);
     }
 }
 

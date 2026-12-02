@@ -394,36 +394,39 @@ pub(super) fn named_in(expr: &ast::Expr) -> Vec<&ast::ExprNamed> {
 /// target read as the item. The target is a name that the function reads
 /// in the body of the `for` alone, outside any function, class or
 /// comprehension, and binds in the `for` alone. The body has no function,
-/// class or comprehension, and the function never binds `rest`.
-pub(super) fn item_loops(body: &[ast::Stmt], rest: &str) -> Vec<TextRange> {
+/// class or comprehension, and the function never binds `rest`. The flag
+/// tells whether the function reads `rest` in no other place.
+pub(super) fn item_loops(body: &[ast::Stmt], rest: &str) -> (Vec<TextRange>, bool) {
     let names = Uses::of(body);
     if (names.iter()).any(|name| name.id == rest && name.binds) {
-        return Vec::new();
+        return (Vec::new(), false);
     }
     let mut loops = Loops(Vec::new());
     loops.visit_body(body);
-    (loops.0.into_iter())
+    let loops: Vec<&ast::StmtFor> = (loops.0.into_iter())
         .filter(|f| matches!(&*f.iter, ast::Expr::Name(iter) if iter.id == rest))
         .filter(|f| !f.is_async && !has_scope(&f.body))
-        .filter_map(|f| {
+        .filter(|f| {
             let ast::Expr::Name(target) = &*f.target else {
-                return None;
+                return false;
             };
             let inside = |range: TextRange| {
                 (f.body.first().zip(f.body.last())).is_some_and(|(first, last)| {
                     first.start() <= range.start() && range.end() <= last.end()
                 })
             };
-            let only_here = names
+            names
                 .iter()
                 .filter(|name| name.id == target.id)
                 .all(|name| {
                     name.range == target.range
                         || (!name.binds && !name.nested && inside(name.range))
-                });
-            only_here.then_some(f.range)
+                })
         })
-        .collect()
+        .collect();
+    let alone = (names.iter().filter(|name| name.id == rest))
+        .all(|name| loops.iter().any(|f| f.iter.range() == name.range));
+    (loops.iter().map(|f| f.range).collect(), alone)
 }
 
 /// The ranges of the reads of `name` in `body`.

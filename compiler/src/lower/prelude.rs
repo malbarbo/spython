@@ -1311,6 +1311,31 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(Some(func))
     }
 
+    /// The signature of the function `name` of the module `module` of the
+    /// prelude for its copies with a parameter for each item of `*args`,
+    /// which the module does not get by it. The rep of `*args` is uniform.
+    pub(super) fn prelude_sig(&self, module: &str, name: &str) -> Result<Sig<'a, 'db>, Error> {
+        let unit = self.prelude_unit(module).expect("a module of the prelude");
+        let def = *unit.defs.get(name).expect("a function of the prelude");
+        let signature = self.in_context(unit, Vec::new(), Vec::new(), || {
+            self.signature_of(def, None, false)
+        });
+        let (_, params, ret) = self.mark_prelude_error(signature)?;
+        Ok(Sig {
+            unit,
+            def: Some(def),
+            fills: params.iter().map(|_| Fill::Required).collect(),
+            doctest: None,
+            params,
+            ret,
+            types: Vec::new(),
+            ops: Vec::new(),
+            cls: None,
+            declared: None,
+            rest_items: None,
+        })
+    }
+
     /// `result`, the lowering of code of the prelude that the program asked
     /// for. An error in it is marked for [`Self::at_node`].
     pub(super) fn mark_prelude_error<T>(&self, mut result: Result<T, Error>) -> Result<T, Error> {
@@ -2073,10 +2098,11 @@ mod tests {
 
     #[test]
     fn a_program_has_each_function_of_the_prelude_that_it_reaches_once() {
-        assert_eq!(funcs("print('oi')\n"), 0);
+        // The copy of `print` for one `str`, and then for two `bool`s.
+        assert_eq!(funcs("print('oi')\n"), 1);
         assert_eq!(
             funcs("import math\n\nprint(math.isnan(1.0), math.isnan(2.0))\n"),
-            1
+            2
         );
     }
 

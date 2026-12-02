@@ -81,12 +81,17 @@ fn a_str_with_the_escape_of_a_surrogate_is_unsupported() {
 }
 
 #[test]
-fn print_with_a_keyword_argument_is_unsupported() {
+fn print_to_a_file_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"
-            print('a', end='')
+            class Escrita:
+                def write(self, s: str) -> int:
+                    return len(s)
+
+
+            print('a', file=Escrita())
         "}),
-        "print with keyword arguments"
+        "print to a file"
     );
 }
 
@@ -243,4 +248,41 @@ fn many_prints_reuse_their_locals() {
     let source = format!("{head}{}", line.repeat(50));
     compile(&source, &path("many_prints_reuse_their_locals", "py"))
         .expect("the program to compile");
+}
+
+/// `print` takes `sep`, `end`, `flush` and a `file` of `None`, and a `*xs`.
+/// It writes the `sep` before it converts a value, so a `__str__` that
+/// prints writes after the `sep`.
+#[test]
+fn print_takes_sep_end_flush_and_star_args() {
+    same_as_cpython(
+        "print_takes_sep_end_flush_and_star_args",
+        indoc! {r#"
+            class P:
+                def __str__(self) -> str:
+                    print("[str]", end="")
+                    return "p"
+
+
+            def efeito(s: str) -> str:
+                print("efeito", s)
+                return s
+
+
+            xs = [1, 2, 3]
+            print()
+            print(1, "a", 2.5, None, True, [1, 2], (3, "x"), P())
+            print(1, 2, sep="-", end="!\n")
+            print(1, 2, sep=None, end=None)
+            print("a", sep="", end="", flush=True)
+            print()
+            print(*xs)
+            print(0, *xs, 4, sep=",")
+            print(*xs, sep=efeito(":"))
+            print(efeito("a"), sep=efeito("b"), end=efeito("c\n"))
+            print("x", file=None)
+            o: object = 3
+            print(o, o, P(), sep="|")
+        "#},
+    );
 }

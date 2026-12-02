@@ -2,7 +2,13 @@
 own name. A call of one of them binds its arguments as a call of a function
 of the program does."""
 
-from __spython_prelude__.intrinsics import builder_done, builder_new, code_point
+from __spython_prelude__.intrinsics import (
+    builder_done,
+    builder_new,
+    code_point,
+    flush,
+    write,
+)
 from __spython_prelude__.str import hex_digit, put_hex_escape
 
 
@@ -93,3 +99,30 @@ def escape_len(c: int) -> int:
     if c < 65536:
         return 6
     return 10
+
+
+def print(
+    *values: object,
+    sep: str | None = " ",
+    end: str | None = "\n",
+    flushes: bool = False,
+) -> None:
+    """Writes each of `values` as `str` gives it, with `sep` between two of them and `end` after
+    the last, to the standard output, as `print` of CPython does with `flush` as `flushes`. The
+    `str` of a value runs after the write of the `sep` before it."""
+    between = " " if sep is None else sep
+    first = True
+    for value in values:
+        if not first:
+            write(between)
+        first = False
+        write(value)
+    write("\n" if end is None else end)
+    if flushes:
+        flush()
+
+
+def write_line(s: str) -> None:
+    """Writes `s` and a line break, as an example of a docstring writes the `repr` of a value."""
+    write(s)
+    write("\n")
