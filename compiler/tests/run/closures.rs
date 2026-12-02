@@ -96,6 +96,35 @@ fn a_call_of_a_function_value_runs_its_function() {
     );
 }
 
+/// A function whose result is narrower than the result of the `Callable`
+/// stays the same function.
+#[test]
+fn a_function_value_may_have_a_wider_result() {
+    same_as_cpython(
+        "a_function_value_may_have_a_wider_result",
+        indoc! {"
+            from typing import Callable
+
+            def dobro(n: int) -> int:
+                return 2 * n
+
+            def aplica(f: Callable[[int], int | None], v: int) -> int | None:
+                return f(v)
+
+            def local() -> None:
+                g: Callable[[int], object] = dobro
+                print(g(2), g is dobro, g == dobro)
+
+            f: Callable[[int], int | None] = dobro
+            print(f(3), f is dobro, f == dobro)
+            print(aplica(dobro, 4))
+            fs: list[Callable[[int], float]] = [dobro]
+            print(fs[0](5), fs[0] is dobro, dobro in fs)
+            local()
+        "},
+    );
+}
+
 #[test]
 fn a_call_of_a_function_value_counts_against_the_recursion_limit() {
     same_as_cpython(
