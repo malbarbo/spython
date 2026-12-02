@@ -649,7 +649,8 @@ fn lambda_params(lambda: &ast::ExprLambda) -> Result<Vec<&ast::Identifier>, Erro
         return Ok(Vec::new());
     };
     check_params(parameters)?;
-    if !parameters.kwonlyargs.is_empty()
+    if !parameters.posonlyargs.is_empty()
+        || !parameters.kwonlyargs.is_empty()
         || parameters.args.iter().any(|param| param.default.is_some())
     {
         return Err(unsupported(parameters, "these parameters"));

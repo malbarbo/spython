@@ -453,7 +453,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         params
                             .iter()
                             .skip(first)
-                            .position(|param| param.name().as_str() == bound)
+                            .position(|param| param.takes_name() && param.name().as_str() == bound)
                     })
                     .map(|param| param + first),
             };

@@ -10,7 +10,7 @@ use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_s
 
 use super::call::is_builtins;
 use super::class::{Kind, Objects, generated_call, load_global, widen};
-use super::{Error, HeldNode, Lowering, read, unsupported};
+use super::{Error, HeldNode, Lowering, Param, ParamKind, params_of, read, unsupported};
 use crate::cpython::Class;
 use crate::ir::{ClassId, Expr, FuncId, Literal, Place, Rep, Site, Stmt};
 
@@ -256,27 +256,32 @@ impl<'a, 'db> Lowering<'a, 'db> {
             (Kind::NamedTuple, _) => Signature::Params(
                 format!("{}.__new__", name(class)),
                 Params {
+                    positional_only: 0,
                     positional: self.field_params(class),
                     keyword: Vec::new(),
                 },
             ),
             (_, Some((owner, Some(method)))) => {
                 let parameters = &method.def.parameters;
-                if !parameters.posonlyargs.is_empty()
-                    || parameters.vararg.is_some()
-                    || parameters.kwarg.is_some()
-                {
+                if parameters.vararg.is_some() || parameters.kwarg.is_some() {
                     return Err(unsupported(
                         call,
                         "a call of a class value with this __init__",
                     ));
                 }
-                let param = |param: &ast::ParameterWithDefault| {
-                    (param.name().to_string(), param.default.is_some())
-                };
+                let param = |param: Param| (param.name().to_string(), param.default().is_some());
                 let params = Params {
-                    positional: parameters.args.iter().skip(1).map(param).collect(),
-                    keyword: parameters.kwonlyargs.iter().map(param).collect(),
+                    positional_only: (params_of(method.def).skip(1))
+                        .filter(|param| param.kind == ParamKind::PositionalOnly)
+                        .count(),
+                    positional: (params_of(method.def).skip(1))
+                        .filter(|param| param.takes_position())
+                        .map(param)
+                        .collect(),
+                    keyword: (params_of(method.def))
+                        .filter(|param| param.kind == ParamKind::KeywordOnly)
+                        .map(param)
+                        .collect(),
                 };
                 Signature::Params(format!("{}.__init__", name(owner)), params)
             }
@@ -292,6 +297,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Signature::Params(
                     format!("{}.__init__", name(owner)),
                     Params {
+                        positional_only: 0,
                         positional: self.field_params(owner),
                         keyword: Vec::new(),
                     },
@@ -475,6 +481,8 @@ enum Signature {
 /// The parameters of an `__init__` after `self`, each with whether it has
 /// a default.
 struct Params {
+    /// How many of [`Self::positional`] take an argument by place alone.
+    positional_only: usize,
     /// The parameters that take an argument by place or by name.
     positional: Vec<(String, bool)>,
     /// The parameters that take an argument by name alone.
@@ -494,9 +502,10 @@ fn binding_error(
     let named = |list: &[(String, bool)], keyword: &str| {
         list.iter().position(|(param, _)| param == keyword)
     };
+    let (only, by_place) = params.positional.split_at(params.positional_only);
     for keyword in keywords {
-        match named(&params.positional, keyword) {
-            Some(i) if i < positional => {
+        match named(by_place, keyword) {
+            Some(i) if i + only.len() < positional => {
                 return Some(format!(
                     "{name}() got multiple values for argument '{keyword}'"
                 ));
@@ -504,9 +513,20 @@ fn binding_error(
             Some(_) => {}
             None if named(&params.keyword, keyword).is_some() => {}
             None => {
-                return Some(format!(
-                    "{name}() got an unexpected keyword argument '{keyword}'"
-                ));
+                // CPython names each positional-only parameter that an
+                // argument by name gives, in the order of the parameters.
+                let given: Vec<&str> = (only.iter())
+                    .map(|(param, _)| param.as_str())
+                    .filter(|param| keywords.contains(param))
+                    .collect();
+                return Some(match given.is_empty() {
+                    true => format!("{name}() got an unexpected keyword argument '{keyword}'"),
+                    false => format!(
+                        "{name}() got some positional-only arguments passed as keyword \
+                         arguments: '{}'",
+                        given.join(", ")
+                    ),
+                });
             }
         }
     }

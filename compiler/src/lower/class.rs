@@ -4718,11 +4718,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (def, skip): (&ast::StmtFunctionDef, usize),
         checker: bool,
     ) -> Result<Vec<ArgBinding>, Error> {
-        let names: Vec<&str> = params_of(def)
+        let params: Vec<(&str, bool)> = params_of(def)
             .skip(skip)
-            .map(|param| param.name().as_str())
+            .map(|param| (param.name().as_str(), param.takes_name()))
             .collect();
-        self.bindings_by_name(call, &names, checker)
+        self.bindings_by_name(call, &params, checker)
     }
 
     /// The call `call` of the method of `attr`, whose object is `sup`,
@@ -4919,8 +4919,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .chain(declared.init_vars.iter().map(|(name, _, _)| name.clone()))
                 .collect()
         };
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        self.bindings_by_name(call, &names, checker)
+        let params: Vec<(&str, bool)> = names.iter().map(|name| (name.as_str(), true)).collect();
+        self.bindings_by_name(call, &params, checker)
     }
 
     /// The index of each field of `class`, a dataclass, whose options
@@ -5384,17 +5384,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The bindings of the checker for the arguments of `call`, with the
-    /// index of each parameter in `names`. The index of the checker may
-    /// count `self`, and the name finds the parameter. The checker binds no
-    /// argument of a call of an overloaded method, and then a positional
-    /// argument goes to the parameter in its place and a keyword argument
-    /// to the parameter of its name. Without `checker`, as in an arm of a
-    /// call of a class value, the arguments bind the same way, as CPython
-    /// binds them to the `__init__` of the class of the arm.
+    /// index of each parameter in `params`, which pair the name of each
+    /// parameter with whether an argument by name goes to it. The index of
+    /// the checker may count `self`, and the name finds the parameter. The
+    /// checker binds no argument of a call of an overloaded method, and
+    /// then a positional argument goes to the parameter in its place and a
+    /// keyword argument to the parameter of its name. Without `checker`, as
+    /// in an arm of a call of a class value, the arguments bind the same
+    /// way, as CPython binds them to the `__init__` of the class of the arm.
     fn bindings_by_name(
         &self,
         call: &ast::ExprCall,
-        names: &[&str],
+        params: &[(&str, bool)],
         checker: bool,
     ) -> Result<Vec<ArgBinding>, Error> {
         let checked = match checker {
@@ -5407,18 +5408,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .iter_source_order()
                 .enumerate()
                 .map(|(i, arg)| {
-                    let parameter_name = match arg {
-                        ast::ArgOrKeyword::Arg(ast::Expr::Starred(_)) => None,
-                        ast::ArgOrKeyword::Arg(_) => names.get(i).map(|name| (*name).to_owned()),
+                    let (parameter, parameter_name) = match arg {
+                        ast::ArgOrKeyword::Arg(ast::Expr::Starred(_)) => (None, None),
+                        ast::ArgOrKeyword::Arg(_) => {
+                            (Some(i), params.get(i).map(|(name, _)| *name))
+                        }
                         ast::ArgOrKeyword::Keyword(keyword) => {
-                            keyword.arg.as_ref().map(ToString::to_string)
+                            let name = keyword.arg.as_ref().map(ast::Identifier::as_str);
+                            let parameter = params
+                                .iter()
+                                .position(|(param, by_name)| *by_name && Some(*param) == name);
+                            (parameter, name)
                         }
                     };
                     let parameter_name = parameter_name
                         .ok_or_else(|| unsupported(call, "a call with these arguments"))?;
                     Ok(ArgBinding {
-                        parameter: names.iter().position(|name| *name == parameter_name),
-                        parameter_name: Some(parameter_name),
+                        parameter,
+                        parameter_name: Some(parameter_name.to_owned()),
                         parameter_shape: None,
                     })
                 })
@@ -5430,7 +5437,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 parameter: binding
                     .parameter_name
                     .as_deref()
-                    .and_then(|param| names.iter().position(|name| *name == param)),
+                    .and_then(|param| params.iter().position(|(name, _)| *name == param)),
                 parameter_name: binding.parameter_name,
                 parameter_shape: None,
             })
@@ -7467,7 +7474,7 @@ fn first_assignment(methods: &[Method], name: &str) -> Option<TextRange> {
         .iter()
         .flat_map(Method::accessors)
         .find_map(|method| {
-            let receiver = method.def.parameters.args.first()?.name().as_str();
+            let receiver = params_of(method.def).next()?.name().as_str();
             let mut finder = Finder {
                 receiver,
                 name,

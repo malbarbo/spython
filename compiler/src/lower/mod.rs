@@ -1414,13 +1414,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(param) = params_of(def).nth(MAX_PARAMS) {
             return Err(unsupported(&param, "a def with more than 1000 parameters"));
         }
-        let first = parameters.args.first();
-        if receiver.is_some() && first.is_none_or(|param| param.default.is_some()) {
+        let first = params_of(def).next().filter(|param| param.takes_position());
+        if receiver.is_some() && first.is_none_or(|param| param.default().is_some()) {
             return Err(unsupported(&**parameters, "a method without self"));
         }
         let classmethod = kind == Some(MethodKind::Class);
         if classmethod {
-            let Some(cls) = first.filter(|param| param.default.is_none()) else {
+            let Some(cls) = first.filter(|param| param.default().is_none()) else {
                 return Err(unsupported(&**parameters, "a classmethod without cls"));
             };
             // The copies of the method take `cls` for the class of each.
@@ -1428,7 +1428,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .assigned
                 .contains(cls.name().as_str())
             {
-                return Err(unsupported(cls, "an assignment to cls"));
+                return Err(unsupported(&cls, "an assignment to cls"));
             }
         }
         let info = function_info(self.model(), def).ok_or_else(|| unsupported(def, "this def"))?;
@@ -2369,6 +2369,18 @@ struct Param<'a> {
 }
 
 impl<'a> Param<'a> {
+    /// Returns `true` if an argument by place goes to the parameter, and
+    /// not to `*args`, `false` otherwise.
+    fn takes_position(self) -> bool {
+        matches!(self.kind, ParamKind::PositionalOnly | ParamKind::Positional)
+    }
+
+    /// Returns `true` if an argument by name goes to the parameter, and
+    /// not to `**kwargs`, `false` otherwise.
+    fn takes_name(self) -> bool {
+        matches!(self.kind, ParamKind::Positional | ParamKind::KeywordOnly)
+    }
+
     fn name(self) -> &'a ast::Identifier {
         self.param.name()
     }
@@ -2559,13 +2571,9 @@ fn check_self(name: &str, rep: Rep, node: &impl Ranged) -> Result<(), Error> {
     }
 }
 
-/// Checks that `parameters` has no positional-only parameter, no `*args`
-/// and no `**kwargs`.
+/// Checks that `parameters` has no `*args` and no `**kwargs`.
 fn check_params(parameters: &ast::Parameters) -> Result<(), Error> {
-    if !parameters.posonlyargs.is_empty()
-        || parameters.vararg.is_some()
-        || parameters.kwarg.is_some()
-    {
+    if parameters.vararg.is_some() || parameters.kwarg.is_some() {
         return Err(unsupported(parameters, "these parameters"));
     }
     Ok(())

@@ -321,7 +321,7 @@ fn a_call_of_a_method_of_a_protocol_calls_the_method_of_the_object() {
                 def area(self) -> float:
                     return 3.0 * self.r * self.r
 
-                def scaled(self, k: float) -> None:
+                def scaled(self, k: float, /) -> None:
                     print('scaled circle', k)
 
                 def describe(self, prefix: str = 'C') -> str:
@@ -337,7 +337,7 @@ fn a_call_of_a_method_of_a_protocol_calls_the_method_of_the_object() {
                 def scaled(self, k: float) -> int:
                     return 7
 
-                def describe(self, p: str = 'u') -> str:
+                def describe(self, p: str = 'u', /) -> str:
                     return p + self.name
 
 

@@ -386,8 +386,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 (None, ast::ArgOrKeyword::Arg(_)) => Some(i),
                 (None, ast::ArgOrKeyword::Keyword(keyword)) => {
                     keyword.arg.as_ref().and_then(|name| {
-                        params_of(sig.def.expect("a call of a function with a def"))
-                            .position(|param| param.name().as_str() == name.as_str())
+                        params_of(sig.def.expect("a call of a function with a def")).position(
+                            |param| param.takes_name() && param.name().as_str() == name.as_str(),
+                        )
                     })
                 }
             };

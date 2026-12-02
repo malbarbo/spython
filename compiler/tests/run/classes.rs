@@ -2121,6 +2121,62 @@ fn a_call_of_a_class_value_binds_keyword_only_parameters() {
     }
 }
 
+/// An arm of the call of a class value binds the positional-only
+/// parameters of its `__init__` by place alone, and raises the
+/// `TypeError` of CPython where an argument by name gives one.
+#[test]
+fn a_call_of_a_class_value_binds_positional_only_parameters() {
+    let lines = [
+        "print(one(Q1).a, by_name(Q1).b, one(Q2).a, two(Q2).b, one(Q3).a)",
+        "by_name(Q2)",
+        "all_by_name(Q1)",
+        "all_by_name(Q2)",
+        "all_by_name(Q3)",
+        "two(Q3)",
+        "none(Q1)",
+    ];
+    for line in lines {
+        same_as_cpython(
+            "a_call_of_a_class_value_binds_positional_only_parameters",
+            &formatdoc! {"
+                class A:
+                    def __init__(self, a: int = 0, b: int = 0) -> None:
+                        self.a = a
+                        self.b = b
+
+                class Q1(A):
+                    def __init__(self, a: int, /, b: int = 0) -> None:
+                        super().__init__(a, b)
+
+                class Q2(A):
+                    def __init__(self, a: int, b: int = 0, /) -> None:
+                        super().__init__(a, b)
+
+                class Q3(A):
+                    def __init__(self, /, a: int, *, c: int = 3) -> None:
+                        super().__init__(a, c)
+
+                def none(t: type[A]) -> A:
+                    return t()
+
+                def one(t: type[A]) -> A:
+                    return t(1)
+
+                def two(t: type[A]) -> A:
+                    return t(1, 2)
+
+                def by_name(t: type[A]) -> A:
+                    return t(1, b=2)
+
+                def all_by_name(t: type[A]) -> A:
+                    return t(b=2, a=1)
+
+                {line}
+            "},
+        );
+    }
+}
+
 /// A call of a class value whose arm is a dataclass with keyword-only
 /// fields is unsupported.
 #[test]

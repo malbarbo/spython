@@ -605,3 +605,39 @@ fn a_call_in_a_function_of_defs_with_two_types_is_unsupported() {
         "a call of a name whose functions give two types"
     );
 }
+
+/// A function and a method with positional-only parameters take their
+/// arguments by place, and the parameters after `/` by place or by name.
+#[test]
+fn a_def_with_positional_only_parameters_binds_its_arguments() {
+    same_as_cpython(
+        "a_def_with_positional_only_parameters_binds_its_arguments",
+        indoc! {"
+            def resto(a: int, b: int, /, c: int = 0) -> int:
+                return a % b + c
+
+            def tudo(a: int, /) -> int:
+                return a
+
+            class P:
+                def __init__(self, x: int, /, y: int = 0) -> None:
+                    self.x = x
+                    self.y = y
+
+                def soma(self, /, k: int) -> int:
+                    return self.x + self.y + k
+
+                @classmethod
+                def novo(cls, x: int, /) -> 'P':
+                    return cls(x)
+
+                @staticmethod
+                def dobro(x: int, /) -> int:
+                    return 2 * x
+
+            print(resto(7, 3), resto(7, 3, 5), resto(7, 3, c=10), tudo(4))
+            p = P(1, y=2)
+            print(p.x, p.y, p.soma(3), p.soma(k=4), P.novo(5).x, P.dobro(6))
+        "},
+    );
+}

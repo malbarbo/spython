@@ -9,7 +9,7 @@ use ruff_python_ast as ast;
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 
 use super::flow::{is_pattern, pattern_elts};
-use super::unsupported;
+use super::{params_of, unsupported};
 use crate::Error;
 
 /// What `super().__init__(...)` does in an `__init__`, which calls the
@@ -173,7 +173,7 @@ impl<'s, 'a> Check<'s, 'a> {
         fields: &'a [&'a str],
         init: Option<(Base<'a>, Setters<'s, 'a>)>,
     ) -> Self {
-        let receiver = (method.parameters.args.first())
+        let receiver = (params_of(method).next())
             .expect("a method with self")
             .name()
             .as_str();
