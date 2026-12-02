@@ -401,9 +401,7 @@ impl Lowering<'_, '_> {
     /// Returns `true` if `node` has a structural type or a protocol whose
     /// values are all objects with an identity, `false` otherwise.
     pub(super) fn always_object(&self, node: &ast::Expr) -> bool {
-        if let Some(Shape::Instance(class, _)) = expr_shape(self.model(), node)
-            && self.is_protocol(&class)
-        {
+        if self.protocol_of(node).is_some() {
             return true;
         }
         self.structure(node)

@@ -272,10 +272,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         }
         if receiver.rep() == Rep::Uniform
-            && let Some(Shape::Instance(class, _)) = expr_shape(self.model(), &*attr.value)
-            && self.is_protocol(&class)
+            && let Some(protocol) = self.protocol_of(&*attr.value)
         {
-            return self.protocol_call(call, attr, receiver, &class);
+            return self.protocol_call(call, attr, receiver, &protocol);
         }
         if receiver.rep() == Rep::Uniform
             && let Some(structure) = self.structure(&attr.value)
