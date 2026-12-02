@@ -35,7 +35,7 @@ fn the_corpus_runs_as_in_cpython() {
 
 /// The files of the corpus, which is `cli/tests/inputs` and the
 /// `na-programacao` beside this repository, when it is there.
-fn corpus() -> Vec<PathBuf> {
+pub(super) fn corpus() -> Vec<PathBuf> {
     let mut files = python_files(&inputs());
     let book = book();
     if book.is_dir() {
@@ -75,7 +75,7 @@ const INPUTS: Level = Level::Classes;
 
 /// The level of the chapter of `file`, the level of the integration tests
 /// for a file of `cli/tests/inputs`, and the full level for another file.
-fn level(file: &Path) -> Level {
+pub(super) fn level(file: &Path) -> Level {
     if file.starts_with(inputs()) {
         return INPUTS;
     }

@@ -3040,12 +3040,32 @@ pedir, pela medida da seção seguinte.
 
 #### O `print` do prelude
 
-O primeiro commit do item mede o `print` de hoje, com 10^6 linhas de um
+O primeiro commit do item mede o `print` de hoje, com 10^7 linhas de um
 `int`, um `float`, uma `str` e um objeto com `__str__` para `/dev/null`,
 com o laço numa função chamada várias vezes, no deno, como as medidas da
-seção "O item 22". Ele mede também o tamanho do módulo e o tempo de
-compilação de um programa do nível 0 e do corpus. Os números ficam no
-plano.
+seção "O item 22". Com 10^6 linhas, a mesma medida variava 30% de uma
+rodada para outra. Ele mede também o tamanho do módulo e o tempo de
+compilação de um programa do nível 0 e do corpus. Os testes ignorados de
+`compiler/tests/run/measure.rs` fazem as medidas.
+
+A medida de 2/dez/2026, no deno 2.9.6 com o V8 15.0, deu estes tempos
+por linha. Cada número é o menor de cinco processos, menos o menor de
+cinco processos que não imprimem nada. Cada faixa vem de três rodadas,
+e a variação chega a 15% nas linhas mais curtas.
+
+| linha | ns por linha |
+|---|---:|
+| `print(i)` | 73 a 80 |
+| `print(i + 0.5)` | 264 a 283 |
+| `print("x")` | 18 a 21 |
+| `print(p)`, com um `__str__` que devolve `"p"` | 17 a 22 |
+| `print("x", i)` | 87 a 98 |
+
+O módulo de um programa do nível 0 com um `def` e um `print` de três
+valores tem 25.768 bytes e compila em 2,3 ms. Os 76 programas do corpus
+que o compilador cobre somam 1.963.022 bytes e compilam em 5,0 a 5,9 s,
+sem o tempo do checker, mas com o das consultas de tipo que a compilação
+faz ao ty.
 
 O `print` vai para o prelude com a assinatura do typeshed:
 

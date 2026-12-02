@@ -31,6 +31,7 @@ mod iterators;
 mod list;
 mod loops;
 mod math;
+mod measure;
 mod memory;
 mod name_error;
 mod named_tuple;
