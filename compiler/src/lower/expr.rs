@@ -894,13 +894,28 @@ impl<'a> Lowering<'a, '_> {
         if let Some(target) = target {
             return Ok(Expr::block(stmts, read(target)));
         }
+        Ok(Expr::block(
+            stmts,
+            self.dict_done(class, (keys, values), site),
+        ))
+    }
+
+    /// A new `dict` of `class` with `keys` and `values`, which the method
+    /// `done` puts in. The array of the keys runs before the array of the
+    /// values.
+    pub(super) fn dict_done(
+        &self,
+        class: ClassId,
+        (keys, values): (Vec<Expr>, Vec<Expr>),
+        site: Site,
+    ) -> Expr {
         let done = self.method_func(class, "done").expect("Dict has done");
         let params = self.funcs.borrow().get(done).params.clone();
         let [_, Rep::Array(key_array), Rep::Array(value_array)] = params[..] else {
             unreachable!("done takes an array of keys and an array of values");
         };
         let args = vec![
-            empty(),
+            self.new_copy(class, Vec::new(), site),
             Expr::Array {
                 array: key_array,
                 items: keys,
@@ -910,8 +925,7 @@ impl<'a> Lowering<'a, '_> {
                 items: values,
             },
         ];
-        let call = generated_call(done, args, Rep::Object(class), site);
-        Ok(Expr::block(stmts, call))
+        generated_call(done, args, Rep::Object(class), site)
     }
 
     /// The method `__setitem__` of the copy `class` of `Dict`, with the
