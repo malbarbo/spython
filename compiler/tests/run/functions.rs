@@ -949,6 +949,138 @@ fn a_call_with_star_args_binds_its_arguments_at_run_time() {
     );
 }
 
+/// A call of a method with `*xs` or `**d` binds its arguments by the method
+/// of the class of the object, as `super()` and a `staticmethod` do, and
+/// the object runs before the arguments.
+#[test]
+fn a_call_of_a_method_with_star_args_binds_its_arguments_at_run_time() {
+    same_as_cpython(
+        "a_call_of_a_method_with_star_args_binds_its_arguments_at_run_time",
+        indoc! {"
+            class B:
+                def __init__(self, a: int, b: int) -> None:
+                    self.a = a
+                    self.b = b
+
+                def m(self, x: int, y: int) -> int:
+                    return x + y + self.a
+
+                def t(self, x: int, *r: int, k: str, **kw: int) -> str:
+                    return f'{self.a} {x} {r} {k} {kw}'
+
+                @staticmethod
+                def s(x: int, *r: int, **kw: str) -> str:
+                    return f'{x} {r} {kw}'
+
+
+            class C(B):
+                def __init__(self, a: int, b: int) -> None:
+                    d: dict[str, int] = {'b': b}
+                    super().__init__(a, **d)
+
+                def m(self, x: int, y: int) -> int:
+                    xs: list[int] = [x]
+                    return super().m(*xs, y=y) * 10
+
+
+            class D(C):
+                pass
+
+
+            def efeito(n: int) -> list[int]:
+                print('efeito', n)
+                return [n]
+
+
+            def pega(o: B) -> B:
+                print('pega')
+                return o
+
+
+            def todos(o: B) -> None:
+                print(o.a, o.b)
+                dois: list[int] = [1, 2]
+                y: dict[str, int] = {'y': 5}
+                print(o.m(*dois), o.m(*[1], **y), o.m(**{'x': 1, 'y': 2}))
+                print(pega(o).m(*efeito(1), *efeito(2)))
+                print(o.t(*dois, 3, k='k', **{'z': 4}), o.t(1, k='k'))
+
+
+            todos(B(1, 2))
+            todos(C(1, 2))
+            todos(D(3, 4))
+            tres: list[int] = [1, 2, 3]
+            print(B.s(*tres, **{'k': 'v'}), B(0, 0).s(*[1]), C.s(*tres))
+        "},
+    );
+}
+
+/// A call of a method with `*xs` or `**d` raises the `TypeError` of
+/// CPython, which names the method of the class of the object.
+#[test]
+fn a_call_of_a_method_with_star_args_raises_where_its_arguments_do_not_bind() {
+    let lines = [
+        "o.m(*tres)",
+        "o.m(*um)",
+        "o.m(*um, **dd(x=5))",
+        "o.m(*um, **dd(self=5))",
+        "o.m(x=1, **dd(x=5))",
+        "b.m(*tres)",
+        "b.m(x=1, **dd(x=5))",
+        "d.m(x=1, **dd(x=5))",
+        "o.t(*vazia, **dd(k=1))",
+        "B.s(*vazia)",
+        "B.s(*um, **dd(x=1))",
+        "o.s(x=1, **dd(x=5))",
+        "o.r(*um)",
+    ];
+    for line in lines {
+        same_as_cpython(
+            "a_call_of_a_method_with_star_args_raises_where_its_arguments_do_not_bind",
+            &formatdoc! {"
+                class B:
+                    def m(self, x: int, y: int) -> int:
+                        return x + y
+
+                    def t(self, x: int, *, k: int) -> int:
+                        return x
+
+                    @staticmethod
+                    def s(x: int, y: int = 0) -> int:
+                        return x
+
+                    def r(self, x: int) -> int:
+                        return x
+
+
+                class C(B):
+                    def m(self, x: int, y: int) -> int:
+                        return x * y
+
+                    def r(self, x: int) -> int:
+                        xs: list[int] = [x, x]
+                        return super().r(*xs)
+
+
+                class D(C):
+                    pass
+
+
+                def dd(**kw: int) -> dict[str, int]:
+                    return kw
+
+                o: B = C()
+                b = B()
+                d = D()
+                vazia: list[int] = []
+                um = [1]
+                tres = [1, 2, 3]
+                {line}
+            "},
+        );
+    }
+}
+
 #[test]
 fn a_call_binds_its_extra_arguments_to_args_without_the_checker() {
     same_as_cpython(
@@ -1028,11 +1160,11 @@ fn a_def_with_args_outside_what_the_compiler_covers_is_unsupported() {
         (
             indoc! {"
                 class A:
-                    def m(self, **kw: int) -> int:
+                    def __call__(self, **kw: int) -> int:
                         return len(kw)
 
                 d = {'a': 1}
-                print(A().m(**d))
+                print(A()(**d))
             "},
             "a call with these arguments",
         ),
@@ -1084,11 +1216,12 @@ fn a_def_with_args_outside_what_the_compiler_covers_is_unsupported() {
         (
             indoc! {"
                 class A:
-                    def m(self, *xs: int) -> int:
+                    @classmethod
+                    def m(cls, *xs: int) -> int:
                         return len(xs)
 
                 ys = [1, 2]
-                print(A().m(*ys))
+                print(A.m(*ys))
             "},
             "a call with these arguments",
         ),

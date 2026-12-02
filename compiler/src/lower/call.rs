@@ -255,6 +255,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Rep::Object(class) = callee.rep()
             && let Some(method) = self.method(class, "__call__")
         {
+            // CPython names the object in the error of an argument by name
+            // that a call gives twice.
+            if unpacks(call) {
+                return Err(unsupported(call, "a call with these arguments"));
+            }
             let func = self.method_slot(class, method);
             return self.call_with(call, callee, method, func);
         }

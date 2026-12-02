@@ -107,6 +107,7 @@ pub(crate) fn lower(
         func_adapters: RefCell::new(HashMap::new()),
         bound_methods: RefCell::new(HashMap::new()),
         binders: RefCell::new(HashMap::new()),
+        names: RefCell::new(HashMap::new()),
         method_names: RefCell::new(HashMap::new()),
         inner_defs: RefCell::new(HashMap::new()),
         never_returns: RefCell::new(HashSet::new()),
@@ -433,6 +434,10 @@ struct Lowering<'a, 'db> {
     /// The binder of each function that a call with `*xs` or `**d` calls,
     /// as [`Self::binder`] makes it.
     binders: RefCell<HashMap<FuncId, FuncId>>,
+    /// The function that gives the name of each method in the error of an
+    /// argument by name that a call gives twice, as [`Self::name_of`]
+    /// makes it.
+    names: RefCell<HashMap<FuncId, FuncId>>,
     /// The number of each name of a method that a bound method holds.
     method_names: RefCell<HashMap<String, i32>>,
     /// The type of function of each `def` inside a function.

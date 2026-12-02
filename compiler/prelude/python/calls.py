@@ -203,6 +203,18 @@ def bind(
     return values
 
 
+def bind_method(
+    p: Params,
+    receiver: object,
+    args: list[object],
+    kw: dict[str, object],
+    defaults: list[object],
+) -> list[object]:
+    """[`bind`] for a method, whose first parameter takes `receiver` as CPython puts it before
+    the arguments by place of a bound method."""
+    return bind(p, [receiver] + args, kw, defaults)
+
+
 def find_name(p: Params, name: str) -> int:
     """The place in `names` of the parameter `name` that takes an argument by name, and -1 when
     no such parameter has the name."""

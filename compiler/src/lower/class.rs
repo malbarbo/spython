@@ -20,6 +20,7 @@ use ty_python_semantic::types::lowering::{
     declared_shape, expr_shape, function_info,
 };
 
+use super::binding::unpacks;
 use super::call::is_module;
 use super::class_value::{TYPE_FIELDS, object_literals};
 use super::closure::return_body;
@@ -171,6 +172,12 @@ pub(super) enum Key {
     ClassMethod(FuncId),
     /// The setter of a `property`, by its name.
     Setter(String),
+    /// The binder of a method, by its name, which a call with `*xs` or
+    /// `**d` calls.
+    Binder(String),
+    /// The name of a method, by its name, which the error of an argument
+    /// by name that a call gives twice has.
+    Name(String),
 }
 
 /// The function that a call of `key` through a value of `class` calls,
@@ -3715,7 +3722,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// with a parameter of each rep of `params`, the first an object of
     /// `class`, the global of each default in `defaults`, and a result of
     /// `ret`. The first call reserves it.
-    fn slot(
+    pub(super) fn slot(
         &self,
         class: ClassId,
         key: Key,
@@ -3786,6 +3793,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
                             match method.kind {
                                 MethodKind::Class => self.bound_class_method(exact, method.func()),
                                 _ => method.func(),
+                            }
+                        }
+                        Key::Binder(name) | Key::Name(name) => {
+                            let method = self.method(exact, name).expect(
+                                "a method of a class that descends from the class of the call",
+                            );
+                            match key {
+                                Key::Binder(_) => self.binder(method.func()),
+                                _ => self.name_of(method.func()),
                             }
                         }
                         Key::ClassMethod(func) => self.bound_class_method(exact, *func),
@@ -4506,9 +4522,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
             MethodKind::Class => self.class_method(class, method.func()),
             _ => method.func(),
         };
+        let sig = self.funcs.borrow().get(func).clone();
+        if unpacks(call) {
+            if method.kind != MethodKind::Static {
+                return Err(unsupported(call, "a call with these arguments"));
+            }
+            let value = self.run_time_call(call, func, None)?;
+            return self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)));
+        }
         let skip = usize::from(method.kind == MethodKind::Class);
         let bindings = self.param_bindings(call, (method.def, skip), checker)?;
-        let sig = self.funcs.borrow().get(func).clone();
         let (args, order) = self.arguments(call, &sig, Some(&bindings))?;
         let value = Expr::Call {
             func,
@@ -4625,6 +4648,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         func: FuncId,
     ) -> Result<Expr, Error> {
         self.check_not_implemented(call, method)?;
+        if unpacks(call) {
+            // Only a slot dispatches on the class of the object.
+            let dispatch = func != method.func();
+            return self.run_time_method_call(call, receiver, method, dispatch);
+        }
         let bindings = self.param_bindings(call, (method.def, 1), true)?;
         self.call_self(call, receiver, func, None, &bindings)
     }
