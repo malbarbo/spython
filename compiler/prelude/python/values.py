@@ -1,6 +1,7 @@
 """The builtins as the function of `map`, of `filter` and the `key` of `sorted`, `min`, `max` and
-`sort`, one for each builtin and type of the items. The parameter has the type of the items, so
-the value takes each item as it comes. A `float` may be an `int`, so an item of `float` is a
+`sort`. The compiler takes `{builtin}_value` for items of any type, and else
+`{builtin}_of_{type}_value` for items of `type`. The parameter has the type of the items, so the
+value takes each item as it comes. A `float` may be an `int`, so an item of `float` is a
 `Number`."""
 
 from __spython_prelude__.dict import Dict

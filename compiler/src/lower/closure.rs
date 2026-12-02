@@ -505,19 +505,23 @@ impl<'a> Lowering<'a, '_> {
         let Some(builtin) = self.builtin_name(node) else {
             return self.expr(node);
         };
-        let found = item.and_then(|item| {
-            let name = builtin_value(&builtin, &item)?;
-            Some((name, self.rep_of(Some(item))?))
-        });
-        let Some((name, rep)) = found else {
-            return Err(unsupported(node, "this builtin as a value"));
-        };
         let unit = self
             .prelude_unit("values")
             .expect("a module of the prelude");
-        let found = self.prelude_for(node, unit, &name, &[rep], &[param(0, rep)])?;
-        let (func, _) = found.expect("a function of values");
-        Ok(self.value_of(func))
+        let rep = item.clone().and_then(|item| self.rep_of(Some(item)));
+        let typed = item.as_ref().and_then(type_name);
+        let names = std::iter::once(format!("{builtin}_value"))
+            .chain(typed.map(|ty| format!("{builtin}_of_{ty}_value")));
+        if let Some(rep) = rep {
+            for name in names {
+                if let Some((func, _)) =
+                    self.prelude_for(node, unit, &name, &[rep], &[param(0, rep)])?
+                {
+                    return Ok(self.value_of(func));
+                }
+            }
+        }
+        Err(unsupported(node, "this builtin as a value"))
     }
 
     /// The value of `attr`, a method of `str` read on the class, as the
@@ -583,15 +587,12 @@ impl<'a> Lowering<'a, '_> {
     }
 }
 
-/// The name of the function of the prelude module `values` that stands for
-/// `builtin` on items of the type `item`, and `None` when there is none.
-/// The parameter of the function has the type of the items, never a
-/// narrower one, which a uniform item would have to fit.
-fn builtin_value(builtin: &str, item: &Shape) -> Option<String> {
-    if matches!(builtin, "str" | "repr" | "bool") {
-        return Some(format!("{builtin}_value"));
-    }
-    let ty = match item {
+/// The name of the type of `item` in the names of the functions of the
+/// prelude module `values`, as `len_of_list_value`. The parameter of the
+/// function has the type of the items, never a narrower one, which a
+/// uniform item would have to fit.
+fn type_name(item: &Shape) -> Option<&'static str> {
+    Some(match item {
         Shape::Int | Shape::IntLit(_) => "int",
         Shape::Float => "float",
         Shape::Str | Shape::StrLit(_) => "str",
@@ -600,18 +601,7 @@ fn builtin_value(builtin: &str, item: &Shape) -> Option<String> {
         Shape::Dict(..) => "dict",
         Shape::Set(_) => "set",
         _ => return None,
-    };
-    let types: &[&str] = match builtin {
-        "len" => &["str", "list", "tuple", "dict", "set"],
-        "abs" => &["int", "float"],
-        "int" | "float" => &["str", "int", "float"],
-        "ord" => &["str"],
-        "chr" => &["int"],
-        _ => &[],
-    };
-    types
-        .contains(&ty)
-        .then(|| format!("{builtin}_of_{ty}_value"))
+    })
 }
 
 /// The body of a function of `ret` that gives `value`. A function of
