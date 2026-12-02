@@ -74,7 +74,7 @@ impl<'a> Lowering<'a, '_> {
             }
             if let ast::Stmt::ClassDef(def) = stmt
                 && !self.is_typed_dict(def)
-                && !self.is_protocol_def(def)
+                && !self.is_declared_protocol(def)
             {
                 lowered.extend(self.class_body(def)?);
             }
@@ -347,7 +347,7 @@ impl<'a> Lowering<'a, '_> {
                 Ok(Some(Stmt::Def(self.def_func(def))))
             }
             ast::Stmt::ClassDef(def) if self.is_typed_dict(def) => self.typed_dict_stmt(def),
-            ast::Stmt::ClassDef(def) if self.is_protocol_def(def) => {
+            ast::Stmt::ClassDef(def) if self.is_declared_protocol(def) => {
                 self.protocol_stmt(def)?;
                 Ok(None)
             }

@@ -36,6 +36,12 @@ impl<'a> Lowering<'a, '_> {
         })
     }
 
+    /// Returns `true` if `def` is the statement of a protocol of the
+    /// program, which [`Self::declare_protocol`] took, `false` otherwise.
+    pub(super) fn is_declared_protocol(&self, def: &ast::StmtClassDef) -> bool {
+        (self.protocols.borrow().iter()).any(|p| std::ptr::eq(p.def, def))
+    }
+
     /// Returns `true` if `class` is a protocol of the program, `false`
     /// otherwise.
     pub(super) fn is_protocol(&self, class: &CheckerClass) -> bool {
@@ -127,9 +133,6 @@ impl<'a> Lowering<'a, '_> {
     /// The `class` statement of `def`, a protocol, which evaluates the
     /// annotations of its methods.
     pub(super) fn protocol_stmt(&self, def: &ast::StmtClassDef) -> Result<(), Error> {
-        if self.scope.borrow().is_some() {
-            return Err(unsupported(def, "a class in a function"));
-        }
         let annotations = (def.body.iter())
             .filter_map(ast::Stmt::as_function_def_stmt)
             .flat_map(|method| {

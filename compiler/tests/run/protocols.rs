@@ -156,6 +156,11 @@ fn a_protocol_of_these_forms_is_unsupported() {
             "a class in an annotation before its `class` statement",
             "P",
         ),
+        (
+            "def g() -> None:\n    class P(Protocol):\n        def f(self) -> int: ...\n",
+            "a class in a function",
+            "class P(Protocol):\n        def f(self) -> int: ...",
+        ),
     ] {
         let source = format!("from typing import Protocol\n{body}");
         assert_eq!(unsupported_at(&source), (what.to_owned(), at), "{body}");

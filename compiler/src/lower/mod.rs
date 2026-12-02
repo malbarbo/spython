@@ -858,15 +858,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 self.declare_import(name, alias, *from)?;
             }
             // A class may hold a value of a protocol that comes later.
-            for class in &bindings.classes {
-                if self.is_protocol_def(class) {
-                    self.declare_protocol(class)?;
-                }
+            let (protocols, classes): (Vec<_>, Vec<_>) =
+                (bindings.classes.iter()).partition(|class| self.is_protocol_def(class));
+            for class in protocols {
+                self.declare_protocol(class)?;
             }
-            for class in &bindings.classes {
-                if self.is_protocol_def(class) {
-                    continue;
-                }
+            for class in classes {
                 if self.is_typed_dict(class) {
                     self.declare_typed_dict(class)?;
                 } else {
