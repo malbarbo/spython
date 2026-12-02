@@ -3048,6 +3048,13 @@ Antes da cópia, um commit mede o tamanho do módulo e o tempo de
 compilação do porte do pygments e do corpus, e a cópia entra se o `print`
 pedir, pela medida da seção seguinte.
 
+A medida de 2/dez/2026, antes e depois da cópia, deu os mesmos tamanhos.
+O módulo do nível 0 tem 25.768 bytes, e os 76 programas do corpus somam
+1.963.293 bytes e compilam em 4,5 a 5,0 s. Nenhum deles chama uma função
+com `*args` de `object` antes de o `print` ir para o prelude, e o porte
+do pygments ainda não compila. A cópia faz um item `None` passar como
+uniforme, porque o `None` não tem valor do wasm num parâmetro.
+
 #### O `print` do prelude
 
 O primeiro commit do item mede o `print` de hoje, com 10^7 linhas de um

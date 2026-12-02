@@ -2383,6 +2383,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ops: Vec::new(),
                 cls: (method.kind == MethodKind::Class).then_some(class),
                 declared: not_implemented.then_some(declared),
+                rest_items: None,
             },
         );
         Ok(func)
@@ -2457,6 +2458,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ops: Vec::new(),
             cls: None,
             declared: None,
+            rest_items: None,
         };
         self.funcs.borrow_mut().add_generated(sig, true)
     }

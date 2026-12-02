@@ -134,7 +134,7 @@ impl<'a> Lowering<'a, '_> {
         let defaults = self.closure_defaults(&mut stmts, &defaults)?;
         let (captured, captures) =
             self.closure_captures(def, def.range(), free_names_of_def(def))?;
-        let (scope, bindings) = self.def_scope(def, false, &params, ret, captures);
+        let (scope, bindings) = self.def_scope(def, false, (&params, None), ret, captures);
         let (scope, body) = self.in_scope(scope, || self.def_body(def, &bindings, ret, None));
         let code = self.define_code(ty, scope, body?);
         let value = Expr::Closure {

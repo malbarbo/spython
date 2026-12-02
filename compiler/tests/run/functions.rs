@@ -1402,3 +1402,41 @@ fn a_def_with_args_outside_what_the_compiler_covers_is_unsupported() {
         assert_eq!(unsupported(source), what, "{source}");
     }
 }
+
+/// A call of a function with `*args` of `object` goes to a copy of the
+/// function with a parameter for each argument of `*args`, which makes the
+/// tuple of `*args` when it starts.
+#[test]
+fn a_call_of_a_function_with_star_args_goes_to_a_copy_for_its_shape() {
+    same_as_cpython(
+        "a_call_of_a_function_with_star_args_goes_to_a_copy_for_its_shape",
+        indoc! {r#"
+            def junta(sep: str, *partes: object, fim: str = "!") -> str:
+                r = ""
+                for p in partes:
+                    r = r + str(p) + sep
+                return r + fim + str(len(partes)) + str(partes)
+
+
+            def conta(*xs: object) -> int:
+                if len(xs) == 0:
+                    return 0
+                return 1 + conta(*xs[1:])
+
+
+            def efeito(n: int) -> int:
+                print("efeito", n)
+                return n
+
+
+            print(junta(",", 1, "a", 2.5, None, fim="?"))
+            print(junta("-"))
+            print(junta("-", [1, 2], (3, "x")))
+            print(junta(fim=".", sep="/"))
+            print(junta("+", efeito(1), efeito(2), fim=str(efeito(3))))
+            o: object = 3
+            print(junta(":", o, o))
+            print(conta(1, "b", 3.0), conta(True, None))
+        "#},
+    );
+}

@@ -107,6 +107,7 @@ pub(crate) fn lower(
         func_types: RefCell::new(FuncTypes::default()),
         values: RefCell::new(HashMap::new()),
         value_getters: RefCell::new(HashMap::new()),
+        rest_copies: RefCell::new(HashMap::new()),
         func_adapters: RefCell::new(HashMap::new()),
         bound_methods: RefCell::new(HashMap::new()),
         binders: RefCell::new(HashMap::new()),
@@ -410,7 +411,6 @@ struct Lowering<'a, 'db> {
     unit: Cell<&'a Unit<'a, 'db>>,
     /// The doctests of a program that tests its file.
     tests: Option<Tests<'a>>,
-    #[expect(dead_code, reason = "the copy of a function with *args reads it")]
     options: Options,
     /// The modules of the prelude.
     prelude: &'a [Unit<'a, 'db>],
@@ -434,6 +434,9 @@ struct Lowering<'a, 'db> {
     /// The function that gives the one value of each function of the
     /// module with defaults, which holds them.
     value_getters: RefCell<HashMap<FuncId, FuncId>>,
+    /// The copy of a function with `*args` for the reps of the items of
+    /// `*args` in a call.
+    rest_copies: RefCell<HashMap<(FuncId, Vec<Rep>), FuncId>>,
     /// The code of a value of the second type of function that calls a
     /// value of the first, for each pair that [`Self::adapt_func`] made.
     func_adapters: RefCell<HashMap<(FuncTypeId, FuncTypeId), FuncId>>,
@@ -747,6 +750,10 @@ struct Sig<'a, 'db> {
     /// The rep of the result that the `def` declares, for a method of an
     /// operator that may give `NotImplemented`, whose `ret` is uniform.
     declared: Option<Rep>,
+    /// The place of the first parameter, the count of the parameters and
+    /// the rep of the tuple of `*args`, for a copy of a function whose
+    /// `*args` takes one parameter for each item.
+    rest_items: Option<(usize, usize, Rep)>,
 }
 
 /// What a call gives a parameter of a function besides an argument that
@@ -1394,6 +1401,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ops: Vec::new(),
                 cls: None,
                 declared: None,
+                rest_items: None,
             },
         );
         if let Some(first) = funcs.names.insert(name.to_owned(), func) {
@@ -1624,8 +1632,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     fn func_of(&self, sig: &Sig<'a, 'db>) -> Result<Func, Error> {
         let def = sig.def.expect("a function with a def");
-        let (mut scope, bindings) =
-            self.def_scope(def, sig.cls.is_some(), &sig.params, sig.ret, Vec::new());
+        let (mut scope, bindings) = self.def_scope(
+            def,
+            sig.cls.is_some(),
+            (&sig.params, sig.rest_items),
+            sig.ret,
+            Vec::new(),
+        );
         // `cls` is a local without a variable, and `class_of_cls` reads it.
         if let Some(class) = sig.cls {
             let cls = params_of(def).next().expect("a classmethod has cls");
@@ -1640,7 +1653,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         scope.frame = self.library_frame(def);
         scope.not_implemented = sig.declared.is_some();
         *self.scope.borrow_mut() = Some(scope);
+        let rest = sig.rest_items.map(|rest| self.rest_tuple(def, sig, rest));
         let body = self.def_body(def, &bindings, sig.ret, sig.doctest)?;
+        let body = rest.into_iter().chain(body).collect();
         let scope = self.scope.take().expect("the scope of the function");
         Ok(Func::new(
             !self.in_prelude() || scope.frame.is_some(),
@@ -1651,26 +1666,75 @@ impl<'a, 'db> Lowering<'a, 'db> {
         ))
     }
 
+    /// The statement that gives `*args` of `def`, in a copy of `sig` with
+    /// a parameter for each item, the tuple of the items.
+    fn rest_tuple(
+        &self,
+        def: &ast::StmtFunctionDef,
+        sig: &Sig<'a, 'db>,
+        (first, count, rep): (usize, usize, Rep),
+    ) -> Stmt {
+        let class = self.tuple_copy(rep).expect("*args holds a tuple");
+        let item = self.copy_item(class);
+        let items = (first..first + count)
+            .map(|i| {
+                let rep = *sig.params.get(i).expect("a parameter for each item");
+                let load = Expr::Load {
+                    place: Place::Local(VarId::new(i)),
+                    rep,
+                    check: None,
+                };
+                self.coerce_item(load, item)
+                    .expect("a uniform value holds an item")
+            })
+            .collect();
+        let name =
+            (params_of(def).find(|param| param.kind == ParamKind::Args)).expect("a def with *args");
+        let (var, _) = (self.find_var(name.name().as_str())).expect("the variable of *args");
+        Stmt::Assign {
+            targets: vec![var],
+            value: self.copy_of_items(class, items),
+        }
+    }
+
     /// The scope of the body of `def`, a function with parameters of
     /// `params`, a result of `ret` and the captures `captures`, together
     /// with what the body binds. `classmethod` tells whether `def` is a
-    /// `classmethod`.
+    /// `classmethod`. In a copy with a parameter for each item of `*args`,
+    /// `rest` has the place and the count of these parameters and the rep
+    /// of the tuple, which `*args` names in a variable of its own.
     fn def_scope(
         &self,
         def: &'a ast::StmtFunctionDef,
         classmethod: bool,
-        params: &[Rep],
+        (params, rest): (&[Rep], Option<(usize, usize, Rep)>),
         ret: Rep,
         captures: Vec<ScopeCapture>,
     ) -> (Scope, Bindings<'a>) {
         let mut vars = Vars::default();
         let mut locals = HashSet::new();
         let mut order = Vec::new();
-        for (param, rep) in func_params(def, classmethod).zip(params) {
+        let mut reps = params.iter();
+        let mut tuple = None;
+        for (i, param) in func_params(def, classmethod).enumerate() {
             let name = param.name().as_str();
-            vars.add(name, *rep);
+            match rest {
+                Some((first, count, rep)) if i == first => {
+                    for item in reps.by_ref().take(count) {
+                        vars.add_unnamed(*item);
+                    }
+                    tuple = Some((name, rep));
+                }
+                _ => {
+                    let Some(rep) = reps.next() else { break };
+                    vars.add(name, *rep);
+                }
+            }
             locals.insert(name.to_owned());
             order.push(name);
+        }
+        if let Some((name, rep)) = tuple {
+            vars.add(name, rep);
         }
         let bindings = Bindings::of(&def.body);
         locals.extend(bindings.assigned.iter().map(|name| (*name).to_owned()));
@@ -1999,6 +2063,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ops: Vec::new(),
                 cls: None,
                 declared: None,
+                rest_items: None,
             },
             raises,
         )
