@@ -706,9 +706,9 @@ struct Sig<'a, 'db> {
     /// compiler writes, which the lowering has as a [`Func`] from the start.
     def: Option<&'a ast::StmtFunctionDef>,
     params: Vec<Rep>,
-    /// The variable of the module that holds the default of each parameter
-    /// that has one. The `def` gives the variable its value.
-    defaults: Vec<Option<VarId>>,
+    /// What a call gives each parameter besides an argument that binds to
+    /// it.
+    fills: Vec<Fill>,
     /// The docstring whose examples are the body of the function.
     doctest: Option<&'a Docstring>,
     ret: Rep,
@@ -724,6 +724,34 @@ struct Sig<'a, 'db> {
     /// The rep of the result that the `def` declares, for a method of an
     /// operator that may give `NotImplemented`, whose `ret` is uniform.
     declared: Option<Rep>,
+}
+
+/// What a call gives a parameter of a function besides an argument that
+/// binds to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fill {
+    /// Nothing, and a call has to bind an argument to the parameter.
+    Required,
+    /// The variable of the module that holds the default, which the `def`
+    /// gives its value.
+    Default(VarId),
+}
+
+impl From<Option<VarId>> for Fill {
+    fn from(default: Option<VarId>) -> Self {
+        default.map_or(Fill::Required, Fill::Default)
+    }
+}
+
+impl Fill {
+    /// The variable of the default of the parameter, and `None` for a
+    /// parameter without one.
+    fn default(self) -> Option<VarId> {
+        match self {
+            Fill::Default(var) => Some(var),
+            Fill::Required => None,
+        }
+    }
 }
 
 struct Scope {
@@ -1308,9 +1336,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let mut funcs = self.funcs.borrow_mut();
         let mut vars = self.vars.borrow_mut();
-        let defaults = params_of(def)
+        let fills = params_of(def)
             .zip(&params)
-            .map(|(param, rep)| param.default().map(|_| vars.add_unnamed(*rep)))
+            .map(|(param, rep)| fill(param, *rep, &mut vars))
             .collect();
         let doctest = self.tests.as_ref().and_then(|tests| {
             tests
@@ -1324,7 +1352,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 unit: self.unit.get(),
                 def: Some(def),
                 params,
-                defaults,
+                fills,
                 doctest,
                 ret,
                 types: Vec::new(),
@@ -1882,30 +1910,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `params`, whose code [`Self::define`] gives later. The code may call
     /// the function.
     fn reserve(&self, params: Vec<Rep>, ret: Rep) -> FuncId {
-        let defaults = params.iter().map(|_| None).collect();
-        self.reserve_with(params, ret, defaults, true)
+        let fills = params.iter().map(|_| Fill::Required).collect();
+        self.reserve_with(params, ret, fills, true)
     }
 
     /// [`Self::reserve`] of a function that never raises.
     fn reserve_quiet(&self, params: Vec<Rep>, ret: Rep) -> FuncId {
-        let defaults = params.iter().map(|_| None).collect();
-        self.reserve_with(params, ret, defaults, false)
+        let fills = params.iter().map(|_| Fill::Required).collect();
+        self.reserve_with(params, ret, fills, false)
     }
 
-    /// [`Self::reserve`] of a function with the global of each default in
-    /// `defaults`, which may raise when `raises` is `true`.
-    fn reserve_with(
-        &self,
-        params: Vec<Rep>,
-        ret: Rep,
-        defaults: Vec<Option<VarId>>,
-        raises: bool,
-    ) -> FuncId {
+    /// [`Self::reserve`] of a function with the fill of each parameter in
+    /// `fills`, which may raise when `raises` is `true`.
+    fn reserve_with(&self, params: Vec<Rep>, ret: Rep, fills: Vec<Fill>, raises: bool) -> FuncId {
         self.funcs.borrow_mut().add_generated(
             Sig {
                 unit: self.unit.get(),
                 def: None,
-                defaults,
+                fills,
                 doctest: None,
                 params,
                 ret,
@@ -2441,6 +2463,15 @@ fn params_of<'a>(def: &'a ast::StmtFunctionDef) -> impl Iterator<Item = Param<'a
 /// `classmethod` has no parameter for `cls`.
 fn func_params(def: &ast::StmtFunctionDef, classmethod: bool) -> impl Iterator<Item = Param<'_>> {
     params_of(def).skip(usize::from(classmethod))
+}
+
+/// The fill of `param`, a parameter of the rep `rep`. A default gets a new
+/// variable of the module in `vars`.
+fn fill(param: Param, rep: Rep, vars: &mut Vars) -> Fill {
+    match param.default() {
+        Some(_) => Fill::Default(vars.add_unnamed(rep)),
+        None => Fill::Required,
+    }
 }
 
 /// The most parameters that a wasm engine accepts in a function.

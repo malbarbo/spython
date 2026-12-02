@@ -406,11 +406,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         // The `def` gives each default its value, and a call that finds the
         // function comes after the `def`.
-        for ((slot, default), rep) in order.iter_mut().zip(&sig.defaults).zip(&sig.params) {
-            if let (None, Some(var)) = (&slot, default) {
+        for ((slot, fill), rep) in order.iter_mut().zip(&sig.fills).zip(&sig.params) {
+            if let (None, Some(var)) = (&slot, fill.default()) {
                 *slot = Some(u32::try_from(args.len()).expect("fewer than 2^32 arguments"));
                 args.push(Expr::Load {
-                    place: Place::Global(*var),
+                    place: Place::Global(var),
                     rep: *rep,
                     check: None,
                 });

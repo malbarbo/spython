@@ -1180,9 +1180,9 @@ impl Lowering<'_, '_> {
         // The `def` gives each default its value, and the call comes after
         // the `def`.
         let mut params = params.to_vec();
-        for (param, (rep, default)) in sig.params.iter().zip(&sig.defaults).enumerate() {
+        for (param, (rep, fill)) in sig.params.iter().zip(&sig.fills).enumerate() {
             if !params.contains(&param) {
-                let var = default.ok_or_else(arity)?;
+                let var = fill.default().ok_or_else(arity)?;
                 params.push(param);
                 args.push(load_global(var, *rep));
             }

@@ -16,7 +16,7 @@ use super::class::{generated_call, if_exact, param, switch};
 use super::enums::StrTest;
 use super::special::{class_pairs_body, same_pairs};
 use super::{
-    CopyArgs, Loaded, Lowering, Op, Param, PreludeParams, Side, Sig, TypeArg, Unit, arg_rep,
+    CopyArgs, Fill, Loaded, Lowering, Op, Param, PreludeParams, Side, Sig, TypeArg, Unit, arg_rep,
     is_plain, params_of, read, unsupported,
 };
 use crate::Error;
@@ -1264,7 +1264,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let sig = Sig {
             unit,
             def: Some(def),
-            defaults: params.iter().map(|_| None).collect(),
+            fills: params.iter().map(|_| Fill::Required).collect(),
             doctest: None,
             params,
             ret,

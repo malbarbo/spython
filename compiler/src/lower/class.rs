@@ -33,8 +33,8 @@ use super::name_error::may_suggest;
 use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;
 use super::{
-    Comprehension, HashSet, Held, Lowering, Scope, Sig, TypeArg, Unit, Vars, func_params,
-    params_of, read, read_held, unsupported,
+    Comprehension, Fill, HashSet, Held, Lowering, Scope, Sig, TypeArg, Unit, Vars, fill,
+    func_params, params_of, read, read_held, unsupported,
 };
 use crate::Error;
 use crate::cpython::dataclasses::{
@@ -2333,11 +2333,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         } else {
             declared
         };
-        let defaults = {
+        let fills = {
             let mut vars = self.vars.borrow_mut();
             func_params(def, method.kind == MethodKind::Class)
                 .zip(&params)
-                .map(|(param, rep)| param.default().map(|_| vars.add_unnamed(*rep)))
+                .map(|(param, rep)| fill(param, *rep, &mut vars))
                 .collect()
         };
         let func = self.funcs.borrow_mut().add(
@@ -2346,7 +2346,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 unit: self.unit.get(),
                 def: Some(def),
                 params,
-                defaults,
+                fills,
                 doctest: None,
                 ret,
                 types: Vec::new(),
@@ -2419,7 +2419,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let sig = Sig {
             unit,
             def: Some(def),
-            defaults: params.iter().map(|_| None).collect(),
+            fills: params.iter().map(|_| Fill::Required).collect(),
             doctest: None,
             params,
             ret,
@@ -3718,17 +3718,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         key: Key,
         params: Vec<Rep>,
         ret: Rep,
-        defaults: Vec<Option<VarId>>,
+        fills: Vec<Fill>,
     ) -> FuncId {
         if let Some(&slot) = self.classes.borrow().slot_ids.get(&(class, key.clone())) {
             return self.classes.borrow().slots.get(slot).expect("a slot").func;
         }
-        let defaults = if defaults.is_empty() {
-            params.iter().map(|_| None).collect()
+        let fills = if fills.is_empty() {
+            params.iter().map(|_| Fill::Required).collect()
         } else {
-            defaults
+            fills
         };
-        let func = self.reserve_with(params, ret, defaults, true);
+        let func = self.reserve_with(params, ret, fills, true);
         let mut classes = self.classes.borrow_mut();
         let slot = classes.slots.len();
         classes.slot_ids.insert((class, key.clone()), slot);
@@ -4567,8 +4567,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let params = std::iter::once(Rep::Object(class))
             .chain(sig.params)
             .collect();
-        let defaults = std::iter::once(None).chain(sig.defaults).collect();
-        self.slot(class, key, params, sig.ret, defaults)
+        let fills = std::iter::once(Fill::Required).chain(sig.fills).collect();
+        self.slot(class, key, params, sig.ret, fills)
     }
 
     /// Checks that each `__init__` of a class that descends from `class`
@@ -4600,16 +4600,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The function that a call of `method` through an object of `class`
     /// calls, which finds the method of the exact class of the object.
     pub(super) fn method_slot(&self, class: ClassId, method: Method<'a>) -> FuncId {
-        let (params, ret, defaults) = {
+        let (params, ret, fills) = {
             let funcs = self.funcs.borrow();
             let func = funcs.get(method.func());
             let params = std::iter::once(Rep::Object(class))
                 .chain(func.params.iter().skip(1).copied())
                 .collect();
-            (params, func.ret, func.defaults.clone())
+            (params, func.ret, func.fills.clone())
         };
         let key = Key::Method(method.def.name.to_string());
-        self.slot(class, key, params, ret, defaults)
+        self.slot(class, key, params, ret, fills)
     }
 
     /// The call `call` of `func`, a function with the parameters of
@@ -4689,7 +4689,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let sig = self.funcs.borrow().get(func).clone();
         let mut rest = sig.clone();
         rest.params.remove(0);
-        rest.defaults.remove(0);
+        rest.fills.remove(0);
         let (mut args, order) = self.arguments(call, &rest, Some(bindings))?;
         if let Some(class) = dataclass {
             self.fill_factories(class, call, &mut args, order.as_deref());
@@ -4875,7 +4875,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         body.push(Stmt::Return(Some(Expr::None)));
         // The function assigns the fields, and raises only in the call of a
         // factory or of `__post_init__`, which has a site.
-        let func = self.reserve_with(reps, Rep::None, defaults, raises);
+        let fills = defaults.into_iter().map(Fill::from).collect();
+        let func = self.reserve_with(reps, Rep::None, fills, raises);
         self.define(func, raises, body);
         self.classes.borrow_mut().get_mut(class).reinit = Some(func);
         func
@@ -5176,8 +5177,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let init_vars = (init_vars.into_iter().zip(sig.params.iter().skip(1)))
             .map(|(value, rep)| self.coerce(value, *rep).expect("an InitVar of its type"))
             .collect::<Vec<_>>();
-        let defaults = (sig.params.iter().zip(&sig.defaults).skip(skip))
-            .map(|(rep, default)| load_global(default.expect("a parameter with a default"), *rep));
+        let defaults = (sig.params.iter().zip(&sig.fills).skip(skip)).map(|(rep, fill)| {
+            load_global(fill.default().expect("a parameter with a default"), *rep)
+        });
         let args = std::iter::once(object)
             .chain(init_vars)
             .chain(defaults)
@@ -5456,9 +5458,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let sig = self.funcs.borrow().get(method).clone();
         let params = sig.params.get(1..).unwrap_or_default().to_vec();
-        let defaults = sig.defaults.get(1..).unwrap_or_default().to_vec();
+        let fills = sig.fills.get(1..).unwrap_or_default().to_vec();
         let object = Rep::Object(class);
-        let func = self.reserve_with(params.clone(), object, defaults, true);
+        let func = self.reserve_with(params.clone(), object, fills, true);
         let local = params.len();
         let self_rep = *sig.params.first().expect("a method has self");
         let args = std::iter::once(widen(param(local, object), self_rep))
@@ -5527,7 +5529,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             values,
             init_vars,
         } = self.init_params(class, param);
-        let (reps, defaults): (Vec<Rep>, _) = params.into_iter().unzip();
+        let (reps, fills): (Vec<Rep>, _) = (params.into_iter())
+            .map(|(rep, default)| (rep, Fill::from(default)))
+            .unzip();
         let fields = (values.into_iter().enumerate())
             .map(|(i, value)| value.unwrap_or_else(|| self.class_value(class, i)))
             .collect();
@@ -5549,7 +5553,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // the call of a factory or of `__post_init__` has a site, where the
         // frame shows in a traceback.
         let locals = [Rep::Object(class)];
-        let func = self.reserve_with(reps, Rep::Object(class), defaults, true);
+        let func = self.reserve_with(reps, Rep::Object(class), fills, true);
         self.define_with(func, true, &locals, body);
         self.classes.borrow_mut().get_mut(class).init = Some(func);
         func

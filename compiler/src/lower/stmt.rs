@@ -133,8 +133,8 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Vec<Stmt>, Error> {
         let sig = self.funcs.borrow().get(id).clone();
         func_params(def, sig.cls.is_some())
-            .zip(&sig.defaults)
-            .filter_map(|(param, var)| Some((param.default()?, (*var)?)))
+            .zip(&sig.fills)
+            .filter_map(|(param, fill)| Some((param.default()?, fill.default()?)))
             .map(|(default, var)| {
                 let rep = self.vars.borrow().get(var).rep;
                 let value = self
