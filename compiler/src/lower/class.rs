@@ -1663,6 +1663,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 field_options.push(FieldOptions::default());
                 shapes.push(shape);
             }
+            // An attribute of an object hides a method of its class, and
+            // the compiler would call the method in its place.
+            for (name, _) in &fields {
+                let Some((owner, method)) = self.classes.borrow().find_method(class, name) else {
+                    continue;
+                };
+                let message = "a field with the name of a method";
+                return Err(match find_annotation(def, name) {
+                    Some(node) if owner != class => unsupported(node, message),
+                    _ => unsupported(&method.def.name, message),
+                });
+            }
             optional.extend(
                 (fields.get(inherited..).unwrap_or_default().iter())
                     .map(|(name, _)| unset.iter().any(|(c, n)| *c == class && n == name)),

@@ -1481,6 +1481,61 @@ fn an_override_of_a_method_by_a_staticmethod_is_unsupported() {
     }
 }
 
+/// An attribute of an object hides a method of its class in CPython.
+#[test]
+fn a_field_with_the_name_of_a_method_is_unsupported() {
+    for (source, at) in [
+        (
+            indoc! {"
+                from dataclasses import dataclass
+                from typing import Callable
+
+
+                @dataclass
+                class A:
+                    def f(self) -> int:
+                        return 1
+
+
+                @dataclass
+                class B(A):
+                    f: Callable[[], int]
+
+
+                print(B(lambda: 2).f())
+            "},
+            "f: Callable[[], int]",
+        ),
+        (
+            indoc! {"
+                from typing import Callable
+
+
+                class A:
+                    f: Callable[[], int]
+
+                    def __init__(self) -> None:
+                        self.f = lambda: 1
+
+
+                class B(A):
+                    def f(self) -> int:
+                        return 2
+
+
+                print(B().f())
+            "},
+            "f",
+        ),
+    ] {
+        assert_eq!(
+            unsupported_at(source),
+            ("a field with the name of a method".to_owned(), at),
+            "{source}"
+        );
+    }
+}
+
 #[test]
 fn a_special_method_that_is_a_staticmethod_is_unsupported() {
     assert_eq!(
