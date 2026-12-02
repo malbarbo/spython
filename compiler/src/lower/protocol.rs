@@ -89,9 +89,9 @@ impl<'a> Lowering<'a, '_> {
         Ok(())
     }
 
-    /// Checks `method`, a method of a protocol. A protocol runs nothing
-    /// but the defaults of its methods, and the compiler takes a default
-    /// that does nothing.
+    /// Checks `method`, a method of a protocol. The `class` statement of a
+    /// protocol runs the defaults and the annotations of its methods, and
+    /// the compiler takes only a default that runs nothing.
     fn check_protocol_method(&self, method: &ast::StmtFunctionDef) -> Result<(), Error> {
         if let Some(decorator) =
             (method.decorator_list.iter()).find(|decorator| !self.is_overload_decorator(decorator))

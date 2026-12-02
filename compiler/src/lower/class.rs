@@ -4669,8 +4669,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.call_result(call, value, def.map(|def| (unit.model, def)))
     }
 
-    /// [`Self::call_self`] with the result in the rep of `func`, which the
-    /// type that the checker gives `call` does not narrow.
+    /// [`Self::call_self`] without the narrowing of its result, which
+    /// stays in the rep of `func`.
     fn self_call(
         &self,
         call: &ast::ExprCall,
