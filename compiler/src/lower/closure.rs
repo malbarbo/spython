@@ -6,7 +6,7 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::capture::{free_names_of_def, free_names_of_lambda};
-use super::class::{Method, MethodKind, is_special, param};
+use super::class::{Method, MethodKind, generated_call, is_special, param};
 use super::name_error::free_variable;
 use super::prelude::builtin_module;
 use super::{Lowering, ParamKind, Scope, ScopeCapture, Vars, check_self, params_of, unsupported};
@@ -402,18 +402,35 @@ impl<'a> Lowering<'a, '_> {
             Some(code) => code,
             None => {
                 let (inner, outer) = (self.func_type_of(from), self.func_type_of(to));
-                if inner.params.len() != outer.params.len() {
+                // A parameter that `to` leaves out takes the default that
+                // the value holds.
+                let first = inner.params.len() - inner.defaults;
+                if outer.params.len() > inner.params.len()
+                    || outer.params.len() < first
+                    || outer.defaults > 0
+                {
                     return None;
                 }
+                let wrapped = || Expr::Capture {
+                    index: 0,
+                    rep: Rep::Func(from),
+                    check: None,
+                };
+                let defaults =
+                    (inner.params.iter().enumerate().skip(outer.params.len())).map(|(i, rep)| {
+                        Some(Expr::FuncDefault {
+                            value: Box::new(wrapped()),
+                            ty: from,
+                            index: u32::try_from(inner.params.len() - 1 - i).ok()?,
+                            rep: *rep,
+                        })
+                    });
                 let args = (outer.params.iter().zip(&inner.params).enumerate())
                     .map(|(i, (outer, inner))| self.convert(param(i, *outer), *inner, Site::NONE))
+                    .chain(defaults)
                     .collect::<Option<Vec<_>>>()?;
                 let call = Expr::CallValue {
-                    callee: Box::new(Expr::Capture {
-                        index: 0,
-                        rep: Rep::Func(from),
-                        check: None,
-                    }),
+                    callee: Box::new(wrapped()),
                     args,
                     rep: inner.ret,
                     site: Site::NONE,
@@ -642,9 +659,19 @@ impl<'a> Lowering<'a, '_> {
 
     /// The value of `func`, a function of the module, whose code calls the
     /// function with the arguments of the call of the value.
+    /// The type of the value of `func`, a function of the module, which
+    /// holds the defaults of its last parameters.
+    pub(super) fn value_type(&self, func: FuncId) -> FuncTypeId {
+        let sig = self.funcs.borrow().get(func).clone();
+        let defaults = (sig.fills.iter().rev())
+            .take_while(|fill| fill.default().is_some())
+            .count();
+        self.func_type_with(sig.params, sig.ret, defaults)
+    }
+
     fn value_of(&self, func: FuncId) -> Expr {
         let sig = self.funcs.borrow().get(func).clone();
-        let ty = self.func_type(sig.params.clone(), sig.ret);
+        let ty = self.value_type(func);
         let code = *self.values.borrow_mut().entry(func).or_insert_with(|| {
             let args = sig
                 .params
@@ -667,12 +694,38 @@ impl<'a> Lowering<'a, '_> {
             self.define_value(code, ty, &[], body);
             code
         });
-        Expr::Closure {
-            func: code,
-            ty,
-            captures: None,
-            defaults: Vec::new(),
+        let defaults = self.func_type_of(ty).defaults;
+        if defaults == 0 {
+            return Expr::Closure {
+                func: code,
+                ty,
+                captures: None,
+                defaults: Vec::new(),
+            };
         }
+        // The value holds the defaults, which the `def` gives before any
+        // read of the value, and the one value keeps `f is f` true.
+        let known = self.value_getters.borrow().get(&func).copied();
+        let getter = known.unwrap_or_else(|| {
+            let getter = self.reserve(Vec::new(), Rep::Func(ty));
+            self.value_getters.borrow_mut().insert(func, getter);
+            let defaults = (sig.fills.iter().zip(&sig.params).rev().take(defaults))
+                .map(|(fill, rep)| Expr::Load {
+                    place: Place::Global(fill.default().expect("a default")),
+                    rep: *rep,
+                    check: None,
+                })
+                .collect();
+            let value = Expr::Closure {
+                func: code,
+                ty,
+                captures: Some(Vec::new()),
+                defaults,
+            };
+            self.define_lazy_global(getter, Rep::Func(ty), value);
+            getter
+        });
+        generated_call(getter, Vec::new(), Rep::Func(ty), Site::NONE)
     }
 }
 

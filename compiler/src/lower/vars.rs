@@ -23,9 +23,11 @@ impl<'a> Lowering<'a, '_> {
             _ => value,
         };
         let (place, rep) = self.place(target, value.rep())?;
+        // A function goes to a variable of another type through an
+        // adapter, which some types of function do not have.
         let value = self
             .convert(value, rep, self.site(target.range()))
-            .expect("a variable that holds the value");
+            .ok_or_else(|| unsupported(target, "a variable with values of two types"))?;
         Ok((place, value))
     }
 
@@ -77,10 +79,12 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// Returns `true` if a variable of `rep` takes a value of `value`,
-    /// `false` otherwise.
+    /// `false` otherwise. A variable of a type of function takes a function
+    /// of another type through an adapter, which the assignment looks for.
     fn variable_takes(&self, rep: Rep, value: Rep) -> bool {
         rep == value
             || self.holds(rep, value)
+            || matches!((rep, value), (Rep::Func(_), Rep::Func(_)))
             || self.converts(rep, value)
             || (value == Rep::Uniform && self.narrows_to(rep))
     }
@@ -132,7 +136,7 @@ impl<'a> Lowering<'a, '_> {
             let (hidden, _) = self.hold(&mut stmts, value);
             let value = self
                 .coerce(read((hidden, rep)), held)
-                .expect("a variable that holds the value");
+                .ok_or_else(|| unsupported(named, "a variable with values of two types"))?;
             (value, hidden)
         };
         stmts.push(Stmt::Assign {

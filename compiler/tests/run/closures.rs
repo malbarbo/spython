@@ -516,6 +516,37 @@ fn a_default_of_a_def_inside_a_function_runs_with_the_def() {
     same_as_cpython(name, &source("outer2()"));
 }
 
+/// A function with defaults goes where a function with fewer parameters
+/// goes, and takes the defaults that it holds for the others. The value of
+/// a function of the module with defaults is one value, which holds the
+/// defaults of the `def`.
+#[test]
+fn a_function_value_with_defaults_takes_fewer_arguments() {
+    same_as_cpython(
+        "a_function_value_with_defaults_takes_fewer_arguments",
+        indoc! {"
+            from typing import Callable
+
+
+            def f(x: int, k: int = 2, acc: list[int] = []) -> list[int]:
+                acc.append(x * k)
+                return acc
+
+
+            def aplica(g: Callable[[int], list[int]], x: int) -> list[int]:
+                return g(x)
+
+
+            h = f
+            print(h(1), h(2, 3), f is f, h is f, f(9))
+            print(aplica(f, 4), aplica(lambda x, k=5: [x * k], 1))
+            g: Callable[[int], int] = lambda x, k=2: x * k
+            print(g(3), sorted([3, 1, 2], key=lambda x, k=-1: x * k))
+            print(list(map(f, [7])))
+        "},
+    );
+}
+
 #[test]
 fn a_default_before_a_parameter_without_one_in_a_def_inside_a_function_is_unsupported() {
     assert_eq!(

@@ -104,6 +104,7 @@ pub(crate) fn lower(
         arrays: RefCell::new(Arrays::default()),
         func_types: RefCell::new(FuncTypes::default()),
         values: RefCell::new(HashMap::new()),
+        value_getters: RefCell::new(HashMap::new()),
         func_adapters: RefCell::new(HashMap::new()),
         bound_methods: RefCell::new(HashMap::new()),
         binders: RefCell::new(HashMap::new()),
@@ -426,6 +427,9 @@ struct Lowering<'a, 'db> {
     /// The function that gives the value of each function of the module
     /// whose name the program reads as a value.
     values: RefCell<HashMap<FuncId, FuncId>>,
+    /// The function that gives the one value of each function of the
+    /// module with defaults, which holds them.
+    value_getters: RefCell<HashMap<FuncId, FuncId>>,
     /// The code of a value of the second type of function that calls a
     /// value of the first, for each pair that [`Self::adapt_func`] made.
     func_adapters: RefCell<HashMap<(FuncTypeId, FuncTypeId), FuncId>>,
@@ -2191,14 +2195,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Some(Rep::Func(*ty))
             }
             Shape::Function(def) => {
-                let funcs = self.funcs.borrow();
-                let sig = funcs.get(*funcs.ids.get(&def)?);
-                if sig.fills.iter().any(|fill| fill.gathers()) {
+                let func = *self.funcs.borrow().ids.get(&def)?;
+                if (self.funcs.borrow().get(func).fills.iter()).any(|fill| fill.gathers()) {
                     return None;
                 }
-                let (params, ret) = (sig.params.clone(), sig.ret);
-                drop(funcs);
-                Some(Rep::Func(self.func_type(params, ret)))
+                Some(Rep::Func(self.value_type(func)))
             }
             // The function of a method has `self` first. A decorated
             // method, as a `classmethod`, has no bound method as a value.
