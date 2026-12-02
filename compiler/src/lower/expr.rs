@@ -300,11 +300,14 @@ impl<'a> Lowering<'a, '_> {
                             {
                                 self.number_property(expr, attr, self.expr(value)?)
                             }
-                            Some(Rep::Uniform) if self.reads_bound_method(expr) => Err(
-                                unsupported(expr, "a method of a value of a Protocol as a value"),
-                            ),
-                            _ if self.reads_bound_method(expr) => {
-                                Err(unsupported(expr, "a method of this type as a value"))
+                            rep if self.reads_bound_method(expr) => {
+                                let what = match rep {
+                                    Some(Rep::Uniform) => {
+                                        "a method of a value of a Protocol as a value"
+                                    }
+                                    _ => "a method of this type as a value",
+                                };
+                                Err(unsupported(expr, what))
                             }
                             _ => Err(unsupported(expr, "this expression")),
                         },
