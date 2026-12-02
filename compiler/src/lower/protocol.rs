@@ -166,7 +166,14 @@ impl<'a> Lowering<'a, '_> {
         }
         let name = attr.attr.as_str();
         for class in &classes {
-            let method = self.method(*class, name).expect("a method of the protocol");
+            // A field or a method that the compiler writes, as `_asdict` of
+            // a `NamedTuple`, may satisfy the protocol.
+            let Some(method) = self.method(*class, name) else {
+                return Err(unsupported(
+                    call,
+                    "a call of a method of a Protocol that a class has without a def",
+                ));
+            };
             if method.kind != MethodKind::Instance {
                 return Err(unsupported(
                     call,

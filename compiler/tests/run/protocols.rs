@@ -286,4 +286,44 @@ fn a_call_of_a_method_of_a_protocol_of_these_forms_is_unsupported() {
         );
         assert_eq!(unsupported_at(&source), (what.to_owned(), at), "{body}");
     }
+    for source in [
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import Callable, Protocol
+
+
+            class P(Protocol):
+                def f(self) -> int: ...
+
+
+            @dataclass
+            class A:
+                f: Callable[[], int]
+
+
+            def g(p: P) -> int:
+                return p.f()
+        "},
+        indoc! {"
+            from typing import NamedTuple, Protocol
+
+
+            class P(Protocol):
+                def _asdict(self) -> dict[str, object]: ...
+
+
+            class A(NamedTuple):
+                x: int
+
+
+            def g(p: P) -> None:
+                print(p._asdict())
+        "},
+    ] {
+        assert_eq!(
+            unsupported_at(source).0,
+            "a call of a method of a Protocol that a class has without a def",
+            "{source}"
+        );
+    }
 }
