@@ -327,6 +327,11 @@ impl Lowering<'_, '_> {
             .iter()
             .all(|shape| self.rep_of(Some(shape.clone())) == rep)
         {
+            // An int and a float have the same rep, and the function of the
+            // builtin for a float takes an int too.
+            if shapes.contains(&Shape::Float) {
+                return Some(Shape::Float);
+            }
             return shapes.into_iter().next();
         }
         Some(Shape::Union(shapes))

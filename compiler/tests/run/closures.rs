@@ -810,6 +810,9 @@ fn a_builtin_is_the_function_of_map_filter_and_key() {
             print(sorted(ws, key=len), sorted(ns, key=abs, reverse=True))
             print(min(ws, key=len), max(ns, key=abs), min('ab', 'c', key=len))
             print(max(fs, key=abs), min(ss, key=int))
+            x = 1
+            y = 2.5
+            print(max(1, -2.5, key=abs), max(x, y, key=int), max(x, y, key=float))
             ws.sort(key=len)
             print(ws)
             print(sorted(ss, key=str), sorted(vs, key=repr))
