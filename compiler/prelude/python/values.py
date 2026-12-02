@@ -1,0 +1,83 @@
+"""The builtins as the function of `map`, of `filter` and the `key` of `sorted`, `min`, `max` and
+`sort`, one for each builtin and type of the items. The parameter has the type of the items, so
+the value takes each item as it comes. A `float` may be an `int`, so an item of `float` is a
+`Number`."""
+
+from __spython_prelude__.dict import Dict
+from __spython_prelude__.intrinsics import Number
+from __spython_prelude__.list import List
+from __spython_prelude__.number import absolute, as_float, as_int
+from __spython_prelude__.set import Set
+from __spython_prelude__.tuple import Tuple
+
+
+def str_value[T](x: T) -> str:
+    return str(x)
+
+
+def repr_value[T](x: T) -> str:
+    return repr(x)
+
+
+def bool_value[T](x: T) -> bool:
+    return bool(x)
+
+
+def len_of_str_value(x: str) -> int:
+    return len(x)
+
+
+def len_of_list_value[T](x: List[T]) -> int:
+    return len(x)
+
+
+def len_of_tuple_value[T](x: Tuple[T]) -> int:
+    return len(x)
+
+
+def len_of_dict_value[K, V](x: Dict[K, V]) -> int:
+    return len(x)
+
+
+def len_of_set_value[T](x: Set[T]) -> int:
+    return len(x)
+
+
+def abs_of_int_value(x: int) -> int:
+    return abs(x)
+
+
+def abs_of_float_value(x: Number) -> Number:
+    return absolute(x)
+
+
+def int_of_str_value(x: str) -> int:
+    return int(x)
+
+
+def int_of_int_value(x: int) -> int:
+    return int(x)
+
+
+def int_of_float_value(x: Number) -> int:
+    return as_int(x)
+
+
+def float_of_str_value(x: str) -> float:
+    return float(x)
+
+
+def float_of_int_value(x: int) -> float:
+    return float(x)
+
+
+def float_of_float_value(x: Number) -> float:
+    return as_float(x)
+
+
+def ord_of_str_value(x: str) -> int:
+    return ord(x)
+
+
+def chr_of_int_value(x: int) -> str:
+    return chr(x)

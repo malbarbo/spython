@@ -384,7 +384,13 @@ impl<'a> Lowering<'a, '_> {
         };
         self.copy_of(call)
             .ok_or_else(|| unsupported(call, "this call of map"))?;
-        let func = IteratorArg::Value(self.expr(func)?);
+        // The compiler takes a builtin as the function of map with one
+        // iterable alone.
+        let item = match iterables {
+            [iterable] => self.item_of(iterable),
+            _ => None,
+        };
+        let func = IteratorArg::Value(self.func_arg(func, item)?);
         let args = std::iter::once(func)
             .chain(iterables.iter().map(IteratorArg::Iterable))
             .collect();
@@ -408,7 +414,7 @@ impl<'a> Lowering<'a, '_> {
             let class = self.prelude_class_named("iterators", "FilterTrue");
             return self.new_iterator(call, class, Vec::new(), vec![it]);
         }
-        let func = self.expr(func)?;
+        let func = self.func_arg(func, self.item_of(iterable))?;
         let Rep::Func(ty) = func.rep() else {
             return Err(unsupported(call, "this call of filter"));
         };

@@ -1082,6 +1082,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         })
     }
 
+    /// The type of the items that a `for` takes from `iterable`.
+    pub(super) fn item_of(&self, iterable: &ast::Expr) -> Option<Shape> {
+        self.item_shape(expr_shape(self.model(), iterable)?)
+    }
+
     /// The type of the items that a `for` takes from a value of `shape`. A
     /// value of a union takes the items of each type.
     pub(super) fn item_shape(&self, shape: Shape) -> Option<Shape> {

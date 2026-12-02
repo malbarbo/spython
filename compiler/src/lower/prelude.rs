@@ -1163,7 +1163,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// parameter and the names of its type variables. A generic function
     /// gives the copy for the reps that the arguments give to its type
     /// variables. `None` when the module has no such function.
-    fn prelude_for(
+    pub(super) fn prelude_for(
         &self,
         node: &impl Ranged,
         unit: &'a Unit<'a, 'db>,

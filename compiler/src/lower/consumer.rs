@@ -113,7 +113,7 @@ impl Lowering<'_, '_> {
             let value = self.expr(arg)?;
             values.push(read(self.hold(&mut stmts, value)));
         }
-        let key = self.optional_key(key)?;
+        let key = self.optional_key(key, self.values_item(args))?;
         let key = key.map(|key| read(self.hold(&mut stmts, key)));
         let it = match args {
             [arg] => {
@@ -175,7 +175,10 @@ impl Lowering<'_, '_> {
         if !call.arguments.args.is_empty() {
             return Err(unsupported(call, "a call of sort with these arguments"));
         }
-        let (key, reverse) = self.sort_options(call)?;
+        let ast::Expr::Attribute(attr) = &*call.func else {
+            unreachable!("a call of the method sort");
+        };
+        let (key, reverse) = self.sort_options(call, &attr.value)?;
         self.sort_call(call, list, key, reverse, false)
     }
 
@@ -192,13 +195,13 @@ impl Lowering<'_, '_> {
         let items = match arg {
             ast::Expr::Generator(_) => value,
             _ if self.list_class(value.rep()).is_some() => {
-                let (key, reverse) = self.sort_options(call)?;
+                let (key, reverse) = self.sort_options(call, arg)?;
                 let sorted = self.sort_call(call, value, key, reverse, true)?;
                 return Ok(Expr::block(stmts, sorted));
             }
             _ => self.items_list(call, arg, value)?,
         };
-        let (key, reverse) = self.sort_options(call)?;
+        let (key, reverse) = self.sort_options(call, arg)?;
         let key = key.map(|key| read(self.hold(&mut stmts, key)));
         let reverse = read(self.hold(&mut stmts, reverse));
         let list = self.hold(&mut stmts, items);
@@ -226,13 +229,18 @@ impl Lowering<'_, '_> {
     }
 
     /// The `key` and the `reverse` of `call`, a call of `sort` or of
-    /// `sorted`, in the order of the call. A `key` of `None` is no key.
-    fn sort_options(&self, call: &ast::ExprCall) -> Result<(Option<Expr>, Expr), Error> {
+    /// `sorted` of the items of `items`, in the order of the call. A `key`
+    /// of `None` is no key.
+    fn sort_options(
+        &self,
+        call: &ast::ExprCall,
+        items: &ast::Expr,
+    ) -> Result<(Option<Expr>, Expr), Error> {
         let mut key = None;
         let mut reverse = Expr::Bool(false);
         for keyword in &call.arguments.keywords {
             match keyword.arg.as_ref().map(ast::Identifier::as_str) {
-                Some("key") => key = self.optional_key(&keyword.value)?,
+                Some("key") => key = self.optional_key(&keyword.value, self.item_of(items))?,
                 Some("reverse") => {
                     reverse = self.expr(&keyword.value)?;
                     if reverse.rep() != Rep::Bool {
@@ -304,19 +312,40 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// The `key` of `sort`, `sorted`, `min` or `max` at `node`, and `None`
-    /// for a `key` of `None`, which is no key.
-    fn optional_key(&self, node: &ast::Expr) -> Result<Option<Expr>, Error> {
+    /// The type of the values that `min` or `max` of `args` compares, the
+    /// items of an iterable or the values themselves. Values of one rep
+    /// take the type of the first.
+    fn values_item(&self, args: &[ast::Expr]) -> Option<Shape> {
+        if let [arg] = args {
+            return self.item_of(arg);
+        }
+        let shapes = (args.iter())
+            .map(|arg| expr_shape(self.model(), arg))
+            .collect::<Option<Vec<_>>>()?;
+        let rep = self.rep_of(shapes.first().cloned());
+        if shapes
+            .iter()
+            .all(|shape| self.rep_of(Some(shape.clone())) == rep)
+        {
+            return shapes.into_iter().next();
+        }
+        Some(Shape::Union(shapes))
+    }
+
+    /// The `key` of `sort`, `sorted`, `min` or `max` at `node`, for items of
+    /// the type `item`, and `None` for a `key` of `None`, which is no key.
+    fn optional_key(&self, node: &ast::Expr, item: Option<Shape>) -> Result<Option<Expr>, Error> {
         if node.is_none_literal_expr() {
             return Ok(None);
         }
-        self.key(node).map(Some)
+        self.key(node, item).map(Some)
     }
 
     /// The function of `node`, the `key` of `sort`, `sorted`, `min` or
-    /// `max`, whose results the prelude compares.
-    fn key(&self, node: &ast::Expr) -> Result<Expr, Error> {
-        let value = self.expr(node)?;
+    /// `max` for items of the type `item`, whose results the prelude
+    /// compares.
+    fn key(&self, node: &ast::Expr, item: Option<Shape>) -> Result<Expr, Error> {
+        let value = self.func_arg(node, item)?;
         let Rep::Func(ty) = value.rep() else {
             return Err(unsupported(node, "a key of this type"));
         };

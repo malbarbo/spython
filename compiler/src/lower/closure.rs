@@ -3,7 +3,7 @@
 
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
-use ty_python_semantic::types::lowering::expr_shape;
+use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::capture::{free_names_of_def, free_names_of_lambda};
 use super::class::{Method, MethodKind, param};
@@ -489,6 +489,30 @@ impl<'a> Lowering<'a, '_> {
         Ok(())
     }
 
+    /// The value of `node`, the function of `map` or of `filter`, or the
+    /// `key` of `sorted`, `min`, `max` or `sort`, for items of the type
+    /// `item`. A builtin there is a function of the prelude for the type
+    /// of the items, since the value never reaches the program, which
+    /// would see that `str` as a function is not the class `str`.
+    pub(super) fn func_arg(&self, node: &ast::Expr, item: Option<Shape>) -> Result<Expr, Error> {
+        let Some(builtin) = self.builtin_name(node) else {
+            return self.expr(node);
+        };
+        let found = item.and_then(|item| {
+            let name = builtin_value(&builtin, &item)?;
+            Some((name, self.rep_of(Some(item))?))
+        });
+        let Some((name, rep)) = found else {
+            return Err(unsupported(node, "this builtin as a value"));
+        };
+        let unit = self
+            .prelude_unit("values")
+            .expect("a module of the prelude");
+        let found = self.prelude_for(node, unit, &name, &[rep], &[param(0, rep)])?;
+        let (func, _) = found.expect("a function of values");
+        Ok(self.value_of(func))
+    }
+
     /// The value of `func`, a function of the module, whose code calls the
     /// function with the arguments of the call of the value.
     fn value_of(&self, func: FuncId) -> Expr {
@@ -522,6 +546,37 @@ impl<'a> Lowering<'a, '_> {
             captures: None,
         }
     }
+}
+
+/// The name of the function of the prelude module `values` that stands for
+/// `builtin` on items of the type `item`, and `None` when there is none.
+/// The parameter of the function has the type of the items, never a
+/// narrower one, which a uniform item would have to fit.
+fn builtin_value(builtin: &str, item: &Shape) -> Option<String> {
+    if matches!(builtin, "str" | "repr" | "bool") {
+        return Some(format!("{builtin}_value"));
+    }
+    let ty = match item {
+        Shape::Int | Shape::IntLit(_) => "int",
+        Shape::Float => "float",
+        Shape::Str | Shape::StrLit(_) => "str",
+        Shape::List(_) => "list",
+        Shape::TupleOf(_) => "tuple",
+        Shape::Dict(..) => "dict",
+        Shape::Set(_) => "set",
+        _ => return None,
+    };
+    let types: &[&str] = match builtin {
+        "len" => &["str", "list", "tuple", "dict", "set"],
+        "abs" => &["int", "float"],
+        "int" | "float" => &["str", "int", "float"],
+        "ord" => &["str"],
+        "chr" => &["int"],
+        _ => &[],
+    };
+    types
+        .contains(&ty)
+        .then(|| format!("{builtin}_of_{ty}_value"))
 }
 
 /// The body of a function of `ret` that gives `value`. A function of

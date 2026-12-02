@@ -774,9 +774,87 @@ fn a_method_of_these_forms_as_a_value_is_unsupported() {
     }
 }
 
+/// A builtin as the function of `map` or of `filter`, or as the `key` of
+/// `sorted`, `min`, `max` or `sort`, runs as the builtin on each item.
+#[test]
+fn a_builtin_is_the_function_of_map_filter_and_key() {
+    same_as_cpython(
+        "a_builtin_is_the_function_of_map_filter_and_key",
+        indoc! {"
+            from dataclasses import dataclass
+
+
+            @dataclass
+            class P:
+                x: int
+
+
+            ns = [3, -1, 0, 2]
+            fs = [1.5, -2.0, 0.0]
+            ss = ['10', '-2', '7']
+            ws: list[str] = ['banana', 'kiwi', 'uva', '']
+            vs: list[int | str] = [1, 'a', 0, '']
+            print(list(map(str, ns)), list(map(repr, ss)), list(map(bool, ns)))
+            print(list(map(str, [P(1)])), list(map(repr, vs)), list(map(bool, vs)))
+            ls: list[list[int]] = [[1], [], [2, 3]]
+            ts: list[tuple[int, ...]] = [(1, 2), ()]
+            ds: list[dict[int, int]] = [{1: 2}, {}]
+            es: list[set[int]] = [{1}, set()]
+            print(list(map(len, ws)), list(map(len, ls)), list(map(len, ts)))
+            print(list(map(len, ds)), list(map(len, es)))
+            print(list(map(abs, ns)), list(map(abs, fs)))
+            print(list(map(int, ss)), list(map(int, ns)), list(map(int, fs)))
+            print(list(map(float, ss)), list(map(float, ns)), list(map(float, fs)))
+            print(list(map(ord, 'abc')), ''.join(map(chr, [104, 105])))
+            print(list(filter(bool, ns)), list(filter(len, ws)), list(filter(str, ws)))
+            print(sorted(ws, key=len), sorted(ns, key=abs, reverse=True))
+            print(min(ws, key=len), max(ns, key=abs), min('ab', 'c', key=len))
+            print(max(fs, key=abs), min(ss, key=int))
+            ws.sort(key=len)
+            print(ws)
+            print(sorted(ss, key=str), sorted(vs, key=repr))
+            print(','.join(map(str, range(3))), set(map(abs, ns)))
+        "},
+    );
+}
+
+/// The function of the prelude that stands for a builtin has no frame of
+/// its own, as the builtin of CPython has none.
+#[test]
+fn an_exception_in_a_builtin_as_a_value_has_the_frame_of_the_caller() {
+    for (i, line) in [
+        "print(list(map(int, ['1', 'x'])))",
+        "print(list(map(ord, ['a', 'ab'])))",
+        "print(sorted(['1', 'x'], key=int))",
+        "print(list(map(chr, [-1])))",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        same_as_cpython(
+            &format!("an_exception_in_a_builtin_as_a_value_has_the_frame_of_the_caller_{i}"),
+            &formatdoc! {"
+                def f() -> None:
+                    {line}
+
+
+                f()
+            "},
+        );
+    }
+}
+
 #[test]
 fn a_builtin_as_a_value_in_these_places_is_unsupported() {
-    for (body, at) in [("f = len", "len")] {
+    for (body, at) in [
+        ("f = len", "len"),
+        ("print(list(map(int, ss, [10, 2])))", "int"),
+        ("print(list(map(hash, ss)))", "hash"),
+        ("print(list(map(int, bs)))", "int"),
+        ("print(list(map(len, us)))", "len"),
+        ("print(sorted(ss, key=hash))", "hash"),
+        ("print(min('a', [1], key=len))", "len"),
+    ] {
         let source = formatdoc! {"
             ss = ['1', '2']
             bs = [True]
