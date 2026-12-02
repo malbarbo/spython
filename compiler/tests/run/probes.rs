@@ -17,7 +17,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("abc_abstract", Rejected, "part 7f"),
     ("assert_never", Unsupported, "part 7e"),
     ("big_int", Differs, "slice 8"),
-    ("call_star", Unsupported, "part 7g"),
     ("callable", Rejected, "the checker rejects it"),
     ("callable_ellipsis", Rejected, "the checker rejects it"),
     ("cast", Rejected, "the checker rejects it"),

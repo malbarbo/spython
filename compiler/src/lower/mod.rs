@@ -1,5 +1,6 @@
 //! From the syntax tree and the types of the checker to the IR.
 
+mod binding;
 mod call;
 mod capture;
 mod class;
@@ -105,6 +106,7 @@ pub(crate) fn lower(
         values: RefCell::new(HashMap::new()),
         func_adapters: RefCell::new(HashMap::new()),
         bound_methods: RefCell::new(HashMap::new()),
+        binders: RefCell::new(HashMap::new()),
         method_names: RefCell::new(HashMap::new()),
         inner_defs: RefCell::new(HashMap::new()),
         never_returns: RefCell::new(HashSet::new()),
@@ -428,6 +430,9 @@ struct Lowering<'a, 'db> {
     /// The code of a bound method that calls each slot of a method, for
     /// each slot that [`Self::bound_method`] took.
     bound_methods: RefCell<HashMap<FuncId, FuncId>>,
+    /// The binder of each function that a call with `*xs` or `**d` calls,
+    /// as [`Self::binder`] makes it.
+    binders: RefCell<HashMap<FuncId, FuncId>>,
     /// The number of each name of a method that a bound method holds.
     method_names: RefCell<HashMap<String, i32>>,
     /// The type of function of each `def` inside a function.

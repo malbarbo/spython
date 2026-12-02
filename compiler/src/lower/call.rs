@@ -11,6 +11,7 @@ use ty_python_semantic::types::lowering::{
 };
 use ty_python_semantic::{Db, SemanticModel};
 
+use super::binding::unpacks;
 use super::class::{generated_call, param};
 use super::expr::float_value;
 use super::iterators::builtin_collection;
@@ -129,6 +130,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         } else {
             self.global_check(name)?
         };
+        if unpacks(call) {
+            let value = self.run_time_call(call, func, check)?;
+            return self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)));
+        }
         let (args, order) = self.arguments(call, &sig, bindings.as_deref())?;
         let value = Expr::Call {
             func,

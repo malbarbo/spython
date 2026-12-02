@@ -776,6 +776,179 @@ fn a_def_with_kwargs_takes_the_extra_keyword_arguments_as_a_dict() {
     );
 }
 
+/// A call with `*xs` or `**d` raises the `TypeError` of CPython where its
+/// arguments do not bind, in the order of CPython, and shows the frame of
+/// the call alone.
+#[test]
+fn a_call_with_star_args_raises_where_its_arguments_do_not_bind() {
+    let lines = [
+        "f(*tres)",
+        "f(*vazia)",
+        "f(*vazia, **dd(b=1))",
+        "f(1, *um, **dd(b=3))",
+        "f(*um, **dd(x=2))",
+        "f(*um, **dd(x=2, b=3))",
+        "f(*dois, **dd(b=3, x=4))",
+        "f(*tres, **dd(k=1))",
+        "f(*tres, **dd(k=1, x=1))",
+        "f(a=1, **dd(a=2))",
+        "f(**dd(a=2), a=1)",
+        "f(1, **dd(b=1), **dd(b=2))",
+        "q(*um, **dd(k=1))",
+        "q(*tres, **dd(k=1))",
+        "q(**dd(c=1))",
+        "p(*vazia, **dd(a=1, b=2))",
+        "p(*dois, **dd(a=1))",
+        "p(*dois, **dd(c=1))",
+        "r(*vazia)",
+        "r(*dois)",
+        "r(*vazia, a=1)",
+        "k(**dd(a=1))",
+        "k(*quatro, **dd(x=1))",
+        "w(*vazia, **dd(a=1))",
+        "nada(*um)",
+        "nada(*vazia, **dd(z=1))",
+        "efeito(1, **dd(b=efeito(2)), b=efeito(3), x=efeito(4))",
+        "f(\n    *tres,\n)",
+    ];
+    for line in lines {
+        same_as_cpython(
+            "a_call_with_star_args_raises_where_its_arguments_do_not_bind",
+            &formatdoc! {"
+                def f(a: int, b: int = 2) -> int:
+                    return a
+
+                def q(a: int, b: int, c: int, *, k: int) -> int:
+                    return a
+
+                def p(a: int, b: int, /, c: int = 0) -> int:
+                    return a
+
+                def r(a: int) -> int:
+                    return a
+
+                def k(a: int, b: int, *, c: int, d: int, e: int) -> int:
+                    return a
+
+                def w(a: int, /, **kw: int) -> int:
+                    return a
+
+                def nada() -> int:
+                    return 0
+
+                def efeito(n: int, b: int = 0, x: int = 0) -> int:
+                    print(n)
+                    return n
+
+                def dd(**kw: int) -> dict[str, int]:
+                    return kw
+
+                vazia: list[int] = []
+                um = [1]
+                dois = [1, 2]
+                tres = [1, 2, 3]
+                quatro = [1, 2, 3, 4]
+                {line}
+            "},
+        );
+    }
+}
+
+/// A call with `*xs` runs its arguments by place first, then its arguments
+/// by name, as CPython does, and a lone `*xs` becomes a tuple after the
+/// arguments by name. The read of the name raises `NameError` before the
+/// `def` and before the arguments.
+#[test]
+fn a_call_with_star_args_runs_its_arguments_in_the_order_of_cpython() {
+    let lines = [
+        "print(f(k=p(1), *[p(2)]))",
+        "print(f(*xs, k=xs.append(2)))",
+        "print(f(*xs, 9, k=xs.append(2)))",
+        "print(f(p(5), *[p(6)], k=p(7), **dd(z=p(8)), y=p(9)))",
+        "print(usa())",
+    ];
+    for line in lines {
+        same_as_cpython(
+            "a_call_with_star_args_runs_its_arguments_in_the_order_of_cpython",
+            &formatdoc! {"
+                def p(n: int) -> int:
+                    print('p', n)
+                    return n
+
+                def f(*args: int, **kw: object) -> str:
+                    return f'{{args}} {{kw}}'
+
+                def dd(**kw: int) -> dict[str, int]:
+                    return kw
+
+                def usa() -> int:
+                    return antes(p(0), *xs)
+
+                xs = [1]
+                {line}
+
+                def antes(*args: int) -> int:
+                    return 0
+            "},
+        );
+    }
+}
+
+/// A call with `*xs` or `**d` binds its arguments when it runs, as CPython
+/// binds them, with `*args`, `**kwargs`, defaults and keyword-only
+/// parameters.
+#[test]
+fn a_call_with_star_args_binds_its_arguments_at_run_time() {
+    same_as_cpython(
+        "a_call_with_star_args_binds_its_arguments_at_run_time",
+        indoc! {"
+            def f(a: int, b: int = 2, *, k: int = 0) -> str:
+                return f'{a} {b} {k}'
+
+            def s(a: int, b: str) -> str:
+                return f'{a} {b}'
+
+            def g(a: int, /, b: int = 2, *xs: int, k: int, **kw: object) -> str:
+                return f'{a} {b} {xs} {k} {kw}'
+
+            def h(*xs: str) -> str:
+                return ','.join(xs)
+
+            def nada() -> int:
+                return 7
+
+            ns = [1, 2, 3]
+            vazia: list[int] = []
+            nomes: list[str] = []
+            sem: dict[str, int] = {}
+            d: dict[str, int] = {'k': 5}
+            print(f(*[1]), f(*[1, 8]), f(*(1, 6), k=3))
+            print(f(1, **{'k': 4}), f(**{'a': 2, 'b': 7}), f(*vazia, a=9))
+            print(g(*ns, k=1), g(1, *ns, 5, **d), g(*ns, **d, z=1, y=2))
+            print(g(1, **d), g(*[1], **{'a': 3, 'k': 0}))
+            print(h(*'abc'), h(*nomes), h('x', *['y', 'z'], 'w'), nada(*vazia), nada(**sem))
+            t = (1, 'q')
+            print(s(*t), f(*range(4, 6)))
+
+            class P:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+            def tipos(b: bool, o: P, n: P | None, x: float, *, s: str = '-', **kw: str) -> str:
+                return f'{b} {o.n} {n} {x} {s} {kw}'
+
+            def junta(x: int, acc: list[int] = []) -> list[int]:
+                acc.append(x)
+                return acc
+
+            textos: dict[str, str] = {'s': 'S', 'outro': 'O'}
+            print(tipos(*[True], *[P(1)], None, 2.5, **textos))
+            print(tipos(**{'b': False, 'o': P(2), 'n': P(3), 'x': 1}).count(' '))
+            print(junta(*[1]), junta(**{'x': 2}), junta(*(3,)))
+        "},
+    );
+}
+
 #[test]
 fn a_call_binds_its_extra_arguments_to_args_without_the_checker() {
     same_as_cpython(
@@ -854,11 +1027,12 @@ fn a_def_with_args_outside_what_the_compiler_covers_is_unsupported() {
         ),
         (
             indoc! {"
-                def f(**kw: int) -> int:
-                    return len(kw)
+                class A:
+                    def m(self, **kw: int) -> int:
+                        return len(kw)
 
                 d = {'a': 1}
-                print(f(**d))
+                print(A().m(**d))
             "},
             "a call with these arguments",
         ),
@@ -909,11 +1083,12 @@ fn a_def_with_args_outside_what_the_compiler_covers_is_unsupported() {
         ),
         (
             indoc! {"
-                def f(*xs: int) -> int:
-                    return len(xs)
+                class A:
+                    def m(self, *xs: int) -> int:
+                        return len(xs)
 
                 ys = [1, 2]
-                print(f(*ys))
+                print(A().m(*ys))
             "},
             "a call with these arguments",
         ),
