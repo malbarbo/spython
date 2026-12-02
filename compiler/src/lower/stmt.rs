@@ -149,6 +149,10 @@ impl<'a> Lowering<'a, '_> {
 
     fn stmt(&self, stmt: &'a ast::Stmt) -> Result<Option<Stmt>, Error> {
         match stmt {
+            // An example of a docstring writes `Ellipsis`.
+            ast::Stmt::Expr(e) if e.value.is_ellipsis_literal_expr() && !self.in_doctest() => {
+                Ok(None)
+            }
             ast::Stmt::Expr(e) => {
                 let value = self.expr(&e.value)?;
                 // An example of a docstring writes the `repr` of the value

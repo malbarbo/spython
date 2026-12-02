@@ -304,6 +304,33 @@ fn a_pass_does_nothing() {
 }
 
 #[test]
+fn an_ellipsis_does_nothing() {
+    same_as_cpython(
+        "an_ellipsis_does_nothing",
+        indoc! {"
+            class A:
+                \"\"\"Uma classe.\"\"\"
+                ...
+
+                def f(self) -> int:
+                    \"\"\"Um método.\"\"\"
+                    ...
+                    return 1
+
+
+            def g() -> None:
+                ...
+
+
+            g()
+            for i in range(2):
+                ...
+            print(A().f())
+        "},
+    );
+}
+
+#[test]
 fn a_break_leaves_the_innermost_loop_without_its_else() {
     same_as_cpython(
         "a_break_leaves_the_innermost_loop_without_its_else",
