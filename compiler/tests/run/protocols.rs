@@ -155,3 +155,135 @@ fn a_protocol_of_these_forms_is_unsupported() {
         assert_eq!(unsupported_at(&source), (what.to_owned(), at), "{body}");
     }
 }
+
+/// A call through a protocol calls the method of the class of the object,
+/// with the arguments in order, whatever the names of the parameters, and
+/// the defaults of the method of the class.
+#[test]
+fn a_call_of_a_method_of_a_protocol_calls_the_method_of_the_object() {
+    same_as_cpython(
+        "a_call_of_a_method_of_a_protocol_calls_the_method_of_the_object",
+        indoc! {"
+            from dataclasses import dataclass
+            from enum import Enum
+            from typing import Protocol
+
+
+            class Shape(Protocol):
+                def area(self) -> float: ...
+
+                def scaled(self, k: float, /) -> object: ...
+
+                def describe(self, prefix: str = '', /) -> str: ...
+
+
+            def log(msg: str) -> str:
+                print('log', msg)
+                return msg
+
+
+            class Sq:
+                def __init__(self, side: float) -> None:
+                    self.side = side
+
+                def area(self) -> float:
+                    return self.side * self.side
+
+                def scaled(self, factor: float) -> 'Sq':
+                    return Sq(self.side * factor)
+
+                def describe(self, before: str = 'Sq ', after: str = '!') -> str:
+                    return before + str(self.side) + after
+
+                def __repr__(self) -> str:
+                    return f'Sq({self.side})'
+
+
+            class Big(Sq):
+                def area(self) -> float:
+                    return 1000.0
+
+
+            @dataclass
+            class Circle:
+                r: float
+
+                def area(self) -> float:
+                    return 3.0 * self.r * self.r
+
+                def scaled(self, k: float) -> None:
+                    print('scaled circle', k)
+
+                def describe(self, prefix: str = 'C') -> str:
+                    return prefix + 'circle'
+
+
+            class Unit(Enum):
+                ONE = 1
+
+                def area(self) -> float:
+                    return 1.0
+
+                def scaled(self, k: float) -> int:
+                    return 7
+
+                def describe(self, p: str = 'u') -> str:
+                    return p + self.name
+
+
+            class Holder:
+                def __init__(self, s: Shape) -> None:
+                    self.s = s
+
+                def total(self) -> float:
+                    return self.s.area() + self.s.area()
+
+
+            def show(s: Shape) -> None:
+                print(s.area(), s.scaled(float(len(log('x')))), s.describe())
+                print(s.describe(log('p:')))
+
+
+            shapes: list[Shape] = [Sq(2.0), Big(1.0), Circle(1.0), Unit.ONE]
+            for s in shapes:
+                show(s)
+            print(Holder(Circle(2.0)).total(), Holder(Big(3.0)).total())
+        "},
+    );
+}
+
+#[test]
+fn a_call_of_a_method_of_a_protocol_of_these_forms_is_unsupported() {
+    for (body, what, at) in [
+        (
+            "class A:\n    def f(self, x: int = 0) -> int:\n        return x\n\
+             def g(p: P) -> int:\n    return p.f(x=1)\n",
+            "a keyword argument of a method of a Protocol",
+            "x=1",
+        ),
+        (
+            "class A:\n    @staticmethod\n    def f(x: int = 0) -> int:\n        return x\n\
+             def g(p: P) -> int:\n    return p.f(1)\n",
+            "a call of a method of a Protocol that a class has as a decorated method",
+            "p.f(1)",
+        ),
+        (
+            "from enum import IntEnum\n\
+             class A(IntEnum):\n    X = 1\n    def f(self, x: int = 0) -> int:\n        return x\n\
+             def g(p: P) -> int:\n    return p.f(1)\n",
+            "a call of a method of a Protocol that an IntEnum or a StrEnum satisfies",
+            "p.f(1)",
+        ),
+        (
+            "def g(p: P) -> int:\n    return p.f(1)\n",
+            "a call of a method of a Protocol that no class satisfies",
+            "p.f(1)",
+        ),
+    ] {
+        let source = format!(
+            "from typing import Protocol\n\
+             class P(Protocol):\n    def f(self, x: int = 0) -> int: ...\n{body}"
+        );
+        assert_eq!(unsupported_at(&source), (what.to_owned(), at), "{body}");
+    }
+}

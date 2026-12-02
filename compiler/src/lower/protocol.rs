@@ -4,10 +4,14 @@
 
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
-use ty_python_semantic::types::lowering::{ClassId as CheckerClass, builtin_satisfies, class_info};
+use ty_python_semantic::types::lowering::{
+    ClassId as CheckerClass, builtin_satisfies, class_info, expr_shape, satisfies,
+};
 
-use super::{Lowering, params_of, unsupported};
+use super::class::{MethodKind, try_switch};
+use super::{Lowering, params_of, read, unsupported};
 use crate::Error;
+use crate::ir::{ClassId, Expr, Rep, Stmt};
 
 /// A class of `Protocol` of the program.
 pub(super) struct Protocol<'a> {
@@ -133,6 +137,112 @@ impl<'a> Lowering<'a, '_> {
             Some(base) => Err(unsupported(base, "a class with a Protocol as a base")),
             None => Ok(()),
         }
+    }
+
+    /// `call`, the call of the method `attr` on `receiver`, a value of
+    /// `protocol`, as the call of the method of the class of the object.
+    /// The arguments run once, before the switch on the exact class of the
+    /// object, and go to the parameters of the method of the class in
+    /// order, since the names of the parameters of the protocol may differ.
+    pub(super) fn protocol_call(
+        &self,
+        call: &ast::ExprCall,
+        attr: &ast::ExprAttribute,
+        receiver: Expr,
+        protocol: &CheckerClass,
+    ) -> Result<Expr, Error> {
+        if let Some(keyword) = call.arguments.keywords.first() {
+            return Err(unsupported(
+                keyword,
+                "a keyword argument of a method of a Protocol",
+            ));
+        }
+        let classes = self.satisfying(protocol);
+        if classes.is_empty() {
+            return Err(unsupported(
+                call,
+                "a call of a method of a Protocol that no class satisfies",
+            ));
+        }
+        let name = attr.attr.as_str();
+        for class in &classes {
+            let method = self.method(*class, name).expect("a method of the protocol");
+            if method.kind != MethodKind::Instance {
+                return Err(unsupported(
+                    call,
+                    "a call of a method of a Protocol that a class has as a decorated method",
+                ));
+            }
+            if self.is_int_enum(*class) || self.is_str_enum(*class) {
+                return Err(unsupported(
+                    call,
+                    "a call of a method of a Protocol that an IntEnum or a StrEnum satisfies",
+                ));
+            }
+        }
+        let ret = self
+            .value_rep(expr_shape(self.model(), call))
+            .ok_or_else(|| unsupported(call, "a value of this type"))?;
+        let args: Vec<_> = call.arguments.args.iter().collect();
+        self.hold_after(receiver, &args, |receiver, held| {
+            let mut stmts = Vec::new();
+            let object = self.hold(&mut stmts, receiver);
+            let out = (ret != Rep::None).then(|| self.hidden_var(ret));
+            let switch = try_switch(
+                || read(object),
+                classes.iter().map(|class| (*class, *class)),
+                |class, object| {
+                    let method = self.method(class, name).expect("a method of the protocol");
+                    let value = self
+                        .substituting(call, held, || self.call_positional(call, object, method))?;
+                    let value = self
+                        .coerce(value, ret)
+                        .ok_or_else(|| unsupported(call, "results of two types"))?;
+                    Ok::<_, Error>(match out {
+                        Some(out) => vec![Stmt::Assign {
+                            targets: vec![out],
+                            value,
+                        }],
+                        None => vec![Stmt::Expr(value)],
+                    })
+                },
+            )?;
+            let Stmt::Switch { value, arms, .. } = switch else {
+                unreachable!("try_switch gives a switch");
+            };
+            stmts.push(Stmt::Switch {
+                value,
+                arms,
+                complete: true,
+            });
+            Ok(Expr::Block {
+                stmts,
+                value: Box::new(match out {
+                    Some(out) => read((out, ret)),
+                    None => Expr::None,
+                }),
+            })
+        })
+    }
+
+    /// The classes of the program whose objects may be values of
+    /// `protocol`, including the classes that descend from one of them.
+    fn satisfying(&self, protocol: &CheckerClass) -> Vec<ClassId> {
+        let protocols = self.protocols.borrow();
+        let protocol = (protocols.iter())
+            .find(|p| p.class == *protocol)
+            .expect("a protocol of the program")
+            .def;
+        self.all_classes()
+            .filter(|class| {
+                let classes = self.classes.borrow();
+                let declared = classes.get(*class);
+                declared.copy.is_none()
+                    && declared
+                        .statement
+                        .is_some_and(|def| satisfies(self.model(), def, protocol))
+            })
+            .collect()
     }
 }
 

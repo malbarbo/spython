@@ -4612,6 +4612,29 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.call_self(call, receiver, func, None, &bindings)
     }
 
+    /// The call `call` of `method`, a method of the class of `receiver`,
+    /// with the positional arguments of the call bound in order to its
+    /// parameters, as a call through a protocol binds them. The result
+    /// keeps the rep of the method, since the checker gives `call` the
+    /// type of the method of the protocol.
+    pub(super) fn call_positional(
+        &self,
+        call: &ast::ExprCall,
+        receiver: Expr,
+        method: Method<'a>,
+    ) -> Result<Expr, Error> {
+        if self.gives_not_implemented(method.func()) {
+            return Err(unsupported(
+                call,
+                "a call of a method that may give NotImplemented",
+            ));
+        }
+        let class = receiver.rep().class().expect("an object");
+        let func = self.method_slot(class, method);
+        let bindings = self.param_bindings(call, (method.def, 1), false)?;
+        self.self_call(call, receiver, func, None, &bindings)
+    }
+
     /// The call of `func`, a method, with `receiver` as `self` and the
     /// arguments of `call` after it, which `bindings` binds. `dataclass` is
     /// the dataclass whose `__init__` `func` is, whose factories need the
