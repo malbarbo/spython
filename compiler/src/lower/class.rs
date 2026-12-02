@@ -4624,6 +4624,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
         dataclass: Option<ClassId>,
         bindings: &[ArgBinding],
     ) -> Result<Expr, Error> {
+        let value = self.self_call(call, receiver, func, dataclass, bindings)?;
+        let (def, unit) = {
+            let funcs = self.funcs.borrow();
+            let sig = funcs.get(func);
+            (sig.def, sig.unit)
+        };
+        self.call_result(call, value, def.map(|def| (unit.model, def)))
+    }
+
+    /// [`Self::call_self`] with the result in the rep of `func`, which the
+    /// type that the checker gives `call` does not narrow.
+    fn self_call(
+        &self,
+        call: &ast::ExprCall,
+        receiver: Expr,
+        func: FuncId,
+        dataclass: Option<ClassId>,
+        bindings: &[ArgBinding],
+    ) -> Result<Expr, Error> {
         let sig = self.funcs.borrow().get(func).clone();
         let mut rest = sig.clone();
         rest.params.remove(0);
@@ -4638,15 +4657,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .chain(order.into_iter().map(|arg| arg + 1))
                 .collect()
         });
-        let value = Expr::Call {
+        Ok(Expr::Call {
             func,
             args: std::iter::once(receiver).chain(args).collect(),
             order,
             rep: sig.ret,
             site: self.call_site(func, call),
             check: None,
-        };
-        self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)))
+        })
     }
 
     /// The binding of each argument of `call` to a parameter of `def`, a
