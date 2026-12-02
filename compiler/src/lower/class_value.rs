@@ -8,11 +8,12 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::HasType;
 use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
+use super::binding::{Bound, unpacks};
 use super::call::is_builtins;
-use super::class::{Kind, Objects, generated_call, load_global, widen};
+use super::class::{Kind, Objects, generated_call, load_global, param, widen};
 use super::{Error, HeldNode, Lowering, Param, ParamKind, params_of, read, unsupported};
 use crate::cpython::Class;
-use crate::ir::{ClassId, Expr, FuncId, Literal, Place, Rep, Site, Stmt};
+use crate::ir::{ClassId, Expr, FuncId, Literal, Place, Rep, Site, Stmt, VarId};
 
 /// The attributes of a class that its object of `Type` holds.
 pub(super) const TYPE_FIELDS: [&str; 3] = ["__name__", "__qualname__", "__module__"];
@@ -85,6 +86,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         class: ClassId,
         exact: bool,
     ) -> Result<Expr, Error> {
+        if unpacks(call) || self.any_init_gathers(class, exact) {
+            return self.run_time_class_value_call(call, class, exact);
+        }
         let positional = call.arguments.args.len();
         let keywords: Vec<&str> = (call.arguments.keywords.iter())
             .filter_map(|keyword| Some(keyword.arg.as_ref()?.as_str()))
@@ -112,6 +116,47 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .map(Ok),
             }
         })
+    }
+
+    /// [`Self::class_value_call`] with the arguments in a list and a
+    /// `dict`, which the constructor of the class that the value holds
+    /// binds when the call runs.
+    fn run_time_class_value_call(
+        &self,
+        call: &ast::ExprCall,
+        class: ClassId,
+        exact: bool,
+    ) -> Result<Expr, Error> {
+        let site = self.site(call.range());
+        let mut stmts = Vec::new();
+        let value = self.expr(&call.func)?;
+        let value = self.hold(&mut stmts, value);
+        // CPython names the class that the value holds in the error of an
+        // argument by name that the call gives twice.
+        let type_class = self.type_class();
+        let name = || {
+            let (field, rep) = self.named_field(type_class, "__qualname__");
+            Expr::Concat {
+                left: Box::new(Expr::Str("__main__.".to_owned())),
+                right: Box::new(Expr::Field {
+                    object: Box::new(read(value)),
+                    class: type_class,
+                    field,
+                    rep,
+                }),
+                site,
+            }
+        };
+        let (positional, kw) = self.run_time_arguments(call, &mut stmts, &name, site)?;
+        let (constructor, args) = match exact {
+            true => (self.constructor(call, class)?, vec![positional, read(kw)]),
+            false => (
+                self.class_constructor(call, class)?,
+                vec![read(value), positional, read(kw)],
+            ),
+        };
+        let object = generated_call(constructor, args, Rep::Object(class), site);
+        Ok(Expr::block(stmts, object))
     }
 
     /// `call`, a call of the `classmethod` or the `staticmethod` `attr` of
@@ -243,9 +288,27 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(Expr::block(stmts, read((result, rep))))
     }
 
+    /// Returns `true` if the `__init__` of `class`, or of a class that
+    /// descends from it unless `exact`, has `*args` or `**kwargs`, whose
+    /// arguments bind when the call runs, `false` otherwise.
+    fn any_init_gathers(&self, class: ClassId, exact: bool) -> bool {
+        let classes = match exact {
+            true => vec![class],
+            false => self.classes.borrow().descendants(class),
+        };
+        classes.into_iter().any(|class| {
+            let nearest = self.classes.borrow().nearest(class, "__init__");
+            nearest.is_some_and(|(_, method)| {
+                method.is_some_and(|method| {
+                    let parameters = &method.def.parameters;
+                    parameters.vararg.is_some() || parameters.kwarg.is_some()
+                })
+            })
+        })
+    }
+
     /// The parameters of the `__init__` that `call`, a call of a class
-    /// value, runs for `class`. An `__init__` with a parameter that the
-    /// call does not bind, as `*args`, is unsupported.
+    /// value, runs for `class`, which has no `*args` and no `**kwargs`.
     fn init_signature(&self, call: &ast::ExprCall, class: ClassId) -> Result<Signature, Error> {
         let (kind, nearest) = {
             let classes = self.classes.borrow();
@@ -262,13 +325,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 },
             ),
             (_, Some((owner, Some(method)))) => {
-                let parameters = &method.def.parameters;
-                if parameters.vararg.is_some() || parameters.kwarg.is_some() {
-                    return Err(unsupported(
-                        call,
-                        "a call of a class value with this __init__",
-                    ));
-                }
                 let param = |param: Param| (param.name().to_string(), param.default().is_some());
                 let params = Params {
                     positional_only: (params_of(method.def).skip(1))
@@ -305,6 +361,215 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             (_, None) => Signature::Object,
         })
+    }
+
+    /// The constructor of `class`, a function that takes the list of the
+    /// arguments by place and the `dict` of the arguments by name of a
+    /// call of the class, binds them to the parameters of its `__init__`,
+    /// as `bind` of the prelude does, and gives the new object. `call` is
+    /// a call that needs it.
+    pub(super) fn constructor(
+        &self,
+        call: &ast::ExprCall,
+        class: ClassId,
+    ) -> Result<FuncId, Error> {
+        if let Some(func) = self.constructors.borrow().get(&(class, true)) {
+            return Ok(*func);
+        }
+        let (kind, name) = {
+            let classes = self.classes.borrow();
+            let declared = classes.get(class);
+            (declared.kind, declared.name().to_owned())
+        };
+        let object = Rep::Object(class);
+        let (lists, dicts) = self.binder_lists();
+        let (list, dict) = (|| param(0, lists), || param(1, dicts));
+        let local = (Place::Local(VarId::new(2)), object);
+        let new_object = |body: &mut Vec<Stmt>| {
+            body.push(Stmt::Assign {
+                targets: vec![local.0],
+                value: Expr::Empty(class),
+            });
+            body.extend(self.class_values(class, || read(local)));
+        };
+        let mut body = Vec::new();
+        match kind {
+            Kind::Enum => return Err(unsupported(call, "a call of this class")),
+            Kind::Tuple => unreachable!("the class of a tuple has no name"),
+            Kind::Dataclass(_) | Kind::NamedTuple => {
+                let (receiver, qualified) = match kind {
+                    Kind::NamedTuple => ("_cls", format!("{name}.__new__")),
+                    _ => ("self", format!("{name}.__init__")),
+                };
+                let init = self.class_init(class);
+                let values =
+                    self.field_values(call, (class, init, 0), receiver, qualified, &mut body)?;
+                body.push(Stmt::Return(Some(generated_call(
+                    init,
+                    values,
+                    object,
+                    Site::NONE,
+                ))));
+            }
+            Kind::Plain => {
+                new_object(&mut body);
+                if let Some(init) = self.method(class, "__init__") {
+                    let func = init.func();
+                    let receiver = widen(read(local), self.self_rep(func));
+                    let args = vec![receiver, list(), dict()];
+                    let binder = self.binder(func, true);
+                    body.push(Stmt::Expr(generated_call(
+                        binder,
+                        args,
+                        Rep::None,
+                        Site::NONE,
+                    )));
+                } else if let Some(owner) = self.writer(class, "__init__") {
+                    let init = self.reinit(owner);
+                    let owner_name = self.classes.borrow().get(owner).name().to_owned();
+                    let qualified = format!("{owner_name}.__init__");
+                    let values =
+                        self.field_values(call, (owner, init, 1), "self", qualified, &mut body)?;
+                    let args = std::iter::once(widen(read(local), Rep::Object(owner)))
+                        .chain(values)
+                        .collect();
+                    body.push(Stmt::Expr(generated_call(
+                        init,
+                        args,
+                        Rep::None,
+                        Site::NONE,
+                    )));
+                } else {
+                    let args = vec![Expr::Str(name), list(), dict()];
+                    let check = self.prelude_call_at("calls", "no_arguments", args, Site::NONE)?;
+                    body.push(Stmt::Expr(check));
+                }
+                body.push(Stmt::Return(Some(read(local))));
+            }
+        }
+        self.classes.borrow_mut().instantiated.insert(class);
+        let func = self.reserve(vec![lists, dicts], object);
+        self.define_with(func, false, &[object, lists], body);
+        self.constructors.borrow_mut().insert((class, true), func);
+        Ok(func)
+    }
+
+    /// The function that takes a class value of `class` or of a class that
+    /// descends from it, with the list and the `dict` of a constructor,
+    /// and calls the constructor of the class that the value holds.
+    fn class_constructor(&self, call: &ast::ExprCall, class: ClassId) -> Result<FuncId, Error> {
+        if let Some(func) = self.constructors.borrow().get(&(class, false)) {
+            return Ok(*func);
+        }
+        let type_class = self.type_class();
+        let (lists, dicts) = self.binder_lists();
+        let object = Rep::Object(class);
+        let mut arms = Vec::new();
+        let descendants = self.classes.borrow().descendants(class);
+        for arm in descendants.into_iter().filter(|arm| self.has_object(*arm)) {
+            let args = vec![param(1, lists), param(2, dicts)];
+            let made = generated_call(
+                self.constructor(call, arm)?,
+                args,
+                Rep::Object(arm),
+                Site::NONE,
+            );
+            let made = widen(made, object);
+            arms.push((arm, vec![Stmt::Return(Some(made))]));
+        }
+        let (field, rep) = self.named_field(type_class, "first");
+        let id = Expr::Field {
+            object: Box::new(param(0, Rep::Object(type_class))),
+            class: type_class,
+            field,
+            rep,
+        };
+        let body = vec![
+            Stmt::Switch {
+                value: id,
+                arms,
+                complete: true,
+            },
+            Stmt::Unreachable,
+        ];
+        let func = self.reserve(vec![Rep::Object(type_class), lists, dicts], object);
+        self.define_with(func, false, &[], body);
+        self.constructors.borrow_mut().insert((class, false), func);
+        Ok(func)
+    }
+
+    /// The values of the parameters of `init`, the function that makes or
+    /// fills an object of `owner`, a dataclass or a `NamedTuple`, after its
+    /// first `skip`, for the list and the `dict` that a constructor takes.
+    /// `bind` of the prelude binds them, with `receiver` before the fields
+    /// as CPython counts it, and the statement goes at the end of `body`.
+    /// A field of a factory takes a new value as its default, and its flag
+    /// says that it has one.
+    fn field_values(
+        &self,
+        call: &ast::ExprCall,
+        (owner, init, skip): (ClassId, FuncId, usize),
+        receiver: &str,
+        qualified: String,
+        body: &mut Vec<Stmt>,
+    ) -> Result<Vec<Expr>, Error> {
+        if self.has_keyword_only_fields(owner) {
+            return Err(unsupported(
+                call,
+                "a call of a dataclass with keyword-only fields and these arguments",
+            ));
+        }
+        let (lists, dicts) = self.binder_lists();
+        let sig = self.funcs.borrow().get(init).clone();
+        let fields = self.field_params(owner);
+        let factories: Vec<bool> = {
+            let classes = self.classes.borrow();
+            let declared = classes.get(owner);
+            (declared.field_options.iter())
+                .filter(|options| options.init)
+                .map(|options| options.factory)
+                .collect()
+        };
+        let reps = sig.params.get(skip..).unwrap_or_default();
+        let fills = sig.fills.get(skip..).unwrap_or_default();
+        let self_param = Bound {
+            name: receiver.to_owned(),
+            kind: ParamKind::Positional,
+            default: None,
+            rep: Rep::Uniform,
+        };
+        let params = std::iter::once(self_param)
+            .chain((fields.iter().enumerate()).map(|(i, (name, _))| {
+                let rep = *reps.get(i).expect("a parameter of each field");
+                let default = match factories.get(i) {
+                    Some(true) => Some(self.factory_value(rep, Site::NONE)),
+                    _ => (fills.get(i).and_then(|fill| fill.default())).map(|var| Expr::Load {
+                        place: Place::Global(var),
+                        rep,
+                        check: None,
+                    }),
+                };
+                Bound {
+                    name: name.clone(),
+                    kind: ParamKind::Positional,
+                    default,
+                    rep,
+                }
+            }))
+            .collect();
+        let (bind, values) = self.bind_values(
+            qualified,
+            params,
+            Some(&|| Expr::None),
+            (param(0, lists), param(1, dicts)),
+            VarId::new(3),
+        );
+        body.push(bind);
+        // The flags of the factories follow the fields.
+        let flags = reps.len() - fields.len();
+        Ok((values.into_iter().skip(1))
+            .chain((0..flags).map(|_| Expr::Bool(true)))
+            .collect())
     }
 
     /// Returns `true` if `class`, a dataclass, or a dataclass that it

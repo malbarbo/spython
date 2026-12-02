@@ -83,6 +83,13 @@ def takes_no_arguments(func: str) -> str:
     return func + "() takes no arguments"
 
 
+def no_arguments(func: str, args: list[object], kw: dict[str, object]) -> None:
+    """Raises the `TypeError` of CPython for a call of `func`, a class without an `__init__`,
+    when `args` or `kw` has an argument."""
+    if len(args) > 0 or len(kw) > 0:
+        raise TypeError(takes_no_arguments(func))
+
+
 def plural(n: int) -> str:
     """The ending of a word that counts `n` things."""
     return "" if n == 1 else "s"

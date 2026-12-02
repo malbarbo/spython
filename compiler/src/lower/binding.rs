@@ -7,8 +7,18 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
 use super::class::{Key, Method, MethodKind, generated_call, param, widen};
-use super::{Error, Fill, Lowering, ParamKind, params_of, read, unsupported};
+use super::{Error, Lowering, ParamKind, params_of, read, unsupported};
 use crate::ir::{Binding, Check, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
+
+/// A parameter that `bind` of the prelude binds.
+pub(super) struct Bound {
+    pub(super) name: String,
+    pub(super) kind: ParamKind,
+    /// The value that the parameter takes without an argument, and `None`
+    /// for a required one, or for `*args` and `**kwargs`.
+    pub(super) default: Option<Expr>,
+    pub(super) rep: Rep,
+}
 
 /// Returns `true` if `call` has a `*xs` or a `**d`, whose arguments the
 /// compiler does not know, `false` otherwise.
@@ -115,7 +125,7 @@ impl<'a> Lowering<'a, '_> {
     /// The arguments by place run first, then the arguments by name, as in
     /// CPython. `name` gives the name of the function that the call calls,
     /// with its module.
-    fn run_time_arguments(
+    pub(super) fn run_time_arguments(
         &self,
         call: &ast::ExprCall,
         stmts: &mut Vec<Stmt>,
@@ -208,50 +218,83 @@ impl<'a> Lowering<'a, '_> {
         }
         let sig = self.funcs.borrow().get(func).clone();
         let def = sig.def.expect("a function of the program");
-        let qualified = self.qualified(def);
         let receiver = bound.then(|| self.self_rep(func));
         let (lists, dicts) = self.binder_lists();
         let inputs: Vec<Rep> = receiver.into_iter().chain([lists, dicts]).collect();
         let binder = self.reserve(inputs.clone(), sig.ret);
         self.binders.borrow_mut().insert((func, bound), binder);
-        // Each parameter of `def` in the order of `bind`, which gives the
-        // values of the parameters by place, then of the keyword-only ones,
-        // then the tuple of `*args` and the `dict` of `**kwargs`. Each one
-        // keeps its place in the call of `func`.
+        let params: Vec<Bound> = (params_of(def).zip(sig.fills.iter().zip(&sig.params)))
+            .map(|(param, (fill, rep))| Bound {
+                name: param.name().to_string(),
+                kind: param.kind,
+                default: fill.default().map(|var| Expr::Load {
+                    place: Place::Global(var),
+                    rep: *rep,
+                    check: None,
+                }),
+                rep: *rep,
+            })
+            .collect();
+        let at = usize::from(receiver.is_some());
+        let object = receiver.map(|rep| move || param(0, rep));
+        let (bind, values) = self.bind_values(
+            self.qualified(def),
+            params,
+            object.as_ref().map(|object| object as &dyn Fn() -> Expr),
+            (param(at, lists), param(at + 1, dicts)),
+            VarId::new(inputs.len()),
+        );
+        let body = vec![
+            bind,
+            Stmt::Return(Some(generated_call(func, values, sig.ret, Site::NONE))),
+        ];
+        self.define_with(binder, false, &[lists], body);
+        binder
+    }
+
+    /// The statement that binds `list` and `dict`, the arguments by place
+    /// and by name of a call, to `params` with `bind` of the prelude, and
+    /// keeps the values in the local `local`, then the value of each
+    /// parameter, in the order of `params`. `qualified` names the function
+    /// in the errors. With `receiver`, the first parameter takes it as it
+    /// is, as `bind_method` binds it.
+    pub(super) fn bind_values(
+        &self,
+        qualified: String,
+        mut params: Vec<Bound>,
+        receiver: Option<&dyn Fn() -> Expr>,
+        (list, dict): (Expr, Expr),
+        local: VarId,
+    ) -> (Stmt, Vec<Expr>) {
+        // Each parameter in the order of `bind`, which gives the values of
+        // the parameters by place, then of the keyword-only ones, then the
+        // tuple of `*args` and the `dict` of `**kwargs`.
         let rank = |kind: ParamKind| match kind {
             ParamKind::PositionalOnly | ParamKind::Positional => 0,
             ParamKind::KeywordOnly => 1,
             ParamKind::Args => 2,
             ParamKind::Kwargs => 3,
         };
-        let mut params: Vec<_> = (params_of(def).zip(sig.fills.iter().zip(&sig.params)))
-            .enumerate()
-            .map(|(place, (param, (fill, rep)))| (place, param, fill, *rep))
-            .collect();
-        params.sort_by_key(|(_, param, ..)| rank(param.kind));
-        let named = || params.iter().filter(|(_, param, ..)| !param.kind.gathers());
+        let mut order: Vec<usize> = (0..params.len()).collect();
+        order.sort_by_key(|i| rank(params.get(*i).expect("a parameter").kind));
+        let named = || params.iter().filter(|param| !param.kind.gathers());
         let count = |kind: fn(ParamKind) -> bool| {
-            let count = params
-                .iter()
-                .filter(|(_, param, ..)| kind(param.kind))
-                .count();
-            Expr::Int(small(count))
+            Expr::Int(small(
+                params.iter().filter(|param| kind(param.kind)).count(),
+            ))
         };
-        let has =
-            |kind: ParamKind| Expr::Bool(params.iter().any(|(_, param, ..)| param.kind == kind));
+        let has = |kind: ParamKind| Expr::Bool(params.iter().any(|param| param.kind == kind));
         let uniform = |value: Expr| self.coerce(value, Rep::Uniform).expect("a uniform value");
-        let names = named()
-            .map(|(_, param, ..)| Expr::Str(param.name().to_string()))
-            .collect();
+        let names = named().map(|param| Expr::Str(param.name.clone())).collect();
         let required = named()
-            .map(|(_, _, fill, _)| uniform(Expr::Bool(**fill == Fill::Required)))
+            .map(|param| uniform(Expr::Bool(param.default.is_none())))
             .collect();
-        let list = self.prelude_class_named("list", "List");
+        let list_class = self.prelude_class_named("list", "List");
         let params_class = self.prelude_class_named("calls", "Params");
         let fields = vec![
             Expr::Str(qualified),
-            self.list_from(list, names, Site::NONE),
-            self.list_from(list, required, Site::NONE),
+            self.list_from(list_class, names, Site::NONE),
+            self.list_from(list_class, required, Site::NONE),
             count(|kind| kind == ParamKind::PositionalOnly),
             count(ParamKind::takes_position),
             has(ParamKind::Args),
@@ -263,61 +306,57 @@ impl<'a> Lowering<'a, '_> {
         self.define_lazy_global(getter, params_rep, made);
         // A parameter with an argument does not read its default, and a
         // required one always has an argument.
-        let defaults = named()
-            .map(|(_, _, fill, rep)| match fill {
-                Fill::Default(var) => uniform(Expr::Load {
-                    place: Place::Global(*var),
-                    rep: *rep,
-                    check: None,
-                }),
-                _ => uniform(Expr::None),
-            })
+        let defaults = (params.iter_mut())
+            .filter(|param| !param.kind.gathers())
+            .map(|param| uniform(param.default.take().unwrap_or(Expr::None)))
             .collect();
-        let bound = (Place::Local(VarId::new(inputs.len())), lists);
-        let get = (self.method_func(list, "__getitem__")).expect("List has __getitem__");
-        let mut values: Vec<_> = (params.iter().enumerate())
-            .map(|(i, (place, _, _, rep))| {
+        let bound = (Place::Local(local), Rep::Object(list_class));
+        let get = (self.method_func(list_class, "__getitem__")).expect("List has __getitem__");
+        let mut values: Vec<Option<Expr>> = params.iter().map(|_| None).collect();
+        for (i, place) in order.into_iter().enumerate() {
+            let param = params.get(place).expect("a parameter");
+            let value = match receiver {
                 // The object binds to `self` as it is.
-                if let Some(receiver) = receiver.filter(|_| *place == 0) {
-                    return (*place, param(0, receiver));
+                Some(receiver) if place == 0 => receiver(),
+                _ => {
+                    let index = vec![Expr::Int(small(i))];
+                    let item = self.call_own(get, read(bound), index, Site::NONE);
+                    let value = self.convert(item, param.rep, Site::NONE);
+                    value.expect("a value of the rep of the parameter")
                 }
-                let index = vec![Expr::Int(small(i))];
-                let item = self.call_own(get, read(bound), index, Site::NONE);
-                let value = self.convert(item, *rep, Site::NONE);
-                (*place, value.expect("a value of the rep of the parameter"))
-            })
-            .collect();
-        values.sort_by_key(|(place, _)| *place);
-        let values = values.into_iter().map(|(_, value)| value).collect();
-        let at = usize::from(receiver.is_some());
+            };
+            *values.get_mut(place).expect("a parameter") = Some(value);
+        }
         let mut args = vec![
             generated_call(getter, Vec::new(), params_rep, Site::NONE),
-            param(at, lists),
-            param(at + 1, dicts),
-            self.list_from(list, defaults, Site::NONE),
+            list,
+            dict,
+            self.list_from(list_class, defaults, Site::NONE),
         ];
         let bind = match receiver {
             Some(receiver) => {
-                args.insert(1, uniform(param(0, receiver)));
+                args.insert(1, uniform(receiver()));
                 "bind_method"
             }
             None => "bind",
         };
         let bind =
             (self.prelude_call_at("calls", bind, args, Site::NONE)).expect("bind of the prelude");
-        let body = vec![
+        let values = values
+            .into_iter()
+            .map(|value| value.expect("a value"))
+            .collect();
+        (
             Stmt::Assign {
                 targets: vec![bound.0],
                 value: bind,
             },
-            Stmt::Return(Some(generated_call(func, values, sig.ret, Site::NONE))),
-        ];
-        self.define_with(binder, false, &[lists], body);
-        binder
+            values,
+        )
     }
 
     /// The reps of the list and of the `dict` that a binder takes.
-    fn binder_lists(&self) -> (Rep, Rep) {
+    pub(super) fn binder_lists(&self) -> (Rep, Rep) {
         let list = self.prelude_class_named("list", "List");
         let dict = self.prelude_class_named("dict", "Dict");
         (Rep::Object(list), Rep::Object(dict))

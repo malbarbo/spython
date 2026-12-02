@@ -2937,6 +2937,18 @@ inicializa o objeto, no lugar de repetir cada braço em cada chamada. O
 `type[Lexer]` tem centenas de subclasses e nove chamadas assim no
 pygments, e o tamanho do módulo do porte é medido depois desse commit.
 
+O porte ainda não compila, e a medida de 2/dez/2026 usou um programa com
+uma base, 300 subclasses sem `__init__` e 9 funções que chamam `cls(...)`
+com `cls: type[Lexer]`. Com `cls(**d)`, o módulo tem 223.764 bytes. Cada
+subclasse custa cerca de 340 bytes, com o construtor e o nome que a
+mensagem da chave repetida lê, e o `bind` com o `calls.py` custa cerca de
+78 KB uma vez só. Com `cls(1, b=k)`, os braços de cada chamada dão
+159.289 bytes, e a ligação em tempo de execução daria 217.846 bytes. Por
+isso a chamada sem `*xs` e sem `**d` continua com um braço por classe e
+a ligação conhecida. A função por classe serve à chamada com `*xs` ou
+`**d` e ao `__init__` com `*args` ou `**kwargs`, e uma função por classe
+base faz o `switch` uma vez, para todas as chamadas.
+
 Um builtin do CPython escrito no prelude tem outras mensagens, como
 `sorted expected 1 argument, got 0`. Um `*xs` ou um `**d` numa chamada de
 um desses builtins fica recusado, menos o `print(*xs)`, que não tem como

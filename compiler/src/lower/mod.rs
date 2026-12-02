@@ -107,6 +107,7 @@ pub(crate) fn lower(
         func_adapters: RefCell::new(HashMap::new()),
         bound_methods: RefCell::new(HashMap::new()),
         binders: RefCell::new(HashMap::new()),
+        constructors: RefCell::new(HashMap::new()),
         names: RefCell::new(HashMap::new()),
         method_names: RefCell::new(HashMap::new()),
         inner_defs: RefCell::new(HashMap::new()),
@@ -434,6 +435,10 @@ struct Lowering<'a, 'db> {
     /// The binder of each function that a call with `*xs` or `**d` calls,
     /// as [`Self::binder`] makes it, by whether it takes the object apart.
     binders: RefCell<HashMap<(FuncId, bool), FuncId>>,
+    /// The constructor of each class, as [`Self::constructor`] makes it,
+    /// by `true`, and the function that calls the constructor of the class
+    /// that a class value holds, by `false`.
+    constructors: RefCell<HashMap<(ClassId, bool), FuncId>>,
     /// The function that gives the name of each method in the error of an
     /// argument by name that a call gives twice, as [`Self::name_of`]
     /// makes it.

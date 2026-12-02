@@ -1136,6 +1136,114 @@ fn a_call_of_a_method_through_its_class_with_star_args_binds_at_run_time() {
     }
 }
 
+/// A call of a class, or of a class value, with `*xs` or `**d`, or of
+/// an `__init__` with `*args` or `**kwargs`, binds the arguments to the
+/// parameters of the `__init__` that runs when the call runs.
+#[test]
+fn a_call_of_a_class_with_star_args_binds_at_run_time() {
+    let source = |line: &str| {
+        formatdoc! {"
+            from dataclasses import dataclass, field
+            from typing import NamedTuple
+
+
+            class B:
+                def __init__(self, a: int, b: int = 2) -> None:
+                    self.a = a
+                    self.b = b
+
+
+            class C(B):
+                pass
+
+
+            class K:
+                def __init__(self, *args: int, **kw: int) -> None:
+                    self.args = args
+                    self.kw = kw
+
+
+            class E:
+                pass
+
+
+            class R:
+                def __init__(self, **kw: int) -> None:
+                    raise ValueError('r')
+
+
+            @dataclass
+            class D:
+                x: int
+                ys: list[int] = field(default_factory=list)
+                z: int = 3
+
+
+            @dataclass
+            class P:
+                x: int
+
+
+            class Q(P):
+                pass
+
+
+            class N(NamedTuple):
+                a: int
+                b: int = 5
+
+
+            def make(cls: type[B], xs: list[int], d: dict[str, int]) -> B:
+                return cls(*xs, **d)
+
+
+            def again(cls: type[B], d: dict[str, int]) -> B:
+                return cls(a=1, **d)
+
+
+            def gather(cls: type[K]) -> K:
+                return cls(1, 2, z=1)
+
+
+            def empty(cls: type[E], xs: list[int]) -> E:
+                return cls(*xs)
+
+
+            um = [1]
+            vazio: dict[str, int] = {{}}
+            b = make(B, um, vazio)
+            c = make(C, [], {{'a': 4, 'b': 6}})
+            print(type(b).__name__, b.a, b.b, type(c).__name__, c.a, c.b)
+            k = K(*um, 2, x=3, **{{'y': 4}})
+            print(k.args, k.kw, gather(K).args, gather(K).kw)
+            print(type(empty(E, [])).__name__, type(E(**vazio)).__name__)
+            d = D(*(1,))
+            d.ys.append(1)
+            print(d, D(*(1,)), D(*(1, [2], 4)))
+            print(Q(**{{'x': 7}}), N(*um), N(**{{'a': 2, 'b': 3}}))
+            {line}
+        "}
+    };
+    let name = "a_call_of_a_class_with_star_args_binds_at_run_time";
+    same_as_cpython(name, &source(""));
+    let lines = [
+        "make(B, [1, 2, 3], {})",
+        "make(C, [], {'c': 1})",
+        "make(C, [1], {'a': 1})",
+        "make(B, [], {})",
+        "again(C, {'a': 2})",
+        "empty(E, [1])",
+        "d1: dict[str, int] = {'a': 1}\nE(**d1)",
+        "P(*um, *um)",
+        "d1: dict[str, int] = {'y': 1}\nQ(**d1)",
+        "N(*um, *um, *um)",
+        "R(**{'a': 1})",
+    ];
+    for line in lines {
+        same_as_cpython(name, &source(line));
+    }
+}
+
 #[test]
 fn a_call_binds_its_extra_arguments_to_args_without_the_checker() {
     same_as_cpython(
@@ -1222,19 +1330,6 @@ fn a_def_with_args_outside_what_the_compiler_covers_is_unsupported() {
                 print(A()(**d))
             "},
             "a call with these arguments",
-        ),
-        (
-            indoc! {"
-                class A:
-                    def __init__(self, **kw: int) -> None:
-                        self.n = len(kw)
-
-                def novo(t: type[A]) -> A:
-                    return t(a=1)
-
-                print(novo(A).n)
-            "},
-            "a call of a class value with this __init__",
         ),
         (
             indoc! {"

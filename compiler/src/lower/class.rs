@@ -4433,6 +4433,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         class: ClassId,
         checker: bool,
     ) -> Result<Expr, Error> {
+        if unpacks(call) {
+            let site = self.site(call.range());
+            let mut stmts = Vec::new();
+            let name = format!("__main__.{}", self.classes.borrow().get(class).name());
+            let name = || Expr::Str(name.clone());
+            let (positional, kw) = self.run_time_arguments(call, &mut stmts, &name, site)?;
+            let constructor = self.constructor(call, class)?;
+            let args = vec![positional, read(kw)];
+            let object = generated_call(constructor, args, Rep::Object(class), site);
+            return Ok(Expr::block(stmts, object));
+        }
         let kind = self.classes.borrow().get(class).kind;
         if kind != Kind::Enum {
             self.classes.borrow_mut().instantiated.insert(class);
@@ -4878,7 +4889,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The function [`Declared::reinit`] of `class`.
-    fn reinit(&self, class: ClassId) -> FuncId {
+    pub(super) fn reinit(&self, class: ClassId) -> FuncId {
         if let Some(func) = self.classes.borrow().get(class).reinit {
             return func;
         }
@@ -5245,7 +5256,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// A new value of a field of `rep` from its factory, an empty `list`,
     /// `dict` or `set`, at `site`.
-    fn factory_value(&self, rep: Rep, site: Site) -> Expr {
+    pub(super) fn factory_value(&self, rep: Rep, site: Site) -> Expr {
         let class = self.factory_class(rep).expect("a field of a factory");
         let value = if self.list_class(Rep::Object(class)).is_some() {
             self.list_from(class, Vec::new(), site)
@@ -5551,7 +5562,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The assignment to each field of `object`, a new object of `class`,
     /// that a dataclass of the chain of the class declares and its
     /// `__init__` leaves alone, of the default that the class holds.
-    fn class_values(&self, class: ClassId, object: impl Fn() -> Expr) -> Vec<Stmt> {
+    pub(super) fn class_values(&self, class: ClassId, object: impl Fn() -> Expr) -> Vec<Stmt> {
         (self.left_alone(class, true).into_iter())
             .map(|i| Stmt::SetField {
                 object: object(),
@@ -5564,7 +5575,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The function that makes an object of `class`, a dataclass, with the
     /// value of each field in its parameters.
-    fn class_init(&self, class: ClassId) -> FuncId {
+    pub(super) fn class_init(&self, class: ClassId) -> FuncId {
         if let Some(func) = self.classes.borrow().get(class).init {
             return func;
         }
