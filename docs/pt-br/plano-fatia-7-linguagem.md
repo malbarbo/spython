@@ -153,13 +153,14 @@ aninhada só, num lexer. Ele usa dois `Protocol`, 141 `def` com
 `**kwargs`, 175 chamadas com `**d`, 147 `raise`, 78 `try`, 349 módulos e
 537 `yield`. A ordem do que falta passa a ser esta:
 
-1. O item 41, com o `Protocol` primeiro.
+1. O item 41, só com o `Protocol` com métodos e o `...`.
 2. Os itens 43 e 44.
 3. 7h, as exceções, do item 46 ao 49.
 4. O item 27 inteiro e o item 50.
 5. Os módulos, do item 51 ao 54.
 6. As funções com `yield`, da seção "Geradores, para o fim".
-7. O resto, com os itens 39, 40, 42, 45, 28 a 31, 55 e 56.
+7. O resto, com os itens 39, 40, 42, 45, 28 a 31, 55 e 56, e o `abc` e
+   o `__future__` do item 41.
 
 **7a. O portão e os buracos dos níveis 0 a 3**
 
@@ -2390,6 +2391,175 @@ objeto. Três commits entraram no caminho: a mudança
 das etiquetas das sondas virou um commit próprio, o lugar de um campo
 que pode não ter valor passou a contar o campo da identidade, e os
 dígitos do `round` de um número passaram a aceitar o `__index__`.
+
+### O item 41
+
+O pygments usa do item o `Protocol` com métodos, no `Writer`, e o `...`
+como corpo. O item entra agora só com essas duas coisas. O `Protocol` com
+`__call__`, que o `Callback` usa, entra logo depois do item 44, porque a
+função que o `bygroups` devolve é um `def` interno com default. O `abc` e
+o `from __future__ import annotations` vão para o resto da fatia, com o
+que a revisão achou, na subseção "Para depois".
+
+#### A declaração
+
+O `class_info` do fork tira `Protocol` e `Generic` do MRO, mas o
+compilador não trata a classe, e `class P(Protocol)` cai hoje na recusa
+"a class other than a dataclass or an Enum". O `declare_class` ganha um
+ramo para o protocolo antes do `program_base`, e `Protocol` entra nos
+nomes de `typing` que o import aceita. O protocolo vai para uma tabela
+própria, com um id `Copy`, e não vira classe com id nem struct.
+
+O corpo aceita a docstring da classe e métodos de instância. O corpo de
+cada método nunca roda, porque nenhuma classe herda do protocolo, então
+o compilador não o registra nem gera código para ele, seja qual for. Um
+método com `@overload` também vale. Um default de um método do protocolo
+é avaliado na definição pelo CPython, e por isso só um literal, `None` ou
+`...` é aceito como default. Fica recusado, cada caso com a sua
+mensagem:
+
+- o protocolo genérico, como `class P[T](Protocol)` ou `Protocol[T]`,
+  que espera o item 39;
+- o protocolo que estende outro protocolo;
+- a classe que declara um protocolo como base, como `class B(Writer)`,
+  que hoje cairia na recusa do Enum e passa a ter a sua;
+- um atributo, um `property`, um `staticmethod` ou um `classmethod` no
+  corpo;
+- um método especial, como `__iter__` ou `__len__`, que a sintaxe usa
+  sem passar por `w.m()`, inclusive o `__call__`, até a parte do
+  `Callback`;
+- um método cujo nome uma classe do prelude que o valor uniforme guarda
+  também tem, como `upper` do `str`, `append` da lista, `get` do `dict`
+  ou `bit_length` do `int`, porque um desses valores satisfaria o
+  protocolo sem ter braço;
+- o nome do protocolo como valor, inclusive em `isinstance`, com ou sem
+  `@runtime_checkable`, e a chamada `Writer.write(w, s)`;
+- a leitura `w.write` sem chamada, que dá um método ligado e espera o
+  item 43.
+
+#### O valor
+
+O checker dá a um valor do protocolo a forma `Shape::Instance` da classe
+do protocolo. O `rep_of` passa a dar `Rep::Uniform` a ela, como dá a
+`Iterable[T]`. Um objeto de classe vira o valor uniforme pelo `widen`, e
+`Writer | None` fica no mesmo valor uniforme pelo `join`.
+
+O protocolo entra no `holds_any_class`, ao lado do `object`, e o
+`classes_in` dá para ele as classes que ganham braço. Assim a verdade de
+`if not outfile:`, que o `pygments/__init__.py` faz, chama o `__len__` ou
+o `__bool__` da classe, e o `print`, o `str`, o `repr`, o `==` e o
+`hash` de um valor do protocolo seguem a classe do objeto. O `hash`
+segue o caso do `object`. O `always_object` passa a aceitar o protocolo,
+para que `w is v` valha.
+
+#### A chamada
+
+A chamada `w.write(s)` sobre um valor do protocolo entra pelo
+`method_call_on` de `compiler/src/lower/prelude.rs`, depois do teste do
+`structure`, e segue o caminho de `compiler/src/lower/structural.rs`. A
+chave `Call` ganha `Kind::Protocol` com o id do protocolo e
+`Method::Protocol` com o índice do método nele, os dois `Copy`. A função
+gerada recebe o valor uniforme e os argumentos e é escrita pelo
+`define_later`, quando o compilador já conhece todas as classes do
+programa. Ela tem um braço para cada classe que ganha braço, e o
+`switch` termina em `Stmt::Unreachable`.
+
+Ganha braço a classe do programa que satisfaz o protocolo, e cada classe
+que descende dela, porque um objeto da subclasse chega por uma variável
+da base. O fork ganha a consulta `satisfies(model, class, protocol)`,
+com os dois `class` do programa, pelo mesmo caminho do `class_info`. Ela
+pergunta ao `ty` se uma instância da classe é atribuível ao protocolo.
+As cópias do prelude e as classes de tupla não têm classe do checker e
+nunca ganham braço, o que a recusa dos nomes do prelude garante.
+
+O braço converte cada argumento para o parâmetro do método da classe e o
+resultado para a `Rep` da chamada, como o `dispatch_body` faz. Assim
+`write` com `-> object` no protocolo aceita o `-> None` do
+`_StringWriter` e o `-> object` do `_Output` do latexminted. Quando a
+chamada omite um parâmetro com default, o braço completa os argumentos
+com o `Load Global` dos defaults da assinatura do método da classe,
+como a chamada direta faz, e o default é o da classe, como no CPython.
+O `arm_call` de hoje corta os parâmetros que faltam e não serve. Um
+argumento com nome é recusado até o item 44. Uma classe que satisfaz o
+protocolo com um `staticmethod` ou um `classmethod`, ou cujo braço não
+converte, é recusada no nó da primeira chamada, e nunca fica de fora do
+`switch`.
+
+#### O `...`
+
+O `...` vira uma instrução que não faz nada, o que resolve as sondas
+`ellipsis_stmt` e `class_docstring_ellipsis`. Uma função comum com corpo
+`...` e retorno que não é `None` continua recusada pelo checker. O
+`overload` já funciona, e a sonda `overload` continua no teste.
+
+#### Os testes
+
+Os testes de `compiler/tests/run/` comparam com o CPython:
+
+- o `Writer` com duas classes, uma com `-> None` e outra com `-> object`,
+  um parâmetro só posicional, uma `Writer | None` com `if not w:` e uma
+  classe com `__len__`, e um parâmetro do protocolo reatribuído com um
+  objeto de classe, como o `latex.py` faz;
+- um método da classe com um parâmetro a mais com default, que a chamada
+  pelo protocolo omite;
+- um protocolo com dois métodos, chamado de dentro de uma função e de um
+  método, uma subclasse que chega pela variável da base, e um `Enum` que
+  satisfaz o protocolo;
+- o protocolo como campo de dataclass, com `==` e `repr`, como item de
+  lista e de `dict` e como retorno;
+- `print`, `repr`, `hash` e `is` de um valor do protocolo.
+
+Os testes de recusa cobrem cada caso da lista da declaração e as
+classes da chamada. Cada commit tira do teste das sondas as que resolve.
+O 1 tira a `ellipsis_stmt` e a `class_docstring_ellipsis`, e o 4 tira a
+`protocol_ellipsis`, a `protocol`, com uma `list[TemArea]`, e a
+`protocol_fixed`.
+
+#### Os commits
+
+1. `compiler: lower ... as a statement that does nothing`
+2. No fork do `ty`, `add satisfies to the lowering`, e aqui o
+   `cargo update -p ty_python_semantic`.
+3. `compiler: declare a class of Protocol and give it a uniform value`,
+   com as recusas da declaração, o `holds_any_class` e o `always_object`.
+4. `compiler: call a method of a Protocol by the classes that satisfy it`
+
+#### O `Protocol` com `__call__`, depois do item 44
+
+Um protocolo cujo único membro é `__call__` tem a `Rep::Func` da
+assinatura do `__call__`, sem `self`, como um `Callable`. Uma função
+vira esse valor pelo `adapt_func`, e um objeto com `__call__` vira o
+método ligado, que o item 43 traz. Um parâmetro do `__call__` com
+default passa um marcador de ausente, e a adaptadora de cada função põe
+no lugar dele o default da própria função, como o CPython faz. O
+desenho detalhado entra nesta seção quando o item 44 terminar.
+
+#### Para depois
+
+O `abc` e o `__future__` ficam no resto da fatia, e a revisão achou o
+que o desenho deles precisa resolver:
+
+- O `ty` recusa `Forma()` de uma classe abstrata, e o `TypeError` só
+  sai pela classe como valor, como `c()` com `c: type[Forma]`. O CPython
+  o lança no `object.__new__`, depois dos argumentos e antes de qualquer
+  `__init__` e de toda `default_factory`, e por isso o teste fica no
+  braço do `class_value_call`, depois de "X() takes no arguments". Os
+  nomes da mensagem seguem a ordem de `sorted`, com `'Zeta'` antes de
+  `'area'`.
+- Um `@abstractmethod` numa classe que não descende de `ABC` não tem
+  efeito no CPython. O `abstractmethod` sob `property`, `staticmethod`
+  e `classmethod` entra na lista de abstratos.
+- Um método abstrato com corpo `...` cai hoje na recusa "a function
+  that may end without a return". Chamado por `super()`, ele devolve
+  `None` mesmo com `-> float`.
+- `ABC` é uma classe de verdade no MRO, e o `has_no_base` e o
+  `program_base` precisam pulá-la. `isinstance(x, ABC)` dá `True`, e
+  `class C(ABC, Enum)` dá `TypeError: metaclass conflict`.
+- `from __future__ import annotations` liga o nome `annotations`. As
+  outras opções passam pelo lint `unavailable-module` depois que
+  `__future__` entra no `AVAILABLE_MODULES`, e por isso o lint precisa
+  olhar o nome. O `check_annotations` também serve ao valor de um alias
+  de tipo e às bases de um `TypedDict`, que rodam mesmo com o import.
 
 ## Testes
 
