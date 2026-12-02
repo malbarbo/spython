@@ -1,6 +1,6 @@
 //! The classes of `Protocol` of the program.
 
-use indoc::indoc;
+use indoc::{formatdoc, indoc};
 
 use super::{same_as_cpython, unsupported_at};
 
@@ -74,92 +74,191 @@ fn a_value_of_a_protocol_keeps_its_object() {
 fn a_protocol_of_these_forms_is_unsupported() {
     for (body, what, at) in [
         (
-            "class P[T](Protocol):\n    def f(self) -> T: ...\n",
+            indoc! {"
+                class P[T](Protocol):
+                    def f(self) -> T: ...
+            "},
             "a generic Protocol",
-            "class P[T](Protocol):\n    def f(self) -> T: ...",
+            indoc! {"
+                class P[T](Protocol):
+                    def f(self) -> T: ..."},
         ),
         (
-            "class Q(Protocol):\n    def g(self) -> int: ...\n\
-             class P(Q, Protocol):\n    def f(self) -> int: ...\n",
+            indoc! {"
+                class Q(Protocol):
+                    def g(self) -> int: ...
+                class P(Q, Protocol):
+                    def f(self) -> int: ...
+            "},
             "a Protocol that extends another class",
-            "class P(Q, Protocol):\n    def f(self) -> int: ...",
+            indoc! {"
+                class P(Q, Protocol):
+                    def f(self) -> int: ..."},
         ),
         (
-            "class P(Protocol):\n    x: int\n",
+            indoc! {"
+                class P(Protocol):
+                    x: int
+            "},
             "this statement in a Protocol",
             "x: int",
         ),
         (
-            "class P(Protocol):\n    @property\n    def x(self) -> int: ...\n",
+            indoc! {"
+                class P(Protocol):
+                    @property
+                    def x(self) -> int: ...
+            "},
             "this decorator in a Protocol",
             "@property",
         ),
         (
-            "class P(Protocol):\n    @staticmethod\n    def x() -> int: ...\n",
+            indoc! {"
+                class P(Protocol):
+                    @staticmethod
+                    def x() -> int: ...
+            "},
             "this decorator in a Protocol",
             "@staticmethod",
         ),
         (
-            "class P(Protocol):\n    def __len__(self) -> int: ...\n",
+            indoc! {"
+                class P(Protocol):
+                    def __len__(self) -> int: ...
+            "},
             "a special method in a Protocol",
             "__len__",
         ),
         (
-            "class P(Protocol):\n    def __call__(self) -> int: ...\n",
+            indoc! {"
+                class P(Protocol):
+                    def __call__(self) -> int: ...
+            "},
             "a special method in a Protocol",
             "__call__",
         ),
         (
-            "class P(Protocol):\n    def upper(self) -> str: ...\n",
+            indoc! {"
+                class P(Protocol):
+                    def upper(self) -> str: ...
+            "},
             "a Protocol that a value of a builtin type satisfies",
-            "class P(Protocol):\n    def upper(self) -> str: ...",
+            indoc! {"
+                class P(Protocol):
+                    def upper(self) -> str: ..."},
         ),
         (
-            "def d() -> int:\n    return 1\n\
-             class P(Protocol):\n    def f(self, x: int = d()) -> int: ...\n",
+            indoc! {"
+                def d() -> int:
+                    return 1
+                class P(Protocol):
+                    def f(self, x: int = d()) -> int: ...
+            "},
             "this default in a Protocol",
             "d()",
         ),
         (
-            "from typing import runtime_checkable\n\
-             @runtime_checkable\nclass P(Protocol):\n    def f(self) -> int: ...\n",
+            indoc! {"
+                from typing import runtime_checkable
+                @runtime_checkable
+                class P(Protocol):
+                    def f(self) -> int: ...
+            "},
             "this decorator of a Protocol",
             "@runtime_checkable",
         ),
         (
-            "class P(Protocol):\n    def f(self) -> int: ...\n\
-             class B(P):\n    def f(self) -> int:\n        return 1\n",
+            indoc! {"
+                class P(Protocol):
+                    def f(self) -> int: ...
+                class B(P):
+                    def f(self) -> int:
+                        return 1
+            "},
             "a class with a Protocol as a base",
             "P",
         ),
         (
-            "class P(Protocol):\n    def f(self) -> int: ...\n\
-             def g() -> None:\n    print(P)\n",
+            indoc! {"
+                class P(Protocol):
+                    def f(self) -> int: ...
+                def g() -> None:
+                    print(P)
+            "},
             "a Protocol as a value",
             "P",
         ),
         (
-            "class P(Protocol):\n    def f(self) -> int: ...\n\
-             def g(x: P) -> int:\n    return P.f(x)\n",
+            indoc! {"
+                class P(Protocol):
+                    def f(self) -> int: ...
+                def g(x: P) -> int:
+                    return P.f(x)
+            "},
             "a call of a method of a class",
             "P.f(x)",
         ),
         (
-            "class P(Protocol):\n    def f(self) -> int: ...\n\
-             def g(x: P) -> int:\n    return hash(x)\n",
+            indoc! {"
+                class P(Protocol):
+                    def f(self) -> int: ...
+                def g(x: P) -> int:
+                    return hash(x)
+            "},
             "hash of this type",
             "x",
         ),
         (
-            "def g(x: P) -> None:\n    pass\n\
-             class P(Protocol):\n    def f(self) -> int: ...\n",
+            indoc! {"
+                def g(x: P) -> None:
+                    pass
+                class P(Protocol):
+                    def f(self) -> int: ...
+            "},
             "a class in an annotation before its `class` statement",
             "P",
         ),
         (
-            "def g() -> None:\n    class P(Protocol):\n        def f(self) -> int: ...\n",
+            indoc! {"
+                def g() -> None:
+                    class P(Protocol):
+                        def f(self) -> int: ...
+            "},
             "a class in a function",
-            "class P(Protocol):\n        def f(self) -> int: ...",
+            indoc! {"
+                class P(Protocol):
+                        def f(self) -> int: ..."},
+        ),
+        (
+            indoc! {"
+                class A:
+                    def f(self) -> int:
+                        return 1
+                class P(Protocol):
+                    def f(self, x: A, /) -> int: ...
+                def g(p: P) -> int:
+                    return p.f(A())
+                print(g(A))
+            "},
+            "a Protocol that a class object satisfies",
+            indoc! {"
+                class P(Protocol):
+                    def f(self, x: A, /) -> int: ..."},
+        ),
+        (
+            indoc! {"
+                from dataclasses import dataclass
+                from typing import Callable
+                class P(Protocol):
+                    def f(self) -> int: ...
+                @dataclass
+                class A:
+                    f: Callable[[], int]
+            "},
+            "a Protocol that a class object satisfies",
+            indoc! {"
+                class P(Protocol):
+                    def f(self) -> int: ..."},
         ),
     ] {
         let source = format!("from typing import Protocol\n{body}");
@@ -267,95 +366,80 @@ fn a_call_of_a_method_of_a_protocol_calls_the_method_of_the_object() {
 fn a_call_of_a_method_of_a_protocol_of_these_forms_is_unsupported() {
     for (body, what, at) in [
         (
-            "class A:\n    def f(self, x: int = 0) -> int:\n        return x\n\
-             def g(p: P) -> int:\n    return p.f(x=1)\n",
+            indoc! {"
+                class A:
+                    def f(self, x: int = 0) -> int:
+                        return x
+                def g(p: P) -> int:
+                    return p.f(x=1)
+            "},
             "a keyword argument of a method of a Protocol",
             "x=1",
         ),
         (
-            "class H:\n    def __call__(self, x: int = 0) -> int:\n        return x\n\
-             class A:\n    @property\n    def f(self) -> H:\n        return H()\n\
-             def g(p: P) -> int:\n    return p.f(1)\n",
+            indoc! {"
+                class H:
+                    def __call__(self, x: int = 0) -> int:
+                        return x
+                class A:
+                    @property
+                    def f(self) -> H:
+                        return H()
+                def g(p: P) -> int:
+                    return p.f(1)
+            "},
             "a call of a method of a Protocol that a class has as a decorated method",
             "p.f(1)",
         ),
         (
-            "from enum import IntEnum\n\
-             class A(IntEnum):\n    X = 1\n    def f(self, x: int = 0) -> int:\n        return x\n\
-             def g(p: P) -> int:\n    return p.f(1)\n",
+            indoc! {"
+                from enum import IntEnum
+                class A(IntEnum):
+                    X = 1
+                    def f(self, x: int = 0) -> int:
+                        return x
+                def g(p: P) -> int:
+                    return p.f(1)
+            "},
             "a call of a method of a Protocol that an IntEnum or a StrEnum satisfies",
             "p.f(1)",
         ),
         (
-            "def g(p: P) -> int:\n    return p.f(1)\n",
+            indoc! {"
+                def g(p: P) -> int:
+                    return p.f(1)
+            "},
             "a call of a method of a Protocol that no class satisfies",
             "p.f(1)",
         ),
     ] {
-        let source = format!(
-            "from typing import Protocol\n\
-             class P(Protocol):\n    def f(self, x: int = 0) -> int: ...\n{body}"
-        );
+        let source = formatdoc! {"
+            from typing import Protocol
+            class P(Protocol):
+                def f(self, x: int = 0) -> int: ...
+            {body}"};
         assert_eq!(unsupported_at(&source), (what.to_owned(), at), "{body}");
     }
-    for (source, what) in [
+    let source = indoc! {"
+        from typing import NamedTuple, Protocol
+
+
+        class P(Protocol):
+            def _asdict(self) -> dict[str, object]: ...
+
+
+        class A(NamedTuple):
+            x: int
+
+
+        def g(p: P) -> None:
+            print(p._asdict())
+    "};
+    assert_eq!(
+        unsupported_at(source),
         (
-            indoc! {"
-                from typing import NamedTuple, Protocol
-
-
-                class P(Protocol):
-                    def _asdict(self) -> dict[str, object]: ...
-
-
-                class A(NamedTuple):
-                    x: int
-
-
-                def g(p: P) -> None:
-                    print(p._asdict())
-            "},
-            "a call of a method of a Protocol that a class has without a def",
-        ),
-        (
-            indoc! {"
-                from typing import Protocol
-
-
-                class A:
-                    def f(self) -> int:
-                        return 1
-
-
-                class P(Protocol):
-                    def f(self, x: A, /) -> int: ...
-
-
-                def g(p: P) -> int:
-                    return p.f(A())
-
-
-                print(g(A))
-            "},
-            "a Protocol that a class object satisfies",
-        ),
-        (
-            indoc! {"
-                from dataclasses import dataclass
-                from typing import Callable, Protocol
-
-
-                class P(Protocol):
-                    def f(self) -> int: ...
-
-
-                @dataclass
-                class A:
-                    f: Callable[[], int]
-            "},
-            "a Protocol that a class object satisfies",
-        ),
-    ] {
-        assert_eq!(unsupported_at(source).0, what, "{source}");
-    }
+            "a call of a method of a Protocol that a class has without a def".to_owned(),
+            "p._asdict()"
+        )
+    );
 }
