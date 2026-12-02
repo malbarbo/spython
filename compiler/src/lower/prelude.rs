@@ -1758,7 +1758,7 @@ fn type_map(
         }
         // A parameter and the result of a function are uniform values, and
         // the function converts to the type of the copy.
-        if let (Shape::Callable(shapes, ret), Rep::Func(_)) = (shape, rep) {
+        if let (Shape::Callable(shapes, ret, _), Rep::Func(_)) = (shape, rep) {
             for shape in shapes.iter().chain([&**ret]) {
                 if let Shape::TypeVar(name) = shape {
                     bind(name, TypeArg { rep: Rep::Uniform })?;

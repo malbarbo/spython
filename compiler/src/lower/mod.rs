@@ -2166,7 +2166,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 self.prelude_class(unit, "List", vec![*item])
                     .map(Rep::Object)
             }
-            Shape::Callable(params, ret) => {
+            Shape::Callable(params, ret, _) => {
                 let params = params
                     .into_iter()
                     .map(|param| self.rep_of(Some(param)))
