@@ -333,14 +333,17 @@ aninhada só, num lexer. Ele usa dois `Protocol`, 141 `def` com
     `str.lower` e `f = obj.m`, um valor de função cujos parâmetros têm
     outra `Rep`, o `print`, o `repr`, o `id` e o `hash` de uma função e
     de um método ligado, e um objeto com `__call__` como `Callable`.
-44. `*args`, `**kwargs`, o `/`, a chamada com `*xs` e `**d`, os
-    decoradores de função, o default num `lambda` e num `def` interno,
+44. `*args`, `**kwargs`, o `/`, a chamada com `*xs` e `**d`, o
+    default num `lambda` e num `def` interno,
     tudo pela ligação de argumentos da seção "Argumentos nomeados", no
     aluno e no prelude, com a cópia por forma da chamada da seção
     "Funções com `*args`". O `print` com `sep`, `end`, `flush` e
     `sep=None` e `end=None` vem em seguida, escrito no prelude, e o portão
     é o tempo do `print` de hoje, medido nos dois modos da opção de
     cópia.
+44a. Os decoradores de função, com a mudança no `function_info` do fork
+    para ler a função do `def` antes dos decoradores. Decidido em
+    2/dez/2026, porque o pygments não os usa.
 45. `nonlocal`.
 
 **7h. Exceções**
@@ -746,8 +749,8 @@ mesmo quando quase nenhuma chamada a usa. A opção cobre só as funções
 com `*args`. As cópias por tipo das classes genéricas do prelude ficam
 fora, porque elas não têm uma versão uniforme.
 
-O `print` do prelude é o caso que mede a cópia. Ele converte cada valor
-para `str` e escreve a parte, o `sep` e o `end` por uma intrínseca, como o
+O `print` do prelude é o caso que mede a cópia. Ele escreve o `sep`, o
+valor e o `end` por uma intrínseca, uma parte por vez, como o
 `builtin_print` do CPython faz com o `write` do arquivo. O `file=` com um
 objeto que tem `write` entra quando houver um destino além da saída
 padrão, e não muda o compilador.
@@ -2480,7 +2483,7 @@ chamada omite um parâmetro com default, o braço completa os argumentos
 com o `Load Global` dos defaults da assinatura do método da classe,
 como a chamada direta faz, e o default é o da classe, como no CPython.
 O `arm_call` de hoje corta os parâmetros que faltam e não serve. Um
-argumento com nome é recusado até o item 44. Uma classe que satisfaz o
+argumento com nome fica recusado, como diz o item 44. Uma classe que satisfaz o
 protocolo com um `staticmethod` ou um `classmethod`, ou cujo braço não
 converte, é recusada no nó da primeira chamada, e nunca fica de fora do
 `switch`.
@@ -2547,8 +2550,8 @@ Um protocolo cujo único membro é `__call__` tem a `Rep::Func` da
 assinatura do `__call__`, sem `self`, como um `Callable`. Uma função
 vira esse valor pelo `adapt_func`, e um objeto com `__call__` vira o
 método ligado, que o item 43 traz. Um parâmetro do `__call__` com
-default passa um marcador de ausente, e a adaptadora de cada função põe
-no lugar dele o default da própria função, como o CPython faz. O
+default lê o default do próprio valor, que o item 44 guarda nele, como
+o CPython faz. O
 desenho detalhado entra nesta seção quando o item 44 terminar.
 
 #### O protocolo como união fechada, com o `__call__`
@@ -2766,6 +2769,396 @@ operações já recusadas sobre uma função, como o f-string, o `hash`, o
 3. `compiler: lower a builtin as the function of map and filter`, com o
    `values.py` e o `key`.
 4. `compiler: lower a method of str as the function of map`
+
+### O item 44
+
+O pygments usa do item estas coisas:
+
+- o `**options: OptionValue` em 121 `__init__`, repassado com
+  `Lexer.__init__(self, **options)`, `super().__init__(HtmlLexer,
+  VelocityLexer, **options)`, `cls(**options)`, `_other(**d)`,
+  `lexer.__class__(**d)`, `_root_lexer(**options)` e
+  `lexers[nome](**opts)`;
+- o `/` no `__init__` do `DelegatingLexer`, com `**options`, em
+  `regex.group` e no `write` do protocolo do `formatter`;
+- o `*args: str` em `combine`, `allexcept`, `combined` e
+  `_shortened_many`, e o `*args: _TokenType | Callback | None` do
+  `bygroups`;
+- o parâmetro só nomeado, em `using(_other, *, state=None, **kwargs)`;
+- o default num `def` interno, em `def callback(lexer, match, ctx:
+  LexerContext | None = None)` do `using` e do `bygroups`.
+- o override de um método com default, como o `get_style_defs(self,
+  arg='')` do `LatexFormatter` e o `get_tokens_unprocessed` do
+  `ExtendedRegexLexer`, que entra no item como o usuário decidiu em
+  2/dez/2026.
+
+O pygments não usa um default num `lambda` nem o `print` com `sep` e
+`end`. Os dois entram assim mesmo, porque o aluno do nível 0 escreve
+`print("a", end="")` e o default de um `lambda` sai do mesmo mecanismo
+do default de um `def` interno. O pygments também não usa um decorador
+de função, e por isso os decoradores vão para "Fora do item", ao
+contrário do que dizia a lista do item.
+
+Os construtores com `**options`, o `/` e as funções com `*args: str`
+rodam logo depois do item. Os callbacks com default têm `yield`, e só
+rodam depois dos geradores, como o `using` e o `bygroups`, que os
+devolvem.
+
+#### Os parâmetros na ordem do checker
+
+O `ty` numera os parâmetros assim: os só posicionais, os comuns, o
+`*args`, os só nomeados e o `**kwargs`. O `call_bindings` dá esse
+índice, e o `function_info` dá uma entrada para cada um. `params_of` dá
+hoje só os comuns e os só nomeados, como `&ParameterWithDefault`, que não
+guarda o `*args`. O `signature` junta `func_params` com os parâmetros do
+`function_info` pela posição, e com `def f(a, *args, k)` o `k` ficaria com
+o tipo do `args`.
+
+`params_of` passa a dar todos os parâmetros na ordem do `ty`, cada um com
+o seu tipo: só posicional, comum, `*args`, só nomeado ou `**kwargs`. Os
+cerca de 25 lugares que o chamam passam pela troca no mesmo commit, que
+não muda o que o compilador aceita, porque o `check_params` ainda recusa
+o que é novo. Entre eles estão o `def_scope`, o `declare_cells`, os
+defaults do `declare_func` e do `default_values`, as anotações do
+`stmt.rs` e do `closure.rs`, o `param_bindings`, o `bound_call`, o
+`prelude_for`, o `protocol.rs` e o `overload`. Um teste confere que o
+`Sig` de cada `def` do corpus e do prelude tem tantos parâmetros quanto o
+`function_info`.
+
+#### O `/`
+
+O receptor de um método passa a ser o primeiro parâmetro na ordem do
+`ty`, no `signature`, no `init.rs` e no `class.rs`, que hoje leem
+`args.first()`. O `class_value.rs` deixa de recusar o `__init__` com `/`,
+que o `DelegatingLexer` usa, e o braço do protocolo aceita o `/` do
+`write`. Cada busca de um argumento nomeado pelo nome deixa de fora os
+parâmetros só posicionais, no `call.rs`, no `class.rs` e no `prelude.rs`.
+O CPython manda para o `**kwargs` um nome de parâmetro só posicional
+passado com nome, e assim `def g(a, /, **kw)` aceita `g(1, a=2)`, com
+`kw` igual a `{'a': 2}`. Sem `**kwargs`, o checker recusa a chamada,
+como o CPython.
+
+#### `*args`, `**kwargs` e os parâmetros só nomeados, com a ligação conhecida
+
+Dentro da função, o `ty` dá `tuple[T, ...]` a `args` e `dict[str, T]` a
+`kw`, e o compilador já tem a `Rep` dos dois. O `Sig` guarda essas
+`Rep`.
+
+Numa chamada sem `*xs` e sem `**d`, cada argumento tem um parâmetro só, e
+a ligação é conhecida. Ela tem hoje três caminhos, e os três passam a
+juntar os argumentos a mais:
+
+- a função do módulo, pelo `arguments_with`, com o índice do
+  `call_bindings`;
+- o método, o `__init__` e o `super`, pelo `param_bindings` e pelo
+  `bindings_by_name`, que ligam pelo nome;
+- o builtin do prelude, pelo `bound_call`.
+
+Os argumentos ligados ao `*args` viram uma tupla, e os nomeados ligados
+ao `**kwargs` viram um `dict` com a ordem da chamada, como no CPython.
+Sem argumento, o `*args` recebe a tupla vazia e o `**kwargs` um `dict`
+novo. O `order` de hoje liga um argumento a um parâmetro, e não serve
+quando os argumentos do `**kwargs` ficam separados na fonte, como em
+`f(a=g(), extra=h(), b=k())`. Nesse caso cada argumento vai para uma
+variável escondida, na ordem da fonte, como o `hold_args` já faz no
+`class_value.rs`, e a tupla e o `dict` saem dessas variáveis. Uma função
+redefinida, que passa pelo `redefined_call` sem a ligação do checker,
+usa a ligação em tempo de execução quando tem `*args` ou `**kwargs`.
+
+#### A ligação em tempo de execução
+
+Uma chamada com `*xs` ou com `**d` não tem ligação conhecida. O `ty`
+liga um `*xs` de tamanho desconhecido a todos os parâmetros posicionais
+que sobram, e dá uma ligação vazia ao `*xs` de `f(1, *xs, 3)`. O
+compilador segue então o algoritmo do CPython, com a avaliação do
+CPython:
+
+- os argumentos posicionais rodam primeiro, na ordem da fonte, com cada
+  `*xs` percorrido na hora, e só depois os nomeados, mesmo os escritos
+  antes de um `*xs`, como em `f(k=p(1), *[p(2)])`;
+- quando o único argumento posicional é um `*xs`, o valor roda na hora,
+  mas a tupla só é montada depois dos nomeados, e um nomeado que muda a
+  lista muda a tupla;
+- os nomeados e os `**d` entram num `dict[str, object]`, na ordem da
+  fonte, por uma função do prelude que lança o erro de chave repetida no
+  momento da junção, antes dos argumentos seguintes. A literal
+  `{"k": v, **d}` sobrescreve a chave repetida e não serve.
+
+Os posicionais formam uma `Tuple[object]`, com o `list_of_items` sobre
+os argumentos da chamada. Uma função gerada para cada `def`, a ligadora,
+recebe a tupla e o `dict` e chama a função com os argumentos na ordem dos
+parâmetros. O parâmetro posicional `i` recebe o item `i`. O parâmetro
+comum sem item recebe a chave do seu nome, que sai do `dict`, ou o
+default. Os itens a mais vão para o `*args` e as chaves a mais para o
+`**kwargs`, por uma função genérica do prelude que estreita cada valor
+para uma `Tuple[T]` e um `Dict[str, T]` novos. Cada parâmetro passa pela
+conversão de `Uniform` para a sua `Rep`, com o site da chamada.
+
+Os erros seguem a ordem do CPython:
+
+1. as chaves do `dict`, na ordem dele, onde a primeira que falha decide
+   entre `f() got multiple values for argument 'a'` e `f() got an
+   unexpected keyword argument 'c'`, e o erro do só posicional, `g() got
+   some positional-only arguments passed as keyword arguments: 'a, b'`,
+   ganha de uma chave desconhecida;
+2. `f() takes 2 positional arguments but 3 were given`, com as variantes
+   `takes from 1 to 2 positional arguments`, `takes 1 positional
+   argument`, `takes 0 positional arguments but 1 was given` e `but 2
+   positional arguments (and 1 keyword-only argument) were given`;
+3. `f() missing 1 required positional argument: 'b'`, com a lista
+   `'a', 'b', and 'c'` e `'b' and 'c'`;
+4. `f() missing 1 required keyword-only argument: 'k'`, com a mesma
+   lista.
+
+O nome é o nome qualificado do `def` que roda. O `self` conta nos números
+de um método, como em `C.m() takes 2 positional arguments but 3 were
+given`, e um `__init__` herdado dá o nome da base, como
+`B.__init__() missing ...`. Uma classe sem `__init__` dá `E() takes no
+arguments` quando a tupla ou o `dict` não estão vazios. O erro de chave
+repetida vale também para `a=1, **d`, e nomeia o objeto chamado com o
+módulo: `__main__.f()`, `__main__.C.m()` para um método ligado,
+`__main__.C()` para um construtor, que no valor de classe é a classe do
+momento, e `__main__.outer.<locals>.inner()`. O traceback mostra só o
+quadro de quem chama, com a marca `~^^^^^` da chamada, e nenhum quadro do
+prelude.
+
+As mensagens ficam num módulo `calls.py` do prelude. O `binding_error` do
+item 37, em `class_value.rs`, já escreve parte delas em Rust, e passa a
+chamar o `calls.py` num commit anterior, para que o texto fique num lugar
+só.
+
+A ligadora serve à chamada pelo nome, ao método, ao `super().__init__` e
+a `Base.__init__(self, ...)`. A chamada de um método despacha pela classe
+para a ligadora do método que roda, como o `switch_on_class` faz com o
+`__init__`, porque o nome e o default de um override podem mudar. A
+chamada por valor de classe do item 37, como `cls(**options)` e
+`lexer.__class__(**d)`, chama uma função por classe, que liga, cria e
+inicializa o objeto, no lugar de repetir cada braço em cada chamada. O
+`type[Lexer]` tem centenas de subclasses e nove chamadas assim no
+pygments, e o tamanho do módulo do porte é medido depois desse commit.
+
+Um builtin do CPython escrito no prelude tem outras mensagens, como
+`sorted expected 1 argument, got 0`. Um `*xs` ou um `**d` numa chamada de
+um desses builtins fica recusado, menos o `print(*xs)`, que não tem como
+falhar na ligação.
+
+Um `*t` de tamanho conhecido também passa pela ligadora. O `call_bindings`
+dá só o primeiro parâmetro de um argumento com `*`, e a ligação na
+compilação pediria uma mudança no fork sem ganho para o pygments.
+
+#### O override com default
+
+O `check_override` recusa hoje um override quando o método dele ou o da
+base tem default, e quando os nomes, as `Rep` ou o resultado mudam,
+porque a chamada pelo slot liga os argumentos pela assinatura da base e
+completa os defaults com os globais dela. O CPython toma o default do
+método que roda. O pygments tem os dois casos, o `get_style_defs(self,
+arg='')` do `LatexFormatter`, com o mesmo default da base, e o
+`get_tokens_unprocessed` do `ExtendedRegexLexer`, que acrescenta
+`context=None` e muda o tipo de `text`.
+
+A chamada de um método que omite um parâmetro com default, ou que passa
+um argumento pelo nome, passa a despachar pela classe, como a ligadora de
+método da seção anterior, e cada braço liga os argumentos pela assinatura
+do método que roda e completa os defaults com os globais dele, como o
+braço do protocolo do item 41. A chamada com todos os argumentos
+posicionais continua pelo slot. O `check_override` passa a aceitar um
+override com defaults e com parâmetros a mais que têm default, quando os
+parâmetros da base mantêm a posição e a `Rep`, que o `ty` já confere
+pela regra de substituição. Os nomes podem mudar só em parâmetros que a
+chamada passa pela posição, e um nome diferente num parâmetro que a
+chamada passa pelo nome fica recusado, porque o `ty` liga pelo nome da
+base e o CPython pelo do método que roda.
+
+#### O default num `def` interno e num `lambda`
+
+O default de uma função do módulo é um global, avaliado uma vez no
+`def`. O de um `def` interno e o de um `lambda` são avaliados cada vez
+que o `def` ou o `lambda` roda, no quadro de fora, e um erro num default
+mostra a linha do `def` com a marca sob o default. Cada valor da função
+tem então os seus defaults, e um default mutável, como `acc=[]`, é
+compartilhado só entre as chamadas do mesmo valor.
+
+O `ty` dá a `lambda x, k=2: x * k` o tipo `(x: int, k: int = 2) -> int`,
+e um `Callable` sem o `k` aceita esse valor. O `Shape::Callable` do fork
+perde hoje a marca do default, e passa a guardar quantos parâmetros do
+fim têm default. O tipo de função do compilador ganha esse número. Um
+valor de um tipo com `n` defaults é um struct não final, subtipo do
+closure do tipo, com um campo por default, do último parâmetro para o
+primeiro, e as capturas vêm depois, no struct final. Assim o tipo com
+dois defaults é subtipo do tipo com um, e o índice de cada captura
+cresce em `n`. O grupo de tipos do emissor põe esses structs entre os
+tipos de função e os closures.
+
+A chamada de um `def` interno pelo nome, que hoje é um `CallValue` sem
+argumento nomeado, passa a usar o `call_bindings` quando o `ty` dá a
+função do `def`, com os argumentos em variáveis escondidas quando a
+ordem muda. Um parâmetro sem argumento lê o campo do default no valor. O
+`adapt_func` aceita um tipo com menos parâmetros quando os que faltam têm
+default no tipo de origem, e a adaptadora lê os campos. O valor de uma
+função do módulo com defaults é montado uma vez, num global preguiçoso
+pelo `define_lazy_global`, depois que o `def` atribui os defaults, e
+assim `f is f` continua `True`.
+
+O marcador de ausente do `Protocol` com `__call__`, na seção do item 41,
+sai, porque o valor de um tipo com default já traz o default. O método
+ligado com default continua recusado pelo `check_bound`.
+
+O `func_eq` do item 43 só abre o método ligado, e uma adaptadora dá hoje
+`h == f` igual a `False` onde o CPython dá `True`. Um commit próprio faz
+o `func_eq` abrir a adaptadora pela captura 0.
+
+#### A cópia por forma da chamada
+
+É o desenho da seção "Funções com `*args`", mais estreito. `compile` e
+`compile_tests` passam a receber `Options`, com `copy_varargs` ligado por
+padrão, e a CLI passa o padrão. Um commit faz as sondas e o corpus
+rodarem nos dois modos.
+
+A cópia vale só para uma função do módulo ou do prelude cujo `*args: T`
+tem a `Rep::Uniform`, e só quando a forma da chamada muda a `Rep` de
+algum argumento. Um `*args: str` já tem a tupla sem caixa, e o
+`bygroups` do pygments, com cerca de 2120 chamadas de 1 a 15 argumentos,
+faria centenas de cópias. O método fica sem cópia, porque cada override
+pediria um slot por forma, e a função dentro de outra também.
+
+Na cópia, um `for` direto sobre `args` vira um bloco por item, quando o
+alvo é um nome simples, não é atribuído no corpo, não é capturado e não é
+lido depois do `for`. O corpo é baixado uma vez por item, com o
+`substituting`, que troca a leitura do nome pelo item guardado com a sua
+`Rep`. O `break` sai do bloco de todos os itens, o `continue` sai do
+bloco do item, e o `else` roda depois do último. Qualquer outro uso de
+`args` lê uma `Tuple[T]` montada uma vez na entrada, o que mantém a
+identidade e limita as cópias a uma por forma. A cópia entra no cache
+antes do corpo, como no `prelude_copy`, para que a recursão a ache, e não
+traz o doctest da função. A chave do `prelude_funcs` ganha as `Rep` dos
+itens.
+
+Antes da cópia, um commit mede o tamanho do módulo e o tempo de
+compilação do porte do pygments e do corpus, e a cópia entra se o `print`
+pedir, pela medida da seção seguinte.
+
+#### O `print` do prelude
+
+O primeiro commit do item mede o `print` de hoje, com 10^6 linhas de um
+`int`, um `float`, uma `str` e um objeto com `__str__` para `/dev/null`,
+com o laço numa função chamada várias vezes, no deno, como as medidas da
+seção "O item 22". Ele mede também o tamanho do módulo e o tempo de
+compilação de um programa do nível 0 e do corpus. Os números ficam no
+plano.
+
+O `print` vai para o prelude com a assinatura do typeshed:
+
+```python
+def print(*values: object, sep: str | None = " ", end: str | None = "\n",
+          file: None = None, flush: bool = False) -> None:
+```
+
+O `file` só aceita `None`, porque não há outro destino. Para cada valor,
+o `print` escreve o `sep`, converte o valor e escreve a parte, nessa
+ordem, porque um `__str__` pode escrever também. Uma intrínseca `write`
+genérica baixa para o `reprs.write` da `Rep`, sem montar a `str` de um
+número, e cada parte termina num `end_write`, como o `write` do arquivo
+do CPython. Num terminal, cada parte que tem `\n` esvazia a saída, como
+hoje. Uma intrínseca `flush` chama o `Host::flush`. As duas lançam o
+`OSError` do `host.error`, como o `Emitter::print` faz hoje.
+
+O `class_conversion`, o `list_repr_func`, o `str_classes_in` e a recusa
+de uma função entre os argumentos continuam no lugar da chamada, porque
+dentro do `print` sem cópia o valor é só `Uniform`. O doctest passa a
+chamar uma função `write_line(s: str)` do prelude, e o `Expr::Print` e o
+`Emitter::print` saem. O traceback de um `__str__` que lança mostra o
+quadro de quem chama e o do `__str__`, sem o do `print`.
+
+O portão é a medida de antes. Com a cópia, `print("x", n)` fica a 5% do
+tempo de hoje, e o módulo do nível 0 fica a 10% do tamanho. Sem a cópia,
+os números ficam no plano, com o do `print(*xs)`.
+
+#### Fora do item
+
+- Os decoradores de função, que o pygments não usa e que pedem uma
+  mudança no `function_info` do fork. Eles entram no item 44a, logo
+  depois deste, com a sonda `decorator_func`, como o usuário decidiu em
+  2/dez/2026.
+- O `/` num `lambda`, e uma função com `*args` ou `**kwargs` como valor,
+  que fica recusada no `value_of`, no `rep_of` e no `inner_def`. O
+  `Shape::Callable` do fork não guarda o tipo do parâmetro.
+- O argumento nomeado numa chamada pelo protocolo, que o item 41 deixou
+  para este item, e a chamada de um builtin por um valor de classe, como
+  `t = type(x)` e `t("3")`, que o item 43 deixou. O pygments não usa
+  nenhum dos dois.
+- O `print` com `file=` diferente de `None`, o `print` como valor e um
+  `**d` numa chamada de `print`.
+
+#### Os testes
+
+Com o CPython como oráculo, nos dois modos da cópia:
+
+- o `/` com argumento posicional, e o nome de um só posicional passado
+  com nome para um `**kwargs`;
+- o `*args`, o `**kwargs` e o só nomeado, vazios, com um e com vários
+  argumentos de `int`, de `str` e de `object`, numa função, num método,
+  num `__init__` e numa função do prelude, e a ordem das chaves;
+- a ordem de avaliação de argumentos com efeito, com `f(a=g(), extra=h(),
+  b=k())`, `f(k=p(1), *[p(2)])`, `f(*xs, k=xs.append(2))` e um `*xs` de
+  um iterador do programa;
+- `f(*xs)` com lista e tupla, `f(1, *xs, 3)`, `f(**d)`, `f(*xs, **d)`,
+  `cls(**options)`, `lexer.__class__(**d)`, `super().__init__(A, B,
+  **options)` e `Base.__init__(self, **options)`, e cada mensagem da
+  ligação, cada par de erros que competem, com o nome qualificado e o
+  traceback de uma chamada em várias linhas;
+- o override com o mesmo default da base, com outro default e com um
+  parâmetro a mais com default, chamado por um valor da base com e sem o
+  argumento, pela posição e pelo nome;
+- o default num `def` interno e num `lambda`, avaliado a cada `def`, com
+  um default mutável, um erro num default, o valor com default num
+  `Callable` com menos parâmetros, e o argumento nomeado de um `def`
+  interno;
+- o `print` com `sep`, `end`, `None` nos dois, `flush`, `print()`, um
+  `print(*xs)` vazio, um `__str__` que lança no meio, um `__str__` que
+  escreve, e `print("a", end="")` seguido de um erro, com a saída e o
+  erro juntos, num terminal e num pipe.
+
+As sondas `call_star`, `kwargs`, `l0_print_end`, `lambda_default_full`,
+`lambda_default_in_call`, `lambda_noarg_default`, `nested_def_default`,
+`print_end`, `print_flush`, `print_sep`, `print_sep_end`, `print_star`,
+`star_args` e `star_print` passam de `Unsupported` para o que o CPython
+dá. `print_func` e `decorator_func` ficam.
+
+#### Os commits
+
+1. `compiler: measure the time of print`, com o programa, o tamanho e o
+   tempo de compilação, e os números no plano.
+2. `compiler: give params_of every parameter in the order of the
+   checker`, sem mudar o que o compilador aceita.
+3. `compiler: lower a def with positional-only parameters`
+4. `compiler: lower a def with *args`, nos três caminhos.
+5. `compiler: lower a def with **kwargs`, com as variáveis escondidas.
+6. `compiler: write the messages of an argument binding in calls.py`,
+   com o `binding_error` do item 37.
+7. `compiler: bind a call with *xs or **d at run time`, para a função
+   chamada pelo nome.
+8. `compiler: bind a call of a method with *xs or **d at run time`, com
+   o `super` e o `Base.__init__`.
+9. `compiler: bind a call of a class value at run time`, com a função
+   por classe e a medida do porte.
+10. `compiler: accept an override of a method with defaults`, com o
+    despacho pela classe da chamada que omite um default.
+11. No fork do `ty`, o `Shape::Callable` com o número de defaults, e
+    aqui o `cargo update -p ty_python_semantic`.
+12. `compiler: lower a default of a def inside a function and of a
+    lambda`, com a chamada pelo nome.
+13. `compiler: adapt a function value with defaults to fewer
+    parameters`, com o global preguiçoso da função do módulo.
+14. `compiler: compare an adapter by the function it wraps in func_eq`
+15. `compiler: take Options in compile and compile_tests`
+16. `compiler: run the probes and the corpus with and without copies`
+17. `compiler: copy a function with *args for the shape of a call`, com
+    a medida antes.
+18. `compiler: lower a for over *args once per item in a copy`
+19. `compiler: add the write and flush intrinsics`
+20. `compiler: move print to the prelude`, com `sep`, `end`, `file` e
+    `flush`, sem o `Expr::Print`.
 
 ## Testes
 
