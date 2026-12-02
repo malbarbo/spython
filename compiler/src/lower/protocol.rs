@@ -4,6 +4,7 @@
 
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
+use ty_python_semantic::HasType;
 use ty_python_semantic::types::lowering::{
     ClassId as CheckerClass, Shape, builtin_satisfies, class_info, class_object_satisfies,
     expr_shape, satisfies,
@@ -41,10 +42,22 @@ impl<'a> Lowering<'a, '_> {
         self.protocols.borrow().iter().any(|p| p.class == *class)
     }
 
-    /// Returns `true` if `name` is the name of a protocol of the program,
-    /// `false` otherwise.
-    pub(super) fn is_protocol_name(&self, name: &str) -> bool {
-        (self.protocols.borrow().iter()).any(|p| p.def.name.as_str() == name)
+    /// The protocol of the program whose values `expr` holds, as the
+    /// checker sees them, and `None` when `expr` holds no such value.
+    pub(super) fn protocol_of<T: HasType + ?Sized>(&self, expr: &T) -> Option<CheckerClass> {
+        match expr_shape(self.model(), expr) {
+            Some(Shape::Instance(class, _)) if self.is_protocol(&class) => Some(class),
+            _ => None,
+        }
+    }
+
+    /// Returns `true` if `expr` reads a protocol of the program, `false`
+    /// otherwise.
+    pub(super) fn reads_protocol<T: HasType + ?Sized>(&self, expr: &T) -> bool {
+        match expr_shape(self.model(), expr) {
+            Some(Shape::Class(class)) => self.is_protocol(&class),
+            _ => false,
+        }
     }
 
     /// Declares `def`, a protocol of the module, after the checks of its
@@ -138,14 +151,12 @@ impl<'a> Lowering<'a, '_> {
             return Ok(());
         }
         let message = "a class with a Protocol as a base";
-        let is_protocol = |base: &&ast::Expr| match expr_shape(self.model(), *base) {
-            Some(Shape::Class(class)) => self.is_protocol(&class),
-            _ => false,
-        };
-        Err(match def.bases().iter().find(is_protocol) {
-            Some(base) => unsupported(base, message),
-            None => unsupported(def, message),
-        })
+        Err(
+            match def.bases().iter().find(|base| self.reads_protocol(*base)) {
+                Some(base) => unsupported(base, message),
+                None => unsupported(def, message),
+            },
+        )
     }
 
     /// Refuses `def`, a class of the program, when its class object

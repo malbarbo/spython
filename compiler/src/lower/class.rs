@@ -6158,7 +6158,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<(), Error> {
         for name in annotations.flat_map(names_in) {
             let is_class = self.classes.borrow().names.contains_key(name.id.as_str())
-                || self.is_protocol_name(name.id.as_str());
+                || self.protocol_of(name).is_some();
             if is_class && self.global_check(name)?.is_some() {
                 return Err(unsupported(
                     name,
