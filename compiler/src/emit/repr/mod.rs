@@ -1487,16 +1487,19 @@ impl Reprs {
         func
     }
 
-    /// Defines the function that tells whether two functions are equal.
-    /// Two bound methods are equal when they hold the same object and the
-    /// same name, as the class of the object fixes the method, and any
-    /// other function is equal to itself alone.
+    /// Defines the function that tells whether two values are equal when
+    /// one of them may be a function. Two bound methods are equal when
+    /// they hold the same object and the same name, as the class of the
+    /// object fixes the method, and any other value is equal to itself
+    /// alone.
     fn add_func_eq(&self, m: &mut ModuleState) -> FuncIdx {
         let ty = m.func_type(&[UNIFORM, UNIFORM], &[ValType::I32]);
         let mut f = FuncState::new(2);
         let (a, b) = (f.param(0), f.param(1));
-        let parts = [a, b].map(|value| {
+        let mut parts = Vec::new();
+        for (value, other) in [(a, b), (b, a)] {
             let (object, name) = (f.local(UNIFORM), f.local(self.int.val_type()));
+            let found = f.block(BlockType::Empty);
             for bound in &self.bound {
                 f.ins().local_get(value).ref_test(bound.heap_type());
                 f.if_(BlockType::Empty);
@@ -1507,16 +1510,17 @@ impl Reprs {
                         .struct_get(*bound, field)
                         .local_set(local);
                 }
+                f.br(found);
                 f.end();
             }
-            (object, name)
-        });
-        let [(a_object, a_name), (b_object, b_name)] = parts;
-        // The object of a bound method is never `None`.
-        f.ins().local_get(a_object).ref_is_null();
-        f.if_(BlockType::Empty);
-        f.ins().local_get(a).local_get(b).ref_eq().return_();
-        f.end();
+            // A value that is no bound method is equal to itself alone.
+            f.ins().local_get(value).local_get(other).ref_eq().return_();
+            f.end();
+            parts.push((object, name));
+        }
+        let [(a_object, a_name), (b_object, b_name)] = parts[..] else {
+            unreachable!("two values");
+        };
         f.ins()
             .local_get(a_object)
             .local_get(b_object)
@@ -2404,7 +2408,7 @@ impl Reprs {
                     CmpOp::Ge => ins.i32_ge_u(),
                 };
             }
-            Rep::Func(_) if !self.bound.is_empty() => {
+            Rep::Func(_) => {
                 let eq = self.func_eq(m);
                 f.ins().call(eq);
                 match op {
@@ -2415,9 +2419,8 @@ impl Reprs {
                     _ => unreachable!("an order of functions"),
                 }
             }
-            // A member of an `Enum` and a function are equal to themselves
-            // alone.
-            Rep::Object(_) | Rep::ObjectOrNone(_) | Rep::Func(_) => {
+            // A member of an `Enum` is equal to itself alone.
+            Rep::Object(_) | Rep::ObjectOrNone(_) => {
                 let mut ins = f.ins();
                 match op {
                     CmpOp::Eq => ins.ref_eq(),
@@ -2613,21 +2616,6 @@ impl Reprs {
             .i32_mul()
             .return_();
         f.end();
-        if !self.bound.is_empty() {
-            f.ins().local_get(a);
-            self.is_bound(m, &mut f);
-            f.if_(BlockType::Empty);
-            let eq = self.func_eq(m);
-            f.ins()
-                .local_get(a)
-                .local_get(b)
-                .call(eq)
-                .i32_eqz()
-                .i32_const(unordered)
-                .i32_mul()
-                .return_();
-            f.end();
-        }
         let str = self.str.type_index().heap_type();
         f.ins().local_get(a).ref_test(str);
         f.ins().local_get(b).ref_test(str);
@@ -2680,7 +2668,8 @@ impl Reprs {
                 .i32_mul()
                 .return_();
         });
-        // An object is equal to itself alone.
+        // An object is equal to itself alone, and a bound method to one of
+        // the same object and name.
         let boxes = self.uniform.boxes(m);
         for value in [a, b] {
             for (i, (rep, _)) in boxes.iter().enumerate() {
@@ -2692,10 +2681,11 @@ impl Reprs {
         }
         f.ins().i32_and().i32_eqz();
         f.if_(BlockType::Empty);
+        let eq = self.func_eq(m);
         f.ins()
             .local_get(a)
             .local_get(b)
-            .ref_eq()
+            .call(eq)
             .i32_eqz()
             .i32_const(unordered)
             .i32_mul()
