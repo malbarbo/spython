@@ -10,6 +10,7 @@ use ty_python_semantic::types::lowering::{
 };
 
 use super::class::{MethodKind, try_switch};
+use super::tuple::is_literal;
 use super::{Lowering, params_of, read, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, Expr, Rep, Stmt};
@@ -270,13 +271,9 @@ impl<'a> Lowering<'a, '_> {
 /// Returns `true` if `default` is a literal, `None` or `...`, whose
 /// value runs nothing, `false` otherwise.
 fn is_constant(default: &ast::Expr) -> bool {
-    match default {
-        ast::Expr::NumberLiteral(_)
-        | ast::Expr::StringLiteral(_)
-        | ast::Expr::BooleanLiteral(_)
-        | ast::Expr::NoneLiteral(_)
-        | ast::Expr::EllipsisLiteral(_) => true,
-        ast::Expr::UnaryOp(unary) => unary.operand.is_number_literal_expr(),
-        _ => false,
-    }
+    is_literal(default)
+        || matches!(
+            default,
+            ast::Expr::StringLiteral(_) | ast::Expr::NoneLiteral(_) | ast::Expr::EllipsisLiteral(_)
+        )
 }
