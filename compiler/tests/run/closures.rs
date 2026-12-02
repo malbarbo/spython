@@ -944,7 +944,7 @@ fn a_method_of_str_as_a_value_in_these_forms_is_unsupported() {
         ),
         (
             "print(list(map(int.bit_length, ns)))",
-            "a method of this type as a value",
+            "this method of int as a value",
             "int.bit_length",
         ),
         (

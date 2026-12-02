@@ -8,6 +8,7 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 use super::capture::{free_names_of_def, free_names_of_lambda};
 use super::class::{Method, MethodKind, param};
 use super::name_error::free_variable;
+use super::prelude::builtin_module;
 use super::{
     Lowering, Scope, ScopeCapture, Vars, check_params, check_self, params_of, unsupported,
 };
@@ -498,9 +499,9 @@ impl<'a> Lowering<'a, '_> {
         if let ast::Expr::Attribute(attr) = node
             && let Some(Shape::Class(class)) = expr_shape(self.model(), &*attr.value)
             && self.is_builtin_class(&class)
-            && class.name == "str"
+            && let Some(module) = builtin_module(&class.name, attr.attr.as_str())
         {
-            return self.str_method_value(attr, item);
+            return self.method_value(attr, (&class.name, module), item);
         }
         let Some(builtin) = self.builtin_name(node) else {
             return self.expr(node);
@@ -550,32 +551,37 @@ impl<'a> Lowering<'a, '_> {
         first.clone()
     }
 
-    /// The value of `attr`, a method of `str` read on the class, as the
-    /// function of `map` or of `filter`, or as a `key`, for items of the
-    /// type `item`. It is the function of the method in the prelude, which
-    /// takes the `str` first. The compiler takes a method whose function
-    /// has the `str` as its one parameter, without a default.
-    fn str_method_value(
+    /// The value of `attr`, a method of the builtin type `class` read on
+    /// the class, as the function of `map` or of `filter`, or as a `key`,
+    /// for items of the type `item`. It is the function of the method in
+    /// the prelude `module`, which takes the value first. The compiler
+    /// takes a function whose one parameter has the rep of the items,
+    /// without a default.
+    fn method_value(
         &self,
         attr: &ast::ExprAttribute,
+        (class, module): (&str, &str),
         item: Option<Shape>,
     ) -> Result<Expr, Error> {
-        let unit = self.prelude_unit("str").expect("a module of the prelude");
+        let unit = self.prelude_unit(module).expect("a module of the prelude");
         let name = attr.attr.as_str();
-        // `join` takes an iterable that the call of the method converts.
-        let plain = name != "join"
-            && item.is_some_and(|item| self.rep_of(Some(item)) == Some(Rep::Str))
-            && unit.defs.get(name).is_some_and(|def| {
-                def.type_params.is_none()
-                    && params_of(def).count() == 1
-                    && params_of(def).all(|param| param.default().is_none())
-            });
-        if !plain {
-            return Err(unsupported(attr, "this method of str as a value"));
+        let rep = item.and_then(|item| self.rep_of(Some(item)));
+        let plain = unit.defs.get(name).is_some_and(|def| {
+            def.type_params.is_none()
+                && params_of(def).count() == 1
+                && params_of(def).all(|param| param.default().is_none())
+        });
+        if plain
+            && let Some(rep) = rep
+            && let Some(func) = self.prelude_func(unit.file, name)?
+            && self.funcs.borrow().get(func).params == [rep]
+        {
+            return Ok(self.value_of(func));
         }
-        let found = self.prelude_for(attr, unit, name, &[Rep::Str], &[param(0, Rep::Str)])?;
-        let (func, _) = found.expect("a function of str");
-        Ok(self.value_of(func))
+        Err(unsupported(
+            attr,
+            &format!("this method of {class} as a value"),
+        ))
     }
 
     /// The value of `func`, a function of the module, whose code calls the

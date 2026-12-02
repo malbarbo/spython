@@ -1864,7 +1864,7 @@ fn literal(default: &ast::Expr) -> Option<Expr> {
 /// that it has under the name of the method, among other functions, and
 /// the modules `int` and `float` each method of their type. A
 /// `bool` takes the methods of `int`.
-fn builtin_module(class: &str, name: &str) -> Option<&'static str> {
+pub(super) fn builtin_module(class: &str, name: &str) -> Option<&'static str> {
     let public = |attributes: &[&str]| !name.starts_with('_') && attributes.contains(&name);
     match class {
         "str" if public(names::STR_ATTRIBUTES) => Some("str"),
