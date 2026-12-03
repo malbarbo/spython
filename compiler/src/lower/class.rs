@@ -34,8 +34,8 @@ use super::name_error::may_suggest;
 use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;
 use super::{
-    Comprehension, Fill, HashSet, Held, Lowering, ParamKind, Scope, Sig, TypeArg, Unit, Vars, fill,
-    func_params, params_of, read, read_held, unsupported,
+    Comprehension, Fill, HashSet, Held, Lowering, ParamKind, Scope, Sig, TypeArg, Unit, Vars,
+    bound_param, fill, func_params, params_of, read, read_held, unsupported,
 };
 use crate::Error;
 use crate::cpython::dataclasses::{
@@ -5490,18 +5490,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .iter_source_order()
                 .enumerate()
                 .map(|(i, arg)| {
-                    let (parameter, parameter_name) = match arg {
-                        ast::ArgOrKeyword::Arg(ast::Expr::Starred(_)) => (None, None),
+                    let parameter = bound_param(i, &arg, (rest, keywords), |name| {
+                        (params.iter())
+                            .position(|(param, kind)| kind.takes_name() && *param == name)
+                    });
+                    let parameter_name = match arg {
                         ast::ArgOrKeyword::Arg(_) => {
-                            let i = rest.map_or(i, |rest| i.min(rest));
-                            (Some(i), params.get(i).map(|(name, _)| *name))
+                            parameter.and_then(|i| params.get(i)).map(|(name, _)| *name)
                         }
                         ast::ArgOrKeyword::Keyword(keyword) => {
-                            let name = keyword.arg.as_ref().map(ast::Identifier::as_str);
-                            let parameter = (params.iter())
-                                .position(|(param, kind)| kind.takes_name() && Some(*param) == name)
-                                .or(keywords.filter(|_| name.is_some()));
-                            (parameter, name)
+                            keyword.arg.as_ref().map(ast::Identifier::as_str)
                         }
                     };
                     let parameter_name = parameter_name

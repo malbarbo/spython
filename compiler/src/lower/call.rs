@@ -17,7 +17,7 @@ use super::class::{generated_call, param};
 use super::expr::float_value;
 use super::iterators::builtin_collection;
 use super::structural::Method;
-use super::{Fill, Lowering, Sig, Unit, params_of, read, read_held, unsupported};
+use super::{Fill, Lowering, Sig, Unit, bound_param, params_of, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{
@@ -483,16 +483,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 (_, ast::ArgOrKeyword::Arg(ast::Expr::Starred(_))) => None,
                 (_, ast::ArgOrKeyword::Keyword(ast::Keyword { arg: None, .. })) => None,
                 (Some(bindings), _) => bindings.get(i).and_then(|binding| binding.parameter),
-                (None, ast::ArgOrKeyword::Arg(_)) => Some(rest.map_or(i, |rest| i.min(rest))),
-                (None, ast::ArgOrKeyword::Keyword(keyword)) => {
-                    keyword.arg.as_ref().and_then(|name| {
-                        params_of(sig.def.expect("a call of a function with a def"))
-                            .position(|param| {
-                                param.kind.takes_name() && param.name().as_str() == name.as_str()
-                            })
-                            .or(keywords)
-                    })
-                }
+                (None, arg) => bound_param(i, &arg, (rest, keywords), |name| {
+                    params_of(sig.def.expect("a call of a function with a def"))
+                        .position(|param| param.kind.takes_name() && param.name().as_str() == name)
+                }),
             };
             if let Some(rest) = rest.filter(|rest| param == Some(*rest)) {
                 let item = value(i, arg.value())?;

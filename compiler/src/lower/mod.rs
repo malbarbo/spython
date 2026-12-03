@@ -2805,6 +2805,26 @@ fn func_params(def: &ast::StmtFunctionDef, classmethod: bool) -> impl Iterator<I
     params_of(def).skip(usize::from(classmethod))
 }
 
+/// The parameter that `arg`, the argument at `i` of a call in the order of
+/// the source, binds to, where `rest` and `keywords` are the parameters of
+/// `*args` and `**kwargs`, and `named` finds the parameter that takes a
+/// name. `None` for a `*xs`, a `**d`, or an argument without a parameter.
+fn bound_param(
+    i: usize,
+    arg: &ast::ArgOrKeyword,
+    (rest, keywords): (Option<usize>, Option<usize>),
+    named: impl FnOnce(&str) -> Option<usize>,
+) -> Option<usize> {
+    match arg {
+        ast::ArgOrKeyword::Arg(ast::Expr::Starred(_)) => None,
+        ast::ArgOrKeyword::Arg(_) => Some(rest.map_or(i, |rest| i.min(rest))),
+        ast::ArgOrKeyword::Keyword(keyword) => {
+            let name = keyword.arg.as_ref()?;
+            named(name.as_str()).or(keywords)
+        }
+    }
+}
+
 /// The fill of `param`, a parameter of the rep `rep`. A default gets a new
 /// variable of the module in `vars`.
 fn fill(param: Param, rep: Rep, vars: &mut Vars) -> Fill {
