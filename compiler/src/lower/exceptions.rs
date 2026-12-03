@@ -1,7 +1,10 @@
 //! The functions that create the exceptions of the classes of
 //! `exceptions.py` of the prelude.
 
+use ty_python_semantic::types::lowering::ClassId as CheckerClass;
+
 use super::Lowering;
+use super::call::is_builtins;
 use super::class::{generated_call, param};
 use crate::Error;
 use crate::cpython::Class;
@@ -28,6 +31,17 @@ impl Lowering<'_, '_> {
     /// The class of `exceptions.py` of the prelude that `class` names.
     pub(super) fn exception_class(&self, class: Class) -> ClassId {
         self.prelude_class_named("exceptions", class.name())
+    }
+
+    /// The copy of the class of `exceptions.py` that stands for `class`, a
+    /// class of the builtins, and `None` when `exceptions.py` has no class
+    /// of its name.
+    pub(super) fn exception_copy(&self, class: &CheckerClass) -> Option<ClassId> {
+        if !is_builtins(self.model().db(), class.file) {
+            return None;
+        }
+        let unit = self.prelude_unit("exceptions")?;
+        self.prelude_class_of(unit, &class.name)
     }
 
     /// The class `Raisable` of `exceptions.py`, the root of every exception.

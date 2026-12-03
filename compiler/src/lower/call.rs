@@ -1261,6 +1261,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         .ok_or_else(|| unsupported(class, "isinstance with this class"))?;
                     self.copy_instance_rep(from, unit, generic)
                 }
+                _ if let Some(copy) = self.exception_copy(&id) => self.instance_rep(from, copy),
                 _ => return Err(unsupported(class, "isinstance with this class")),
             };
             (rep, None)

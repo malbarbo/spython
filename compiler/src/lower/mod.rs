@@ -2394,6 +2394,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             Shape::Dict(key, value) => self.prelude_object("dict", "Dict", vec![*key, *value]),
             Shape::Set(item) => self.prelude_object("set", "Set", vec![*item]),
+            Shape::Instance(class, _) if let Some(copy) = self.exception_copy(&class) => {
+                Some(Rep::Object(copy))
+            }
             Shape::Instance(class, _) if self.is_object(&class) => Some(Rep::Uniform),
             // A member of an `IntEnum` is an `int` of the program, and a
             // member of a `StrEnum` is a `str`.

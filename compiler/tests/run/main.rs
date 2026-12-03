@@ -21,6 +21,7 @@ mod dataclasses;
 mod dict;
 mod doctests;
 mod enums;
+mod exceptions;
 mod float;
 mod format;
 mod functions;
