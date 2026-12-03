@@ -3,17 +3,22 @@
 
 use super::Lowering;
 use super::class::param;
+use crate::Error;
 use crate::cpython::Class;
 use crate::cpython::exception::EMITTED;
 use crate::ir::{Expr, FuncId, Rep, Site, Stmt};
 
 impl Lowering<'_, '_> {
     /// Adds the function of [`Self::exception_new`] for each class of
-    /// [`EMITTED`].
-    pub(super) fn emitted_exceptions(&self) {
+    /// [`EMITTED`], and gives `last_line` of `exceptions.py`, which the
+    /// emitter calls for the last line of a traceback.
+    pub(super) fn emitted_exceptions(&self) -> Result<FuncId, Error> {
         for class in EMITTED {
             self.exception_new(*class);
         }
+        Ok(self
+            .prelude_named("exceptions", "last_line")?
+            .expect("last_line in exceptions.py"))
     }
 
     /// The function `new_C(text: str | None) -> Raisable` that creates an

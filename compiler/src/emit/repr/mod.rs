@@ -15,13 +15,13 @@ use super::layout::Layout;
 use super::module::{
     Composite, FuncIdx, FuncState, GlobalIdx, Ins, Label, LocalIdx, ModuleState, TypeIdx,
 };
-use super::runtime::exc::Exceptions;
+use super::runtime::exc::{Exceptions, Raisable};
 use super::runtime::host::{Capture, Host};
 use crate::cpython::{Class, MATH_DOMAIN_ERROR, MEMORY_ERROR, Message, STR_INDEX_OUT_OF_RANGE};
 use crate::ir::{
     ArithOp, ArrayId, ArrayType, BitOp, Capture as CaptureOf, Case, Choice, ClassId, CmpOp,
-    CodePointSet, DivOp, FloatFunc2, FloatOp, FuncType, FuncTypeId, Identity, Literal, MathFunc,
-    MathFunc2, Rep, SiteFrame, UserClass, ValueKind,
+    CodePointSet, DivOp, FloatFunc2, FloatOp, FuncId, FuncType, FuncTypeId, Identity, Literal,
+    MathFunc, MathFunc2, Raising, Rep, SiteFrame, UserClass, ValueKind,
 };
 use array::ArrayRepr;
 use float::FloatRepr;
@@ -177,6 +177,8 @@ pub(crate) struct Types<'p> {
     pub int_member: Option<ClassId>,
     /// The objects that have a field for their identity.
     pub identity: &'p Identity,
+    /// `Raisable`, the root of every exception.
+    pub raisable: ClassId,
 }
 
 /// The field `value` of a member of an `IntEnum`, after `name`.
@@ -198,6 +200,7 @@ impl Reprs {
             cells,
             int_member,
             identity,
+            raisable,
         } = *types;
         let own = (classes
             .iter()
@@ -216,6 +219,7 @@ impl Reprs {
             classes,
             (arrays.len(), funcs.len(), closures.len(), cells.len()),
             identity,
+            (raisable, exc.frame()),
         );
         let array_types: Vec<TypeIdx> = (0..arrays.len()).map(|i| layout.array(i)).collect();
         let mut reprs = Reprs {
@@ -880,6 +884,9 @@ impl Reprs {
         ins.i32_const(class.map_or(-1, |class| self.layout.id(class)));
         if self.layout.has_identity(class) {
             ins.i32_const(0);
+        }
+        if self.layout.has_traceback(class) {
+            ins.ref_null(self.layout.frame().heap_type());
         }
     }
 
@@ -1654,6 +1661,28 @@ impl Reprs {
         self.exc.raise(m, &mut self.str, f, message);
     }
 
+    /// Defines the functions that read the struct of an exception, with the
+    /// classes and the functions of `exceptions.py` that `raising` names.
+    /// `index` gives the index of a function of the program.
+    pub fn link_exceptions(
+        &mut self,
+        m: &mut ModuleState,
+        host: &Host,
+        raising: &Raising,
+        index: impl Fn(FuncId) -> FuncIdx,
+    ) {
+        let raisable = Raisable {
+            ty: self.layout.class(raising.root),
+            traceback: self.layout.traceback(raising.root),
+            limit: self.layout.id(raising.limit),
+            last_line: index(raising.last_line),
+            news: (raising.news.iter())
+                .map(|(class, func)| (*class, index(*func)))
+                .collect(),
+        };
+        self.exc.link(m, host, &mut self.str, raisable);
+    }
+
     /// Pops an error of WASI and raises its `OSError`.
     pub fn raise_os_error(&self, f: &mut FuncState) {
         self.exc.raise_os_error(f);
@@ -1662,7 +1691,7 @@ impl Reprs {
     /// Pops a `str`, which may be null, and raises an exception of `class`
     /// with it as the text of the argument.
     pub fn raise_text(&mut self, m: &mut ModuleState, f: &mut FuncState, class: Class) {
-        self.exc.raise_text(m, &mut self.str, f, class);
+        self.exc.raise_text(m, f, class);
     }
 
     /// Pushes the `str` with the text `s`.

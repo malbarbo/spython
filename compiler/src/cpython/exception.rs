@@ -38,6 +38,7 @@ macro_rules! classes {
             }
 
             /// The class that this one derives from.
+            #[cfg(test)]
             pub fn base(self) -> Option<Class> {
                 use Class::*;
                 match self {

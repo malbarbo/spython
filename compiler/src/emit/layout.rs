@@ -46,6 +46,9 @@ pub(crate) struct Layout {
     /// Whether the root has the field of the identity, which every object
     /// then has.
     all: bool,
+    /// The type of a frame of the traceback, which the struct of every
+    /// exception holds.
+    frame: TypeIdx,
 }
 
 /// What the layout knows of a class.
@@ -67,6 +70,9 @@ struct Shape {
     flags: Vec<Option<u32>>,
     /// Whether the objects of the class have the field of their identity.
     identity: bool,
+    /// Whether the objects of the class are exceptions, which have the
+    /// field of their traceback.
+    traceback: bool,
 }
 
 impl Layout {
@@ -75,6 +81,7 @@ impl Layout {
         classes: &[UserClass],
         (arrays, funcs, closures, cells): (usize, usize, usize, usize),
         identity: &Identity,
+        (raisable, frame): (ClassId, TypeIdx),
     ) -> Self {
         let mut children = vec![Vec::new(); classes.len()];
         for (i, class) in classes.iter().enumerate() {
@@ -115,6 +122,7 @@ impl Layout {
                     slots,
                     flags,
                     identity: false,
+                    traceback: false,
                 }
             })
             .collect();
@@ -129,14 +137,18 @@ impl Layout {
             cells,
             all: *identity == Identity::All,
             ids: Vec::new(),
+            frame,
         };
         for i in 0..layout.classes() {
             let class = ClassId::new(i);
             let root = layout.root_of(class);
-            layout.classes.get_mut(i).expect("a class").identity = match identity {
+            let traceback = layout.descends(class, raisable);
+            let shape = layout.classes.get_mut(i).expect("a class");
+            shape.identity = match identity {
                 Identity::All => true,
                 Identity::Roots(roots) => roots.contains(&root),
             };
+            shape.traceback = traceback;
         }
         for class in (0..layout.classes()).map(ClassId::new) {
             layout.place(class);
@@ -307,16 +319,39 @@ impl Layout {
     /// The place of the field of the identity, after the id of the class.
     pub const IDENTITY: u32 = 1;
 
+    /// Returns `true` if the objects of `class` are exceptions, with the
+    /// field of their traceback, `false` otherwise.
+    pub fn has_traceback(&self, class: Option<ClassId>) -> bool {
+        class.is_some_and(|class| self.shape(class).traceback)
+    }
+
+    /// The place of the field of the traceback of an exception of `class`,
+    /// after the id of the class and the identity. The field holds a
+    /// `(ref null $Frame)`, the innermost frame.
+    pub fn traceback(&self, class: ClassId) -> u32 {
+        debug_assert!(self.has_traceback(Some(class)), "an exception");
+        1 + u32::from(self.has_identity(Some(class)))
+    }
+
+    /// The type of a frame of the traceback.
+    pub fn frame(&self) -> TypeIdx {
+        self.frame
+    }
+
     /// The fields that an object of `class` has before the fields of its
-    /// class, or that every object has when `class` is `None`.
+    /// class, or that every object has when `class` is `None`. The
+    /// traceback is not a field of Python, so the prelude does not see it.
     fn header_fields(&self, class: Option<ClassId>) -> impl Iterator<Item = (StorageType, bool)> {
-        std::iter::once(ID_FIELD).chain(self.has_identity(class).then_some(IDENTITY_FIELD))
+        let traceback = (StorageType::Val(self.frame.ref_to(true)), true);
+        std::iter::once(ID_FIELD)
+            .chain(self.has_identity(class).then_some(IDENTITY_FIELD))
+            .chain(self.has_traceback(class).then_some(traceback))
     }
 
     /// The number of fields that an object of `class` has before the fields
     /// of its class.
     pub fn header(&self, class: ClassId) -> u32 {
-        1 + u32::from(self.has_identity(Some(class)))
+        1 + u32::from(self.has_identity(Some(class))) + u32::from(self.has_traceback(Some(class)))
     }
 
     /// Returns `true` if `class` has subclasses, `false` otherwise.

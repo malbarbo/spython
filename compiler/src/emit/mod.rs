@@ -64,6 +64,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
             cells: &cells,
             int_member: program.int_member,
             identity: &program.identity,
+            raisable: program.raising.root,
         },
     );
     let vars = program
@@ -132,6 +133,9 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
                 .index
         })
     };
+    reprs.link_exceptions(&mut m, &host, &program.raising, |func| {
+        index(Some(func)).expect("a function")
+    });
     reprs.set_class_strs(
         program
             .classes

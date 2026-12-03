@@ -1,9 +1,11 @@
 //! The exceptions, and the traceback of an exception that nothing catches.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
-use wasm_encoder::{BlockType, ConstExpr, StorageType, ValType};
+use wasm_encoder::{
+    AbstractHeapType, BlockType, ConstExpr, HeapType, RefType, StorageType, ValType,
+};
 
 use crate::cpython::{
     Class, FLUSH_FAILED, FLUSH_FAILED_EXIT, MORE_TIME, MORE_TIMES, Message, OS_ERRORS,
@@ -17,27 +19,36 @@ use crate::emit::repr::str::StrRepr;
 use crate::emit::runtime::host::{Capture, Host};
 use crate::ir::SiteFrame;
 
+/// The payload of the tag, an exception of the prelude. The tag comes
+/// before the rec group of the classes, so the payload names no class.
+const PAYLOAD: ValType = ValType::Ref(RefType {
+    nullable: false,
+    heap_type: HeapType::Abstract {
+        shared: false,
+        ty: AbstractHeapType::Struct,
+    },
+});
+
 pub(in crate::emit) struct Exceptions {
-    /// `(struct (field $class (ref $Class)) (field $arg (ref null $Str))
-    /// (field $tb (mut (ref null $Frame))))`. The argument is null for an
-    /// exception without one.
-    exc: TypeIdx,
-    /// `(struct (field $name (ref $Str)) (field $base (ref null $Class)))`,
-    /// a class of exception.
-    class: TypeIdx,
-    /// The global of each class that the module raises, and of its bases.
-    classes: RefCell<HashMap<Class, GlobalIdx>>,
-    /// The tag of every exception, whose payload is a `(ref $Exc)`.
+    /// `(struct (field $site i32) (field $next (ref null $Frame)))`, a
+    /// frame of the traceback, from the innermost one.
+    frame: TypeIdx,
+    /// The tag of every exception, whose payload is a [`PAYLOAD`].
     tag: TagIdx,
-    /// `(func (param (ref null $Str) (ref $Class)))`, which raises an
-    /// exception of the class with the argument.
-    raise: FuncIdx,
+    /// `(func (param (ref null $Str)))`, the type of each function of
+    /// [`Self::raises`].
+    raise_type: TypeIdx,
+    /// The function `raise_C` of each class that the module raises, which
+    /// raises an exception of the class with the text as its argument, or
+    /// without an argument when the text is null. [`Self::finish`] defines
+    /// each one, once it knows the functions of the program.
+    raises: RefCell<BTreeMap<Class, FuncIdx>>,
     /// `(func (param i32))`, which raises the `OSError` of the error of
     /// WASI.
     os_error: FuncIdx,
-    /// `(func (param (ref $Exc) i32))`, which adds the frame of the site to
-    /// the traceback, writes the traceback to the standard error, and ends
-    /// the program with 1.
+    /// `(func (param (ref struct) i32))`, which adds the frame of the site
+    /// to the traceback, writes the traceback to the standard error, and
+    /// ends the program with 1. [`Self::link`] defines it.
     uncaught: FuncIdx,
     /// `(func (result i32))`, which flushes the standard output and returns
     /// the error of WASI, or 0.
@@ -45,8 +56,9 @@ pub(in crate::emit) struct Exceptions {
     /// `(func (param i32))`, which ends the program with the exit code, as
     /// `Py_Finalize` does.
     exit: FuncIdx,
-    /// `(func (param (ref $Exc) i32))`, which adds the frame of the site to
-    /// the traceback and raises the exception again.
+    /// `(func (param (ref struct) i32))`, which adds the frame of the site
+    /// to the traceback and raises the exception again. [`Self::link`]
+    /// defines it.
     reraise: FuncIdx,
     /// `(array (mut i32))`, with three numbers for each site. They are the
     /// id of the line of the frame of the site, and the start and the
@@ -62,8 +74,14 @@ pub(in crate::emit) struct Exceptions {
     /// The global with the number of frames, which starts at 1 for the
     /// frame of the module.
     depth: GlobalIdx,
+    /// `(func (param i32))`, which writes how many frames of a run the
+    /// traceback leaves out.
+    repeated: FuncIdx,
     /// What a program that runs doctests has for them.
     tests: Option<Tests>,
+    /// The function that creates an exception of each class, which
+    /// [`Self::link`] gives.
+    news: BTreeMap<Class, FuncIdx>,
 }
 
 #[derive(Clone, Copy)]
@@ -75,10 +93,25 @@ struct Tests {
     /// The global with the last line of the traceback of the exception of
     /// the last example, or with an empty `str`.
     raised: GlobalIdx,
-    /// `(func (param (ref $Exc)))`, which takes the exception that ended an
-    /// example. It sets `raised`, or raises the exception again when the
-    /// exception stops the program.
+    /// `(func (param (ref struct)))`, which takes the exception that ended
+    /// an example. It sets `raised`, or raises the exception again when the
+    /// exception stops the program. [`Exceptions::link`] defines it.
     caught: FuncIdx,
+}
+
+/// What [`Exceptions::link`] needs of the classes and the functions of
+/// `exceptions.py`.
+pub(in crate::emit) struct Raisable {
+    /// The struct of `Raisable`, the root of every exception.
+    pub ty: TypeIdx,
+    /// The place of the field of the traceback in the struct.
+    pub traceback: u32,
+    /// The id of the class `spython`, whose exception stops the doctests.
+    pub limit: i32,
+    /// `last_line(e: Raisable) -> str`.
+    pub last_line: FuncIdx,
+    /// The function `new_C(text: str | None) -> Raisable` of each class.
+    pub news: BTreeMap<Class, FuncIdx>,
 }
 
 impl Exceptions {
@@ -86,25 +119,12 @@ impl Exceptions {
     /// `true`.
     pub fn new(m: &mut ModuleState, host: &Host, str: &mut StrRepr, tests: bool) -> Self {
         let str_type = str.type_index();
-        // `(struct (field $site i32) (field $next (ref null $Frame)))`, a
-        // frame of the traceback, from the outermost one.
         let frame = m.next_type_index();
         m.struct_type(&[
             (StorageType::Val(ValType::I32), false),
             (StorageType::Val(frame.ref_to(true)), false),
         ]);
-        let class = m.next_type_index();
-        m.struct_type(&[
-            (StorageType::Val(str_type.ref_to(false)), false),
-            (StorageType::Val(class.ref_to(true)), false),
-        ]);
-        let mut classes = HashMap::new();
-        let exc = m.struct_type(&[
-            (StorageType::Val(class.ref_to(false)), false),
-            (StorageType::Val(str_type.ref_to(true)), false),
-            (StorageType::Val(frame.ref_to(true)), true),
-        ]);
-        let tag_type = m.func_type(&[exc.ref_to(false)], &[]);
+        let tag_type = m.func_type(&[PAYLOAD], &[]);
         let tag = m.tag(tag_type);
         let sites = m.array_type(StorageType::Val(ValType::I32), true);
         let sites_global = m.global(sites.ref_to(true), &ConstExpr::ref_null(sites.heap_type()));
@@ -112,76 +132,96 @@ impl Exceptions {
         let text = m.reserve(text_type);
         let depth = m.global(ValType::I32, &ConstExpr::i32_const(1));
         let repeated = add_repeated(m, str);
-
-        let raise_type = m.func_type(&[str_type.ref_to(true), class.ref_to(false)], &[]);
-        let mut f = FuncState::new(2);
-        let (arg, of) = (f.param(0), f.param(1));
-        f.ins()
-            .local_get(of)
-            .local_get(arg)
-            .ref_null(frame.heap_type())
-            .struct_new(exc)
-            .throw(tag);
-        let raise = m.add_func(raise_type, f.finish());
+        let raise_type = m.func_type(&[str_type.ref_to(true)], &[]);
+        let raises = RefCell::new(BTreeMap::new());
         let os_error_line = add_os_error_line(m, str);
-        let os_error_class = add_os_error_class(m, str, class, &mut classes);
-        let os_error_type = m.func_type(&[ValType::I32], &[]);
-        let mut f = FuncState::new(1);
-        let errno = f.param(0);
-        f.ins()
-            .local_get(errno)
-            .i32_const(0)
-            .call(os_error_line)
-            .local_get(errno)
-            .call(os_error_class)
-            .call(raise)
-            .unreachable();
-        let os_error = m.add_func(os_error_type, f.finish());
+        let os_error = add_os_error(m, (&raises, raise_type), os_error_line);
         let exit = add_exit(m, host, str, os_error_line);
+        let frame_type = m.func_type(&[PAYLOAD, ValType::I32], &[]);
         let tests = tests.then(|| {
             let null = ConstExpr::ref_null(str_type.heap_type());
-            let raised = m.global(str_type.ref_to(true), &null);
+            let caught_type = m.func_type(&[PAYLOAD], &[]);
             Tests {
                 running: m.global(ValType::I32, &ConstExpr::i32_const(0)),
                 got: m.global(str_type.ref_to(true), &null),
-                raised,
-                caught: add_caught(
-                    m,
-                    str,
-                    (exc, class, tag),
-                    &mut classes,
-                    (raised, host.capture.expect("a program that runs doctests")),
-                ),
+                raised: m.global(str_type.ref_to(true), &null),
+                caught: m.reserve(caught_type),
             }
         });
+        Exceptions {
+            frame,
+            tag,
+            raise_type,
+            raises,
+            os_error,
+            uncaught: m.reserve(frame_type),
+            flush: host.flush,
+            exit,
+            reraise: m.reserve(frame_type),
+            sites,
+            sites_global,
+            text,
+            depth,
+            repeated,
+            tests,
+            news: BTreeMap::new(),
+        }
+    }
 
-        let frame_type = m.func_type(&[exc.ref_to(false), ValType::I32], &[]);
+    /// The type of a frame of the traceback, which the struct of every
+    /// exception holds.
+    pub fn frame(&self) -> TypeIdx {
+        self.frame
+    }
+
+    /// Defines the functions that read the struct of an exception, once the
+    /// rec group of the classes gives `Raisable` its type.
+    pub fn link(
+        &mut self,
+        m: &mut ModuleState,
+        host: &Host,
+        str: &mut StrRepr,
+        raisable: Raisable,
+    ) {
+        let Raisable {
+            ty,
+            traceback,
+            limit,
+            last_line,
+            news,
+        } = raisable;
+        self.news = news;
+        let frame = self.frame;
+        let frame_type = m.func_type(&[PAYLOAD, ValType::I32], &[]);
         // The frame of the site goes before the frames of the functions
         // that the code at the site called.
         let mut f = FuncState::new(2);
         let (e, site) = (f.param(0), f.param(1));
+        let object = f.local(ty.ref_to(false));
         f.ins()
             .local_get(e)
+            .ref_cast(ty.heap_type(), false)
+            .local_tee(object)
             .local_get(site)
-            .local_get(e)
-            .struct_get(exc, 2)
+            .local_get(object)
+            .struct_get(ty, traceback)
             .struct_new(frame)
-            .struct_set(exc, 2);
+            .struct_set(ty, traceback);
         let add_frame = m.add_func(frame_type, f.finish());
 
         let mut f = FuncState::new(2);
         let (e, site) = (f.param(0), f.param(1));
         f.ins()
-            .global_get(depth)
+            .global_get(self.depth)
             .i32_const(1)
             .i32_sub()
-            .global_set(depth)
+            .global_set(self.depth)
             .local_get(e)
             .local_get(site)
             .call(add_frame)
             .local_get(e)
-            .throw(tag);
-        let reraise = m.add_func(frame_type, f.finish());
+            .throw(self.tag);
+        m.define(self.reraise, f.finish());
 
         // As `StackSummary.format` of CPython, a frame on the line of the
         // frame before it adds to the count of the run, and the traceback
@@ -203,7 +243,8 @@ impl Exceptions {
         str.write(&mut f);
         f.ins()
             .local_get(e)
-            .struct_get(exc, 2)
+            .ref_cast(ty.heap_type(), false)
+            .struct_get(ty, traceback)
             .local_set(next)
             .i32_const(-1)
             .local_set(last);
@@ -212,19 +253,19 @@ impl Exceptions {
         f.ins().local_get(next).ref_is_null();
         f.br_if(done);
         f.ins()
-            .global_get(sites_global)
+            .global_get(self.sites_global)
             .local_get(next)
             .struct_get(frame, 0)
             .i32_const(SITE_FIELDS)
             .i32_mul()
-            .array_get(sites)
+            .array_get(self.sites)
             .local_tee(line)
             .local_get(last)
             .i32_ne();
         f.if_(BlockType::Empty);
         f.ins()
             .local_get(count)
-            .call(repeated)
+            .call(self.repeated)
             .local_get(line)
             .local_set(last)
             .i32_const(0)
@@ -238,7 +279,7 @@ impl Exceptions {
             .i32_const(RECURSIVE_CUTOFF)
             .i32_le_s();
         f.if_(BlockType::Empty);
-        f.ins().local_get(next).struct_get(frame, 0).call(text);
+        f.ins().local_get(next).struct_get(frame, 0).call(self.text);
         str.write(&mut f);
         f.end();
         f.ins().local_get(next).struct_get(frame, 1).local_set(next);
@@ -247,57 +288,31 @@ impl Exceptions {
         f.end();
         f.ins()
             .local_get(count)
-            .call(repeated)
+            .call(self.repeated)
             .local_get(e)
-            .struct_get(exc, 0)
-            .struct_get(class, 0);
+            .ref_cast(ty.heap_type(), false)
+            .call(last_line);
         str.write(&mut f);
-        // CPython writes the class alone when the text of the argument is
-        // empty.
-        let arg = f.local(str_type.ref_to(true));
-        let no_text = f.block(BlockType::Empty);
-        f.ins()
-            .local_get(e)
-            .struct_get(exc, 1)
-            .local_tee(arg)
-            .ref_is_null();
-        f.br_if(no_text);
-        f.ins().local_get(arg).ref_as_non_null();
-        str.truth(&mut f);
-        f.ins().i32_eqz();
-        f.br_if(no_text);
-        str.literal(m, &mut f, ": ");
-        str.write(&mut f);
-        f.ins().local_get(arg).ref_as_non_null();
-        str.write(&mut f);
-        f.end();
         f.ins().i32_const('\n' as i32).call(host.write_char);
-        if let Some(tests) = &tests {
+        if let Some(tests) = &self.tests {
             f.ins().global_get(tests.running).i32_eqz();
             f.if_(BlockType::Empty);
             str.literal(m, &mut f, RAISED_BEFORE_TESTS);
             str.write(&mut f);
             f.end();
         }
-        f.ins().i32_const(1).call(exit);
-        let uncaught = m.add_func(frame_type, f.finish());
+        f.ins().i32_const(1).call(self.exit);
+        m.define(self.uncaught, f.finish());
 
-        Exceptions {
-            exc,
-            class,
-            classes: RefCell::new(classes),
-            tag,
-            raise,
-            os_error,
-            uncaught,
-            flush: host.flush,
-            exit,
-            reraise,
-            sites,
-            sites_global,
-            text,
-            depth,
-            tests,
+        if let Some(tests) = self.tests {
+            let capture = host.capture.expect("a program that runs doctests");
+            let caught = add_caught(
+                m,
+                str,
+                (ty, limit, last_line),
+                (self.tag, tests.raised, capture),
+            );
+            m.define(tests.caught, caught);
         }
     }
 
@@ -317,7 +332,7 @@ impl Exceptions {
     pub fn begin_example(&self, f: &mut FuncState, capture: &Capture) -> Label {
         f.ins().i32_const(1).global_set(capture.on);
         let done = f.block(BlockType::Empty);
-        let caught = f.block(BlockType::Result(self.exc.ref_to(false)));
+        let caught = f.block(BlockType::Result(PAYLOAD));
         f.try_table(BlockType::Empty, self.tag, caught);
         done
     }
@@ -413,24 +428,14 @@ impl Exceptions {
         } else {
             str.literal(m, f, message.text);
         }
-        self.raise_text(m, str, f, message.class);
+        self.raise_text(m, f, message.class);
     }
 
     /// Pops a `str`, which may be null, and raises an exception of `class`
     /// with it as the text of the argument.
-    pub fn raise_text(
-        &self,
-        m: &mut ModuleState,
-        str: &mut StrRepr,
-        f: &mut FuncState,
-        class: Class,
-    ) {
-        let global = class_global(m, str, self.class, &mut self.classes.borrow_mut(), class);
-        f.ins()
-            .global_get(global)
-            .ref_as_non_null()
-            .call(self.raise)
-            .unreachable();
+    pub fn raise_text(&self, m: &mut ModuleState, f: &mut FuncState, class: Class) {
+        let raise = reserve_raise(m, (&self.raises, self.raise_type), class);
+        f.ins().call(raise).unreachable();
     }
 
     /// Pops an error of WASI and raises its `OSError`.
@@ -442,7 +447,7 @@ impl Exceptions {
     /// that [`Self::end_module`] or [`Self::end_function`] adds catches an
     /// exception.
     pub fn begin(&self, f: &mut FuncState) {
-        let caught = f.block(BlockType::Result(self.exc.ref_to(false)));
+        let caught = f.block(BlockType::Result(PAYLOAD));
         f.try_table(BlockType::Empty, self.tag, caught);
     }
 
@@ -517,7 +522,68 @@ impl Exceptions {
         }
         str.new_data(&mut f, texts);
         m.define(self.text, f.finish());
+        for (class, raise) in self.raises.borrow().iter() {
+            let new = *self
+                .news
+                .get(class)
+                .expect("the function that creates an exception of the class");
+            let mut f = FuncState::new(1);
+            let text = f.param(0);
+            f.ins()
+                .local_get(text)
+                .call(new)
+                .ref_as_non_null()
+                .throw(self.tag);
+            m.define(*raise, f.finish());
+        }
     }
+}
+
+/// The function `raise_C` of `class`, among `raises`, which the first call
+/// reserves with the type `raise_type`.
+fn reserve_raise(
+    m: &mut ModuleState,
+    (raises, raise_type): (&RefCell<BTreeMap<Class, FuncIdx>>, TypeIdx),
+    class: Class,
+) -> FuncIdx {
+    *raises
+        .borrow_mut()
+        .entry(class)
+        .or_insert_with(|| m.reserve(raise_type))
+}
+
+/// `(func (param i32))`, which raises the `OSError` of the error of WASI,
+/// of the class of the error.
+fn add_os_error(
+    m: &mut ModuleState,
+    raises: (&RefCell<BTreeMap<Class, FuncIdx>>, TypeIdx),
+    os_error_line: FuncIdx,
+) -> FuncIdx {
+    let ty = m.func_type(&[ValType::I32], &[]);
+    let mut f = FuncState::new(1);
+    let errno = f.param(0);
+    for (code, class, _) in OS_ERRORS {
+        if class == Class::OSError {
+            continue;
+        }
+        let raise = reserve_raise(m, raises, class);
+        f.ins().local_get(errno).i32_const(code).i32_eq();
+        f.if_(BlockType::Empty);
+        f.ins()
+            .local_get(errno)
+            .i32_const(0)
+            .call(os_error_line)
+            .call(raise)
+            .unreachable();
+        f.end();
+    }
+    let raise = reserve_raise(m, raises, Class::OSError);
+    f.ins()
+        .local_get(errno)
+        .i32_const(0)
+        .call(os_error_line)
+        .call(raise);
+    m.add_func(ty, f.finish())
 }
 
 /// How many numbers [`Exceptions::finish`] writes for each site.
@@ -556,122 +622,39 @@ fn add_repeated(m: &mut ModuleState, str: &mut StrRepr) -> FuncIdx {
     m.add_func(ty, f.finish())
 }
 
-/// `(func (param (ref $Exc)))`, which takes the exception that ended an
-/// example of a docstring. An exception of [`Class::Limit`] stops the
-/// program, so the function writes what the example wrote, as a program
-/// that stops writes it, and raises the exception again. For any other,
-/// the function sets `raised` to the last line of its traceback, with the
-/// `\n`.
+/// The body of `(func (param (ref struct)))`, which takes the exception
+/// that ended an example of a docstring. An exception of the class
+/// `spython`, whose id is `limit`, stops the program, so the function writes
+/// what the example wrote, as a program that stops writes it, and raises
+/// the exception again. For any other, the function sets `raised` to the
+/// last line of its traceback, with the `\n`.
 fn add_caught(
     m: &mut ModuleState,
     str: &mut StrRepr,
-    (exc, class, tag): (TypeIdx, TypeIdx, TagIdx),
-    classes: &mut HashMap<Class, GlobalIdx>,
-    (raised, capture): (GlobalIdx, Capture),
-) -> FuncIdx {
-    let limit = class_global(m, str, class, classes, Class::Limit);
-    let ty = m.func_type(&[exc.ref_to(false)], &[]);
+    (ty, limit, last_line): (TypeIdx, i32, FuncIdx),
+    (tag, raised, capture): (TagIdx, GlobalIdx, Capture),
+) -> wasm_encoder::Function {
     let mut f = FuncState::new(1);
     let e = f.param(0);
-    let arg = f.local(str.val_type(true));
-    let line = f.local(str.val_type(true));
+    let object = f.local(ty.ref_to(false));
     f.ins()
         .local_get(e)
-        .struct_get(exc, 0)
-        .global_get(limit)
-        .ref_eq();
+        .ref_cast(ty.heap_type(), false)
+        .local_tee(object)
+        .struct_get(ty, 0)
+        .i32_const(limit)
+        .i32_eq();
     f.if_(BlockType::Empty);
     f.ins().i32_const(0).global_set(capture.on);
     str.captured(&mut f);
     str.write(&mut f);
     f.ins().local_get(e).throw(tag);
     f.end();
-    f.ins()
-        .local_get(e)
-        .struct_get(exc, 0)
-        .struct_get(class, 0)
-        .local_set(line);
-    // The class alone is the line of an exception without a text.
-    let no_text = f.block(BlockType::Empty);
-    f.ins()
-        .local_get(e)
-        .struct_get(exc, 1)
-        .local_tee(arg)
-        .ref_is_null();
-    f.br_if(no_text);
-    f.ins().local_get(arg).ref_as_non_null();
-    str.truth(&mut f);
-    f.ins().i32_eqz();
-    f.br_if(no_text);
-    f.ins().local_get(line).ref_as_non_null();
-    str.literal(m, &mut f, ": ");
-    str.concat(&mut f);
-    f.ins().local_get(arg).ref_as_non_null();
-    str.concat(&mut f);
-    f.ins().local_set(line);
-    f.end();
-    f.ins().local_get(line).ref_as_non_null();
+    f.ins().local_get(object).call(last_line);
     str.literal(m, &mut f, "\n");
     str.concat(&mut f);
     f.ins().global_set(raised);
-    m.add_func(ty, f.finish())
-}
-
-/// The global that holds `class`, which `_start` builds before the
-/// program runs, after the global of its base.
-fn class_global(
-    m: &mut ModuleState,
-    str: &mut StrRepr,
-    class_type: TypeIdx,
-    classes: &mut HashMap<Class, GlobalIdx>,
-    class: Class,
-) -> GlobalIdx {
-    if let Some(global) = classes.get(&class) {
-        return *global;
-    }
-    let base = class
-        .base()
-        .map(|base| class_global(m, str, class_type, classes, base));
-    let name = str.literal_global(m, class.name());
-    let global = m.global(
-        class_type.ref_to(true),
-        &ConstExpr::ref_null(class_type.heap_type()),
-    );
-    let mut ins = m.init_value();
-    ins.global_get(name).ref_as_non_null();
-    match base {
-        Some(base) => ins.global_get(base),
-        None => ins.ref_null(class_type.heap_type()),
-    };
-    ins.struct_new(class_type).global_set(global);
-    classes.insert(class, global);
-    global
-}
-
-/// `(func (param i32) (result (ref $Class)))`, which gives the class of
-/// the `OSError` of the error of WASI.
-fn add_os_error_class(
-    m: &mut ModuleState,
-    str: &mut StrRepr,
-    class_type: TypeIdx,
-    classes: &mut HashMap<Class, GlobalIdx>,
-) -> FuncIdx {
-    let ty = m.func_type(&[ValType::I32], &[class_type.ref_to(false)]);
-    let mut f = FuncState::new(1);
-    let errno = f.param(0);
-    for (code, class, _) in OS_ERRORS {
-        if class == Class::OSError {
-            continue;
-        }
-        let global = class_global(m, str, class_type, classes, class);
-        f.ins().local_get(errno).i32_const(code).i32_eq();
-        f.if_(BlockType::Empty);
-        f.ins().global_get(global).ref_as_non_null().return_();
-        f.end();
-    }
-    let global = class_global(m, str, class_type, classes, Class::OSError);
-    f.ins().global_get(global).ref_as_non_null();
-    m.add_func(ty, f.finish())
+    f.finish()
 }
 
 /// `(func (param i32 i32) (result (ref $Str)))`, which gives the last line

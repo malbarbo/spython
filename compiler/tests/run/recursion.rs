@@ -156,6 +156,29 @@ fn a_recursion_through_str_raises_recursion_error() {
     }
 }
 
+/// The `RecursionError` of a recursion inside a `__repr__` writes its last
+/// line through the `str` of the exception, which runs at the limit.
+#[test]
+fn a_recursion_through_repr_raises_recursion_error() {
+    same_as_cpython(
+        "a_recursion_through_repr_raises_recursion_error",
+        indoc! {"
+            class Node:
+                def __init__(self, depth: int) -> None:
+                    self.depth = depth
+
+                def __repr__(self) -> str:
+                    if self.depth > 0:
+                        self.depth -= 1
+                        return 'n' + repr(self)
+                    return 'n'
+
+
+            print([Node(1100)])
+        "},
+    );
+}
+
 /// The constructor of a dataclass and of a `NamedTuple` has a frame in
 /// CPython, which counts against the limit.
 #[test]

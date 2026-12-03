@@ -314,6 +314,29 @@ fn an_example_that_raises_is_an_error_unless_it_expects_the_exception() {
     );
 }
 
+/// The last line of a `KeyError` has the `repr` of the key, which an
+/// example may expect.
+#[test]
+fn an_example_may_expect_a_key_error() {
+    same_as_the_runner(
+        "an_example_may_expect_a_key_error",
+        indoc! {r#"
+            def nota(notas: dict[str, int], nome: str) -> int:
+                """
+                >>> nota({'ana': 7}, 'ana')
+                7
+                >>> nota({'ana': 7}, 'bia')
+                Traceback (most recent call last):
+                KeyError: 'bia'
+                >>> nota({'ana': 7}, 'caio')
+                Traceback (most recent call last):
+                KeyError: 'bia'
+                """
+                return notas[nome]
+        "#},
+    );
+}
+
 /// An example writes the `repr` of a list, and one that differs fails.
 #[test]
 fn an_example_writes_the_repr_of_a_list() {

@@ -996,6 +996,6 @@ fn add_overflow(m: &mut ModuleState, str: &mut StrRepr, exc: &Exceptions) -> Fun
         &format!(" does not fit in an int, which goes from {MIN} to {MAX}"),
     );
     str.concat(&mut f);
-    exc.raise_text(m, str, &mut f, Class::Limit);
+    exc.raise_text(m, &mut f, Class::Limit);
     m.add_func(ty, f.finish())
 }

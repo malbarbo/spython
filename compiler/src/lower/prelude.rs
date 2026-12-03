@@ -2176,10 +2176,11 @@ mod tests {
             "a: dict[str, int], b: dict[int, int], c: dict[bool, int]",
             "len(a) + len(b) + len(c)",
         );
-        // The first `len` brings `length` of `int.py`, the `__len__` of the
-        // copy of `Dict` and the slot that calls it, which every type of
-        // dict shares.
-        assert_eq!(one, 4);
+        // The first `len` brings the `__len__` of the copy of `Dict` and the
+        // slot that calls it, which every type of dict shares, and `length`
+        // of `int.py`, which `Raisable.__str__` already brings to every
+        // program.
+        assert_eq!(one, 3);
         assert_eq!(two, one);
         assert_eq!(three, one);
     }

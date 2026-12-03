@@ -56,7 +56,8 @@ use crate::cpython::Class;
 use crate::cpython::traceback::{self, FileLines};
 use crate::ir::{
     ArrayId, ArrayType, Binding, Capture, ClassId, Expr, Func, FuncId, FuncType, FuncTypeId,
-    Identity, Import, ImportId, Place, Program, Rep, Site, SiteFrame, Stmt, ValueKind, Var, VarId,
+    Identity, Import, ImportId, Place, Program, Raising, Rep, Site, SiteFrame, Stmt, ValueKind,
+    Var, VarId,
 };
 use crate::{Docstring, Error, Options, Unsupported};
 use capture::Captures;
@@ -156,7 +157,7 @@ pub(crate) fn lower(
         .borrow_mut()
         .extend(global_names(suite).into_iter().map(str::to_owned));
     lowering.declare_vars(&Bindings::of(suite))?;
-    lowering.emitted_exceptions();
+    let last_line = lowering.emitted_exceptions()?;
     let body = lowering.body(suite)?;
     let tests = match &lowering.tests {
         Some(_) => Some(lowering.tests_driver()?),
@@ -218,6 +219,12 @@ pub(crate) fn lower(
     for (func, ordered) in funcs.iter_mut().zip(&lowering.funcs.borrow().ordered) {
         func.ordered = *ordered;
     }
+    let raising = Raising {
+        root: lowering.prelude_class_named("exceptions", "Raisable"),
+        limit: lowering.prelude_class_named("exceptions", Class::Limit.name()),
+        last_line,
+        news: lowering.exception_news.take(),
+    };
     Ok(Program {
         body,
         tests,
@@ -238,7 +245,7 @@ pub(crate) fn lower(
         str_repr,
         int_member,
         identity: lowering.identity.into_inner(),
-        exception_news: lowering.exception_news.into_inner(),
+        raising,
     })
 }
 
