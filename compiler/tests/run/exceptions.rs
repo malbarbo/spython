@@ -108,3 +108,30 @@ fn an_exception_writes_its_arguments_in_any_program() {
         same_as_cpython(name, source);
     }
 }
+
+/// A `KeyError` keeps its key as its argument, and its `str` is the
+/// `repr` of the key, as in CPython.
+#[test]
+fn a_key_error_keeps_its_key() {
+    same_as_cpython(
+        "a_key_error_keeps_its_key",
+        indoc! {"
+            print(KeyError('a'), KeyError(1), KeyError((1, 2)), KeyError())
+            print(repr(KeyError('a')), repr(KeyError(1, 2)), KeyError('a', 'b'))
+            print([KeyError('a')])
+        "},
+    );
+}
+
+/// The traceback of a `KeyError` of a `dict` writes the `repr` of its key.
+#[test]
+fn a_dict_raises_a_key_error_with_its_key() {
+    for (name, source) in [
+        ("a_str_key", "d = {'a': 1}\nprint(d['b'])\n"),
+        ("an_int_key", "d = {1: 1}\nprint(d[2])\n"),
+        ("a_tuple_key", "d = {(1, 'a'): 1}\nprint(d[(2, 'b')])\n"),
+        ("an_empty_dict", "d: dict[str, int] = {}\nd.popitem()\n"),
+    ] {
+        same_as_cpython(name, source);
+    }
+}

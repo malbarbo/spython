@@ -64,7 +64,8 @@ impl Lowering<'_, '_> {
         if self.descends(class, os_error) && (args.len() > 1 || unpacks(call)) {
             return Err(unsupported(call, "an OSError with more than one argument"));
         }
-        let args = self.args_tuple(call)?;
+        let key_error = self.prelude_class_named("exceptions", "KeyError");
+        let args = self.args_tuple(call, self.descends(class, key_error))?;
         self.classes.borrow_mut().instantiated.insert(class);
         Ok(Expr::New {
             class,
@@ -73,8 +74,9 @@ impl Lowering<'_, '_> {
     }
 
     /// The tuple of the arguments by place of `call`, as the `args` of an
-    /// exception.
-    pub(super) fn args_tuple(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+    /// exception. The `str` of a `KeyError`, a `key` exception, with one
+    /// argument is the `repr` of the argument, and needs no [`Self::arg_str`].
+    pub(super) fn args_tuple(&self, call: &ast::ExprCall, key: bool) -> Result<Expr, Error> {
         let tuple = self.uniform_copy().expect("the class Tuple of the prelude");
         let args = &call.arguments.args;
         if args.iter().any(ast::Expr::is_starred_expr) {
@@ -86,7 +88,7 @@ impl Lowering<'_, '_> {
         let items = (args.iter())
             .map(|arg| {
                 let value = self.expr(arg)?;
-                if value.rep() != Rep::Str || args.len() > 1 {
+                if args.len() > 1 || (!key && value.rep() != Rep::Str) {
                     self.any_args.set(true);
                 }
                 (self.coerce(value, Rep::Uniform))

@@ -1011,7 +1011,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// `raise C`, `raise C()` or `raise C(text)` of a class of the builtins,
     /// with a `str` as the text. A `KeyError` takes a value of any type,
-    /// and its text is the `repr` of the value.
+    /// which it keeps as its argument.
     fn raise(&self, r: &ast::StmtRaise) -> Result<Stmt, Error> {
         let (Some(exc), None) = (r.exc.as_deref(), &r.cause) else {
             return Err(unsupported(r, "this raise"));
@@ -1036,16 +1036,19 @@ impl<'a> Lowering<'a, '_> {
         let class = (self.prelude_unit("exceptions"))
             .and_then(|unit| self.prelude_class_of(unit, &name))
             .ok_or_else(|| unsupported(exc, "a raise of this exception"))?;
-        let arg = match args {
-            [] => None,
-            [arg] if name == "KeyError" => {
-                let value = self.expr(arg)?;
-                Some(self.repr_of(value, arg, arg.range())?)
+        let site = self.site(r.range());
+        let arg = match (exc, args) {
+            (_, []) => None,
+            (ast::Expr::Call(call), [_]) if name == "KeyError" => {
+                let value = self.new_exception(call, class)?;
+                let value = (self.coerce(value, Rep::Object(self.raisable())))
+                    .expect("a KeyError as a Raisable");
+                return Ok(Stmt::Raise { value, site });
             }
-            [arg] => Some(self.exception_arg(arg)?),
+            (_, [arg]) => Some(self.exception_arg(arg)?),
             _ => return Err(unsupported(exc, "a raise with these arguments")),
         };
-        Ok(self.raise_object(class, arg, self.site(r.range())))
+        Ok(self.raise_object(class, arg, site))
     }
 
     fn return_(&self, r: &ast::StmtReturn) -> Result<Stmt, Error> {
