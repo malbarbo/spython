@@ -1233,8 +1233,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         class: &ast::Expr,
     ) -> Result<Expr, Error> {
         let from = lowered.rep();
-        // A name of a class tests its class without its value.
+        // A name of a class tests its class without its value, as a
+        // builtin class does.
+        let builtin = matches!(expr_shape(self.model(), class),
+            Some(Shape::Class(id)) if is_builtins(self.model().db(), id.file));
         let named = matches!(class, ast::Expr::Name(name) if self.class_named(name).is_some());
+        let named = named || builtin;
         if !named && self.class_value_of(class).is_some() {
             let x = (self.coerce(lowered, Rep::Uniform))
                 .ok_or_else(|| unsupported(value, "isinstance of this type"))?;

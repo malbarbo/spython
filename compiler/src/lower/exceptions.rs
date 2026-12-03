@@ -7,7 +7,7 @@ use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape};
 
 use super::binding::unpacks;
 use super::call::is_builtins;
-use super::class::{generated_call, param};
+use super::class::{generated_call, param, widen};
 use super::{Lowering, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -45,6 +45,82 @@ impl Lowering<'_, '_> {
         }
         let unit = self.prelude_unit("exceptions")?;
         self.prelude_class_of(unit, &class.name)
+    }
+
+    /// Returns `true` if `class` is the copy of a class of `exceptions.py`
+    /// other than `Raisable`, a builtin class of CPython, `false` otherwise.
+    pub(super) fn is_exception_copy(&self, class: ClassId) -> bool {
+        let root = self.raisable();
+        class != root && self.copy_file(class).is_some() && self.descends(class, root)
+    }
+
+    /// `call`, a call of a value of `class`, a copy of a class of
+    /// `exceptions.py`, or of a class that descends from it unless `exact`.
+    /// The value runs, then the arguments, and the object of the class
+    /// that the value holds keeps them in `args`.
+    pub(super) fn exception_value_call(
+        &self,
+        call: &ast::ExprCall,
+        class: ClassId,
+        exact: bool,
+    ) -> Result<Expr, Error> {
+        if !call.arguments.keywords.is_empty() {
+            return Err(unsupported(call, "an exception with an argument by name"));
+        }
+        let value = self.expr(&call.func)?;
+        let args = self.args_tuple(call, false)?;
+        let rep = Rep::Object(class);
+        if exact {
+            self.classes.borrow_mut().instantiated.insert(class);
+            let new = Expr::New {
+                class,
+                fields: vec![args],
+            };
+            return Ok(Expr::after(value, new));
+        }
+        // The value holds a class whose object the program makes, which a
+        // later round of the lowering may find.
+        let arms = move |this: &Self| {
+            let classes = this.classes.borrow();
+            (classes.descendants(class).into_iter())
+                .filter(|arm| classes.instantiated.contains(arm))
+                .collect::<Vec<_>>()
+        };
+        let args_rep = args.rep();
+        let site = self.site(call.range());
+        let type_class = self.type_class();
+        self.late_call(
+            call,
+            (vec![value, args], rep, site),
+            (arms(self), true),
+            arms,
+            move |this, arms| {
+                let (field, field_rep) = this.named_field(type_class, "first");
+                let id = Expr::Field {
+                    object: Box::new(param(0, Rep::Object(type_class))),
+                    class: type_class,
+                    field,
+                    rep: field_rep,
+                };
+                let arms = (arms.into_iter())
+                    .map(|arm| {
+                        let new = Expr::New {
+                            class: arm,
+                            fields: vec![param(1, args_rep)],
+                        };
+                        (arm, vec![Stmt::Return(Some(widen(new, rep)))])
+                    })
+                    .collect();
+                Ok(vec![
+                    Stmt::Switch {
+                        value: id,
+                        arms,
+                        complete: true,
+                    },
+                    Stmt::Unreachable,
+                ])
+            },
+        )
     }
 
     /// `call`, a call of `class`, a class of `exceptions.py`, which keeps

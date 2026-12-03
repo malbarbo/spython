@@ -135,3 +135,28 @@ fn a_dict_raises_a_key_error_with_its_key() {
         same_as_cpython(name, source);
     }
 }
+
+/// A builtin exception class is an object of `type`, with the ids of its
+/// copy, which `type(e)`, `issubclass` and a call of the class value use.
+#[test]
+fn a_builtin_exception_class_is_a_value() {
+    same_as_cpython(
+        "a_builtin_exception_class_is_a_value",
+        indoc! {"
+            def make(c: type[Exception], x: object) -> Exception:
+                return c(x)
+
+            def test(c: type[LookupError], x: object) -> bool:
+                return isinstance(x, c)
+
+            e: Exception = KeyError(1)
+            print(type(e) is KeyError, type(e) is LookupError, type(e), type(e).__name__)
+            print(ValueError, repr(OSError), IOError is OSError)
+            print(issubclass(KeyError, LookupError), issubclass(LookupError, KeyError))
+            print(repr(make(ValueError, 'z')), repr(make(KeyError, 2)), repr(make(OSError, 'o')))
+            print(test(KeyError, KeyError()), test(IndexError, KeyError()), test(LookupError, 1))
+            c = ZeroDivisionError
+            print(repr(c(*['a', 'b'])), type(c()) is c)
+        "},
+    );
+}

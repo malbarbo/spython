@@ -475,7 +475,14 @@ impl<'a> Classes<'a> {
         let root = |id: usize| self.root(ClassId::new(id)).index();
         let objects = self.objects.as_ref().map(|objects| {
             let literals: Vec<Vec<Literal>> = (objects.classes.iter())
-                .map(|class| object_literals(*class, self.get(*class).name()))
+                .map(|class| {
+                    // Only a copy of a class of `exceptions.py` has an object.
+                    let module = match self.get(*class).copy {
+                        Some(_) => "builtins",
+                        None => "__main__",
+                    };
+                    object_literals(*class, self.get(*class).name(), module)
+                })
                 .collect();
             (objects.type_class, literals)
         });

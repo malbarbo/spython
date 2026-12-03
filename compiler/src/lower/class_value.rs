@@ -26,10 +26,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Returns `true` if `class` has an object of `Type` as its value,
     /// which a `class` statement of the program other than an `Enum` makes,
-    /// `false` otherwise.
+    /// as a copy of a class of `exceptions.py` has, `false` otherwise.
     pub(super) fn has_object(&self, class: ClassId) -> bool {
+        if self.in_prelude() {
+            return false;
+        }
         let declared = self.classes.borrow().get(class).statement.is_some();
-        declared && !self.in_prelude() && !self.is_enum(class) && self.copy_file(class).is_none()
+        let program = declared && !self.is_enum(class) && self.copy_file(class).is_none();
+        program || self.is_exception_copy(class)
     }
 
     /// Returns `true` if `class`, a class of the program, has a value,
@@ -86,6 +90,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         class: ClassId,
         exact: bool,
     ) -> Result<Expr, Error> {
+        if self.is_exception_copy(class) {
+            return self.exception_value_call(call, class, exact);
+        }
         if unpacks(call) {
             return self.run_time_class_value_call(call, class, exact);
         }
@@ -207,9 +214,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         })
     }
 
-    /// The class of the program that `value`, a class of the program, says
-    /// together with `exact`, when the value of `node` is one, and `None`
-    /// otherwise. A value of `type[A]` may hold a class that descends from
+    /// The class of the program or the copy of a class of `exceptions.py`
+    /// that `value`, a class value, says together with `exact`, when the
+    /// value of `node` is one, and `None` otherwise. A value of `type[A]` may hold a class that descends from
     /// `A`.
     pub(super) fn class_value_of(&self, node: &ast::Expr) -> Option<(ClassId, bool)> {
         if self.in_prelude() {
@@ -220,7 +227,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Shape::SubclassOf(class) => (class, false),
             _ => return None,
         };
-        let class = self.classes.borrow().ids.get(&class).copied()?;
+        let id = self.classes.borrow().ids.get(&class).copied();
+        let class = match id {
+            Some(id) => id,
+            None => self.exception_copy(&class)?,
+        };
         self.has_object(class).then_some((class, exact))
     }
 
@@ -636,6 +647,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// of `Builtins` of the prelude makes on the first read of the name. A
     /// global keeps it, so a later read skips the table.
     pub(super) fn builtin_object(&self, name: &str) -> Expr {
+        let exception = (self.prelude_unit("exceptions"))
+            .and_then(|unit| self.prelude_class_of(unit, name))
+            .filter(|class| self.is_exception_copy(*class));
+        if let Some(class) = exception {
+            return self.class_object(class);
+        }
         let rep = Rep::Object(self.type_class());
         let cached = self.classes.borrow().builtin_objects.get(name).copied();
         let func = match cached {
@@ -696,12 +713,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
         var
     }
 
-    /// The object of `Type` for `class`, a class of the program. The
-    /// object is a global that the module makes when it starts.
+    /// The object of `Type` for `class`, a class of the program or a copy
+    /// of a class of `exceptions.py`. The object is a global that the
+    /// module makes when it starts. A call of the object may make an
+    /// object of the copy.
     pub(super) fn class_object(&self, class: ClassId) -> Expr {
         let type_class = self.type_class();
+        let copy = self.is_exception_copy(class);
         let mut classes = self.classes.borrow_mut();
         classes.instantiated.insert(type_class);
+        if copy {
+            classes.instantiated.insert(class);
+        }
         let objects = classes.objects.get_or_insert_with(|| Objects {
             type_class,
             classes: Vec::new(),
@@ -717,12 +740,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
 }
 
 /// The value of each field of the object of `Type` for `class`, a class
-/// of the program named `name`.
-pub(super) fn object_literals(class: ClassId, name: &str) -> Vec<Literal> {
+/// named `name` of `module`.
+pub(super) fn object_literals(class: ClassId, name: &str, module: &str) -> Vec<Literal> {
     vec![
         Literal::Str(name.to_owned()),
         Literal::Str(name.to_owned()),
-        Literal::Str("__main__".to_owned()),
+        Literal::Str(module.to_owned()),
         Literal::ClassId { class, last: false },
         Literal::ClassId { class, last: true },
     ]
