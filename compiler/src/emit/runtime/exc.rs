@@ -43,6 +43,9 @@ pub(in crate::emit) struct Exceptions {
     /// without an argument when the text is null. [`Self::finish`] defines
     /// each one, once it knows the functions of the program.
     raises: RefCell<BTreeMap<Class, FuncIdx>>,
+    /// `(func (param (ref struct) i32))`, the type of [`Self::uncaught`],
+    /// of [`Self::reraise`] and of the function that adds a frame.
+    frame_type: TypeIdx,
     /// `(func (param i32))`, which raises the `OSError` of the error of
     /// WASI.
     os_error: FuncIdx,
@@ -153,6 +156,7 @@ impl Exceptions {
             tag,
             raise_type,
             raises,
+            frame_type,
             os_error,
             uncaught: m.reserve(frame_type),
             flush: host.flush,
@@ -192,7 +196,6 @@ impl Exceptions {
         } = raisable;
         self.news = news;
         let frame = self.frame;
-        let frame_type = m.func_type(&[PAYLOAD, ValType::I32], &[]);
         // The frame of the site goes before the frames of the functions
         // that the code at the site called.
         let mut f = FuncState::new(2);
@@ -207,7 +210,7 @@ impl Exceptions {
             .struct_get(ty, traceback)
             .struct_new(frame)
             .struct_set(ty, traceback);
-        let add_frame = m.add_func(frame_type, f.finish());
+        let add_frame = m.add_func(self.frame_type, f.finish());
 
         let mut f = FuncState::new(2);
         let (e, site) = (f.param(0), f.param(1));
