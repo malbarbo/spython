@@ -463,10 +463,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .get(i)
                     .and_then(|binding| binding.parameter_name.as_deref())
                     .and_then(|bound| {
-                        params
-                            .iter()
-                            .skip(first)
-                            .position(|param| param.takes_name() && param.name().as_str() == bound)
+                        params.iter().skip(first).position(|param| {
+                            param.kind.takes_name() && param.name().as_str() == bound
+                        })
                     })
                     .map(|param| param + first),
             };

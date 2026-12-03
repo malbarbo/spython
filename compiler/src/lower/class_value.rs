@@ -347,7 +347,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         .filter(|param| param.kind == ParamKind::PositionalOnly)
                         .count(),
                     positional: (params_of(method.def).skip(1))
-                        .filter(|param| param.takes_position())
+                        .filter(|param| param.kind.takes_position())
                         .map(param)
                         .collect(),
                     keyword: (params_of(method.def))

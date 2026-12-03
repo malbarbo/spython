@@ -4681,7 +4681,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn binds_by_method(&self, call: &ast::ExprCall, class: ClassId, method: Method<'a>) -> bool {
         let positional = params_of(method.def)
             .skip(1)
-            .filter(|param| param.takes_position());
+            .filter(|param| param.kind.takes_position());
         if call.arguments.keywords.is_empty() && call.arguments.args.len() >= positional.count() {
             return false;
         }

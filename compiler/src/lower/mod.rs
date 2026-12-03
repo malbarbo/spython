@@ -1628,7 +1628,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(param) = params_of(def).nth(MAX_PARAMS) {
             return Err(unsupported(&param, "a def with more than 1000 parameters"));
         }
-        let first = params_of(def).next().filter(|param| param.takes_position());
+        let first = params_of(def)
+            .next()
+            .filter(|param| param.kind.takes_position());
         if receiver.is_some() && first.is_none_or(|param| param.default().is_some()) {
             return Err(unsupported(&**parameters, "a method without self"));
         }
@@ -2741,14 +2743,6 @@ impl ParamKind {
 }
 
 impl<'a> Param<'a> {
-    fn takes_position(self) -> bool {
-        self.kind.takes_position()
-    }
-
-    fn takes_name(self) -> bool {
-        self.kind.takes_name()
-    }
-
     fn name(self) -> &'a ast::Identifier {
         self.param.name()
     }

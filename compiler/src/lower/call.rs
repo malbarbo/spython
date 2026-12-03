@@ -488,7 +488,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     keyword.arg.as_ref().and_then(|name| {
                         params_of(sig.def.expect("a call of a function with a def"))
                             .position(|param| {
-                                param.takes_name() && param.name().as_str() == name.as_str()
+                                param.kind.takes_name() && param.name().as_str() == name.as_str()
                             })
                             .or(keywords)
                     })
@@ -786,7 +786,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         .as_ref()
                         .expect("a keyword argument with a name");
                     let param = params_of(def).position(|param| {
-                        param.takes_name() && param.name().as_str() == name.as_str()
+                        param.kind.takes_name() && param.name().as_str() == name.as_str()
                     });
                     let slot = param
                         .and_then(|param| Some((values.get_mut(param)?, sig.params.get(param)?)));
