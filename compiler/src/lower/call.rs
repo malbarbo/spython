@@ -58,10 +58,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // The checker sees no function, and binds no argument, in a name
         // that the `def` has yet to bind.
         let target = call_target(self.model(), call);
-        if let Some(CallTarget::Constructor(class)) = &target {
-            let class = self.classes.borrow().ids.get(class).copied();
+        if let Some(CallTarget::Constructor(checker)) = &target {
+            let class = self.classes.borrow().ids.get(checker).copied();
             if let Some(class) = class {
                 return self.construct(call, name, class);
+            }
+            if let Some(copy) = self.exception_copy(checker) {
+                return self.new_exception(call, copy);
             }
             // The prelude makes an object of a copy of its own generic
             // class, whose type gives the copy.

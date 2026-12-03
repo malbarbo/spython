@@ -1,11 +1,14 @@
 //! The functions that create the exceptions of the classes of
 //! `exceptions.py` of the prelude.
 
+use ruff_python_ast as ast;
+use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::ClassId as CheckerClass;
 
-use super::Lowering;
+use super::binding::unpacks;
 use super::call::is_builtins;
 use super::class::{generated_call, param};
+use super::{Lowering, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ClassId, Expr, FuncId, Raising, Rep, Site, Stmt};
@@ -42,6 +45,47 @@ impl Lowering<'_, '_> {
         }
         let unit = self.prelude_unit("exceptions")?;
         self.prelude_class_of(unit, &class.name)
+    }
+
+    /// `call`, a call of `class`, a class of `exceptions.py`, which keeps
+    /// the arguments in `args`, as `BaseException_new` of CPython does.
+    /// CPython makes a subclass of `OSError` from two arguments or more,
+    /// and the compiler refuses them, as it refuses an argument by name.
+    pub(super) fn new_exception(
+        &self,
+        call: &ast::ExprCall,
+        class: ClassId,
+    ) -> Result<Expr, Error> {
+        if !call.arguments.keywords.is_empty() {
+            return Err(unsupported(call, "an exception with an argument by name"));
+        }
+        let os_error = self.exception_class(Class::OSError);
+        let args = &call.arguments.args;
+        if self.descends(class, os_error) && (args.len() > 1 || unpacks(call)) {
+            return Err(unsupported(call, "an OSError with more than one argument"));
+        }
+        let args = self.args_tuple(call)?;
+        self.classes.borrow_mut().instantiated.insert(class);
+        Ok(Expr::New {
+            class,
+            fields: vec![args],
+        })
+    }
+
+    /// The tuple of the arguments by place of `call`, as the `args` of an
+    /// exception.
+    pub(super) fn args_tuple(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let tuple = self.uniform_copy().expect("the class Tuple of the prelude");
+        let args = &call.arguments.args;
+        if args.iter().any(ast::Expr::is_starred_expr) {
+            let list = self.prelude_class_named("list", "List");
+            let list = self.list_of_items(list, args, self.site(call.range()))?;
+            return self.module_call(call, "tuple", "list_tuple", vec![list]);
+        }
+        let items = (args.iter())
+            .map(|arg| self.literal_item(arg, Rep::Uniform))
+            .collect::<Result<_, _>>()?;
+        Ok(self.copy_of_items(tuple, items))
     }
 
     /// The class `Raisable` of `exceptions.py`, the root of every exception.
