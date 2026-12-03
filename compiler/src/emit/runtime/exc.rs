@@ -231,6 +231,7 @@ impl Exceptions {
         // writes the count at the end of the run.
         let mut f = FuncState::new(2);
         let (e, site) = (f.param(0), f.param(1));
+        let object = f.local(ty.ref_to(false));
         let next = f.local(frame.ref_to(true));
         let last = f.local(ValType::I32);
         let count = f.local(ValType::I32);
@@ -247,6 +248,7 @@ impl Exceptions {
         f.ins()
             .local_get(e)
             .ref_cast(ty.heap_type(), false)
+            .local_tee(object)
             .struct_get(ty, traceback)
             .local_set(next)
             .i32_const(-1)
@@ -292,8 +294,7 @@ impl Exceptions {
         f.ins()
             .local_get(count)
             .call(self.repeated)
-            .local_get(e)
-            .ref_cast(ty.heap_type(), false)
+            .local_get(object)
             .call(last_line);
         str.write(&mut f);
         f.ins().i32_const('\n' as i32).call(host.write_char);
