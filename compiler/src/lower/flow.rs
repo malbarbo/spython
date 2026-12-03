@@ -251,20 +251,7 @@ pub(super) fn always_returns(body: &[ast::Stmt], never: &dyn Fn(&ast::Expr) -> b
 /// Returns `true` if `body` has a `break` of the loop whose body it is,
 /// `false` otherwise.
 fn breaks(body: &[ast::Stmt]) -> bool {
-    body.iter().any(|stmt| match stmt {
-        ast::Stmt::Break(_) => true,
-        ast::Stmt::If(i) => {
-            breaks(&i.body)
-                || i.elif_else_clauses
-                    .iter()
-                    .any(|clause| breaks(&clause.body))
-        }
-        // A `break` in the body of an inner loop leaves that loop, and one
-        // in its `else` leaves this one.
-        ast::Stmt::While(w) => breaks(&w.orelse),
-        ast::Stmt::For(f) => breaks(&f.orelse),
-        _ => false,
-    })
+    leaves(body, false)
 }
 
 /// Returns `true` if `target` is a tuple or a list of targets, which
@@ -440,11 +427,21 @@ pub(super) fn reads_of(body: &[ast::Stmt], name: &str) -> Vec<TextRange> {
 /// Returns `true` if `body`, the body of a loop, has a `break` or a
 /// `continue` of the loop, `false` otherwise.
 pub(super) fn jumps(body: &[ast::Stmt]) -> bool {
-    struct Jumps(bool);
-    impl<'a> Visitor<'a> for Jumps {
+    leaves(body, true)
+}
+
+/// Returns `true` if `body`, the body of a loop, has a `break` of the loop,
+/// or a `continue` of it when `continues`, `false` otherwise.
+fn leaves(body: &[ast::Stmt], continues: bool) -> bool {
+    struct Leaves {
+        continues: bool,
+        found: bool,
+    }
+    impl<'a> Visitor<'a> for Leaves {
         fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
             match stmt {
-                ast::Stmt::Break(_) | ast::Stmt::Continue(_) => self.0 = true,
+                ast::Stmt::Break(_) => self.found = true,
+                ast::Stmt::Continue(_) if self.continues => self.found = true,
                 // A jump in the body of an inner loop goes to that loop, and
                 // one in its `else` goes to this one.
                 ast::Stmt::For(ast::StmtFor { orelse, .. })
@@ -455,9 +452,12 @@ pub(super) fn jumps(body: &[ast::Stmt]) -> bool {
         }
         fn visit_expr(&mut self, _: &'a ast::Expr) {}
     }
-    let mut jumps = Jumps(false);
-    jumps.visit_body(body);
-    jumps.0
+    let mut leaves = Leaves {
+        continues,
+        found: false,
+    };
+    leaves.visit_body(body);
+    leaves.found
 }
 
 /// Returns `true` if `body` has a function, a class, a `lambda` or a
