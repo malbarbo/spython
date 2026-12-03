@@ -90,6 +90,11 @@ class IndexError(LookupError):
 class KeyError(LookupError):
     """The text of a `KeyError` is the `repr` of its key, which the code that raises it makes."""
 
+    def __repr__(self) -> str:
+        if len(self.args) == 0:
+            return "KeyError()"
+        return "KeyError(" + as_str(self.args[0]) + ")"
+
 
 class MemoryError(Exception):
     pass
