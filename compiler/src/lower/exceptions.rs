@@ -2,7 +2,7 @@
 //! `exceptions.py` of the prelude that the emitter raises.
 
 use super::Lowering;
-use super::class::param;
+use super::class::{generated_call, param};
 use crate::Error;
 use crate::cpython::Class;
 use crate::cpython::exception::EMITTED;
@@ -77,14 +77,7 @@ impl Lowering<'_, '_> {
         let new = self.exception_new(class);
         // The creation of the exception may trap for want of memory, and the
         // trap belongs to the site of the raise.
-        let value = Expr::Call {
-            func: new,
-            args: vec![text],
-            order: None,
-            rep: Rep::Object(root),
-            site: Some(site),
-            check: None,
-        };
+        let value = generated_call(new, vec![text], Rep::Object(root), site);
         Stmt::Raise { value, site }
     }
 }
