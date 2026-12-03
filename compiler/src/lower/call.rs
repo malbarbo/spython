@@ -768,10 +768,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         func: FuncId,
         sig: &Sig<'a, 'db>,
     ) -> Result<Expr, Error> {
-        let list = self.prelude_class_named("list", "List");
         let site = self.site(call.range());
-        let args = &call.arguments.args;
-        for arg in args {
+        for arg in &call.arguments.args {
             let value = match arg {
                 ast::Expr::Starred(starred) => &*starred.value,
                 arg => arg,
@@ -781,44 +779,31 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 self.class_conversion(class, false);
             }
         }
-        let mut stmts = Vec::new();
-        let (lone, mut positional) = match &args[..] {
-            [ast::Expr::Starred(starred)] => {
-                let value = self.expr(&starred.value)?;
-                (
-                    Some([(starred.value.range(), self.hold_value(&mut stmts, value))]),
-                    None,
-                )
-            }
-            _ => {
-                let positional = self.list_of_items(list, args, site)?;
-                (None, Some(read(self.hold(&mut stmts, positional))))
-            }
-        };
         let def = sig.def.expect("print with a def");
-        let mut values: Vec<Option<Expr>> = sig.params.iter().map(|_| None).collect();
-        for keyword in &call.arguments.keywords {
-            let name = keyword
-                .arg
-                .as_ref()
-                .expect("a keyword argument with a name");
-            let param = params_of(def)
-                .position(|param| param.takes_name() && param.name().as_str() == name.as_str());
-            let slot =
-                param.and_then(|param| Some((values.get_mut(param)?, sig.params.get(param)?)));
-            let Some((slot, rep)) = slot.filter(|(slot, _)| slot.is_none()) else {
-                return Err(unsupported(call, "a call with these arguments"));
-            };
-            let value = self.expr(&keyword.value)?;
-            let value = (self.coerce(value, *rep))
-                .ok_or_else(|| unsupported(&keyword.value, "an argument of this type"))?;
-            *slot = Some(read(self.hold(&mut stmts, value)));
-        }
-        if let Some(held) = lone {
-            let items = self.substituting(call, &held, || self.list_of_items(list, args, site))?;
-            positional = Some(items);
-        }
-        let positional = positional.expect("the arguments by place");
+        let mut stmts = Vec::new();
+        let (positional, values) =
+            self.arguments_by_place(call, &mut stmts, site, &mut |stmts| {
+                let mut values: Vec<Option<Expr>> = sig.params.iter().map(|_| None).collect();
+                for keyword in &call.arguments.keywords {
+                    let name = keyword
+                        .arg
+                        .as_ref()
+                        .expect("a keyword argument with a name");
+                    let param = params_of(def).position(|param| {
+                        param.takes_name() && param.name().as_str() == name.as_str()
+                    });
+                    let slot = param
+                        .and_then(|param| Some((values.get_mut(param)?, sig.params.get(param)?)));
+                    let Some((slot, rep)) = slot.filter(|(slot, _)| slot.is_none()) else {
+                        return Err(unsupported(call, "a call with these arguments"));
+                    };
+                    let value = self.expr(&keyword.value)?;
+                    let value = (self.coerce(value, *rep))
+                        .ok_or_else(|| unsupported(&keyword.value, "an argument of this type"))?;
+                    *slot = Some(read(self.hold(stmts, value)));
+                }
+                Ok(values)
+            })?;
         let tuple = self.module_call(call, "tuple", "list_tuple", vec![positional])?;
         let rep = *sig.params.first().expect("*values");
         let tuple = (self.coerce(tuple, rep))

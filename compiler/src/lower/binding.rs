@@ -122,9 +122,8 @@ impl<'a> Lowering<'a, '_> {
 
     /// The arguments by place of `call`, as a list, and the place of the
     /// `dict` of its arguments by name, which run at the end of `stmts`.
-    /// The arguments by place run first, then the arguments by name, as in
-    /// CPython. `name` gives the name of the function that the call calls,
-    /// with its module.
+    /// `name` gives the name of the function that the call calls, with its
+    /// module.
     pub(super) fn run_time_arguments(
         &self,
         call: &ast::ExprCall,
@@ -132,6 +131,22 @@ impl<'a> Lowering<'a, '_> {
         name: &dyn Fn() -> Expr,
         site: Site,
     ) -> Result<(Expr, (Place, Rep)), Error> {
+        self.arguments_by_place(call, stmts, site, &mut |stmts| {
+            self.keywords_of(call, stmts, name, site)
+        })
+    }
+
+    /// The arguments by place of `call`, as a list, and what `keywords`
+    /// gives for the arguments by name, which run at the end of `stmts`.
+    /// The arguments by place run first, then the arguments by name, as in
+    /// CPython.
+    pub(super) fn arguments_by_place<K>(
+        &self,
+        call: &ast::ExprCall,
+        stmts: &mut Vec<Stmt>,
+        site: Site,
+        keywords: &mut dyn FnMut(&mut Vec<Stmt>) -> Result<K, Error>,
+    ) -> Result<(Expr, K), Error> {
         let list = self.prelude_class_named("list", "List");
         let args = &call.arguments.args;
         // CPython makes the tuple of a lone `*xs` after the arguments by
@@ -140,7 +155,7 @@ impl<'a> Lowering<'a, '_> {
             [ast::Expr::Starred(starred)] => {
                 let value = self.expr(&starred.value)?;
                 let held = [(starred.value.range(), self.hold_value(stmts, value))];
-                let kw = self.keywords_of(call, stmts, name, site)?;
+                let kw = keywords(stmts)?;
                 let positional =
                     self.substituting(call, &held, || self.list_of_items(list, args, site))?;
                 (positional, kw)
@@ -148,7 +163,7 @@ impl<'a> Lowering<'a, '_> {
             _ => {
                 let positional = self.list_of_items(list, args, site)?;
                 let positional = read(self.hold(stmts, positional));
-                (positional, self.keywords_of(call, stmts, name, site)?)
+                (positional, keywords(stmts)?)
             }
         })
     }
