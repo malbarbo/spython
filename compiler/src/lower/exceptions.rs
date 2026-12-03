@@ -344,9 +344,11 @@ impl Lowering<'_, '_> {
         class: ClassId,
         method: Method<'_>,
     ) -> Result<(), Error> {
+        if !self.is_os_error(class) {
+            return Ok(());
+        }
         let init = self.method(self.raisable(), "__init__");
-        if !init.is_some_and(|init| std::ptr::eq(init.def, method.def)) || !self.is_os_error(class)
-        {
+        if !init.is_some_and(|init| std::ptr::eq(init.def, method.def)) {
             return Ok(());
         }
         if !self.has_own_init(class) {
