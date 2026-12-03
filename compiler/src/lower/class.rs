@@ -5572,8 +5572,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut reps = params.clone();
         reps.extend(args_tuple);
         fills.extend(args_tuple.map(|_| Fill::Required));
-        let func = self.reserve_with(reps.clone(), object, fills, true);
         let local = reps.len();
+        let func = self.reserve_with(reps, object, fills, true);
         let self_rep = *sig.params.first().expect("a method has self");
         let args = std::iter::once(widen(param(local, object), self_rep))
             .chain(params.iter().enumerate().map(|(i, rep)| param(i, *rep)))
