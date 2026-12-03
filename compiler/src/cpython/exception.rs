@@ -148,6 +148,8 @@ pub(crate) fn last_line(class: Class, text: &str) -> String {
 mod tests {
     use std::process::Command;
 
+    use ruff_python_ast as ast;
+
     use super::{Class, last_line};
 
     /// Writes, for each class that the arguments name, its base and the
@@ -193,5 +195,93 @@ for name in sys.argv[1:]:
         }
         assert_eq!(Class::of("spython"), None);
         assert_eq!(Class::of("BaseExceptionGroup"), None);
+    }
+
+    /// Writes, for each name of the builtins that the arguments give, the
+    /// name of its class and the name of the base of the class.
+    const BASES: &str = r#"
+import builtins, sys
+for name in sys.argv[1:]:
+    c = getattr(builtins, name)
+    print(name, c.__name__, c.__base__.__name__, sep="|")
+"#;
+
+    /// Each name of a class that `exceptions.py` of the prelude defines,
+    /// with the name of the class and of its base. `Raisable` and `spython`
+    /// stay out, and `BaseException` has `object` as base.
+    fn prelude_classes() -> Vec<(String, String, String)> {
+        let (_, source) = ::prelude::FILES
+            .iter()
+            .find(|(path, _)| *path == "exceptions.py")
+            .expect("exceptions.py in the prelude");
+        let body = ruff_python_parser::parse_module(source)
+            .expect("a prelude that parses")
+            .into_syntax()
+            .body;
+        let mut classes: Vec<(String, String, String)> = Vec::new();
+        for stmt in &body {
+            match stmt {
+                ast::Stmt::ClassDef(def) => {
+                    let base = match def.bases() {
+                        [ast::Expr::Name(base)] => base.id.as_str(),
+                        [] => continue,
+                        _ => panic!("{} has more than one base", def.name),
+                    };
+                    let base = if base == "Raisable" { "object" } else { base };
+                    let name = def.name.to_string();
+                    if name != "spython" {
+                        classes.push((name.clone(), name, base.to_owned()));
+                    }
+                }
+                ast::Stmt::Assign(assign) => {
+                    let ([ast::Expr::Name(alias)], ast::Expr::Name(class)) =
+                        (assign.targets.as_slice(), &*assign.value)
+                    else {
+                        panic!("an assignment other than an alias in exceptions.py");
+                    };
+                    let (_, _, base) = classes
+                        .iter()
+                        .find(|(name, _, _)| *name == class.id.as_str())
+                        .expect("an alias of a class before it");
+                    let entry = (alias.id.to_string(), class.id.to_string(), base.clone());
+                    classes.push(entry);
+                }
+                _ => {}
+            }
+        }
+        classes
+    }
+
+    #[test]
+    fn each_class_of_the_prelude_has_the_name_and_the_base_of_cpython() {
+        let ours = prelude_classes();
+        let python = std::env::var("PYTHON").unwrap_or_else(|_| "python3".to_owned());
+        let output = Command::new(python)
+            .args(["-c", BASES])
+            .args(ours.iter().map(|(name, _, _)| name))
+            .output()
+            .expect("python3 to run");
+        assert!(output.status.success(), "{output:?}");
+        let ours: Vec<String> = ours
+            .iter()
+            .map(|(name, class, base)| format!("{name}|{class}|{base}"))
+            .collect();
+        let theirs = String::from_utf8(output.stdout).expect("utf-8");
+        assert_eq!(ours, theirs.lines().collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn each_class_of_the_runtime_is_a_class_of_the_prelude_with_its_base() {
+        let prelude = prelude_classes();
+        for class in Class::ALL {
+            let base = class.base().map_or("object", Class::name);
+            assert!(
+                prelude
+                    .iter()
+                    .any(|(name, _, theirs)| name == class.name() && theirs == base),
+                "{} with base {base} is not in exceptions.py",
+                class.name()
+            );
+        }
     }
 }

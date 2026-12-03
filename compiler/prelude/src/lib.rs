@@ -14,6 +14,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("dict.py", include_str!("../python/dict.py")),
     ("doctest.py", include_str!("../python/doctest.py")),
     ("enum.py", include_str!("../python/enum.py")),
+    ("exceptions.py", include_str!("../python/exceptions.py")),
     ("float.py", include_str!("../python/float.py")),
     ("format.py", include_str!("../python/format.py")),
     ("int.py", include_str!("../python/int.py")),
