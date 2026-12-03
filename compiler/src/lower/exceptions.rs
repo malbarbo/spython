@@ -6,7 +6,7 @@ use super::class::{generated_call, param};
 use crate::Error;
 use crate::cpython::Class;
 use crate::cpython::exception::EMITTED;
-use crate::ir::{Expr, FuncId, Rep, Site, Stmt};
+use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
 
 impl Lowering<'_, '_> {
     /// Adds the function of [`Self::exception_new`] for each class of
@@ -21,6 +21,16 @@ impl Lowering<'_, '_> {
             .expect("last_line in exceptions.py"))
     }
 
+    /// The class `Raisable` of `exceptions.py`, the root of every exception.
+    pub(super) fn raisable(&self) -> ClassId {
+        if let Some(class) = self.raisable.get() {
+            return class;
+        }
+        let class = self.prelude_class_named("exceptions", "Raisable");
+        self.raisable.set(Some(class));
+        class
+    }
+
     /// The function `new_C(text: str | None) -> Raisable` that creates an
     /// exception of `class`, without an argument when `text` is `None`. The
     /// first call for the class creates the function. The function has no
@@ -31,7 +41,7 @@ impl Lowering<'_, '_> {
             return *func;
         }
         let object = self.prelude_class_named("exceptions", class.name());
-        let root = self.prelude_class_named("exceptions", "Raisable");
+        let root = self.raisable();
         let tuple = self.uniform_copy().expect("the class Tuple of the prelude");
         let func = self.reserve_quiet(vec![Rep::StrOrNone], Rep::Object(root));
         self.exception_news.borrow_mut().insert(class, func);
@@ -70,7 +80,7 @@ impl Lowering<'_, '_> {
     /// The `raise` of an exception of `class`, with `arg` as the text of its
     /// argument or without an argument, at `site`.
     pub(super) fn raise_stmt(&self, class: Class, arg: Option<Expr>, site: Site) -> Stmt {
-        let root = self.prelude_class_named("exceptions", "Raisable");
+        let root = self.raisable();
         let text = self
             .coerce(arg.unwrap_or(Expr::None), Rep::StrOrNone)
             .expect("a str or None as the text of an exception");

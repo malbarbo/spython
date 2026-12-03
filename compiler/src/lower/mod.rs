@@ -138,6 +138,7 @@ pub(crate) fn lower(
         ops: RefCell::new(Vec::new()),
         raises: Cell::new(false),
         exception_news: RefCell::new(BTreeMap::new()),
+        raisable: Cell::new(None),
         set_use: Cell::new(None),
         uniform_repr: Cell::new(false),
         identity: RefCell::new(Identity::Roots(Vec::new())),
@@ -220,7 +221,7 @@ pub(crate) fn lower(
         func.ordered = *ordered;
     }
     let raising = Raising {
-        root: lowering.prelude_class_named("exceptions", "Raisable"),
+        root: lowering.raisable(),
         limit: lowering.prelude_class_named("exceptions", Class::Limit.name()),
         last_line,
         news: lowering.exception_news.take(),
@@ -562,6 +563,8 @@ struct Lowering<'a, 'db> {
     /// The function that creates an exception of each class that the
     /// emitter raises, by the class.
     exception_news: RefCell<BTreeMap<Class, FuncId>>,
+    /// The class `Raisable` of `exceptions.py`, after its first use.
+    raisable: Cell<Option<ClassId>>,
     /// The range of the display of a `set` that a `for`, a comprehension
     /// or an `in` takes, with what takes it.
     set_use: Cell<Option<(TextRange, expr::SetUse)>>,
