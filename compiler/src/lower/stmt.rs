@@ -9,7 +9,6 @@ use super::flow::{Declared, imported_name, is_pattern};
 use super::special::is_not_implemented;
 use super::{Lowering, Substitute, dict_part, func_params, params_of, read, unsupported};
 use crate::Error;
-use crate::cpython::Class;
 use crate::ir::{ArithOp, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
 
 /// The modules that a program may import. No import runs code in the
@@ -373,8 +372,8 @@ impl<'a> Lowering<'a, '_> {
                 Ok(Some(Stmt::If {
                     cond: self.truth_of(&a.test)?,
                     then: Vec::new(),
-                    else_: vec![self.raise_stmt(
-                        Class::AssertionError,
+                    else_: vec![self.raise_object(
+                        self.prelude_class_named("exceptions", "AssertionError"),
                         arg,
                         self.site(a.test.range()),
                     )],
@@ -1024,27 +1023,29 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::Call(_) => return Err(unsupported(exc, "a raise with these arguments")),
             class => (class, &[][..]),
         };
-        let class = match expr_shape(self.model(), class) {
-            Some(Shape::Class(id)) if is_builtins(self.model().db(), id.file) => {
-                Class::of(&id.name)
-            }
-            _ => None,
-        };
         // CPython ends a loop over `map` or `filter` at a `StopIteration` of
         // their function, and the `next` of the prelude has no exception.
-        let Some(class) = class.filter(|&class| class != Class::StopIteration) else {
-            return Err(unsupported(exc, "a raise of this exception"));
+        let name = match expr_shape(self.model(), class) {
+            Some(Shape::Class(id))
+                if is_builtins(self.model().db(), id.file) && id.name != "StopIteration" =>
+            {
+                id.name
+            }
+            _ => return Err(unsupported(exc, "a raise of this exception")),
         };
+        let class = (self.prelude_unit("exceptions"))
+            .and_then(|unit| self.prelude_class_of(unit, &name))
+            .ok_or_else(|| unsupported(exc, "a raise of this exception"))?;
         let arg = match args {
             [] => None,
-            [arg] if class == Class::KeyError => {
+            [arg] if name == "KeyError" => {
                 let value = self.expr(arg)?;
                 Some(self.repr_of(value, arg, arg.range())?)
             }
             [arg] => Some(self.exception_arg(arg)?),
             _ => return Err(unsupported(exc, "a raise with these arguments")),
         };
-        Ok(self.raise_stmt(class, arg, self.site(r.range())))
+        Ok(self.raise_object(class, arg, self.site(r.range())))
     }
 
     fn return_(&self, r: &ast::StmtReturn) -> Result<Stmt, Error> {

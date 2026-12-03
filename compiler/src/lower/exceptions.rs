@@ -1,24 +1,33 @@
 //! The functions that create the exceptions of the classes of
-//! `exceptions.py` of the prelude that the emitter raises.
+//! `exceptions.py` of the prelude.
 
 use super::Lowering;
 use super::class::{generated_call, param};
 use crate::Error;
 use crate::cpython::Class;
-use crate::cpython::exception::EMITTED;
-use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
+use crate::ir::{ClassId, Expr, FuncId, Raising, Rep, Site, Stmt};
 
 impl Lowering<'_, '_> {
-    /// Adds the function of [`Self::exception_new`] for each class of
-    /// [`EMITTED`], and gives `last_line` of `exceptions.py`, which the
-    /// emitter calls for the last line of a traceback.
-    pub(super) fn emitted_exceptions(&self) -> Result<FuncId, Error> {
-        for class in EMITTED {
-            self.exception_new(*class);
-        }
-        Ok(self
+    /// What the emitter needs of `exceptions.py` to raise an exception of
+    /// each [`Class`] and to write the last line of a traceback.
+    pub(super) fn emitted_exceptions(&self) -> Result<Raising, Error> {
+        let news = (Class::ALL.iter())
+            .map(|class| (*class, self.exception_new(self.exception_class(*class))))
+            .collect();
+        let last_line = self
             .prelude_named("exceptions", "last_line")?
-            .expect("last_line in exceptions.py"))
+            .expect("last_line in exceptions.py");
+        Ok(Raising {
+            root: self.raisable(),
+            limit: self.exception_class(Class::Limit),
+            last_line,
+            news,
+        })
+    }
+
+    /// The class of `exceptions.py` of the prelude that `class` names.
+    pub(super) fn exception_class(&self, class: Class) -> ClassId {
+        self.prelude_class_named("exceptions", class.name())
     }
 
     /// The class `Raisable` of `exceptions.py`, the root of every exception.
@@ -36,15 +45,14 @@ impl Lowering<'_, '_> {
     /// first call for the class creates the function. The function has no
     /// frame and no test of the depth of the calls, so the emitter may call
     /// it to raise a `RecursionError` at the limit.
-    pub(super) fn exception_new(&self, class: Class) -> FuncId {
-        if let Some(func) = self.exception_news.borrow().get(&class) {
+    pub(super) fn exception_new(&self, object: ClassId) -> FuncId {
+        if let Some(func) = self.exception_news.borrow().get(&object) {
             return *func;
         }
-        let object = self.prelude_class_named("exceptions", class.name());
         let root = self.raisable();
         let tuple = self.uniform_copy().expect("the class Tuple of the prelude");
         let func = self.reserve_quiet(vec![Rep::StrOrNone], Rep::Object(root));
-        self.exception_news.borrow_mut().insert(class, func);
+        self.exception_news.borrow_mut().insert(object, func);
         self.classes.borrow_mut().instantiated.insert(object);
         let text = || param(0, Rep::StrOrNone);
         let arg = Expr::Narrow {
@@ -80,11 +88,18 @@ impl Lowering<'_, '_> {
     /// The `raise` of an exception of `class`, with `arg` as the text of its
     /// argument or without an argument, at `site`.
     pub(super) fn raise_stmt(&self, class: Class, arg: Option<Expr>, site: Site) -> Stmt {
+        self.raise_object(self.exception_class(class), arg, site)
+    }
+
+    /// The `raise` of an exception of `object`, a class of `exceptions.py`,
+    /// with `arg` as the text of its argument or without an argument, at
+    /// `site`.
+    pub(super) fn raise_object(&self, object: ClassId, arg: Option<Expr>, site: Site) -> Stmt {
         let root = self.raisable();
         let text = self
             .coerce(arg.unwrap_or(Expr::None), Rep::StrOrNone)
             .expect("a str or None as the text of an exception");
-        let new = self.exception_new(class);
+        let new = self.exception_new(object);
         // The creation of the exception may trap for want of memory, and the
         // trap belongs to the site of the raise.
         let value = generated_call(new, vec![text], Rep::Object(root), site);

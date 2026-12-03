@@ -1,11 +1,13 @@
-//! The classes of the builtin exceptions, and an exception as its class
-//! and the text of its argument.
+//! The classes of the builtin exceptions that the emitter raises, and an
+//! exception as its class and the text of its argument.
 
-/// Declares each class with its base, a base before the classes that
-/// derive from it.
+/// Declares each class.
 macro_rules! classes {
-    ($($name:ident: $base:expr,)*) => {
-        /// A class of exception of CPython.
+    ($($name:ident,)*) => {
+        /// A class of exception that the emitter raises by itself, from a
+        /// [`Message`], from a test of the IR or from an error of WASI. The
+        /// class of the same name in `exceptions.py` of the prelude
+        /// defines it.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
         pub(crate) enum Class {
             $($name,)*
@@ -16,8 +18,7 @@ macro_rules! classes {
         }
 
         impl Class {
-            #[cfg(test)]
-            const ALL: &[Class] = &[$(Class::$name,)*];
+            pub const ALL: &[Class] = &[$(Class::$name,)* Class::Limit];
 
             /// The name of the class in a traceback.
             pub fn name(self) -> &'static str {
@@ -26,121 +27,31 @@ macro_rules! classes {
                     Class::Limit => "spython",
                 }
             }
-
-            /// The class that the builtins name `name`, when a `raise`
-            /// with at most one argument, a `str`, writes the traceback
-            /// that the compiler writes for it.
-            pub fn of(name: &str) -> Option<Class> {
-                match name {
-                    $(stringify!($name) => Some(Class::$name),)*
-                    _ => None,
-                }
-            }
-
-            /// The class that this one derives from.
-            #[cfg(test)]
-            pub fn base(self) -> Option<Class> {
-                use Class::*;
-                match self {
-                    $($name => $base,)*
-                    Limit => None,
-                }
-            }
         }
     };
 }
 
-// The builtins have more classes. An exception group, `KeyboardInterrupt`
-// and `SystemExit` do not end the program with the usual traceback,
-// `SyntaxError` and the classes that derive from it write the place of the
-// error, and the three errors of Unicode take five arguments. The text of a
-// `KeyError` is the `repr` of its argument, which CPython writes.
 classes! {
-    BaseException: None,
-    GeneratorExit: Some(BaseException),
-    Exception: Some(BaseException),
-    ArithmeticError: Some(Exception),
-    FloatingPointError: Some(ArithmeticError),
-    OverflowError: Some(ArithmeticError),
-    ZeroDivisionError: Some(ArithmeticError),
-    AssertionError: Some(Exception),
-    AttributeError: Some(Exception),
-    BufferError: Some(Exception),
-    EOFError: Some(Exception),
-    ImportError: Some(Exception),
-    ModuleNotFoundError: Some(ImportError),
-    LookupError: Some(Exception),
-    IndexError: Some(LookupError),
-    KeyError: Some(LookupError),
-    MemoryError: Some(Exception),
-    NameError: Some(Exception),
-    UnboundLocalError: Some(NameError),
-    OSError: Some(Exception),
-    BlockingIOError: Some(OSError),
-    ChildProcessError: Some(OSError),
-    ConnectionError: Some(OSError),
-    BrokenPipeError: Some(ConnectionError),
-    ConnectionAbortedError: Some(ConnectionError),
-    ConnectionRefusedError: Some(ConnectionError),
-    ConnectionResetError: Some(ConnectionError),
-    FileExistsError: Some(OSError),
-    FileNotFoundError: Some(OSError),
-    InterruptedError: Some(OSError),
-    IsADirectoryError: Some(OSError),
-    NotADirectoryError: Some(OSError),
-    PermissionError: Some(OSError),
-    ProcessLookupError: Some(OSError),
-    TimeoutError: Some(OSError),
-    ReferenceError: Some(Exception),
-    RuntimeError: Some(Exception),
-    NotImplementedError: Some(RuntimeError),
-    PythonFinalizationError: Some(RuntimeError),
-    RecursionError: Some(RuntimeError),
-    StopAsyncIteration: Some(Exception),
-    StopIteration: Some(Exception),
-    SystemError: Some(Exception),
-    TypeError: Some(Exception),
-    ValueError: Some(Exception),
-    UnicodeError: Some(ValueError),
-    Warning: Some(Exception),
-    BytesWarning: Some(Warning),
-    DeprecationWarning: Some(Warning),
-    EncodingWarning: Some(Warning),
-    FutureWarning: Some(Warning),
-    ImportWarning: Some(Warning),
-    PendingDeprecationWarning: Some(Warning),
-    ResourceWarning: Some(Warning),
-    RuntimeWarning: Some(Warning),
-    SyntaxWarning: Some(Warning),
-    UnicodeWarning: Some(Warning),
-    UserWarning: Some(Warning),
+    AttributeError,
+    IndexError,
+    MemoryError,
+    NameError,
+    UnboundLocalError,
+    OverflowError,
+    ZeroDivisionError,
+    RecursionError,
+    TypeError,
+    ValueError,
+    OSError,
+    BlockingIOError,
+    BrokenPipeError,
+    FileExistsError,
+    FileNotFoundError,
+    InterruptedError,
+    IsADirectoryError,
+    NotADirectoryError,
+    PermissionError,
 }
-
-/// The classes whose exceptions the emitter raises by itself, from a
-/// [`Message`], from a test of the IR or from an error of WASI. Each
-/// program has the function that creates an exception of each of them.
-pub(crate) const EMITTED: &[Class] = &[
-    Class::Limit,
-    Class::AttributeError,
-    Class::IndexError,
-    Class::MemoryError,
-    Class::NameError,
-    Class::UnboundLocalError,
-    Class::OverflowError,
-    Class::ZeroDivisionError,
-    Class::RecursionError,
-    Class::TypeError,
-    Class::ValueError,
-    Class::OSError,
-    Class::BlockingIOError,
-    Class::BrokenPipeError,
-    Class::FileExistsError,
-    Class::FileNotFoundError,
-    Class::InterruptedError,
-    Class::IsADirectoryError,
-    Class::NotADirectoryError,
-    Class::PermissionError,
-];
 
 /// An exception of `class` whose argument has `text`, which is empty for
 /// an exception without an argument.
@@ -177,58 +88,45 @@ mod tests {
 
     use ruff_python_ast as ast;
 
-    use super::{Class, EMITTED, last_line};
+    use super::{Class, last_line};
 
-    /// Writes, for each class that the arguments name, its base and the
-    /// last line of the traceback of an exception without an argument, of
-    /// one with an empty `str` and of one with a `str`.
+    /// Writes, for each class that the arguments name, the last line of the
+    /// traceback of an exception without an argument, of one with an empty
+    /// `str` and of one with a `str`.
     const DRIVER: &str = r#"
 import builtins, sys, traceback
 for name in sys.argv[1:]:
     c = getattr(builtins, name)
     last = [traceback.format_exception_only(e)[-1].rstrip("\n") for e in (c(), c(""), c("a b"))]
-    print(name, c.__base__.__name__, *last, sep="|")
+    print(name, *last, sep="|")
 "#;
 
-    #[test]
-    fn each_class_has_the_base_and_the_last_line_of_cpython() {
+    /// Runs `script` in CPython with `args` and gives the lines of its
+    /// standard output.
+    fn cpython(script: &str, args: impl IntoIterator<Item = String>) -> Vec<String> {
         let python = std::env::var("PYTHON").unwrap_or_else(|_| "python3".to_owned());
         let output = Command::new(python)
-            .args(["-c", DRIVER])
-            .args(Class::ALL.iter().map(|class| class.name()))
+            .args(["-c", script])
+            .args(args)
             .output()
             .expect("python3 to run");
         assert!(output.status.success(), "{output:?}");
-        let ours: Vec<String> = Class::ALL
-            .iter()
+        let stdout = String::from_utf8(output.stdout).expect("utf-8");
+        stdout.lines().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn each_class_has_the_last_line_of_cpython() {
+        let classes = Class::ALL.iter().filter(|class| **class != Class::Limit);
+        let ours: Vec<String> = classes
+            .clone()
             .map(|class| {
-                let base = class.base().map_or("object", Class::name);
-                let texts = match class {
-                    Class::KeyError => ["", "''", "'a b'"],
-                    _ => ["", "", "a b"],
-                };
-                let lines = texts.map(|text| last_line(*class, text));
-                format!("{}|{base}|{}", class.name(), lines.join("|"))
+                let lines = ["", "", "a b"].map(|text| last_line(*class, text));
+                format!("{}|{}", class.name(), lines.join("|"))
             })
             .collect();
-        let theirs = String::from_utf8(output.stdout).expect("utf-8");
-        assert_eq!(ours, theirs.lines().collect::<Vec<_>>());
-    }
-
-    #[test]
-    fn the_emitter_raises_the_class_of_each_error_of_wasi() {
-        for (_, class, _) in crate::cpython::OS_ERRORS {
-            assert!(EMITTED.contains(&class), "{class:?}");
-        }
-    }
-
-    #[test]
-    fn a_class_has_the_name_that_names_it() {
-        for class in Class::ALL {
-            assert_eq!(Class::of(class.name()), Some(*class));
-        }
-        assert_eq!(Class::of("spython"), None);
-        assert_eq!(Class::of("BaseExceptionGroup"), None);
+        let theirs = cpython(DRIVER, classes.map(|class| class.name().to_owned()));
+        assert_eq!(ours, theirs);
     }
 
     /// Writes, for each name of the builtins that the arguments give, the
@@ -241,8 +139,8 @@ for name in sys.argv[1:]:
 "#;
 
     /// Each name of a class that `exceptions.py` of the prelude defines,
-    /// with the name of the class and of its base. `Raisable` and `spython`
-    /// stay out, and `BaseException` has `object` as base.
+    /// with the name of the class and of its base. `Raisable` stays out,
+    /// and `BaseException` has `object` as base.
     fn prelude_classes() -> Vec<(String, String, String)> {
         let (_, source) = ::prelude::FILES
             .iter()
@@ -263,9 +161,7 @@ for name in sys.argv[1:]:
                     };
                     let base = if base == "Raisable" { "object" } else { base };
                     let name = def.name.to_string();
-                    if name != "spython" {
-                        classes.push((name.clone(), name, base.to_owned()));
-                    }
+                    classes.push((name.clone(), name, base.to_owned()));
                 }
                 ast::Stmt::Assign(assign) => {
                     let ([ast::Expr::Name(alias)], ast::Expr::Name(class)) =
@@ -289,31 +185,21 @@ for name in sys.argv[1:]:
     #[test]
     fn each_class_of_the_prelude_has_the_name_and_the_base_of_cpython() {
         let ours = prelude_classes();
-        let python = std::env::var("PYTHON").unwrap_or_else(|_| "python3".to_owned());
-        let output = Command::new(python)
-            .args(["-c", BASES])
-            .args(ours.iter().map(|(name, _, _)| name))
-            .output()
-            .expect("python3 to run");
-        assert!(output.status.success(), "{output:?}");
-        let ours: Vec<String> = ours
-            .iter()
+        let builtins = ours.iter().filter(|(name, _, _)| name != "spython");
+        let theirs = cpython(BASES, builtins.clone().map(|(name, _, _)| name.clone()));
+        let ours: Vec<String> = builtins
             .map(|(name, class, base)| format!("{name}|{class}|{base}"))
             .collect();
-        let theirs = String::from_utf8(output.stdout).expect("utf-8");
-        assert_eq!(ours, theirs.lines().collect::<Vec<_>>());
+        assert_eq!(ours, theirs);
     }
 
     #[test]
-    fn each_class_of_the_runtime_is_a_class_of_the_prelude_with_its_base() {
+    fn each_class_of_the_emitter_is_a_class_of_the_prelude() {
         let prelude = prelude_classes();
         for class in Class::ALL {
-            let base = class.base().map_or("object", Class::name);
             assert!(
-                prelude
-                    .iter()
-                    .any(|(name, _, theirs)| name == class.name() && theirs == base),
-                "{} with base {base} is not in exceptions.py",
+                prelude.iter().any(|(name, _, _)| name == class.name()),
+                "{} is not in exceptions.py",
                 class.name()
             );
         }

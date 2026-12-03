@@ -37,7 +37,7 @@ mod unpack;
 mod vars;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use ruff_db::files::File;
@@ -52,12 +52,10 @@ use ty_python_semantic::types::lowering::{
 };
 use ty_python_semantic::{Db, HasType, SemanticModel};
 
-use crate::cpython::Class;
 use crate::cpython::traceback::{self, FileLines};
 use crate::ir::{
     ArrayId, ArrayType, Binding, Capture, ClassId, Expr, Func, FuncId, FuncType, FuncTypeId,
-    Identity, Import, ImportId, Place, Program, Raising, Rep, Site, SiteFrame, Stmt, ValueKind,
-    Var, VarId,
+    Identity, Import, ImportId, Place, Program, Rep, Site, SiteFrame, Stmt, ValueKind, Var, VarId,
 };
 use crate::{Docstring, Error, Options, Unsupported};
 use capture::Captures;
@@ -137,7 +135,7 @@ pub(crate) fn lower(
         types: RefCell::new(Vec::new()),
         ops: RefCell::new(Vec::new()),
         raises: Cell::new(false),
-        exception_news: RefCell::new(BTreeMap::new()),
+        exception_news: RefCell::new(HashMap::new()),
         raisable: Cell::new(None),
         set_use: Cell::new(None),
         uniform_repr: Cell::new(false),
@@ -158,7 +156,7 @@ pub(crate) fn lower(
         .borrow_mut()
         .extend(global_names(suite).into_iter().map(str::to_owned));
     lowering.declare_vars(&Bindings::of(suite))?;
-    let last_line = lowering.emitted_exceptions()?;
+    let raising = lowering.emitted_exceptions()?;
     let body = lowering.body(suite)?;
     let tests = match &lowering.tests {
         Some(_) => Some(lowering.tests_driver()?),
@@ -220,12 +218,6 @@ pub(crate) fn lower(
     for (func, ordered) in funcs.iter_mut().zip(&lowering.funcs.borrow().ordered) {
         func.ordered = *ordered;
     }
-    let raising = Raising {
-        root: lowering.raisable(),
-        limit: lowering.prelude_class_named("exceptions", Class::Limit.name()),
-        last_line,
-        news: lowering.exception_news.take(),
-    };
     Ok(Program {
         body,
         tests,
@@ -560,9 +552,9 @@ struct Lowering<'a, 'db> {
     /// Whether the code of the function of the prelude that the lowering
     /// is in has an instruction that may raise.
     raises: Cell<bool>,
-    /// The function that creates an exception of each class that the
-    /// emitter raises, by the class.
-    exception_news: RefCell<BTreeMap<Class, FuncId>>,
+    /// The function that creates an exception of each class of
+    /// `exceptions.py` that the program raises, by the class.
+    exception_news: RefCell<HashMap<ClassId, FuncId>>,
     /// The class `Raisable` of `exceptions.py`, after its first use.
     raisable: Cell<Option<ClassId>>,
     /// The range of the display of a `set` that a `for`, a comprehension
