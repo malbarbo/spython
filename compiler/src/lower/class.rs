@@ -1603,25 +1603,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 if matches!(declared.kind, Kind::Enum | Kind::Tuple) || declared.copy.is_some() {
                     continue;
                 }
-                // A copy of the prelude, as a class of `exceptions.py`, has
-                // fields without defaults or options.
                 let base = declared.base.map(|base| {
                     let base = classes.get(base);
-                    let count = base.fields.len();
-                    let mut defaults = base.defaults.clone();
-                    defaults.resize(count, None);
-                    let mut field_options = base.field_options.clone();
-                    field_options.resize_with(count, FieldOptions::default);
-                    let mut shapes = base.shapes.clone();
-                    shapes.resize(count, Shape::Any);
-                    let mut optional = base.optional.clone();
-                    optional.resize(count, false);
                     (
                         base.fields.clone(),
-                        defaults,
-                        field_options,
-                        shapes,
-                        optional,
+                        base.defaults.clone(),
+                        base.field_options.clone(),
+                        base.shapes.clone(),
+                        base.optional.clone(),
                     )
                 });
                 (
@@ -1637,6 +1626,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let (mut fields, mut defaults, mut field_options, mut shapes, mut optional) =
                 base.unwrap_or_default();
             let inherited = fields.len();
+            // A copy of the prelude, as a class of `exceptions.py`, has
+            // fields without defaults or options.
+            defaults.resize(inherited, None);
+            field_options.resize_with(inherited, FieldOptions::default);
+            shapes.resize(inherited, Shape::Any);
+            optional.resize(inherited, false);
             for (name, shape) in checked {
                 let node = annotation_of(def, &name);
                 let rep = self
