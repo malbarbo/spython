@@ -93,10 +93,7 @@ impl Lowering<'_, '_> {
     ) -> Result<Expr, Error> {
         let rep = Rep::Object(class);
         let bare = args.is_none();
-        let (args, many) = args.unwrap_or_else(|| {
-            let tuple = self.uniform_copy();
-            (self.copy_of_items(tuple, Vec::new()), false)
-        });
+        let (args, many) = args.unwrap_or_else(|| (self.empty_args(), false));
         if many && self.is_os_error(class) {
             return Err(unsupported(node, OS_ERROR_ARGS));
         }
@@ -255,8 +252,7 @@ impl Lowering<'_, '_> {
         class: ClassId,
     ) -> Result<Expr, Error> {
         self.classes.borrow_mut().instantiated.insert(class);
-        let tuple = self.uniform_copy();
-        let args = self.copy_of_items(tuple, Vec::new());
+        let args = self.empty_args();
         if !self.has_own_init(class) {
             let mut stmts = Vec::new();
             let object = self.hold(&mut stmts, Expr::Empty(class));
@@ -392,6 +388,11 @@ impl Lowering<'_, '_> {
             })
             .collect::<Result<_, _>>()?;
         Ok(self.copy_of_items(tuple, items))
+    }
+
+    /// The `args` of an exception made without arguments.
+    pub(super) fn empty_args(&self) -> Expr {
+        self.copy_of_items(self.uniform_copy(), Vec::new())
     }
 
     /// Notes an assignment to the field `name` of an object of `class`. An
