@@ -1071,7 +1071,8 @@ impl<'a> Lowering<'a, '_> {
             }
             // A builtin class that `exceptions.py` does not define.
             (Some(Shape::Class(id) | Shape::SubclassOf(id)), _)
-                if is_builtins(self.model().db(), id.file) =>
+                if is_builtins(self.model().db(), id.file)
+                    && self.exception_copy(&id).is_none() =>
             {
                 return Err(refused());
             }

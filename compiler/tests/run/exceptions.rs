@@ -218,6 +218,15 @@ fn a_raise_takes_a_class_a_class_value_or_an_object() {
             "},
         ),
         (
+            "a_call_of_a_class_value",
+            indoc! {"
+                def fail(c: type[Exception]) -> None:
+                    raise c('x', 1)
+
+                fail(ValueError)
+            "},
+        ),
+        (
             "an_object_of_a_function",
             indoc! {"
                 def make(x: int) -> Exception:
@@ -238,7 +247,14 @@ fn a_raise_takes_a_class_a_class_value_or_an_object() {
 /// has no exception to end a loop over `map` with.
 #[test]
 fn a_raise_refuses_a_stop_iteration() {
-    for source in ["raise StopIteration\n", "e = StopIteration()\nraise e\n"] {
+    for source in [
+        "raise StopIteration\n",
+        "e = StopIteration()\nraise e\n",
+        indoc! {"
+            def fail(c: type[StopIteration]) -> None:
+                raise c('x')
+        "},
+    ] {
         assert_eq!(unsupported(source), "a raise of this exception");
     }
 }
