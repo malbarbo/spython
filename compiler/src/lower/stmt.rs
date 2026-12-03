@@ -155,8 +155,12 @@ impl<'a> Lowering<'a, '_> {
 
     fn stmt(&self, stmt: &'a ast::Stmt) -> Result<Option<Stmt>, Error> {
         match stmt {
-            // An example of a docstring writes `Ellipsis`.
-            ast::Stmt::Expr(e) if e.value.is_ellipsis_literal_expr() && !self.in_doctest() => {
+            // An example of a docstring writes `Ellipsis` or the `repr` of a
+            // `str`. Elsewhere the statement does nothing, as a docstring.
+            ast::Stmt::Expr(e)
+                if (e.value.is_ellipsis_literal_expr() || e.value.is_string_literal_expr())
+                    && !self.in_doctest() =>
+            {
                 Ok(None)
             }
             ast::Stmt::Expr(e) => {
