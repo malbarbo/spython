@@ -966,12 +966,30 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if rep == Rep::Str {
             return Ok(self.leaf_str(leaf, value));
         }
-        let shape = expr_shape(self.model(), node);
-        let classes = move |this: &Self| this.classes_of(rep, || shape.clone());
-        let found = self.reading_classes(|| classes(self));
-        if let (Rep::Object(_), [class]) = (rep, &*found.0) {
-            return Ok(self.leaf_class(leaf, *class, value));
+        if let Rep::Object(class) = rep
+            && !self.has_subclass(class)
+        {
+            return Ok(self.leaf_class(leaf, class, value));
         }
+        let shape = expr_shape(self.model(), node);
+        // Only an object of a class that the program makes reaches the
+        // test, and the late function sees a class that the program makes
+        // later.
+        let classes = move |this: &Self| {
+            let classes = this.classes_of(rep, || shape.clone());
+            match rep {
+                Rep::Object(_) | Rep::ObjectOrNone(_) => {
+                    this.reads_classes.set(true);
+                    let made = this.made_classes();
+                    classes
+                        .into_iter()
+                        .filter(|class| made.contains(class))
+                        .collect()
+                }
+                _ => classes,
+            }
+        };
+        let found = self.reading_classes(|| classes(self));
         let ret = match leaf {
             Leaf::Name => Rep::Str,
             Leaf::Object => Rep::Object(self.type_class()),
