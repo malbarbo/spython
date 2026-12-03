@@ -1504,6 +1504,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             "as_int" => arg().map(|value| self.as_rep(*value, Rep::Int)),
             "as_float" => arg().map(|value| self.as_rep(*value, Rep::Float)),
             "as_str" => arg().map(|value| self.as_rep(*value, Rep::Str)),
+            "arg_str" => {
+                let value = arg().expect("arg_str has an argument");
+                return self.arg_str(call, *value);
+            }
             "hash_of" => {
                 let arg = arg().expect("hash_of has an argument");
                 return self.hash_value(call, *arg, Site::NONE);

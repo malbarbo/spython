@@ -67,3 +67,44 @@ fn a_call_of_an_exception_class_refuses_these_arguments() {
         );
     }
 }
+
+/// `str` and `repr` of an exception write its arguments as CPython does,
+/// the one argument alone and the tuple of more than one.
+#[test]
+fn an_exception_writes_each_argument() {
+    same_as_cpython(
+        "an_exception_writes_each_argument",
+        indoc! {"
+            print(ValueError(), ValueError('a'), ValueError(1), ValueError(1, 'a', None))
+            print(repr(ValueError()), repr(ValueError('a')), repr(ValueError(1.5)))
+            print(repr(ValueError(1, 'a', None)), repr(ValueError((1, 2))))
+            print(ValueError((1, 2)), ValueError([1, 'x']), ValueError(''))
+            print([ValueError('x'), TypeError(2, 3)])
+        "},
+    );
+}
+
+/// The `str` of an exception converts any argument once a program creates
+/// one exception with an argument that is not a `str`, wherever it does.
+#[test]
+fn an_exception_writes_its_arguments_in_any_program() {
+    for (name, source) in [
+        (
+            "only_str_arguments",
+            "print(ValueError('a'), ValueError())\n",
+        ),
+        ("two_str_arguments", "print(ValueError('a', 'b'))\n"),
+        ("unpacked_arguments", "print(ValueError(*['a', 'b']))\n"),
+        (
+            "an_int_argument_in_a_function",
+            indoc! {"
+                def error(x: int) -> ValueError:
+                    return ValueError(x)
+
+                print(ValueError('a'), error(3))
+            "},
+        ),
+    ] {
+        same_as_cpython(name, source);
+    }
+}

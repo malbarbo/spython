@@ -135,12 +135,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The count of late functions, of classes, and of classes whose
-    /// objects the program makes. The classes that the code of a late
-    /// function tests depend on nothing else, and each count only grows.
-    fn late_state(&self) -> (usize, usize, usize) {
+    /// objects the program makes, together with [`Self::any_args`]. The
+    /// code of a late function depends on nothing else, each count only
+    /// grows, and the flag only turns on.
+    fn late_state(&self) -> (usize, usize, usize, bool) {
         let classes = self.classes.borrow();
         let late = self.late.borrow().len();
-        (late, classes.list.len(), classes.instantiated.len())
+        let any_args = self.any_args.get();
+        (
+            late,
+            classes.list.len(),
+            classes.instantiated.len(),
+            any_args,
+        )
     }
 
     /// Writes again the code of each late function whose classes changed.

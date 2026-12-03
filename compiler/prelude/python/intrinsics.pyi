@@ -95,6 +95,11 @@ def as_float[T](x: T) -> float:
 def as_str[T](x: T) -> str:
     """`x`, which `kind_of` found to be a `str`."""
 
+def arg_str(x: object) -> str:
+    """The `str` of `x`, an argument of an exception or the tuple of the arguments. The program
+    gets the `str` of any value only when it creates an exception with an argument that is not a
+    `str` or with more than one argument."""
+
 def exact[T](x: T, other: object) -> T | None:
     """`other` as a value of the type of `x`, an object, when the class of `other` is exactly the
     class of `x`, and `None` otherwise. `x` has no effect."""

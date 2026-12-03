@@ -143,10 +143,11 @@ pub(crate) fn lower(
         converting: Cell::new(None),
         converts: Cell::new(false),
         object_str: Cell::new(false),
+        any_args: Cell::new(false),
         annotation: Cell::new(None),
         uniform_hash: Cell::new(None),
         late: RefCell::new(Vec::new()),
-        late_seen: Cell::new((0, 0, 0)),
+        late_seen: Cell::new((0, 0, 0, false)),
         reads_classes: Cell::new(false),
         program_node: Cell::new(None),
     };
@@ -575,6 +576,10 @@ struct Lowering<'a, 'db> {
     /// `object`, which may be an object of a copy that the lowering makes
     /// later.
     object_str: Cell<bool>,
+    /// Whether the program creates an exception with an argument that is
+    /// not a `str` or with more than one argument, whose `str` needs the
+    /// `str` of any value.
+    any_args: Cell<bool>,
     /// The file and the range of the value of the annotated assignment of
     /// the prelude that the lowering is in, when the value is a call, with
     /// the rep of its annotation. The checker gives no type to a call of
@@ -588,7 +593,7 @@ struct Lowering<'a, 'db> {
     /// program.
     late: RefCell<Vec<late::Late<'a, 'db>>>,
     /// What [`Lowering::define_late`] saw when it last ran.
-    late_seen: Cell<(usize, usize, usize)>,
+    late_seen: Cell<(usize, usize, usize, bool)>,
     /// Whether the lowering read the list of all the classes, which
     /// [`Lowering::reading_classes`] tells.
     reads_classes: Cell<bool>,

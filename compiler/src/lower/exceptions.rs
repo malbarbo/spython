@@ -3,7 +3,7 @@
 
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
-use ty_python_semantic::types::lowering::ClassId as CheckerClass;
+use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape};
 
 use super::binding::unpacks;
 use super::call::is_builtins;
@@ -78,14 +78,54 @@ impl Lowering<'_, '_> {
         let tuple = self.uniform_copy().expect("the class Tuple of the prelude");
         let args = &call.arguments.args;
         if args.iter().any(ast::Expr::is_starred_expr) {
+            self.any_args.set(true);
             let list = self.prelude_class_named("list", "List");
             let list = self.list_of_items(list, args, self.site(call.range()))?;
             return self.module_call(call, "tuple", "list_tuple", vec![list]);
         }
         let items = (args.iter())
-            .map(|arg| self.literal_item(arg, Rep::Uniform))
+            .map(|arg| {
+                let value = self.expr(arg)?;
+                if value.rep() != Rep::Str || args.len() > 1 {
+                    self.any_args.set(true);
+                }
+                (self.coerce(value, Rep::Uniform))
+                    .ok_or_else(|| unsupported(arg, "an argument of this type"))
+            })
             .collect::<Result<_, _>>()?;
         Ok(self.copy_of_items(tuple, items))
+    }
+
+    /// `call`, a call of `arg_str` of the intrinsics, the `str` of `value`.
+    /// The code of the function that it calls converts any value once the
+    /// program creates an exception that sets [`Self::any_args`], and
+    /// takes the value for a `str` before that.
+    pub(super) fn arg_str(&self, call: &ast::ExprCall, value: Expr) -> Result<Expr, Error> {
+        let value = self.coerce(value, Rep::Uniform).expect("a uniform value");
+        let any_args = |this: &Self| this.any_args.get();
+        let site = self.site(call.range());
+        self.late_call(
+            call,
+            (vec![value], Rep::Str, site),
+            (any_args(self), true),
+            any_args,
+            move |this, any_args| {
+                let value = param(0, Rep::Uniform);
+                let str = match any_args {
+                    true => {
+                        for class in this.str_classes_in(Some(Shape::Any)) {
+                            this.class_conversion(class, false);
+                        }
+                        Expr::UniformStr {
+                            value: Box::new(value),
+                            site,
+                        }
+                    }
+                    false => this.as_rep(value, Rep::Str),
+                };
+                Ok(vec![Stmt::Return(Some(str))])
+            },
+        )
     }
 
     /// The class `Raisable` of `exceptions.py`, the root of every exception.
