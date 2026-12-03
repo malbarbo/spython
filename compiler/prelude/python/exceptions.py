@@ -22,9 +22,10 @@ class Raisable:
         return as_str(self.args[0])
 
     def __repr__(self) -> str:
+        name = type_name(self)
         if len(self.args) == 0:
-            return type_name(self) + "()"
-        return type_name(self) + "(" + repr(as_str(self.args[0])) + ")"
+            return name + "()"
+        return name + "(" + repr(as_str(self.args[0])) + ")"
 
 
 class BaseException(Raisable):
@@ -274,7 +275,8 @@ class spython(Raisable):
 def last_line(e: Raisable) -> str:
     """The last line of the traceback of `e`, which is the name of its class alone when its text
     is empty."""
+    name = type_name(e)
     text = str(e)
     if text == "":
-        return type_name(e)
-    return type_name(e) + ": " + text
+        return name
+    return name + ": " + text
