@@ -142,14 +142,7 @@ for name in sys.argv[1:]:
     /// with the name of the class and of its base. `Raisable` stays out,
     /// and `BaseException` has `object` as base.
     fn prelude_classes() -> Vec<(String, String, String)> {
-        let (_, source) = ::prelude::FILES
-            .iter()
-            .find(|(path, _)| *path == "exceptions.py")
-            .expect("exceptions.py in the prelude");
-        let body = ruff_python_parser::parse_module(source)
-            .expect("a prelude that parses")
-            .into_syntax()
-            .body;
+        let body = crate::prelude_body("exceptions.py");
         let mut classes: Vec<(String, String, String)> = Vec::new();
         for stmt in &body {
             match stmt {

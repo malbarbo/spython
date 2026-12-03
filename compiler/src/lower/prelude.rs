@@ -2327,14 +2327,7 @@ mod stubs {
     /// The parameters after the first `skip` of each function of the module
     /// of the prelude in `file`, by name.
     fn prelude_params(file: &str, skip: usize) -> Vec<(String, Vec<String>)> {
-        let (_, source) = ::prelude::FILES
-            .iter()
-            .find(|(path, _)| *path == file)
-            .expect("the module in the prelude");
-        ruff_python_parser::parse_module(source)
-            .expect("a prelude that parses")
-            .into_syntax()
-            .body
+        crate::prelude_body(file)
             .iter()
             .filter_map(|stmt| match stmt {
                 ast::Stmt::FunctionDef(def) => Some((

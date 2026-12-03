@@ -28,6 +28,19 @@ use ruff_text_size::TextRange;
 use ty_python_semantic::Db;
 use wasmparser::{BinaryReaderError, Validator, WasmFeatures};
 
+/// The statements of the module `file` of the prelude, as `int.py`.
+#[cfg(test)]
+fn prelude_body(file: &str) -> ruff_python_ast::Suite {
+    let (_, source) = ::prelude::FILES
+        .iter()
+        .find(|(path, _)| *path == file)
+        .expect("the module in the prelude");
+    ruff_python_parser::parse_module(source)
+        .expect("a prelude that parses")
+        .into_syntax()
+        .body
+}
+
 /// Why a program did not compile.
 #[derive(Debug)]
 pub enum Error {
