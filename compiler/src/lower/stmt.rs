@@ -1033,23 +1033,23 @@ impl<'a> Lowering<'a, '_> {
                 if self.descends(class, stop) {
                     return Err(refused());
                 }
-                let Some(call) = call else {
-                    return Ok(self.raise_object(class, None, site));
-                };
-                match &*call.arguments.args {
-                    [] if call.arguments.keywords.is_empty() => {
-                        return Ok(self.raise_object(class, None, site));
-                    }
-                    [arg] if call.arguments.keywords.is_empty() && !arg.is_starred_expr() => {
+                let args = call.map_or(&[][..], |call| &call.arguments.args);
+                let keywords = call.is_some_and(|call| !call.arguments.keywords.is_empty());
+                match args {
+                    [] if !keywords => return Ok(self.raise_object(class, None, site)),
+                    [arg] if !keywords && !arg.is_starred_expr() => {
                         let value = self.expr(arg)?;
-                        if value.rep() == Rep::Str && !self.is_key_error(class) {
+                        let key = self.is_key_error(class);
+                        if value.rep() == Rep::Str && !key {
                             return Ok(self.raise_object(class, Some(value), site));
                         }
-                        let key = self.is_key_error(class);
                         let args = self.tuple_of_args(vec![(arg, value)], key)?;
                         self.new_with_args(class, args)
                     }
-                    _ => self.new_exception(call, class)?,
+                    _ => {
+                        let call = call.expect("a call, since a class alone has no argument");
+                        self.new_exception(call, class)?
+                    }
                 }
             }
             // A raise of a class, or of a class value, raises an object made
