@@ -554,14 +554,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     rep: *rep,
                     check: None,
                 },
-                Fill::Literal => {
-                    let def = sig.def.expect("a function of the prelude with a def");
-                    params_of(def)
-                        .nth(param)
-                        .and_then(|param| super::prelude::literal(param.default()?))
-                        .and_then(|value| self.coerce(value, *rep))
-                        .expect("a literal default of the rep of its parameter")
-                }
+                Fill::Literal => self.literal_default(sig, param),
                 Fill::Rest => {
                     push_rest(&mut order, param, &mut args, take(&mut items));
                     continue;
@@ -723,66 +716,57 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .expect("**kwargs holds a dict")
     }
 
-    /// `call` of `print`, a call of the `print` of the prelude, whose
-    /// parameters are `*values`, `sep`, `end` and the `flush` of CPython.
-    /// The `file` of a call is `None` alone, since the module has no other
-    /// file to write to.
+    /// The value of the literal default of the parameter `param` of `sig`,
+    /// a function of the prelude.
+    fn literal_default(&self, sig: &Sig<'a, '_>, param: usize) -> Expr {
+        let def = sig.def.expect("a function of the prelude with a def");
+        let rep = *sig.params.get(param).expect("a parameter of the function");
+        params_of(def)
+            .nth(param)
+            .and_then(|param| super::prelude::literal(param.default()?))
+            .and_then(|value| self.coerce(value, rep))
+            .expect("a literal default of the rep of its parameter")
+    }
+
+    /// `call` of `print`, a call of the `print` of the prelude. The `file`
+    /// of a call is `None` alone, since the module has no other file to
+    /// write to.
     pub(super) fn print(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        for keyword in &call.arguments.keywords {
+            match keyword.arg.as_ref().map(|name| name.as_str()) {
+                None => return Err(unsupported(keyword, "print with **")),
+                Some("file") if !keyword.value.is_none_literal_expr() => {
+                    return Err(unsupported(keyword, "print to a file"));
+                }
+                _ => {}
+            }
+        }
         // The `print` of the prelude itself is for a call that does not
         // go to a copy, and the module has it only for such a call.
         let func = || Ok((self.prelude_named("builtins", "print")?).expect("print in the prelude"));
         let sig = self.prelude_sig("builtins", "print")?;
-        let param = |keyword: &ast::Keyword| match keyword.arg.as_ref().map(|name| name.as_str()) {
-            Some("sep") => Ok(Some(1)),
-            Some("end") => Ok(Some(2)),
-            Some("flush") => Ok(Some(3)),
-            Some("file") if keyword.value.is_none_literal_expr() => Ok(None),
-            Some("file") => Err(unsupported(keyword, "print to a file")),
-            _ => Err(unsupported(keyword, "print with **")),
-        };
         if call.arguments.args.iter().any(ast::Expr::is_starred_expr) {
-            return self.print_unpacked(call, func()?, &sig, &param);
+            return self.print_unpacked(call, func()?, &sig);
         }
-        let mut args = Vec::new();
-        for arg in &call.arguments.args {
-            args.push(self.printed(arg, call)?);
-        }
-        let items = args.len();
-        let mut order: Vec<Option<u32>> = vec![None; 3];
-        for keyword in &call.arguments.keywords {
-            let Some(param) = param(keyword)? else {
-                continue;
-            };
-            let rep = *sig.params.get(param).expect("a parameter of print");
-            let value = self.expr(&keyword.value)?;
-            let value = (self.coerce(value, rep))
-                .ok_or_else(|| unsupported(&keyword.value, "an argument of this type"))?;
-            push_arg(&mut order, param - 1, &mut args, value);
-        }
-        for (param, default) in print_defaults().into_iter().enumerate() {
-            if order.get(param).is_some_and(Option::is_none) {
-                let rep = *sig.params.get(param + 1).expect("a parameter of print");
-                let default = self.coerce(default, rep).expect("a default of print");
-                push_arg(&mut order, param, &mut args, default);
-            }
-        }
-        let order = std::iter::once(0)
-            .chain(order.into_iter().map(|place| place.expect("an argument")))
-            .collect();
-        let rest = (0, 0..items);
+        // Without a `*xs`, the arguments by place come before the ones by
+        // name.
+        let value = |i: usize, arg: &ast::Expr| match i < call.arguments.args.len() {
+            true => self.printed(arg, call),
+            false => self.expr(arg),
+        };
+        let (args, order, rest) = self.each_argument(call, &sig, None, &value, false, true)?;
+        let rest = rest.expect("print with *values");
         self.call_with_rest(call, (&func, &sig), (args, order), rest, None)
     }
 
     /// `call` of `print` with a `*xs`, through `func`, the `print` of the
-    /// prelude, of `sig`, with the tuple of the arguments by place. The
-    /// arguments by name take their parameters from `param`. A lone `*xs`
-    /// makes its tuple after the arguments by name, as in CPython.
+    /// prelude, of `sig`, with the tuple of the arguments by place. A lone
+    /// `*xs` makes its tuple after the arguments by name, as in CPython.
     fn print_unpacked(
         &self,
         call: &ast::ExprCall,
         func: FuncId,
         sig: &Sig<'a, 'db>,
-        param: &dyn Fn(&ast::Keyword) -> Result<Option<usize>, Error>,
     ) -> Result<Expr, Error> {
         let list = self.prelude_class_named("list", "List");
         let site = self.site(call.range());
@@ -811,18 +795,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 (None, Some(read(self.hold(&mut stmts, positional))))
             }
         };
-        let mut values: Vec<Option<Expr>> = vec![None, None, None];
+        let def = sig.def.expect("print with a def");
+        let mut values: Vec<Option<Expr>> = sig.params.iter().map(|_| None).collect();
         for keyword in &call.arguments.keywords {
-            let Some(param) = param(keyword)? else {
-                continue;
+            let name = keyword
+                .arg
+                .as_ref()
+                .expect("a keyword argument with a name");
+            let param = params_of(def)
+                .position(|param| param.takes_name() && param.name().as_str() == name.as_str());
+            let slot =
+                param.and_then(|param| Some((values.get_mut(param)?, sig.params.get(param)?)));
+            let Some((slot, rep)) = slot.filter(|(slot, _)| slot.is_none()) else {
+                return Err(unsupported(call, "a call with these arguments"));
             };
-            let rep = *sig.params.get(param).expect("a parameter of print");
             let value = self.expr(&keyword.value)?;
-            let value = (self.coerce(value, rep))
+            let value = (self.coerce(value, *rep))
                 .ok_or_else(|| unsupported(&keyword.value, "an argument of this type"))?;
-            if let Some(slot) = values.get_mut(param - 1) {
-                *slot = Some(read(self.hold(&mut stmts, value)));
-            }
+            *slot = Some(read(self.hold(&mut stmts, value)));
         }
         if let Some(held) = lone {
             let items = self.substituting(call, &held, || self.list_of_items(list, args, site))?;
@@ -833,14 +823,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let rep = *sig.params.first().expect("*values");
         let tuple = (self.coerce(tuple, rep))
             .ok_or_else(|| unsupported(call, "an argument of this type"))?;
-        let mut args = vec![tuple];
-        for ((param, value), default) in values.into_iter().enumerate().zip(print_defaults()) {
-            let rep = *sig.params.get(param + 1).expect("a parameter of print");
-            args.push(match value {
-                Some(value) => value,
-                None => self.coerce(default, rep).expect("a default of print"),
-            });
-        }
+        let args = std::iter::once(tuple)
+            .chain(
+                (values.into_iter().enumerate().skip(1)).map(|(param, value)| {
+                    value.unwrap_or_else(|| self.literal_default(sig, param))
+                }),
+            )
+            .collect();
         let value = Expr::Call {
             func,
             args,
@@ -1662,15 +1651,6 @@ fn holds_function(shape: &Shape) -> bool {
         }
         _ => false,
     }
-}
-
-/// The `sep`, the `end` and the `flush` of a call of `print` without them.
-fn print_defaults() -> [Expr; 3] {
-    [
-        Expr::Str(" ".to_owned()),
-        Expr::Str("\n".to_owned()),
-        Expr::Bool(false),
-    ]
 }
 
 /// The arguments of a call, the place among them of the argument of each

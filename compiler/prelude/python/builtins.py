@@ -6,9 +6,9 @@ from __spython_prelude__.intrinsics import (
     builder_done,
     builder_new,
     code_point,
-    flush,
     write,
 )
+from __spython_prelude__.intrinsics import flush as flush_output
 from __spython_prelude__.str import hex_digit, put_hex_escape
 
 
@@ -105,11 +105,12 @@ def print(
     *values: object,
     sep: str | None = " ",
     end: str | None = "\n",
-    flushes: bool = False,
+    file: object = None,
+    flush: bool = False,
 ) -> None:
     """Writes each of `values` as `str` gives it, with `sep` between two of them and `end` after
-    the last, to the standard output, as `print` of CPython does with `flush` as `flushes`. The
-    `str` of a value runs after the write of the `sep` before it."""
+    the last, to the standard output, as `print` of CPython does. The `str` of a value runs after
+    the write of the `sep` before it. The compiler refuses a `file` that is not `None`."""
     between = " " if sep is None else sep
     first = True
     for value in values:
@@ -118,8 +119,8 @@ def print(
         first = False
         write(value)
     write("\n" if end is None else end)
-    if flushes:
-        flush()
+    if flush:
+        flush_output()
 
 
 def write_line(s: str) -> None:
