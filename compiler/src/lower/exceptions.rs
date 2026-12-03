@@ -13,10 +13,6 @@ use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ClassId, Expr, FuncId, Raising, Rep, Site, Stmt};
 
-/// The refusal of the creation of an `OSError` with more than one
-/// argument, which CPython reads as an errno and a text.
-const OS_ERROR_ARGS: &str = "an OSError with more than one argument";
-
 impl Lowering<'_, '_> {
     /// What the emitter needs of `exceptions.py` to raise an exception of
     /// each [`Class`] and to write the last line of a traceback.
@@ -68,9 +64,7 @@ impl Lowering<'_, '_> {
         class: ClassId,
         exact: bool,
     ) -> Result<Expr, Error> {
-        if !call.arguments.keywords.is_empty() {
-            return Err(unsupported(call, "an exception with an argument by name"));
-        }
+        refuse_keywords(call)?;
         // A class of the program binds the arguments in its `__init__`.
         let program = !exact
             && (self.classes.borrow().descendants(class).into_iter())
@@ -96,9 +90,7 @@ impl Lowering<'_, '_> {
         held: &[HeldNode],
         found: (ClassId, bool),
     ) -> Result<Expr, Error> {
-        if !call.arguments.keywords.is_empty() {
-            return Err(unsupported(call, "an exception with an argument by name"));
-        }
+        refuse_keywords(call)?;
         let args = &call.arguments.args;
         let values = (args.iter().zip(held))
             .map(|(arg, (_, held))| (arg, read_held(*held)))
@@ -120,9 +112,7 @@ impl Lowering<'_, '_> {
         (class, exact): (ClassId, bool),
     ) -> Result<Expr, Error> {
         let rep = Rep::Object(class);
-        if many && self.is_os_error(class) {
-            return Err(unsupported(node, OS_ERROR_ARGS));
-        }
+        self.check_os_error(node, class, many)?;
         if exact {
             return Ok(Expr::after(value, self.new_with_args(class, args)));
         }
@@ -146,8 +136,8 @@ impl Lowering<'_, '_> {
             (arms(self), true),
             arms,
             move |this, arms| {
-                if many && arms.iter().any(|arm| this.is_os_error(*arm)) {
-                    return Err(unsupported(&range, OS_ERROR_ARGS));
+                for arm in &arms {
+                    this.check_os_error(&range, *arm, many)?;
                 }
                 let arms = (arms.into_iter())
                     .map(|arm| {
@@ -211,8 +201,8 @@ impl Lowering<'_, '_> {
         let held = self.hold_args(&mut stmts, call)?;
         let own_init = self.has_own_init(class);
         let os_error = self.is_os_error(class);
-        if os_error && !own_init && call.arguments.args.len() > 1 {
-            return Err(unsupported(call, OS_ERROR_ARGS));
+        if !own_init {
+            self.check_os_error(call, class, many_args(call))?;
         }
         let values = match os_error && own_init {
             true => Vec::new(),
@@ -223,9 +213,7 @@ impl Lowering<'_, '_> {
         let args = self.tuple_of_args(values, self.is_key_error(class))?;
         let args = self.hold(&mut stmts, args);
         if !own_init {
-            if !call.arguments.keywords.is_empty() {
-                return Err(unsupported(call, "an exception with an argument by name"));
-            }
+            refuse_keywords(call)?;
             return Ok(Expr::block(
                 stmts,
                 self.object_without_init(class, read(args)),
@@ -309,14 +297,21 @@ impl Lowering<'_, '_> {
         call: &ast::ExprCall,
         class: ClassId,
     ) -> Result<Expr, Error> {
-        if !call.arguments.keywords.is_empty() {
-            return Err(unsupported(call, "an exception with an argument by name"));
-        }
-        if self.is_os_error(class) && (call.arguments.args.len() > 1 || unpacks(call)) {
-            return Err(unsupported(call, OS_ERROR_ARGS));
-        }
+        refuse_keywords(call)?;
+        self.check_os_error(call, class, many_args(call))?;
         let args = self.args_tuple(call, self.is_key_error(class))?;
         Ok(self.new_with_args(class, args))
+    }
+
+    /// Checks the creation of an object of `class` at `node`, where `many`
+    /// tells whether it may take more than one argument. CPython reads two
+    /// arguments or more of an `OSError` as an errno and a text, which the
+    /// compiler refuses.
+    fn check_os_error(&self, node: &impl Ranged, class: ClassId, many: bool) -> Result<(), Error> {
+        match many && self.is_os_error(class) {
+            true => Err(unsupported(node, "an OSError with more than one argument")),
+            false => Ok(()),
+        }
     }
 
     /// Returns `true` if `class` descends from `OSError`, `false` otherwise.
@@ -351,10 +346,7 @@ impl Lowering<'_, '_> {
         if !self.has_own_init(class) {
             return Err(unsupported(call, "a call of the __init__ of an OSError"));
         }
-        if call.arguments.args.len() > 1 || unpacks(call) {
-            return Err(unsupported(call, OS_ERROR_ARGS));
-        }
-        Ok(())
+        self.check_os_error(call, class, many_args(call))
     }
 
     /// A new object of `class`, a class of `exceptions.py`, with `args` as
@@ -533,4 +525,19 @@ impl Lowering<'_, '_> {
         let value = generated_call(new, vec![text], Rep::Object(root), site);
         Stmt::Raise { value, site }
     }
+}
+
+/// Refuses `call`, the creation of an exception, when it has an argument
+/// by name.
+fn refuse_keywords(call: &ast::ExprCall) -> Result<(), Error> {
+    match call.arguments.keywords.is_empty() {
+        true => Ok(()),
+        false => Err(unsupported(call, "an exception with an argument by name")),
+    }
+}
+
+/// Returns `true` if `call` may pass more than one argument by place,
+/// `false` otherwise.
+fn many_args(call: &ast::ExprCall) -> bool {
+    call.arguments.args.len() > 1 || unpacks(call)
 }
