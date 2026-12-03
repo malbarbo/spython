@@ -1514,10 +1514,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             implicit.is_empty(),
             "a class of the prelude annotates each field"
         );
-        // The creation of an exception gives `args` its value, as
-        // `BaseException_new` of CPython does, so the classes of
-        // `exceptions.py` have no `__init__`. `Raisable` is the class of
-        // `exceptions.py` without a base.
+        // The creation of an exception gives `args` its value without the
+        // `__init__` of `Raisable`, as `BaseException_new` of CPython does.
+        // `Raisable` is the class of `exceptions.py` without a base.
         let exception = || match base {
             Some(base) => self.descends(base, self.raisable()),
             None => self.is_exceptions_file(self.unit.get().file),

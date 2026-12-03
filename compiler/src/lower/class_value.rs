@@ -215,9 +215,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The class of the program or the copy of a class of `exceptions.py`
-    /// that `value`, a class value, says together with `exact`, when the
-    /// value of `node` is one, and `None` otherwise. A value of `type[A]` may hold a class that descends from
-    /// `A`.
+    /// that the value of `node` says together with `exact`, when the value
+    /// is a class value of one, and `None` otherwise. A value of `type[A]`
+    /// may hold a class that descends from `A`.
     pub(super) fn class_value_of(&self, node: &ast::Expr) -> Option<(ClassId, bool)> {
         if self.in_prelude() {
             return None;
