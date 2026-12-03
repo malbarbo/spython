@@ -334,6 +334,15 @@ impl Lowering<'_, '_> {
         Ok(self.copy_of_items(tuple, items))
     }
 
+    /// Notes an assignment to the field `name` of an object of `class`. An
+    /// assignment to `args` of an exception may put any value in the tuple,
+    /// which [`Self::arg_str`] then has to convert.
+    pub(super) fn assigned_field(&self, class: ClassId, name: &str) {
+        if name == "args" && self.descends(class, self.raisable()) {
+            self.any_args.set(true);
+        }
+    }
+
     /// `call`, a call of `arg_str` of the intrinsics, the `str` of `value`.
     /// The code of the function that it calls converts any value once the
     /// program creates an exception that sets [`Self::any_args`], and

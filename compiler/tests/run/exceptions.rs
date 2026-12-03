@@ -85,7 +85,8 @@ fn an_exception_writes_each_argument() {
 }
 
 /// The `str` of an exception converts any argument once a program creates
-/// one exception with an argument that is not a `str`, wherever it does.
+/// one exception with an argument that is not a `str`, or assigns to
+/// `args` of an exception, wherever it does.
 #[test]
 fn an_exception_writes_its_arguments_in_any_program() {
     for (name, source) in [
@@ -102,6 +103,26 @@ fn an_exception_writes_its_arguments_in_any_program() {
                     return ValueError(x)
 
                 print(ValueError('a'), error(3))
+            "},
+        ),
+        (
+            "an_assignment_to_args",
+            indoc! {"
+                e = ValueError('a')
+                e.args = (1,)
+                print(e)
+                e.args += (2,)
+                print(e)
+            "},
+        ),
+        (
+            "an_assignment_to_args_in_init",
+            indoc! {"
+                class E(Exception):
+                    def __init__(self) -> None:
+                        self.args = (1, 2)
+
+                print(E())
             "},
         ),
     ] {

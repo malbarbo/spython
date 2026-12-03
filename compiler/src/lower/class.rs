@@ -3543,6 +3543,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (object, class, field, rep): (Expr, ClassId, u32, Rep),
         value: Expr,
     ) -> Result<Stmt, Error> {
+        self.assigned_field(class, &attr.attr);
         let value = self
             .coerce(value, rep)
             .ok_or_else(|| unsupported(attr, "a field with values of two types"))?;

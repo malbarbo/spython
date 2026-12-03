@@ -577,8 +577,8 @@ struct Lowering<'a, 'db> {
     /// later.
     object_str: Cell<bool>,
     /// Whether the program creates an exception with an argument that is
-    /// not a `str` or with more than one argument, whose `str` needs the
-    /// `str` of any value.
+    /// not a `str` or with more than one argument, or assigns to `args` of
+    /// an exception, whose `str` then needs the `str` of any value.
     any_args: Cell<bool>,
     /// The file and the range of the value of the annotated assignment of
     /// the prelude that the lowering is in, when the value is a call, with
