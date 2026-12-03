@@ -360,19 +360,26 @@ A parte tem quatro etapas, cada uma com o seu portão.
     `RecursionError` capturável. Um teste
     captura o `RuntimeError` de um `dict` e de um `set` que mudam de
     tamanho num `for` e mostra que o erro se repete no iterador mesmo
-    depois que o tamanho volta ao de antes, como no CPython. O
-    `raise StopIteration` deixa de ser recusado, e o `next()` de `map` e
-    de `filter` passa a capturar o `StopIteration` da função.
+    depois que o tamanho volta ao de antes, como no CPython. O item tem
+    duas partes, a 47a com a exceção como valor e a classe do aluno, e a
+    47b com o `try`.
 48. `finally`, com `return`, `break` e `continue` dentro do `try` e do
     `finally`, `with` com várias expressões e entre parênteses, `del` de
     um nome, de um item e de uma fatia, e `exit()` e `quit()` com
     `SystemExit`. O `sort` e o `sort_key` de `sort.py` devolvem os itens
     à lista num `finally`, porque uma `key` ou uma comparação que lança
     deixa hoje a lista vazia, e o CPython a devolve com os itens. O
+    `merge_lo` e o `merge_hi` devolvem à lista a parte que está na área
+    temporária quando uma comparação lança. O
     local da saída de um `return` que devolve uma tupla por valor vira um
     local por campo.
 49. `raise ... from ...`, `from None`, o `__context__` de toda exceção
-    lançada e as duas mensagens de encadeamento do traceback.
+    lançada e as duas mensagens de encadeamento do traceback. O `raise`
+    sozinho passa a valer fora de um `except`. O `raise StopIteration` deixa de ser
+    recusado, o `next()` de `map` e de `filter` passa a capturar o
+    `StopIteration` da função, e a expressão geradora que um consumidor
+    recebe na hora troca o `StopIteration` do corpo pelo `RuntimeError`
+    da PEP 479.
 
 **7i. O iterador do aluno**
 
@@ -782,8 +789,8 @@ não de uma segunda lista, porque uma lista fora de sincronia dá um trap e
 não só um módulo maior. O jwonder semeia a alcançabilidade assim. O
 escritor do traceback e o `caught` dos doctests chamam uma função do
 prelude, `last_line(e)`, que escreve o nome e o `str(e)`. O item 47
-acrescenta o `<exception str() failed>` do CPython, e os itens 47 e 54
-acrescentam o módulo ao nome.
+acrescenta o `<exception str() failed>` do CPython, o item 40 acrescenta
+o `__qualname__` e o item 54 acrescenta o módulo ao nome.
 
 O `New` de uma classe de exceção preenche `args` com os argumentos
 posicionais da chamada, antes do `__init__`, como o `BaseException_new`
@@ -801,10 +808,10 @@ subtipos e não responderia a `except Exception`. Relançar é lançar o
 mesmo objeto de novo na mesma tag, sem `exnref` e sem `throw_ref`.
 
 O `try` vira um `try_table` que captura a tag das exceções. O quadro da
-função que captura entra no traceback na captura, como no CPython, e a
-exceção fica marcada como já tendo esse quadro. Um `raise` sozinho, um
-`except` que não casa e um `finally` que relança não acrescentam o quadro
-de novo. Um `raise e` acrescenta, e assim o traceback guardado cresce a
+função que captura entra no traceback na captura, como no CPython. Um
+`raise` sozinho, um `except` que não casa e um `finally` que relança não
+acrescentam o quadro de novo, porque saltam para o destino do
+relançamento sem passar por outra captura, como diz a seção "O item 47". Um `raise e` acrescenta, e assim o traceback guardado cresce a
 cada `raise e`, como no CPython.
 
 O handler testa as classes de cada `except` em ordem, liga o nome do
@@ -3317,7 +3324,8 @@ objeto com o argumento.
 - O `str` de um argumento que não é `str` e o de vários argumentos, o
   `__repr__`, a chave do `KeyError` guardada como valor e o
   `<exception str() failed>`, no item 47.
-- O nome qualificado com o módulo, como `m.Erro: x`, nos itens 47 e 54.
+- O nome qualificado, no item 40, e o módulo, como `m.Erro: x`, no
+  item 54.
 - `__cause__`, `__context__` e `__suppress_context__`, no item 49.
 - Os campos próprios de algumas classes do CPython, como o `errno` do
   `OSError`, o `value` do `StopIteration` e o `name` do `NameError`.
@@ -3365,6 +3373,325 @@ novos para:
    `Stmt::Raise { value, site }`.
 6. `compiler: remove the exception structs of the emitter`, com o
    `$Exc`, o `$Class` e o `class_global`.
+
+### O item 47
+
+O item traz a exceção como valor, a classe de exceção do aluno, o
+`raise` de um objeto e o `try` com `except`, `except E as e`, `except
+(A, B)`, `except:` e `else`. O `finally` e o `with` ficam para o item
+48, e o `__context__`, o `from` e o `StopIteration` para o 49. O
+pygments usa o `try` em 78 lugares, quase todos `except E:` ou `except E
+as e:` com um corpo curto.
+
+O item tem duas partes, cada uma com a sua revisão e o seu portão. A
+47a traz a exceção como valor e a classe do aluno, e se testa sem `try`,
+pelo traceback de uma exceção que nada captura, pelo `print(e)` e pelo
+`isinstance`. A 47b traz o `try`. Os riscos das duas são diferentes, a
+47a no modelo de objeto e no tamanho, a 47b no fluxo de controle.
+
+#### A exceção como valor
+
+Hoje uma classe de exceção dos builtins só aparece num `raise`. O
+`rep_of` de `builtins.ValueError` não acha classe nenhuma, e o
+`isinstance` e o `type[E]` a recusam. A 47a dá ao tipo de cada classe
+dos builtins que `exceptions.py` define o `Rep::Object` da cópia dela,
+pelo mesmo `prelude_class_of` que o `raise` usa. Assim `e =
+ValueError("x")`, um parâmetro `e: Exception`, uma lista de exceções, o
+`isinstance(e, LookupError)` e o `print(e)` funcionam sem `try`, como no
+CPython. `IOError` e `EnvironmentError` chegam a `OSError` pela ligação
+dos nomes dos builtins de hoje.
+
+A criação de um objeto de uma classe que descende de `Raisable` monta a
+tupla dos argumentos posicionais da chamada e a guarda em `args`, como o
+`BaseException_new` do CPython. A tupla sai do sítio da chamada, no
+`construct_object`, e não da função que cria o objeto, porque essa
+função recebe os argumentos já ligados ao `__init__`, e `F(1).args`,
+`F(a=1).args` e `F(1, b=3).args` dão `(1,)`, `()` e `(1,)` com `def
+__init__(self, a, b=2)`. O mesmo vale para a chamada de um `cls:
+type[E]` e para `E(*xs)`.
+
+`Raisable` ganha `__init__(self, *args: object)`, que guarda `args`,
+como o `BaseException_init`, para o `super().__init__(...)` da classe do
+aluno. A criação chama o `__init__` só quando o mais próximo não é o de
+`Raisable`, porque o dele guarda a mesma tupla que a criação já guardou.
+Assim a criação de uma exceção do prelude continua um `struct.new`, e a
+`new_C` do emissor não muda. A verificação dos campos sem valor continua
+dispensando só o `args`, e só numa classe que descende de `Raisable`,
+agora também numa classe do programa.
+
+O `OSError` com dois a cinco argumentos cria no CPython uma subclasse
+pelo errno, com o texto `[Errno 2] x`, e fica recusado. Os argumentos
+nomeados das classes do prelude, como o `name=` do `NameError`, também
+ficam recusados.
+
+`Raisable.__str__` e `__repr__` ficam como os do CPython. O `str` é
+vazio sem argumento, o `str` do argumento com um, e o `str` da tupla com
+mais de um. O `repr` é o nome com o `repr` do argumento entre parênteses
+com um, e o nome com o `repr` da tupla nos outros casos. O `str` e o
+`repr` de um `object` saem do `UniformStr` e do `UniformRepr`. `KeyError`
+passa a guardar a própria chave, e o `KeyError.__str__` dá o `repr` dela
+com um argumento, como o `KeyError_str`. O `__repr__` próprio do
+`KeyError` sai, e o `raise` deixa de fazer o `repr` da chave.
+
+O `last_line` chama o `str(e)` de todo programa, e assim o `UniformStr`
+entra em todo programa, e o `UniformRepr` em todo programa que lê um
+`dict`. O portão de tamanho roda nesses commits.
+
+Até a 47b, um `__str__` ou um `__repr__` que lança enquanto o traceback
+é escrito sai do escritor sem tratamento. Os testes da 47a deixam esse
+caso para o commit do `<exception str() failed>`.
+
+#### O objeto da classe
+
+As classes de `exceptions.py` ganham o objeto da classe, que o `type(e)`,
+o `type(e).__name__`, o `issubclass` e o `class_value_call` do item 37
+usam. O `builtin_object` e o `builtin_named` mandam todo nome que
+`exceptions.py` define para o objeto da cópia, e assim `type(e) is
+ValueError` compara dois objetos iguais. O módulo do objeto é
+`builtins`, e o `repr(ValueError)` dá `<class 'ValueError'>`. O global de
+cada objeto é preguiçoso, como o do `builtin_object`, e o `switch` sobre
+a classe de um `type[Exception]` só tem braços para as classes que o
+programa cria. Sem isso, as 20 classes que o emissor lança fariam
+crescer todo `type(x)` sobre um `object`.
+
+O `raise` aceita qualquer valor cujo rep descende de `Raisable`, uma
+classe de exceção com qualquer argumento posicional e um valor `type[E]`,
+que ele chama sem argumentos. Um `raise E` cuja classe pede argumentos
+no `__init__` fica recusado, porque o CPython lança ali um `TypeError`.
+
+#### A classe do aluno
+
+`program_base` acha hoje a base só entre as classes do programa, e
+`class E(ValueError)` cai na recusa das classes que não são dataclass
+nem `Enum`. A 47a aceita como base uma classe de `exceptions.py`, pela
+cópia dela. A classe do aluno tem campos, métodos, `__init__`,
+`super().__init__(...)` e `__str__` como qualquer classe. O layout
+numera os ids em pré-ordem a partir das raízes, com as cópias entre
+elas, e assim uma classe do programa sob uma cópia cai no intervalo da
+cópia, e o `except ValueError` e o `isinstance` a reconhecem pelo mesmo
+teste de intervalo. O `has_traceback` dá a ela o campo do traceback pela
+raiz. Uma dataclass e um `Enum` com base de exceção ficam recusados,
+porque o `__init__` gerado não preenche `args` como o CPython e o caso
+não aparece no pygments.
+
+O `join` de dois reps de objeto passa a dar o ancestral comum mais
+próximo, e não só a classe de um deles. Sem isso, `ValueError |
+TypeError` vira `Uniform`, e o `e.args` de um `except (ValueError,
+TypeError) as e` cai na leitura de atributo de uma união.
+
+#### O `try`
+
+A IR ganha `Stmt::Try { body, handlers, else_ }`, e cada handler tem as
+classes, o lugar do `as` e o corpo. O lugar é um local na função e um
+global no módulo. A classe de um `except` é um nome de classe, inclusive
+`IOError` e `EnvironmentError`, ou uma tupla de nomes, e outra expressão
+fica recusada. Uma classe que `exceptions.py` não define, como
+`SystemExit` e `KeyboardInterrupt`, fica recusada, e o item 48 traz o
+`SystemExit` com o `exit()`. Um `except E` antes do `class E` dar o
+`NameError` de hoje, pelo teste do `Binding::Class`. O `except:` testa
+`BaseException`, e assim a classe `spython` dos limites continua fora do
+alcance dele.
+
+Os percursos que hoje ignoram o `try` ganham o caso dele, no commit que
+o traz. São o `Bindings::add` do `flow.rs`, que declara as variáveis, o
+`capture::Walk`, que acha as closures e as variáveis capturadas, o
+`always_returns`, em que o `try` retorna quando o corpo ou o `else`
+retornam e todo handler retorna, o `init.rs`, que acompanha os campos do
+`__init__`, o visitante da IR e o `spread.rs`. O tipo do nome do `as`
+sai do `HasType` do handler, que o fork já tem.
+
+O emissor faz do `try` um `try_table` que captura só a tag das
+exceções, nunca com `catch_all`, que no V8 pegaria também o estouro da
+pilha. Na captura, numa função que tem quadro, o quadro da função entra
+no traceback com o sítio do local `site`, como o `PyTraceBack_Here` do
+CPython. O handler guarda a exceção capturada num local escondido, testa
+as classes de cada `except` em ordem pelo teste de intervalo dos ids,
+liga o nome do `as` e roda o corpo. O `else` roda quando o corpo termina
+sem exceção, fora do `try_table`.
+
+O nome do `as` fica sem valor em toda saída do handler, como o `finally:
+del e` implícito do CPython. Isso vale para o fim do corpo, para um
+`break`, um `continue` e um `return`, e para uma exceção que sai do
+handler, que um `try_table` do próprio handler captura para apagar o
+nome e relançar. Uma leitura depois dá o `NameError` no módulo e o
+`UnboundLocalError` na função, pelas flags de definição de hoje, com
+três ajustes. O `define_global` passa a ter uma contagem que desce e uma
+ordem que nunca se repete. O `first_bindings` das classes deixa de
+contar como ligado um nome que um `except ... as` do módulo liga. E uma
+closure que captura o nome do `as` o recebe numa célula, porque o
+`capture.rs` conta a ligação e a remoção como duas.
+
+Um `except` que não casa e um `raise` sozinho relançam a exceção do
+local escondido, e não a do nome do `as`, que o handler pode ter
+trocado. Eles não acrescentam o quadro de novo, porque ele entrou na
+captura, e por isso não usam `throw`, que o `try_table` de fora
+capturaria como uma exceção nova. Eles saltam, por um `br` com a
+exceção, para o primeiro destino que houver entre:
+
+- a entrada sem quadro do `try` mais próximo cujo corpo os contém, na
+  mesma função;
+- a captura do exemplo, num doctest;
+- um bloco depois do `try_table` da função, que só tira 1 do contador de
+  profundidade e lança;
+- uma entrada do `uncaught` que não acrescenta o quadro, no módulo.
+
+Numa função do prelude sem quadro, o relançamento é um `throw`, porque
+ela não tem `try_table` nem contador. O `raise` sozinho entra só dentro
+de um `except` da mesma função, e um `def` ou um `lambda` dentro do
+handler não conta. Fora disso ele fica recusado até o item 49, que traz
+o global da exceção tratada. Um `raise e` lança como hoje, o quadro
+entra de novo, e o traceback guardado cresce a cada `raise e`, como no
+CPython. Uma exceção que uma função chamada no handler lança passa pela
+captura comum e ganha o quadro, também como no CPython.
+
+O contador de profundidade já volta ao valor certo na captura, porque o
+`reraise` de cada função desenrolada tira 1. A pilha do `DuringRepr` não
+volta. O `try` e o `begin_example` guardam o topo dela na entrada e o
+restauram na captura, e sem isso um `__repr__` que lança e é capturado
+faria o `repr` seguinte do mesmo objeto escrever `...`.
+
+O `RecursionError` do teste de profundidade é um `throw` comum, e o
+`try` o captura sem mudança. O estouro da pilha do wasm e a falta de
+memória do wasmtime continuam traps, que nada captura, como hoje.
+
+Um `OSError` de uma escrita pode ser capturado, e o `print` seguinte
+encontra o estado da saída do host como a escrita que falhou o deixou.
+Um teste compara isso com o CPython.
+
+#### O prelude
+
+- `last_line` escreve `<exception str() failed>` quando o `str(e)`
+  lança, com um `except BaseException`, como o `_safe_string` do
+  CPython. Uma exceção `spython` dentro do `str` passa pelo `except`, e
+  o `uncaught` e o `caught` dos doctests a tratam como a exceção que
+  termina o programa.
+- O `dict.py` e o `set.py` deixam a estrutura consistente quando um
+  `__eq__` ou um `__hash__` lança no meio, porque testam a chave antes de
+  escrever. Um laço que insere vários itens para no meio, como no
+  CPython. O item só acrescenta testes.
+- Os iteradores do `dict` e do `set` já repetem o erro de tamanho depois
+  que o tamanho volta, como o `di_used = -1` do CPython. O iterador
+  reverso do `dict` repete também o erro de chaves mudadas, e um teste o
+  compara com o CPython.
+- O `sort.py` esvazia a lista durante a ordenação e a perde se uma
+  comparação lança, e o `merge_lo` e o `merge_hi` não devolvem a parte
+  que está na área temporária. As duas correções precisam do `finally` e
+  ficam para o item 48.
+
+#### Fora do item
+
+- `finally`, `with`, `del`, `exit()` e o `SystemExit`, no item 48.
+- `raise ... from ...`, o `__context__` e o `raise` sozinho fora de um
+  `except`, no item 49.
+- O `raise StopIteration`, o fim do `map` e do `filter` num
+  `StopIteration` da função e a PEP 479 da expressão geradora, no item
+  49. A expressão geradora que deixa escapar um `StopIteration` escreve
+  o traceback dele, a mensagem de causa e o `RuntimeError`, e isso
+  precisa do `__cause__`.
+- O `__qualname__` na última linha, no item 40, com as classes
+  aninhadas, e o módulo no nome, no item 54. O runner dos doctests do
+  engine roda o arquivo como `__doctest__` e não põe o módulo do próprio
+  arquivo no nome.
+- O `except*` e o grupo de exceções, recusados pelo checker na 7k. O
+  `add_note` fica de fora, como diz a tabela do que fica de fora.
+- Uma classe de `except` que não é um nome nem uma tupla de nomes.
+- Uma dataclass ou um `Enum` que descende de uma exceção.
+- O `OSError` com mais de um argumento e os argumentos nomeados das
+  classes do prelude.
+- Os campos próprios de algumas classes do CPython, como o `errno` do
+  `OSError` e o `name` do `NameError`, sem item. O `code` do
+  `SystemExit` vem no item 48.
+
+#### As medidas
+
+O primeiro commit da 47b acrescenta três medidas de tempo, do programa
+compilado no V8 contra o CPython. A primeira roda um laço que chama uma
+função dentro de um `try` que não lança, e tem de ficar a até 5% do
+mesmo laço sem o `try`. A segunda lança e captura um `ValueError` a
+cada volta, de dentro do `try`, de uma e de três chamadas abaixo dele,
+e de um `KeyError` do `dict.py`, porque cada função com quadro captura e
+lança de novo. A terceira repete a do doctest que lança, do item 46,
+porque o `last_line` muda. Um tempo acima de três vezes o do CPython
+volta ao usuário.
+
+O portão de tamanho roda nos commits do `str` e do `repr` dos
+argumentos, da chave do `KeyError`, do objeto da classe e do `last_line`
+com `try`. O limite é o nível 0 com até 3% a mais nos três programas e
+o corpus com até 1% a mais. Fora disso, o item volta ao usuário antes do
+commit.
+
+#### Os testes
+
+Cada commit tira de `EXPECTED` em `probes.rs` os probes que passa a
+cobrir, porque o teste dos probes confere o resultado exato. A 47a cobre
+`raise_user_l2`, `raise_user_l4`, `exception_class_l2_raise`,
+`user_exception_uncaught` e `exc_subclass_init`. A 47b cobre `try_basic`,
+`try_as`, `try_bare_except`, `try_exception_base`, `try_tuple`,
+`except_name_l5_print`, `keyerror_str`, `recursion_caught`,
+`user_exception`, `user_exception_fields`, `exc_class_attr` e
+`raise_reraise`. O `exc_note` passa a dizer 7k. Entram testes novos
+para:
+
+- `raise ValueError` sem chamada, `raise cls` com um `type[E]` do
+  prelude e do programa, e uma exceção criada numa função e lançada
+  noutra;
+- `e: Exception` como parâmetro, uma lista de exceções, `type(e) is
+  KeyError` e `type(e).__name__`;
+- o `args` de `E(x=1)`, de `E(1, b=3)` e de um `super().__init__` com
+  outro argumento;
+- o `str` e o `repr` de uma exceção sem argumento, com um e com vários,
+  inclusive o `KeyError` com chave `str`, `int` e tupla;
+- a classe do aluno com campos e `__str__`;
+- o `except` de cada forma, com `IOError` numa tupla, a ordem dos
+  handlers, o `else`, uma exceção no `else` e um `except` que não casa;
+- o `except Exception`, o `except BaseException` e o `except:` sobre um
+  limite do `spython`, que eles não capturam;
+- o traceback de uma exceção relançada com `raise` sozinho e com `raise
+  e`, na função, no módulo e num doctest, um `raise` sozinho depois de um
+  `try` interno dentro do handler, e um no corpo de um `try` interno;
+- o nome do `as` lido depois do handler, no módulo, na função e numa
+  closure, depois do fim, de um `break`, de um `continue`, de um `return`
+  e de uma exceção que sai do handler;
+- uma tupla nova devolvida de dentro do `try` e de um handler;
+- o `__repr__` que lança dentro do `repr` de uma lista, capturado num
+  `try` e num doctest, e o `repr` seguinte;
+- o `<exception str() failed>`;
+- o `RecursionError` capturado no limite, com o número da profundidade
+  escrito, e a recursão de novo depois dele, no wasmtime e no deno;
+- o `RuntimeError` de um `dict` e de um `set` que mudam de tamanho num
+  `for`, capturado, com o erro repetido depois que o tamanho volta;
+- o `except` de um erro do runtime, como o `ZeroDivisionError`, um
+  `print` depois de um `except OSError` e um doctest que captura uma
+  exceção.
+
+#### Os commits
+
+47a:
+
+1. `compiler: give a builtin exception class the Rep of its copy`, com
+   o `isinstance` e o parâmetro anotado.
+2. `compiler: join two object reps to their nearest common class`.
+3. `compiler: create a prelude exception with any positional argument`,
+   com a tupla montada no sítio da chamada.
+4. `compiler: write the str and repr of every argument of Raisable`.
+5. `compiler: keep the key of a KeyError as its argument`.
+6. `compiler: give the classes of exceptions.py a class object`, com o
+   `type(e)` e a chamada de um `type[E]`.
+7. `compiler: raise an exception object or a class value`.
+8. `compiler: add the __init__ of Raisable for super().__init__`.
+9. `compiler: accept a program class with a base of exceptions.py`.
+
+47b:
+
+10. `compiler: measure the time of try and of a caught raise`.
+11. `compiler: lower try with except and else`, com os percursos, o
+    quadro na captura, o local escondido, o relançamento sem quadro de
+    um `except` que não casa e a pilha do `DuringRepr`.
+12. `compiler: unbind the name of an except at each exit`.
+13. `compiler: lower a bare raise inside an except`.
+14. `compiler: write <exception str() failed> in the last line`.
+15. `compiler: test the exceptions of the prelude structures`, com os
+    iteradores do `dict` e do `set`.
 
 ## Testes
 
@@ -3455,7 +3782,9 @@ guarda o desenho e o que a análise achou, para quando a parte vier.
 A parte compila a função com `yield`, com `yield` como comando e como
 valor de uma atribuição, `yield from`, o `return` com valor, a expressão
 geradora como valor e a regra da PEP 479, em que um `StopIteration` que
-escapa do corpo vira `RuntimeError: generator raised StopIteration`. O
+escapa do corpo vira `RuntimeError: generator raised StopIteration`,
+que o item 49 já traz para a expressão geradora que um consumidor recebe
+na hora. O
 checker aceita `yield from` como comando, que descarta o valor. O `ty`
 dá `Unknown` ao valor de `yield from` sobre uma lista ou outro gerador, e
 ao `yield` de um gerador anotado com `-> Iterable[int]`, e o fork precisa
