@@ -670,7 +670,7 @@ impl Lowering<'_, '_> {
             class,
         };
         let uniform = |value: Expr| widen(value, Rep::Uniform);
-        let copy = self.uniform_copy().expect("the class Tuple of the prelude");
+        let copy = self.uniform_copy();
         let mut arms = Vec::new();
         for &class in classes {
             let mut then = Vec::new();

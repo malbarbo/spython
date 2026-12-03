@@ -94,7 +94,7 @@ impl Lowering<'_, '_> {
         let rep = Rep::Object(class);
         let bare = args.is_none();
         let (args, many) = args.unwrap_or_else(|| {
-            let tuple = self.uniform_copy().expect("the class Tuple of the prelude");
+            let tuple = self.uniform_copy();
             (self.copy_of_items(tuple, Vec::new()), false)
         });
         if many && self.is_os_error(class) {
@@ -255,7 +255,7 @@ impl Lowering<'_, '_> {
         class: ClassId,
     ) -> Result<Expr, Error> {
         self.classes.borrow_mut().instantiated.insert(class);
-        let tuple = self.uniform_copy().expect("the class Tuple of the prelude");
+        let tuple = self.uniform_copy();
         let args = self.copy_of_items(tuple, Vec::new());
         if !self.has_own_init(class) {
             let mut stmts = Vec::new();
@@ -380,7 +380,7 @@ impl Lowering<'_, '_> {
         values: Vec<(&ast::Expr, Expr)>,
         key: bool,
     ) -> Result<Expr, Error> {
-        let tuple = self.uniform_copy().expect("the class Tuple of the prelude");
+        let tuple = self.uniform_copy();
         let many = values.len() > 1;
         let items = (values.into_iter())
             .map(|(arg, value)| {
@@ -455,7 +455,7 @@ impl Lowering<'_, '_> {
             return *func;
         }
         let root = self.raisable();
-        let tuple = self.uniform_copy().expect("the class Tuple of the prelude");
+        let tuple = self.uniform_copy();
         let func = self.reserve_quiet(vec![Rep::StrOrNone], Rep::Object(root));
         self.exception_news.borrow_mut().insert(object, func);
         self.classes.borrow_mut().instantiated.insert(object);

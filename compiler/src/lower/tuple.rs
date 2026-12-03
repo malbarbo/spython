@@ -383,9 +383,8 @@ impl Lowering<'_, '_> {
 
     /// The `tuple[object, ...]` that two tuples of other types become, to
     /// compare as uniform values.
-    pub(super) fn uniform_copy(&self) -> Option<ClassId> {
-        let unit = self.prelude_unit("tuple")?;
-        self.prelude_class_of(unit, "Tuple")
+    pub(super) fn uniform_copy(&self) -> ClassId {
+        self.prelude_class_named("tuple", "Tuple")
     }
 
     /// A literal of a tuple, whose items run in order.
@@ -1289,7 +1288,7 @@ impl Lowering<'_, '_> {
     /// `tuple[object, ...]`, as the tuple of `class` does, and the two
     /// compare item by item. A value of another type is not equal.
     fn uniform_tuple_eq(&self, class: ClassId) -> Result<FuncId, Error> {
-        let uniforms = self.uniform_copy().expect("the class Tuple of the prelude");
+        let uniforms = self.uniform_copy();
         let own = || param(0, Rep::Object(class));
         let other = || param(1, Rep::Uniform);
         let held = || param(2, Rep::Uniform);
