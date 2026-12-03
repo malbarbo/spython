@@ -4,7 +4,7 @@ The builtins have more classes. An exception group, `KeyboardInterrupt` and `Sys
 end the program with the usual traceback, `SyntaxError` and the classes that derive from it write
 the place of the error, and the three errors of Unicode take five arguments."""
 
-from __spython_prelude__.intrinsics import any_args, arg_str, type_name
+from __spython_prelude__.intrinsics import arg_str, type_name
 
 
 class Raisable:
@@ -15,7 +15,7 @@ class Raisable:
     args: tuple[object, ...]
 
     def __init__(self, *args: object) -> None:
-        self.args = any_args(args)
+        self.args = args
 
     def __str__(self) -> str:
         if len(self.args) == 0:
