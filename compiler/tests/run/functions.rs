@@ -1136,9 +1136,10 @@ fn a_call_of_a_method_through_its_class_with_star_args_binds_at_run_time() {
     }
 }
 
-/// A call of a class, or of a class value, with `*xs` or `**d`, or of
-/// an `__init__` with `*args` or `**kwargs`, binds the arguments to the
-/// parameters of the `__init__` that runs when the call runs.
+/// A call of a class, or of a class value, with `*xs` or `**d` binds the
+/// arguments to the parameters of the `__init__` that runs when the call
+/// runs. A call of a class value without them binds its arguments to an
+/// `__init__` with `*args` or `**kwargs` as CPython does.
 #[test]
 fn a_call_of_a_class_with_star_args_binds_at_run_time() {
     let source = |line: &str| {
@@ -1209,6 +1210,20 @@ fn a_call_of_a_class_with_star_args_binds_at_run_time() {
                 return cls(*xs)
 
 
+            class G:
+                def __init__(self, a: int, /, *args: int, k: int = 0, **kw: int) -> None:
+                    self.all = (a, args, k, kw)
+
+
+            class H(G):
+                def __init__(self, b: int, *args: int) -> None:
+                    self.all = (b, args, 0, vazio)
+
+
+            def build(cls: type[G]) -> G:
+                return cls(1, 2, 3, a=4, k=5)
+
+
             um = [1]
             vazio: dict[str, int] = {{}}
             b = make(B, um, vazio)
@@ -1221,6 +1236,7 @@ fn a_call_of_a_class_with_star_args_binds_at_run_time() {
             d.ys.append(1)
             print(d, D(*(1,)), D(*(1, [2], 4)))
             print(Q(**{{'x': 7}}), N(*um), N(**{{'a': 2, 'b': 3}}))
+            print(build(G).all)
             {line}
         "}
     };
@@ -1238,6 +1254,7 @@ fn a_call_of_a_class_with_star_args_binds_at_run_time() {
         "d1: dict[str, int] = {'y': 1}\nQ(**d1)",
         "N(*um, *um, *um)",
         "R(**{'a': 1})",
+        "build(H)",
     ];
     for line in lines {
         same_as_cpython(name, &source(line));

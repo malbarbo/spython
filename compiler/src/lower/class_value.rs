@@ -86,7 +86,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         class: ClassId,
         exact: bool,
     ) -> Result<Expr, Error> {
-        if unpacks(call) || self.any_init_gathers(class, exact) {
+        if unpacks(call) {
             return self.run_time_class_value_call(call, class, exact);
         }
         let positional = call.arguments.args.len();
@@ -304,27 +304,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(Expr::block(stmts, read((result, rep))))
     }
 
-    /// Returns `true` if the `__init__` of `class`, or of a class that
-    /// descends from it unless `exact`, has `*args` or `**kwargs`, whose
-    /// arguments bind when the call runs, `false` otherwise.
-    fn any_init_gathers(&self, class: ClassId, exact: bool) -> bool {
-        let classes = match exact {
-            true => vec![class],
-            false => self.classes.borrow().descendants(class),
-        };
-        classes.into_iter().any(|class| {
-            let nearest = self.classes.borrow().nearest(class, "__init__");
-            nearest.is_some_and(|(_, method)| {
-                method.is_some_and(|method| {
-                    let parameters = &method.def.parameters;
-                    parameters.vararg.is_some() || parameters.kwarg.is_some()
-                })
-            })
-        })
-    }
-
     /// The parameters of the `__init__` that `call`, a call of a class
-    /// value, runs for `class`, which has no `*args` and no `**kwargs`.
+    /// value, runs for `class`.
     fn init_signature(&self, call: &ast::ExprCall, class: ClassId) -> Result<Signature, Error> {
         let (kind, nearest) = {
             let classes = self.classes.borrow();
@@ -335,9 +316,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             (Kind::NamedTuple, _) => Signature::Params(
                 format!("{}.__new__", name(class)),
                 Params {
-                    positional_only: 0,
                     positional: self.field_params(class),
-                    keyword: Vec::new(),
+                    ..Params::default()
                 },
             ),
             (_, Some((owner, Some(method)))) => {
@@ -354,6 +334,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         .filter(|param| param.kind == ParamKind::KeywordOnly)
                         .map(param)
                         .collect(),
+                    args: params_of(method.def).any(|param| param.kind == ParamKind::Args),
+                    kwargs: params_of(method.def).any(|param| param.kind == ParamKind::Kwargs),
                 };
                 Signature::Params(format!("{}.__init__", name(owner)), params)
             }
@@ -369,9 +351,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Signature::Params(
                     format!("{}.__init__", name(owner)),
                     Params {
-                        positional_only: 0,
                         positional: self.field_params(owner),
-                        keyword: Vec::new(),
+                        ..Params::default()
                     },
                 )
             }
@@ -758,6 +739,7 @@ enum Signature {
 
 /// The parameters of an `__init__` after `self`, each with whether it has
 /// a default.
+#[derive(Default)]
 struct Params {
     /// How many of [`Self::positional`] take an argument by place alone.
     positional_only: usize,
@@ -765,6 +747,10 @@ struct Params {
     positional: Vec<(String, bool)>,
     /// The parameters that take an argument by name alone.
     keyword: Vec<(String, bool)>,
+    /// Whether `*args` takes the arguments by place after the parameters.
+    args: bool,
+    /// Whether `**kwargs` takes the arguments by name without a parameter.
+    kwargs: bool,
 }
 
 impl Lowering<'_, '_> {
@@ -794,7 +780,7 @@ impl Lowering<'_, '_> {
                     return Some(("multiple_values", vec![name(), keyword]));
                 }
                 Some(_) => {}
-                None if named(&params.keyword, keyword).is_some() => {}
+                None if params.kwargs || named(&params.keyword, keyword).is_some() => {}
                 None => {
                     // CPython names each positional-only parameter that an
                     // argument by name gives, in the order of the parameters.
@@ -816,7 +802,7 @@ impl Lowering<'_, '_> {
             }
         }
         // CPython counts `self` among the arguments.
-        if positional > params.positional.len() {
+        if !params.args && positional > params.positional.len() {
             let most = params.positional.len() + 1;
             let defaults = (params.positional.iter())
                 .filter(|(_, default)| *default)
