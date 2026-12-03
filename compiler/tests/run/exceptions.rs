@@ -247,6 +247,33 @@ fn the_init_of_an_exception_keeps_its_arguments() {
     );
 }
 
+/// A class of the program with `OSError` as its base and its own
+/// `__init__` starts with no arguments, and takes them from
+/// `super().__init__`, as `OSError_new` of CPython does.
+#[test]
+fn a_program_os_error_takes_its_arguments_from_init() {
+    same_as_cpython(
+        "a_program_os_error_takes_its_arguments_from_init",
+        indoc! {"
+            class E(OSError):
+                def __init__(self, x: int) -> None:
+                    self.x = x
+
+
+            class F(OSError):
+                def __init__(self, x: int) -> None:
+                    super().__init__(f'f {x}')
+
+
+            class G(OSError):
+                pass
+
+
+            print(repr(E(3)), E(3).x, repr(F(1)), F(2), repr(G('g')))
+        "},
+    );
+}
+
 /// A class of the program extends a class of `exceptions.py`. The
 /// arguments by place of the call go to `args` before its `__init__`
 /// runs, and `super().__init__` sets them again.

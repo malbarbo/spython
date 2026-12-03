@@ -162,7 +162,9 @@ impl Lowering<'_, '_> {
     /// class of `exceptions.py`, that `call` makes. The arguments by place
     /// go to `args` before the `__init__` of the class runs, as in
     /// `BaseException_new` of CPython, and the `__init__` of `Raisable`
-    /// would keep the same tuple.
+    /// would keep the same tuple. An `OSError` whose class has its own
+    /// `__init__` starts with no arguments, as in `OSError_new`, and takes
+    /// them from `super().__init__`.
     pub(super) fn construct_exception(
         &self,
         call: &ast::ExprCall,
@@ -177,13 +179,15 @@ impl Lowering<'_, '_> {
         self.classes.borrow_mut().instantiated.insert(class);
         let mut stmts = Vec::new();
         let held = self.hold_args(&mut stmts, call)?;
-        let values = (call.arguments.args.iter().zip(&held))
-            .map(|(arg, (_, held))| (arg, read_held(*held)))
-            .collect();
+        let own_init = self.has_own_init(class);
+        let values = match own_init && self.is_os_error(class) {
+            true => Vec::new(),
+            false => (call.arguments.args.iter().zip(&held))
+                .map(|(arg, (_, held))| (arg, read_held(*held)))
+                .collect(),
+        };
         let args = self.tuple_of_args(values, self.is_key_error(class))?;
         let args = self.hold(&mut stmts, args);
-        let own_init = (self.classes.borrow().find_method(class, "__init__"))
-            .is_some_and(|(owner, _)| self.copy_file(owner).is_none());
         if !own_init {
             if !call.arguments.keywords.is_empty() {
                 return Err(unsupported(call, "an exception with an argument by name"));
@@ -231,9 +235,7 @@ impl Lowering<'_, '_> {
         self.classes.borrow_mut().instantiated.insert(class);
         let tuple = self.uniform_copy().expect("the class Tuple of the prelude");
         let args = self.copy_of_items(tuple, Vec::new());
-        let own_init = (self.classes.borrow().find_method(class, "__init__"))
-            .is_some_and(|(owner, _)| self.copy_file(owner).is_none());
-        if !own_init {
+        if !self.has_own_init(class) {
             let mut stmts = Vec::new();
             let object = self.hold(&mut stmts, Expr::Empty(class));
             stmts.push(self.set_args(class, read(object), args));
@@ -270,13 +272,23 @@ impl Lowering<'_, '_> {
         if !call.arguments.keywords.is_empty() {
             return Err(unsupported(call, "an exception with an argument by name"));
         }
-        let os_error = self.exception_class(Class::OSError);
-        let args = &call.arguments.args;
-        if self.descends(class, os_error) && (args.len() > 1 || unpacks(call)) {
+        if self.is_os_error(class) && (call.arguments.args.len() > 1 || unpacks(call)) {
             return Err(unsupported(call, "an OSError with more than one argument"));
         }
         let args = self.args_tuple(call, self.is_key_error(class))?;
         Ok(self.new_with_args(class, args))
+    }
+
+    /// Returns `true` if `class` descends from `OSError`, `false` otherwise.
+    pub(super) fn is_os_error(&self, class: ClassId) -> bool {
+        self.descends(class, self.exception_class(Class::OSError))
+    }
+
+    /// Returns `true` if `class`, or a class of the program between it and
+    /// `exceptions.py`, defines `__init__`, `false` otherwise.
+    pub(super) fn has_own_init(&self, class: ClassId) -> bool {
+        (self.classes.borrow().find_method(class, "__init__"))
+            .is_some_and(|(owner, _)| self.copy_file(owner).is_none())
     }
 
     /// A new object of `class`, a class of `exceptions.py`, with `args` as
