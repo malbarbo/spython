@@ -1659,8 +1659,6 @@ fn holds_function(shape: &Shape) -> bool {
     }
 }
 
-/// Pushes `value`, the argument of the parameter `param`, to `args`, and
-/// its place to `order`.
 /// The `sep`, the `end` and the `flush` of a call of `print` without them.
 fn print_defaults() -> [Expr; 3] {
     [
@@ -1726,6 +1724,8 @@ fn in_place(order: Vec<u32>, len: usize) -> Option<Vec<u32>> {
     (!in_place).then_some(order)
 }
 
+/// Pushes `value`, the argument of the parameter `param`, to `args`, and
+/// its place to `order`.
 fn push_arg(order: &mut [Option<u32>], param: usize, args: &mut Vec<Expr>, value: Expr) {
     if let Some(slot) = order.get_mut(param) {
         *slot = Some(u32::try_from(args.len()).expect("fewer than 2^32 arguments"));

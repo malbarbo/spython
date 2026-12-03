@@ -2227,7 +2227,6 @@ impl<'a> Emitter<'a> {
         f.free(local);
     }
 
-    /// Python evaluates every argument before it writes the first one.
     /// Writes `value`, as [`Expr::Write`] says.
     fn write(&mut self, f: &mut FuncState, value: &Expr, site: Site) {
         self.expr(f, value);

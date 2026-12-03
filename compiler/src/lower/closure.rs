@@ -724,8 +724,6 @@ impl<'a> Lowering<'a, '_> {
         ))
     }
 
-    /// The value of `func`, a function of the module, whose code calls the
-    /// function with the arguments of the call of the value.
     /// The type of the value of `func`, a function of the module, which
     /// holds the defaults of its last parameters.
     pub(super) fn value_type(&self, func: FuncId) -> FuncTypeId {
@@ -736,6 +734,8 @@ impl<'a> Lowering<'a, '_> {
         self.func_type_with(sig.params, sig.ret, defaults)
     }
 
+    /// The value of `func`, a function of the module, whose code calls the
+    /// function with the arguments of the call of the value.
     fn value_of(&self, func: FuncId) -> Expr {
         let sig = self.funcs.borrow().get(func).clone();
         let ty = self.value_type(func);
