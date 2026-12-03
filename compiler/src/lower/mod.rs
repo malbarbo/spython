@@ -127,6 +127,7 @@ pub(crate) fn lower(
         lines: RefCell::new(HashMap::new()),
         lowered: RefCell::new(HashMap::new()),
         prelude_funcs: RefCell::new(HashMap::new()),
+        prelude_sigs: RefCell::new(HashMap::new()),
         structurals: RefCell::default(),
         protocols: RefCell::default(),
         prelude_params: RefCell::new(HashMap::new()),
@@ -506,6 +507,9 @@ struct Lowering<'a, 'db> {
     /// skips its signature. A generic function has a copy for each rep of
     /// its type variables.
     prelude_funcs: RefCell<HashMap<PreludeKey<'a>, FuncId>>,
+    /// The signature of each function of the prelude that
+    /// [`Self::prelude_sig`] gave, by its file and its name.
+    prelude_sigs: RefCell<HashMap<(File, &'a str), Sig<'a, 'db>>>,
     /// The declared type of each parameter of each function of the prelude
     /// that a call reached, with the names of its type variables, by its
     /// file and its name.
@@ -786,6 +790,9 @@ enum Fill {
     /// The `dict` of the keyword arguments without a parameter of their
     /// name, as `**kwargs` takes them.
     Keywords,
+    /// The literal default of a function of the prelude, whose `def` does
+    /// not run, so the call gives the literal itself.
+    Literal,
 }
 
 impl From<Option<VarId>> for Fill {
@@ -800,7 +807,7 @@ impl Fill {
     fn default(self) -> Option<VarId> {
         match self {
             Fill::Default(var) => Some(var),
-            Fill::Required | Fill::Rest | Fill::Keywords => None,
+            Fill::Required | Fill::Rest | Fill::Keywords | Fill::Literal => None,
         }
     }
 

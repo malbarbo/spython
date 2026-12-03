@@ -554,6 +554,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     rep: *rep,
                     check: None,
                 },
+                Fill::Literal => {
+                    let def = sig.def.expect("a function of the prelude with a def");
+                    params_of(def)
+                        .nth(param)
+                        .and_then(|param| super::prelude::literal(param.default()?))
+                        .and_then(|value| self.coerce(value, *rep))
+                        .expect("a literal default of the rep of its parameter")
+                }
                 Fill::Rest => {
                     push_rest(&mut order, param, &mut args, take(&mut items));
                     continue;
@@ -723,10 +731,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // The `print` of the prelude itself is for a call that does not
         // go to a copy, and the module has it only for such a call.
         let func = || Ok((self.prelude_named("builtins", "print")?).expect("print in the prelude"));
-        let mut sig = self.prelude_sig("builtins", "print")?;
-        if let Some(fill) = sig.fills.first_mut() {
-            *fill = Fill::Rest;
-        }
+        let sig = self.prelude_sig("builtins", "print")?;
         let param = |keyword: &ast::Keyword| match keyword.arg.as_ref().map(|name| name.as_str()) {
             Some("sep") => Ok(Some(1)),
             Some("end") => Ok(Some(2)),

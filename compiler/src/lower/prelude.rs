@@ -16,8 +16,8 @@ use super::class::{MethodKind, generated_call, if_exact, param, switch};
 use super::enums::StrTest;
 use super::special::{class_pairs_body, same_pairs};
 use super::{
-    CopyArgs, Fill, Loaded, Lowering, Op, Param, PreludeParams, Side, Sig, TypeArg, Unit, arg_rep,
-    is_plain, params_of, read, unsupported,
+    CopyArgs, Fill, Loaded, Lowering, Op, Param, ParamKind, PreludeParams, Side, Sig, TypeArg,
+    Unit, arg_rep, is_plain, params_of, read, unsupported,
 };
 use crate::Error;
 use crate::cpython::{Class, names};
@@ -1274,19 +1274,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             self.signature(def, None)
         });
         let (id, params, ret) = self.mark_prelude_error(signature)?;
-        let sig = Sig {
-            unit,
-            def: Some(def),
-            fills: params.iter().map(|_| Fill::Required).collect(),
-            doctest: None,
-            params,
-            ret,
-            types,
-            ops,
-            cls: None,
-            declared: None,
-            rest_items: None,
-        };
+        let sig = prelude_sig_of(unit, def, (params, ret), (types, ops));
         // Each copy of a generic function is a function of its own, which
         // no id of the checker names, and so is each copy for an operator.
         let func = if def.type_params.is_some() || !sig.ops.is_empty() {
@@ -1316,24 +1304,21 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// which the module does not get by it. The rep of `*args` is uniform.
     pub(super) fn prelude_sig(&self, module: &str, name: &str) -> Result<Sig<'a, 'db>, Error> {
         let unit = self.prelude_unit(module).expect("a module of the prelude");
-        let def = *unit.defs.get(name).expect("a function of the prelude");
+        let (name, def) = unit
+            .defs
+            .get_key_value(name)
+            .expect("a function of the prelude");
+        let key = (unit.file, *name);
+        if let Some(sig) = self.prelude_sigs.borrow().get(&key) {
+            return Ok(sig.clone());
+        }
         let signature = self.in_context(unit, Vec::new(), Vec::new(), || {
             self.signature_of(def, None, false)
         });
         let (_, params, ret) = self.mark_prelude_error(signature)?;
-        Ok(Sig {
-            unit,
-            def: Some(def),
-            fills: params.iter().map(|_| Fill::Required).collect(),
-            doctest: None,
-            params,
-            ret,
-            types: Vec::new(),
-            ops: Vec::new(),
-            cls: None,
-            declared: None,
-            rest_items: None,
-        })
+        let sig = prelude_sig_of(unit, def, (params, ret), (Vec::new(), Vec::new()));
+        self.prelude_sigs.borrow_mut().insert(key, sig.clone());
+        Ok(sig)
     }
 
     /// `result`, the lowering of code of the prelude that the program asked
@@ -1880,9 +1865,41 @@ fn takes_int(shape: &Shape) -> bool {
     }
 }
 
+/// The signature of `def`, a function of `unit` of the prelude, with
+/// `params` and `ret`, for the reps of the type variables and the operators
+/// of `types` and `ops`.
+fn prelude_sig_of<'a, 'db>(
+    unit: &'a Unit<'a, 'db>,
+    def: &'a ast::StmtFunctionDef,
+    (params, ret): (Vec<Rep>, Rep),
+    (types, ops): CopyArgs,
+) -> Sig<'a, 'db> {
+    let fills = params_of(def)
+        .map(|param| match (param.kind, param.default()) {
+            (ParamKind::Args, _) => Fill::Rest,
+            (ParamKind::Kwargs, _) => Fill::Keywords,
+            (_, Some(_)) => Fill::Literal,
+            (_, None) => Fill::Required,
+        })
+        .collect();
+    Sig {
+        unit,
+        def: Some(def),
+        fills,
+        doctest: None,
+        params,
+        ret,
+        types,
+        ops,
+        cls: None,
+        declared: None,
+        rest_items: None,
+    }
+}
+
 /// The value of `default`, the default of a parameter of the prelude, which
 /// is a literal so that the call can give it in place of the `def`.
-fn literal(default: &ast::Expr) -> Option<Expr> {
+pub(super) fn literal(default: &ast::Expr) -> Option<Expr> {
     match default {
         ast::Expr::NoneLiteral(_) => Some(Expr::None),
         ast::Expr::BooleanLiteral(value) => Some(Expr::Bool(value.value)),
