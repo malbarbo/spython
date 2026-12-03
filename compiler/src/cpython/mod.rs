@@ -11,6 +11,23 @@ pub(crate) mod traceback;
 
 pub(crate) use exception::{Class, Message};
 
+/// Runs python3, or the `PYTHON` of the environment, with `args`, and
+/// gives its standard output.
+#[cfg(test)]
+pub(crate) fn run_python<S: AsRef<std::ffi::OsStr>>(args: impl IntoIterator<Item = S>) -> String {
+    let python = std::env::var("PYTHON").unwrap_or_else(|_| "python3".to_owned());
+    let output = std::process::Command::new(python)
+        .args(args)
+        .output()
+        .expect("python3 to run");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).expect("utf-8 from python3")
+}
+
 /// The most frames CPython keeps, with its default recursion limit. The
 /// frame of the module counts.
 pub(crate) const RECURSION_LIMIT: i32 = 1000;

@@ -1,11 +1,10 @@
 //! Each case marks the instruction with `«` and `»`, and the test compares
 //! the lines with the ones that the `traceback` module of python3 writes.
 
-use std::process::Command;
-
 use ruff_text_size::{TextRange, TextSize};
 
 use super::{FileLines, source_lines};
+use crate::cpython::run_python;
 
 /// Writes the source of each case to a file, and the character offsets of
 /// the instruction to another, then asks python3 for the lines of each.
@@ -113,19 +112,13 @@ fn the_lines_of_a_frame_are_the_ones_of_cpython() {
         );
         ours.push(source_lines(&FileLines::new(&source), range));
     }
-    let python = std::env::var("PYTHON").unwrap_or_else(|_| "python3".to_owned());
-    let output = Command::new(python)
-        .args(["-c", DRIVER])
-        .arg(&dir)
-        .arg(CASES.len().to_string())
-        .output()
-        .expect("python3 to start");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let stdout = String::from_utf8(output.stdout).expect("utf-8 from python3");
+    let count = CASES.len().to_string();
+    let stdout = run_python([
+        "-c".as_ref(),
+        DRIVER.as_ref(),
+        dir.as_os_str(),
+        count.as_ref(),
+    ]);
     let theirs: Vec<&str> = stdout.split('\0').collect();
     assert_eq!(theirs.len(), CASES.len());
     std::fs::remove_dir_all(&dir).expect("the cases removed");
@@ -136,17 +129,13 @@ fn the_lines_of_a_frame_are_the_ones_of_cpython() {
 
 #[test]
 fn the_wide_characters_are_the_ones_of_python() {
-    let python = std::env::var("PYTHON").unwrap_or_else(|_| "python3".to_owned());
-    let output = Command::new(python)
-        .args([
-            "-c",
-            "import unicodedata as u\n\
-             print(' '.join(str(c) for c in range(0x110000)\n\
-             if u.east_asian_width(chr(c)) in 'WF'))",
-        ])
-        .output()
-        .expect("python3 to start");
-    let theirs: Vec<u32> = String::from_utf8_lossy(&output.stdout)
+    let stdout = run_python([
+        "-c",
+        "import unicodedata as u\n\
+         print(' '.join(str(c) for c in range(0x110000)\n\
+         if u.east_asian_width(chr(c)) in 'WF'))",
+    ]);
+    let theirs: Vec<u32> = stdout
         .split_whitespace()
         .map(|c| c.parse().expect("a code point"))
         .collect();

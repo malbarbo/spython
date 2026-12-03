@@ -84,11 +84,10 @@ pub(crate) fn last_line(class: Class, text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::process::Command;
-
     use ruff_python_ast as ast;
 
     use super::{Class, last_line};
+    use crate::cpython::run_python;
 
     /// Writes, for each class that the arguments name, the last line of the
     /// traceback of an exception without an argument, of one with an empty
@@ -104,15 +103,8 @@ for name in sys.argv[1:]:
     /// Runs `script` in CPython with `args` and gives the lines of its
     /// standard output.
     fn cpython(script: &str, args: impl IntoIterator<Item = String>) -> Vec<String> {
-        let python = std::env::var("PYTHON").unwrap_or_else(|_| "python3".to_owned());
-        let output = Command::new(python)
-            .args(["-c", script])
-            .args(args)
-            .output()
-            .expect("python3 to run");
-        assert!(output.status.success(), "{output:?}");
-        let stdout = String::from_utf8(output.stdout).expect("utf-8");
-        stdout.lines().map(str::to_owned).collect()
+        let args = ["-c".to_owned(), script.to_owned()].into_iter().chain(args);
+        run_python(args).lines().map(str::to_owned).collect()
     }
 
     #[test]
