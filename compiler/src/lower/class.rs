@@ -3570,8 +3570,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let reps = self.assigned_reps(attr, types)?;
         let mut stmts = Vec::new();
         let held = self.hold_value(&mut stmts, value);
-        let object = (self.coerce(self.expr(&attr.value)?, Rep::Uniform))
-            .expect("a value of a union as a uniform value");
+        let object = self.uniform(self.expr(&attr.value)?);
         stmts.push(Stmt::Expr(self.set_union_field(attr, object, reps, held)?));
         Ok(Stmt::Expr(Expr::Block {
             stmts,
@@ -3590,8 +3589,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Stmt, Error> {
         let reps = self.assigned_reps(attr, types)?;
         let mut stmts = Vec::new();
-        let object = (self.coerce(self.expr(&attr.value)?, Rep::Uniform))
-            .expect("a value of a union as a uniform value");
+        let object = self.uniform(self.expr(&attr.value)?);
         let object = self.hold(&mut stmts, object);
         let left = self.union_field(&a.target, attr, read(object), reps.clone())?;
         let right = self.expr(&a.value)?;

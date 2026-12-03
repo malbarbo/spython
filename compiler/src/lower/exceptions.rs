@@ -423,7 +423,7 @@ impl Lowering<'_, '_> {
     /// program creates an exception that sets [`Self::any_args`], and
     /// takes the value for a `str` before that.
     pub(super) fn arg_str(&self, call: &ast::ExprCall, value: Expr) -> Result<Expr, Error> {
-        let value = self.coerce(value, Rep::Uniform).expect("a uniform value");
+        let value = self.uniform(value);
         let any_args = |this: &Self| this.any_args.get();
         let site = self.site(call.range());
         self.late_call(

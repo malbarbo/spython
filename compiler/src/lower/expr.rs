@@ -1846,8 +1846,7 @@ impl<'a> Lowering<'a, '_> {
             .member_reps(expr, types)?
             .filter(|reps| reps.iter().all(|rep| rep.class().is_some()))
             .ok_or_else(|| unsupported(expr, "an attribute of a value of this union"))?;
-        let object = (self.coerce(self.expr(&attr.value)?, Rep::Uniform))
-            .expect("a value of a union as a uniform value");
+        let object = self.uniform(self.expr(&attr.value)?);
         self.union_field(expr, attr, object, reps)
     }
 
