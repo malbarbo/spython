@@ -690,9 +690,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// of `Builtins` of the prelude makes on the first read of the name. A
     /// global keeps it, so a later read skips the table.
     pub(super) fn builtin_object(&self, name: &str) -> Expr {
-        let exception = (self.prelude_unit("exceptions"))
-            .and_then(|unit| self.prelude_class_of(unit, name))
-            .filter(|class| self.is_exception_copy(*class));
+        let exception = (self.exception_named(name)).filter(|class| self.is_exception_copy(*class));
         if let Some(class) = exception {
             return self.class_object(class);
         }

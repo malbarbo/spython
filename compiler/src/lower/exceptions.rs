@@ -43,8 +43,14 @@ impl Lowering<'_, '_> {
         if !is_builtins(self.model().db(), class.file) {
             return None;
         }
+        self.exception_named(&class.name)
+    }
+
+    /// The class `name` of `exceptions.py`, and `None` when the module has
+    /// no class of the name.
+    pub(super) fn exception_named(&self, name: &str) -> Option<ClassId> {
         let unit = self.prelude_unit("exceptions")?;
-        self.prelude_class_of(unit, &class.name)
+        self.prelude_class_of(unit, name)
     }
 
     /// Returns `true` if `class` is the copy of a class of `exceptions.py`
