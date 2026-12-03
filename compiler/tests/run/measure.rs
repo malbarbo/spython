@@ -1,12 +1,11 @@
-//! Measures of the time of `print`, of the size of a module and of the time
-//! of a compile. They write numbers and assert nothing, so they are ignored.
-//! Run them in release, one at a time:
+//! Measures of the time of `print` and of a doctest that raises, of the size
+//! of a module and of the time of a compile. They write numbers and assert
+//! nothing, so they are ignored. Run them in release, one at a time:
 //!
 //! ```sh
 //! cargo test --release -p compiler --test run measure -- --ignored --nocapture --test-threads 1
 //! ```
 
-use std::fs::File;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -15,6 +14,7 @@ use engine::check::check_source;
 use indoc::{formatdoc, indoc};
 
 use super::corpus::{corpus, level};
+use super::doctests::compile_tests;
 use super::{compile, deno_command, path};
 
 /// How many times the program calls the function that prints.
@@ -70,20 +70,7 @@ fn shortest_run(name: &str, line: &str, lines: usize) -> Duration {
     "};
     let module = compile(&source, &path(&name, "py")).expect("the program to compile");
     std::fs::write(path(&name, "wasm"), &module.bytes).expect("the module written to disk");
-    (0..RUNS)
-        .map(|_| {
-            let null = File::create("/dev/null").expect("/dev/null to open");
-            let start = Instant::now();
-            let status = deno_command(&name)
-                .stdout(Stdio::from(null))
-                .status()
-                .expect("deno to run");
-            let elapsed = start.elapsed();
-            assert!(status.success(), "{name} fails");
-            elapsed
-        })
-        .min()
-        .expect("at least one run")
+    shortest_deno_run(&name)
 }
 
 /// The size of the module of each program of level 0, and the time of its
@@ -151,6 +138,67 @@ fn measure_level_0() {
             time.as_micros()
         );
     }
+}
+
+/// How many examples the docstring of [`measure_doctest_raise`] has.
+const EXAMPLES: usize = 2_000;
+
+/// The time of an example of a doctest that raises the exception it
+/// expects, in nanoseconds per example. The time of the same doctest with
+/// examples that return comes out of it.
+#[test]
+#[ignore = "a measure"]
+fn measure_doctest_raise() {
+    let raises = doctest_run("measure_doctest_raises", true);
+    let returns = doctest_run("measure_doctest_returns", false);
+    let examples = u32::try_from(EXAMPLES).expect("a count of examples in 32 bits");
+    let per_example = raises.saturating_sub(returns) / examples;
+    eprintln!(
+        "doctest that raises: {} ns per example",
+        per_example.as_nanos()
+    );
+}
+
+/// The shortest of [`RUNS`] runs in deno of the doctests of a function with
+/// [`EXAMPLES`] examples, which raise a `ValueError` when `raise` is
+/// `true`.
+fn doctest_run(name: &str, raise: bool) -> Duration {
+    let example = if raise {
+        "    >>> f(1)\n    Traceback (most recent call last):\n    ...\n    ValueError: x\n"
+    } else {
+        "    >>> f(0)\n    0\n"
+    };
+    let examples = example.repeat(EXAMPLES);
+    let source = formatdoc! {r#"
+        def f(n: int) -> int:
+            """
+        {examples}    """
+            if n > 0:
+                raise ValueError('x')
+            return n
+    "#};
+    let module = compile_tests(&source, &path(name, "py"), false).expect("the tests to compile");
+    std::fs::write(path(name, "wasm"), &module.bytes).expect("the module written to disk");
+    shortest_deno_run(name)
+}
+
+/// The shortest of [`RUNS`] runs in deno of the module of the test `name`,
+/// with the standard output and the standard error in `/dev/null`.
+fn shortest_deno_run(name: &str) -> Duration {
+    (0..RUNS)
+        .map(|_| {
+            let start = Instant::now();
+            let status = deno_command(name)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .expect("deno to run");
+            let elapsed = start.elapsed();
+            assert!(status.success(), "{name} fails");
+            elapsed
+        })
+        .min()
+        .expect("at least one run")
 }
 
 /// The size of the modules of the programs of the corpus that the compiler
