@@ -763,11 +763,13 @@ tabela de `cpython/exception.rs`. O `raise` aceita só uma classe builtin,
 com no máximo um argumento.
 
 `BaseException` e a hierarquia builtin viram classes do prelude, em
-Python, num `exceptions.py`. `BaseException` guarda `args`, o traceback,
-`__cause__`, `__context__` e `__suppress_context__`, e define `__str__` e
-`__repr__` como o CPython. O descritor `$Class` da parte 7f fica no
-prefixo. A classe do aluno estende uma delas como estende qualquer
-classe.
+Python, num `exceptions.py`. A raiz é uma classe escondida, `Raisable`,
+que guarda `args` e define `__str__` e `__repr__` como o CPython.
+`BaseException` e a classe `spython` dos limites descendem dela, e
+`BaseException` guarda `__cause__`, `__context__` e
+`__suppress_context__`. O traceback é um campo que o layout acrescenta
+a toda classe que descende de `Raisable`, como diz a seção "O item 46".
+A classe do aluno estende uma delas como estende qualquer classe.
 
 O runtime em Rust lança umas 25 classes builtin, como `IndexError` e a
 família de `OSError` do `print`, sem passar pela lowering. Por isso o
@@ -779,8 +781,9 @@ lista dessas classes sai da mesma tabela que o emissor usa para lançar, e
 não de uma segunda lista, porque uma lista fora de sincronia dá um trap e
 não só um módulo maior. O jwonder semeia a alcançabilidade assim. O
 escritor do traceback e o `caught` dos doctests chamam uma função do
-prelude, `last_line(e)`, que escreve o nome qualificado e o `str(e)`, com
-o `<exception str() failed>` do CPython.
+prelude, `last_line(e)`, que escreve o nome e o `str(e)`. O item 47
+acrescenta o `<exception str() failed>` do CPython, e os itens 47 e 54
+acrescentam o módulo ao nome.
 
 O `New` de uma classe de exceção preenche `args` com os argumentos
 posicionais da chamada, antes do `__init__`, como o `BaseException_new`
@@ -3206,6 +3209,162 @@ dá. `print_func` e `decorator_func` ficam.
 19. `compiler: add the write and flush intrinsics`
 20. `compiler: move print to the prelude`, com `sep`, `end`, `file` e
     `flush`, sem o `Expr::Print`.
+
+### O item 46
+
+O item troca a exceção do runtime, um `$Exc` com um `$Class` da tabela
+de `cpython/exception.rs`, por um objeto de uma classe do prelude. O
+programa não ganha sintaxe nova, e o portão é o traceback e o relatório
+dos doctests iguais, byte a byte, aos de hoje. O pygments usa o item
+por baixo de tudo da 7h, nas suas cinco classes de exceção, como
+`ClassNotFound(ValueError)`, e nos 147 `raise`.
+
+#### As classes do prelude
+
+Um módulo novo do prelude, `exceptions.py`, define as classes. A raiz é
+`Raisable`, uma classe escondida com o campo `args: tuple[object,
+...]`. `BaseException(Raisable)` vem em seguida, e depois a hierarquia
+inteira de `Class::of`, cada classe com a sua base e o corpo `pass`.
+`IOError` e `EnvironmentError` são nomes de `OSError`, e a ligação dos
+nomes dos builtins os leva a ela. A classe `spython(Raisable)` toma o
+lugar de `Class::Limit`. Ela fica fora de `BaseException`, e assim o
+`except:` do item 47, que testa `BaseException`, não a captura. O
+programa não vê o nome dela, e o módulo `spython` que ele importa não a
+encontra.
+
+O `New` de uma classe que descende de `Raisable` preenche `args` com os
+argumentos posicionais, como o `BaseException_new` do CPython, e as
+classes do prelude não têm `__init__`. Assim a criação de uma exceção do
+prelude é um `struct.new`, sem a ligação do `*args`, e o item 47 só
+acrescenta o `__init__` do aluno.
+
+`Raisable.__str__` cobre, neste item, só o que os lançamentos de hoje
+criam. Sem argumento, o `str` é vazio, e com um argumento, que é sempre
+um `str`, é o próprio argumento, pela intrínseca `as_str`. O `str` de um
+argumento de outro tipo e o da tupla de vários argumentos trazem o `str`
+e o `repr` de todo valor uniforme, e ficam para o item 47, junto com o
+`__repr__`. O `KeyError` guarda, como hoje, o `repr` da chave feito no
+`raise`. Guardar a própria chave passa o `repr` para a hora de escrever
+o traceback, onde um `__repr__` que escreve ou que lança muda a saída, e
+isso entra no item 47 com o `<exception str() failed>`.
+
+Cada classe de `exceptions.py` é uma cópia, e o `type_name` de uma
+cópia põe o nome em minúsculas, como faz de `List` o `list`. As cópias
+de `exceptions.py` guardam o nome declarado, e um teste confere o nome
+de cada classe.
+
+O teste de `cpython/exception.rs`, que compara a base e a última linha
+de cada classe com as do CPython, passa a ler as classes do
+`exceptions.py`.
+
+#### O traceback no objeto
+
+O traceback não é um campo do Python. O layout acrescenta um campo
+mutável `(ref null $Frame)` ao struct de toda classe que descende de
+`Raisable`, depois do id e da identidade, como faz com o
+`IDENTITY_FIELD`. O `$Frame` fica fora do grupo recursivo, como hoje.
+Nenhuma `Rep` nova entra, e o prelude não lê o campo.
+
+#### A última linha do traceback
+
+`exceptions.py` define `last_line(e: Raisable) -> str`, com o
+`type_name(e)` e o `str(e)`, e só o nome quando o `str` é vazio. O
+escritor do traceback de uma exceção que nada captura escreve os
+quadros como hoje e chama `last_line` para a última linha. O `caught`
+dos doctests guarda o resultado de `last_line` com o `\n`, e reconhece o
+`spython` pelo id da classe, e não mais por um `ref.eq` com o global da
+classe.
+
+#### O lançamento
+
+A tag continua uma só. A carga passa a ser um `(ref struct)`, porque o
+emissor cria a tag e lança exceções antes do grupo recursivo das
+classes, como o estouro do `i31` e a divisão do `IntRepr`. O emissor
+faz `ref.cast` para o struct de `Raisable` onde lê ou grava o traceback.
+
+O emissor lança, sem passar pela lowering, as classes de cada
+`Message` de `cpython/mod.rs` e de cada `Class` que fica na IR, como o
+`TypeError` e o `spython` do `Expr::Expect`, o `AttributeError` do
+`NotNone` e o `NameError` e o `UnboundLocalError` de uma leitura. O
+enum `Class` passa a ser exatamente essa lista. Para cada classe dela,
+a lowering monta uma função da IR, `new_C(text: str | None) ->
+Raisable`, que cria `C()` ou `C(text)`, e o `Program` leva as funções
+pela classe. Assim o emissor nunca pede uma classe sem função. Essas
+classes contam sempre como instanciadas. O emissor reserva uma função
+`raise_C` por classe e a define em `finish`, como faz hoje com `text`,
+porque ele lança antes de conhecer os índices das funções do programa.
+O erro de WASI escolhe a sua classe por uma cadeia de testes sobre o
+errno, agora com as funções `raise_C`.
+
+As funções `new_C`, `last_line` e os métodos de `exceptions.py` não têm
+sítio nem o teste de profundidade. Sem isso, o `RecursionError` lançado
+no limite passaria de novo pelo teste e não terminaria.
+
+Ficam em Rust o `Message`, o `last_line` e o `OS_ERRORS`, porque o
+`trap.rs` escreve o traceback de um `MemoryError` e de um
+`RecursionError` depois que o wasmtime para, e o `flush` final que
+falha escreve a sua linha sem lançar.
+
+A IR troca `Stmt::Raise { class, arg, site }` por `Stmt::Raise { value,
+site }`, em que `value` é a criação do objeto. Os 16 sítios da lowering
+que lançam uma classe dos builtins chamam uma função só, que cria o
+objeto com o argumento.
+
+#### Fora do item
+
+- `try` e `except`, a classe de exceção do aluno com uma base do
+  prelude, o `raise` de um objeto e o `__init__` do aluno, no item 47.
+- O `str` de um argumento que não é `str` e o de vários argumentos, o
+  `__repr__`, a chave do `KeyError` guardada como valor e o
+  `<exception str() failed>`, no item 47.
+- O nome qualificado com o módulo, como `m.Erro: x`, nos itens 47 e 54.
+- `__cause__`, `__context__` e `__suppress_context__`, no item 49.
+- Os campos próprios de algumas classes do CPython, como o `errno` do
+  `OSError`, o `value` do `StopIteration` e o `name` do `NameError`.
+
+#### As medidas
+
+O primeiro commit mede o tamanho do nível 0 e do corpus, e o tempo de
+um doctest cujos exemplos lançam. O programa do nível 0 de hoje já
+escreve um `float`, e por isso o commit acrescenta um programa que
+escreve só um `int` e um que não escreve nada. Todo programa chama o
+`print`, e assim as classes de `OS_ERRORS` e o `spython` entram em todo
+programa. Esse é o custo esperado, no lugar dos dois structs e do
+global de cada classe de hoje. O portão é o nível 0 com até 5% a mais,
+nos três programas, e o corpus com até 3% a mais. Fora disso, o item
+volta ao usuário antes do commit da troca da carga.
+
+#### Os testes
+
+Os testes de traceback e de doctest de hoje são o portão, sem mudança,
+inclusive o doctest que chega ao limite do `spython`. Entram testes
+novos para:
+
+- o lançamento de cada classe da lista pelo runtime, com o nome que a
+  última linha escreve;
+- o `OSError` de uma saída que falha, com uma subclasse;
+- o `KeyError` de `dict.py`, de `set.py` e de `format.py`, com chave
+  `str`, `int` e tupla, `raise KeyError()` e `raise KeyError(None)`;
+- `raise IOError("x")` e `raise EnvironmentError("x")`;
+- o `RecursionError` de uma recursão dentro de um `__repr__`;
+- um doctest que espera um `KeyError`.
+
+#### Os commits
+
+1. `compiler: measure level 0 programs that print an int or nothing`,
+   com o doctest cujos exemplos lançam.
+2. `compiler: add exceptions.py to the prelude`, com o teste da
+   hierarquia e dos nomes contra o CPython, sem uso ainda.
+3. `compiler: add a new_C function for each class the emitter raises`,
+   só na lowering, sem chamada ainda. O portão de tamanho roda aqui.
+4. `compiler: carry a Raisable object in the exception tag`, com o
+   campo do traceback no layout, as funções `raise_C`, e `last_line`
+   no traceback e nos doctests. O `Stmt::Raise` fica como está e chama
+   a `new_C` da classe.
+5. `compiler: lower a raise to an object of the prelude`, com o
+   `Stmt::Raise { value, site }`.
+6. `compiler: remove the exception structs of the emitter`, com o
+   `$Exc`, o `$Class` e o `class_global`.
 
 ## Testes
 
