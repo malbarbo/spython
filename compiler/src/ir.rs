@@ -482,11 +482,10 @@ pub(crate) enum Stmt {
         index: Expr,
         value: Expr,
     },
-    /// Raises an exception of the class at the site, with the `str` as the
-    /// text of its argument, or without an argument.
+    /// Raises `value`, an exception of `exceptions.py` of the prelude, at
+    /// the site.
     Raise {
-        class: Class,
-        arg: Option<Expr>,
+        value: Expr,
         site: Site,
     },
 }
@@ -1934,11 +1933,7 @@ impl Stmt {
                 v.expr(index);
                 v.expr(value);
             }
-            Stmt::Raise { arg, .. } => {
-                if let Some(arg) = arg {
-                    v.expr(arg);
-                }
-            }
+            Stmt::Raise { value, .. } => v.expr(value),
             Stmt::Copy { .. }
             | Stmt::Def(_)
             | Stmt::Import(_)

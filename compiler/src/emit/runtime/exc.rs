@@ -438,6 +438,11 @@ impl Exceptions {
         f.ins().call(raise).unreachable();
     }
 
+    /// Pops an exception of the prelude, which is not null, and raises it.
+    pub fn throw(&self, f: &mut FuncState) {
+        f.ins().ref_as_non_null().throw(self.tag);
+    }
+
     /// Pops an error of WASI and raises its `OSError`.
     pub fn raise_os_error(&self, f: &mut FuncState) {
         f.ins().call(self.os_error).unreachable();

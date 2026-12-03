@@ -595,14 +595,9 @@ impl<'a> Emitter<'a> {
                 self.expr(f, value);
                 self.reprs.str_set(f);
             }
-            Stmt::Raise { class, arg, site } => {
-                if let Some(arg) = arg {
-                    self.expr(f, arg);
-                }
-                self.at(f, *site, |e, f| match arg {
-                    Some(_) => e.reprs.raise_text(&mut e.m, f, *class),
-                    None => e.reprs.raise(&mut e.m, f, &Message::new(*class, "")),
-                });
+            Stmt::Raise { value, site } => {
+                self.expr(f, value);
+                self.at(f, *site, |e, f| e.reprs.throw(f));
             }
             Stmt::Continue => {
                 let target = self

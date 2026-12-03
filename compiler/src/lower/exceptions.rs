@@ -3,6 +3,7 @@
 
 use super::Lowering;
 use super::class::param;
+use super::tuple::quiet_call;
 use crate::Error;
 use crate::cpython::Class;
 use crate::cpython::exception::EMITTED;
@@ -70,7 +71,14 @@ impl Lowering<'_, '_> {
     /// The `raise` of an exception of `class`, with `arg` as the text of its
     /// argument or without an argument, at `site`.
     pub(super) fn raise_stmt(&self, class: Class, arg: Option<Expr>, site: Site) -> Stmt {
-        self.exception_new(class);
-        Stmt::Raise { class, arg, site }
+        let root = self.prelude_class_named("exceptions", "Raisable");
+        let text = self
+            .coerce(arg.unwrap_or(Expr::None), Rep::StrOrNone)
+            .expect("a str or None as the text of an exception");
+        let new = self.exception_new(class);
+        Stmt::Raise {
+            value: quiet_call(new, vec![text], Rep::Object(root)),
+            site,
+        }
     }
 }

@@ -1393,7 +1393,7 @@ pub(super) fn is_literal(expr: &ast::Expr) -> bool {
 }
 
 /// The call of `func`, a function that never raises, with `args`.
-fn quiet_call(func: FuncId, args: Vec<Expr>, rep: Rep) -> Expr {
+pub(super) fn quiet_call(func: FuncId, args: Vec<Expr>, rep: Rep) -> Expr {
     Expr::Call {
         func,
         args,
