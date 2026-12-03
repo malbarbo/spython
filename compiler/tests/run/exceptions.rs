@@ -444,6 +444,20 @@ fn a_raise_takes_a_program_exception() {
             "},
         ),
         (
+            "a_builtin_class_value_of_the_program",
+            indoc! {"
+                class E(Exception):
+                    def __init__(self, x: int = 4) -> None:
+                        super().__init__(x)
+
+                def fail(c: type[Exception]) -> None:
+                    raise c
+
+                print(repr(E()))
+                fail(E)
+            "},
+        ),
+        (
             "an_object_of_the_program",
             indoc! {"
                 class E(IndexError):

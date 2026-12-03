@@ -74,21 +74,29 @@ impl Lowering<'_, '_> {
         let many = call.arguments.args.len() > 1 || unpacks(call);
         let value = self.expr(&call.func)?;
         let args = self.args_tuple(call, false)?;
-        self.new_of_value(call, value, (args, many), (class, exact))
+        self.new_of_value(call, value, Some((args, many)), (class, exact))
     }
 
     /// A new object of the class that `value` holds, a class value of
-    /// `class` or of a class that descends from it unless `exact`, with
-    /// `args` as its `args`, for `node`. `many` tells whether `args` may
-    /// hold more than one argument, which an `OSError` reads otherwise.
+    /// `class` or of a class that descends from it unless `exact`, for
+    /// `node`. The object keeps `args` as its `args`, where `many` tells
+    /// whether `args` may hold more than one argument, which an `OSError`
+    /// reads otherwise. Without `args`, as in `raise c`, the object comes
+    /// from a call without arguments, which a class of the program takes
+    /// too.
     pub(super) fn new_of_value(
         &self,
         node: &impl Ranged,
         value: Expr,
-        (args, many): (Expr, bool),
+        args: Option<(Expr, bool)>,
         (class, exact): (ClassId, bool),
     ) -> Result<Expr, Error> {
         let rep = Rep::Object(class);
+        let bare = args.is_none();
+        let (args, many) = args.unwrap_or_else(|| {
+            let tuple = self.uniform_copy().expect("the class Tuple of the prelude");
+            (self.copy_of_items(tuple, Vec::new()), false)
+        });
         if many && self.is_os_error(class) {
             return Err(unsupported(node, OS_ERROR_ARGS));
         }
@@ -116,7 +124,7 @@ impl Lowering<'_, '_> {
             move |this, arms| {
                 // The object of a class of the program takes the arguments in
                 // its `__init__`, which this call does not bind.
-                if arms.iter().any(|arm| this.is_program_exception(*arm)) {
+                if !bare && arms.iter().any(|arm| this.is_program_exception(*arm)) {
                     return Err(unsupported(
                         &range,
                         "a call of a value that may hold an exception class of the program",
@@ -134,13 +142,16 @@ impl Lowering<'_, '_> {
                 };
                 let arms = (arms.into_iter())
                     .map(|arm| {
-                        let new = Expr::New {
-                            class: arm,
-                            fields: vec![param(1, args_rep)],
+                        let new = match this.is_program_exception(arm) {
+                            true => this.exception_without_args(&range, arm)?,
+                            false => Expr::New {
+                                class: arm,
+                                fields: vec![param(1, args_rep)],
+                            },
                         };
-                        (arm, vec![Stmt::Return(Some(widen(new, rep)))])
+                        Ok((arm, vec![Stmt::Return(Some(widen(new, rep)))]))
                     })
-                    .collect();
+                    .collect::<Result<_, Error>>()?;
                 Ok(vec![
                     Stmt::Switch {
                         value: id,
@@ -246,7 +257,7 @@ impl Lowering<'_, '_> {
     /// otherwise.
     pub(super) fn exception_without_args(
         &self,
-        node: &ast::Expr,
+        node: &impl Ranged,
         class: ClassId,
     ) -> Result<Expr, Error> {
         self.classes.borrow_mut().instantiated.insert(class);
