@@ -717,20 +717,25 @@ impl<'a> Lowering<'a, '_> {
     /// The type of the value of `func`, a function of the module, which
     /// holds the defaults of its last parameters.
     pub(super) fn value_type(&self, func: FuncId) -> FuncTypeId {
-        let sig = self.funcs.borrow().get(func).clone();
-        let defaults = sig.trailing_defaults();
-        self.func_type_with(sig.params, sig.ret, defaults)
+        let (params, ret, defaults) = {
+            let funcs = self.funcs.borrow();
+            let sig = funcs.get(func);
+            (sig.params.clone(), sig.ret, sig.trailing_defaults())
+        };
+        self.func_type_with(params, ret, defaults)
     }
 
     /// The value of `func`, a function of the module, whose code calls the
     /// function with the arguments of the call of the value.
     fn value_of(&self, func: FuncId) -> Expr {
-        let sig = self.funcs.borrow().get(func).clone();
+        let (params, ret) = {
+            let funcs = self.funcs.borrow();
+            let sig = funcs.get(func);
+            (sig.params.clone(), sig.ret)
+        };
         let ty = self.value_type(func);
         let code = *self.values.borrow_mut().entry(func).or_insert_with(|| {
-            let args = sig
-                .params
-                .iter()
+            let args = (params.iter())
                 .enumerate()
                 .map(|(i, rep)| param(i, *rep))
                 .collect();
@@ -740,12 +745,12 @@ impl<'a> Lowering<'a, '_> {
                 func,
                 args,
                 order: None,
-                rep: sig.ret,
+                rep: ret,
                 site: None,
                 check: None,
             };
-            let body = return_body(call, sig.ret);
-            let code = self.reserve(sig.params.clone(), sig.ret);
+            let body = return_body(call, ret);
+            let code = self.reserve(params, ret);
             self.define_value(code, (ty, ValueKind::Plain), &[], body);
             code
         });
@@ -784,8 +789,9 @@ impl<'a> Lowering<'a, '_> {
     /// A new value of `func`, a function of the module, whose code is
     /// `code`, with the defaults that the last `def` of it gave.
     fn value_with_defaults(&self, func: FuncId, code: FuncId, ty: FuncTypeId) -> Expr {
-        let sig = self.funcs.borrow().get(func).clone();
         let count = self.func_type_of(ty).defaults;
+        let funcs = self.funcs.borrow();
+        let sig = funcs.get(func);
         let defaults = (sig.fills.iter().zip(&sig.params).rev().take(count))
             .map(|(fill, rep)| fill.load(*rep).expect("a default"))
             .collect();

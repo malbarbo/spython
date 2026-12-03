@@ -2878,7 +2878,9 @@ impl Lowering<'_, '_> {
     fn holds(&self, rep: Rep, value: Rep) -> bool {
         match (rep, value) {
             (Rep::Func(to), Rep::Func(from)) => {
-                let (to, from) = (self.func_type_of(to), self.func_type_of(from));
+                let types = self.func_types.borrow();
+                let get = |ty: FuncTypeId| types.list.get(ty.index()).expect("a type of function");
+                let (to, from) = (get(to), get(from));
                 to.params == from.params && to.ret == from.ret && to.defaults <= from.defaults
             }
             (Rep::Object(class), Rep::Object(other))

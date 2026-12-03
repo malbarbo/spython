@@ -630,8 +630,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // The rep of `*args` comes from the function itself, since a
             // signature of a copy may leave it out.
             let func = func()?;
-            let full = self.funcs.borrow().get(func).clone();
-            let class = self.rest_class(&full, rest);
+            let class = self.rest_class(self.funcs.borrow().get(func), rest);
             let item = self.copy_item(class);
             let mut args = args;
             for arg in args.get_mut(range.clone()).unwrap_or_default() {
