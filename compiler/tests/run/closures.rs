@@ -598,6 +598,39 @@ fn each_run_of_a_def_with_defaults_makes_a_new_function() {
 }
 
 #[test]
+fn an_adapter_of_a_function_is_the_function() {
+    same_as_cpython(
+        "an_adapter_of_a_function_is_the_function",
+        indoc! {"
+            from typing import Callable
+
+
+            def f(x: int, y: int = 1) -> int:
+                return x + y
+
+
+            def dobro(x: int) -> int:
+                return 2 * x
+
+
+            g: Callable[[int], int] = f
+            h: Callable[[int], int] = g
+            print(g is f, g is not f, h is g, h is f, g is dobro)
+            a: object = g
+            b: object = f
+            print(a is b, a is not b, [g][0] is f)
+            fs: list[Callable[[], int]] = []
+            for i in range(2):
+                def k(x: int = i) -> int:
+                    return x
+
+                fs.append(k)
+            print(fs[1] is k, fs[0] is k)
+        "},
+    );
+}
+
+#[test]
 fn a_function_with_defaults_in_a_list_of_functions_takes_fewer_arguments() {
     same_as_cpython(
         "a_function_with_defaults_in_a_list_of_functions_takes_fewer_arguments",

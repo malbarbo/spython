@@ -1575,6 +1575,9 @@ impl Reprs {
     /// Pops a uniform value and pushes the function that it calls when it
     /// is an adapter, or the value itself otherwise.
     pub fn unwrap(&mut self, m: &mut ModuleState, f: &mut FuncState) {
+        if self.adapters.is_empty() {
+            return;
+        }
         let func = self.unwrap_func(m);
         f.ins().call(func);
     }

@@ -1995,7 +1995,18 @@ impl<'a> Lowering<'a, '_> {
                     };
                     let (left, right) = pair
                         .ok_or_else(|| unsupported(c, "is between values that are not objects"))?;
-                    Expr::Is(Box::new(left), Box::new(right))
+                    // An adapter is the function that it calls, as the
+                    // checker sees one value where the code has two.
+                    let may_be_func = |rep: Rep| rep.func().is_some() || rep == Rep::Uniform;
+                    if may_be_func(left.rep()) && may_be_func(right.rep()) {
+                        let unwrap = |value| {
+                            let value = self.coerce(value, Rep::Uniform).expect("a uniform value");
+                            Expr::Unwrap(Box::new(value))
+                        };
+                        Expr::Is(Box::new(unwrap(left)), Box::new(unwrap(right)))
+                    } else {
+                        Expr::Is(Box::new(left), Box::new(right))
+                    }
                 }
             };
             return Ok(match op {
