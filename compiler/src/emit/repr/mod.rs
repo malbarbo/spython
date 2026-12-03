@@ -292,15 +292,6 @@ impl Reprs {
             .collect();
         reprs.empty_fields = empty_fields;
         reprs.bound = bound.iter().map(|i| reprs.layout.closure(*i)).collect();
-        // The capture of an adapter follows the code and the defaults.
-        reprs.adapters = (adapters.iter())
-            .map(|i| {
-                let (ty, _) = closures.get(*i).expect("an adapter captures");
-                let defaults = funcs.get(ty.index()).expect("a type of function").defaults;
-                let field = 1 + u32::try_from(defaults).expect("few defaults");
-                (reprs.layout.closure(*i), field)
-            })
-            .collect();
         let root = reprs.layout.root();
         let mut composites = Vec::new();
         for &class in reprs.layout.order() {
@@ -328,23 +319,29 @@ impl Reprs {
             let item = reprs.local_type(array.item).expect("an item has a value");
             others.push((ArrayRepr::composite(item), None, true));
         }
+        let ids: HashMap<(&[Rep], Rep, usize), usize> = (funcs.iter().enumerate())
+            .map(|(i, func)| ((&func.params[..], func.ret, func.defaults), i))
+            .collect();
+        let with_defaults = |func: &FuncType, defaults: usize| {
+            *ids.get(&(&func.params[..], func.ret, defaults))
+                .expect("a type of function with fewer defaults")
+        };
         // The code of a value of a type with defaults has the type of the
         // code of the type without them.
-        reprs.func_roots = (funcs.iter())
-            .map(|func| {
-                (funcs.iter())
-                    .position(|root| {
-                        root.defaults == 0 && root.params == func.params && root.ret == func.ret
-                    })
-                    .expect("the type of function without defaults")
-            })
-            .collect();
+        reprs.func_roots = (funcs.iter()).map(|func| with_defaults(func, 0)).collect();
         reprs.func_defaults = (funcs.iter())
             .map(|func| {
                 let first = func.params.len() - func.defaults;
                 (func.params.get(first..).unwrap_or_default().iter().rev())
                     .map(|rep| reprs.local_type(*rep).expect("a parameter has a value"))
                     .collect()
+            })
+            .collect();
+        // The capture of an adapter follows the code and the defaults.
+        reprs.adapters = (adapters.iter())
+            .map(|i| {
+                let (ty, _) = closures.get(*i).expect("an adapter captures");
+                (reprs.layout.closure(*i), reprs.first_capture(*ty))
             })
             .collect();
         // The struct of a value of a type of function is open, for the
@@ -361,17 +358,8 @@ impl Reprs {
                 .collect();
             let results = reprs.value_type(func.ret).into_iter().collect();
             let fields = reprs.value_fields(FuncTypeId::new(i));
-            let base = (func.defaults > 0).then(|| {
-                let fewer = (funcs.iter()).position(|other| {
-                    other.defaults + 1 == func.defaults
-                        && other.params == func.params
-                        && other.ret == func.ret
-                });
-                reprs
-                    .layout
-                    .func(fewer.expect("the type with one default less"))
-                    .0
-            });
+            let base = (func.defaults.checked_sub(1))
+                .map(|fewer| reprs.layout.func(with_defaults(func, fewer)).0);
             others.push((Composite::Struct(fields), base, false));
             others.push((Composite::Func(params, results), None, true));
         }
@@ -1207,14 +1195,14 @@ impl Reprs {
         self.layout.func(root).1
     }
 
-    /// The count of the defaults of a value of the type of function `ty`,
-    /// whose fields follow the code.
-    pub fn func_default_count(&self, ty: FuncTypeId) -> u32 {
+    /// The field of the first capture of a value of the type of function
+    /// `ty`, after the code and the defaults.
+    pub fn first_capture(&self, ty: FuncTypeId) -> u32 {
         let defaults = self
             .func_defaults
             .get(ty.index())
             .expect("a type of function");
-        u32::try_from(defaults.len()).expect("few defaults")
+        1 + u32::try_from(defaults.len()).expect("few defaults")
     }
 
     /// The fields of the struct of a value of the type of function `ty`,

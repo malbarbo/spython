@@ -290,7 +290,8 @@ struct Code {
     /// is in, and `None` for a left value of `None`.
     logic: Option<LocalIdx>,
     /// The local that holds the value of the function, as its own struct,
-    /// for the code of a value that captures variables.
+    /// for the code of a value that captures variables, with the field of
+    /// its first capture.
     env: Option<(LocalIdx, TypeIdx, u32)>,
 }
 
@@ -368,7 +369,7 @@ impl<'a> Emitter<'a> {
                 .ref_cast(ty.heap_type(), false)
                 .local_set(env);
             let value_ty = func.value.expect("the code of a value captures");
-            (env, ty, self.reprs.func_default_count(value_ty))
+            (env, ty, self.reprs.first_capture(value_ty))
         });
         self.code = Code {
             func: Some(id),
@@ -843,8 +844,8 @@ impl<'a> Emitter<'a> {
     /// Pushes the field of the capture at `index` of the code that runs,
     /// which is a value or a cell.
     fn capture_field(&self, f: &mut FuncState, index: u32) {
-        let (env, ty, defaults) = self.code.env.expect("the value of the code");
-        f.ins().local_get(env).struct_get(ty, 1 + defaults + index);
+        let (env, ty, first) = self.code.env.expect("the value of the code");
+        f.ins().local_get(env).struct_get(ty, first + index);
     }
 
     /// Pops the flag of a name, and raises the error of `check` when it is
