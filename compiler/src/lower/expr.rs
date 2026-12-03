@@ -10,7 +10,7 @@ use super::class_value::TYPE_FIELDS;
 use super::generator::Consume;
 use super::set::Other;
 use super::structural::{Kind, Method, Structure};
-use super::{Lowering, read, read_held, unsupported};
+use super::{Lowering, Substitute, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::cpython::constants::is_constant;
@@ -216,16 +216,6 @@ impl<'a> Lowering<'a, '_> {
         if let Some(value) = self.substitute(expr) {
             return Ok(value);
         }
-        let item = (self.item_reads.borrow().iter())
-            .find(|(range, ..)| *range == expr.range())
-            .map(|&(_, var, rep)| (var, rep));
-        if let Some((var, rep)) = item {
-            return Ok(Expr::Load {
-                place: Place::Local(var),
-                rep,
-                check: None,
-            });
-        }
         match expr {
             ast::Expr::StringLiteral(s) => {
                 let value = s.value.to_str();
@@ -421,11 +411,15 @@ impl<'a> Lowering<'a, '_> {
         }
         let value = self.expr(arg)?;
         let Some(reps) = self.union_reps(&value, arg)? else {
-            self.substitutes.borrow_mut().push((arg.range(), value));
+            self.substitutes
+                .borrow_mut()
+                .push((arg.range(), Substitute::Once(value)));
             return self.call_expr(call, name);
         };
         self.by_reps_as(expr, [(value, reps)], &|[value]| {
-            self.substitutes.borrow_mut().push((arg.range(), value));
+            self.substitutes
+                .borrow_mut()
+                .push((arg.range(), Substitute::Once(value)));
             self.call_expr(call, name)
         })
     }

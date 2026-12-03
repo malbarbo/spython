@@ -124,7 +124,6 @@ pub(crate) fn lower(
         scope: RefCell::new(None),
         comprehension: RefCell::default(),
         substitutes: RefCell::default(),
-        item_reads: RefCell::default(),
         lines: RefCell::new(HashMap::new()),
         lowered: RefCell::new(HashMap::new()),
         prelude_funcs: RefCell::new(HashMap::new()),
@@ -424,6 +423,19 @@ struct ValueGetter {
     ty: FuncTypeId,
 }
 
+/// The value that the lowering gives for a node in place of its lowering.
+enum Substitute {
+    /// A value for one read of the node, such as a part of the first
+    /// iterable of a generator expression, which the code around the
+    /// generator runs.
+    Once(Expr),
+    /// The local of the item that a read of the target of a `for` over
+    /// `*args` reads, while the lowering gives the body once for each item.
+    /// The local stays for every lowering of the body, since a loop inside
+    /// the body lowers its own body more than once.
+    Local(VarId, Rep),
+}
+
 struct Lowering<'a, 'db> {
     /// The file of the code that the lowering is in.
     unit: Cell<&'a Unit<'a, 'db>>,
@@ -500,16 +512,9 @@ struct Lowering<'a, 'db> {
     scope: RefCell<Option<Scope>>,
     /// The comprehensions around the code of the module.
     comprehension: RefCell<Comprehension>,
-    /// The value of each part of the first iterable of the generator
-    /// expression whose code the lowering is in, by its range, which the
-    /// code around the generator runs.
-    substitutes: RefCell<Vec<(TextRange, Expr)>>,
-    /// The variable of the item that each read of the target of a `for`
-    /// over `*args` reads, by the range of the read, while the lowering
-    /// gives the body once for each item. A read stays for every lowering
-    /// of the body, since a loop inside the body lowers its own body more
-    /// than once.
-    item_reads: RefCell<Vec<(TextRange, crate::ir::VarId, Rep)>>,
+    /// The value that the lowering gives for each node, by its range, in
+    /// place of the lowering of the node.
+    substitutes: RefCell<Vec<(TextRange, Substitute)>>,
     /// The line of the frame of each line of each function, and of the
     /// module, by the path and the name of the frame, and the number of the
     /// line.
@@ -2152,7 +2157,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         held: &[HeldNode],
         lower: impl FnOnce() -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
-        let reads = held.iter().map(|(range, held)| (*range, read_held(*held)));
+        let reads = (held.iter()).map(|(range, held)| (*range, Substitute::Once(read_held(*held))));
         self.substitutes.borrow_mut().extend(reads);
         let value = lower();
         let mut substitutes = self.substitutes.borrow_mut();

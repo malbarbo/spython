@@ -7,7 +7,7 @@ use ty_python_semantic::types::lowering::{Shape, declared_shape, expr_shape};
 use super::call::is_builtins;
 use super::flow::{Declared, imported_name, is_pattern};
 use super::special::is_not_implemented;
-use super::{Lowering, dict_part, func_params, params_of, read, unsupported};
+use super::{Lowering, Substitute, dict_part, func_params, params_of, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ArithOp, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
@@ -542,10 +542,12 @@ impl<'a> Lowering<'a, '_> {
         let reads = super::flow::reads_of(&f.body, target.id.as_str());
         let mut bodies = Vec::new();
         for (var, rep) in items {
-            let loads = reads.iter().map(|range| (*range, *var, *rep));
-            self.item_reads.borrow_mut().extend(loads);
+            let loads = reads
+                .iter()
+                .map(|range| (*range, Substitute::Local(*var, *rep)));
+            self.substitutes.borrow_mut().extend(loads);
             let body = self.body(&f.body);
-            (self.item_reads.borrow_mut()).retain(|(range, ..)| !reads.contains(range));
+            (self.substitutes.borrow_mut()).retain(|(range, _)| !reads.contains(range));
             bodies.push(body?);
         }
         let else_ = self.body(&f.orelse)?;

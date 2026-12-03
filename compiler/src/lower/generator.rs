@@ -11,7 +11,7 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 use super::capture::{free_names_of_generator, free_names_of_lambda};
 use super::class::generated_call;
 use super::flow::names_in;
-use super::{Lowering, Scope, ScopeCapture, Vars, read, unsupported};
+use super::{Lowering, Scope, ScopeCapture, Substitute, Vars, read, unsupported};
 use crate::Error;
 use crate::ir::{Captured, Expr, Place, Rep, Stmt};
 
@@ -146,11 +146,11 @@ impl Lowering<'_, '_> {
         let (param, _) = vars.find(".0").expect("the parameter .0");
         let mut substitutes = vec![(
             first_node,
-            Expr::Load {
+            Substitute::Once(Expr::Load {
                 place: Place::Local(param),
                 rep: first_rep,
                 check: None,
-            },
+            }),
         )];
         // The code around the generator runs the other parts of the first
         // iterable too, and the function captures them.
@@ -168,11 +168,11 @@ impl Lowering<'_, '_> {
             });
             substitutes.push((
                 node,
-                Expr::Capture {
+                Substitute::Once(Expr::Capture {
                     index,
                     rep,
                     check: None,
-                },
+                }),
             ));
         }
         let scope = Scope {
@@ -348,14 +348,24 @@ impl Lowering<'_, '_> {
         Ok((captured, captures))
     }
 
-    /// The value of the part of the first iterable at `node`, which the
-    /// code around the generator runs, and `None` for another node.
+    /// The value that [`Self::substitutes`] has for `node`, and `None` for
+    /// a node without one. A value for one read leaves the list.
     pub(super) fn substitute(&self, node: &impl Ranged) -> Option<Expr> {
         let mut substitutes = self.substitutes.borrow_mut();
         let i = substitutes
             .iter()
             .position(|(range, _)| *range == node.range())?;
-        Some(substitutes.swap_remove(i).1)
+        match substitutes.get(i) {
+            Some((_, Substitute::Local(var, rep))) => Some(Expr::Load {
+                place: Place::Local(*var),
+                rep: *rep,
+                check: None,
+            }),
+            _ => match substitutes.swap_remove(i).1 {
+                Substitute::Once(value) => Some(value),
+                Substitute::Local(..) => unreachable!("a local stays"),
+            },
+        }
     }
 }
 
