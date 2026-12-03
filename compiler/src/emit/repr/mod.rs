@@ -1695,7 +1695,7 @@ impl Reprs {
 
     /// Pops a `str`, which may be null, and raises an exception of `class`
     /// with it as the text of the argument.
-    pub fn raise_text(&mut self, m: &mut ModuleState, f: &mut FuncState, class: Class) {
+    pub fn raise_text(&self, m: &mut ModuleState, f: &mut FuncState, class: Class) {
         self.exc.raise_text(m, f, class);
     }
 
