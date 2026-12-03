@@ -86,39 +86,71 @@ fn shortest_run(name: &str, line: &str, lines: usize) -> Duration {
         .expect("at least one run")
 }
 
-/// The size of the module of a program of level 0, and the time of its
-/// compile, which is the shortest of [`RUNS`] compiles.
+/// The size of the module of each program of level 0, and the time of its
+/// compile, which is the shortest of [`RUNS`] compiles. The program that
+/// prints nothing and the one that prints an int alone show what every
+/// program carries.
 #[test]
 #[ignore = "a measure"]
 fn measure_level_0() {
-    let source = indoc! {"
-        def dobro(x: int) -> int:
-            return 2 * x
+    let programs = [
+        (
+            "an int, a str and a float",
+            indoc! {"
+                def dobro(x: int) -> int:
+                    return 2 * x
 
 
-        print(dobro(3), 'e', 2.5)
-    "};
-    let Ok(checked) = check_source(source, Level::Functions, false) else {
-        panic!("the checker rejects the program of level 0");
-    };
-    let mut size = 0;
-    let time = (0..RUNS)
-        .map(|_| {
-            let start = Instant::now();
-            let module = compiler::compile(
-                &checked.db,
-                checked.file,
-                "level_0.py",
-                compiler::Options::default(),
-            )
-            .expect("the program to compile");
-            let elapsed = start.elapsed();
-            size = module.bytes.len();
-            elapsed
-        })
-        .min()
-        .expect("at least one compile");
-    eprintln!("level 0: {size} bytes, compiled in {} µs", time.as_micros());
+                print(dobro(3), 'e', 2.5)
+            "},
+        ),
+        (
+            "an int",
+            indoc! {"
+                def dobro(x: int) -> int:
+                    return 2 * x
+
+
+                print(dobro(3))
+            "},
+        ),
+        (
+            "nothing",
+            indoc! {"
+                def dobro(x: int) -> int:
+                    return 2 * x
+
+
+                dobro(3)
+            "},
+        ),
+    ];
+    for (prints, source) in programs {
+        let Ok(checked) = check_source(source, Level::Functions, false) else {
+            panic!("the checker rejects the program of level 0 that prints {prints}");
+        };
+        let mut size = 0;
+        let time = (0..RUNS)
+            .map(|_| {
+                let start = Instant::now();
+                let module = compiler::compile(
+                    &checked.db,
+                    checked.file,
+                    "level_0.py",
+                    compiler::Options::default(),
+                )
+                .expect("the program to compile");
+                let elapsed = start.elapsed();
+                size = module.bytes.len();
+                elapsed
+            })
+            .min()
+            .expect("at least one compile");
+        eprintln!(
+            "level 0 that prints {prints}: {size} bytes, compiled in {} µs",
+            time.as_micros()
+        );
+    }
 }
 
 /// The size of the modules of the programs of the corpus that the compiler
