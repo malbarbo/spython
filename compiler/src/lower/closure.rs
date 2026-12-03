@@ -15,7 +15,7 @@ use super::{
 use crate::Error;
 use crate::ir::{
     Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncType, FuncTypeId,
-    Place, Rep, Site, Stmt, Undefined, ValueKind,
+    Place, Rep, Site, Stmt, Undefined, ValueKind, VarId,
 };
 
 impl<'a> Lowering<'a, '_> {
@@ -450,10 +450,10 @@ impl<'a> Lowering<'a, '_> {
     /// another type that [`Self::adapt_func`] adapts to `to` as a function
     /// of `to`. A container of the prelude holds uniform values, so a
     /// function with defaults goes in as it is and comes out as a function
-    /// of the type of the items. The value comes without its adapters, as
-    /// [`Expr::Unwrap`] gives it, since the checker may give a value a type
-    /// with more parameters than its adapter has. Its code waits for a
-    /// later round, which knows every type of function.
+    /// of the type of the items. A value that is not of `to` loses its
+    /// adapters first, as [`Expr::Unwrap`] gives it, since the checker may
+    /// give a value a type with more parameters than its adapter has. Its
+    /// code waits for a later round, which knows every type of function.
     pub(super) fn func_normalizer(&self, to: FuncTypeId) -> FuncId {
         if let Some(func) = self.func_normalizers.borrow().get(&to) {
             return *func;
@@ -473,7 +473,7 @@ impl<'a> Lowering<'a, '_> {
     /// `count` types of function of the program.
     fn func_normalizer_body(&self, to: FuncTypeId, count: usize) -> Vec<Stmt> {
         let uniform = || param(0, Rep::Uniform);
-        let mut body = vec![Stmt::If {
+        let of_to = || Stmt::If {
             cond: Expr::IsInstance {
                 value: Box::new(uniform()),
                 rep: Some(Rep::Func(to)),
@@ -481,7 +481,15 @@ impl<'a> Lowering<'a, '_> {
             },
             then: vec![Stmt::Return(Some(uniform()))],
             else_: Vec::new(),
-        }];
+        };
+        let mut body = vec![
+            of_to(),
+            Stmt::Assign {
+                targets: vec![Place::Local(VarId::new(0))],
+                value: Expr::Unwrap(Box::new(uniform())),
+            },
+            of_to(),
+        ];
         for from in (0..count).map(FuncTypeId::new) {
             if self.holds(Rep::Func(to), Rep::Func(from)) {
                 continue;

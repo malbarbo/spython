@@ -861,7 +861,6 @@ impl Lowering<'_, '_> {
             }
             _ => match rep {
                 Rep::Func(ty) if value.rep() == Rep::Uniform => {
-                    let value = Expr::Unwrap(Box::new(value));
                     quiet_call(self.func_normalizer(ty), vec![value], Rep::Uniform)
                 }
                 _ => value,
