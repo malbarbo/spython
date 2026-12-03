@@ -242,11 +242,7 @@ impl<'a> Lowering<'a, '_> {
             .map(|(param, (fill, rep))| Bound {
                 name: param.name().to_string(),
                 kind: param.kind,
-                default: fill.default().map(|var| Expr::Load {
-                    place: Place::Global(var),
-                    rep: *rep,
-                    check: None,
-                }),
+                default: fill.load(*rep),
                 rep: *rep,
             })
             .collect();

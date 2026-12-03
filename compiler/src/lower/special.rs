@@ -5,7 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
-use super::class::{generated_call, load_global, param, return_values, switch, try_switch, widen};
+use super::class::{generated_call, param, return_values, switch, try_switch, widen};
 use super::enums::VALUE;
 use super::expr::bit_op;
 use super::{Lowering, arg_rep, unsupported};
@@ -1182,9 +1182,9 @@ impl Lowering<'_, '_> {
         let mut params = params.to_vec();
         for (param, (rep, fill)) in sig.params.iter().zip(&sig.fills).enumerate() {
             if !params.contains(&param) {
-                let var = fill.default().ok_or_else(arity)?;
+                let value = fill.load(*rep).ok_or_else(arity)?;
                 params.push(param);
-                args.push(load_global(var, *rep));
+                args.push(value);
             }
         }
         let mut order = vec![0; params.len()];

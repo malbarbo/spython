@@ -788,11 +788,7 @@ impl<'a> Lowering<'a, '_> {
         let sig = self.funcs.borrow().get(func).clone();
         let count = self.func_type_of(ty).defaults;
         let defaults = (sig.fills.iter().zip(&sig.params).rev().take(count))
-            .map(|(fill, rep)| Expr::Load {
-                place: Place::Global(fill.default().expect("a default")),
-                rep: *rep,
-                check: None,
-            })
+            .map(|(fill, rep)| fill.load(*rep).expect("a default"))
             .collect();
         Expr::Closure {
             func: code,

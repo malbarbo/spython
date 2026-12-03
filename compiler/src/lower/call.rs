@@ -549,11 +549,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             let value = match fill {
                 Fill::Required => continue,
-                Fill::Default(var) => Expr::Load {
-                    place: Place::Global(*var),
-                    rep: *rep,
-                    check: None,
-                },
+                Fill::Default(_) => fill.load(*rep).expect("a default"),
                 Fill::Literal => self.literal_default(sig, param),
                 Fill::Rest => {
                     push_rest(&mut order, param, &mut args, take(&mut items));

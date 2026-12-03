@@ -811,6 +811,12 @@ impl Fill {
         }
     }
 
+    /// The value of the default of the parameter, a value of `rep`, and
+    /// `None` for a parameter without one.
+    fn load(self, rep: Rep) -> Option<Expr> {
+        self.default().map(|var| class::load_global(var, rep))
+    }
+
     /// Returns `true` if the parameter takes the arguments that bind to no
     /// other parameter, as `*args` and `**kwargs` do, `false` otherwise.
     fn gathers(self) -> bool {

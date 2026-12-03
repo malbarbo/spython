@@ -3908,13 +3908,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // not convert to a parameter or a result of `float`.
             let unsupported = || unsupported(&TextRange::default(), "a method of this type");
             // An override takes the default of each parameter that it adds.
-            let added = (own.iter().zip(&fills).skip(params.len())).map(|(rep, fill)| {
-                fill.default().map(|var| Expr::Load {
-                    place: Place::Global(var),
-                    rep: *rep,
-                    check: None,
-                })
-            });
+            let added =
+                (own.iter().zip(&fills).skip(params.len())).map(|(rep, fill)| fill.load(*rep));
             let args = std::iter::once(Some(widen(object, self.self_rep(func))))
                 .chain(
                     (params.iter().zip(&own).enumerate().skip(1))
@@ -5285,9 +5280,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let init_vars = (init_vars.into_iter().zip(sig.params.iter().skip(1)))
             .map(|(value, rep)| self.coerce(value, *rep).expect("an InitVar of its type"))
             .collect::<Vec<_>>();
-        let defaults = (sig.params.iter().zip(&sig.fills).skip(skip)).map(|(rep, fill)| {
-            load_global(fill.default().expect("a parameter with a default"), *rep)
-        });
+        let defaults = (sig.params.iter().zip(&sig.fills).skip(skip))
+            .map(|(rep, fill)| fill.load(*rep).expect("a parameter with a default"));
         let args = std::iter::once(object)
             .chain(init_vars)
             .chain(defaults)
