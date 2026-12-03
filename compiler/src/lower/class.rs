@@ -3808,25 +3808,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let arms = made
                 .into_iter()
                 .map(|exact| {
+                    let method = |name: &str| {
+                        self.method(exact, name)
+                            .expect("a method of a class that descends from the class of the call")
+                    };
                     let body = match &key {
                         Key::Method(name) => {
-                            let method = self.method(exact, name).expect(
-                                "a method of a class that descends from the class of the call",
-                            );
+                            let method = method(name);
                             match method.kind {
                                 MethodKind::Class => self.bound_class_method(exact, method.func()),
                                 _ => method.func(),
                             }
                         }
-                        Key::Binder(name) | Key::Name(name) => {
-                            let method = self.method(exact, name).expect(
-                                "a method of a class that descends from the class of the call",
-                            );
-                            match key {
-                                Key::Binder(_) => self.binder(method.func(), true),
-                                _ => self.name_of(method.func()),
-                            }
-                        }
+                        Key::Binder(name) => self.binder(method(name).func(), true),
+                        Key::Name(name) => self.name_of(method(name).func()),
                         Key::ClassMethod(func) => self.bound_class_method(exact, *func),
                         Key::Setter(name) => {
                             let setter = self.classes.borrow().setter(exact, name);

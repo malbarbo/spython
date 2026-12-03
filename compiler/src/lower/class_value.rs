@@ -389,7 +389,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         call: &ast::ExprCall,
         class: ClassId,
     ) -> Result<FuncId, Error> {
-        if let Some(func) = self.constructors.borrow().get(&(class, true)) {
+        if let Some(func) = self.constructors.borrow().get(&class) {
             return Ok(*func);
         }
         let (kind, name) = {
@@ -466,7 +466,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.classes.borrow_mut().instantiated.insert(class);
         let func = self.reserve(vec![lists, dicts], object);
         self.define_with(func, false, &[object, lists], body);
-        self.constructors.borrow_mut().insert((class, true), func);
+        self.constructors.borrow_mut().insert(class, func);
         Ok(func)
     }
 
@@ -474,7 +474,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// descends from it, with the list and the `dict` of a constructor,
     /// and calls the constructor of the class that the value holds.
     fn class_constructor(&self, call: &ast::ExprCall, class: ClassId) -> Result<FuncId, Error> {
-        if let Some(func) = self.constructors.borrow().get(&(class, false)) {
+        if let Some(func) = self.class_constructors.borrow().get(&class) {
             return Ok(*func);
         }
         let type_class = self.type_class();
@@ -510,7 +510,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         ];
         let func = self.reserve(vec![Rep::Object(type_class), lists, dicts], object);
         self.define_with(func, false, &[], body);
-        self.constructors.borrow_mut().insert((class, false), func);
+        self.class_constructors.borrow_mut().insert(class, func);
         Ok(func)
     }
 
