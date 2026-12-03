@@ -211,10 +211,10 @@ impl Lowering<'_, '_> {
             if !call.arguments.keywords.is_empty() {
                 return Err(unsupported(call, "an exception with an argument by name"));
             }
-            let object = self.hold(&mut stmts, Expr::Empty(class));
-            stmts.push(self.set_args(class, read(object), read(args)));
-            stmts.extend(self.class_values(class, || read(object)));
-            return Ok(Expr::block(stmts, read(object)));
+            return Ok(Expr::block(
+                stmts,
+                self.object_without_init(class, read(args)),
+            ));
         }
         let object = self.substituting(call, &held, || {
             let (def, init) = self.plain_init(class).expect("an __init__ of the class");
@@ -242,6 +242,17 @@ impl Lowering<'_, '_> {
     }
 
     /// A new object of `class`, a class of the program that descends from a
+    /// class of `exceptions.py` and has no `__init__` of its own, with
+    /// `args` as its `args`.
+    fn object_without_init(&self, class: ClassId, args: Expr) -> Expr {
+        let mut stmts = Vec::new();
+        let object = self.hold(&mut stmts, Expr::Empty(class));
+        stmts.push(self.set_args(class, read(object), args));
+        stmts.extend(self.class_values(class, || read(object)));
+        Expr::block(stmts, read(object))
+    }
+
+    /// A new object of `class`, a class of the program that descends from a
     /// class of `exceptions.py`, as `raise E` makes it without arguments at
     /// `node`. The `__init__` of the class has to take no argument or have
     /// a default for each parameter, since CPython raises `TypeError`
@@ -254,11 +265,7 @@ impl Lowering<'_, '_> {
         self.classes.borrow_mut().instantiated.insert(class);
         let args = self.empty_args();
         if !self.has_own_init(class) {
-            let mut stmts = Vec::new();
-            let object = self.hold(&mut stmts, Expr::Empty(class));
-            stmts.push(self.set_args(class, read(object), args));
-            stmts.extend(self.class_values(class, || read(object)));
-            return Ok(Expr::block(stmts, read(object)));
+            return Ok(self.object_without_init(class, args));
         }
         let (_, init) = self.plain_init(class).expect("an __init__ of the class");
         let sig = self.funcs.borrow().get(init).clone();
