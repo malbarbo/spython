@@ -322,7 +322,7 @@ impl Lowering<'_, '_> {
 
     /// Returns `true` if `class` descends from `OSError`, `false` otherwise.
     pub(super) fn is_os_error(&self, class: ClassId) -> bool {
-        self.descends(class, self.exception_class(Class::OSError))
+        self.descends(class, self.cached_exception("OSError"))
     }
 
     /// Returns `true` if `class`, or a class of the program between it and
@@ -368,7 +368,7 @@ impl Lowering<'_, '_> {
     /// Returns `true` if `class` is `KeyError` or descends from it, `false`
     /// otherwise.
     pub(super) fn is_key_error(&self, class: ClassId) -> bool {
-        self.descends(class, self.prelude_class_named("exceptions", "KeyError"))
+        self.descends(class, self.cached_exception("KeyError"))
     }
 
     /// The tuple of the arguments by place of `call`, as the `args` of an
@@ -458,11 +458,16 @@ impl Lowering<'_, '_> {
 
     /// The class `Raisable` of `exceptions.py`, the root of every exception.
     pub(super) fn raisable(&self) -> ClassId {
-        if let Some(class) = self.raisable.get() {
-            return class;
+        self.cached_exception("Raisable")
+    }
+
+    /// The class `name` of `exceptions.py`, which the first call finds.
+    fn cached_exception(&self, name: &'static str) -> ClassId {
+        if let Some(class) = self.cached_exceptions.borrow().get(name) {
+            return *class;
         }
-        let class = self.prelude_class_named("exceptions", "Raisable");
-        self.raisable.set(Some(class));
+        let class = self.prelude_class_named("exceptions", name);
+        self.cached_exceptions.borrow_mut().insert(name, class);
         class
     }
 

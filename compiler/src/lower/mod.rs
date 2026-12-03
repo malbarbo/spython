@@ -136,7 +136,7 @@ pub(crate) fn lower(
         ops: RefCell::new(Vec::new()),
         raises: Cell::new(false),
         exception_news: RefCell::new(HashMap::new()),
-        raisable: Cell::new(None),
+        cached_exceptions: RefCell::default(),
         set_use: Cell::new(None),
         uniform_repr: Cell::new(false),
         identity: RefCell::new(Identity::Roots(Vec::new())),
@@ -556,8 +556,9 @@ struct Lowering<'a, 'db> {
     /// The function that creates an exception of each class of
     /// `exceptions.py` that the program raises, by the class.
     exception_news: RefCell<HashMap<ClassId, FuncId>>,
-    /// The class `Raisable` of `exceptions.py`, after its first use.
-    raisable: Cell<Option<ClassId>>,
+    /// The classes of `exceptions.py` that [`Self::cached_exception`] has
+    /// found, by name.
+    cached_exceptions: RefCell<HashMap<&'static str, ClassId>>,
     /// The range of the display of a `set` that a `for`, a comprehension
     /// or an `in` takes, with what takes it.
     set_use: Cell<Option<(TextRange, expr::SetUse)>>,
