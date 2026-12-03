@@ -156,8 +156,8 @@ fn a_recursion_through_str_raises_recursion_error() {
     }
 }
 
-/// The `RecursionError` of a recursion inside a `__repr__` writes its last
-/// line through the `str` of the exception, which runs at the limit.
+/// The `RecursionError` of a recursion inside a `__repr__` comes from
+/// `new_C`, which has no test of the depth and so raises at the limit.
 #[test]
 fn a_recursion_through_repr_raises_recursion_error() {
     same_as_cpython(
