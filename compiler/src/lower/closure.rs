@@ -454,6 +454,70 @@ impl<'a> Lowering<'a, '_> {
         })
     }
 
+    /// The function that gives a uniform value back, with a function of
+    /// another type that [`Self::adapt_func`] adapts to `to` as a function
+    /// of `to`. A container of the prelude holds uniform values, so a
+    /// function with defaults goes in as it is and comes out as a function
+    /// of the type of the items. The value comes without its adapters, as
+    /// [`Expr::Unwrap`] gives it, since the checker may give a value a type
+    /// with more parameters than its adapter has. Its code waits for a
+    /// later round, which knows every type of function.
+    pub(super) fn func_normalizer(&self, to: FuncTypeId) -> FuncId {
+        if let Some(func) = self.func_normalizers.borrow().get(&to) {
+            return *func;
+        }
+        let func = self.reserve_quiet(vec![Rep::Uniform], Rep::Uniform);
+        self.func_normalizers.borrow_mut().insert(to, func);
+        self.define_later(
+            func,
+            false,
+            |this| this.func_types.borrow().list.len(),
+            move |this, count| Ok(this.func_normalizer_body(to, count)),
+        );
+        func
+    }
+
+    /// The code of [`Self::func_normalizer`] of `to`, for the first
+    /// `count` types of function of the program.
+    fn func_normalizer_body(&self, to: FuncTypeId, count: usize) -> Vec<Stmt> {
+        let uniform = || param(0, Rep::Uniform);
+        let mut body = vec![Stmt::If {
+            cond: Expr::IsInstance {
+                value: Box::new(uniform()),
+                rep: Some(Rep::Func(to)),
+                check: None,
+            },
+            then: vec![Stmt::Return(Some(uniform()))],
+            else_: Vec::new(),
+        }];
+        for from in (0..count).map(FuncTypeId::new) {
+            if self.holds(Rep::Func(to), Rep::Func(from)) {
+                continue;
+            }
+            let value = Expr::Narrow {
+                value: Box::new(uniform()),
+                rep: Rep::Func(from),
+            };
+            let Some(adapted) = self.adapt_func(value, from, to) else {
+                continue;
+            };
+            body.push(Stmt::If {
+                cond: Expr::IsInstance {
+                    value: Box::new(uniform()),
+                    rep: Some(Rep::Func(from)),
+                    check: None,
+                },
+                then: vec![Stmt::Return(Some(Expr::Widen {
+                    value: Box::new(adapted),
+                    rep: Rep::Uniform,
+                }))],
+                else_: Vec::new(),
+            });
+        }
+        body.push(Stmt::Return(Some(uniform())));
+        body
+    }
+
     /// The type of the value of a bound method of `func`, which takes the
     /// parameters after `self`, and `None` for a function without `self`.
     pub(super) fn bound_type(&self, func: FuncId) -> Option<FuncTypeId> {

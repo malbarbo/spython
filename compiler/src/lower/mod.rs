@@ -109,6 +109,7 @@ pub(crate) fn lower(
         value_getters: RefCell::new(HashMap::new()),
         rest_copies: RefCell::new(HashMap::new()),
         func_adapters: RefCell::new(HashMap::new()),
+        func_normalizers: RefCell::new(HashMap::new()),
         bound_methods: RefCell::new(HashMap::new()),
         binders: RefCell::new(HashMap::new()),
         constructors: RefCell::new(HashMap::new()),
@@ -441,6 +442,9 @@ struct Lowering<'a, 'db> {
     /// The code of a value of the second type of function that calls a
     /// value of the first, for each pair that [`Self::adapt_func`] made.
     func_adapters: RefCell<HashMap<(FuncTypeId, FuncTypeId), FuncId>>,
+    /// The function that [`Self::func_normalizer`] makes for each type
+    /// of function.
+    func_normalizers: RefCell<HashMap<FuncTypeId, FuncId>>,
     /// The code of a bound method that calls each slot of a method, for
     /// each slot that [`Self::bound_method`] took.
     bound_methods: RefCell<HashMap<FuncId, FuncId>>,

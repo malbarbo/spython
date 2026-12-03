@@ -577,6 +577,40 @@ fn an_adapter_of_a_function_is_equal_to_the_function() {
 }
 
 #[test]
+fn a_function_with_defaults_in_a_list_of_functions_takes_fewer_arguments() {
+    same_as_cpython(
+        "a_function_with_defaults_in_a_list_of_functions_takes_fewer_arguments",
+        indoc! {"
+            from typing import Callable
+
+
+            def soma(a: int, b: int = 2) -> int:
+                return a + b
+
+
+            def dobro(a: int) -> int:
+                return 2 * a
+
+
+            def nada(a: object) -> int:
+                return 0
+
+
+            fs: list[Callable[[int], int]] = [soma, dobro, lambda x: x * 10]
+            fs.append(soma)
+            fs.append(nada)
+            print([f(1) for f in fs])
+            print([q(3) for q in [soma, dobro]])
+            g: Callable[[int], int] = soma
+            gs = [g]
+            print(gs[0](1), gs[0](1, 5))
+            d: dict[str, Callable[[int], int]] = {'s': soma}
+            print(list(d.values())[0](4))
+        "},
+    );
+}
+
+#[test]
 fn a_default_before_a_parameter_without_one_in_a_def_inside_a_function_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"

@@ -115,6 +115,10 @@ pub(crate) struct Reprs {
     /// tells whether two functions are equal, as [`Self::add_func_eq`]
     /// says.
     func_eq: Option<FuncIdx>,
+    /// `(func (param (ref null eq)) (result (ref null eq)))`, which gives
+    /// the function that a chain of adapters calls, as
+    /// [`Self::add_unwrap`] says.
+    unwrap: Option<FuncIdx>,
     /// The struct of each adapter, with the field of the function that it
     /// calls.
     adapters: Vec<(TypeIdx, u32)>,
@@ -239,6 +243,7 @@ impl Reprs {
             bound: Vec::new(),
             is_bound: None,
             func_eq: None,
+            unwrap: None,
             adapters: Vec::new(),
             exc,
             layout,
@@ -1561,34 +1566,63 @@ impl Reprs {
         if let Some(func) = self.func_eq {
             return func;
         }
-        let func = self.add_func_eq(m);
+        let unwrap = self.unwrap_func(m);
+        let func = self.add_func_eq(m, unwrap);
         self.func_eq = Some(func);
         func
     }
 
+    /// Pops a uniform value and pushes the function that it calls when it
+    /// is an adapter, or the value itself otherwise.
+    pub fn unwrap(&mut self, m: &mut ModuleState, f: &mut FuncState) {
+        let func = self.unwrap_func(m);
+        f.ins().call(func);
+    }
+
+    fn unwrap_func(&mut self, m: &mut ModuleState) -> FuncIdx {
+        if let Some(func) = self.unwrap {
+            return func;
+        }
+        let func = self.add_unwrap(m);
+        self.unwrap = Some(func);
+        func
+    }
+
+    /// Defines the function that gives the function that an adapter calls,
+    /// through any number of adapters, and any other value as it is.
+    fn add_unwrap(&self, m: &mut ModuleState) -> FuncIdx {
+        let ty = m.func_type(&[UNIFORM], &[UNIFORM]);
+        let mut f = FuncState::new(1);
+        let value = f.param(0);
+        let unwrap = f.loop_(BlockType::Empty);
+        for (adapter, field) in &self.adapters {
+            f.ins().local_get(value).ref_test(adapter.heap_type());
+            f.if_(BlockType::Empty);
+            f.ins()
+                .local_get(value)
+                .ref_cast(adapter.heap_type(), false)
+                .struct_get(*adapter, *field)
+                .local_set(value);
+            f.br(unwrap);
+            f.end();
+        }
+        f.end();
+        f.ins().local_get(value);
+        m.add_func(ty, f.finish())
+    }
+
     /// Defines the function that tells whether two values are equal when
     /// one of them may be a function. An adapter is equal to the function
-    /// that it calls. Two bound methods are equal when they hold the same
-    /// object and the same name, as the class of the object fixes the
-    /// method, and any other value is equal to itself alone.
-    fn add_func_eq(&self, m: &mut ModuleState) -> FuncIdx {
+    /// that it calls, which `unwrap` gives. Two bound methods are equal
+    /// when they hold the same object and the same name, as the class of
+    /// the object fixes the method, and any other value is equal to itself
+    /// alone.
+    fn add_func_eq(&self, m: &mut ModuleState, unwrap: FuncIdx) -> FuncIdx {
         let ty = m.func_type(&[UNIFORM, UNIFORM], &[ValType::I32]);
         let mut f = FuncState::new(2);
         let (a, b) = (f.param(0), f.param(1));
         for value in [a, b] {
-            let unwrap = f.loop_(BlockType::Empty);
-            for (adapter, field) in &self.adapters {
-                f.ins().local_get(value).ref_test(adapter.heap_type());
-                f.if_(BlockType::Empty);
-                f.ins()
-                    .local_get(value)
-                    .ref_cast(adapter.heap_type(), false)
-                    .struct_get(*adapter, *field)
-                    .local_set(value);
-                f.br(unwrap);
-                f.end();
-            }
-            f.end();
+            f.ins().local_get(value).call(unwrap).local_set(value);
         }
         let mut parts = Vec::new();
         for (value, other) in [(a, b), (b, a)] {

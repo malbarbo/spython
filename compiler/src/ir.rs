@@ -488,6 +488,9 @@ pub(crate) enum Expr {
     IsNone(Box<Expr>),
     /// Whether a value of a function is a bound method, as a `bool`.
     IsBound(Box<Expr>),
+    /// A uniform value, or the function that it calls when it is an
+    /// adapter, as a uniform value.
+    Unwrap(Box<Expr>),
     /// Whether the global `var`, a flagged variable, has a value, as a
     /// `bool`.
     Defined(VarId),
@@ -1786,7 +1789,7 @@ impl Expr {
             | Expr::InRepr(_)
             | Expr::IsOwnStr(_) => Rep::Bool,
             Expr::None => Rep::None,
-            Expr::NotImplemented => Rep::Uniform,
+            Expr::NotImplemented | Expr::Unwrap(_) => Rep::Uniform,
             Expr::Load { rep, .. }
             | Expr::Call { rep, .. }
             | Expr::CallValue { rep, .. }
@@ -1949,6 +1952,7 @@ impl Expr {
             | Expr::Narrow { value, .. }
             | Expr::IsNone(value)
             | Expr::IsBound(value)
+            | Expr::Unwrap(value)
             | Expr::BoolAsInt(value)
             | Expr::IntAsFloat(value)
             | Expr::FloatNeg(value)
