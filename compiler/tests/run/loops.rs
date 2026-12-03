@@ -333,3 +333,31 @@ fn a_for_over_star_args_runs_its_body_once_per_item() {
         "#},
     );
 }
+
+#[test]
+fn a_for_over_star_args_inside_another_reads_the_outer_item() {
+    same_as_cpython(
+        "a_for_over_star_args_inside_another_reads_the_outer_item",
+        indoc! {r#"
+            def pares(*xs: object) -> None:
+                for a in xs:
+                    for b in xs:
+                        print(a, b)
+
+
+            def soma(*xs: int) -> int:
+                n = 0
+                for a in xs:
+                    for b in xs:
+                        if b == 0:
+                            continue
+                        n += a * b
+                return n
+
+
+            pares(1, "a")
+            print(soma(1, 2, 3))
+            print(soma(1, 0, 3))
+        "#},
+    );
+}

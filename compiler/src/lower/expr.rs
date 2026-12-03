@@ -216,6 +216,16 @@ impl<'a> Lowering<'a, '_> {
         if let Some(value) = self.substitute(expr) {
             return Ok(value);
         }
+        let item = (self.item_reads.borrow().iter())
+            .find(|(range, ..)| *range == expr.range())
+            .map(|&(_, var, rep)| (var, rep));
+        if let Some((var, rep)) = item {
+            return Ok(Expr::Load {
+                place: Place::Local(var),
+                rep,
+                check: None,
+            });
+        }
         match expr {
             ast::Expr::StringLiteral(s) => {
                 let value = s.value.to_str();

@@ -121,6 +121,7 @@ pub(crate) fn lower(
         scope: RefCell::new(None),
         comprehension: RefCell::default(),
         substitutes: RefCell::default(),
+        item_reads: RefCell::default(),
         lines: RefCell::new(HashMap::new()),
         lowered: RefCell::new(HashMap::new()),
         prelude_funcs: RefCell::new(HashMap::new()),
@@ -479,6 +480,12 @@ struct Lowering<'a, 'db> {
     /// expression whose code the lowering is in, by its range, which the
     /// code around the generator runs.
     substitutes: RefCell<Vec<(TextRange, Expr)>>,
+    /// The variable of the item that each read of the target of a `for`
+    /// over `*args` reads, by the range of the read, while the lowering
+    /// gives the body once for each item. A read stays for every lowering
+    /// of the body, since a loop inside the body lowers its own body more
+    /// than once.
+    item_reads: RefCell<Vec<(TextRange, crate::ir::VarId, Rep)>>,
     /// The line of the frame of each line of each function, and of the
     /// module, by the path and the name of the frame, and the number of the
     /// line.

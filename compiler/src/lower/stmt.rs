@@ -537,17 +537,10 @@ impl<'a> Lowering<'a, '_> {
         let reads = super::flow::reads_of(&f.body, target.id.as_str());
         let mut bodies = Vec::new();
         for (var, rep) in items {
-            let loads = reads.iter().map(|range| {
-                let load = Expr::Load {
-                    place: Place::Local(*var),
-                    rep: *rep,
-                    check: None,
-                };
-                (*range, load)
-            });
-            self.substitutes.borrow_mut().extend(loads);
+            let loads = reads.iter().map(|range| (*range, *var, *rep));
+            self.item_reads.borrow_mut().extend(loads);
             let body = self.body(&f.body);
-            (self.substitutes.borrow_mut()).retain(|(range, _)| !reads.contains(range));
+            (self.item_reads.borrow_mut()).retain(|(range, ..)| !reads.contains(range));
             bodies.push(body?);
         }
         let else_ = self.body(&f.orelse)?;
