@@ -302,6 +302,22 @@ fn the_init_of_an_exception_keeps_its_arguments() {
     );
 }
 
+/// `super().__init__` may give an exception an argument that is not a
+/// `str`, though the creation gives a `str`.
+#[test]
+fn super_init_gives_an_argument_of_any_type() {
+    same_as_cpython(
+        "super_init_gives_an_argument_of_any_type",
+        indoc! {"
+            class E(Exception):
+                def __init__(self, m: str) -> None:
+                    super().__init__(len(m))
+
+            print(E('abc'), repr(E('ab')))
+        "},
+    );
+}
+
 /// A class of the program with `OSError` as its base and its own
 /// `__init__` starts with no arguments, and takes them from
 /// `super().__init__`, as `OSError_new` of CPython does.

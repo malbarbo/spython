@@ -3,7 +3,7 @@
 
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
-use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape};
+use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
 use super::binding::unpacks;
 use super::call::is_builtins;
@@ -334,7 +334,8 @@ impl Lowering<'_, '_> {
 
     /// Checks `call`, a call of `method` through an object of `class` or
     /// through `super()` in a method of `class`. When `method` is the
-    /// `__init__` of `Raisable`, the `__init__` of `OSError` reads the
+    /// `__init__` of `Raisable`, it keeps the arguments in `args`, which
+    /// may set [`Self::any_args`]. The `__init__` of `OSError` reads the
     /// arguments only for a class with its own `__init__`, and reads two
     /// arguments or more as an errno and a text, which the compiler
     /// refuses.
@@ -344,11 +345,15 @@ impl Lowering<'_, '_> {
         class: ClassId,
         method: Method<'_>,
     ) -> Result<(), Error> {
-        if !self.is_os_error(class) {
-            return Ok(());
-        }
         let init = self.method(self.raisable(), "__init__");
         if !init.is_some_and(|init| std::ptr::eq(init.def, method.def)) {
+            return Ok(());
+        }
+        let str = |arg: &ast::Expr| self.rep_of(expr_shape(self.model(), arg)) == Some(Rep::Str);
+        if many_args(call) || !call.arguments.args.iter().all(str) {
+            self.any_args.set(true);
+        }
+        if !self.is_os_error(class) {
             return Ok(());
         }
         if !self.has_own_init(class) {
@@ -419,9 +424,11 @@ impl Lowering<'_, '_> {
 
     /// Notes an assignment to the field `name` of an object of `class`. An
     /// assignment to `args` of an exception may put any value in the tuple,
-    /// which [`Self::arg_str`] then has to convert.
+    /// which [`Self::arg_str`] then has to convert. The assignment of the
+    /// `__init__` of `Raisable` keeps the arguments of a call, which
+    /// [`Self::check_raisable_init`] notes.
     pub(super) fn assigned_field(&self, class: ClassId, name: &str) {
-        if name == "args" && self.descends(class, self.raisable()) {
+        if name == "args" && !self.in_prelude() && self.descends(class, self.raisable()) {
             self.any_args.set(true);
         }
     }
