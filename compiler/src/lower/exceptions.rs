@@ -8,7 +8,7 @@ use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape};
 use super::binding::unpacks;
 use super::call::is_builtins;
 use super::class::{Method, generated_call, param, widen};
-use super::{Lowering, read, read_held, unsupported};
+use super::{HeldNode, Lowering, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ClassId, Expr, FuncId, Raising, Rep, Site, Stmt};
@@ -59,9 +59,9 @@ impl Lowering<'_, '_> {
     }
 
     /// `call`, a call of a value of `class`, a copy of a class of
-    /// `exceptions.py`, or of a class that descends from it unless `exact`.
-    /// The value runs, then the arguments, and the object of the class
-    /// that the value holds keeps them in `args`.
+    /// `exceptions.py`, or of a class that descends from it unless `exact`,
+    /// with an argument `*xs`. The value runs, then the arguments, and the
+    /// object of the class that the value holds keeps them in `args`.
     pub(super) fn exception_value_call(
         &self,
         call: &ast::ExprCall,
@@ -71,29 +71,55 @@ impl Lowering<'_, '_> {
         if !call.arguments.keywords.is_empty() {
             return Err(unsupported(call, "an exception with an argument by name"));
         }
-        let many = call.arguments.args.len() > 1 || unpacks(call);
+        // A class of the program binds the arguments in its `__init__`.
+        let program = !exact
+            && (self.classes.borrow().descendants(class).into_iter())
+                .any(|arm| self.is_program_exception(arm) && self.has_object(arm));
+        if program {
+            return Err(unsupported(
+                call,
+                "a call of a class value with this argument",
+            ));
+        }
         let value = self.expr(&call.func)?;
         let args = self.args_tuple(call, false)?;
-        self.new_of_value(call, value, Some((args, many)), (class, exact))
+        self.new_of_value(call, value, (args, true), (class, exact))
+    }
+
+    /// `call`, a call of `value`, a class value of `class` or of a class
+    /// that descends from it unless `exact`, for the classes of
+    /// `exceptions.py` that the value may hold. `held` holds the arguments.
+    pub(super) fn copies_call(
+        &self,
+        call: &ast::ExprCall,
+        value: Expr,
+        held: &[HeldNode],
+        found: (ClassId, bool),
+    ) -> Result<Expr, Error> {
+        if !call.arguments.keywords.is_empty() {
+            return Err(unsupported(call, "an exception with an argument by name"));
+        }
+        let args = &call.arguments.args;
+        let values = (args.iter().zip(held))
+            .map(|(arg, (_, held))| (arg, read_held(*held)))
+            .collect();
+        let args = (self.tuple_of_args(values, false)?, args.len() > 1);
+        self.new_of_value(call, value, args, found)
     }
 
     /// A new object of the class that `value` holds, a class value of
     /// `class` or of a class that descends from it unless `exact`, for
-    /// `node`. The object keeps `args` as its `args`, where `many` tells
-    /// whether `args` may hold more than one argument, which an `OSError`
-    /// reads otherwise. Without `args`, as in `raise c`, the object comes
-    /// from a call without arguments, which a class of the program takes
-    /// too.
+    /// `node`, when the class is a class of `exceptions.py`. The object
+    /// keeps `args` as its `args`, where `many` tells whether `args` may
+    /// hold more than one argument, which an `OSError` reads otherwise.
     pub(super) fn new_of_value(
         &self,
         node: &impl Ranged,
         value: Expr,
-        args: Option<(Expr, bool)>,
+        (args, many): (Expr, bool),
         (class, exact): (ClassId, bool),
     ) -> Result<Expr, Error> {
         let rep = Rep::Object(class);
-        let bare = args.is_none();
-        let (args, many) = args.unwrap_or_else(|| (self.empty_args(), false));
         if many && self.is_os_error(class) {
             return Err(unsupported(node, OS_ERROR_ARGS));
         }
@@ -106,6 +132,7 @@ impl Lowering<'_, '_> {
             let classes = this.classes.borrow();
             let objects = classes.objects.as_ref();
             (classes.descendants(class).into_iter())
+                .filter(|arm| this.copy_file(*arm).is_some())
                 .filter(|arm| objects.is_some_and(|objects| objects.index.contains_key(arm)))
                 .collect::<Vec<_>>()
         };
@@ -119,33 +146,21 @@ impl Lowering<'_, '_> {
             (arms(self), true),
             arms,
             move |this, arms| {
-                // The object of a class of the program takes the arguments in
-                // its `__init__`, which this call does not bind.
-                if !bare && arms.iter().any(|arm| this.is_program_exception(*arm)) {
-                    return Err(unsupported(
-                        &range,
-                        "a call of a value that may hold an exception class of the program",
-                    ));
-                }
                 if many && arms.iter().any(|arm| this.is_os_error(*arm)) {
                     return Err(unsupported(&range, OS_ERROR_ARGS));
                 }
-                let id = this.class_id_of(param(0, Rep::Object(type_class)));
                 let arms = (arms.into_iter())
                     .map(|arm| {
-                        let new = match this.is_program_exception(arm) {
-                            true => this.exception_without_args(&range, arm)?,
-                            false => Expr::New {
-                                class: arm,
-                                fields: vec![param(1, args_rep)],
-                            },
+                        let new = Expr::New {
+                            class: arm,
+                            fields: vec![param(1, args_rep)],
                         };
-                        Ok((arm, vec![Stmt::Return(Some(widen(new, rep)))]))
+                        (arm, vec![Stmt::Return(Some(widen(new, rep)))])
                     })
-                    .collect::<Result<_, Error>>()?;
+                    .collect();
                 Ok(vec![
                     Stmt::Switch {
-                        value: id,
+                        value: this.class_id_of(param(0, Rep::Object(type_class))),
                         arms,
                         complete: true,
                     },

@@ -5,9 +5,10 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, declared_shape, expr_shape};
 
 use super::call::is_builtins;
+use super::class_value::Copies;
 use super::flow::{Declared, imported_name, is_pattern};
 use super::special::is_not_implemented;
-use super::{Lowering, Substitute, dict_part, func_params, params_of, read, unsupported};
+use super::{HeldNode, Lowering, Substitute, dict_part, func_params, params_of, read, unsupported};
 use crate::Error;
 use crate::ir::{ArithOp, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
 
@@ -1051,18 +1052,16 @@ impl<'a> Lowering<'a, '_> {
                     _ => self.new_exception(call, class)?,
                 }
             }
-            // A raise of a class value calls it without arguments.
-            (Some(Shape::SubclassOf(id)), None) if let Some(class) = self.exception_copy(&id) => {
-                let value = self.expr(exc)?;
-                self.new_of_value(exc, value, None, (class, false))?
-            }
-            // A class of the program, or a class value of one, raises an
-            // object made without arguments.
+            // A raise of a class, or of a class value, raises an object made
+            // without arguments.
             (Some(Shape::Class(_) | Shape::SubclassOf(_)), None)
                 if let Some((class, exact)) = self.class_value_of(exc)
-                    && self.is_program_exception(class) =>
+                    && self.descends(class, self.raisable()) =>
             {
-                let rep = (exc, Rep::Object(class));
+                let copies = |value: Expr, _: &[HeldNode]| {
+                    self.new_of_value(exc, value, (self.empty_args(), false), (class, exact))
+                };
+                let rep = (exc, Rep::Object(class), Some(&copies as Copies<'_>));
                 self.switch_on_class_as((exc, None), (class, exact), rep, |arm, _| {
                     self.exception_without_args(exc, arm).map(Ok)
                 })?

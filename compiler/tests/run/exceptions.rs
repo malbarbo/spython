@@ -197,6 +197,30 @@ fn a_class_value_takes_many_arguments() {
     );
 }
 
+/// A class value of a class of the builtins may hold a class of the
+/// program, which takes the arguments in its `__init__`.
+#[test]
+fn a_class_value_may_hold_a_program_exception() {
+    same_as_cpython(
+        "a_class_value_may_hold_a_program_exception",
+        indoc! {"
+            class E(Exception):
+                def __init__(self, x: str) -> None:
+                    super().__init__(x + '!')
+
+            class F(ValueError):
+                pass
+
+            def make(c: type[Exception], x: str) -> Exception:
+                return c(x)
+
+            for c in [E, F, ValueError, KeyError]:
+                e = make(c, 'a')
+                print(repr(e), e)
+        "},
+    );
+}
+
 /// `raise` takes a class of the builtins with any argument by place, a
 /// class value, which it calls without arguments, and an exception object
 /// that a function makes.
@@ -503,11 +527,11 @@ fn a_program_exception_refuses_these_uses() {
                 pass
 
             def make(c: type[Exception]) -> Exception:
-                return c()
+                return c(*[1])
 
             print(make(E))
         "}),
-        "a call of a value that may hold an exception class of the program"
+        "a call of a class value with this argument"
     );
     assert_eq!(
         unsupported(indoc! {"

@@ -90,7 +90,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         class: ClassId,
         exact: bool,
     ) -> Result<Expr, Error> {
-        if self.is_exception_copy(class) {
+        let copy = self.is_exception_copy(class);
+        if copy && unpacks(call) {
             return self.exception_value_call(call, class, exact);
         }
         if unpacks(call) {
@@ -102,27 +103,35 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .collect();
         let site = self.site(call.range());
         let found = (class, exact);
-        self.switch_on_class((&call.func, Some(call)), found, call, |arm, held| {
-            let error = match self.init_signature(call, arm)? {
-                Signature::Object if positional + keywords.len() > 0 => {
-                    let name = self.classes.borrow().get(arm).name().to_owned();
-                    Some(("takes_no_arguments", vec![Expr::Str(name)]))
-                }
-                Signature::Object => None,
-                Signature::Params(name, params) => {
-                    self.binding_error(&name, &params, positional, &keywords)
-                }
-            };
-            match error {
-                Some((message, args)) => Ok(Err(self.raise_stmt(
-                    Class::TypeError,
-                    Some(self.prelude_call_at("calls", message, args, site)?),
-                    site,
-                ))),
-                None => (self.substituting(call, held, || self.construct_object(call, arm, false)))
+        let copies = |value: Expr, held: &[HeldNode]| self.copies_call(call, value, held, found);
+        let copies = copy.then_some(&copies as Copies<'_>);
+        self.switch_on_class(
+            (&call.func, Some(call)),
+            found,
+            (call, copies),
+            |arm, held| {
+                let error = match self.init_signature(call, arm)? {
+                    Signature::Object if positional + keywords.len() > 0 => {
+                        let name = self.classes.borrow().get(arm).name().to_owned();
+                        Some(("takes_no_arguments", vec![Expr::Str(name)]))
+                    }
+                    Signature::Object => None,
+                    Signature::Params(name, params) => {
+                        self.binding_error(&name, &params, positional, &keywords)
+                    }
+                };
+                match error {
+                    Some((message, args)) => Ok(Err(self.raise_stmt(
+                        Class::TypeError,
+                        Some(self.prelude_call_at("calls", message, args, site)?),
+                        site,
+                    ))),
+                    None => (self
+                        .substituting(call, held, || self.construct_object(call, arm, false)))
                     .map(Ok),
-            }
-        })
+                }
+            },
+        )
     }
 
     /// [`Self::class_value_call`] with the arguments in a list and a
@@ -191,13 +200,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
         attr: &ast::ExprAttribute,
         found: (ClassId, bool),
     ) -> Result<Expr, Error> {
-        self.switch_on_class((&attr.value, Some(call)), found, call, |arm, held| {
-            let method = (self.method(arm, &attr.attr))
-                .filter(|method| !method.kind.takes_self())
-                .ok_or_else(|| unsupported(call, "a call of this method of a class value"))?;
-            self.substituting(call, held, || self.class_call(call, (method, arm), false))
-                .map(Ok)
-        })
+        self.switch_on_class(
+            (&attr.value, Some(call)),
+            found,
+            (call, None),
+            |arm, held| {
+                let method = (self.method(arm, &attr.attr))
+                    .filter(|method| !method.kind.takes_self())
+                    .ok_or_else(|| unsupported(call, "a call of this method of a class value"))?;
+                self.substituting(call, held, || self.class_call(call, (method, arm), false))
+                    .map(Ok)
+            },
+        )
     }
 
     /// `attr`, an attribute of a value of `class`, or of a class that
@@ -209,7 +223,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         attr: &ast::ExprAttribute,
         found: (ClassId, bool),
     ) -> Result<Expr, Error> {
-        self.switch_on_class((&attr.value, None), found, expr, |arm, _| {
+        self.switch_on_class((&attr.value, None), found, (expr, None), |arm, _| {
             self.class_attribute_value(attr, arm).map(Ok)
         })
     }
@@ -264,19 +278,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// class that descends from it unless `exact`, holds, as the value of
     /// `node`. The value runs, then the arguments of `call`, and each arm
     /// takes the places that hold the arguments. An arm gives the value,
-    /// or a statement that raises.
+    /// or a statement that raises. With `copies`, the classes of
+    /// `exceptions.py` share the last arm, which `copies` gives from the
+    /// value and the places, since the program makes the class objects of
+    /// these classes as the lowering goes.
     fn switch_on_class<N: HasType + Ranged>(
         &self,
         (value, call): (&ast::Expr, Option<&ast::ExprCall>),
         found: (ClassId, bool),
-        node: &N,
+        (node, copies): (&N, Option<Copies<'_>>),
         arm: impl FnMut(ClassId, &[HeldNode]) -> Result<Result<Expr, Stmt>, Error>,
     ) -> Result<Expr, Error> {
         let unknown = || unsupported(node, "a value of this type");
         let rep = self
             .rep_of(expr_shape(self.model(), node))
             .ok_or_else(unknown)?;
-        self.switch_on_class_as((value, call), found, (node, rep), arm)
+        self.switch_on_class_as((value, call), found, (node, rep, copies), arm)
     }
 
     /// [`Self::switch_on_class`] with a result of `rep`.
@@ -284,7 +301,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         &self,
         (value, call): (&ast::Expr, Option<&ast::ExprCall>),
         (class, exact): (ClassId, bool),
-        (node, rep): (&impl Ranged, Rep),
+        (node, rep, copies): (&impl Ranged, Rep, Option<Copies<'_>>),
         mut arm: impl FnMut(ClassId, &[HeldNode]) -> Result<Result<Expr, Stmt>, Error>,
     ) -> Result<Expr, Error> {
         let mut stmts = Vec::new();
@@ -300,16 +317,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
             true => vec![class],
             false => self.classes.borrow().descendants(class),
         };
+        let assign = |value: Expr| {
+            Ok(Stmt::Assign {
+                targets: vec![result],
+                value: self.coerce(value, rep).ok_or_else(unknown)?,
+            })
+        };
         let mut arms = Vec::new();
-        for class in classes.into_iter().filter(|class| self.has_object(*class)) {
+        let program = |arm: &ClassId| copies.is_none() || !self.is_exception_copy(*arm);
+        for class in (classes.into_iter()).filter(|arm| self.has_object(*arm) && program(arm)) {
             let stmt = match arm(class, &held)? {
-                Ok(value) => Stmt::Assign {
-                    targets: vec![result],
-                    value: self.coerce(value, rep).ok_or_else(unknown)?,
-                },
+                Ok(value) => assign(value)?,
                 Err(raise) => raise,
             };
             arms.push((class, vec![stmt]));
+        }
+        if let Some(copies) = copies
+            && self.is_exception_copy(class)
+        {
+            arms.push((class, vec![assign(copies(read(value), &held)?)?]));
         }
         stmts.push(Stmt::Switch {
             value: self.class_id_of(read(value)),
@@ -793,6 +819,10 @@ struct Params {
     /// Whether `**kwargs` takes the arguments by name without a parameter.
     kwargs: bool,
 }
+
+/// The last arm of [`Lowering::switch_on_class`] for the classes of
+/// `exceptions.py`, from the class value and the places of the arguments.
+pub(super) type Copies<'a> = &'a dyn Fn(Expr, &[HeldNode]) -> Result<Expr, Error>;
 
 impl Lowering<'_, '_> {
     /// The function of the module `calls` of the prelude, with its
