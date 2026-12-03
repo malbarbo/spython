@@ -1237,8 +1237,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // builtin class does.
         let builtin = matches!(expr_shape(self.model(), class),
             Some(Shape::Class(id)) if is_builtins(self.model().db(), id.file));
-        let named = matches!(class, ast::Expr::Name(name) if self.class_named(name).is_some());
-        let named = named || builtin;
+        let named =
+            builtin || matches!(class, ast::Expr::Name(name) if self.class_named(name).is_some());
         if !named && self.class_value_of(class).is_some() {
             let x = (self.coerce(lowered, Rep::Uniform))
                 .ok_or_else(|| unsupported(value, "isinstance of this type"))?;
