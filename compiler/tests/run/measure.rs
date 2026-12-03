@@ -1,12 +1,13 @@
-//! Measures of the time of `print` and of a doctest that raises, of the size
-//! of a module and of the time of a compile. They write numbers and assert
-//! nothing, so they are ignored. Run them in release, one at a time:
+//! Measures of the time of `print`, of a `try` and of a doctest that raises,
+//! of the size of a module and of the time of a compile. They write numbers
+//! and assert nothing, so they are ignored. Run them in release, one at a
+//! time:
 //!
 //! ```sh
 //! cargo test --release -p compiler --test run measure -- --ignored --nocapture --test-threads 1
 //! ```
 
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use engine::Level;
@@ -15,7 +16,7 @@ use indoc::{formatdoc, indoc};
 
 use super::corpus::{corpus, level};
 use super::doctests::compile_tests;
-use super::{compile, deno_command, path};
+use super::{compile, deno_command, path, python_command};
 
 /// How many times the program calls the function that prints.
 const CALLS: usize = 10;
@@ -182,17 +183,110 @@ fn doctest_run(name: &str, raise: bool) -> Duration {
     shortest_deno_run(name)
 }
 
+/// How many turns each loop of [`measure_try`] makes.
+const TURNS: usize = 1_000_000;
+
+/// The time of a turn of a loop with a `try`, in deno and in CPython, in
+/// nanoseconds per turn. The time of a run with no turns, which is the
+/// start of the program, comes out of each. The first loop calls a
+/// function without a `try`, and the second calls it inside a `try` that
+/// catches nothing. The other loops catch a `ValueError` that the body
+/// raises, that a function raises one call or three calls below the body,
+/// and a `KeyError` of a `dict`.
+#[test]
+#[ignore = "a measure"]
+fn measure_try() {
+    let loops = [
+        ("a call", "total = f(i)"),
+        (
+            "a call in a try",
+            "try:\n            total = f(i)\n        except ValueError:\n            total -= 1",
+        ),
+        (
+            "a raise in the try",
+            "try:\n            raise ValueError('x')\n        except ValueError:\n            total += 1",
+        ),
+        (
+            "a raise one call below",
+            "try:\n            total = below(0)\n        except ValueError:\n            total += 1",
+        ),
+        (
+            "a raise three calls below",
+            "try:\n            total = below(2)\n        except ValueError:\n            total += 1",
+        ),
+        (
+            "a KeyError of a dict",
+            "try:\n            total = d['k']\n        except KeyError:\n            total += 1",
+        ),
+    ];
+    let turns = u32::try_from(TURNS).expect("a count of turns in 32 bits");
+    for (case, body) in loops {
+        let name = format!("measure_try_{}", case.replace(' ', "_"));
+        let empty = try_run(&format!("{name}_empty"), body, 0);
+        let full = try_run(&name, body, TURNS);
+        let ours = full.0.saturating_sub(empty.0) / turns;
+        let theirs = full.1.saturating_sub(empty.1) / turns;
+        eprintln!(
+            "{case}: {} ns per turn, CPython {} ns",
+            ours.as_nanos(),
+            theirs.as_nanos()
+        );
+    }
+}
+
+/// The shortest of [`RUNS`] runs in deno and in CPython of the loop of
+/// `turns` turns with `body`.
+fn try_run(name: &str, body: &str, turns: usize) -> (Duration, Duration) {
+    let source = formatdoc! {"
+        def f(n: int) -> int:
+            return n + 1
+
+
+        def below(n: int) -> int:
+            if n == 0:
+                raise ValueError('x')
+            return below(n - 1)
+
+
+        d: dict[str, int] = {{}}
+
+
+        def run(n: int) -> int:
+            total = 0
+            for i in range(n):
+                {body}
+            return total
+
+
+        run({turns})
+    "};
+    let file = path(name, "py");
+    let module = compile(&source, &file).expect("the program to compile");
+    std::fs::write(path(name, "wasm"), &module.bytes).expect("the module written to disk");
+    std::fs::write(&file, &source).expect("the program written to disk");
+    (
+        shortest_deno_run(name),
+        shortest(name, || python_command(&file)),
+    )
+}
+
 /// The shortest of [`RUNS`] runs in deno of the module of the test `name`,
 /// with the standard output and the standard error in `/dev/null`.
 fn shortest_deno_run(name: &str) -> Duration {
+    shortest(name, || deno_command(name))
+}
+
+/// The shortest of [`RUNS`] runs of the command that `command` gives, with
+/// the standard output and the standard error in `/dev/null`.
+fn shortest(name: &str, command: impl Fn() -> Command) -> Duration {
     (0..RUNS)
         .map(|_| {
             let start = Instant::now();
-            let status = deno_command(name)
+            let status = command()
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status()
-                .expect("deno to run");
+                .expect("the program to run");
             let elapsed = start.elapsed();
             assert!(status.success(), "{name} fails");
             elapsed
