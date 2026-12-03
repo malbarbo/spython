@@ -268,6 +268,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 (class, file),
             );
         }
+        let mut receiver = receiver;
         if let Rep::Object(class) = receiver.rep() {
             if let Some(method) = self.method(class, name) {
                 return self.call_method(call, attr, receiver, method);
@@ -286,11 +287,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let callee = self.object_attribute(&call.func, attr, receiver, class)?;
                 return self.call_callee(call, callee);
             }
-            // A union of classes whose nearest class lacks the method.
-            if let Some(types) = self.attribute_union(&attr.value, name) {
-                let receiver =
-                    (self.coerce(receiver, Rep::Uniform)).expect("an object as a uniform value");
-                return self.union_method_call(call, attr, receiver, types);
+            // A union of classes whose nearest class lacks the method takes
+            // the value apart as a uniform value.
+            if self.attribute_union(&attr.value, name).is_some() {
+                receiver = self.uniform(receiver);
             }
         }
         if receiver.rep() == Rep::Uniform
