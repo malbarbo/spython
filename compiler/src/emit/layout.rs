@@ -46,6 +46,8 @@ pub(crate) struct Layout {
     /// Whether the root has the field of the identity, which every object
     /// then has.
     all: bool,
+    /// The root of every exception.
+    raisable: ClassId,
     /// The type of a frame of the traceback, which the struct of every
     /// exception holds.
     frame: TypeIdx,
@@ -70,9 +72,6 @@ struct Shape {
     flags: Vec<Option<u32>>,
     /// Whether the objects of the class have the field of their identity.
     identity: bool,
-    /// Whether the objects of the class are exceptions, which have the
-    /// field of their traceback.
-    traceback: bool,
 }
 
 impl Layout {
@@ -122,7 +121,6 @@ impl Layout {
                     slots,
                     flags,
                     identity: false,
-                    traceback: false,
                 }
             })
             .collect();
@@ -137,18 +135,17 @@ impl Layout {
             cells,
             all: *identity == Identity::All,
             ids: Vec::new(),
+            raisable,
             frame,
         };
         for i in 0..layout.classes() {
             let class = ClassId::new(i);
             let root = layout.root_of(class);
-            let traceback = layout.descends(class, raisable);
             let shape = layout.classes.get_mut(i).expect("a class");
             shape.identity = match identity {
                 Identity::All => true,
                 Identity::Roots(roots) => roots.contains(&root),
             };
-            shape.traceback = traceback;
         }
         for class in (0..layout.classes()).map(ClassId::new) {
             layout.place(class);
@@ -322,7 +319,7 @@ impl Layout {
     /// Returns `true` if the objects of `class` are exceptions, with the
     /// field of their traceback, `false` otherwise.
     pub fn has_traceback(&self, class: Option<ClassId>) -> bool {
-        class.is_some_and(|class| self.shape(class).traceback)
+        class.is_some_and(|class| self.root_of(class) == self.raisable)
     }
 
     /// The place of the field of the traceback of an exception of `class`,
