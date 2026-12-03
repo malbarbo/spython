@@ -363,6 +363,7 @@ impl<'a> Lowering<'a, '_> {
             ast::Stmt::ClassDef(def) => Ok(Some(Stmt::Class(self.class_of(def)?))),
             ast::Stmt::Return(r) => self.return_(r).map(Some),
             ast::Stmt::Raise(r) => self.raise(r).map(Some),
+            ast::Stmt::Try(t) => self.try_(t).map(Some),
             ast::Stmt::Assert(a) => {
                 let arg = a
                     .msg

@@ -15,7 +15,7 @@ use super::layout::Layout;
 use super::module::{
     Composite, FuncIdx, FuncState, GlobalIdx, Ins, Label, LocalIdx, ModuleState, TypeIdx,
 };
-use super::runtime::exc::{Exceptions, Raisable};
+use super::runtime::exc::{Exceptions, Raisable, Try};
 use super::runtime::host::{Capture, Host};
 use crate::cpython::{Class, MATH_DOMAIN_ERROR, MEMORY_ERROR, Message, STR_INDEX_OUT_OF_RANGE};
 use crate::ir::{
@@ -1106,17 +1106,19 @@ impl Reprs {
     }
 
     /// Opens the code of the module or of a function, where the handler
-    /// that `end_module` or `end_function` adds catches an exception.
-    pub fn begin(&self, f: &mut FuncState) {
-        self.exc.begin(f);
+    /// that `end_module` or `end_function` adds catches an exception. For
+    /// code with a `try`, it returns the label where a `br` takes an
+    /// exception whose traceback has the frame of the code already.
+    pub fn begin(&self, f: &mut FuncState, tries: bool) -> Option<Label> {
+        self.exc.begin(f, tries)
     }
 
     /// Closes what [`Self::begin`] opened in the module, where an exception
     /// that nothing catches writes the traceback and ends the program.
     /// `site` is the local that holds the site of the instruction that may
     /// raise.
-    pub fn end_module(&self, f: &mut FuncState, site: LocalIdx) {
-        self.exc.end_module(f, site);
+    pub fn end_module(&self, f: &mut FuncState, site: LocalIdx, framed: Option<Label>) {
+        self.exc.end_module(f, site, framed);
     }
 
     /// Pushes 1 when a call has room for one more frame, and 0 when the call
@@ -1137,8 +1139,54 @@ impl Reprs {
 
     /// Closes what [`Self::begin`] opened in a function, where an exception
     /// goes on to the caller with the frame of the function.
-    pub fn end_function(&self, f: &mut FuncState, site: LocalIdx) {
-        self.exc.end_function(f, site);
+    pub fn end_function(&self, f: &mut FuncState, site: LocalIdx, framed: Option<Label>) {
+        self.exc.end_function(f, site, framed);
+    }
+
+    /// The type of a local that holds an exception, or null.
+    pub fn caught_type(&self) -> ValType {
+        self.exc.caught_type()
+    }
+
+    /// Opens a `try`, whose body comes next, and keeps the top of the stack
+    /// of the objects whose `repr` runs, which the handler restores.
+    pub fn begin_try(&self, f: &mut FuncState) -> (Try, Option<LocalIdx>) {
+        let top = self.repr_stack.map(|(node, top)| {
+            let saved = f.local(node.ref_to(true));
+            f.ins().global_get(top).local_set(saved);
+            saved
+        });
+        (self.exc.begin_try(f), top)
+    }
+
+    /// Closes the body of a `try`. The `else` comes next, and then
+    /// [`Self::catch`].
+    pub fn end_try_body(&self, f: &mut FuncState) {
+        self.exc.end_try_body(f);
+    }
+
+    /// Closes the `else` of a `try`, keeps the exception of the body in
+    /// `caught`, with the frame of the site when `site` holds one, and
+    /// restores the stack of the objects whose `repr` runs, which a
+    /// `__repr__` that raised leaves with its object. The handler comes
+    /// next.
+    pub fn catch(
+        &self,
+        f: &mut FuncState,
+        (labels, top): (&Try, Option<LocalIdx>),
+        caught: LocalIdx,
+        site: Option<LocalIdx>,
+    ) {
+        self.exc.catch(f, labels, caught, site);
+        if let (Some((_, global)), Some(top)) = (self.repr_stack, top) {
+            f.ins().local_get(top).global_set(global);
+        }
+    }
+
+    /// Pops an exception whose traceback has the frame of the code, and
+    /// raises it again, with a `br` to `framed` or else with a `throw`.
+    pub fn reraise(&self, f: &mut FuncState, framed: Option<Label>) {
+        self.exc.reraise(f, framed);
     }
 
     /// Adds what the module needs once the program is emitted, with the
@@ -2145,9 +2193,10 @@ impl Reprs {
     }
 
     /// Opens the body of an example of a docstring, whose output goes to
-    /// the buffer of `capture`. [`Self::end_example`] closes it with the
-    /// label that this returns.
-    pub fn begin_example(&self, f: &mut FuncState, capture: &Capture) -> Label {
+    /// the buffer of `capture`. Returns the label that [`Self::end_example`]
+    /// closes, and the label where an exception of the body goes, which a
+    /// `br` with the exception takes too.
+    pub fn begin_example(&self, f: &mut FuncState, capture: &Capture) -> (Label, Label) {
         // An example before this one may have raised inside a `repr`, which
         // leaves objects on the stack.
         if let Some((node, top)) = self.repr_stack {

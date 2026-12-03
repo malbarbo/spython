@@ -182,6 +182,32 @@ impl<'a> Walk<'a, '_> {
                     self.exprs(exc, assigned);
                 }
             }
+            // Any statement of the body may raise, so a handler sees only
+            // what the code assigned before the `try`.
+            ast::Stmt::Try(t) => {
+                let mut outs = Vec::new();
+                let mut body = assigned.clone();
+                self.stmts(&t.body, &mut body);
+                self.stmts(&t.orelse, &mut body);
+                outs.push(body);
+                for handler in &t.handlers {
+                    let ast::ExceptHandler::ExceptHandler(handler) = handler;
+                    if let Some(type_) = &handler.type_ {
+                        self.exprs(type_, assigned);
+                    }
+                    let mut branch = assigned.clone();
+                    if let Some(name) = &handler.name {
+                        self.bind(name.as_str());
+                        branch.insert(name.as_str());
+                    }
+                    self.stmts(&handler.body, &mut branch);
+                    outs.push(branch);
+                }
+                let mut outs = outs.into_iter();
+                let first = outs.next().expect("a try has a body");
+                *assigned = outs.fold(first, |all, out| &all & &out);
+                self.stmts(&t.finalbody, assigned);
+            }
             ast::Stmt::Assert(a) => {
                 self.exprs(&a.test, assigned);
                 if let Some(msg) = &a.msg {

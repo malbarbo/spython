@@ -488,6 +488,21 @@ pub(crate) enum Stmt {
         value: Expr,
         site: Site,
     },
+    /// Runs `body`, and `else_` when the body ends without an exception. An
+    /// exception of the body ends it and runs `handler`, where
+    /// [`Expr::Caught`] gives the exception. In a function with a frame,
+    /// the frame goes to the traceback of the exception first, at the site
+    /// where the body raised, as `PyTraceBack_Here` of CPython does. The
+    /// handler goes on after the `try` when it ends.
+    Try {
+        body: Vec<Stmt>,
+        handler: Vec<Stmt>,
+        else_: Vec<Stmt>,
+    },
+    /// Raises again the exception of the handler of the innermost
+    /// [`Stmt::Try`] around the statement, whose traceback has the frame
+    /// already.
+    Reraise,
 }
 
 pub(crate) enum Expr {
@@ -924,6 +939,9 @@ pub(crate) enum Expr {
     /// of the last [`Stmt::Example`], with its `\n`, as a `str`. An example
     /// that raised nothing gives an empty `str`.
     CapturedException,
+    /// The exception of the handler of the innermost [`Stmt::Try`] around
+    /// the expression, an object of `class`, the root of every exception.
+    Caught(ClassId),
     /// Writes a `str` to the standard error, and flushes it.
     WriteErr(Box<Expr>),
     /// Writes a value as `str` gives it, as one call of `write` of the
@@ -1832,6 +1850,7 @@ impl Expr {
             Expr::Member { class, .. }
             | Expr::New { class, .. }
             | Expr::Empty(class)
+            | Expr::Caught(class)
             | Expr::AsExact { class, .. }
             | Expr::Target(class) => Rep::Object(*class),
             Expr::Array { array, .. } | Expr::ArrayNew { array, .. } => Rep::Array(*array),
@@ -1919,6 +1938,15 @@ impl Stmt {
                 v.body(else_);
             }
             Stmt::Example(body) => v.body(body),
+            Stmt::Try {
+                body,
+                handler,
+                else_,
+            } => {
+                v.body(body);
+                v.body(handler);
+                v.body(else_);
+            }
             Stmt::SetField { object, value, .. } | Stmt::UpdateField { object, value, .. } => {
                 v.expr(object);
                 v.expr(value);
@@ -1940,6 +1968,7 @@ impl Stmt {
             | Stmt::Class(_)
             | Stmt::Break
             | Stmt::Continue
+            | Stmt::Reraise
             | Stmt::Unreachable => {}
         }
     }
@@ -1961,6 +1990,7 @@ impl Expr {
             | Expr::Load { .. }
             | Expr::Capture { .. }
             | Expr::Empty(_)
+            | Expr::Caught(_)
             | Expr::Member { .. }
             | Expr::Captured
             | Expr::CapturedException

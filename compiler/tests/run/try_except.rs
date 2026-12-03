@@ -1,0 +1,359 @@
+//! `try` with `except` and `else`.
+
+use indoc::indoc;
+
+use super::{same_as_cpython, unsupported};
+
+/// An `except` takes a class, a tuple of classes or nothing, with a name or
+/// without, and the first one that has the class of the exception runs.
+#[test]
+fn an_except_catches_an_exception_of_its_classes() {
+    same_as_cpython(
+        "an_except_catches_an_exception_of_its_classes",
+        indoc! {"
+            class E(ValueError):
+                def __init__(self, code: int) -> None:
+                    super().__init__('code', code)
+                    self.code = code
+
+                def __str__(self) -> str:
+                    return f'E{self.code}'
+
+
+            def f(n: int) -> int:
+                if n > 2:
+                    raise ValueError('big')
+                return n
+
+
+            try:
+                print(f(1))
+                print(f(5))
+                print('never')
+            except ValueError as e:
+                print('caught', e, repr(e))
+            try:
+                print(f(0))
+            except (TypeError, ValueError):
+                print('never')
+            try:
+                x = {'a': 1}['b']
+            except LookupError as e:
+                print(repr(e))
+            try:
+                print(1 // int('0'))
+            except:
+                print('bare')
+            try:
+                raise E(1)
+            except (KeyError, IOError):
+                print('never')
+            except ValueError as v:
+                print('value', v)
+            except E:
+                print('never')
+            try:
+                raise FileNotFoundError('f')
+            except (KeyError, IOError) as e:
+                print('os', e)
+            try:
+                raise E(2)
+            except Exception as e:
+                print('exception', e)
+            try:
+                raise E(3)
+            except BaseException as e:
+                print('base', e)
+        "},
+    );
+}
+
+/// The `else` runs when the body raises nothing, and the handlers of its
+/// `try` do not catch its exception.
+#[test]
+fn the_else_runs_when_the_body_raises_nothing() {
+    same_as_cpython(
+        "the_else_runs_when_the_body_raises_nothing",
+        indoc! {"
+            def f(n: int) -> int:
+                if n > 2:
+                    raise ValueError('big')
+                return n
+
+
+            for n in [1, 5]:
+                try:
+                    print(f(n))
+                except ValueError:
+                    print('handler')
+                else:
+                    print('else')
+            try:
+                try:
+                    f(0)
+                except IndexError:
+                    print('never')
+                else:
+                    raise IndexError('from the else')
+            except IndexError as e:
+                print('outer', e)
+            try:
+                pass
+            except ValueError:
+                pass
+            else:
+                f(9)
+        "},
+    );
+}
+
+/// A `try` goes with `break`, `continue` and `return`, inside another
+/// `try` and inside a handler. A handler sees its own exception after an
+/// inner `try`.
+#[test]
+fn a_try_goes_with_the_jumps_and_inside_another() {
+    same_as_cpython(
+        "a_try_goes_with_the_jumps_and_inside_another",
+        indoc! {"
+            def first(xs: list[int]) -> int:
+                try:
+                    return xs[0]
+                except IndexError:
+                    return -1
+
+
+            for i in range(4):
+                try:
+                    if i == 1:
+                        continue
+                    if i == 3:
+                        break
+                    raise KeyError(i)
+                except KeyError as e:
+                    print('loop', e)
+            try:
+                try:
+                    raise KeyError('k')
+                except ValueError:
+                    print('never')
+                print('never')
+            except KeyError as k:
+                print('outer', k)
+            try:
+                raise ValueError(9)
+            except Exception as e:
+                try:
+                    raise TypeError('inner')
+                except TypeError as t:
+                    print(t, e)
+                print(e)
+            print(first([]), first([4]))
+        "},
+    );
+}
+
+/// An exception of a handler that does not match goes on with the frame
+/// of the code of the `try` once, at the line where the body raised it.
+#[test]
+fn an_except_that_does_not_match_raises_the_exception_again() {
+    same_as_cpython(
+        "an_except_that_does_not_match_raises_the_exception_again",
+        indoc! {"
+            def f(n: int) -> int:
+                if n > 2:
+                    raise ValueError('big')
+                return n
+
+
+            def g(n: int) -> int:
+                try:
+                    return f(n)
+                except KeyError:
+                    return -1
+
+
+            try:
+                print(g(1))
+                print(
+                    g(5))
+            except (KeyError, TypeError):
+                print('never')
+        "},
+    );
+}
+
+/// A handler of a function and of the module catches what the runtime
+/// raises.
+#[test]
+fn an_except_catches_an_exception_of_the_runtime() {
+    same_as_cpython(
+        "an_except_catches_an_exception_of_the_runtime",
+        indoc! {"
+            def at(xs: list[int], i: int) -> int:
+                try:
+                    return xs[i] // i
+                except ZeroDivisionError as e:
+                    print(e)
+                except IndexError as e:
+                    print(e)
+                return 0
+
+
+            print(at([1, 2], 0), at([1, 2], 5), at([1, 2], 1))
+            try:
+                int('x')
+            except ValueError as e:
+                print(e)
+        "},
+    );
+}
+
+/// A value of a `try` and of a handler may be a new tuple.
+#[test]
+fn a_try_returns_a_new_tuple() {
+    same_as_cpython(
+        "a_try_returns_a_new_tuple",
+        indoc! {"
+            def pair(n: int) -> tuple[int, str]:
+                try:
+                    if n > 0:
+                        raise ValueError(n)
+                    return (n, 'ok')
+                except ValueError as e:
+                    return (n + 1, str(e))
+
+
+            a, b = pair(0)
+            print(a, b, pair(3))
+        "},
+    );
+}
+
+/// A handler leaves no object among the objects whose `repr` runs, which
+/// the `__repr__` that raised left there, so the next `repr` of the list
+/// writes it whole.
+#[test]
+fn a_handler_takes_the_object_whose_repr_raised_out_of_the_reprs() {
+    same_as_cpython(
+        "a_handler_takes_the_object_whose_repr_raised_out_of_the_reprs",
+        indoc! {"
+            class Once:
+                def __init__(self) -> None:
+                    self.raised = False
+
+                def __repr__(self) -> str:
+                    if not self.raised:
+                        self.raised = True
+                        raise TypeError('once')
+                    return 'Once'
+
+
+            xs = [Once()]
+            try:
+                print(xs)
+            except TypeError as e:
+                print(e)
+            print(xs)
+        "},
+    );
+}
+
+/// A `RecursionError` that a `try` catches gives back the frames, so the
+/// recursion reaches the same depth again.
+#[test]
+fn a_try_catches_a_recursion_error_at_the_limit() {
+    same_as_cpython(
+        "a_try_catches_a_recursion_error_at_the_limit",
+        indoc! {"
+            def down(n: int) -> int:
+                try:
+                    return down(n + 1)
+                except RecursionError:
+                    return n
+
+
+            def deep(n: int) -> int:
+                return deep(n + 1)
+
+
+            print(down(1), down(1))
+            try:
+                deep(0)
+            except RecursionError as e:
+                print(e)
+            print(down(1))
+        "},
+    );
+}
+
+/// No handler catches what stops the program at a limit of spython, which
+/// is no exception of CPython.
+#[test]
+fn an_except_leaves_a_limit_of_spython() {
+    let output = super::run(
+        "an_except_leaves_a_limit_of_spython",
+        indoc! {"
+            for n in ['1', '1073741824']:
+                try:
+                    print(int(n))
+                except Exception:
+                    print('exception')
+                except BaseException:
+                    print('base')
+                except:
+                    print('bare')
+        "},
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "1\n");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr).lines().last(),
+        Some(
+            "spython: the result of int does not fit in an int, which goes from \
+             -1073741824 to 1073741823"
+        )
+    );
+}
+
+/// The `print` after a handler of an `OSError` of a write finds the output
+/// as the write that failed left it.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_print_after_an_os_error_of_a_write_goes_on() {
+    super::writes_as_cpython(
+        "a_print_after_an_os_error_of_a_write_goes_on",
+        indoc! {"
+            def show(n: int) -> None:
+                print('x' * n)
+
+
+            errors: list[str] = []
+            for n in [4000, 95, 1, 5000, 10000, 3]:
+                try:
+                    show(n)
+                except OSError as e:
+                    errors.append(f'{n}: {e}')
+            raise ValueError(' '.join(errors))
+        "},
+        || std::process::Stdio::from(std::fs::File::create("/dev/full").expect("/dev/full")),
+    );
+}
+
+#[test]
+fn a_try_refuses_finally_and_these_classes() {
+    assert_eq!(
+        unsupported(indoc! {"
+            try:
+                pass
+            finally:
+                pass
+        "}),
+        "a try with finally"
+    );
+    for class in ["SystemExit", "KeyboardInterrupt", "type(ValueError())"] {
+        assert_eq!(
+            unsupported(&format!("try:\n    pass\nexcept {class}:\n    pass\n")),
+            "an except of this class",
+            "{class}"
+        );
+    }
+}

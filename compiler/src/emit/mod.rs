@@ -186,6 +186,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
     let order = ordered.then(|| m.global(ValType::I32, &ConstExpr::i32_const(0)));
     let mut f = FuncState::new(0);
     let site = f.local(ValType::I32);
+    let tries = has_try(&program.body) || program.tests.as_deref().is_some_and(has_try);
     let mut e = Emitter {
         m,
         host,
@@ -202,6 +203,8 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
             func: None,
             site: Some(site),
             loops: Vec::new(),
+            framed: Vec::new(),
+            caught: Vec::new(),
             vars: Vec::new(),
             target: None,
             chain: None,
@@ -212,7 +215,8 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
     let start_ty = e.m.func_type(&[], &[]);
     let start = e.m.reserve(start_ty);
     f.ins().call(e.host.start);
-    e.reprs.begin(&mut f);
+    let framed = e.reprs.begin(&mut f, tries);
+    e.code.framed.extend(framed);
     for stmt in &program.body {
         e.stmt(&mut f, stmt);
     }
@@ -222,7 +226,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
             e.stmt(&mut f, stmt);
         }
     }
-    e.reprs.end_module(&mut f, site);
+    e.reprs.end_module(&mut f, site, framed);
     for (i, func) in program.funcs.iter().enumerate() {
         if func.alias.is_none() {
             e.func(FuncId::new(i), func);
@@ -274,6 +278,15 @@ struct Code {
     loops: Vec<Loop>,
     /// The locals of each variable of the function.
     vars: Vec<Slots<LocalIdx>>,
+    /// The label where a `br` takes an exception to raise it again, without
+    /// a new frame, for each [`Stmt::Try`] whose body encloses the current
+    /// statement and for each [`Stmt::Example`], after the label of the code
+    /// itself. In a function without a frame, an exception outside any
+    /// `try` goes on with a `throw`.
+    framed: Vec<Label>,
+    /// The local that holds the exception of each handler that encloses the
+    /// current statement.
+    caught: Vec<LocalIdx>,
     /// The local that holds the object of the [`Stmt::UpdateField`] that
     /// the emitter is in.
     target: Option<LocalIdx>,
@@ -369,6 +382,8 @@ impl<'a> Emitter<'a> {
             func: Some(id),
             site,
             loops: Vec::new(),
+            framed: Vec::new(),
+            caught: Vec::new(),
             vars,
             target: None,
             chain: None,
@@ -391,12 +406,13 @@ impl<'a> Emitter<'a> {
         // as the frame has yet to start.
         self.check_recursion(&mut f);
         self.reprs.enter(&mut f);
-        self.reprs.begin(&mut f);
+        let framed = self.reprs.begin(&mut f, has_try(&func.body));
+        self.code.framed.extend(framed);
         self.body(&mut f, &func.body);
         if func.ret == Rep::None {
             self.stmt(&mut f, &Stmt::Return(None));
         }
-        self.reprs.end_function(&mut f, site);
+        self.reprs.end_function(&mut f, site, framed);
         self.m.define_frame(index, f, &[]);
     }
 
@@ -531,9 +547,21 @@ impl<'a> Emitter<'a> {
             }
             Stmt::Example(body) => {
                 let capture = self.host.capture.expect("a program that runs doctests");
-                let done = self.reprs.begin_example(f, &capture);
+                let (done, caught) = self.reprs.begin_example(f, &capture);
+                self.code.framed.push(caught);
                 self.body(f, body);
+                self.code.framed.pop();
                 self.reprs.end_example(&mut self.m, f, &capture, done);
+            }
+            Stmt::Try {
+                body,
+                handler,
+                else_,
+            } => self.try_(f, body, handler, else_),
+            Stmt::Reraise => {
+                let caught = *self.code.caught.last().expect("a raise in a handler");
+                f.ins().local_get(caught).ref_as_non_null();
+                self.reprs.reraise(f, self.code.framed.last().copied());
             }
             Stmt::Exit(code) => {
                 self.expr(f, code);
@@ -615,6 +643,25 @@ impl<'a> Emitter<'a> {
         for stmt in body {
             self.stmt(f, stmt);
         }
+    }
+
+    /// The `else` runs outside the `try_table` of the body, so the handler
+    /// does not catch its exception. An exception that a handler inside the
+    /// body raises again goes to this handler without a new frame.
+    fn try_(&mut self, f: &mut FuncState, body: &[Stmt], handler: &[Stmt], else_: &[Stmt]) {
+        let (labels, top) = self.reprs.begin_try(f);
+        self.code.framed.push(labels.framed);
+        self.body(f, body);
+        self.code.framed.pop();
+        self.reprs.end_try_body(f);
+        self.body(f, else_);
+        let caught = f.temp(self.reprs.caught_type());
+        self.reprs.catch(f, (&labels, top), caught, self.code.site);
+        self.code.caught.push(caught);
+        self.body(f, handler);
+        self.code.caught.pop();
+        f.end();
+        f.free(caught);
     }
 
     /// The `else` of the loop runs when the condition is false, after the
@@ -1956,6 +2003,11 @@ impl<'a> Emitter<'a> {
                 }
             }),
             Expr::Empty(class) => self.reprs.empty_object(f, *class),
+            Expr::Caught(class) => {
+                let caught = *self.code.caught.last().expect("an exception in a handler");
+                f.ins().local_get(caught);
+                dispatch::cast_class(f, self.reprs.layout(), *class);
+            }
             Expr::Unset(rep) => self.reprs.unset(&mut self.m, f, *rep),
             Expr::IsExact { value, class } => {
                 self.expr(f, value);
@@ -2244,6 +2296,21 @@ impl<'a> Emitter<'a> {
             f.end();
         });
     }
+}
+
+/// Returns `true` if `body` has a [`Stmt::Try`], `false` otherwise. A
+/// `try` is a statement of the program, which no expression holds.
+fn has_try(body: &[Stmt]) -> bool {
+    body.iter().any(|stmt| match stmt {
+        Stmt::Try { .. } => true,
+        Stmt::If { then, else_, .. } => has_try(then) || has_try(else_),
+        Stmt::While { body, else_, .. } | Stmt::ForRange { body, else_, .. } => {
+            has_try(body) || has_try(else_)
+        }
+        Stmt::Switch { arms, .. } => arms.iter().any(|(_, arm)| has_try(arm)),
+        Stmt::Example(body) => has_try(body),
+        _ => false,
+    })
 }
 
 fn binding(place: Place) -> Binding {

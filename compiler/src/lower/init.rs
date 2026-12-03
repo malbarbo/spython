@@ -290,6 +290,21 @@ impl<'s, 'a> Check<'s, 'a> {
                 }
                 return Ok(None);
             }
+            // Any statement of the body may raise, so a handler starts from
+            // the fields that the code assigned before the `try`.
+            ast::Stmt::Try(t) if t.finalbody.is_empty() => {
+                let body = self.body(&t.body, Some(assigned.clone()))?;
+                let mut after = self.body(&t.orelse, body)?;
+                for handler in &t.handlers {
+                    let ast::ExceptHandler::ExceptHandler(handler) = handler;
+                    if let Some(type_) = &handler.type_ {
+                        self.reads(type_, &assigned)?;
+                    }
+                    let branch = self.body(&handler.body, Some(assigned.clone()))?;
+                    after = meet(after, branch);
+                }
+                return Ok(after);
+            }
             ast::Stmt::Break(_) | ast::Stmt::Continue(_) => return Ok(None),
             // Any other statement may run its parts in any order, so `self`
             // escapes in each use.

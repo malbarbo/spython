@@ -45,6 +45,8 @@ pub(super) struct Bindings<'a> {
     pub assignments: Vec<Assigned<'a>>,
     /// The target and the iterable of each `for`.
     pub loops: Vec<(&'a ast::Expr, &'a ast::Expr)>,
+    /// Each `except` with a name.
+    pub handlers: Vec<&'a ast::ExceptHandlerExceptHandler>,
     /// The `def` statements of the body, out of its `if`s and its loops
     /// too.
     pub defs: Vec<&'a ast::StmtFunctionDef>,
@@ -57,8 +59,9 @@ pub(super) struct Bindings<'a> {
     /// The names of the `global` statements.
     pub globals: HashSet<&'a str>,
     /// Each name that the body assigns, with `=`, `:=` or `type`, imports,
-    /// takes as the target of a `for` or binds with a `def`. Any other way
-    /// to bind a name makes the lowering of the function fail.
+    /// takes as the target of a `for` or of an `except`, or binds with a
+    /// `def`. Any other way to bind a name makes the lowering of the
+    /// function fail.
     pub assigned: HashSet<&'a str>,
     /// Each name of the body in the order of the code that CPython makes
     /// for it, which gives the order of the locals of a frame. The value of
@@ -140,6 +143,23 @@ impl<'a> Bindings<'a> {
                     if let Some(value) = &r.value {
                         self.visit(value);
                     }
+                }
+                ast::Stmt::Try(t) => {
+                    self.add(&t.body);
+                    for handler in &t.handlers {
+                        let ast::ExceptHandler::ExceptHandler(handler) = handler;
+                        if let Some(type_) = &handler.type_ {
+                            self.visit(type_);
+                        }
+                        if let Some(name) = &handler.name {
+                            self.assigned.insert(name.as_str());
+                            self.order.push(name.as_str());
+                            self.handlers.push(handler);
+                        }
+                        self.add(&handler.body);
+                    }
+                    self.add(&t.orelse);
+                    self.add(&t.finalbody);
                 }
                 ast::Stmt::Assert(a) => {
                     self.visit(&a.test);
@@ -243,6 +263,15 @@ pub(super) fn always_returns(body: &[ast::Stmt], never: &dyn Fn(&ast::Expr) -> b
         }
         ast::Stmt::While(w) => {
             matches!(&*w.test, ast::Expr::BooleanLiteral(b) if b.value) && !breaks(&w.body)
+        }
+        // The body may raise anywhere, so each handler has to return too.
+        ast::Stmt::Try(t) => {
+            always_returns(&t.finalbody, never)
+                || ((always_returns(&t.body, never) || always_returns(&t.orelse, never))
+                    && t.handlers.iter().all(|handler| {
+                        let ast::ExceptHandler::ExceptHandler(handler) = handler;
+                        always_returns(&handler.body, never)
+                    }))
         }
         _ => false,
     })

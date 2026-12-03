@@ -47,6 +47,7 @@ mod repr;
 mod set;
 mod special;
 mod str;
+mod try_except;
 mod tuple;
 mod typing;
 mod union;

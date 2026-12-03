@@ -11,9 +11,9 @@ use super::class::{Method, generated_call, param, widen};
 use super::{HeldNode, Lowering, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{ClassId, Expr, FuncId, Raising, Rep, Site, Stmt};
+use crate::ir::{Binding, Check, ClassId, Expr, FuncId, LogicOp, Raising, Rep, Site, Stmt};
 
-impl Lowering<'_, '_> {
+impl<'a> Lowering<'a, '_> {
     /// What the emitter needs of `exceptions.py` to raise an exception of
     /// each [`Class`] and to write the last line of a traceback.
     pub(super) fn emitted_exceptions(&self) -> Result<Raising, Error> {
@@ -161,6 +161,120 @@ impl Lowering<'_, '_> {
                 ])
             },
         )
+    }
+
+    /// `try` with `except` and `else`. The handler tests the class of each
+    /// `except` in order, and raises the exception again when none has it.
+    /// `except:` catches what `except BaseException:` does, so the class
+    /// `spython` of the limits stays out of its reach.
+    pub(super) fn try_(&self, t: &'a ast::StmtTry) -> Result<Stmt, Error> {
+        if !t.finalbody.is_empty() {
+            return Err(unsupported(t, "a try with finally"));
+        }
+        let body = self.body(&t.body)?;
+        let mut arms = Vec::new();
+        for handler in &t.handlers {
+            let ast::ExceptHandler::ExceptHandler(handler) = handler;
+            let test = match handler.type_.as_deref() {
+                Some(type_) => self.except_test(type_)?,
+                None => self.instance_of_class(
+                    self.prelude_class_named("exceptions", "BaseException"),
+                    None,
+                ),
+            };
+            let mut then = Vec::new();
+            if let Some(name) = &handler.name {
+                then.push(self.bind_caught(name)?);
+            }
+            then.extend(self.body(&handler.body)?);
+            arms.push((test, then));
+        }
+        let handler = arms
+            .into_iter()
+            .rev()
+            .fold(vec![Stmt::Reraise], |else_, (cond, then)| {
+                vec![Stmt::If { cond, then, else_ }]
+            });
+        Ok(Stmt::Try {
+            body,
+            handler,
+            else_: self.body(&t.orelse)?,
+        })
+    }
+
+    /// Whether the exception of the handler is an object of a class of
+    /// `type_`, a name of a class or a tuple of them.
+    fn except_test(&self, type_: &ast::Expr) -> Result<Expr, Error> {
+        let names = match type_ {
+            ast::Expr::Tuple(tuple) => tuple.elts.iter().collect(),
+            _ => vec![type_],
+        };
+        let mut tests = Vec::new();
+        for class in names {
+            let refused = || unsupported(class, "an except of this class");
+            let ast::Expr::Name(name) = class else {
+                return Err(refused());
+            };
+            let Some(Shape::Class(id)) = expr_shape(self.model(), class) else {
+                return Err(refused());
+            };
+            let (target, check) = match self.exception_copy(&id) {
+                Some(copy) => (copy, None),
+                None => {
+                    let target = self
+                        .class_named(name)
+                        .filter(|target| self.is_program_exception(*target))
+                        .ok_or_else(refused)?;
+                    let check = self
+                        .global_check(name)?
+                        .map(|check| (Binding::Class(target), check));
+                    (target, check)
+                }
+            };
+            tests.push(self.instance_of_class(target, check));
+        }
+        Ok(tests
+            .into_iter()
+            .reduce(|any, test| Expr::logic(LogicOp::Or, any, test))
+            .expect("an except with a class"))
+    }
+
+    /// Whether the exception of the handler is an object of `class`. A read
+    /// of the class before its `class` statement raises the error of
+    /// `check`.
+    fn instance_of_class(&self, class: ClassId, check: Option<(Binding, Check)>) -> Expr {
+        Expr::IsInstance {
+            value: Box::new(Expr::Caught(self.raisable())),
+            rep: Some(Rep::Object(class)),
+            check,
+        }
+    }
+
+    /// The assignment of the exception of the handler to the variable
+    /// `name`, which holds the classes of the `except`.
+    fn bind_caught(&self, name: &ast::Identifier) -> Result<Stmt, Error> {
+        let raisable = self.raisable();
+        let (place, rep) = self
+            .find_var(name.as_str())
+            .ok_or_else(|| unsupported(name, "a variable of this type"))?;
+        let value = Expr::Caught(raisable);
+        let value = match rep {
+            Rep::Object(class) | Rep::ObjectOrNone(class)
+                if class != raisable && self.descends(class, raisable) =>
+            {
+                Expr::Narrow {
+                    value: Box::new(value),
+                    rep,
+                }
+            }
+            _ => self
+                .coerce(value, rep)
+                .ok_or_else(|| unsupported(name, "a variable with values of two types"))?,
+        };
+        Ok(Stmt::Assign {
+            targets: vec![place],
+            value,
+        })
     }
 
     /// Returns `true` if `class` is a class of the program that descends

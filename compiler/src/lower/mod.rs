@@ -1104,6 +1104,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         nones.extend(self.declare_assigned(&bindings.assignments, keep)?);
         self.declare_loops(&bindings.loops, keep)?;
+        self.declare_handlers(&bindings.handlers, keep)?;
         // A `None` joins the other values of a variable once they are all
         // declared. A variable of `None` alone has no rep.
         for (name, value) in nones {
@@ -1121,7 +1122,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let keep = |name: &str| bindings.globals.contains(name);
         let nones = self.declare_assigned(&bindings.assignments, keep)?;
         self.declare_loops(&bindings.loops, keep)?;
+        self.declare_handlers(&bindings.handlers, keep)?;
         Ok(nones)
+    }
+
+    /// Declares the name of each `except` of `handlers` that `keep`
+    /// accepts, with the rep of the classes of the `except`.
+    fn declare_handlers(
+        &self,
+        handlers: &[&'a ast::ExceptHandlerExceptHandler],
+        keep: impl Fn(&str) -> bool,
+    ) -> Result<(), Error> {
+        for handler in handlers {
+            if let Some(name) = &handler.name
+                && keep(name.as_str())
+                && let Some(rep) = self.rep_of(expr_shape(self.model(), *handler))
+            {
+                self.declare_var(name.as_str(), rep, name)?;
+            }
+        }
+        Ok(())
     }
 
     /// Declares the target of each `for` of `loops` whose name `keep`

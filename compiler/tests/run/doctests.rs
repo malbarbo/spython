@@ -451,6 +451,56 @@ fn an_example_after_an_exception_in_a_repr_writes_the_whole_repr() {
     );
 }
 
+/// An example catches an exception with a `try`, and an `except` that
+/// does not match raises it again, as the example expects. A handler takes
+/// the object whose `__repr__` raised out of the objects whose `repr` runs.
+#[test]
+fn an_example_catches_an_exception() {
+    same_as_the_runner(
+        "an_example_catches_an_exception",
+        indoc! {r#"
+            class Once:
+                def __init__(self) -> None:
+                    self.raised = False
+
+                def __repr__(self) -> str:
+                    if not self.raised:
+                        self.raised = True
+                        raise TypeError('once')
+                    return 'Once'
+
+            xs = [Once()]
+
+            def g(n: int) -> int:
+                """
+                >>> try:
+                ...     g(5)
+                ... except ValueError as e:
+                ...     print(e)
+                big
+                >>> try:
+                ...     g(5)
+                ... except KeyError:
+                ...     print('never')
+                Traceback (most recent call last):
+                  ...
+                ValueError: big
+                >>> for _ in range(1):
+                ...     try:
+                ...         print(xs)
+                ...     except TypeError as e:
+                ...         print(e)
+                ...     print(xs)
+                once
+                [Once]
+                """
+                if n > 2:
+                    raise ValueError('big')
+                return n
+        "#},
+    );
+}
+
 #[test]
 fn the_output_of_an_example_may_have_blank_lines_and_code_points_beyond_ascii() {
     same_as_the_runner(
