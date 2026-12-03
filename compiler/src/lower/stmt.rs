@@ -1056,7 +1056,7 @@ impl<'a> Lowering<'a, '_> {
                 let value = self.expr(exc)?;
                 let tuple = self.uniform_copy().expect("the class Tuple of the prelude");
                 let args = self.copy_of_items(tuple, Vec::new());
-                self.new_of_value(exc, value, args, (class, false))?
+                self.new_of_value(exc, value, (args, false), (class, false))?
             }
             // A class of the program, or a class value of one, raises an
             // object made without arguments.

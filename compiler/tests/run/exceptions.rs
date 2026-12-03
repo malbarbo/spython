@@ -274,6 +274,56 @@ fn a_program_os_error_takes_its_arguments_from_init() {
     );
 }
 
+/// An `OSError` reads two arguments or more as an errno and a text, and
+/// its `__init__` reads the arguments only for a class with its own
+/// `__init__`, which the compiler refuses.
+#[test]
+fn an_os_error_refuses_these_arguments() {
+    for source in [
+        indoc! {"
+            class E(OSError):
+                pass
+
+            e = E(2, 'x')
+        "},
+        indoc! {"
+            def make(c: type[OSError]) -> OSError:
+                return c(2, 'x')
+        "},
+        indoc! {"
+            def make(c: type[Exception]) -> Exception:
+                return c(2, 'x')
+
+            print(make(OSError))
+        "},
+        indoc! {"
+            class E(OSError):
+                def __init__(self) -> None:
+                    super().__init__(2, 'x')
+
+            e = E()
+        "},
+    ] {
+        assert_eq!(
+            unsupported(source),
+            "an OSError with more than one argument"
+        );
+    }
+    for source in [
+        indoc! {"
+            e = OSError('a')
+            e.__init__('b')
+        "},
+        indoc! {"
+            class E(OSError):
+                def reset(self) -> None:
+                    super().__init__('b')
+        "},
+    ] {
+        assert_eq!(unsupported(source), "a call of the __init__ of an OSError");
+    }
+}
+
 /// A class of the program extends a class of `exceptions.py`. The
 /// arguments by place of the call go to `args` before its `__init__`
 /// runs, and `super().__init__` sets them again.

@@ -7,11 +7,15 @@ use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape};
 
 use super::binding::unpacks;
 use super::call::is_builtins;
-use super::class::{generated_call, param, widen};
+use super::class::{Method, generated_call, param, widen};
 use super::{Lowering, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ClassId, Expr, FuncId, Raising, Rep, Site, Stmt};
+
+/// The refusal of the creation of an `OSError` with more than one
+/// argument, which CPython reads as an errno and a text.
+const OS_ERROR_ARGS: &str = "an OSError with more than one argument";
 
 impl Lowering<'_, '_> {
     /// What the emitter needs of `exceptions.py` to raise an exception of
@@ -67,22 +71,27 @@ impl Lowering<'_, '_> {
         if !call.arguments.keywords.is_empty() {
             return Err(unsupported(call, "an exception with an argument by name"));
         }
+        let many = call.arguments.args.len() > 1 || unpacks(call);
         let value = self.expr(&call.func)?;
         let args = self.args_tuple(call, false)?;
-        self.new_of_value(call, value, args, (class, exact))
+        self.new_of_value(call, value, (args, many), (class, exact))
     }
 
     /// A new object of the class that `value` holds, a class value of
     /// `class` or of a class that descends from it unless `exact`, with
-    /// `args` as its `args`, for `node`.
+    /// `args` as its `args`, for `node`. `many` tells whether `args` may
+    /// hold more than one argument, which an `OSError` reads otherwise.
     pub(super) fn new_of_value(
         &self,
         node: &impl Ranged,
         value: Expr,
-        args: Expr,
+        (args, many): (Expr, bool),
         (class, exact): (ClassId, bool),
     ) -> Result<Expr, Error> {
         let rep = Rep::Object(class);
+        if many && self.is_os_error(class) {
+            return Err(unsupported(node, OS_ERROR_ARGS));
+        }
         if exact {
             return Ok(Expr::after(value, self.new_with_args(class, args)));
         }
@@ -111,6 +120,9 @@ impl Lowering<'_, '_> {
                         &range,
                         "a call of a value that may hold an exception class of the program",
                     ));
+                }
+                if many && arms.iter().any(|arm| this.is_os_error(*arm)) {
+                    return Err(unsupported(&range, OS_ERROR_ARGS));
                 }
                 let (field, field_rep) = this.named_field(type_class, "first");
                 let id = Expr::Field {
@@ -180,7 +192,11 @@ impl Lowering<'_, '_> {
         let mut stmts = Vec::new();
         let held = self.hold_args(&mut stmts, call)?;
         let own_init = self.has_own_init(class);
-        let values = match own_init && self.is_os_error(class) {
+        let os_error = self.is_os_error(class);
+        if os_error && !own_init && call.arguments.args.len() > 1 {
+            return Err(unsupported(call, OS_ERROR_ARGS));
+        }
+        let values = match os_error && own_init {
             true => Vec::new(),
             false => (call.arguments.args.iter().zip(&held))
                 .map(|(arg, (_, held))| (arg, read_held(*held)))
@@ -273,7 +289,7 @@ impl Lowering<'_, '_> {
             return Err(unsupported(call, "an exception with an argument by name"));
         }
         if self.is_os_error(class) && (call.arguments.args.len() > 1 || unpacks(call)) {
-            return Err(unsupported(call, "an OSError with more than one argument"));
+            return Err(unsupported(call, OS_ERROR_ARGS));
         }
         let args = self.args_tuple(call, self.is_key_error(class))?;
         Ok(self.new_with_args(class, args))
@@ -289,6 +305,32 @@ impl Lowering<'_, '_> {
     pub(super) fn has_own_init(&self, class: ClassId) -> bool {
         (self.classes.borrow().find_method(class, "__init__"))
             .is_some_and(|(owner, _)| self.copy_file(owner).is_none())
+    }
+
+    /// Checks `call`, a call of `method` through an object of `class` or
+    /// through `super()` in a method of `class`. When `method` is the
+    /// `__init__` of `Raisable`, the `__init__` of `OSError` reads the
+    /// arguments only for a class with its own `__init__`, and reads two
+    /// arguments or more as an errno and a text, which the compiler
+    /// refuses.
+    pub(super) fn check_raisable_init(
+        &self,
+        call: &ast::ExprCall,
+        class: ClassId,
+        method: Method<'_>,
+    ) -> Result<(), Error> {
+        let init = self.method(self.raisable(), "__init__");
+        if !init.is_some_and(|init| std::ptr::eq(init.def, method.def)) || !self.is_os_error(class)
+        {
+            return Ok(());
+        }
+        if !self.has_own_init(class) {
+            return Err(unsupported(call, "a call of the __init__ of an OSError"));
+        }
+        if call.arguments.args.len() > 1 || unpacks(call) {
+            return Err(unsupported(call, OS_ERROR_ARGS));
+        }
+        Ok(())
     }
 
     /// A new object of `class`, a class of `exceptions.py`, with `args` as

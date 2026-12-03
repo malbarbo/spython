@@ -4545,6 +4545,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         if method.def.name.as_str() == "__init__" {
             self.check_init_overrides(call, class, method)?;
+            self.check_raisable_init(call, class, method)?;
         }
         let func = self.method_slot(class, method);
         self.call_with(call, self.not_none(receiver, text, attr), method, func)
@@ -4878,7 +4879,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(method) if method.kind == MethodKind::Property => {
                 Err(unsupported(attr, "a property of super()"))
             }
-            Some(method) => self.call_with(call, object, method, method.func()),
+            Some(method) => {
+                self.check_raisable_init(call, class, method)?;
+                self.call_with(call, object, method, method.func())
+            }
             None if attr.attr.as_str() == "__init__" => {
                 match base.and_then(|base| self.writer(base, "__init__")) {
                     Some(owner) => self.dataclass_reinit(call, object, owner),
