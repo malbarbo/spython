@@ -471,9 +471,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<EachArgument, Error> {
         let mut order: Vec<Option<u32>> = sig.params.iter().map(|_| None).collect();
         let mut args = Vec::new();
-        let rest = sig.fills.iter().position(|fill| *fill == Fill::Rest);
+        let rest = sig.rest();
         let mut items = Vec::new();
-        let keywords = sig.fills.iter().position(|fill| *fill == Fill::Keywords);
+        let keywords = sig.keywords();
         // The values of `**kwargs` wait in the variables that `held` gives
         // them, since another keyword argument may come between two of them,
         // unless they are `pure`.
@@ -690,7 +690,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             && sig.def.is_some()
             && sig.cls.is_none()
             && sig.rest_items.is_none()
-            && (sig.fills.iter().position(|fill| *fill == Fill::Rest))
+            && sig
+                .rest()
                 .is_some_and(|rest| self.copy_item(self.rest_class(sig, rest)) == Rep::Uniform)
     }
 

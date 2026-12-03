@@ -2373,17 +2373,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let func = self.funcs.borrow_mut().add(
             id,
             Sig {
-                unit: self.unit.get(),
-                def: Some(def),
-                params,
-                fills,
-                doctest: None,
-                ret,
-                types: Vec::new(),
-                ops: Vec::new(),
                 cls: (method.kind == MethodKind::Class).then_some(class),
                 declared: not_implemented.then_some(declared),
-                rest_items: None,
+                ..Sig::new(self.unit.get(), Some(def), (params, fills, ret))
             },
         );
         Ok(func)
@@ -2447,18 +2439,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // The prelude joins a type variable only with `None`, which every
         // rep joins, or with another type variable.
         let (_, params, ret) = signature.expect("a method of the prelude with a signature");
+        let fills = params.iter().map(|_| Fill::Required).collect();
         let sig = Sig {
-            unit,
-            def: Some(def),
-            fills: params.iter().map(|_| Fill::Required).collect(),
-            doctest: None,
-            params,
-            ret,
             types,
-            ops: Vec::new(),
-            cls: None,
-            declared: None,
-            rest_items: None,
+            ..Sig::new(unit, Some(def), (params, fills, ret))
         };
         self.funcs.borrow_mut().add_generated(sig, true)
     }

@@ -337,14 +337,7 @@ impl<'a> Lowering<'a, '_> {
             ],
         };
         // The type of a function value has no `*args` and no `**kwargs`.
-        let gathers = |func: &FuncId| {
-            self.funcs
-                .borrow()
-                .get(*func)
-                .fills
-                .iter()
-                .any(|fill| fill.gathers())
-        };
+        let gathers = |func: &FuncId| self.funcs.borrow().get(*func).gathers();
         if funcs.iter().any(gathers) {
             return Err(unsupported(
                 name,
@@ -725,9 +718,7 @@ impl<'a> Lowering<'a, '_> {
     /// holds the defaults of its last parameters.
     pub(super) fn value_type(&self, func: FuncId) -> FuncTypeId {
         let sig = self.funcs.borrow().get(func).clone();
-        let defaults = (sig.fills.iter().rev())
-            .take_while(|fill| fill.default().is_some())
-            .count();
+        let defaults = sig.trailing_defaults();
         self.func_type_with(sig.params, sig.ret, defaults)
     }
 

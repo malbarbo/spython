@@ -790,6 +790,53 @@ struct Sig<'a, 'db> {
     rest_items: Option<(usize, usize)>,
 }
 
+impl<'a, 'db> Sig<'a, 'db> {
+    /// The signature of a function of `unit` with `def`, `params`, `fills`
+    /// and `ret`, with no doctest, no type variable and no operator.
+    fn new(
+        unit: &'a Unit<'a, 'db>,
+        def: Option<&'a ast::StmtFunctionDef>,
+        (params, fills, ret): (Vec<Rep>, Vec<Fill>, Rep),
+    ) -> Self {
+        Sig {
+            unit,
+            def,
+            params,
+            fills,
+            doctest: None,
+            ret,
+            types: Vec::new(),
+            ops: Vec::new(),
+            cls: None,
+            declared: None,
+            rest_items: None,
+        }
+    }
+
+    /// The place of the parameter of `*args`, if the function has one.
+    fn rest(&self) -> Option<usize> {
+        self.fills.iter().position(|fill| *fill == Fill::Rest)
+    }
+
+    /// The place of the parameter of `**kwargs`, if the function has one.
+    fn keywords(&self) -> Option<usize> {
+        self.fills.iter().position(|fill| *fill == Fill::Keywords)
+    }
+
+    /// Returns `true` if the function has `*args` or `**kwargs`, `false`
+    /// otherwise.
+    fn gathers(&self) -> bool {
+        self.fills.iter().any(|fill| fill.gathers())
+    }
+
+    /// The count of the last parameters that have a default of the `def`.
+    fn trailing_defaults(&self) -> usize {
+        (self.fills.iter().rev())
+            .take_while(|fill| fill.default().is_some())
+            .count()
+    }
+}
+
 /// What a call gives a parameter of a function besides an argument that
 /// binds to it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1463,17 +1510,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let func = funcs.add(
             id,
             Sig {
-                unit: self.unit.get(),
-                def: Some(def),
-                params,
-                fills,
                 doctest,
-                ret,
-                types: Vec::new(),
-                ops: Vec::new(),
-                cls: None,
-                declared: None,
-                rest_items: None,
+                ..Sig::new(self.unit.get(), Some(def), (params, fills, ret))
             },
         );
         if let Some(first) = funcs.names.insert(name.to_owned(), func) {
@@ -2195,19 +2233,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `fills`, which may raise when `raises` is `true`.
     fn reserve_with(&self, params: Vec<Rep>, ret: Rep, fills: Vec<Fill>, raises: bool) -> FuncId {
         self.funcs.borrow_mut().add_generated(
-            Sig {
-                unit: self.unit.get(),
-                def: None,
-                fills,
-                doctest: None,
-                params,
-                ret,
-                types: Vec::new(),
-                ops: Vec::new(),
-                cls: None,
-                declared: None,
-                rest_items: None,
-            },
+            Sig::new(self.unit.get(), None, (params, fills, ret)),
             raises,
         )
     }
@@ -2415,7 +2441,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             Shape::Function(def) => {
                 let func = *self.funcs.borrow().ids.get(&def)?;
-                if (self.funcs.borrow().get(func).fills.iter()).any(|fill| fill.gathers()) {
+                if self.funcs.borrow().get(func).gathers() {
                     return None;
                 }
                 Some(Rep::Func(self.value_type(func)))

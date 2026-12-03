@@ -1883,17 +1883,9 @@ fn prelude_sig_of<'a, 'db>(
         })
         .collect();
     Sig {
-        unit,
-        def: Some(def),
-        fills,
-        doctest: None,
-        params,
-        ret,
         types,
         ops,
-        cls: None,
-        declared: None,
-        rest_items: None,
+        ..Sig::new(unit, Some(def), (params, fills, ret))
     }
 }
 
