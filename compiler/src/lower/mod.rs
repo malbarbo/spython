@@ -54,7 +54,7 @@ use ty_python_semantic::{Db, HasType, SemanticModel};
 use crate::cpython::traceback::{self, FileLines};
 use crate::ir::{
     ArrayId, ArrayType, Binding, Capture, ClassId, Expr, Func, FuncId, FuncType, FuncTypeId,
-    Identity, Import, ImportId, Place, Program, Rep, Site, SiteFrame, Stmt, Var, VarId,
+    Identity, Import, ImportId, Place, Program, Rep, Site, SiteFrame, Stmt, ValueKind, Var, VarId,
 };
 use crate::{Docstring, Error, Options, Unsupported};
 use capture::Captures;
@@ -2208,9 +2208,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// [`Self::define`] of the code of a value of the type of function
     /// `ty`, without a frame, which captures a value of each rep of
     /// `captures`.
-    fn define_value(&self, id: FuncId, ty: FuncTypeId, captures: &[Rep], body: Vec<Stmt>) {
+    fn define_value(
+        &self,
+        id: FuncId,
+        (ty, kind): (FuncTypeId, ValueKind),
+        captures: &[Rep],
+        body: Vec<Stmt>,
+    ) {
         let func = Func {
             value: Some(ty),
+            kind,
             captures: (captures.iter())
                 .map(|rep| Capture {
                     rep: *rep,

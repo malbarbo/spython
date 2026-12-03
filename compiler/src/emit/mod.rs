@@ -14,7 +14,7 @@ use crate::cpython::{Class, Message, RANGE_STEP_ZERO, RECURSION_ERROR};
 use crate::ir::{
     Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncTypeId, ImportId,
     LogicOp, MinMaxOp, NameError, Place, Program, Rep, Site, Spread, Stmt, Tolerance, Undefined,
-    VarId,
+    ValueKind, VarId,
 };
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TypeIdx};
 use repr::{Reprs, Types};
@@ -26,23 +26,15 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
     let host = Host::new(&mut m, program.tests.is_some());
     // The struct of the values of each function that captures variables,
     // and the rep of each cell.
-    let mut closures: Vec<(FuncTypeId, &[Capture])> = Vec::new();
+    let mut closures: Vec<(FuncTypeId, &[Capture], ValueKind)> = Vec::new();
     let mut closure_of = Vec::new();
-    let mut bound = Vec::new();
-    let mut adapters = Vec::new();
     for func in &program.funcs {
         if func.captures.is_empty() {
             closure_of.push(None);
         } else {
             closure_of.push(Some(closures.len()));
-            if func.bound {
-                bound.push(closures.len());
-            }
-            if func.adapter {
-                adapters.push(closures.len());
-            }
             let ty = func.value.expect("the code of a value captures");
-            closures.push((ty, &func.captures));
+            closures.push((ty, &func.captures, func.kind));
         }
     }
     let mut cells: Vec<Rep> = Vec::new();
@@ -69,8 +61,6 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
             arrays: &program.arrays,
             funcs: &program.func_types,
             closures: &closures,
-            bound: &bound,
-            adapters: &adapters,
             cells: &cells,
             int_member: program.int_member,
             identity: &program.identity,

@@ -13,7 +13,7 @@ use super::{Lowering, ParamKind, Scope, ScopeCapture, Vars, check_self, params_o
 use crate::Error;
 use crate::ir::{
     Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncType, FuncTypeId,
-    Place, Rep, Site, Stmt, Undefined,
+    Place, Rep, Site, Stmt, Undefined, ValueKind,
 };
 
 impl<'a> Lowering<'a, '_> {
@@ -438,10 +438,7 @@ impl<'a> Lowering<'a, '_> {
                 };
                 let body = return_body(self.convert(call, outer.ret, Site::NONE)?, outer.ret);
                 let code = self.reserve(outer.params.clone(), outer.ret);
-                self.define_value(code, to, &[Rep::Func(from)], body);
-                if let Some(func) = self.lowered.borrow_mut().get_mut(&code.index()) {
-                    func.adapter = true;
-                }
+                self.define_value(code, (to, ValueKind::Adapter), &[Rep::Func(from)], body);
                 self.func_adapters.borrow_mut().insert((from, to), code);
                 code
             }
@@ -569,10 +566,8 @@ impl<'a> Lowering<'a, '_> {
                 };
                 let code = self.reserve(params, ret);
                 let captures = [Rep::Object(class), Rep::Int];
-                self.define_value(code, ty, &captures, return_body(call, ret));
-                if let Some(func) = self.lowered.borrow_mut().get_mut(&code.index()) {
-                    func.bound = true;
-                }
+                let body = return_body(call, ret);
+                self.define_value(code, (ty, ValueKind::Bound), &captures, body);
                 self.bound_methods.borrow_mut().insert(slot, code);
                 code
             }
@@ -758,7 +753,7 @@ impl<'a> Lowering<'a, '_> {
             };
             let body = return_body(call, sig.ret);
             let code = self.reserve(sig.params.clone(), sig.ret);
-            self.define_value(code, ty, &[], body);
+            self.define_value(code, (ty, ValueKind::Plain), &[], body);
             code
         });
         let defaults = self.func_type_of(ty).defaults;

@@ -224,6 +224,18 @@ pub(crate) struct FuncType {
     pub defaults: usize,
 }
 
+/// What the value of a function is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ValueKind {
+    /// A function of the program, or no value at all.
+    Plain,
+    /// A bound method, whose captures are the object and the number of
+    /// the name of the method.
+    Bound,
+    /// An adapter, whose capture is the function that it calls.
+    Adapter,
+}
+
 pub(crate) struct Func {
     /// The type of function of a value whose code is this function, which
     /// takes the value before its parameters.
@@ -231,12 +243,9 @@ pub(crate) struct Func {
     /// The variables that the value holds for the code, which
     /// [`Expr::Capture`] reads.
     pub captures: Vec<Capture>,
-    /// `true` for the code of a bound method, whose captures are the
-    /// object and the number of the name of the method.
-    pub bound: bool,
-    /// `true` for the code of an adapter, whose capture is the function
-    /// that it calls.
-    pub adapter: bool,
+    /// What the value of the code is, for a value that the module tells
+    /// apart from the others.
+    pub kind: ValueKind,
     /// The function that a call of this one calls in its place, with the
     /// same arguments, when this one has no code of its own. The first
     /// parameter of the other one may be of a class that this one's
@@ -300,8 +309,7 @@ impl Func {
         Func {
             value: None,
             captures: Vec::new(),
-            bound: false,
-            adapter: false,
+            kind: ValueKind::Plain,
             alias: None,
             ordered: false,
             frame,

@@ -21,7 +21,7 @@ use crate::cpython::{Class, MATH_DOMAIN_ERROR, MEMORY_ERROR, Message, STR_INDEX_
 use crate::ir::{
     ArithOp, ArrayId, ArrayType, BitOp, Capture as CaptureOf, Case, Choice, ClassId, CmpOp,
     CodePointSet, DivOp, FloatFunc2, FloatOp, FuncType, FuncTypeId, Identity, Literal, MathFunc,
-    MathFunc2, Rep, SiteFrame, UserClass,
+    MathFunc2, Rep, SiteFrame, UserClass, ValueKind,
 };
 use array::ArrayRepr;
 use float::FloatRepr;
@@ -168,13 +168,9 @@ pub(crate) struct Types<'p> {
     pub classes: &'p [UserClass],
     pub arrays: &'p [ArrayType],
     pub funcs: &'p [FuncType],
-    /// The type of function and the captures of each function that
-    /// captures variables.
-    pub closures: &'p [(FuncTypeId, &'p [CaptureOf])],
-    /// The place among `closures` of each bound method.
-    pub bound: &'p [usize],
-    /// The place among `closures` of each adapter.
-    pub adapters: &'p [usize],
+    /// The type of function, the captures and the kind of each function
+    /// that captures variables.
+    pub closures: &'p [(FuncTypeId, &'p [CaptureOf], ValueKind)],
     /// The rep of each cell.
     pub cells: &'p [Rep],
     /// The base of each `IntEnum`.
@@ -199,8 +195,6 @@ impl Reprs {
             arrays,
             funcs,
             closures,
-            bound,
-            adapters,
             cells,
             int_member,
             identity,
@@ -291,7 +285,14 @@ impl Reprs {
             })
             .collect();
         reprs.empty_fields = empty_fields;
-        reprs.bound = bound.iter().map(|i| reprs.layout.closure(*i)).collect();
+        let of_kind = |kind| {
+            (closures.iter().enumerate())
+                .filter(move |(_, (_, _, other))| *other == kind)
+                .map(|(i, (ty, _, _))| (i, *ty))
+        };
+        reprs.bound = (of_kind(ValueKind::Bound))
+            .map(|(i, _)| reprs.layout.closure(i))
+            .collect();
         let root = reprs.layout.root();
         let mut composites = Vec::new();
         for &class in reprs.layout.order() {
@@ -338,11 +339,8 @@ impl Reprs {
             })
             .collect();
         // The capture of an adapter follows the code and the defaults.
-        reprs.adapters = (adapters.iter())
-            .map(|i| {
-                let (ty, _) = closures.get(*i).expect("an adapter captures");
-                (reprs.layout.closure(*i), reprs.first_capture(*ty))
-            })
+        reprs.adapters = (of_kind(ValueKind::Adapter))
+            .map(|(i, ty)| (reprs.layout.closure(i), reprs.first_capture(ty)))
             .collect();
         // The struct of a value of a type of function is open, for the
         // values whose code captures variables and for the values of the
@@ -363,7 +361,7 @@ impl Reprs {
             others.push((Composite::Struct(fields), base, false));
             others.push((Composite::Func(params, results), None, true));
         }
-        for (ty, captures) in closures {
+        for (ty, captures, _) in closures {
             let (value, _) = reprs.layout.func(ty.index());
             let fields = (reprs.value_fields(*ty).into_iter())
                 .chain(captures.iter().map(|capture| {
