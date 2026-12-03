@@ -472,19 +472,28 @@ fn has_scope(body: &[ast::Stmt]) -> bool {
             }
         }
         fn visit_expr(&mut self, expr: &'a ast::Expr) {
-            match expr {
-                ast::Expr::Lambda(_)
-                | ast::Expr::Generator(_)
-                | ast::Expr::ListComp(_)
-                | ast::Expr::SetComp(_)
-                | ast::Expr::DictComp(_) => self.0 = true,
-                _ => walk_expr(self, expr),
+            match opens_scope(expr) {
+                true => self.0 = true,
+                false => walk_expr(self, expr),
             }
         }
     }
     let mut scopes = Scopes(false);
     scopes.visit_body(body);
     scopes.0
+}
+
+/// Returns `true` if `expr` is a `lambda` or a comprehension, which has a
+/// scope of its own, `false` otherwise.
+fn opens_scope(expr: &ast::Expr) -> bool {
+    matches!(
+        expr,
+        ast::Expr::Lambda(_)
+            | ast::Expr::Generator(_)
+            | ast::Expr::ListComp(_)
+            | ast::Expr::SetComp(_)
+            | ast::Expr::DictComp(_)
+    )
 }
 
 /// The `for` statements of a body, out of its functions and classes.
@@ -587,11 +596,7 @@ impl<'a> Visitor<'a> for Uses<'a> {
                 binds: !matches!(name.ctx, ast::ExprContext::Load),
                 nested: self.depth > 0,
             }),
-            ast::Expr::Lambda(_)
-            | ast::Expr::Generator(_)
-            | ast::Expr::ListComp(_)
-            | ast::Expr::SetComp(_)
-            | ast::Expr::DictComp(_) => {
+            expr if opens_scope(expr) => {
                 self.depth += 1;
                 walk_expr(self, expr);
                 self.depth -= 1;
