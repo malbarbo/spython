@@ -147,10 +147,7 @@ impl Lowering<'_, '_> {
                 }
                 let arms = (arms.into_iter())
                     .map(|arm| {
-                        let new = Expr::New {
-                            class: arm,
-                            fields: vec![param(1, args_rep)],
-                        };
+                        let new = this.new_with_args(arm, param(1, args_rep));
                         (arm, vec![Stmt::Return(Some(widen(new, rep)))])
                     })
                     .collect();

@@ -756,17 +756,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The object of `Type` for `class`, a class of the program or a copy
     /// of a class of `exceptions.py`. The object is a global that the
-    /// module makes when it starts. A call of the object of an exception
-    /// may make an object of the class, and the call of a value of
-    /// `type[E]` has an arm for each class that the program makes.
+    /// module makes when it starts. The call of a value of `type[E]` has an
+    /// arm for each class that the program makes.
     pub(super) fn class_object(&self, class: ClassId) -> Expr {
         let type_class = self.type_class();
-        let exception = self.descends(class, self.raisable());
         let mut classes = self.classes.borrow_mut();
         classes.instantiated.insert(type_class);
-        if exception {
-            classes.instantiated.insert(class);
-        }
         let objects = classes.objects.get_or_insert_with(|| Objects {
             type_class,
             classes: Vec::new(),
