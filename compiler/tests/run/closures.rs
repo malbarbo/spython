@@ -577,6 +577,27 @@ fn an_adapter_of_a_function_is_equal_to_the_function() {
 }
 
 #[test]
+fn each_run_of_a_def_with_defaults_makes_a_new_function() {
+    same_as_cpython(
+        "each_run_of_a_def_with_defaults_makes_a_new_function",
+        indoc! {"
+            from typing import Callable
+
+
+            fs: list[Callable[[], int]] = []
+            for i in range(3):
+                def f(x: int = i) -> int:
+                    return x
+
+                fs.append(f)
+                print(f is f, f())
+            print([g() for g in fs])
+            print(fs[0] is fs[1], fs[0] == fs[1])
+        "},
+    );
+}
+
+#[test]
 fn a_function_with_defaults_in_a_list_of_functions_takes_fewer_arguments() {
     same_as_cpython(
         "a_function_with_defaults_in_a_list_of_functions_takes_fewer_arguments",

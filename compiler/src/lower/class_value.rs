@@ -681,8 +681,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// Defines `func`, a function of no parameters, to give a global that
-    /// `value`, of `rep`, sets on the first call.
-    pub(super) fn define_lazy_global(&self, func: FuncId, rep: Rep, value: Expr) {
+    /// `value`, of `rep`, sets on the first call, and returns the global.
+    pub(super) fn define_lazy_global(&self, func: FuncId, rep: Rep, value: Expr) -> VarId {
         let var = self.vars.borrow_mut().add_unnamed(rep);
         self.vars.borrow_mut().get_mut(var).flagged = true;
         self.define(
@@ -700,6 +700,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Stmt::Return(Some(load_global(var, rep))),
             ],
         );
+        var
     }
 
     /// The object of `Type` for `class`, a class of the program. The

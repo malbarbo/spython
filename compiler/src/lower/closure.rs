@@ -771,28 +771,76 @@ impl<'a> Lowering<'a, '_> {
             };
         }
         // The value holds the defaults, which the `def` gives before any
-        // read of the value, and the one value keeps `f is f` true.
+        // read of the value, and the one value keeps `f is f` true until
+        // the `def` runs again.
         let known = self.value_getters.borrow().get(&func).copied();
-        let getter = known.unwrap_or_else(|| {
-            let getter = self.reserve(Vec::new(), Rep::Func(ty));
-            self.value_getters.borrow_mut().insert(func, getter);
-            let defaults = (sig.fills.iter().zip(&sig.params).rev().take(defaults))
-                .map(|(fill, rep)| Expr::Load {
-                    place: Place::Global(fill.default().expect("a default")),
-                    rep: *rep,
-                    check: None,
-                })
-                .collect();
-            let value = Expr::Closure {
-                func: code,
-                ty,
-                captures: Some(Vec::new()),
-                defaults,
-            };
-            self.define_lazy_global(getter, Rep::Func(ty), value);
-            getter
-        });
+        let getter = known.map_or_else(
+            || {
+                let getter = self.reserve(Vec::new(), Rep::Func(ty));
+                let value = self.value_with_defaults(func, code, ty);
+                let var = self.define_lazy_global(getter, Rep::Func(ty), value);
+                self.value_getters.borrow_mut().insert(func, (getter, var));
+                getter
+            },
+            |(getter, _)| getter,
+        );
         generated_call(getter, Vec::new(), Rep::Func(ty), Site::NONE)
+    }
+
+    /// A new value of `func`, a function of the module, whose code is
+    /// `code`, with the defaults that the last `def` of it gave.
+    fn value_with_defaults(&self, func: FuncId, code: FuncId, ty: FuncTypeId) -> Expr {
+        let sig = self.funcs.borrow().get(func).clone();
+        let count = self.func_type_of(ty).defaults;
+        let defaults = (sig.fills.iter().zip(&sig.params).rev().take(count))
+            .map(|(fill, rep)| Expr::Load {
+                place: Place::Global(fill.default().expect("a default")),
+                rep: *rep,
+                check: None,
+            })
+            .collect();
+        Expr::Closure {
+            func: code,
+            ty,
+            captures: Some(Vec::new()),
+            defaults,
+        }
+    }
+
+    /// The call that the `def` of `func`, a function of the module with
+    /// defaults, makes after it gives the defaults. When the program reads
+    /// the function as a value, the call makes a new value with the new
+    /// defaults, as each run of a `def` makes a new function. Its code
+    /// waits for a later round, which knows whether the program reads the
+    /// value.
+    pub(super) fn value_refresher(&self, func: FuncId) -> Expr {
+        let known = self.value_refreshers.borrow().get(&func).copied();
+        let refresher = known.unwrap_or_else(|| {
+            let refresher = self.reserve_quiet(Vec::new(), Rep::None);
+            self.value_refreshers.borrow_mut().insert(func, refresher);
+            self.define_later(
+                refresher,
+                false,
+                move |this| this.value_getters.borrow().get(&func).map(|(_, var)| *var),
+                move |this, var| {
+                    let Some(var) = var else {
+                        return Ok(Vec::new());
+                    };
+                    let ty = this.value_type(func);
+                    let code = *this
+                        .values
+                        .borrow()
+                        .get(&func)
+                        .expect("the code of the value");
+                    Ok(vec![Stmt::Assign {
+                        targets: vec![Place::Global(var)],
+                        value: this.value_with_defaults(func, code, ty),
+                    }])
+                },
+            );
+            refresher
+        });
+        generated_call(refresher, Vec::new(), Rep::None, Site::NONE)
     }
 }
 

@@ -121,7 +121,12 @@ impl<'a> Lowering<'a, '_> {
         if !self.funcs.borrow().names.contains_key(def.name.as_str()) {
             return Ok(Vec::new());
         }
-        self.default_values(def, self.def_func(def))
+        let func = self.def_func(def);
+        let mut stmts = self.default_values(def, func)?;
+        if !stmts.is_empty() {
+            stmts.push(Stmt::Expr(self.value_refresher(func)));
+        }
+        Ok(stmts)
     }
 
     /// The assignment of the default of each parameter of `def`, the

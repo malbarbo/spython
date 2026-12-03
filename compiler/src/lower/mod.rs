@@ -107,6 +107,7 @@ pub(crate) fn lower(
         func_types: RefCell::new(FuncTypes::default()),
         values: RefCell::new(HashMap::new()),
         value_getters: RefCell::new(HashMap::new()),
+        value_refreshers: RefCell::new(HashMap::new()),
         rest_copies: RefCell::new(HashMap::new()),
         func_adapters: RefCell::new(HashMap::new()),
         func_normalizers: RefCell::new(HashMap::new()),
@@ -433,9 +434,12 @@ struct Lowering<'a, 'db> {
     /// The function that gives the value of each function of the module
     /// whose name the program reads as a value.
     values: RefCell<HashMap<FuncId, FuncId>>,
-    /// The function that gives the one value of each function of the
-    /// module with defaults, which holds them.
-    value_getters: RefCell<HashMap<FuncId, FuncId>>,
+    /// The function that gives the value of each function of the module
+    /// with defaults, which holds them, and the global of the value.
+    value_getters: RefCell<HashMap<FuncId, (FuncId, VarId)>>,
+    /// The function that each `def` of a function of the module with
+    /// defaults calls, as [`Self::value_refresher`] makes it.
+    value_refreshers: RefCell<HashMap<FuncId, FuncId>>,
     /// The copy of a function with `*args` for the reps of the items of
     /// `*args` in a call, by the file and the range of the `def`.
     rest_copies: RefCell<HashMap<RestKey, FuncId>>,
