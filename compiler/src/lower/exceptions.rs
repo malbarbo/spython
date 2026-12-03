@@ -69,14 +69,22 @@ impl Lowering<'_, '_> {
         }
         let value = self.expr(&call.func)?;
         let args = self.args_tuple(call, false)?;
+        self.new_of_value(call, value, args, (class, exact))
+    }
+
+    /// A new object of the class that `value` holds, a class value of
+    /// `class` or of a class that descends from it unless `exact`, with
+    /// `args` as its `args`, for `node`.
+    pub(super) fn new_of_value(
+        &self,
+        node: &impl Ranged,
+        value: Expr,
+        args: Expr,
+        (class, exact): (ClassId, bool),
+    ) -> Result<Expr, Error> {
         let rep = Rep::Object(class);
         if exact {
-            self.classes.borrow_mut().instantiated.insert(class);
-            let new = Expr::New {
-                class,
-                fields: vec![args],
-            };
-            return Ok(Expr::after(value, new));
+            return Ok(Expr::after(value, self.new_with_args(class, args)));
         }
         // The value holds a class whose object the program makes, which a
         // later round of the lowering may find.
@@ -87,10 +95,10 @@ impl Lowering<'_, '_> {
                 .collect::<Vec<_>>()
         };
         let args_rep = args.rep();
-        let site = self.site(call.range());
+        let site = self.site(node.range());
         let type_class = self.type_class();
         self.late_call(
-            call,
+            node,
             (vec![value, args], rep, site),
             (arms(self), true),
             arms,
@@ -140,20 +148,30 @@ impl Lowering<'_, '_> {
         if self.descends(class, os_error) && (args.len() > 1 || unpacks(call)) {
             return Err(unsupported(call, "an OSError with more than one argument"));
         }
-        let key_error = self.prelude_class_named("exceptions", "KeyError");
-        let args = self.args_tuple(call, self.descends(class, key_error))?;
+        let args = self.args_tuple(call, self.is_key_error(class))?;
+        Ok(self.new_with_args(class, args))
+    }
+
+    /// A new object of `class`, a class of `exceptions.py`, with `args` as
+    /// its `args`.
+    pub(super) fn new_with_args(&self, class: ClassId, args: Expr) -> Expr {
         self.classes.borrow_mut().instantiated.insert(class);
-        Ok(Expr::New {
+        Expr::New {
             class,
             fields: vec![args],
-        })
+        }
+    }
+
+    /// Returns `true` if `class` is `KeyError` or descends from it, `false`
+    /// otherwise.
+    pub(super) fn is_key_error(&self, class: ClassId) -> bool {
+        self.descends(class, self.prelude_class_named("exceptions", "KeyError"))
     }
 
     /// The tuple of the arguments by place of `call`, as the `args` of an
     /// exception. The `str` of a `KeyError`, a `key` exception, with one
     /// argument is the `repr` of the argument, and needs no [`Self::arg_str`].
     pub(super) fn args_tuple(&self, call: &ast::ExprCall, key: bool) -> Result<Expr, Error> {
-        let tuple = self.uniform_copy().expect("the class Tuple of the prelude");
         let args = &call.arguments.args;
         if args.iter().any(ast::Expr::is_starred_expr) {
             self.any_args.set(true);
@@ -161,10 +179,25 @@ impl Lowering<'_, '_> {
             let list = self.list_of_items(list, args, self.site(call.range()))?;
             return self.module_call(call, "tuple", "list_tuple", vec![list]);
         }
-        let items = (args.iter())
-            .map(|arg| {
-                let value = self.expr(arg)?;
-                if args.len() > 1 || (!key && value.rep() != Rep::Str) {
+        let values = (args.iter())
+            .map(|arg| Ok((arg, self.expr(arg)?)))
+            .collect::<Result<_, Error>>()?;
+        self.tuple_of_args(values, key)
+    }
+
+    /// The tuple of `values`, the values of the arguments by place of the
+    /// creation of an exception, each with its node, as [`Self::args_tuple`]
+    /// gives it.
+    pub(super) fn tuple_of_args(
+        &self,
+        values: Vec<(&ast::Expr, Expr)>,
+        key: bool,
+    ) -> Result<Expr, Error> {
+        let tuple = self.uniform_copy().expect("the class Tuple of the prelude");
+        let many = values.len() > 1;
+        let items = (values.into_iter())
+            .map(|(arg, value)| {
+                if many || (!key && value.rep() != Rep::Str) {
                     self.any_args.set(true);
                 }
                 (self.coerce(value, Rep::Uniform))

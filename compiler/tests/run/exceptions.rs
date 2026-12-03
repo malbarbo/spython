@@ -160,3 +160,49 @@ fn a_builtin_exception_class_is_a_value() {
         "},
     );
 }
+
+/// `raise` takes a class of the builtins with any argument by place, a
+/// class value, which it calls without arguments, and an exception object
+/// that a function makes.
+#[test]
+fn a_raise_takes_a_class_a_class_value_or_an_object() {
+    for (name, source) in [
+        ("a_class", "raise ValueError\n"),
+        ("arguments", "raise ValueError(1, 'a')\n"),
+        ("an_unpacked_argument", "raise TypeError(*['a', 1])\n"),
+        ("a_key", "raise KeyError(('a', 1))\n"),
+        ("an_object", "e = KeyError('k')\nraise e\n"),
+        (
+            "a_class_value",
+            indoc! {"
+                def fail(c: type[Exception]) -> None:
+                    raise c
+
+                fail(TypeError)
+            "},
+        ),
+        (
+            "an_object_of_a_function",
+            indoc! {"
+                def make(x: int) -> Exception:
+                    return IndexError(x)
+
+                def fail() -> None:
+                    raise make(3)
+
+                fail()
+            "},
+        ),
+    ] {
+        same_as_cpython(name, source);
+    }
+}
+
+/// A raise of a `StopIteration` stays out, since the `next` of the prelude
+/// has no exception to end a loop over `map` with.
+#[test]
+fn a_raise_refuses_a_stop_iteration() {
+    for source in ["raise StopIteration\n", "e = StopIteration()\nraise e\n"] {
+        assert_eq!(unsupported(source), "a raise of this exception");
+    }
+}

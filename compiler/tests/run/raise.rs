@@ -127,14 +127,6 @@ fn each_raise_outside_what_the_compiler_covers_has_its_own_message() {
         assert_eq!(unsupported(raise), "a raise of this exception");
     }
     assert_eq!(
-        unsupported("raise ValueError(1)\n"),
-        "an exception with this argument"
-    );
-    assert_eq!(
-        unsupported("raise ValueError('a', 'b')\n"),
-        "a raise with these arguments"
-    );
-    assert_eq!(
         unsupported("raise ValueError('a') from None\n"),
         "this raise"
     );

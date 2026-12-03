@@ -1009,46 +1009,70 @@ impl<'a> Lowering<'a, '_> {
         Ok(Some(Stmt::Import(ids)))
     }
 
-    /// `raise C`, `raise C()` or `raise C(text)` of a class of the builtins,
-    /// with a `str` as the text. A `KeyError` takes a value of any type,
-    /// which it keeps as its argument.
+    /// `raise E`, `raise E(...)`, `raise c` and `raise e`, where `E` is a
+    /// class of the builtins, `c` a class value of one and `e` an object of
+    /// one. CPython ends a loop over `map` or `filter` at a `StopIteration`
+    /// of their function, and the `next` of the prelude has no exception,
+    /// so a raise of a `StopIteration` stays out.
     fn raise(&self, r: &ast::StmtRaise) -> Result<Stmt, Error> {
         let (Some(exc), None) = (r.exc.as_deref(), &r.cause) else {
             return Err(unsupported(r, "this raise"));
         };
-        let (class, args) = match exc {
-            ast::Expr::Call(call) if call.arguments.keywords.is_empty() => {
-                (&*call.func, &*call.arguments.args)
-            }
-            ast::Expr::Call(_) => return Err(unsupported(exc, "a raise with these arguments")),
-            class => (class, &[][..]),
-        };
-        // CPython ends a loop over `map` or `filter` at a `StopIteration` of
-        // their function, and the `next` of the prelude has no exception.
-        let name = match expr_shape(self.model(), class) {
-            Some(Shape::Class(id))
-                if is_builtins(self.model().db(), id.file) && id.name != "StopIteration" =>
-            {
-                id.name
-            }
-            _ => return Err(unsupported(exc, "a raise of this exception")),
-        };
-        let class = (self.prelude_unit("exceptions"))
-            .and_then(|unit| self.prelude_class_of(unit, &name))
-            .ok_or_else(|| unsupported(exc, "a raise of this exception"))?;
+        let refused = || unsupported(exc, "a raise of this exception");
+        let stop = self.prelude_class_named("exceptions", "StopIteration");
         let site = self.site(r.range());
-        let arg = match (exc, args) {
-            (_, []) => None,
-            (ast::Expr::Call(call), [_]) if name == "KeyError" => {
-                let value = self.new_exception(call, class)?;
-                let value = (self.coerce(value, Rep::Object(self.raisable())))
-                    .expect("a KeyError as a Raisable");
-                return Ok(Stmt::Raise { value, site });
-            }
-            (_, [arg]) => Some(self.exception_arg(arg)?),
-            _ => return Err(unsupported(exc, "a raise with these arguments")),
+        let call = match exc {
+            ast::Expr::Call(call) => Some(call),
+            _ => None,
         };
-        Ok(self.raise_object(class, arg, site))
+        let class = call.map_or(exc, |call| &*call.func);
+        let value = match (expr_shape(self.model(), class), call) {
+            (Some(Shape::Class(id)), _) if let Some(class) = self.exception_copy(&id) => {
+                if self.descends(class, stop) {
+                    return Err(refused());
+                }
+                let Some(call) = call else {
+                    return Ok(self.raise_object(class, None, site));
+                };
+                match &*call.arguments.args {
+                    [] if call.arguments.keywords.is_empty() => {
+                        return Ok(self.raise_object(class, None, site));
+                    }
+                    [arg] if call.arguments.keywords.is_empty() && !arg.is_starred_expr() => {
+                        let value = self.expr(arg)?;
+                        if value.rep() == Rep::Str && !self.is_key_error(class) {
+                            return Ok(self.raise_object(class, Some(value), site));
+                        }
+                        let key = self.is_key_error(class);
+                        let args = self.tuple_of_args(vec![(arg, value)], key)?;
+                        self.new_with_args(class, args)
+                    }
+                    _ => self.new_exception(call, class)?,
+                }
+            }
+            // A raise of a class value calls it without arguments.
+            (Some(Shape::SubclassOf(id)), None) if let Some(class) = self.exception_copy(&id) => {
+                let value = self.expr(exc)?;
+                let tuple = self.uniform_copy().expect("the class Tuple of the prelude");
+                let args = self.copy_of_items(tuple, Vec::new());
+                self.new_of_value(exc, value, args, (class, false))?
+            }
+            // A builtin class that `exceptions.py` does not define.
+            (Some(Shape::Class(id) | Shape::SubclassOf(id)), _)
+                if is_builtins(self.model().db(), id.file) =>
+            {
+                return Err(refused());
+            }
+            _ => self.expr(exc)?,
+        };
+        let root = self.raisable();
+        match value.rep() {
+            Rep::Object(class) if self.descends(class, root) && !self.descends(class, stop) => {
+                let value = self.coerce(value, Rep::Object(root)).expect("an exception");
+                Ok(Stmt::Raise { value, site })
+            }
+            _ => Err(refused()),
+        }
     }
 
     fn return_(&self, r: &ast::StmtReturn) -> Result<Stmt, Error> {
