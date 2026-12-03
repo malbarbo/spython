@@ -4044,16 +4044,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The name of the class of `object`, an object of exactly `class`, as
     /// `type(x).__name__` gives it. A copy of a class of the prelude gives
     /// the name of its builtin with its method `type_name`, or else has the
-    /// name of its class in lowercase.
+    /// name of its class in lowercase, as `List` is `list`. A class of
+    /// `exceptions.py` has the name of its builtin already.
     pub(super) fn type_name_of(&self, class: ClassId, object: Expr) -> Expr {
-        let copy = self.copy_file(class).is_some();
+        let file = self.copy_file(class);
+        let copy = file.is_some();
         if let Some(method) = self.method(class, "type_name").filter(|_| copy) {
             let func = method.func.expect("a method without type variables");
             return self.call_own(func, object, Vec::new(), Site::NONE);
         }
+        let exceptions = self.prelude_unit("exceptions").map(|unit| unit.file);
         let classes = self.classes.borrow();
         let declared = classes.get(class);
-        let name = match copy {
+        let name = match copy && file != exceptions {
             true => declared.name().to_lowercase(),
             false => declared.name().to_owned(),
         };
