@@ -95,12 +95,13 @@ impl Lowering<'_, '_> {
         if exact {
             return Ok(Expr::after(value, self.new_with_args(class, args)));
         }
-        // The value holds a class whose object the program makes, which a
-        // later round of the lowering may find.
+        // The value holds a class whose class object the program makes,
+        // which a later round of the lowering may find.
         let arms = move |this: &Self| {
             let classes = this.classes.borrow();
+            let objects = classes.objects.as_ref();
             (classes.descendants(class).into_iter())
-                .filter(|arm| classes.instantiated.contains(arm))
+                .filter(|arm| objects.is_some_and(|objects| objects.index.contains_key(arm)))
                 .collect::<Vec<_>>()
         };
         let args_rep = args.rep();

@@ -182,6 +182,21 @@ fn a_builtin_exception_class_is_a_value() {
     );
 }
 
+/// A call of a class value takes more than one argument when the value
+/// holds no `OSError`, whose class object the program does not make.
+#[test]
+fn a_class_value_takes_many_arguments() {
+    same_as_cpython(
+        "a_class_value_takes_many_arguments",
+        indoc! {"
+            def make(c: type[Exception]) -> Exception:
+                return c(1, 'a')
+
+            print(repr(make(ValueError)), make(KeyError))
+        "},
+    );
+}
+
 /// `raise` takes a class of the builtins with any argument by place, a
 /// class value, which it calls without arguments, and an exception object
 /// that a function makes.
