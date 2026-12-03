@@ -411,6 +411,19 @@ fn attr_ranges(suite: &[ast::Stmt], lines: &FileLines) -> HashMap<TextRange, Tex
     ranges.ranges
 }
 
+/// The getter of the value of a function of the module with defaults.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ValueGetter {
+    /// The function that gives the value.
+    getter: FuncId,
+    /// The global that holds the value.
+    var: VarId,
+    /// The code of the value.
+    code: FuncId,
+    /// The type of the value.
+    ty: FuncTypeId,
+}
+
 struct Lowering<'a, 'db> {
     /// The file of the code that the lowering is in.
     unit: Cell<&'a Unit<'a, 'db>>,
@@ -436,9 +449,9 @@ struct Lowering<'a, 'db> {
     /// The function that gives the value of each function of the module
     /// whose name the program reads as a value.
     values: RefCell<HashMap<FuncId, FuncId>>,
-    /// The function that gives the value of each function of the module
-    /// with defaults, which holds them, and the global of the value.
-    value_getters: RefCell<HashMap<FuncId, (FuncId, VarId)>>,
+    /// The getter of the value of each function of the module with
+    /// defaults, which holds them.
+    value_getters: RefCell<HashMap<FuncId, ValueGetter>>,
     /// The function that each `def` of a function of the module with
     /// defaults calls, as [`Self::value_refresher`] makes it.
     value_refreshers: RefCell<HashMap<FuncId, FuncId>>,

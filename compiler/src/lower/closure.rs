@@ -9,7 +9,9 @@ use super::capture::{free_names_of_def, free_names_of_lambda};
 use super::class::{Method, MethodKind, generated_call, is_special, param};
 use super::name_error::free_variable;
 use super::prelude::builtin_module;
-use super::{Lowering, ParamKind, Scope, ScopeCapture, Vars, check_self, params_of, unsupported};
+use super::{
+    Lowering, ParamKind, Scope, ScopeCapture, ValueGetter, Vars, check_self, params_of, unsupported,
+};
 use crate::Error;
 use crate::ir::{
     Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncType, FuncTypeId,
@@ -774,10 +776,16 @@ impl<'a> Lowering<'a, '_> {
                 let getter = self.reserve(Vec::new(), Rep::Func(ty));
                 let value = self.value_with_defaults(func, code, ty);
                 let var = self.define_lazy_global(getter, Rep::Func(ty), value);
-                self.value_getters.borrow_mut().insert(func, (getter, var));
+                let value = ValueGetter {
+                    getter,
+                    var,
+                    code,
+                    ty,
+                };
+                self.value_getters.borrow_mut().insert(func, value);
                 getter
             },
-            |(getter, _)| getter,
+            |known| known.getter,
         );
         generated_call(getter, Vec::new(), Rep::Func(ty), Site::NONE)
     }
@@ -812,17 +820,11 @@ impl<'a> Lowering<'a, '_> {
             self.define_later(
                 refresher,
                 false,
-                move |this| this.value_getters.borrow().get(&func).map(|(_, var)| *var),
-                move |this, var| {
-                    let Some(var) = var else {
+                move |this| this.value_getters.borrow().get(&func).copied(),
+                move |this, known| {
+                    let Some(ValueGetter { var, code, ty, .. }) = known else {
                         return Ok(Vec::new());
                     };
-                    let ty = this.value_type(func);
-                    let code = *this
-                        .values
-                        .borrow()
-                        .get(&func)
-                        .expect("the code of the value");
                     Ok(vec![Stmt::Assign {
                         targets: vec![Place::Global(var)],
                         value: this.value_with_defaults(func, code, ty),
