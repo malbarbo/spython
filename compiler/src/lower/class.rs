@@ -1507,14 +1507,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             implicit.is_empty(),
             "a class of the prelude annotates each field"
         );
-        // A class without an `__init__` is an exception, and the creation of
-        // the object gives each field its value.
-        let init = def.body.iter().any(|stmt| {
-            stmt.as_function_def_stmt()
-                .is_some_and(|func| func.name.as_str() == "__init__")
-        }) || base.is_some_and(|base| self.method(base, "__init__").is_some());
+        // The creation of an exception of `exceptions.py` gives each field
+        // its value, as the classes there have no `__init__`.
+        let exception = self
+            .prelude_unit("exceptions")
+            .is_some_and(|unit| unit.file == self.unit.get().file);
         assert!(
-            unset.is_empty() || !init,
+            unset.is_empty() || exception,
             "the __init__ of a class of the prelude assigns each field"
         );
         assert!(
