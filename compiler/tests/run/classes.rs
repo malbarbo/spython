@@ -4542,3 +4542,44 @@ fn two_sibling_classes_join_to_their_base() {
         "},
     );
 }
+
+/// A value of one of two sibling classes reads, assigns and calls an
+/// attribute that their base lacks through the class of the value.
+#[test]
+fn two_sibling_classes_take_an_attribute_their_base_lacks() {
+    same_as_cpython(
+        "two_sibling_classes_take_an_attribute_their_base_lacks",
+        indoc! {"
+            class A:
+                pass
+
+
+            class A1(A):
+                def __init__(self) -> None:
+                    self.v = 1
+
+                def f(self) -> int:
+                    return 10
+
+
+            class A2(A):
+                def __init__(self) -> None:
+                    self.v = 2
+
+                def f(self) -> int:
+                    return 20
+
+
+            def pick(c: bool) -> A1 | A2:
+                return A1() if c else A2()
+
+
+            for c in [True, False]:
+                x = pick(c)
+                print(x.v, x.f())
+                x.v = 5
+                x.v += 1
+                print(x.v)
+        "},
+    );
+}

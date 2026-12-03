@@ -286,6 +286,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let callee = self.object_attribute(&call.func, attr, receiver, class)?;
                 return self.call_callee(call, callee);
             }
+            // A union of classes whose nearest class lacks the method.
+            if let Some(types) = self.attribute_union(&attr.value, name) {
+                let receiver =
+                    (self.coerce(receiver, Rep::Uniform)).expect("an object as a uniform value");
+                return self.union_method_call(call, attr, receiver, types);
+            }
         }
         if receiver.rep() == Rep::Uniform
             && let Some(protocol) = self.protocol_of(&*attr.value)

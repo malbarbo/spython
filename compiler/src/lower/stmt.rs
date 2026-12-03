@@ -275,7 +275,7 @@ impl<'a> Lowering<'a, '_> {
             }
             ast::Stmt::AugAssign(a)
                 if let ast::Expr::Attribute(attr) = &*a.target
-                    && let Some(types) = self.uniform_union(&attr.value) =>
+                    && let Some(types) = self.attribute_union(&attr.value, &attr.attr) =>
             {
                 self.augmented_union_field(a, attr, types).map(Some)
             }

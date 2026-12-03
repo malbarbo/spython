@@ -284,7 +284,7 @@ impl<'a> Lowering<'a, '_> {
                             let object = self.member_object(object, class, site);
                             self.object_attribute(expr, attr, object, class)
                         }
-                        value if let Some(types) = self.uniform_union(value) => {
+                        value if let Some(types) = self.attribute_union(value, &attr.attr) => {
                             self.union_attribute(expr, attr, types)
                         }
                         value => match self.rep_of(expr_shape(self.model(), value)) {
@@ -1755,14 +1755,23 @@ impl<'a> Lowering<'a, '_> {
         self.member_reps(node, types)
     }
 
-    /// The types of the union of `node`, when the compiler holds its value
-    /// as a uniform value, and `None` otherwise.
-    pub(super) fn uniform_union(&self, node: &ast::Expr) -> Option<Vec<Shape>> {
-        match expr_shape(self.model(), node)? {
-            Shape::Union(types)
-                if self.rep_of(Some(Shape::Union(types.clone()))) == Some(Rep::Uniform) =>
-            {
-                Some(types)
+    /// The types of the union of `node`, whose attribute `name` takes each
+    /// type apart, and `None` otherwise. The compiler holds the value as a
+    /// uniform value, or as an object of the nearest class of the types,
+    /// which lacks `name`.
+    pub(super) fn attribute_union(&self, node: &ast::Expr, name: &str) -> Option<Vec<Shape>> {
+        let Shape::Union(types) = expr_shape(self.model(), node)? else {
+            return None;
+        };
+        match self.rep_of(Some(Shape::Union(types.clone())))? {
+            Rep::Uniform => Some(types),
+            Rep::Object(class) | Rep::ObjectOrNone(class) => {
+                let found = self.method(class, name).is_some() || {
+                    let classes = self.classes.borrow();
+                    classes.field_index(class, name).is_some()
+                        || classes.inherited(class, name).is_some()
+                };
+                (!found).then_some(types)
             }
             _ => None,
         }
@@ -1837,7 +1846,9 @@ impl<'a> Lowering<'a, '_> {
             .member_reps(expr, types)?
             .filter(|reps| reps.iter().all(|rep| rep.class().is_some()))
             .ok_or_else(|| unsupported(expr, "an attribute of a value of this union"))?;
-        self.union_field(expr, attr, self.expr(&attr.value)?, reps)
+        let object = (self.coerce(self.expr(&attr.value)?, Rep::Uniform))
+            .expect("a value of a union as a uniform value");
+        self.union_field(expr, attr, object, reps)
     }
 
     /// Returns `true` if `expr` reads a method of an object, which the
