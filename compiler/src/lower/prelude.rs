@@ -1138,6 +1138,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .find(|unit| unit.prelude == Some(module))
     }
 
+    /// Returns `true` if `file` is `exceptions.py` of the prelude, `false`
+    /// otherwise.
+    pub(super) fn is_exceptions_file(&self, file: File) -> bool {
+        self.prelude_unit("exceptions")
+            .is_some_and(|unit| unit.file == file)
+    }
+
     /// The module `builtins` of the prelude, when it defines the builtin
     /// function `name`.
     pub(super) fn prelude_builtin(&self, name: &str) -> Option<&'a Unit<'a, 'db>> {

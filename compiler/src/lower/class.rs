@@ -1509,9 +1509,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         );
         // The creation of an exception of `exceptions.py` gives each field
         // its value, as the classes there have no `__init__`.
-        let exception = self
-            .prelude_unit("exceptions")
-            .is_some_and(|unit| unit.file == self.unit.get().file);
+        let exception = self.is_exceptions_file(self.unit.get().file);
         assert!(
             unset.is_empty() || exception,
             "the __init__ of a class of the prelude assigns each field"
@@ -4047,15 +4045,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `exceptions.py` has the name of its builtin already.
     pub(super) fn type_name_of(&self, class: ClassId, object: Expr) -> Expr {
         let file = self.copy_file(class);
-        let copy = file.is_some();
-        if let Some(method) = self.method(class, "type_name").filter(|_| copy) {
+        if let Some(method) = self.method(class, "type_name").filter(|_| file.is_some()) {
             let func = method.func.expect("a method without type variables");
             return self.call_own(func, object, Vec::new(), Site::NONE);
         }
-        let exceptions = self.prelude_unit("exceptions").map(|unit| unit.file);
         let classes = self.classes.borrow();
         let declared = classes.get(class);
-        let name = match copy && file != exceptions {
+        let name = match file.is_some_and(|file| !self.is_exceptions_file(file)) {
             true => declared.name().to_lowercase(),
             false => declared.name().to_owned(),
         };
