@@ -2940,20 +2940,32 @@ impl Lowering<'_, '_> {
             .all(|rep| matches!(rep, Rep::Str | Rep::None | Rep::StrOrNone))
         {
             Rep::StrOrNone
-        } else if let Some(class) = pair.iter().filter_map(|rep| rep.class()).find(|class| {
-            pair.iter().all(|rep| {
-                *rep == Rep::None
-                    || rep
-                        .class()
-                        .is_some_and(|other| self.descends(other, *class))
-            })
-        }) {
-            Rep::ObjectOrNone(class)
+        } else if let Some(class) = self.common_class(a, b) {
+            match pair.iter().all(|rep| matches!(rep, Rep::Object(_))) {
+                true => Rep::Object(class),
+                false => Rep::ObjectOrNone(class),
+            }
         } else if pair.iter().all(|rep| self.in_uniform(*rep)) {
             Rep::Uniform
         } else {
             return None;
         })
+    }
+
+    /// The nearest class that the objects of `a` and of `b` descend from,
+    /// where `None` may stand in either, and `None` when they have no such
+    /// class.
+    fn common_class(&self, a: Rep, b: Rep) -> Option<ClassId> {
+        match (a.class(), b.class()) {
+            (Some(class), None) if b == Rep::None => Some(class),
+            (None, Some(class)) if a == Rep::None => Some(class),
+            (Some(a), Some(b)) => self
+                .classes
+                .borrow()
+                .chain(a)
+                .find(|class| self.descends(b, *class)),
+            _ => None,
+        }
     }
 
     /// The join of all of `reps`, and `None` when `reps` is empty or has

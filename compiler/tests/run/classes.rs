@@ -4494,3 +4494,51 @@ fn a_method_through_its_class_takes_the_object_as_its_first_argument() {
         "},
     );
 }
+
+/// A value of one of two sibling classes is an object of their base, whose
+/// methods and fields the value reads.
+#[test]
+fn two_sibling_classes_join_to_their_base() {
+    same_as_cpython(
+        "two_sibling_classes_join_to_their_base",
+        indoc! {"
+            class Animal:
+                nome: str
+
+                def __init__(self, nome: str) -> None:
+                    self.nome = nome
+
+                def fala(self) -> str:
+                    return self.nome + ' ...'
+
+
+            class Cao(Animal):
+                def fala(self) -> str:
+                    return self.nome + ' au'
+
+
+            class Gato(Animal):
+                pass
+
+
+            def f(x: Cao | Gato) -> str:
+                return x.fala() + ' ' + x.nome
+
+
+            def g(c: bool) -> None:
+                x = Cao('rex') if c else Gato('tom')
+                print(x.fala(), isinstance(x, Cao))
+                ys = [Cao('a'), Gato('b')]
+                print([y.fala() for y in ys])
+                z: Cao | Gato | None = None
+                if c:
+                    z = Gato('z')
+                print(z.nome if z is not None else z)
+
+
+            print(f(Cao('a')), f(Gato('b')))
+            g(True)
+            g(False)
+        "},
+    );
+}
