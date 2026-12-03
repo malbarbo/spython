@@ -434,32 +434,32 @@ impl Lowering<'_, '_> {
     /// The code of the function that it calls converts any value once the
     /// program creates an exception that sets [`Self::any_args`], and
     /// takes the value for a `str` before that.
-    pub(super) fn arg_str(&self, call: &ast::ExprCall, value: Expr) -> Result<Expr, Error> {
-        let value = self.uniform(value);
-        let any_args = |this: &Self| this.any_args.get();
+    pub(super) fn arg_str(&self, call: &ast::ExprCall, value: Expr) -> Expr {
         let site = self.site(call.range());
-        self.late_call(
-            call,
-            (vec![value], Rep::Str, site),
-            (any_args(self), true),
-            any_args,
-            move |this, any_args| {
-                let value = param(0, Rep::Uniform);
-                let str = match any_args {
-                    true => {
-                        for class in this.str_classes_in(Some(Shape::Any)) {
-                            this.class_conversion(class, false);
-                        }
-                        Expr::UniformStr {
-                            value: Box::new(value),
-                            site,
-                        }
+        let args = vec![self.uniform(value)];
+        if let Some(func) = self.arg_str.get() {
+            return generated_call(func, args, Rep::Str, site);
+        }
+        let func = self.reserve(vec![Rep::Uniform], Rep::Str);
+        self.arg_str.set(Some(func));
+        let any_args = |this: &Self| this.any_args.get();
+        self.define_later(func, false, any_args, |this, any_args| {
+            let value = param(0, Rep::Uniform);
+            let str = match any_args {
+                true => {
+                    for class in this.str_classes_in(Some(Shape::Any)) {
+                        this.class_conversion(class, false);
                     }
-                    false => this.as_rep(value, Rep::Str),
-                };
-                Ok(vec![Stmt::Return(Some(str))])
-            },
-        )
+                    Expr::UniformStr {
+                        value: Box::new(value),
+                        site: Site::NONE,
+                    }
+                }
+                false => this.as_rep(value, Rep::Str),
+            };
+            Ok(vec![Stmt::Return(Some(str))])
+        });
+        generated_call(func, args, Rep::Str, site)
     }
 
     /// The class `Raisable` of `exceptions.py`, the root of every exception.

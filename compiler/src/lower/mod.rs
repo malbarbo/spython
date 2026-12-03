@@ -136,6 +136,7 @@ pub(crate) fn lower(
         ops: RefCell::new(Vec::new()),
         raises: Cell::new(false),
         exception_news: RefCell::new(HashMap::new()),
+        arg_str: Cell::new(None),
         cached_exceptions: RefCell::default(),
         set_use: Cell::new(None),
         uniform_repr: Cell::new(false),
@@ -556,6 +557,9 @@ struct Lowering<'a, 'db> {
     /// The function that creates an exception of each class of
     /// `exceptions.py` that the program raises, by the class.
     exception_news: RefCell<HashMap<ClassId, FuncId>>,
+    /// The function that every call of `arg_str` of the intrinsics calls,
+    /// after the first call.
+    arg_str: Cell<Option<FuncId>>,
     /// The classes of `exceptions.py` that [`Self::cached_exception`] has
     /// found, by name.
     cached_exceptions: RefCell<HashMap<&'static str, ClassId>>,
