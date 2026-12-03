@@ -101,7 +101,13 @@ impl<'a> Lowering<'a, '_> {
                 let (lists, dicts) = self.binder_lists();
                 let params = vec![object.1, lists, dicts];
                 let binder = self.slot(class, Key::Binder(key), params, sig.ret, Vec::new());
-                let name = move || generated_call(named, vec![read(object)], Rep::Str, Site::NONE);
+                // Only an argument by name reads the name, and each of them
+                // reads the one that the object gives once.
+                let held = (!call.arguments.keywords.is_empty()).then(|| {
+                    let name = generated_call(named, vec![read(object)], Rep::Str, Site::NONE);
+                    self.hold(&mut stmts, name)
+                });
+                let name = move || read(held.expect("an argument by name"));
                 (Box::new(name), binder, read(object))
             }
             _ => {
