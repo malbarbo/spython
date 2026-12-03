@@ -373,11 +373,11 @@ impl<'a> Lowering<'a, '_> {
                 Ok(Some(Stmt::If {
                     cond: self.truth_of(&a.test)?,
                     then: Vec::new(),
-                    else_: vec![Stmt::Raise {
-                        class: Class::AssertionError,
+                    else_: vec![self.raise_stmt(
+                        Class::AssertionError,
                         arg,
-                        site: self.site(a.test.range()),
-                    }],
+                        self.site(a.test.range()),
+                    )],
                 }))
             }
             ast::Stmt::Import(i) => {
@@ -1044,11 +1044,7 @@ impl<'a> Lowering<'a, '_> {
             [arg] => Some(self.exception_arg(arg)?),
             _ => return Err(unsupported(exc, "a raise with these arguments")),
         };
-        Ok(Stmt::Raise {
-            class,
-            arg,
-            site: self.site(r.range()),
-        })
+        Ok(self.raise_stmt(class, arg, self.site(r.range())))
     }
 
     fn return_(&self, r: &ast::StmtReturn) -> Result<Stmt, Error> {

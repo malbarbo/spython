@@ -278,11 +278,11 @@ impl Lowering<'_, '_> {
         let func = self.generated(
             vec![Rep::Object(owner)],
             Rep::Hash,
-            vec![Stmt::Raise {
-                class: Class::Limit,
-                arg: Some(Expr::Str("the hash of this type".to_owned())),
-                site: Site::NONE,
-            }],
+            vec![self.raise_stmt(
+                Class::Limit,
+                Some(Expr::Str("the hash of this type".to_owned())),
+                Site::NONE,
+            )],
         );
         self.classes.borrow_mut().get_mut(owner).own_hash = Some(func);
         func

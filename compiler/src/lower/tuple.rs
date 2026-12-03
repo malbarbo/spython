@@ -219,11 +219,11 @@ impl Lowering<'_, '_> {
         let target = self.tuple_object(rep).expect("a tuple of a fixed length");
         let count = self.field_count(class);
         let Some(fields) = slice_fields(count, start, stop, step) else {
-            stmts.push(Stmt::Raise {
-                class: Class::ValueError,
-                arg: Some(Expr::Str("slice step cannot be zero".to_owned())),
-                site: self.site(sub.range()),
-            });
+            stmts.push(self.raise_stmt(
+                Class::ValueError,
+                Some(Expr::Str("slice step cannot be zero".to_owned())),
+                self.site(sub.range()),
+            ));
             return Ok(Expr::Block {
                 stmts,
                 value: Box::new(self.new_tuple(target, Vec::new())),
@@ -615,7 +615,11 @@ impl Lowering<'_, '_> {
                 else_: Vec::new(),
             });
         }
-        body.push(out_of_range(Site::NONE));
+        body.push(self.raise_stmt(
+            Class::IndexError,
+            Some(Expr::Str("tuple index out of range".to_owned())),
+            Site::NONE,
+        ));
         let func = self.generated(vec![Rep::Object(class), Rep::Int], rep, body);
         self.classes.borrow_mut().tuple_indexes.insert(class, func);
         Ok(generated_call(func, vec![value, index], rep, site))
@@ -808,13 +812,13 @@ impl Lowering<'_, '_> {
                     Box::new(Expr::ArrayLen(Box::new(items()))),
                     vec![(CmpOp::Ne, len)],
                 ),
-                then: vec![Stmt::Raise {
-                    class: Class::Limit,
-                    arg: Some(Expr::Str(
+                then: vec![self.raise_stmt(
+                    Class::Limit,
+                    Some(Expr::Str(
                         "the tuple has another length than its type".to_owned(),
                     )),
-                    site: Site::NONE,
-                }],
+                    Site::NONE,
+                )],
                 else_: Vec::new(),
             },
             Stmt::Return(Some(self.new_tuple(target, fields))),
@@ -924,13 +928,13 @@ impl Lowering<'_, '_> {
         }
         let switch = switch(uniform, arms, |arm, object| match arm {
             Normalize::Keep => vec![Stmt::Return(Some(uniform()))],
-            Normalize::Refuse => vec![Stmt::Raise {
-                class: Class::Limit,
-                arg: Some(Expr::Str(
+            Normalize::Refuse => vec![self.raise_stmt(
+                Class::Limit,
+                Some(Expr::Str(
                     "the NamedTuple cannot become a tuple of another type".to_owned(),
                 )),
-                site: Site::NONE,
-            }],
+                Site::NONE,
+            )],
             Normalize::Convert(convert) => {
                 let converted = quiet_call(convert, vec![object], Rep::Object(target));
                 vec![Stmt::Return(Some(Expr::Widen {
@@ -1385,15 +1389,6 @@ pub(super) fn is_literal(expr: &ast::Expr) -> bool {
             ..
         }) => matches!(&**operand, ast::Expr::NumberLiteral(_)),
         _ => false,
-    }
-}
-
-/// The `IndexError` of an index out of the range of a tuple, at `site`.
-fn out_of_range(site: Site) -> Stmt {
-    Stmt::Raise {
-        class: Class::IndexError,
-        arg: Some(Expr::Str("tuple index out of range".to_owned())),
-        site,
     }
 }
 

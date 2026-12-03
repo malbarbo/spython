@@ -15,11 +15,16 @@ class Raisable:
     args: tuple[object, ...]
 
     def __str__(self) -> str:
-        """The text of the exception, which is empty without an argument. Each exception that the
-        program raises today has at most one argument, a `str`."""
+        """The text of the exception, which is empty without an argument. The compiler creates an
+        exception with at most one argument, a `str`."""
         if len(self.args) == 0:
             return ""
         return as_str(self.args[0])
+
+    def __repr__(self) -> str:
+        if len(self.args) == 0:
+            return type_name(self) + "()"
+        return type_name(self) + "(" + repr(as_str(self.args[0])) + ")"
 
 
 class BaseException(Raisable):

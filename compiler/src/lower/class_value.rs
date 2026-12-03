@@ -107,11 +107,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
             };
             match error {
-                Some((message, args)) => Ok(Err(Stmt::Raise {
-                    class: Class::TypeError,
-                    arg: Some(self.prelude_call_at("calls", message, args, site)?),
+                Some((message, args)) => Ok(Err(self.raise_stmt(
+                    Class::TypeError,
+                    Some(self.prelude_call_at("calls", message, args, site)?),
                     site,
-                })),
+                ))),
                 None => (self.substituting(call, held, || self.construct_object(call, arm, false)))
                     .map(Ok),
             }

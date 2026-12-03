@@ -1,6 +1,8 @@
 //! The program after lowering. Every Python decision is already made here,
 //! and the emitter only translates.
 
+use std::collections::BTreeMap;
+
 use crate::cpython::Class;
 
 pub(crate) struct Program {
@@ -34,6 +36,11 @@ pub(crate) struct Program {
     /// The objects that have a field for their identity, which the program
     /// asks for.
     pub identity: Identity,
+    /// The function that creates an exception of each class that the
+    /// emitter raises, by the class. It takes the text of the argument, or
+    /// `None` for an exception without an argument.
+    #[expect(dead_code, reason = "the emitter does not raise these objects yet")]
+    pub exception_news: BTreeMap<Class, FuncId>,
 }
 
 /// The objects that have a field for their identity.

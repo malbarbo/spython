@@ -1211,11 +1211,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let stmts = vec![
             Stmt::Expr(object),
             Stmt::Expr(self.expr(a)?),
-            Stmt::Raise {
-                class: Class::TypeError,
-                arg: Some(Expr::Str("issubclass() arg 1 must be a class".to_owned())),
-                site: self.site(call.range()),
-            },
+            self.raise_stmt(
+                Class::TypeError,
+                Some(Expr::Str("issubclass() arg 1 must be a class".to_owned())),
+                self.site(call.range()),
+            ),
         ];
         Ok(Expr::block(stmts, Expr::Bool(false)))
     }

@@ -1,0 +1,71 @@
+//! The functions that create the exceptions of the classes of
+//! `exceptions.py` of the prelude that the emitter raises.
+
+use super::Lowering;
+use super::class::param;
+use crate::cpython::Class;
+use crate::cpython::exception::EMITTED;
+use crate::ir::{Expr, FuncId, Rep, Site, Stmt};
+
+impl Lowering<'_, '_> {
+    /// Adds the function of [`Self::exception_new`] for each class of
+    /// [`EMITTED`].
+    pub(super) fn emitted_exceptions(&self) {
+        for class in EMITTED {
+            self.exception_new(*class);
+        }
+    }
+
+    /// The function `new_C(text: str | None) -> Raisable` that creates an
+    /// exception of `class`, without an argument when `text` is `None`. The
+    /// first call for the class creates the function. The function has no
+    /// frame and no test of the depth of the calls, so the emitter may call
+    /// it to raise a `RecursionError` at the limit.
+    pub(super) fn exception_new(&self, class: Class) -> FuncId {
+        if let Some(func) = self.exception_news.borrow().get(&class) {
+            return *func;
+        }
+        let object = self.prelude_class_named("exceptions", class.name());
+        let root = self.prelude_class_named("exceptions", "Raisable");
+        let tuple = self.uniform_copy().expect("the class Tuple of the prelude");
+        let func = self.reserve_quiet(vec![Rep::StrOrNone], Rep::Object(root));
+        self.exception_news.borrow_mut().insert(class, func);
+        self.classes.borrow_mut().instantiated.insert(object);
+        let text = || param(0, Rep::StrOrNone);
+        let arg = Expr::Narrow {
+            value: Box::new(text()),
+            rep: Rep::Str,
+        };
+        let arg = self
+            .coerce(arg, Rep::Uniform)
+            .expect("a str as a uniform value");
+        let new = |items: Vec<Expr>| {
+            let args = self.copy_of_items(tuple, items);
+            let new = Expr::New {
+                class: object,
+                fields: vec![args],
+            };
+            let new = self
+                .coerce(new, Rep::Object(root))
+                .expect("an exception as a Raisable");
+            Stmt::Return(Some(new))
+        };
+        let body = vec![
+            Stmt::If {
+                cond: Expr::IsNone(Box::new(text())),
+                then: vec![new(Vec::new())],
+                else_: Vec::new(),
+            },
+            new(vec![arg]),
+        ];
+        self.define(func, false, body);
+        func
+    }
+
+    /// The `raise` of an exception of `class`, with `arg` as the text of its
+    /// argument or without an argument, at `site`.
+    pub(super) fn raise_stmt(&self, class: Class, arg: Option<Expr>, site: Site) -> Stmt {
+        self.exception_new(class);
+        Stmt::Raise { class, arg, site }
+    }
+}

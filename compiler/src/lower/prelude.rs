@@ -368,11 +368,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let ret = self.value_rep(expr_shape(self.model(), call))?;
         let text = format!("'{}' object has no attribute '{name}'", primitive_name(rep));
         let body = vec![
-            Stmt::Raise {
-                class: Class::AttributeError,
-                arg: Some(Expr::Str(text)),
-                site: Site::NONE,
-            },
+            self.raise_stmt(Class::AttributeError, Some(Expr::Str(text)), Site::NONE),
             Stmt::Unreachable,
         ];
         let func = self.generated(Vec::new(), ret, body);
@@ -2010,8 +2006,8 @@ mod tests {
     use crate::ir::{ClassId, Rep};
     use crate::lower::TypeArg;
 
-    /// The number of functions in the program of `source`.
-    fn funcs(source: &str) -> usize {
+    /// The program of `source`.
+    fn program(source: &str) -> crate::ir::Program {
         let Ok(checked) = check_source(source, Level::Full, false) else {
             panic!("the checker rejects the program");
         };
@@ -2022,26 +2018,21 @@ mod tests {
             None,
             crate::Options::default(),
         ) {
-            Ok(program) => program.funcs.len(),
+            Ok(program) => program,
             Err(error) => panic!("{error:?}"),
         }
     }
 
-    /// The number of classes in the program of `source`.
+    /// The number of functions in the program of `source`, beyond the
+    /// functions that every program has.
+    fn funcs(source: &str) -> usize {
+        program(source).funcs.len() - program("").funcs.len()
+    }
+
+    /// The number of classes in the program of `source`, beyond the classes
+    /// that every program has.
     fn classes(source: &str) -> usize {
-        let Ok(checked) = check_source(source, Level::Full, false) else {
-            panic!("the checker rejects the program");
-        };
-        match crate::lower::lower(
-            &checked.db,
-            checked.file,
-            "test.py",
-            None,
-            crate::Options::default(),
-        ) {
-            Ok(program) => program.classes.len(),
-            Err(error) => panic!("{error:?}"),
-        }
+        program(source).classes.len() - program("").classes.len()
     }
 
     /// The reps that [`super::type_map`] gives to `T` for `params` and

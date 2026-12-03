@@ -151,14 +151,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let kind = if info.flag.is_some() { "flag" } else { "enum" };
             (kind, info.name().to_owned())
         };
-        Some(Stmt::Raise {
-            class: Class::ValueError,
-            arg: Some(Expr::Str(format!(
+        Some(self.raise_stmt(
+            Class::ValueError,
+            Some(Expr::Str(format!(
                 "duplicate values found in <{kind} '{name}'>: {}",
                 duplicates.join(", ")
             ))),
-            site: self.site_with(decorator.expression.range(), UNIQUE_FRAME),
-        })
+            self.site_with(decorator.expression.range(), UNIQUE_FRAME),
+        ))
     }
 
     /// The `Enum` that `func`, the callee of a call, reads as a value, and

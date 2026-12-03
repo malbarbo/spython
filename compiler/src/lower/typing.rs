@@ -35,13 +35,13 @@ impl Lowering<'_, '_> {
         if !value.is_name_expr() {
             stmts.push(Stmt::Expr(self.expr(value)?));
         }
-        stmts.push(Stmt::Raise {
-            class: Class::Limit,
-            arg: Some(Expr::Str(
+        stmts.push(self.raise_stmt(
+            Class::Limit,
+            Some(Expr::Str(
                 "assert_never ran, which the types of the program rule out".to_owned(),
             )),
-            site: self.site(call.range()),
-        });
+            self.site(call.range()),
+        ));
         Ok(Expr::Block {
             stmts,
             value: Box::new(Expr::None),

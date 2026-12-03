@@ -1507,8 +1507,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
             implicit.is_empty(),
             "a class of the prelude annotates each field"
         );
+        // A class without an `__init__` is an exception, and the creation of
+        // the object gives each field its value.
+        let init = def.body.iter().any(|stmt| {
+            stmt.as_function_def_stmt()
+                .is_some_and(|func| func.name.as_str() == "__init__")
+        }) || base.is_some_and(|base| self.method(base, "__init__").is_some());
         assert!(
-            unset.is_empty(),
+            unset.is_empty() || !init,
             "the __init__ of a class of the prelude assigns each field"
         );
         assert!(
@@ -2921,11 +2927,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 right: Box::new(Expr::Str(after)),
                 site,
             };
-            *mutable = Some(Stmt::Raise {
-                class: Class::ValueError,
-                arg: Some(text),
-                site,
-            });
+            *mutable = Some(self.raise_stmt(Class::ValueError, Some(text), site));
         }
         self.assign_default(value, lowered, name, rep, var)
     }
@@ -3025,14 +3027,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
                             }])
                         },
                         || {
-                            Ok(vec![Stmt::Raise {
-                                class: Class::AttributeError,
-                                arg: Some(Expr::Str(format!(
+                            Ok(vec![self.raise_stmt(
+                                Class::AttributeError,
+                                Some(Expr::Str(format!(
                                     "type object '{class_name}' has no attribute '{}'",
                                     attr.attr
                                 ))),
                                 site,
-                            }])
+                            )])
                         },
                     )?;
                     Expr::block(stmts, read((result, inherited.rep)))
@@ -3343,11 +3345,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ))),
             site,
         };
-        Ok(Stmt::Raise {
-            class: Class::AttributeError,
-            arg: Some(text),
-            site,
-        })
+        Ok(self.raise_stmt(Class::AttributeError, Some(text), site))
     }
 
     /// The `del` of `attr`, a field of an object of a class of
@@ -3503,11 +3501,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let func = self.generated(
             vec![Rep::Object(class), rep],
             Rep::None,
-            vec![Stmt::Raise {
-                class: Class::AttributeError,
-                arg: Some(Expr::Str(text)),
-                site: Site::NONE,
-            }],
+            vec![self.raise_stmt(Class::AttributeError, Some(Expr::Str(text)), Site::NONE)],
         );
         self.classes.borrow_mut().no_setters.insert(key, func);
         func

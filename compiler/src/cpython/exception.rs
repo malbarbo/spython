@@ -115,6 +115,32 @@ classes! {
     UserWarning: Some(Warning),
 }
 
+/// The classes whose exceptions the emitter raises by itself, from a
+/// [`Message`], from a test of the IR or from an error of WASI. Each
+/// program has the function that creates an exception of each of them.
+pub(crate) const EMITTED: &[Class] = &[
+    Class::Limit,
+    Class::AttributeError,
+    Class::IndexError,
+    Class::MemoryError,
+    Class::NameError,
+    Class::UnboundLocalError,
+    Class::OverflowError,
+    Class::ZeroDivisionError,
+    Class::RecursionError,
+    Class::TypeError,
+    Class::ValueError,
+    Class::OSError,
+    Class::BlockingIOError,
+    Class::BrokenPipeError,
+    Class::FileExistsError,
+    Class::FileNotFoundError,
+    Class::InterruptedError,
+    Class::IsADirectoryError,
+    Class::NotADirectoryError,
+    Class::PermissionError,
+];
+
 /// An exception of `class` whose argument has `text`, which is empty for
 /// an exception without an argument.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,7 +176,7 @@ mod tests {
 
     use ruff_python_ast as ast;
 
-    use super::{Class, last_line};
+    use super::{Class, EMITTED, last_line};
 
     /// Writes, for each class that the arguments name, its base and the
     /// last line of the traceback of an exception without an argument, of
@@ -186,6 +212,13 @@ for name in sys.argv[1:]:
             .collect();
         let theirs = String::from_utf8(output.stdout).expect("utf-8");
         assert_eq!(ours, theirs.lines().collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn the_emitter_raises_the_class_of_each_error_of_wasi() {
+        for (_, class, _) in crate::cpython::OS_ERRORS {
+            assert!(EMITTED.contains(&class), "{class:?}");
+        }
     }
 
     #[test]

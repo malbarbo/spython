@@ -10,6 +10,7 @@ mod comprehension;
 mod consumer;
 mod doctest;
 mod enums;
+mod exceptions;
 mod expr;
 mod flow;
 mod format;
@@ -36,7 +37,7 @@ mod unpack;
 mod vars;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use ruff_db::files::File;
@@ -51,6 +52,7 @@ use ty_python_semantic::types::lowering::{
 };
 use ty_python_semantic::{Db, HasType, SemanticModel};
 
+use crate::cpython::Class;
 use crate::cpython::traceback::{self, FileLines};
 use crate::ir::{
     ArrayId, ArrayType, Binding, Capture, ClassId, Expr, Func, FuncId, FuncType, FuncTypeId,
@@ -134,6 +136,7 @@ pub(crate) fn lower(
         types: RefCell::new(Vec::new()),
         ops: RefCell::new(Vec::new()),
         raises: Cell::new(false),
+        exception_news: RefCell::new(BTreeMap::new()),
         set_use: Cell::new(None),
         uniform_repr: Cell::new(false),
         identity: RefCell::new(Identity::Roots(Vec::new())),
@@ -153,6 +156,7 @@ pub(crate) fn lower(
         .borrow_mut()
         .extend(global_names(suite).into_iter().map(str::to_owned));
     lowering.declare_vars(&Bindings::of(suite))?;
+    lowering.emitted_exceptions();
     let body = lowering.body(suite)?;
     let tests = match &lowering.tests {
         Some(_) => Some(lowering.tests_driver()?),
@@ -234,6 +238,7 @@ pub(crate) fn lower(
         str_repr,
         int_member,
         identity: lowering.identity.into_inner(),
+        exception_news: lowering.exception_news.into_inner(),
     })
 }
 
@@ -547,6 +552,9 @@ struct Lowering<'a, 'db> {
     /// Whether the code of the function of the prelude that the lowering
     /// is in has an instruction that may raise.
     raises: Cell<bool>,
+    /// The function that creates an exception of each class that the
+    /// emitter raises, by the class.
+    exception_news: RefCell<BTreeMap<Class, FuncId>>,
     /// The range of the display of a `set` that a `for`, a comprehension
     /// or an `in` takes, with what takes it.
     set_use: Cell<Option<(TextRange, expr::SetUse)>>,
