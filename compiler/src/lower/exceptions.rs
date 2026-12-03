@@ -3,7 +3,6 @@
 
 use super::Lowering;
 use super::class::param;
-use super::tuple::quiet_call;
 use crate::Error;
 use crate::cpython::Class;
 use crate::cpython::exception::EMITTED;
@@ -76,9 +75,16 @@ impl Lowering<'_, '_> {
             .coerce(arg.unwrap_or(Expr::None), Rep::StrOrNone)
             .expect("a str or None as the text of an exception");
         let new = self.exception_new(class);
-        Stmt::Raise {
-            value: quiet_call(new, vec![text], Rep::Object(root)),
-            site,
-        }
+        // The creation of the exception may trap for want of memory, and the
+        // trap belongs to the site of the raise.
+        let value = Expr::Call {
+            func: new,
+            args: vec![text],
+            order: None,
+            rep: Rep::Object(root),
+            site: Some(site),
+            check: None,
+        };
+        Stmt::Raise { value, site }
     }
 }
