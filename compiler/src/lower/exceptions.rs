@@ -133,13 +133,7 @@ impl Lowering<'_, '_> {
                 if many && arms.iter().any(|arm| this.is_os_error(*arm)) {
                     return Err(unsupported(&range, OS_ERROR_ARGS));
                 }
-                let (field, field_rep) = this.named_field(type_class, "first");
-                let id = Expr::Field {
-                    object: Box::new(param(0, Rep::Object(type_class))),
-                    class: type_class,
-                    field,
-                    rep: field_rep,
-                };
+                let id = this.class_id_of(param(0, Rep::Object(type_class)));
                 let arms = (arms.into_iter())
                     .map(|arm| {
                         let new = match this.is_program_exception(arm) {

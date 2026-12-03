@@ -311,20 +311,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
             };
             arms.push((class, vec![stmt]));
         }
-        let type_class = self.type_class();
-        let (field, field_rep) = self.named_field(type_class, "first");
-        let id = Expr::Field {
-            object: Box::new(read(value)),
-            class: type_class,
-            field,
-            rep: field_rep,
-        };
         stmts.push(Stmt::Switch {
-            value: id,
+            value: self.class_id_of(read(value)),
             arms,
             complete: true,
         });
         Ok(Expr::block(stmts, read((result, rep))))
+    }
+
+    /// The id of the class that `value`, an object of `Type`, holds.
+    pub(super) fn class_id_of(&self, value: Expr) -> Expr {
+        let type_class = self.type_class();
+        let (field, rep) = self.named_field(type_class, "first");
+        Expr::Field {
+            object: Box::new(value),
+            class: type_class,
+            field,
+            rep,
+        }
     }
 
     /// The parameters of the `__init__` that `call`, a call of a class
@@ -505,16 +509,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let made = widen(made, object);
             arms.push((arm, vec![Stmt::Return(Some(made))]));
         }
-        let (field, rep) = self.named_field(type_class, "first");
-        let id = Expr::Field {
-            object: Box::new(param(0, Rep::Object(type_class))),
-            class: type_class,
-            field,
-            rep,
-        };
         let body = vec![
             Stmt::Switch {
-                value: id,
+                value: self.class_id_of(param(0, Rep::Object(type_class))),
                 arms,
                 complete: true,
             },
