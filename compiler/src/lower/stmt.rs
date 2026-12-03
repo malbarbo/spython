@@ -1057,6 +1057,17 @@ impl<'a> Lowering<'a, '_> {
                 let args = self.copy_of_items(tuple, Vec::new());
                 self.new_of_value(exc, value, args, (class, false))?
             }
+            // A class of the program, or a class value of one, raises an
+            // object made without arguments.
+            (Some(Shape::Class(_) | Shape::SubclassOf(_)), None)
+                if let Some((class, exact)) = self.class_value_of(exc)
+                    && self.is_program_exception(class) =>
+            {
+                let rep = (exc, Rep::Object(class));
+                self.switch_on_class_as((exc, None), (class, exact), rep, |arm, _| {
+                    self.exception_without_args(exc, arm).map(Ok)
+                })?
+            }
             // A builtin class that `exceptions.py` does not define.
             (Some(Shape::Class(id) | Shape::SubclassOf(id)), _)
                 if is_builtins(self.model().db(), id.file) =>

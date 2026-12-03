@@ -1604,14 +1604,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 if matches!(declared.kind, Kind::Enum | Kind::Tuple) || declared.copy.is_some() {
                     continue;
                 }
+                // A copy of the prelude, as a class of `exceptions.py`, has
+                // fields without defaults or options.
                 let base = declared.base.map(|base| {
                     let base = classes.get(base);
+                    let count = base.fields.len();
+                    let mut defaults = base.defaults.clone();
+                    defaults.resize(count, None);
+                    let mut field_options = base.field_options.clone();
+                    field_options.resize_with(count, FieldOptions::default);
+                    let mut shapes = base.shapes.clone();
+                    shapes.resize(count, Shape::Any);
+                    let mut optional = base.optional.clone();
+                    optional.resize(count, false);
                     (
                         base.fields.clone(),
-                        base.defaults.clone(),
-                        base.field_options.clone(),
-                        base.shapes.clone(),
-                        base.optional.clone(),
+                        defaults,
+                        field_options,
+                        shapes,
+                        optional,
                     )
                 });
                 (
@@ -4454,6 +4465,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         class: ClassId,
         checker: bool,
     ) -> Result<Expr, Error> {
+        if self.is_program_exception(class) {
+            return self.construct_exception(call, class);
+        }
         if unpacks(call) {
             let name = format!("__main__.{}", self.classes.borrow().get(class).name());
             let name = || Expr::Str(name.clone());
@@ -4798,7 +4812,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The binding of each argument of `call` to a parameter of `def`, a
     /// method, after the first `skip` parameters.
-    fn param_bindings(
+    pub(super) fn param_bindings(
         &self,
         call: &ast::ExprCall,
         (def, skip): (&ast::StmtFunctionDef, usize),
@@ -5541,7 +5555,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// with the function that makes an empty object, calls the `__init__`
     /// with it and the arguments, and returns it. The function has no
     /// frame, and `None` stands for a class without `__init__`.
-    fn plain_init(&self, class: ClassId) -> Option<(&'a ast::StmtFunctionDef, FuncId)> {
+    pub(super) fn plain_init(&self, class: ClassId) -> Option<(&'a ast::StmtFunctionDef, FuncId)> {
         let init = self.method(class, "__init__")?;
         let (def, method) = (init.def, init.func());
         if let Some(func) = self.classes.borrow().get(class).init {
@@ -5549,10 +5563,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let sig = self.funcs.borrow().get(method).clone();
         let params = sig.params.get(1..).unwrap_or_default().to_vec();
-        let fills = sig.fills.get(1..).unwrap_or_default().to_vec();
+        let mut fills = sig.fills.get(1..).unwrap_or_default().to_vec();
         let object = Rep::Object(class);
-        let func = self.reserve_with(params.clone(), object, fills, true);
-        let local = params.len();
+        // An exception takes the tuple of the arguments by place after the
+        // parameters, and keeps it in `args` before its `__init__` runs.
+        let args_tuple = (self.is_program_exception(class))
+            .then(|| Rep::Object(self.uniform_copy().expect("the class Tuple of the prelude")));
+        let mut reps = params.clone();
+        reps.extend(args_tuple);
+        fills.extend(args_tuple.map(|_| Fill::Required));
+        let func = self.reserve_with(reps.clone(), object, fills, true);
+        let local = reps.len();
         let self_rep = *sig.params.first().expect("a method has self");
         let args = std::iter::once(widen(param(local, object), self_rep))
             .chain(params.iter().enumerate().map(|(i, rep)| param(i, *rep)))
@@ -5561,6 +5582,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             targets: vec![Place::Local(VarId::new(local))],
             value: Expr::Empty(class),
         }];
+        if let Some(rep) = args_tuple {
+            body.push(self.set_args(class, param(local, object), param(params.len(), rep)));
+        }
         body.extend(self.class_values(class, || param(local, object)));
         body.extend([
             Stmt::Expr(generated_call(method, args, Rep::None, Site::NONE)),
@@ -6973,6 +6997,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let ([ast::Expr::Name(name)], []) = (&*arguments.args, &*arguments.keywords) else {
             return Ok(None);
         };
+        // A class of `exceptions.py` is a base through its copy. The
+        // `__init__` of a dataclass would not fill `args` as CPython does.
+        if let Some(copy) = info.mro.get(1).and_then(|class| self.exception_copy(class)) {
+            return match options {
+                None => Ok(Some(copy)),
+                Some(_) => Err(unsupported(name, "an exception as the base of a dataclass")),
+            };
+        }
         let classes = self.classes.borrow();
         let Some(&base) = info.mro.get(1).and_then(|class| classes.ids.get(class)) else {
             return Ok(None);

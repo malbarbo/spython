@@ -8,7 +8,7 @@ use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape};
 use super::binding::unpacks;
 use super::call::is_builtins;
 use super::class::{generated_call, param, widen};
-use super::{Lowering, unsupported};
+use super::{Lowering, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ClassId, Expr, FuncId, Raising, Rep, Site, Stmt};
@@ -95,7 +95,8 @@ impl Lowering<'_, '_> {
                 .collect::<Vec<_>>()
         };
         let args_rep = args.rep();
-        let site = self.site(node.range());
+        let range = node.range();
+        let site = self.site(range);
         let type_class = self.type_class();
         self.late_call(
             node,
@@ -103,6 +104,14 @@ impl Lowering<'_, '_> {
             (arms(self), true),
             arms,
             move |this, arms| {
+                // The object of a class of the program takes the arguments in
+                // its `__init__`, which this call does not bind.
+                if arms.iter().any(|arm| this.is_program_exception(*arm)) {
+                    return Err(unsupported(
+                        &range,
+                        "a call of a value that may hold an exception class of the program",
+                    ));
+                }
                 let (field, field_rep) = this.named_field(type_class, "first");
                 let id = Expr::Field {
                     object: Box::new(param(0, Rep::Object(type_class))),
@@ -129,6 +138,124 @@ impl Lowering<'_, '_> {
                 ])
             },
         )
+    }
+
+    /// Returns `true` if `class` is a class of the program that descends
+    /// from a class of `exceptions.py`, `false` otherwise.
+    pub(super) fn is_program_exception(&self, class: ClassId) -> bool {
+        self.copy_file(class).is_none() && self.descends(class, self.raisable())
+    }
+
+    /// The statement that sets `args` of `object`, an object of `class`,
+    /// to `args`.
+    pub(super) fn set_args(&self, class: ClassId, object: Expr, args: Expr) -> Stmt {
+        let (field, _) = self.named_field(class, "args");
+        Stmt::SetField {
+            object,
+            class,
+            field,
+            value: args,
+        }
+    }
+
+    /// The object of `class`, a class of the program that descends from a
+    /// class of `exceptions.py`, that `call` makes. The arguments by place
+    /// go to `args` before the `__init__` of the class runs, as in
+    /// `BaseException_new` of CPython, and the `__init__` of `Raisable`
+    /// would keep the same tuple.
+    pub(super) fn construct_exception(
+        &self,
+        call: &ast::ExprCall,
+        class: ClassId,
+    ) -> Result<Expr, Error> {
+        if unpacks(call) {
+            return Err(unsupported(
+                call,
+                "a call of an exception class of the program with these arguments",
+            ));
+        }
+        self.classes.borrow_mut().instantiated.insert(class);
+        let mut stmts = Vec::new();
+        let held = self.hold_args(&mut stmts, call)?;
+        let values = (call.arguments.args.iter().zip(&held))
+            .map(|(arg, (_, held))| (arg, read_held(*held)))
+            .collect();
+        let args = self.tuple_of_args(values, self.is_key_error(class))?;
+        let args = self.hold(&mut stmts, args);
+        let own_init = (self.classes.borrow().find_method(class, "__init__"))
+            .is_some_and(|(owner, _)| self.copy_file(owner).is_none());
+        if !own_init {
+            if !call.arguments.keywords.is_empty() {
+                return Err(unsupported(call, "an exception with an argument by name"));
+            }
+            let object = self.hold(&mut stmts, Expr::Empty(class));
+            stmts.push(self.set_args(class, read(object), read(args)));
+            stmts.extend(self.class_values(class, || read(object)));
+            return Ok(Expr::block(stmts, read(object)));
+        }
+        let object = self.substituting(call, &held, || {
+            let (def, init) = self.plain_init(class).expect("an __init__ of the class");
+            // The checker binds the call to the `__new__` of `BaseException`.
+            let bindings = self.param_bindings(call, (def, 1), false)?;
+            let mut sig = self.funcs.borrow().get(init).clone();
+            sig.params.pop();
+            sig.fills.pop();
+            let (mut values, order) = self.arguments(call, &sig, Some(&bindings))?;
+            let order = order.map(|mut order| {
+                order.push(u32::try_from(values.len()).expect("fewer than 2^32 arguments"));
+                order
+            });
+            values.push(read(args));
+            Ok(Expr::Call {
+                func: init,
+                args: values,
+                order,
+                rep: Rep::Object(class),
+                site: self.call_site(init, call),
+                check: None,
+            })
+        })?;
+        Ok(Expr::block(stmts, object))
+    }
+
+    /// A new object of `class`, a class of the program that descends from a
+    /// class of `exceptions.py`, as `raise E` makes it without arguments at
+    /// `node`. The `__init__` of the class has to take no argument or have
+    /// a default for each parameter, since CPython raises `TypeError`
+    /// otherwise.
+    pub(super) fn exception_without_args(
+        &self,
+        node: &ast::Expr,
+        class: ClassId,
+    ) -> Result<Expr, Error> {
+        self.classes.borrow_mut().instantiated.insert(class);
+        let tuple = self.uniform_copy().expect("the class Tuple of the prelude");
+        let args = self.copy_of_items(tuple, Vec::new());
+        let own_init = (self.classes.borrow().find_method(class, "__init__"))
+            .is_some_and(|(owner, _)| self.copy_file(owner).is_none());
+        if !own_init {
+            let mut stmts = Vec::new();
+            let object = self.hold(&mut stmts, Expr::Empty(class));
+            stmts.push(self.set_args(class, read(object), args));
+            stmts.extend(self.class_values(class, || read(object)));
+            return Ok(Expr::block(stmts, read(object)));
+        }
+        let (_, init) = self.plain_init(class).expect("an __init__ of the class");
+        let sig = self.funcs.borrow().get(init).clone();
+        let count = sig.params.len() - 1;
+        let mut values = (sig.fills.iter().zip(&sig.params).take(count))
+            .map(|(fill, rep)| fill.load(*rep))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| {
+                unsupported(node, "a raise of a class whose __init__ takes arguments")
+            })?;
+        values.push(args);
+        Ok(generated_call(
+            init,
+            values,
+            Rep::Object(class),
+            self.site(node.range()),
+        ))
     }
 
     /// `call`, a call of `class`, a class of `exceptions.py`, which keeps

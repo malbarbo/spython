@@ -237,7 +237,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Runs each argument of `call` into a place of `stmts`, in the order
     /// of the call.
-    fn hold_args(
+    pub(super) fn hold_args(
         &self,
         stmts: &mut Vec<Stmt>,
         call: &ast::ExprCall,
@@ -268,8 +268,23 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn switch_on_class<N: HasType + Ranged>(
         &self,
         (value, call): (&ast::Expr, Option<&ast::ExprCall>),
-        (class, exact): (ClassId, bool),
+        found: (ClassId, bool),
         node: &N,
+        arm: impl FnMut(ClassId, &[HeldNode]) -> Result<Result<Expr, Stmt>, Error>,
+    ) -> Result<Expr, Error> {
+        let unknown = || unsupported(node, "a value of this type");
+        let rep = self
+            .rep_of(expr_shape(self.model(), node))
+            .ok_or_else(unknown)?;
+        self.switch_on_class_as((value, call), found, (node, rep), arm)
+    }
+
+    /// [`Self::switch_on_class`] with a result of `rep`.
+    pub(super) fn switch_on_class_as(
+        &self,
+        (value, call): (&ast::Expr, Option<&ast::ExprCall>),
+        (class, exact): (ClassId, bool),
+        (node, rep): (&impl Ranged, Rep),
         mut arm: impl FnMut(ClassId, &[HeldNode]) -> Result<Result<Expr, Stmt>, Error>,
     ) -> Result<Expr, Error> {
         let mut stmts = Vec::new();
@@ -280,9 +295,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             None => Vec::new(),
         };
         let unknown = || unsupported(node, "a value of this type");
-        let rep = self
-            .rep_of(expr_shape(self.model(), node))
-            .ok_or_else(unknown)?;
         let result = self.hidden_var(rep);
         let classes = match exact {
             true => vec![class],
@@ -418,6 +430,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     object,
                     Site::NONE,
                 ))));
+            }
+            // The run-time binding has no tuple of the arguments by place for
+            // `args`.
+            Kind::Plain if self.is_program_exception(class) => {
+                return Err(unsupported(
+                    call,
+                    "a call of an exception class of the program with these arguments",
+                ));
             }
             Kind::Plain => {
                 new_object(&mut body);
@@ -715,14 +735,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The object of `Type` for `class`, a class of the program or a copy
     /// of a class of `exceptions.py`. The object is a global that the
-    /// module makes when it starts. A call of the object may make an
-    /// object of the copy.
+    /// module makes when it starts. A call of the object of an exception
+    /// may make an object of the class, and the call of a value of
+    /// `type[E]` has an arm for each class that the program makes.
     pub(super) fn class_object(&self, class: ClassId) -> Expr {
         let type_class = self.type_class();
-        let copy = self.is_exception_copy(class);
+        let exception = self.descends(class, self.raisable());
         let mut classes = self.classes.borrow_mut();
         classes.instantiated.insert(type_class);
-        if copy {
+        if exception {
             classes.instantiated.insert(class);
         }
         let objects = classes.objects.get_or_insert_with(|| Objects {

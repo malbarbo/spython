@@ -114,15 +114,6 @@ fn each_raise_outside_what_the_compiler_covers_has_its_own_message() {
         unsupported("raise KeyboardInterrupt('a')\n"),
         "a raise of this exception"
     );
-    assert_eq!(
-        unsupported(indoc! {"
-            class E(Exception):
-                pass
-
-            raise E('a')
-        "}),
-        "a class other than a dataclass or an Enum"
-    );
     for raise in ["raise StopIteration\n", "raise StopIteration('a')\n"] {
         assert_eq!(unsupported(raise), "a raise of this exception");
     }

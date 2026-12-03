@@ -225,3 +225,154 @@ fn the_init_of_an_exception_keeps_its_arguments() {
         "},
     );
 }
+
+/// A class of the program extends a class of `exceptions.py`. The
+/// arguments by place of the call go to `args` before its `__init__`
+/// runs, and `super().__init__` sets them again.
+#[test]
+fn a_program_class_extends_an_exception() {
+    same_as_cpython(
+        "a_program_class_extends_an_exception",
+        indoc! {"
+            class E(Exception):
+                def __init__(self, a: int, b: int = 2) -> None:
+                    self.a = a
+
+
+            class F(ValueError):
+                pass
+
+
+            class G(LookupError):
+                code: int = 7
+
+                def __str__(self) -> str:
+                    return 'G ' + str(self.code)
+
+
+            class H(KeyError):
+                pass
+
+
+            class I(F):
+                def __init__(self, v: int) -> None:
+                    super().__init__(f'value {v}', v)
+                    self.v = v
+
+
+            print(repr(E(1)), repr(E(a=1)), repr(E(1, b=3)), E(1).a)
+            print(repr(F()), repr(F('x', 2)), F('y'), str(F(1)))
+            print(G('q'), repr(G()), H('k'), repr(H(1, 2)))
+            print(I(3), repr(I(4)), I(5).v)
+            print(isinstance(I(1), ValueError), isinstance(F(), TypeError))
+            print(issubclass(I, F), issubclass(F, LookupError), isinstance(H(), LookupError))
+            print(type(F()), repr(I), type(I(1)).__name__)
+            c: type[F] = I
+            print(repr(c(1)))
+            e: Exception = G()
+            print(e)
+        "},
+    );
+}
+
+/// `raise` takes a class of the program, an object of one and a class
+/// value of one, and calls a class without arguments.
+#[test]
+fn a_raise_takes_a_program_exception() {
+    for (name, source) in [
+        (
+            "a_class_of_the_program",
+            indoc! {"
+                class E(Exception):
+                    pass
+
+                raise E
+            "},
+        ),
+        (
+            "a_class_with_a_default",
+            indoc! {"
+                class E(Exception):
+                    def __init__(self, x: int = 3) -> None:
+                        super().__init__(x * 2)
+
+                raise E
+            "},
+        ),
+        (
+            "a_class_value_of_the_program",
+            indoc! {"
+                class E(Exception):
+                    pass
+
+                class F(E):
+                    pass
+
+                def fail(c: type[E]) -> None:
+                    raise c
+
+                fail(F)
+            "},
+        ),
+        (
+            "an_object_of_the_program",
+            indoc! {"
+                class E(IndexError):
+                    def __init__(self, n: int) -> None:
+                        super().__init__('n', n)
+
+                e = E(3)
+                raise e
+            "},
+        ),
+    ] {
+        same_as_cpython(name, source);
+    }
+}
+
+/// A class of the program with an exception as its base stays out where
+/// the compiler cannot give the result of CPython.
+#[test]
+fn a_program_exception_refuses_these_uses() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class E(Exception):
+                def __init__(self, x: int) -> None:
+                    pass
+
+            raise E
+        "}),
+        "a raise of a class whose __init__ takes arguments"
+    );
+    assert_eq!(
+        unsupported(indoc! {"
+            from dataclasses import dataclass
+
+            @dataclass
+            class E(Exception):
+                x: int
+        "}),
+        "an exception as the base of a dataclass"
+    );
+    assert_eq!(
+        unsupported(indoc! {"
+            class E(Exception):
+                pass
+
+            def make(c: type[Exception]) -> Exception:
+                return c()
+
+            print(make(E))
+        "}),
+        "a call of a value that may hold an exception class of the program"
+    );
+    assert_eq!(
+        unsupported(indoc! {"
+            class E(Exception):
+                pass
+
+            e = E(*[1])
+        "}),
+        "a call of an exception class of the program with these arguments"
+    );
+}
