@@ -1052,6 +1052,14 @@ impl<'a> Lowering<'a, '_> {
                     }
                 }
             }
+            // The name of a class of the program needs no class object.
+            (Some(Shape::Class(_)), None)
+                if let ast::Expr::Name(_) = exc
+                    && let Some((class, true)) = self.class_value_of(exc)
+                    && self.is_program_exception(class) =>
+            {
+                self.exception_without_args(exc, class)?
+            }
             // A raise of a class, or of a class value, raises an object made
             // without arguments.
             (Some(Shape::Class(_) | Shape::SubclassOf(_)), None)
