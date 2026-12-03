@@ -4464,15 +4464,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         checker: bool,
     ) -> Result<Expr, Error> {
         if unpacks(call) {
-            let site = self.site(call.range());
-            let mut stmts = Vec::new();
             let name = format!("__main__.{}", self.classes.borrow().get(class).name());
             let name = || Expr::Str(name.clone());
-            let (positional, kw) = self.run_time_arguments(call, &mut stmts, &name, site)?;
-            let constructor = self.constructor(call, class)?;
-            let args = vec![positional, read(kw)];
-            let object = generated_call(constructor, args, Rep::Object(class), site);
-            return Ok(Expr::block(stmts, object));
+            return self.run_time_construct(call, class, Vec::new(), (&name, None));
         }
         let kind = self.classes.borrow().get(class).kind;
         if kind != Kind::Enum {

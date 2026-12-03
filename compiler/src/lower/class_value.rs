@@ -147,10 +147,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 site,
             }
         };
-        let (positional, kw) = self.run_time_arguments(call, &mut stmts, &name, site)?;
-        let (constructor, args) = match exact {
-            true => (self.constructor(call, class)?, vec![positional, read(kw)]),
-            false => (
+        let value = (!exact).then_some(value);
+        self.run_time_construct(call, class, stmts, (&name, value))
+    }
+
+    /// The object of `class` that `call` makes, with the arguments in a
+    /// list and a `dict`, after `stmts`. The constructor of `class` binds
+    /// them, or the constructor of the class that `value` holds when there
+    /// is a `value`. `name` gives the name of the class, with its module.
+    pub(super) fn run_time_construct(
+        &self,
+        call: &ast::ExprCall,
+        class: ClassId,
+        mut stmts: Vec<Stmt>,
+        (name, value): (&dyn Fn() -> Expr, Option<(Place, Rep)>),
+    ) -> Result<Expr, Error> {
+        let site = self.site(call.range());
+        let (positional, kw) = self.run_time_arguments(call, &mut stmts, name, site)?;
+        let (constructor, args) = match value {
+            None => (self.constructor(call, class)?, vec![positional, read(kw)]),
+            Some(value) => (
                 self.class_constructor(call, class)?,
                 vec![read(value), positional, read(kw)],
             ),
