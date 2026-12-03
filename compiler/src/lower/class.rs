@@ -2454,7 +2454,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // The prelude joins a type variable only with `None`, which every
         // rep joins, or with another type variable.
         let (_, params, ret) = signature.expect("a method of the prelude with a signature");
-        let fills = params.iter().map(|_| Fill::Required).collect();
+        // A call through the program, as of the `__init__` of an
+        // exception, binds the arguments of `*args`.
+        let fills = params_of(def)
+            .map(|param| match param.kind {
+                ParamKind::Args => Fill::Rest,
+                ParamKind::Kwargs => Fill::Keywords,
+                _ => Fill::Required,
+            })
+            .collect();
         let sig = Sig {
             types,
             ..Sig::new(unit, Some(def), (params, fills, ret))

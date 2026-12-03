@@ -255,8 +255,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 &call.arguments.args,
             );
         }
+        // An exception has no generic method, and its `__init__` takes
+        // `*args`, as a method of the program does.
         if let Some(class) = receiver.rep().class()
             && let Some(file) = self.copy_file(class)
+            && !self.is_exception_copy(class)
         {
             return self.copy_method_call(
                 call,
@@ -1504,6 +1507,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             "as_int" => arg().map(|value| self.as_rep(*value, Rep::Int)),
             "as_float" => arg().map(|value| self.as_rep(*value, Rep::Float)),
             "as_str" => arg().map(|value| self.as_rep(*value, Rep::Str)),
+            "any_args" => arg().map(|args| {
+                self.any_args.set(true);
+                *args
+            }),
             "arg_str" => {
                 let value = arg().expect("arg_str has an argument");
                 return self.arg_str(call, *value);

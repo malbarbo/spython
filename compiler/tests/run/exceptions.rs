@@ -206,3 +206,22 @@ fn a_raise_refuses_a_stop_iteration() {
         assert_eq!(unsupported(source), "a raise of this exception");
     }
 }
+
+/// The `__init__` of an exception keeps its arguments in `args`, as
+/// `BaseException_init` of CPython does.
+#[test]
+fn the_init_of_an_exception_keeps_its_arguments() {
+    same_as_cpython(
+        "the_init_of_an_exception_keeps_its_arguments",
+        indoc! {"
+            e = ValueError('a')
+            e.__init__('b', 2)
+            print(e, repr(e))
+            e.__init__()
+            print(repr(e), e.__str__())
+            k = KeyError('a')
+            k.__init__(1)
+            print(k)
+        "},
+    );
+}

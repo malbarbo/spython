@@ -95,6 +95,10 @@ def as_float[T](x: T) -> float:
 def as_str[T](x: T) -> str:
     """`x`, which `kind_of` found to be a `str`."""
 
+def any_args(args: tuple[object, ...]) -> tuple[object, ...]:
+    """`args`, the arguments of an exception that may hold any value, whose `str` then needs the
+    `str` of any value in `arg_str`."""
+
 def arg_str(x: object) -> str:
     """The `str` of `x`, an argument of an exception or the tuple of the arguments. The program
     gets the `str` of any value only when it creates an exception with an argument that is not a

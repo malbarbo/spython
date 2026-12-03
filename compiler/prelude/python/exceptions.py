@@ -4,15 +4,18 @@ The builtins have more classes. An exception group, `KeyboardInterrupt` and `Sys
 end the program with the usual traceback, `SyntaxError` and the classes that derive from it write
 the place of the error, and the three errors of Unicode take five arguments."""
 
-from __spython_prelude__.intrinsics import arg_str, type_name
+from __spython_prelude__.intrinsics import any_args, arg_str, type_name
 
 
 class Raisable:
     """The root of every exception, which a program does not see. The compiler fills `args` with
     the positional arguments of the creation of an exception, as `BaseException_new` of CPython
-    does, so no class here has an `__init__`."""
+    does, and the creation calls no `__init__` of this module."""
 
     args: tuple[object, ...]
+
+    def __init__(self, *args: object) -> None:
+        self.args = any_args(args)
 
     def __str__(self) -> str:
         if len(self.args) == 0:
