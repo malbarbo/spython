@@ -282,9 +282,13 @@ class spython(Raisable):
 
 def last_line(e: Raisable) -> str:
     """The last line of the traceback of `e`, which is the name of its class alone when its text
-    is empty."""
+    is empty. A `str` that raises gives the text of `_safe_string` of CPython, and an exception
+    of `spython`, which no `except` catches, goes on."""
     name = type_name(e)
-    text = str(e)
+    try:
+        text = str(e)
+    except:
+        text = "<exception str() failed>"
     if text == "":
         return name
     return name + ": " + text

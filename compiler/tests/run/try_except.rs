@@ -579,3 +579,49 @@ fn a_bare_raise_outside_a_handler_is_unsupported() {
         assert_eq!(unsupported(source), "this raise", "{source}");
     }
 }
+
+/// The last line of a traceback has the text of `_safe_string` of CPython
+/// when the `str` of the exception raises.
+#[test]
+fn the_last_line_says_that_the_str_of_the_exception_failed() {
+    same_as_cpython(
+        "the_last_line_says_that_the_str_of_the_exception_failed",
+        indoc! {"
+            class E(Exception):
+                def __str__(self) -> str:
+                    raise ValueError('no str')
+
+
+            try:
+                raise E()
+            except E as e:
+                print(repr(e))
+            raise E()
+        "},
+    );
+}
+
+/// An exception of `spython` that the `str` of an exception raises goes
+/// past the `except` of the last line, and ends the program in its place.
+#[test]
+fn a_limit_in_the_str_of_an_exception_ends_the_program() {
+    let output = super::run(
+        "a_limit_in_the_str_of_an_exception_ends_the_program",
+        indoc! {"
+            class E(Exception):
+                def __str__(self) -> str:
+                    return str(int('1073741824'))
+
+
+            raise E()
+        "},
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr).lines().last(),
+        Some(
+            "spython: the result of int does not fit in an int, which goes from \
+             -1073741824 to 1073741823"
+        )
+    );
+}

@@ -311,11 +311,10 @@ impl Exceptions {
         f.br(frames);
         f.end();
         f.end();
-        f.ins()
-            .local_get(count)
-            .call(self.repeated)
-            .local_get(object)
-            .call(last_line);
+        f.ins().local_get(count).call(self.repeated);
+        safe_last_line(&mut f, str, (object, last_line), self.tag, |f| {
+            f.ins().i32_const(-1).call(self.uncaught);
+        });
         str.write(&mut f);
         f.ins().i32_const('\n' as i32).call(host.write_char);
         if let Some(tests) = &self.tests {
@@ -330,12 +329,7 @@ impl Exceptions {
 
         if let Some(tests) = self.tests {
             let capture = host.capture.expect("a program that runs doctests");
-            let caught = add_caught(
-                m,
-                str,
-                (ty, limit, last_line),
-                (self.tag, tests.raised, capture),
-            );
+            let caught = add_caught(m, str, (ty, limit, last_line), (self.tag, tests, capture));
             m.define(tests.caught, caught);
         }
     }
@@ -735,7 +729,7 @@ fn add_caught(
     m: &mut ModuleState,
     str: &mut StrRepr,
     (ty, limit, last_line): (TypeIdx, i32, FuncIdx),
-    (tag, raised, capture): (TagIdx, GlobalIdx, Capture),
+    (tag, tests, capture): (TagIdx, Tests, Capture),
 ) -> wasm_encoder::Function {
     let mut f = FuncState::new(1);
     let e = f.param(0);
@@ -753,11 +747,36 @@ fn add_caught(
     str.write(&mut f);
     f.ins().local_get(e).throw(tag);
     f.end();
-    f.ins().local_get(object).call(last_line);
+    safe_last_line(&mut f, str, (object, last_line), tag, |f| {
+        f.ins().call(tests.caught);
+    });
     str.literal(m, &mut f, "\n");
     str.concat(&mut f);
-    f.ins().global_set(raised);
+    f.ins().global_set(tests.raised);
     f.finish()
+}
+
+/// Pushes the last line of the traceback of the exception in `object`,
+/// which `last_line` gives. The exception of `spython` that a `str` of the
+/// exception raises goes past the `except` of `last_line`, and `failed`
+/// takes it as the exception that ends the program, and never returns.
+fn safe_last_line(
+    f: &mut FuncState,
+    str: &StrRepr,
+    (object, last_line): (LocalIdx, FuncIdx),
+    tag: TagIdx,
+    failed: impl FnOnce(&mut FuncState),
+) {
+    let line = f.block(BlockType::Result(str.val_type(false)));
+    let caught = f.block(BlockType::Result(PAYLOAD));
+    f.try_table(BlockType::Result(str.val_type(false)), tag, caught);
+    f.ins().local_get(object).call(last_line);
+    f.end();
+    f.br(line);
+    f.end();
+    failed(f);
+    f.ins().unreachable();
+    f.end();
 }
 
 /// `(func (param i32 i32) (result (ref $Str)))`, which gives the last line

@@ -510,6 +510,33 @@ fn an_example_catches_an_exception() {
     );
 }
 
+/// An example expects the text of `_safe_string` of CPython for an
+/// exception whose `str` raises.
+#[test]
+fn an_example_expects_the_text_of_a_str_that_failed() {
+    same_as_the_runner(
+        "an_example_expects_the_text_of_a_str_that_failed",
+        indoc! {r#"
+            class E(Exception):
+                def __str__(self) -> str:
+                    raise ValueError('no str')
+
+            def f() -> None:
+                """
+                >>> f()
+                Traceback (most recent call last):
+                  ...
+                E: <exception str() failed>
+                >>> f()
+                Traceback (most recent call last):
+                  ...
+                E: x
+                """
+                raise E()
+        "#},
+    );
+}
+
 #[test]
 fn the_output_of_an_example_may_have_blank_lines_and_code_points_beyond_ascii() {
     same_as_the_runner(
@@ -710,6 +737,47 @@ fn an_example_that_leaves_the_limit_of_an_int_stops_the_program() {
                 spython: the result 1073741824 does not fit in an int, which goes from -1073741824 to 1073741823
             "#},
             file = file.display()
+        ),
+        "stderr"
+    );
+    assert_eq!(output.status.code(), Some(1), "exit code");
+}
+
+/// An exception of `spython` that the `str` of the exception of an
+/// example raises stops the program, as the exception of the example would.
+#[test]
+fn a_limit_in_the_str_of_the_exception_of_an_example_stops_the_program() {
+    let name = "a_limit_in_the_str_of_the_exception_of_an_example_stops_the_program";
+    let source = indoc! {r#"
+        class E(Exception):
+            def __str__(self) -> str:
+                return str(int('1073741824'))
+
+        def f() -> None:
+            """
+            >>> f()
+            Traceback (most recent call last):
+              ...
+            E: x
+            >>> print('never')
+            never
+            """
+            print('before')
+            raise E()
+    "#};
+    let module = compile_tests(source, &path(name, "py"), false).expect("the program to compile");
+    let output = wasmtime(name, &module, None);
+    assert_eq!(deno(name), output, "deno and wasmtime");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "before\n",
+        "stdout"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr).lines().last(),
+        Some(
+            "spython: the result of int does not fit in an int, which goes from \
+             -1073741824 to 1073741823"
         ),
         "stderr"
     );
