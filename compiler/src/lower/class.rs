@@ -2676,7 +2676,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ret: Rep::None,
             locals: HashSet::new(),
             order: Vec::new(),
-            excepts: HashSet::new(),
+            unbound: HashSet::new(),
             handlers: 0,
             expression: false,
             vars: Vars::default(),

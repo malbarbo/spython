@@ -932,9 +932,9 @@ struct Scope {
     locals: HashSet<String>,
     /// The locals in the order of the frame of CPython.
     order: Vec<String>,
-    /// The locals that an `except` binds, which lose their value when the
-    /// handler ends.
-    excepts: HashSet<String>,
+    /// The locals that a statement takes the value of, such as the name of
+    /// an `except` when the handler ends.
+    unbound: HashSet<String>,
     /// The number of handlers of a `try` around the code.
     handlers: usize,
     /// Whether the function is the one of a `lambda` or of a generator
@@ -1028,7 +1028,7 @@ impl Scope {
             ret,
             locals: order.iter().cloned().collect(),
             order,
-            excepts: HashSet::new(),
+            unbound: HashSet::new(),
             handlers: 0,
             expression: false,
             vars,
@@ -1152,7 +1152,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 continue;
             }
             match self.scope.borrow_mut().as_mut() {
-                Some(scope) => scope.excepts.insert(name.to_string()),
+                Some(scope) => scope.unbound.insert(name.to_string()),
                 None => self.except_globals.borrow_mut().insert(name.to_string()),
             };
             if let Some(rep) = self.rep_of(expr_shape(self.model(), handler)) {
@@ -2061,7 +2061,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             &params,
             &def.body,
             &|name| scope.is_local(name),
-            &scope.excepts,
+            &scope.unbound,
         );
         for name in &inner.cells {
             if let Some((id, rep)) = scope.vars.find(name) {

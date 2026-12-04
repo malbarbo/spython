@@ -23,7 +23,7 @@ pub(super) struct Captures {
 
 /// The captures of the functions inside `body`, whose parameters are
 /// `params`, whose locals are the names that `is_local` accepts, and whose
-/// `except` clauses bind the names in `excepts`.
+/// statements take the value of the names in `unbound`.
 ///
 /// A captured variable holds a copy of its value when it has one binding,
 /// outside a loop, and has a value at each capture, since then the value
@@ -33,14 +33,14 @@ pub(super) fn captures<'a>(
     params: &[&'a str],
     body: &'a [ast::Stmt],
     is_local: &dyn Fn(&str) -> bool,
-    excepts: &HashSet<String>,
+    unbound: &HashSet<String>,
 ) -> Captures {
     let mut walk = Walk {
         is_local,
         bindings: params.iter().map(|param| (*param, 1)).collect(),
         loops: 0,
         found: Vec::new(),
-        excepts,
+        unbound,
     };
     let mut assigned: HashSet<&str> = params.iter().copied().collect();
     walk.stmts(body, &mut assigned);
@@ -91,9 +91,10 @@ struct Walk<'a, 'f> {
     loops: u32,
     /// The captures of each function inside the body, by its range.
     found: Vec<(TextRange, Vec<Found<'a>>)>,
-    /// The names that an `except` of the body binds, which lose their value
-    /// when the handler ends, so a function may read them without one.
-    excepts: &'f HashSet<String>,
+    /// The names that a statement of the body takes the value of, such as
+    /// the name of an `except` when the handler ends, so a function may
+    /// read them without a value.
+    unbound: &'f HashSet<String>,
 }
 
 impl<'a> Walk<'a, '_> {
@@ -304,7 +305,7 @@ impl<'a> Walk<'a, '_> {
             .filter(|name| (self.is_local)(name))
             .map(|name| Found {
                 name,
-                before: assigned.contains(name) && !self.excepts.contains(name),
+                before: assigned.contains(name) && !self.unbound.contains(name),
                 own: own == Some(name),
             })
             .collect();

@@ -232,9 +232,9 @@ impl<'a> Lowering<'a, '_> {
             let doctest = self.in_doctest();
             // The checker sees no exit of a handler but its end, where the
             // name of the `except` loses its value.
-            let excepted =
-                (self.scope.borrow().as_ref()).is_some_and(|scope| scope.excepts.contains(id));
-            let check = if !doctest && !excepted && is_definitely_bound(self.model(), name) {
+            let unbound =
+                (self.scope.borrow().as_ref()).is_some_and(|scope| scope.unbound.contains(id));
+            let check = if !doctest && !unbound && is_definitely_bound(self.model(), name) {
                 None
             } else {
                 if let Some(scope) = self.scope.borrow_mut().as_mut() {
