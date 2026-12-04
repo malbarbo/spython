@@ -1116,6 +1116,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             self.declare_methods()?;
             for def in self.implementations(&bindings.defs) {
                 self.declare_func(def)?;
+            }
+            for def in defs_within(&bindings.defs, &bindings.classes) {
                 nones.extend(self.declare_globals(def)?);
             }
         } else {
@@ -3106,6 +3108,24 @@ impl Lowering<'_, '_> {
 
 /// The assignments of `None`, by the name of the variable and the value.
 type Nones<'a> = Vec<(&'a str, &'a ast::Expr)>;
+
+/// Each `def` of `defs` and of the bodies of `classes`, together with each
+/// `def` inside them, directly or not. A `global` of any of them names a
+/// variable of the module.
+fn defs_within<'a>(
+    defs: &[&'a ast::StmtFunctionDef],
+    classes: &[&'a ast::StmtClassDef],
+) -> Vec<&'a ast::StmtFunctionDef> {
+    let methods = (classes.iter())
+        .flat_map(|class| (class.body.iter()).filter_map(ast::Stmt::as_function_def_stmt));
+    let mut pending: Vec<_> = defs.iter().copied().chain(methods).collect();
+    let mut all = Vec::new();
+    while let Some(def) = pending.pop() {
+        pending.extend(Bindings::of(&def.body).defs);
+        all.push(def);
+    }
+    all
+}
 
 /// Refuses a variable `self` of a union or of a class. The suggestion of a
 /// `NameError` looks for an attribute in the value of `self`, and the

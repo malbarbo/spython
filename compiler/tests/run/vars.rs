@@ -678,3 +678,66 @@ fn a_class_sees_the_del_of_a_global() {
         "},
     );
 }
+
+/// A method and a `def` inside a function declare a global as a `def` of
+/// the module does. A `del`, an `except` with a name and an assignment
+/// there change the variable of the module.
+#[test]
+fn a_method_and_an_inner_def_change_a_global() {
+    same_as_cpython(
+        "a_method_and_an_inner_def_change_a_global",
+        indoc! {"
+            x = 1
+            y = 2
+            z = None
+
+
+            class A:
+                def f(self) -> None:
+                    global x
+                    del x
+
+                def h(self) -> None:
+                    global y
+                    try:
+                        raise ValueError('v')
+                    except ValueError as y:
+                        print(y)
+
+                def k(self) -> None:
+                    global z
+                    z = 'a'
+
+
+            def outer() -> None:
+                def inner() -> None:
+                    global x, z
+                    del x
+                    z = 'b'
+
+                inner()
+
+
+            A().h()
+            try:
+                print(y)
+            except NameError as e:
+                print('y', e)
+            A().f()
+            try:
+                print(x)
+            except NameError as e:
+                print('x', e)
+            print(z)
+            A().k()
+            print(z)
+            x = 3
+            outer()
+            print(z)
+            try:
+                print(x)
+            except NameError as e:
+                print('x', e)
+        "},
+    );
+}
