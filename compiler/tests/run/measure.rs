@@ -1,5 +1,5 @@
-//! Measures of the time of `print`, of a `try` and of a doctest that raises,
-//! of the size of a module and of the time of a compile. They write numbers
+//! Measures of the time of `print`, of a `try`, of a sort and of a doctest
+//! that raises, of the size of a module and of the time of a compile. They write numbers
 //! and assert nothing, so they are ignored. Run them in release, one at a
 //! time:
 //!
@@ -328,6 +328,79 @@ fn shortest(name: &str, command: impl Fn() -> Command) -> Duration {
         })
         .min()
         .expect("at least one run")
+}
+
+/// How many items each list of [`measure_sort`] has.
+const ITEMS: usize = 1_000_000;
+
+/// The time of a sort of a list of [`ITEMS`] items for each kind of item,
+/// in deno and in CPython, in milliseconds. The time of the same program
+/// without the sort, which builds the list, comes out of each.
+#[test]
+#[ignore = "a measure"]
+fn measure_sort() {
+    let kinds = [
+        ("int", "numbers(n)", "xs.sort()"),
+        ("str", "[str(x) for x in numbers(n)]", "xs.sort()"),
+        (
+            "object with __lt__",
+            "[K(x) for x in numbers(n)]",
+            "xs.sort()",
+        ),
+        ("int with key", "numbers(n)", "xs.sort(key=neg)"),
+    ];
+    for (kind, list, sort) in kinds {
+        let name = format!("measure_sort_{}", kind.replace(' ', "_"));
+        let empty = sort_run(&format!("{name}_empty"), list, "");
+        let full = sort_run(&name, list, sort);
+        let ours = full.0.saturating_sub(empty.0);
+        let theirs = full.1.saturating_sub(empty.1);
+        eprintln!(
+            "{kind}: {} ms per sort, CPython {} ms",
+            ours.as_millis(),
+            theirs.as_millis()
+        );
+    }
+}
+
+/// The shortest of [`RUNS`] runs in deno and in CPython of the program
+/// that builds the list `list` of [`ITEMS`] items and then runs `sort`,
+/// which is empty in the program without the sort.
+fn sort_run(name: &str, list: &str, sort: &str) -> (Duration, Duration) {
+    let source = formatdoc! {"
+        class K:
+            def __init__(self, v: int) -> None:
+                self.v = v
+
+            def __lt__(self, other: 'K') -> bool:
+                return self.v < other.v
+
+
+        def neg(x: int) -> int:
+            return -x
+
+
+        def numbers(n: int) -> list[int]:
+            xs: list[int] = []
+            x = 1
+            for _ in range(n):
+                x = (x * 75 + 74) % 65537
+                xs.append(x)
+            return xs
+
+
+        n = {ITEMS}
+        xs = {list}
+        {sort}
+    "};
+    let file = path(name, "py");
+    let module = compile(&source, &file).expect("the program to compile");
+    std::fs::write(path(name, "wasm"), &module.bytes).expect("the module written to disk");
+    std::fs::write(&file, &source).expect("the program written to disk");
+    (
+        shortest_deno_run(name),
+        shortest(name, || python_command(&file)),
+    )
 }
 
 /// The size of the modules of the programs of the corpus that the compiler
