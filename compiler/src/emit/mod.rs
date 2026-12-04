@@ -2454,47 +2454,49 @@ impl<'a> Emitter<'a> {
 /// whose exception goes on without a new frame, `false` otherwise. A `try`
 /// is a statement of the program, which no expression holds.
 fn has_try(body: &[Stmt]) -> bool {
-    body.iter().any(|stmt| match stmt {
-        Stmt::Try { .. } | Stmt::Bound { .. } => true,
-        Stmt::If { then, else_, .. } => has_try(then) || has_try(else_),
-        Stmt::While { body, else_, .. } | Stmt::ForRange { body, else_, .. } => {
-            has_try(body) || has_try(else_)
-        }
-        Stmt::Switch { arms, .. } => arms.iter().any(|(_, arm)| has_try(arm)),
-        Stmt::Example(body) => has_try(body),
-        _ => false,
+    any_stmt(body, &|stmt| {
+        matches!(stmt, Stmt::Try { .. } | Stmt::Bound { .. })
     })
 }
 
 /// Returns `true` if the program takes the value of an ordered global,
 /// `false` otherwise.
 fn unbinds_ordered(program: &Program) -> bool {
-    fn walk(program: &Program, body: &[Stmt]) -> bool {
-        body.iter().any(|stmt| match stmt {
-            Stmt::Bound {
-                place: Place::Global(var),
-                ..
-            } if program.vars.get(var.index()).is_some_and(|var| var.ordered) => true,
-            Stmt::Bound { body, .. } | Stmt::Example(body) => walk(program, body),
-            Stmt::Try {
-                body,
-                handler,
-                else_,
-            } => walk(program, body) || walk(program, handler) || walk(program, else_),
-            Stmt::If { then, else_, .. } => walk(program, then) || walk(program, else_),
-            Stmt::While { body, else_, .. } | Stmt::ForRange { body, else_, .. } => {
-                walk(program, body) || walk(program, else_)
+    let unbinds = |stmt: &Stmt| match stmt {
+        Stmt::Bound {
+            place: Place::Global(var),
+            ..
+        } => program.vars.get(var.index()).is_some_and(|var| var.ordered),
+        _ => false,
+    };
+    any_stmt(&program.body, &unbinds)
+        || (program.tests.as_deref()).is_some_and(|tests| any_stmt(tests, &unbinds))
+        || (program.funcs.iter()).any(|func| any_stmt(&func.body, &unbinds))
+}
+
+/// Returns `true` if `pred` accepts a statement of `body`, directly or in a
+/// nested body, `false` otherwise.
+fn any_stmt(body: &[Stmt], pred: &impl Fn(&Stmt) -> bool) -> bool {
+    body.iter().any(|stmt| {
+        pred(stmt)
+            || match stmt {
+                Stmt::Bound { body, .. } | Stmt::Example(body) => any_stmt(body, pred),
+                Stmt::Try {
+                    body,
+                    handler,
+                    else_,
+                } => any_stmt(body, pred) || any_stmt(handler, pred) || any_stmt(else_, pred),
+                Stmt::If { then, else_, .. }
+                | Stmt::While {
+                    body: then, else_, ..
+                }
+                | Stmt::ForRange {
+                    body: then, else_, ..
+                } => any_stmt(then, pred) || any_stmt(else_, pred),
+                Stmt::Switch { arms, .. } => arms.iter().any(|(_, arm)| any_stmt(arm, pred)),
+                _ => false,
             }
-            Stmt::Switch { arms, .. } => arms.iter().any(|(_, arm)| walk(program, arm)),
-            _ => false,
-        })
-    }
-    walk(program, &program.body)
-        || program
-            .tests
-            .as_deref()
-            .is_some_and(|tests| walk(program, tests))
-        || program.funcs.iter().any(|func| walk(program, &func.body))
+    })
 }
 
 fn binding(place: Place) -> Binding {
