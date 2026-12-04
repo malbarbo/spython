@@ -411,8 +411,10 @@ impl<'a> Lowering<'a, '_> {
         }
         // The body of a class runs once, at the `class` statement, and the
         // checker does not tell which names of the module have a value there.
+        // An `except` may have taken the value of its name away.
         let class = self.scope.borrow().as_ref().and_then(|scope| scope.class);
         if let Some(start) = class
+            && !self.except_globals.borrow().contains(name.id.as_str())
             && self.bound_before(name.id.as_str(), start)
         {
             return Ok(None);

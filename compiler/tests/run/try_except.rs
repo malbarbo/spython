@@ -435,6 +435,30 @@ fn the_name_of_an_except_loses_its_value_at_each_exit_of_the_handler() {
     );
 }
 
+/// The body of a class reads a global whose `except` left by a `break`,
+/// which the checker takes as a name with a value.
+#[test]
+fn a_class_reads_no_global_of_an_except_that_lost_its_value() {
+    same_as_cpython(
+        "a_class_reads_no_global_of_an_except_that_lost_its_value",
+        indoc! {"
+            e = ValueError('a')
+            for i in range(1):
+                try:
+                    raise ValueError('b')
+                except ValueError as e:
+                    break
+
+
+            class C:
+                y: str = str(e)
+
+
+            print(C.y)
+        "},
+    );
+}
+
 /// A global of an `except` that loses its value leaves the suggestions of
 /// a `NameError`, and comes back after the others when it gets a value
 /// again.
