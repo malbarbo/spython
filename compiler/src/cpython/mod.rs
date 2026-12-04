@@ -39,6 +39,11 @@ pub(crate) const RECURSIVE_CUTOFF: i32 = 3;
 /// The first line of a traceback.
 pub(crate) const TRACEBACK: &str = "Traceback (most recent call last):\n";
 
+/// The text between the traceback of the context of an exception and the
+/// traceback of the exception.
+pub(crate) const DURING_HANDLING: &str =
+    "\nDuring handling of the above exception, another exception occurred:\n\n";
+
 /// The line of a traceback for a run of frames past the cutoff is
 /// `REPEATED`, the count, and `MORE_TIME` for one frame or `MORE_TIMES`
 /// for more.

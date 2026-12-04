@@ -15,7 +15,7 @@ use super::layout::Layout;
 use super::module::{
     Composite, FuncIdx, FuncState, GlobalIdx, Ins, Label, LocalIdx, ModuleState, TypeIdx,
 };
-use super::runtime::exc::{Exceptions, Raisable, Try};
+use super::runtime::exc::{Exceptions, Raisable, STRUCT, Try};
 use super::runtime::host::{Capture, Host};
 use crate::cpython::{Class, MATH_DOMAIN_ERROR, MEMORY_ERROR, Message, STR_INDEX_OUT_OF_RANGE};
 use crate::ir::{
@@ -886,7 +886,8 @@ impl Reprs {
             ins.i32_const(0);
         }
         if self.layout.has_traceback(class) {
-            ins.ref_null(self.layout.frame().heap_type());
+            ins.ref_null(self.layout.frame().heap_type())
+                .ref_null(STRUCT);
         }
     }
 
@@ -1723,6 +1724,7 @@ impl Reprs {
         let raisable = Raisable {
             ty: self.layout.class(raising.root),
             traceback: self.layout.traceback(raising.root),
+            context: self.layout.context(raising.root),
             limit: self.layout.id(raising.limit),
             last_line: index(raising.last_line),
             news: (raising.news.iter())
@@ -1740,6 +1742,18 @@ impl Reprs {
     /// Pops an exception of the prelude and raises it.
     pub fn throw(&self, f: &mut FuncState) {
         self.exc.throw(f);
+    }
+
+    /// Pushes the exception that the innermost handler that runs handles,
+    /// or null.
+    pub fn handled(&self, f: &mut FuncState) {
+        self.exc.handled(f);
+    }
+
+    /// Pops an exception, or null, as the exception that the innermost
+    /// handler that runs handles.
+    pub fn set_handled(&self, f: &mut FuncState) {
+        self.exc.set_handled(f);
     }
 
     /// Pops a `str`, which may be null, and raises an exception of `class`

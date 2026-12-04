@@ -718,3 +718,178 @@ fn the_str_of_an_uncaught_exception_writes_to_stdout() {
         "},
     );
 }
+
+/// An exception raised while a handler runs takes the exception of the
+/// handler as its context, and the traceback writes the traceback of the
+/// context first, as `_PyErr_SetObject` and `TracebackException` of
+/// CPython do.
+#[test]
+fn the_traceback_writes_the_context_of_an_exception_first() {
+    for (name, source) in [
+        (
+            "an_exception_in_a_handler_writes_its_context_first",
+            indoc! {"
+                def zero() -> int:
+                    return 0
+
+
+                try:
+                    print(1 // zero())
+                except ZeroDivisionError:
+                    print([1][2])
+            "},
+        ),
+        (
+            "an_exception_of_a_call_in_nested_handlers_writes_each_context",
+            indoc! {"
+                def f(n: int) -> int:
+                    try:
+                        raise ValueError('a')
+                    except ValueError:
+                        try:
+                            raise KeyError('b')
+                        except KeyError:
+                            return {'x': 1}[str(n)]
+
+
+                f(3)
+            "},
+        ),
+        (
+            "a_raise_of_a_context_takes_it_out_of_the_chain",
+            indoc! {"
+                saved = ValueError('first')
+                try:
+                    raise saved
+                except ValueError:
+                    try:
+                        raise KeyError('second')
+                    except KeyError:
+                        raise saved
+            "},
+        ),
+        (
+            "an_exception_that_no_except_takes_keeps_its_context",
+            indoc! {"
+                try:
+                    raise ValueError('a')
+                except ValueError:
+                    try:
+                        raise TypeError('b')
+                    except KeyError:
+                        pass
+            "},
+        ),
+        (
+            "each_frame_of_a_recursion_adds_a_context",
+            indoc! {"
+                def down(n: int) -> int:
+                    try:
+                        if n == 0:
+                            raise ValueError('bottom')
+                        return down(n - 1)
+                    except ValueError:
+                        raise KeyError(n)
+
+
+                down(5)
+            "},
+        ),
+        (
+            "a_long_chain_of_contexts_writes_every_traceback",
+            indoc! {"
+                first = ValueError(0)
+                prev = first
+                for i in range(1, 3000):
+                    try:
+                        raise ValueError(i)
+                    except ValueError as h:
+                        try:
+                            raise prev
+                        except ValueError:
+                            pass
+                        prev = h
+                raise first
+            "},
+        ),
+    ] {
+        same_as_cpython(name, source);
+    }
+}
+
+/// An exception has no context when no handler runs at its raise, or when
+/// it is the exception of the handler.
+#[test]
+fn an_exception_outside_a_handler_has_no_context() {
+    for (name, source) in [
+        (
+            "a_return_break_and_continue_end_the_handling",
+            indoc! {"
+                def f() -> int:
+                    try:
+                        raise ValueError('a')
+                    except ValueError:
+                        return 1
+
+
+                f()
+                for i in range(2):
+                    try:
+                        raise ValueError('loop')
+                    except ValueError:
+                        if i == 0:
+                            continue
+                        break
+                raise TypeError('alone')
+            "},
+        ),
+        (
+            "a_raise_of_the_handled_exception_has_no_context",
+            indoc! {"
+                try:
+                    raise ValueError('a')
+                except ValueError as e:
+                    raise e
+            "},
+        ),
+        (
+            "a_bare_raise_has_no_context",
+            indoc! {"
+                def g() -> None:
+                    raise ValueError('deep')
+
+
+                try:
+                    raise KeyError('k')
+                except KeyError:
+                    try:
+                        g()
+                    except ValueError:
+                        pass
+                    raise
+            "},
+        ),
+        (
+            "a_handler_of_the_caller_ends_the_handling",
+            indoc! {"
+                def f() -> None:
+                    try:
+                        raise ValueError('a')
+                    except ValueError:
+                        raise KeyError('b')
+
+
+                try:
+                    f()
+                except KeyError:
+                    pass
+                try:
+                    raise ValueError('c')
+                except KeyError:
+                    pass
+            "},
+        ),
+    ] {
+        same_as_cpython(name, source);
+    }
+}

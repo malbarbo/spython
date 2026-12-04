@@ -8,8 +8,8 @@ use wasm_encoder::{
 };
 
 use crate::cpython::{
-    Class, FLUSH_FAILED, FLUSH_FAILED_EXIT, MORE_TIME, MORE_TIMES, Message, OS_ERRORS,
-    RAISED_BEFORE_TESTS, RECURSION_LIMIT, RECURSIVE_CUTOFF, REPEATED, TRACEBACK,
+    Class, DURING_HANDLING, FLUSH_FAILED, FLUSH_FAILED_EXIT, MORE_TIME, MORE_TIMES, Message,
+    OS_ERRORS, RAISED_BEFORE_TESTS, RECURSION_LIMIT, RECURSIVE_CUTOFF, REPEATED, TRACEBACK,
     exception::last_line,
 };
 use crate::emit::module::{
@@ -31,6 +31,19 @@ const PAYLOAD_REF: RefType = RefType {
     },
 };
 
+pub(in crate::emit) const STRUCT: HeapType = HeapType::Abstract {
+    shared: false,
+    ty: AbstractHeapType::Struct,
+};
+
+/// The type of a value that holds an exception, or null.
+pub(in crate::emit) fn caught_type() -> ValType {
+    ValType::Ref(RefType {
+        nullable: true,
+        ..PAYLOAD_REF
+    })
+}
+
 /// The labels of a `try` that [`Exceptions::begin_try`] opens.
 pub(in crate::emit) struct Try {
     done: Label,
@@ -46,6 +59,17 @@ pub(in crate::emit) struct Exceptions {
     frame: TypeIdx,
     /// The tag of every exception, whose payload is a [`PAYLOAD`].
     tag: TagIdx,
+    /// `(struct (field (ref struct)) (field (ref $Str)) (field $next (ref
+    /// null $Chain)))`, an exception of the chain that a traceback writes,
+    /// with the last line of its traceback.
+    chain: TypeIdx,
+    /// The global with the exception that the innermost handler that runs
+    /// handles, or null, as `exc_info` of CPython.
+    handled: GlobalIdx,
+    /// `(func (param (ref struct)))`, which makes the exception that
+    /// [`Self::handled`] holds the context of the exception, and raises
+    /// it. [`Self::link`] defines it.
+    raise: FuncIdx,
     /// `(func (param (ref null $Str)))`, the type of each function of
     /// [`Self::raises`].
     raise_type: TypeIdx,
@@ -123,6 +147,9 @@ pub(in crate::emit) struct Raisable {
     pub ty: TypeIdx,
     /// The place of the field of the traceback in the struct.
     pub traceback: u32,
+    /// The place of the field of the context in the struct, the exception
+    /// that a handler handled when the exception was raised.
+    pub context: u32,
     /// The id of the class `spython`, whose exception stops the doctests.
     pub limit: i32,
     /// `last_line(e: Raisable) -> str`.
@@ -143,6 +170,13 @@ impl Exceptions {
         ]);
         let tag_type = m.func_type(&[PAYLOAD], &[]);
         let tag = m.tag(tag_type);
+        let chain = m.next_type_index();
+        m.struct_type(&[
+            (StorageType::Val(PAYLOAD), false),
+            (StorageType::Val(str_type.ref_to(false)), false),
+            (StorageType::Val(chain.ref_to(true)), false),
+        ]);
+        let handled = m.global(caught_type(), &ConstExpr::ref_null(STRUCT));
         let sites = m.array_type(StorageType::Val(ValType::I32), true);
         let sites_global = m.global(sites.ref_to(true), &ConstExpr::ref_null(sites.heap_type()));
         let text_type = m.func_type(&[ValType::I32], &[str_type.ref_to(false)]);
@@ -168,6 +202,9 @@ impl Exceptions {
         Exceptions {
             frame,
             tag,
+            chain,
+            handled,
+            raise: m.reserve(tag_type),
             raise_type,
             raises,
             add_frame: m.reserve(frame_type),
@@ -204,6 +241,7 @@ impl Exceptions {
         let Raisable {
             ty,
             traceback,
+            context,
             limit,
             last_line,
             news,
@@ -246,42 +284,126 @@ impl Exceptions {
             .throw(self.tag);
         m.define(self.reraise, f.finish());
 
-        // As `StackSummary.format` of CPython, a frame on the line of the
-        // frame before it adds to the count of the run, and the traceback
-        // writes the count at the end of the run.
+        // As `_PyErr_SetObject` of CPython, the exception leaves the chain
+        // of the context of the handled exception before it takes the
+        // handled exception as its context, so no chain has a cycle.
+        let mut f = FuncState::new(1);
+        let e = f.param(0);
+        let handled = f.local(caught_type());
+        let link = f.local(ty.ref_to(false));
+        let context_of = f.local(caught_type());
+        f.ins()
+            .global_get(self.handled)
+            .local_tee(handled)
+            .ref_is_null()
+            .local_get(handled)
+            .local_get(e)
+            .ref_eq()
+            .i32_or()
+            .i32_eqz();
+        f.if_(BlockType::Empty);
+        f.ins()
+            .local_get(handled)
+            .ref_cast(ty.heap_type(), false)
+            .local_set(link);
+        let cut = f.block(BlockType::Empty);
+        let links = f.loop_(BlockType::Empty);
+        f.ins()
+            .local_get(link)
+            .struct_get(ty, context)
+            .local_tee(context_of)
+            .ref_is_null();
+        f.br_if(cut);
+        f.ins().local_get(context_of).local_get(e).ref_eq();
+        f.if_(BlockType::Empty);
+        f.ins()
+            .local_get(link)
+            .ref_null(STRUCT)
+            .struct_set(ty, context);
+        f.br(cut);
+        f.end();
+        f.ins()
+            .local_get(context_of)
+            .ref_cast(ty.heap_type(), false)
+            .local_set(link);
+        f.br(links);
+        f.end();
+        f.end();
+        f.ins()
+            .local_get(e)
+            .ref_cast(ty.heap_type(), false)
+            .local_get(handled)
+            .struct_set(ty, context);
+        f.end();
+        f.ins().local_get(e).throw(self.tag);
+        m.define(self.raise, f.finish());
+
+        // The `str` of each exception of the chain runs before the traceback
+        // starts, from the exception to the end of its chain of contexts, as
+        // `TracebackException` of CPython does. A `str` writes to stdout,
+        // and a limit of `spython` in it ends the program in place of the
+        // exception. The list of the chain comes out in the other order,
+        // which is the order of the tracebacks.
         let mut f = FuncState::new(2);
         let (e, site) = (f.param(0), f.param(1));
         let object = f.local(ty.ref_to(false));
+        let context_of = f.local(caught_type());
+        let chain = f.local(self.chain.ref_to(true));
+        let link = f.local(self.chain.ref_to(false));
         let next = f.local(frame.ref_to(true));
         let last = f.local(ValType::I32);
         let count = f.local(ValType::I32);
         let line = f.local(ValType::I32);
-        let text = f.local(str.val_type(false));
         f.ins()
             .local_get(e)
             .local_get(site)
             .call(add_frame)
+            .ref_null(STRUCT)
+            .global_set(self.handled)
             .local_get(e)
             .ref_cast(ty.heap_type(), false)
             .local_set(object);
-        // The `str` of the exception writes to stdout, and a limit of
-        // `spython` in it ends the program before the traceback starts.
+        let listed = f.block(BlockType::Empty);
+        let contexts = f.loop_(BlockType::Empty);
+        f.ins().local_get(object);
         safe_last_line(&mut f, str, (object, last_line), self.tag, |f| {
             f.ins().i32_const(-1).call(self.uncaught);
         });
         f.ins()
-            .local_set(text)
-            .call(host.flush)
-            .drop()
-            .call(host.to_stderr);
+            .local_get(chain)
+            .struct_new(self.chain)
+            .local_set(chain)
+            .local_get(object)
+            .struct_get(ty, context)
+            .local_tee(context_of)
+            .ref_is_null();
+        f.br_if(listed);
+        f.ins()
+            .local_get(context_of)
+            .ref_cast(ty.heap_type(), false)
+            .local_set(object);
+        f.br(contexts);
+        f.end();
+        f.end();
+        f.ins().call(host.flush).drop().call(host.to_stderr);
+        // As `StackSummary.format` of CPython, a frame on the line of the
+        // frame before it adds to the count of the run, and the traceback
+        // writes the count at the end of the run.
+        let written = f.block(BlockType::Empty);
+        let tracebacks = f.loop_(BlockType::Empty);
+        f.ins().local_get(chain).ref_as_non_null().local_set(link);
         str.literal(m, &mut f, TRACEBACK);
         str.write(&mut f);
         f.ins()
-            .local_get(object)
+            .local_get(link)
+            .struct_get(self.chain, 0)
+            .ref_cast(ty.heap_type(), false)
             .struct_get(ty, traceback)
             .local_set(next)
             .i32_const(-1)
-            .local_set(last);
+            .local_set(last)
+            .i32_const(0)
+            .local_set(count);
         let done = f.block(BlockType::Empty);
         let frames = f.loop_(BlockType::Empty);
         f.ins().local_get(next).ref_is_null();
@@ -320,9 +442,32 @@ impl Exceptions {
         f.br(frames);
         f.end();
         f.end();
-        f.ins().local_get(count).call(self.repeated).local_get(text);
+        f.ins()
+            .local_get(count)
+            .call(self.repeated)
+            .local_get(link)
+            .struct_get(self.chain, 1);
         str.write(&mut f);
-        f.ins().i32_const('\n' as i32).call(host.write_char);
+        f.ins()
+            .i32_const('\n' as i32)
+            .call(host.write_char)
+            .local_get(link)
+            .struct_get(self.chain, 2)
+            .local_tee(chain)
+            .ref_is_null();
+        f.br_if(written);
+        // Only a chain needs the text, so it costs less as bytes.
+        let during = m.passive_data(DURING_HANDLING.as_bytes().to_vec());
+        let during_len = i32::try_from(DURING_HANDLING.len()).expect("a short text");
+        f.ins()
+            .i32_const(0)
+            .i32_const(during_len)
+            .array_new_data(str.bytes_type(), during);
+        str.ascii(&mut f);
+        str.write(&mut f);
+        f.br(tracebacks);
+        f.end();
+        f.end();
         if let Some(tests) = &self.tests {
             f.ins().global_get(tests.running).i32_eqz();
             f.if_(BlockType::Empty);
@@ -463,9 +608,10 @@ impl Exceptions {
         f.ins().call(raise).unreachable();
     }
 
-    /// Pops an exception of the prelude, which is not null, and raises it.
+    /// Pops an exception of the prelude, which is not null, and raises it
+    /// with the exception that a handler handles as its context.
     pub fn throw(&self, f: &mut FuncState) {
-        f.ins().ref_as_non_null().throw(self.tag);
+        f.ins().ref_as_non_null().call(self.raise).unreachable();
     }
 
     /// Pops an error of WASI and raises its `OSError`.
@@ -522,10 +668,19 @@ impl Exceptions {
 
     /// The type of a local that holds an exception, or null.
     pub fn caught_type(&self) -> ValType {
-        ValType::Ref(RefType {
-            nullable: true,
-            ..PAYLOAD_REF
-        })
+        caught_type()
+    }
+
+    /// Pushes the exception that the innermost handler that runs handles,
+    /// or null.
+    pub fn handled(&self, f: &mut FuncState) {
+        f.ins().global_get(self.handled);
+    }
+
+    /// Pops an exception, or null, as the exception that the innermost
+    /// handler that runs handles.
+    pub fn set_handled(&self, f: &mut FuncState) {
+        f.ins().global_set(self.handled);
     }
 
     /// Opens a `try`, whose body comes next. A `br` with an exception to
@@ -636,7 +791,7 @@ impl Exceptions {
                 .local_get(text)
                 .call(new)
                 .ref_as_non_null()
-                .throw(self.tag);
+                .call(self.raise);
             m.define(*raise, f.finish());
         }
     }

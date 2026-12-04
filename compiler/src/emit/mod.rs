@@ -18,6 +18,7 @@ use crate::ir::{
 };
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TypeIdx};
 use repr::{Reprs, Types};
+use runtime::exc::STRUCT;
 use runtime::host::Host;
 
 /// The bytes of the module, with the place of the code of each site.
@@ -209,7 +210,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
             loops: Vec::new(),
             framed: Vec::new(),
             caught: Vec::new(),
-            bound: Vec::new(),
+            exits: Vec::new(),
             vars: Vec::new(),
             target: None,
             chain: None,
@@ -296,9 +297,9 @@ struct Code {
     /// The local that holds the exception of each handler that encloses the
     /// current statement.
     caught: Vec<LocalIdx>,
-    /// The variable of each [`Stmt::Bound`] that encloses the current
-    /// statement, with the number of loops around the statement.
-    bound: Vec<(Place, usize)>,
+    /// What each [`Stmt::Bound`] and each handler that encloses the current
+    /// statement does at its exits, with the number of loops around it.
+    exits: Vec<(Exit, usize)>,
     /// The local that holds the object of the [`Stmt::UpdateField`] that
     /// the emitter is in.
     target: Option<LocalIdx>,
@@ -312,6 +313,15 @@ struct Code {
     /// for the code of a value that captures variables, with the field of
     /// its first capture.
     env: Option<(LocalIdx, TypeIdx, u32)>,
+}
+
+/// What the emitter does at an exit of a [`Stmt::Bound`] or of a handler.
+#[derive(Clone, Copy)]
+enum Exit {
+    /// Takes the value of the variable at the place.
+    Unbind(Place),
+    /// Gives back the handled exception that the local holds.
+    Handled(LocalIdx),
 }
 
 struct Loop {
@@ -396,7 +406,7 @@ impl<'a> Emitter<'a> {
             loops: Vec::new(),
             framed: Vec::new(),
             caught: Vec::new(),
-            bound: Vec::new(),
+            exits: Vec::new(),
             vars,
             target: None,
             chain: None,
@@ -521,8 +531,8 @@ impl<'a> Emitter<'a> {
                     (Some(value), None) => self.expr(f, value),
                     (None, _) => {}
                 }
-                for (place, _) in self.code.bound.clone() {
-                    self.unbind(f, place);
+                for (exit, _) in self.code.exits.clone().into_iter().rev() {
+                    self.exit(f, exit);
                 }
                 if self.code.site.is_some() {
                     self.reprs.leave(f);
@@ -569,6 +579,11 @@ impl<'a> Emitter<'a> {
                 self.body(f, body);
                 self.code.framed.pop();
                 self.reprs.end_example(&mut self.m, f, &capture, done);
+                // An exception that left a handler leaves its exception as
+                // the handled exception, and no handler runs between the
+                // examples.
+                f.ins().ref_null(STRUCT);
+                self.reprs.set_handled(f);
             }
             Stmt::Try {
                 body,
@@ -664,16 +679,27 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// Takes the value of the variable of each [`Stmt::Bound`] that a
-    /// `break` or a `continue` of the innermost loop leaves.
+    /// Does what each [`Stmt::Bound`] and each handler that a `break` or a
+    /// `continue` of the innermost loop leaves does at its exits, from the
+    /// innermost one.
     fn leave_loop_body(&mut self, f: &mut FuncState) {
         let loops = self.code.loops.len();
-        let left: Vec<Place> = (self.code.bound.iter().rev())
+        let left: Vec<Exit> = (self.code.exits.iter().rev())
             .take_while(|(_, around)| *around == loops)
-            .map(|(place, _)| *place)
+            .map(|(exit, _)| *exit)
             .collect();
-        for place in left {
-            self.unbind(f, place);
+        for exit in left {
+            self.exit(f, exit);
+        }
+    }
+
+    fn exit(&mut self, f: &mut FuncState, exit: Exit) {
+        match exit {
+            Exit::Unbind(place) => self.unbind(f, place),
+            Exit::Handled(saved) => {
+                f.ins().local_get(saved);
+                self.reprs.set_handled(f);
+            }
         }
     }
 
@@ -687,12 +713,12 @@ impl<'a> Emitter<'a> {
             self.body(f, body);
             return;
         }
-        self.code.bound.push((place, self.code.loops.len()));
+        (self.code.exits).push((Exit::Unbind(place), self.code.loops.len()));
         let labels = self.reprs.begin_try(f, false);
         self.code.framed.push(labels.0.framed);
         self.body(f, body);
         self.code.framed.pop();
-        self.code.bound.pop();
+        self.code.exits.pop();
         self.reprs.end_try_body(f);
         let caught = f.temp(self.reprs.caught_type());
         self.reprs
@@ -753,8 +779,15 @@ impl<'a> Emitter<'a> {
 
     /// The `else` runs outside the `try_table` of the body, so the handler
     /// does not catch its exception. An exception that a handler inside the
-    /// body raises again goes to this handler without a new frame.
+    /// body raises again goes to this handler without a new frame. The
+    /// handler makes its exception the handled exception, and each exit of
+    /// the handler gives back the handled exception of the start of the
+    /// `try`. An exception that leaves the handler goes to a handler or to
+    /// an example, which sets the handled exception again.
     fn try_(&mut self, f: &mut FuncState, body: &[Stmt], handler: &[Stmt], else_: &[Stmt]) {
+        let saved = f.temp(self.reprs.caught_type());
+        self.reprs.handled(f);
+        f.ins().local_set(saved);
         let (labels, top) = self.reprs.begin_try(f, true);
         self.code.framed.push(labels.framed);
         self.body(f, body);
@@ -763,11 +796,17 @@ impl<'a> Emitter<'a> {
         self.body(f, else_);
         let caught = f.temp(self.reprs.caught_type());
         self.reprs.catch(f, (&labels, top), caught, self.code.site);
+        f.ins().local_get(caught);
+        self.reprs.set_handled(f);
         self.code.caught.push(caught);
+        (self.code.exits).push((Exit::Handled(saved), self.code.loops.len()));
         self.body(f, handler);
+        self.code.exits.pop();
         self.code.caught.pop();
+        self.exit(f, Exit::Handled(saved));
         f.end();
         f.free(caught);
+        f.free(saved);
     }
 
     /// The `else` of the loop runs when the condition is false, after the

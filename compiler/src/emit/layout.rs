@@ -5,6 +5,7 @@ use wasm_encoder::{StorageType, ValType};
 
 use super::module::{Composite, TypeIdx};
 use super::repr::needs_flag;
+use super::runtime::exc::caught_type;
 use crate::ir::{ClassId, Identity, Rep, UserClass};
 
 /// The field of the id of the class, first in the root and in the struct
@@ -330,6 +331,13 @@ impl Layout {
         1 + u32::from(self.has_identity(Some(class)))
     }
 
+    /// The place of the field of the context of an exception of `class`,
+    /// after the traceback. The field holds a `(ref null struct)`, the
+    /// exception that a handler handled when the exception was raised.
+    pub fn context(&self, class: ClassId) -> u32 {
+        self.traceback(class) + 1
+    }
+
     /// The type of a frame of the traceback.
     pub fn frame(&self) -> TypeIdx {
         self.frame
@@ -337,18 +345,23 @@ impl Layout {
 
     /// The fields that an object of `class` has before the fields of its
     /// class, or that every object has when `class` is `None`. The
-    /// traceback is not a field of Python, so the prelude does not see it.
+    /// traceback and the context are not fields of Python, so the prelude
+    /// does not see them.
     fn header_fields(&self, class: Option<ClassId>) -> impl Iterator<Item = (StorageType, bool)> {
         let traceback = (StorageType::Val(self.frame.ref_to(true)), true);
+        let context = (StorageType::Val(caught_type()), true);
+        let exception = self.has_traceback(class);
         std::iter::once(ID_FIELD)
             .chain(self.has_identity(class).then_some(IDENTITY_FIELD))
-            .chain(self.has_traceback(class).then_some(traceback))
+            .chain(exception.then_some(traceback))
+            .chain(exception.then_some(context))
     }
 
     /// The number of fields that an object of `class` has before the fields
     /// of its class.
     pub fn header(&self, class: ClassId) -> u32 {
-        1 + u32::from(self.has_identity(Some(class))) + u32::from(self.has_traceback(Some(class)))
+        1 + u32::from(self.has_identity(Some(class)))
+            + 2 * u32::from(self.has_traceback(Some(class)))
     }
 
     /// Returns `true` if `class` has subclasses, `false` otherwise.
