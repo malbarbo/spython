@@ -1107,19 +1107,17 @@ impl Reprs {
     }
 
     /// Opens the code of the module or of a function, where the handler
-    /// that `end_module` or `end_function` adds catches an exception. For
-    /// code with a `try`, it returns the label where a `br` takes an
-    /// exception whose traceback has the frame of the code already.
-    pub fn begin(&self, f: &mut FuncState, tries: bool) -> Option<Label> {
-        self.exc.begin(f, tries)
+    /// that `end_module` or `end_function` adds catches an exception.
+    pub fn begin(&self, f: &mut FuncState) {
+        self.exc.begin(f);
     }
 
     /// Closes what [`Self::begin`] opened in the module, where an exception
     /// that nothing catches writes the traceback and ends the program.
     /// `site` is the local that holds the site of the instruction that may
     /// raise.
-    pub fn end_module(&self, f: &mut FuncState, site: LocalIdx, framed: Option<Label>) {
-        self.exc.end_module(f, site, framed);
+    pub fn end_module(&self, f: &mut FuncState, site: LocalIdx) {
+        self.exc.end_module(f, site);
     }
 
     /// Pushes 1 when a call has room for one more frame, and 0 when the call
@@ -1140,8 +1138,8 @@ impl Reprs {
 
     /// Closes what [`Self::begin`] opened in a function, where an exception
     /// goes on to the caller with the frame of the function.
-    pub fn end_function(&self, f: &mut FuncState, site: LocalIdx, framed: Option<Label>) {
-        self.exc.end_function(f, site, framed);
+    pub fn end_function(&self, f: &mut FuncState, site: LocalIdx) {
+        self.exc.end_function(f, site);
     }
 
     /// The type of a local that holds an exception, or null.
@@ -1186,9 +1184,10 @@ impl Reprs {
     }
 
     /// Pops an exception whose traceback has the frame of the code, and
-    /// raises it again, with a `br` to `framed` or else with a `throw`.
-    pub fn reraise(&self, f: &mut FuncState, framed: Option<Label>) {
-        self.exc.reraise(f, framed);
+    /// raises it again, without a new frame. `site` is the local that holds
+    /// the site of the code, if the code has a frame.
+    pub fn reraise(&self, f: &mut FuncState, site: Option<LocalIdx>) {
+        self.exc.reraise(f, site);
     }
 
     /// Adds what the module needs once the program is emitted, with the
@@ -2211,7 +2210,7 @@ impl Reprs {
     /// the buffer of `capture`. Returns the label that [`Self::end_example`]
     /// closes, and the label where an exception of the body goes, which a
     /// `br` with the exception takes too.
-    pub fn begin_example(&self, f: &mut FuncState, capture: &Capture) -> (Label, Label) {
+    pub fn begin_example(&self, f: &mut FuncState, capture: &Capture) -> Label {
         // An example before this one may have raised inside a `repr`, which
         // leaves objects on the stack.
         if let Some((node, top)) = self.repr_stack {

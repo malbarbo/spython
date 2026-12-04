@@ -44,13 +44,9 @@ pub(in crate::emit) fn caught_type() -> ValType {
     })
 }
 
-/// The labels of a `try` that [`Exceptions::begin_try`] opens.
+/// The label after a `try` that [`Exceptions::begin_try`] opens.
 pub(in crate::emit) struct Try {
     done: Label,
-    handler: Label,
-    /// The label where a `br` takes an exception to the handler, without a
-    /// new frame.
-    pub framed: Label,
 }
 
 pub(in crate::emit) struct Exceptions {
@@ -499,12 +495,12 @@ impl Exceptions {
     /// `capture`. Returns the label that [`Self::end_example`] closes, and
     /// the label where an exception of the body goes, which a `br` with the
     /// exception takes too.
-    pub fn begin_example(&self, f: &mut FuncState, capture: &Capture) -> (Label, Label) {
+    pub fn begin_example(&self, f: &mut FuncState, capture: &Capture) -> Label {
         f.ins().i32_const(1).global_set(capture.on);
         let done = f.block(BlockType::Empty);
         let caught = f.block(BlockType::Result(PAYLOAD));
         f.try_table(BlockType::Empty, self.tag, caught);
-        (done, caught)
+        done
     }
 
     /// Closes the body of an example, and keeps what it wrote and the
@@ -621,14 +617,10 @@ impl Exceptions {
 
     /// Opens the code of the module or of a function, where the handler
     /// that [`Self::end_module`] or [`Self::end_function`] adds catches an
-    /// exception. For code with a `try`, it returns the label where a `br`
-    /// takes an exception whose traceback has the frame of the code
-    /// already.
-    pub fn begin(&self, f: &mut FuncState, tries: bool) -> Option<Label> {
-        let framed = tries.then(|| f.block(BlockType::Result(PAYLOAD)));
+    /// exception.
+    pub fn begin(&self, f: &mut FuncState) {
         let caught = f.block(BlockType::Result(PAYLOAD));
         f.try_table(BlockType::Empty, self.tag, caught);
-        framed
     }
 
     /// Closes what [`Self::begin`] opened in the module, where an exception
@@ -636,7 +628,7 @@ impl Exceptions {
     /// the site of the instruction that may raise. As in CPython, the
     /// standard output gets a flush that ignores an error at the end of the
     /// module, and the exit flushes it again.
-    pub fn end_module(&self, f: &mut FuncState, site: LocalIdx, framed: Option<Label>) {
+    pub fn end_module(&self, f: &mut FuncState, site: LocalIdx) {
         f.end();
         f.ins()
             .call(self.flush)
@@ -646,24 +638,16 @@ impl Exceptions {
             .unreachable();
         f.end();
         f.ins().local_get(site).call(self.uncaught).unreachable();
-        if framed.is_some() {
-            f.end();
-            f.ins().i32_const(-1).call(self.uncaught);
-        }
     }
 
     /// Closes what [`Self::begin`] opened in a function, where an exception
     /// goes on to the caller with the frame of the function. Every path of
     /// the code of a function ends in a `return`.
-    pub fn end_function(&self, f: &mut FuncState, site: LocalIdx, framed: Option<Label>) {
+    pub fn end_function(&self, f: &mut FuncState, site: LocalIdx) {
         f.end();
         f.ins().unreachable();
         f.end();
         f.ins().local_get(site).call(self.reraise).unreachable();
-        if framed.is_some() {
-            f.end();
-            f.ins().i32_const(-1).call(self.reraise).unreachable();
-        }
     }
 
     /// The type of a local that holds an exception, or null.
@@ -683,19 +667,12 @@ impl Exceptions {
         f.ins().global_set(self.handled);
     }
 
-    /// Opens a `try`, whose body comes next. A `br` with an exception to
-    /// the label of `framed` goes to the handler without a new frame.
+    /// Opens a `try`, whose body comes next.
     pub fn begin_try(&self, f: &mut FuncState) -> Try {
         let done = f.block(BlockType::Empty);
-        let handler = f.block(BlockType::Empty);
-        let framed = f.block(BlockType::Result(PAYLOAD));
         let caught = f.block(BlockType::Result(PAYLOAD));
         f.try_table(BlockType::Empty, self.tag, caught);
-        Try {
-            done,
-            handler,
-            framed,
-        }
+        Try { done }
     }
 
     /// Closes the body of a `try`. The `else` comes next, and then
@@ -719,21 +696,16 @@ impl Exceptions {
                 .local_get(site)
                 .call(self.add_frame);
         }
-        f.br(labels.handler);
-        f.end();
-        f.ins().local_set(caught);
-        f.end();
     }
 
     /// Pops an exception whose traceback has the frame of the code, and
-    /// raises it again, with a `br` to `framed` or else with a `throw`.
-    pub fn reraise(&self, f: &mut FuncState, framed: Option<Label>) {
-        match framed {
-            Some(label) => f.br(label),
-            None => {
-                f.ins().throw(self.tag);
-            }
+    /// raises it again. The negative site keeps the handler that catches
+    /// it from adding the frame again.
+    pub fn reraise(&self, f: &mut FuncState, site: Option<LocalIdx>) {
+        if let Some(site) = site {
+            f.ins().i32_const(-1).local_set(site);
         }
+        f.ins().throw(self.tag);
     }
 
     /// Fills the array of the sites, and defines [`Self::text`]. The

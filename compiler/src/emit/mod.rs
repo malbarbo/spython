@@ -190,7 +190,6 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
         .then(|| m.global(ValType::I32, &ConstExpr::i32_const(0)));
     let mut f = FuncState::new(0);
     let site = f.local(ValType::I32);
-    let tries = has_try(&program.body) || program.tests.as_deref().is_some_and(has_try);
     let mut e = Emitter {
         m,
         host,
@@ -208,7 +207,6 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
             func: None,
             site: Some(site),
             loops: Vec::new(),
-            framed: Vec::new(),
             caught: Vec::new(),
             exits: Vec::new(),
             vars: Vec::new(),
@@ -221,8 +219,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
     let start_ty = e.m.func_type(&[], &[]);
     let start = e.m.reserve(start_ty);
     f.ins().call(e.host.start);
-    let framed = e.reprs.begin(&mut f, tries);
-    e.code.framed.extend(framed);
+    e.reprs.begin(&mut f);
     for stmt in &program.body {
         e.stmt(&mut f, stmt);
     }
@@ -232,7 +229,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
             e.stmt(&mut f, stmt);
         }
     }
-    e.reprs.end_module(&mut f, site, framed);
+    e.reprs.end_module(&mut f, site);
     for (i, func) in program.funcs.iter().enumerate() {
         if func.alias.is_none() {
             e.func(FuncId::new(i), func);
@@ -288,12 +285,6 @@ struct Code {
     loops: Vec<Loop>,
     /// The locals of each variable of the function.
     vars: Vec<Slots<LocalIdx>>,
-    /// The label where a `br` takes an exception to raise it again, without
-    /// a new frame, for each [`Stmt::Try`] whose body encloses the current
-    /// statement and for each [`Stmt::Example`], after the label of the code
-    /// itself. In a function without a frame, an exception outside any
-    /// `try` goes on with a `throw`.
-    framed: Vec<Label>,
     /// The local that holds the exception of each handler that encloses the
     /// current statement.
     caught: Vec<LocalIdx>,
@@ -404,7 +395,6 @@ impl<'a> Emitter<'a> {
             func: Some(id),
             site,
             loops: Vec::new(),
-            framed: Vec::new(),
             caught: Vec::new(),
             exits: Vec::new(),
             vars,
@@ -429,13 +419,12 @@ impl<'a> Emitter<'a> {
         // as the frame has yet to start.
         self.check_recursion(&mut f);
         self.reprs.enter(&mut f);
-        let framed = self.reprs.begin(&mut f, has_try(&func.body));
-        self.code.framed.extend(framed);
+        self.reprs.begin(&mut f);
         self.body(&mut f, &func.body);
         if func.ret == Rep::None {
             self.stmt(&mut f, &Stmt::Return(None));
         }
-        self.reprs.end_function(&mut f, site, framed);
+        self.reprs.end_function(&mut f, site);
         self.m.define_frame(index, f, &[]);
     }
 
@@ -572,10 +561,8 @@ impl<'a> Emitter<'a> {
             }
             Stmt::Example(body) => {
                 let capture = self.host.capture.expect("a program that runs doctests");
-                let (done, caught) = self.reprs.begin_example(f, &capture);
-                self.code.framed.push(caught);
+                let done = self.reprs.begin_example(f, &capture);
                 self.body(f, body);
-                self.code.framed.pop();
                 self.reprs.end_example(&mut self.m, f, &capture, done);
                 // An exception that left a handler leaves its exception as
                 // the handled exception, and no handler runs between the
@@ -592,7 +579,7 @@ impl<'a> Emitter<'a> {
             Stmt::Reraise => {
                 let caught = *self.code.caught.last().expect("a raise in a handler");
                 f.ins().local_get(caught).ref_as_non_null();
-                self.reprs.reraise(f, self.code.framed.last().copied());
+                self.reprs.reraise(f, self.code.site);
             }
             Stmt::Exit(code) => {
                 self.expr(f, code);
@@ -716,9 +703,7 @@ impl<'a> Emitter<'a> {
         }
         (self.code.exits).push((Exit::Unbind(place), self.code.loops.len()));
         let labels = self.reprs.begin_try(f, false);
-        self.code.framed.push(labels.0.framed);
         self.body(f, body);
-        self.code.framed.pop();
         self.code.exits.pop();
         self.reprs.end_try_body(f);
         let caught = f.temp(self.reprs.caught_type());
@@ -726,7 +711,7 @@ impl<'a> Emitter<'a> {
             .catch(f, (&labels.0, labels.1), caught, self.code.site);
         self.unbind(f, place);
         f.ins().local_get(caught).ref_as_non_null();
-        self.reprs.reraise(f, self.code.framed.last().copied());
+        self.reprs.reraise(f, self.code.site);
         f.end();
         f.free(caught);
         self.unbind(f, place);
@@ -790,9 +775,7 @@ impl<'a> Emitter<'a> {
         self.reprs.handled(f);
         f.ins().local_set(saved);
         let (labels, top) = self.reprs.begin_try(f, true);
-        self.code.framed.push(labels.framed);
         self.body(f, body);
-        self.code.framed.pop();
         self.reprs.end_try_body(f);
         self.body(f, else_);
         let caught = f.temp(self.reprs.caught_type());
@@ -2449,15 +2432,6 @@ impl<'a> Emitter<'a> {
             f.end();
         });
     }
-}
-
-/// Returns `true` if `body` has a [`Stmt::Try`] or a [`Stmt::Bound`],
-/// whose exception goes on without a new frame, `false` otherwise. A `try`
-/// is a statement of the program, which no expression holds.
-fn has_try(body: &[Stmt]) -> bool {
-    any_stmt(body, &|stmt| {
-        matches!(stmt, Stmt::Try { .. } | Stmt::Bound { .. })
-    })
 }
 
 /// Returns `true` if the program takes the value of an ordered global,
