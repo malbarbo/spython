@@ -367,15 +367,15 @@ A parte tem quatro etapas, cada uma com o seu portão.
     `finally`, `with` com várias expressões e entre parênteses, `del` de
     um nome, de um item e de uma fatia, e `exit()` e `quit()` com
     `SystemExit`. O `sort` e o `sort_key` de `sort.py` devolvem os itens
-    à lista num `finally`, porque uma `key` ou uma comparação que lança
-    deixa hoje a lista vazia, e o CPython a devolve com os itens. O
-    `merge_lo` e o `merge_hi` devolvem à lista a parte que está na área
-    temporária quando uma comparação lança. O
-    local da saída de um `return` que devolve uma tupla por valor vira um
-    local por campo.
-49. `raise ... from ...`, `from None`, o `__context__` de toda exceção
-    lançada e as duas mensagens de encadeamento do traceback. O `raise`
-    sozinho passa a valer fora de um `except`. O `raise StopIteration` deixa de ser
+    à lista quando uma `key` ou uma comparação lança, porque hoje a
+    deixam vazia, e o CPython a devolve com os itens. O `merge_lo` e o
+    `merge_hi` devolvem à lista, num `finally`, a parte que está na área
+    temporária. O local da saída de um `return` que devolve uma tupla
+    por valor vira um local por campo.
+49. `raise ... from ...`, `from None` e a mensagem de causa do
+    traceback. O `__context__` e a mensagem de contexto vieram no item
+    47. O `raise` sozinho passa a valer fora de um `except` e num
+    `finally`. O `raise StopIteration` deixa de ser
     recusado, o `next()` de `map` e de `filter` passa a capturar o
     `StopIteration` da função, e a expressão geradora que um consumidor
     recebe na hora troca o `StopIteration` do corpo pelo `RuntimeError`
@@ -3692,6 +3692,368 @@ para:
 14. `compiler: write <exception str() failed> in the last line`.
 15. `compiler: test the exceptions of the prelude structures`, com os
     iteradores do `dict` e do `set`.
+
+### O item 48
+
+O item traz o `finally`, o `with`, o `del` de um nome, de um item e de
+uma fatia, e o `exit()` e o `quit()` com o `SystemExit`. Ele também
+corrige o `sort.py`, que perde os itens da lista quando uma comparação
+ou uma `key` lança. O `raise ... from`, o `raise` sozinho fora de um
+`except` e o `StopIteration` ficam para o item 49. O `__context__` e a
+mensagem de encadeamento do traceback já vieram no item 47. A
+referência é o CPython 3.13, que não avisa de um `return` dentro de um
+`finally`. O 3.14 avisa, pela PEP 765, e o checker não acompanha esse
+aviso.
+
+#### O `finally`
+
+A IR ganha `Stmt::Finally { body, cleanup }`. Um `try` com `except` e
+`finally` vira um `Stmt::Finally` cujo corpo é o `Stmt::Try` de hoje, e
+assim uma exceção de um handler ou do `else` passa pelo `cleanup`, como
+no CPython.
+
+O emissor faz uma cópia só do `cleanup`. O CPython copia o corpo do
+`finally` em cada saída, e assim um `finally` dentro de um `finally`
+cresce como o produto das saídas dos dois. Com uma cópia só, o tamanho
+cresce como a soma. O emissor abre um bloco para o `cleanup` e, dentro
+dele, um `try_table` para o corpo. Cada saída do corpo guarda o seu
+número num local escondido, o `which`, e salta para o fim do bloco. As
+saídas são:
+
+- o fim do corpo, com o número 0;
+- uma exceção, que o `try_table` captura num local, com o número 1;
+- um `return` que sai do corpo;
+- um `break` ou um `continue` de um laço de fora do corpo.
+
+Depois do `cleanup`, o emissor testa o `which` contra cada saída que o
+corpo usou, numa sequência de `if`. Ele conhece as saídas só depois do
+corpo, e por isso não usa um `br_table`, que pediria os blocos antes. O
+fim do corpo segue depois do último `if`. A exceção é relançada sem
+quadro novo, pelo mesmo `reraise` do `except` que não casa. O `return`, o
+`break` e o `continue` rodam as saídas de fora do `finally` e saltam
+para o seu destino, como fazem hoje.
+
+O caminho da exceção testa antes a classe `spython` dos limites, como o
+`except:` faz, e relança um limite sem rodar o `cleanup`. Um limite
+termina o programa, e um `return` no `cleanup` não pode descartá-lo nem
+seguir com um valor errado. Assim um `with` também não chama o
+`__exit__` num limite.
+
+O `Exit` do emissor ganha o caso `Finally`, com o local `which` e a
+lista das saídas que o corpo já usou. O `run_exits` e o
+`leave_loop_body` param no primeiro `Finally`. Eles guardam o número da
+saída no `which` e saltam para o `cleanup`, que roda o resto das saídas
+de fora depois dele. Assim um `return` dentro de dois `finally` roda os
+dois, do mais interno para o mais externo. Um `break` de um laço que
+está dentro do corpo do `finally` não passa por ele, pelo `around` que o
+`leave_loop_body` já compara.
+
+O valor de um `return` é calculado antes do `cleanup`, como no CPython,
+e vai para um local da função, o local da saída. O valor fica na pilha
+quando nenhum `Finally` está entre o `return` e a função, como hoje. Um
+`return` que devolve uma tupla por valor, pelo `spread` do item 22, usa
+um local por campo. O `return` final, depois do último `cleanup`, lê o
+local da saída, chama o `leave` do contador de profundidade numa função
+com quadro, como hoje, e retorna. Assim um `cleanup` que lança não tira
+1 do contador duas vezes.
+
+Um `return`, um `break` ou um `continue` dentro do `cleanup` trocam a
+saída guardada e descartam a exceção, como no CPython 3.13. Eles são
+saídas comuns do `cleanup`, que não está entre os `Exit` enquanto roda.
+
+O `cleanup` roda como um handler quando a saída é uma exceção. Antes de
+saltar, o caminho da exceção põe a exceção no global da exceção tratada
+e restaura o topo da pilha do `DuringRepr`, como a captura do `except`.
+Uma exceção nova no `cleanup` tem então a do corpo como `__context__`. O
+`cleanup` fica dentro de um `Exit::Handled` com a exceção tratada da
+entrada do `try`, que cada saída do `cleanup` devolve. No fim do corpo,
+o global já tem esse valor, e a devolução não muda nada.
+
+O `raise` sozinho dentro de um `finally` fica recusado até o item 49. A
+lowering do `cleanup` guarda e zera a contagem de handlers, como faz o
+`def`, e assim um `raise` sozinho num `finally` dentro de um `except` cai
+na recusa, em vez de relançar a exceção do `except` de fora.
+
+O `Stmt::Bound` e o `Exit::Handled` do item 47 continuam como saídas
+copiadas em cada saída, e não viram um `Stmt::Finally`. Eles têm duas ou
+três instruções sem chamada, que nunca lançam e nunca saem, e uma cópia
+custa menos que o `which` e a sequência de `if`. Essa é a resposta ao
+achado 14 do `/simplify` da 47b.
+
+Os percursos da AST já descem no `finalbody`, mas dois partem do estado
+errado. O `capture::Walk` percorre o `finalbody` com as variáveis
+atribuídas no fim do corpo, e o corpo pode lançar antes de qualquer
+atribuição. Ele passa a percorrê-lo com as atribuídas na entrada do
+`try`, e depois do `try` o conjunto é o das saídas mais o que o
+`finalbody` atribui. O `init.rs` trata hoje o `try` com `finally` pelo
+braço geral, que dá o `self` como escapado. Ele passa a ler o
+`finalbody` com os campos atribuídos na entrada, e depois do `try` os
+campos são os de depois do `try` mais os que o `finalbody` atribui. O
+`always_returns` já está certo. Na IR, o visitante, o `spread.rs`, o
+`any_stmt` e o `unbinds_ordered` do emissor ganham o `Stmt::Finally`.
+
+#### O `with`
+
+O `with` vira IR que já existe, sem um nó novo, como a expansão da PEP
+343:
+
+```python
+manager = EXPR
+value = manager.__enter__()
+hit = False
+try:
+    TARGET = value
+    SUITE
+except BaseException as e:
+    hit = True
+    if not manager.__exit__(type(e), e, traceback):
+        raise
+finally:
+    if not hit:
+        manager.__exit__(None, None, None)
+```
+
+`manager` e `hit` são locais escondidos. O `__enter__` e o `__exit__`
+são os métodos da classe do aluno pelo `call_special`, e outro valor
+fica recusado. O `raise` é o `Stmt::Reraise`, que não acrescenta o
+quadro de novo. O resultado do `__exit__` passa pelo teste de verdade de
+hoje, e um `__exit__` anotado com `-> None` nunca suprime a exceção. A
+chamada do `__exit__` tem o sítio da expressão do contexto, e o quadro
+dela no traceback aponta para a linha dessa expressão, como no CPython,
+também na forma entre parênteses em várias linhas.
+
+A expansão tem dois `try_table` e duas chamadas do `__exit__`. Um
+`Finally` só, cujo `cleanup` lesse o caminho da exceção, teria um de
+cada, mas pediria um nó novo ou uma expressão que lesse o `which`. O
+commit do `with` mede o tamanho de um `with`, e o nó novo fica para
+quando a medida pedir.
+
+O terceiro argumento do `__exit__` é o traceback. O spython não tem o
+módulo `types`, e o aluno anota o parâmetro com `object`. O
+`exceptions.py` ganha uma classe escondida `traceback`, sem campos, cujo
+objeto o `with` cria na captura. O `repr` dela é o
+`<traceback object at 0x...>` do CPython, pelo `UniformRepr` do item 38.
+O primeiro e o segundo parâmetros aceitam `object`, `type[BaseException]
+| None` e `BaseException | None`, pela coerção comum dos argumentos.
+
+`with a, b:` e a forma entre parênteses encaixam um `with` no outro,
+como no CPython. O alvo do `as` é qualquer alvo de uma atribuição. O
+`async with` fica recusado, como hoje.
+
+Os percursos da AST não têm hoje o caso do `with`. O `Bindings::add`
+passa a declarar o alvo do `as` e a descer no corpo, o `capture::Walk` e
+o `init.rs` descem no corpo, e o `always_returns` conta o corpo de um
+`with` cujo `__exit__` é anotado com `-> None`, como o ty. Sem isso, o
+alvo não vira variável e `def f() -> int: with C(): return 1` fica
+recusado.
+
+A recusa do `yield` dentro de um `try` com `finally`, que a seção dos
+geradores prevê, vale para a IR depois da expansão, e assim pega também
+o `with`.
+
+#### O `del`
+
+`del x` lê a flag de definição da variável e lança o `NameError` ou o
+`UnboundLocalError` de hoje quando ela não tem valor. Depois ele tira o
+valor, pelo `unbind` do item 47, que a IR expõe como `Stmt::Unbind`. A
+variável precisa da flag, e o nome entra no mesmo conjunto dos nomes que
+um `except ... as` desliga. Um commit antes renomeia esse conjunto para
+`unbound` no `capture.rs`, no escopo e no `vars.rs`. Assim uma closure
+recebe numa célula uma variável que um `del` desliga, e o
+`first_bindings` das classes não conta como ligado um nome do módulo
+que um `del` desliga. O `Bindings::add` conta o `del x` como uma ligação
+de `x`, como o CPython, que faz de `x` uma variável local da função. Um
+`del` de um nome de `global` desliga o global, e o `unbinds_ordered`
+passa a ver o `Stmt::Unbind` de um global ordenado. Um `del` de um nome
+`nonlocal` desliga a célula, e a leitura na closure dá o `cannot access
+free variable` que o `name_error.rs` já escreve.
+
+Toda leitura de uma variável que um `del` desliga testa a flag, também
+num laço. O custo é o mesmo do nome de um `except ... as`, e o item o
+aceita.
+
+O `del` de um campo e o de um item de um objeto do aluno com
+`__delitem__` vieram no item 38. O commit dos itens estende o
+`delete_item` ao `List` e ao `Dict`. `del xs[i]`, `del d[k]`, `del
+xs[a:b]` e `del xs[a:b:c]` chamam o `__delitem__` do `List` e do `Dict`
+e as funções `del_slice` e `del_slice_step` do `list.py`, como o
+`xs[a:b] = ys` chama o `set_slice`. As mensagens são as do CPython,
+`list assignment index out of range` e o `KeyError` com a chave. O
+`del` de uma fatia com passo anda como o `list_ass_subscript` do
+CPython. O `del obj[a:b]` de um objeto do aluno continua recusado,
+porque o compilador não tem objeto `slice`. Um alvo entre parênteses ou
+entre colchetes desliga cada alvo, em ordem. O `del` de um item de uma
+tupla, de uma `str` e de um `set` fica com o erro do checker. O `del`
+de um nome de classe ou de função e o `del` no corpo de uma classe ficam
+recusados.
+
+#### O `SystemExit`, o `exit()` e o `quit()`
+
+O `exceptions.py` ganha `SystemExit(BaseException)`, com o campo `code`
+que o `__init__` preenche como o `SystemExit_init` do CPython. O `code`
+é `None` sem argumento, o argumento com um e a tupla `args` com mais de
+um. A criação do `SystemExit` passa pelo caminho com `__init__` do item
+47, porque o `__init__` mais próximo não é o de `Raisable`.
+
+`exit` e `quit` são funções do prelude, `def exit(code: object = None)
+-> NoReturn`, que lançam `SystemExit(code)`, como o `Quitter.__call__`
+do CPython. Assim `exit()` dá `SystemExit(None)`, com `args == (None,)`,
+e um doctest escreve `SystemExit: None`. Por serem funções, `exit` cabe
+numa expressão, num `lambda` e como valor, e um `def exit` do aluno a
+esconde pelo caminho comum dos nomes. O `NoReturn` faz o
+`always_returns` contar uma chamada de `exit` como o fim do corpo. O
+`Quitter` também fecha o stdin, e o compilador não lê o stdin até a
+fatia 10, que traz o `input()` e esse fechamento.
+
+O `except Exception` não captura o `SystemExit`, e o `except:`, o
+`except BaseException` e o `finally` capturam.
+
+O `uncaught` testa a classe antes do traceback, mas só num programa que
+cria um `SystemExit`, como o `switch` sobre as classes do item 47. Um
+`SystemExit` chama a função `exit_code(e)` do prelude, que devolve o
+código e o texto. Com um `code` `None`, o código é 0 e o texto é vazio.
+Com um `int`, o código é o `int` módulo 256, que é o que o Linux faz com
+ele, e o `int` de 31 bits cabe sempre no `int` do C. Com outro valor, o
+código é 1 e o texto é o `str` dele com um `\n`. O runtime escreve o
+texto no stderr, pelo envoltório do `safe_last_line`, e chama o
+`add_exit` com o código, que esvazia o stdout. Um `str` que lança
+escreve só o `\n`, como o `_Py_HandleSystemExit`, que limpa o erro. O
+`Exceptions::exit` não serve, porque reduz o código a 0 ou 1.
+
+O wasmtime recusa no `proc_exit` um código de 126 para cima, com o erro
+`exit with invalid exit status outside of [0..126)`, e o deno aceita
+qualquer código. O módulo passa ao `proc_exit` o código do CPython em
+todo host, porque o deno é o alvo. O wasmtime só roda os testes, e
+neles um código de 126 para cima compara com o CPython só no deno. No
+wasmtime, o teste confere o erro do host. A divergência fica restrita
+ao wasmtime.
+
+Um doctest captura o `SystemExit` de um exemplo como qualquer exceção,
+porque o `doctest` do CPython o captura com um `except:`. Um `exit()` no
+corpo do módulo de um arquivo com doctests termina antes dos testes, e o
+teste compara a mensagem de `RAISED_BEFORE_TESTS` com o engine.
+
+#### O `sort.py`
+
+O `sort` e o `sort_key` esvaziam a lista durante a ordenação. Com o
+item, um `try` com `except BaseException` e `raise` devolve os itens à
+lista quando a ordenação lança, sem o erro de lista mudada, como o
+`list_sort_impl` do CPython, que só o lança quando a ordenação termina
+bem. O `else` faz o `give_back` de hoje. Uma `key` que acrescenta à
+lista e depois lança perde o que acrescentou, como no CPython.
+
+O `sort_items` e o `sort_items_key` desfazem num `finally` a inversão do
+`reverse=True`, como o `fail:` do `list_sort_impl`, que inverte de volta
+antes de devolver os itens.
+
+O `merge_lo` e o `merge_hi` devolvem à lista, num `finally`, a parte que
+está na área temporária, como o `Fail` e o `Succeed` do CPython, com as
+chaves e, quando há, os valores. A cauda `elif na > 0` do fim normal sai
+para o `finally`, e o ramo `copy_b` deixa `na = 0`, porque a cópia nos
+dois lugares escreveria os itens duas vezes. Assim a lista que volta
+depois de uma comparação que lança tem cada item uma vez, na ordem em
+que a ordenação os deixou.
+
+Se a medida do `sort` passar de 3%, o plano B guarda `dest`, `pa` e
+`na` em campos do `Sort` e põe o `finally` no `merge_at`, fora do laço
+quente.
+
+#### As medidas
+
+O primeiro commit acrescenta ao `measure.rs` uma medida do `sort`, que
+precisa do tempo de antes. Ela ordena um milhão de itens, de `int`, de
+`str`, de objetos com um `__lt__` do aluno e com `key=`, pelo `shortest`
+de várias rodadas, e roda antes e depois dos commits do `sort.py`. O
+tempo depois tem de ficar a até 3% do tempo antes.
+
+O commit do `finally` acrescenta ao `measure_try` um laço que chama uma
+função dentro de um `try` com `finally` que não lança, e um laço que faz
+um `return` de dentro de um `finally`. Os dois têm de ficar a até 5% do
+mesmo laço sem o `try`. Fora desses limites, o item volta ao usuário.
+
+O portão de tamanho roda nos commits do `finally`, do `sort.py`, do
+`with` e do `SystemExit`. O limite é o nível 0 com até 1% a mais nos
+três programas e o corpus com até 1% a mais.
+
+#### Os testes
+
+Cada commit tira de `EXPECTED` os probes que passa a cobrir. Entram
+testes novos para:
+
+- o `finally` no fim do corpo, numa exceção que nada captura, numa
+  exceção que um `except` captura, num `except` que não casa e numa
+  exceção de um handler e do `else`;
+- o `return`, o `break` e o `continue` de dentro do corpo, de dentro de
+  um handler e de dentro do `else`, com o `finally` rodando uma vez;
+- o `return` de uma tupla por valor de dentro de um `finally`;
+- um `return`, um `break` e um `continue` de dentro do `cleanup`, que
+  descartam a exceção, e um `return 1` no corpo com um `return 2` no
+  `cleanup`;
+- um laço com `break` próprio dentro do `cleanup`, e um `break` de um
+  laço interno dentro do corpo do `finally`;
+- dois `finally` encaixados com um `return` de dentro dos dois, um
+  `finally` dentro de um `cleanup`, e um `break` num `finally` dentro de
+  um `except ... as e` num laço, com o `cleanup` lendo `e`;
+- uma exceção no `cleanup`, com a do corpo como `__context__` no
+  traceback;
+- o `RecursionError` que passa por um `finally`, com a recursão de novo
+  depois dele;
+- um limite do `spython` dentro de um `finally` e de um `with`, que não
+  roda o `cleanup` nem o `__exit__`;
+- a recusa de um `raise` sozinho num `finally` dentro de um `except`;
+- o `with` com uma classe do aluno, com `as` e sem, com uma tupla no
+  alvo, com várias expressões e entre parênteses em várias linhas, um
+  `__exit__` que suprime, um que não suprime, um que lança, um
+  `__enter__` que lança, o segundo `__enter__` de `with a, b` que lança,
+  um `return`, um `break` e um `continue` de dentro do corpo, e um
+  `exit()` dentro do corpo;
+- os parâmetros do `__exit__` com cada anotação, um `__exit__` com
+  `-> bool`, e o `repr` e o `type(tb).__name__` do terceiro argumento;
+- o `del` de um nome no módulo, numa função, de um parâmetro, de um
+  global, de um `nonlocal` e de uma variável capturada, com a leitura
+  depois, o `del` de um nome sem valor, e `del a, b`, `del (a, b)` e
+  `del [a, b]`;
+- o `del` de um item de lista, de um item de `dict` com chave ausente,
+  de uma fatia e de uma fatia com passo, com índice negativo e fora do
+  intervalo, e `del self.campo[i]`;
+- `exit()`, `exit(None)`, `exit(0)`, `exit(3)`, `exit(True)`,
+  `exit("msg")`, `exit` com um objeto cujo `__str__` lança, `raise
+  SystemExit(1, 2)`, `quit()`, `a or exit()`, o `SystemExit` capturado
+  com o `code`, um `except Exception` que não o captura, um `finally` que
+  roda antes do fim, um `exit()` num doctest, um antes dos doctests e um
+  no nível 0;
+- os códigos 126 e 255 e `exit(-1)`, comparados com o CPython no deno
+  e com o erro do host no wasmtime;
+- a lista depois de uma comparação que lança e de uma `key` que lança,
+  com `sort`, `sort(reverse=True)` e `sort(key=..., reverse=True)`, numa
+  lista que chega ao `merge_lo`, ao `merge_hi` e ao `count_run`,
+  comparada com a do CPython.
+
+#### Os commits
+
+1. `compiler: measure the time of a sort`.
+2. `compiler: rename the names that an except unbinds to unbound`.
+3. `compiler: lower del of a name`, com o `Stmt::Unbind`. Probe
+   `del_name`.
+4. `compiler: lower del of a list item, a dict item and a slice`.
+   Probes `del_list_item`, `del_dict_item`, `del_slice` e `delitem`.
+5. `compiler: lower try with finally`, com o fim do corpo, a exceção,
+   o limite, os percursos e a medida. Probe `try_else_finally`.
+6. `compiler: run the finally at a return from its body`, com o local
+   da saída. Probe `finally_return`.
+7. `compiler: keep a returned tuple in one exit local per field`.
+8. `compiler: run the finally at a break and a continue`. Probe
+   `finally_break`.
+9. `compiler: let a return in a finally drop the exception`.
+10. `compiler: give back the items of a list when a sort raises`, com a
+    inversão do `reverse=True`.
+11. `compiler: give back the temporary area of merge_lo and merge_hi`.
+12. `compiler: add a hidden traceback class to exceptions.py`.
+13. `compiler: lower with`. Probes `with_class` e `with_multi`.
+14. `compiler: add SystemExit and end the program at an uncaught one`.
+15. `compiler: add exit and quit to the prelude`. Probes
+    `exit_builtin`, `exit_code_str`, `exit_l0_print`, `l0_exit` e
+    `systemexit_code`.
 
 ## Testes
 
