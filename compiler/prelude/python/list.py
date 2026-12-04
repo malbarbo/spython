@@ -68,6 +68,15 @@ class List[T]:
             raise IndexError("list assignment index out of range")
         array_set(self.items, i, x)
 
+    def __delitem__(self, index: int) -> None:
+        n = self.length
+        i = index + n if index < 0 else index
+        if i < 0 or i >= n:
+            raise IndexError("list assignment index out of range")
+        array_copy(self.items, i, self.items, i + 1, n - i - 1)
+        array_clear(self.items, n - 1, 1)
+        self.length = n - 1
+
     def __contains__(self, x: T) -> bool:
         """Returns `True` if an item is equal to `x`, `False` otherwise. The comparison has the
         item on the left. An item that is `x` itself is equal to it without the comparison."""
@@ -400,6 +409,45 @@ def set_slice_step[T](
     src = resized(ys.items, m) if same(xs, ys) else ys.items
     for i in range(count):
         array_set(xs.items, first + i * k, array_get(src, i))
+
+
+def del_slice[T](xs: List[T], start: int | None, stop: int | None) -> None:
+    """`del xs[start:stop]`, which moves the items after the slice to its place."""
+    n = xs.length
+    lo = min(slice_start(start, n), n)
+    hi = max(slice_end(stop, n), lo)
+    count = n - (hi - lo)
+    array_copy(xs.items, lo, xs.items, hi, n - hi)
+    array_clear(xs.items, count, n - count)
+    xs.length = count
+
+
+def del_slice_step[T](
+    xs: List[T], start: int | None, stop: int | None, step: int | None
+) -> None:
+    """`del xs[start:stop:step]`, which moves the items between the removed ones to the left,
+    as `list_ass_subscript` does."""
+    k = step_of(step)
+    if k == 1:
+        del_slice(xs, start, stop)
+        return
+    n = xs.length
+    first = step_start(start, n, k)
+    count = step_count(first, stop, n, k)
+    if count == 0:
+        return
+    # A negative step removes the same items as the positive step from the last of them.
+    if k < 0:
+        first += k * (count - 1)
+        k = -k
+    for i in range(count):
+        cur = first + i * k
+        array_copy(xs.items, cur - i, xs.items, cur + 1, min(k - 1, n - cur - 1))
+    rest = first + count * k
+    if rest < n:
+        array_copy(xs.items, rest - count, xs.items, rest, n - rest)
+    array_clear(xs.items, n - count, count)
+    xs.length = n - count
 
 
 def grow[T](xs: List[T], need: int) -> None:

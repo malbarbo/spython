@@ -1456,3 +1456,92 @@ fn a_starred_empty_tuple_puts_no_item_in_a_display() {
         "},
     );
 }
+
+#[test]
+fn a_del_removes_an_item_of_a_list() {
+    same_as_cpython(
+        "a_del_removes_an_item_of_a_list",
+        indoc! {"
+            class I:
+                def __index__(self) -> int:
+                    return 1
+
+            xs = [1, 2, 3, 4, 5]
+            del xs[0]
+            print(xs)
+            del xs[-1]
+            print(xs)
+            del xs[True]
+            print(xs)
+            del xs[I()]
+            print(xs, len(xs))
+            xs.append(6)
+            print(xs)
+            del xs[0], xs[0]
+            print(xs)
+            try:
+                del xs[1]
+            except IndexError as e:
+                print(e)
+            del xs[-2]
+        "},
+    );
+}
+
+#[test]
+fn a_del_of_an_item_runs_the_list_before_the_index() {
+    same_as_cpython(
+        "a_del_of_an_item_runs_the_list_before_the_index",
+        indoc! {"
+            xs = [1, 2, 3]
+
+            def items() -> list[int]:
+                print('items')
+                return xs
+
+            def index() -> int:
+                print('index')
+                return 0
+
+            del items()[index()]
+            print(xs)
+        "},
+    );
+}
+
+#[test]
+fn a_del_removes_a_slice_of_a_list() {
+    let bounds = ["", "-9", "-7", "-3", "-1", "0", "1", "2", "5", "7", "9"];
+    let steps = ["", "-3", "-2", "-1", "1", "2", "3", "8"];
+    let mut dels = String::new();
+    for start in bounds {
+        for stop in bounds {
+            dels += &formatdoc! {"
+                xs = list(range(7))
+                del xs[{start}:{stop}]
+                print(xs)
+            "};
+            for step in steps {
+                dels += &formatdoc! {"
+                    xs = list(range(7))
+                    del xs[{start}:{stop}:{step}]
+                    xs.append(7)
+                    print(xs)
+                "};
+            }
+        }
+    }
+    same_as_cpython(
+        "a_del_removes_a_slice_of_a_list",
+        &formatdoc! {"
+            {dels}
+            zs = [1, 2, 3]
+            del zs[:]
+            print(zs)
+            try:
+                del zs[::0]
+            except ValueError as e:
+                print(e)
+        "},
+    );
+}

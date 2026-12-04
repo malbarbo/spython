@@ -84,6 +84,10 @@ class Dict[K, V]:
     def __setitem__(self, key: K, value: V) -> None:
         self.insert(key, hash_of(key), value)
 
+    def __delitem__(self, key: K) -> None:
+        if self.remove(key) < 0:
+            raise KeyError(key)
+
     def __eq__(self, other: object) -> bool:
         """Returns `True` if `other` is a `dict` with the same keys, each with an equal value,
         `False` otherwise. Each value of this `dict` is on the left of `==`, as in `dict_equal`."""

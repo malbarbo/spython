@@ -467,23 +467,39 @@ impl<'a> Lowering<'a, '_> {
         }))
     }
 
-    /// The `del` of `target`, an item of an object of a class of the
-    /// program with `__delitem__`. The object runs before the index, as in
-    /// CPython. The compiler has no object of `slice` to give the method.
+    /// The `del` of `target`, an item of an object with `__delitem__` or a
+    /// slice of a list. The object runs before the index, as in CPython.
+    /// The compiler has no object of `slice` to give the method.
     fn delete_item(&self, target: &ast::ExprSubscript) -> Result<Stmt, Error> {
         self.converting(target, || {
-            if target.slice.is_slice_expr() {
-                return Err(unsupported(target, "a del of this target"));
-            }
             let object = self.expr(&target.value)?;
-            let own = (object.rep().class())
-                .is_some_and(|class| self.program_method(class, "__delitem__").is_some());
-            if !own {
+            if let ast::Expr::Slice(slice) = &*target.slice {
+                if self.list_object(object.rep()).is_none() {
+                    return Err(unsupported(target, "a del of this target"));
+                }
+                let name = match slice.step {
+                    Some(_) => "del_slice_step",
+                    None => "del_slice",
+                };
+                let args = std::iter::once(object)
+                    .chain(self.list_slice_bounds(slice)?)
+                    .collect();
+                return self.list_call(target, name, args).map(Stmt::Expr);
+            }
+            let deletes = (object.rep().class())
+                .is_some_and(|class| self.method(class, "__delitem__").is_some());
+            if !deletes {
                 return Err(unsupported(target, "a del of this target"));
             }
+            let list = self.list_object(object.rep()).is_some();
             let index = self.expr(&target.slice)?;
+            let index = match list && !self.indexes(index.rep()) {
+                true => self.int_value(index, &*target.slice)?,
+                false => index,
+            };
+            let ints = [false, self.is_int_only(&*target.slice)];
             let args = vec![object, index];
-            let call = self.call_special(target, "__delitem__", args, (&[0, 1], &[]))?;
+            let call = self.call_special(target, "__delitem__", args, (&[0, 1], &ints))?;
             Ok(Stmt::Expr(call))
         })
     }

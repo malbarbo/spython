@@ -2246,3 +2246,27 @@ fn an_iterator_of_a_dict_that_changed_raises_again() {
         "},
     );
 }
+
+#[test]
+fn a_del_removes_a_key_of_a_dict() {
+    same_as_cpython(
+        "a_del_removes_a_key_of_a_dict",
+        indoc! {"
+            d = {'a': 1, 'b': 2, 'c': 3}
+            del d['a']
+            print(d, len(d))
+            d['a'] = 4
+            print(d)
+            del d['b'], d['c']
+            print(d)
+            try:
+                del d['b']
+            except KeyError as e:
+                print(repr(e))
+            n = {1: 'um', 2: 'dois'}
+            del n[1]
+            print(n)
+            del n[3]
+        "},
+    );
+}
