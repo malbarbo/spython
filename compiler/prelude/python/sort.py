@@ -20,12 +20,18 @@ from __spython_prelude__.list import List
 
 def sort[T: Ordered](xs: List[T], reverse: bool) -> None:
     """`xs.sort(reverse=reverse)`. The list is empty while the sort runs, so a comparison that
-    reads it sees no item, and one that changes it makes the sort raise at the end."""
+    reads it sees no item, and one that changes it makes the sort raise at the end. A sort that
+    raises gives the items back to `xs` and raises its own exception."""
     n = xs.length
     items = xs.items
     xs.clear()
-    sort_items(items, n, reverse)
-    give_back(xs, items, n)
+    try:
+        sort_items(items, n, reverse)
+    except:
+        restore(xs, items, n)
+        raise
+    else:
+        give_back(xs, items, n)
 
 
 def sort_key[T, K: Ordered](xs: List[T], key: Callable[[T], K], reverse: bool) -> None:
@@ -33,8 +39,13 @@ def sort_key[T, K: Ordered](xs: List[T], key: Callable[[T], K], reverse: bool) -
     n = xs.length
     items = xs.items
     xs.clear()
-    sort_items_key(items, n, key, reverse)
-    give_back(xs, items, n)
+    try:
+        sort_items_key(items, n, key, reverse)
+    except:
+        restore(xs, items, n)
+        raise
+    else:
+        give_back(xs, items, n)
 
 
 def sorted_of[T: Ordered](xs: List[T], reverse: bool) -> List[T]:
@@ -57,9 +68,11 @@ def sort_items[T: Ordered](items: Array[T], n: int, reverse: bool) -> None:
         empty: Array[T] = array_new(0)
         if reverse:
             reverse_items(items, 0, n)
-        Sort(items, empty, n, False).run()
-        if reverse:
-            reverse_items(items, 0, n)
+        try:
+            Sort(items, empty, n, False).run()
+        finally:
+            if reverse:
+                reverse_items(items, 0, n)
 
 
 def sort_items_key[T, K: Ordered](
@@ -74,19 +87,26 @@ def sort_items_key[T, K: Ordered](
         if reverse:
             reverse_items(keys, 0, n)
             reverse_items(items, 0, n)
-        Sort(keys, items, n, True).run()
-        if reverse:
-            reverse_items(items, 0, n)
+        try:
+            Sort(keys, items, n, True).run()
+        finally:
+            if reverse:
+                reverse_items(items, 0, n)
 
 
 def give_back[T](xs: List[T], items: Array[T], n: int) -> None:
     """Puts the first `n` items of `items` back in `xs`, the list that the sort emptied. Anything
     that the sort put in `xs` goes away, and a list that gained room raises."""
     changed = xs.length != 0 or array_len(xs.items) != 0
-    xs.items = items
-    xs.length = n
+    restore(xs, items, n)
     if changed:
         raise ValueError("list modified during sort")
+
+
+def restore[T](xs: List[T], items: Array[T], n: int) -> None:
+    """Puts the first `n` items of `items` back in `xs`, in place of what `xs` holds."""
+    xs.items = items
+    xs.length = n
 
 
 def minrun_of(n: int) -> int:

@@ -1545,3 +1545,75 @@ fn a_del_removes_a_slice_of_a_list() {
         "},
     );
 }
+
+/// A sort whose comparison or `key` raises gives the items back to the
+/// list, in the order the sort left them and turned back for
+/// `reverse=True`, and raises the exception of the comparison or of the
+/// `key`. What a `key` adds to the list before it raises goes away.
+#[test]
+fn a_sort_that_raises_gives_the_items_back() {
+    same_as_cpython(
+        "a_sort_that_raises_gives_the_items_back",
+        indoc! {"
+            calls = [0, 0]
+
+
+            class K:
+                def __init__(self, v: int) -> None:
+                    self.v = v
+
+                def __lt__(self, other: 'K') -> bool:
+                    calls[0] += 1
+                    if calls[0] == calls[1]:
+                        raise ValueError(calls[0])
+                    return self.v < other.v
+
+                def __repr__(self) -> str:
+                    return str(self.v)
+
+
+            def build() -> list[K]:
+                return [K(v) for v in [5, 3, 9, 1, 7, 2, 8, 6, 4, 0]]
+
+
+            for stop in [1, 4, 12]:
+                for reverse in [False, True]:
+                    xs = build()
+                    calls[0] = 0
+                    calls[1] = stop
+                    try:
+                        xs.sort(reverse=reverse)
+                    except ValueError as e:
+                        print(stop, reverse, 'raised', e, xs)
+                    ys = build()
+                    calls[0] = 0
+                    try:
+                        ys.sort(key=lambda k: k, reverse=reverse)
+                    except ValueError as e:
+                        print(stop, reverse, 'key raised', e, ys)
+
+            ns = [4, 2, 7, 1]
+
+
+            def key(n: int) -> int:
+                ns.append(n)
+                if n == 7:
+                    raise KeyError(n)
+                return -n
+
+
+            try:
+                ns.sort(key=key)
+            except KeyError as e:
+                print('key', e, ns)
+            print(sorted(ns, reverse=True), ns)
+            calls[0] = 0
+            calls[1] = 3
+            zs = build()
+            zs.sort(key=lambda k: k.v)
+            print(zs)
+            zs = build()
+            zs.sort()
+        "},
+    );
+}
