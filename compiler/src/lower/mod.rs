@@ -2057,7 +2057,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let params: Vec<&str> = params_of(def).map(|param| param.name().as_str()).collect();
         let mut scope = self.scope.borrow_mut();
         let scope = scope.as_mut().expect("the scope of the function");
-        let inner = capture::captures(&params, &def.body, &|name| scope.is_local(name));
+        let inner = capture::captures(
+            &params,
+            &def.body,
+            &|name| scope.is_local(name),
+            &scope.excepts,
+        );
         for name in &inner.cells {
             if let Some((id, rep)) = scope.vars.find(name) {
                 if rep == Rep::None {
