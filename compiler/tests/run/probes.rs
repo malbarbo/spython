@@ -169,7 +169,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("slice_obj", Rejected, "the checker rejects it"),
     ("stopiter_value", Rejected, "the checker rejects it"),
     ("systemexit_code", Unsupported, "part 7h"),
-    ("try_else_finally", Unsupported, "part 7h"),
     ("type_checking", Rejected, "the checker rejects it"),
     ("typing_counter", Rejected, "the checker rejects it"),
     ("typing_defaultdict", Rejected, "the checker rejects it"),

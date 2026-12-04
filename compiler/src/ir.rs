@@ -513,6 +513,14 @@ pub(crate) enum Stmt {
     },
     /// Takes the value of the variable at `place`, as `del` does.
     Unbind(Place),
+    /// Runs `body` and then `cleanup`, as the `finally` of CPython. An
+    /// exception of the body goes on after `cleanup`, which handles it as a
+    /// handler does. An exception of the class `spython` of the limits goes
+    /// on without `cleanup`, since it ends the program.
+    Finally {
+        body: Vec<Stmt>,
+        cleanup: Vec<Stmt>,
+    },
 }
 
 pub(crate) enum Expr {
@@ -1948,6 +1956,10 @@ impl Stmt {
                 v.body(else_);
             }
             Stmt::Example(body) | Stmt::Bound { body, .. } => v.body(body),
+            Stmt::Finally { body, cleanup } => {
+                v.body(body);
+                v.body(cleanup);
+            }
             Stmt::Try {
                 body,
                 handler,

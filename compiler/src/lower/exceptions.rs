@@ -2,6 +2,7 @@
 //! `exceptions.py` of the prelude.
 
 use ruff_python_ast as ast;
+use ruff_python_ast::visitor::{Visitor, walk_stmt};
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
@@ -163,14 +164,48 @@ impl<'a> Lowering<'a, '_> {
         )
     }
 
+    /// `try` with `except`, `else` and `finally`. A `try` with `except` and
+    /// `finally` runs the `try` with `except` inside the [`Stmt::Finally`],
+    /// so an exception of a handler or of the `else` runs the `finally`
+    /// too.
+    pub(super) fn try_(&self, t: &'a ast::StmtTry) -> Result<Stmt, Error> {
+        if t.finalbody.is_empty() {
+            return self.try_except(t);
+        }
+        let leaving = (t.body.iter())
+            .chain(&t.orelse)
+            .chain(t.handlers.iter().flat_map(|handler| {
+                let ast::ExceptHandler::ExceptHandler(handler) = handler;
+                &handler.body
+            }))
+            .chain(&t.finalbody)
+            .find_map(leaving);
+        if let Some(stmt) = leaving {
+            return Err(unsupported(
+                stmt,
+                "a return, a break or a continue in a try with finally",
+            ));
+        }
+        let body = match t.handlers.is_empty() {
+            true => self.body(&t.body)?,
+            false => vec![self.try_except(t)?],
+        };
+        // A bare `raise` in the `finally` does not raise the exception of a
+        // handler around the `try`.
+        let handlers = self.change_handlers(std::mem::take);
+        let cleanup = self.body(&t.finalbody);
+        self.change_handlers(|count| *count = handlers);
+        Ok(Stmt::Finally {
+            body,
+            cleanup: cleanup?,
+        })
+    }
+
     /// `try` with `except` and `else`. The handler tests the class of each
     /// `except` in order, and raises the exception again when none has it.
     /// `except:` catches what `except BaseException:` does, so it does not
     /// catch an exception of the class `spython` of the limits.
-    pub(super) fn try_(&self, t: &'a ast::StmtTry) -> Result<Stmt, Error> {
-        if !t.finalbody.is_empty() {
-            return Err(unsupported(t, "a try with finally"));
-        }
+    fn try_except(&self, t: &'a ast::StmtTry) -> Result<Stmt, Error> {
         let body = self.body(&t.body)?;
         let mut arms = Vec::new();
         for handler in &t.handlers {
@@ -214,14 +249,16 @@ impl<'a> Lowering<'a, '_> {
         body
     }
 
-    /// Runs `change` on the number of handlers around the code.
-    fn change_handlers(&self, change: impl FnOnce(&mut usize)) {
+    /// Runs `change` on the number of handlers around the code, and
+    /// returns what `change` returns.
+    fn change_handlers<T>(&self, change: impl FnOnce(&mut usize) -> T) -> T {
         match self.scope.borrow_mut().as_mut() {
             Some(scope) => change(&mut scope.handlers),
             None => {
                 let mut count = self.module_handlers.get();
-                change(&mut count);
+                let result = change(&mut count);
                 self.module_handlers.set(count);
+                result
             }
         }
     }
@@ -705,4 +742,43 @@ fn refuse_keywords(call: &ast::ExprCall) -> Result<(), Error> {
 /// `false` otherwise.
 fn many_args(call: &ast::ExprCall) -> bool {
     call.arguments.args.len() > 1 || unpacks(call)
+}
+
+/// The first `return`, `break` or `continue` of `stmt` that leaves the
+/// code around `stmt`.
+fn leaving(stmt: &ast::Stmt) -> Option<&ast::Stmt> {
+    struct Leaving<'a> {
+        /// The number of loops around the statement inside `stmt`.
+        loops: usize,
+        found: Option<&'a ast::Stmt>,
+    }
+    impl<'a> Visitor<'a> for Leaving<'a> {
+        fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
+            match stmt {
+                _ if self.found.is_some() => {}
+                ast::Stmt::Return(_) => self.found = Some(stmt),
+                ast::Stmt::Break(_) | ast::Stmt::Continue(_) if self.loops == 0 => {
+                    self.found = Some(stmt);
+                }
+                // A jump in the body of an inner loop goes to that loop, and
+                // one in its `else` goes out.
+                ast::Stmt::For(ast::StmtFor { body, orelse, .. })
+                | ast::Stmt::While(ast::StmtWhile { body, orelse, .. }) => {
+                    self.loops += 1;
+                    self.visit_body(body);
+                    self.loops -= 1;
+                    self.visit_body(orelse);
+                }
+                ast::Stmt::FunctionDef(_) | ast::Stmt::ClassDef(_) => {}
+                _ => walk_stmt(self, stmt),
+            }
+        }
+        fn visit_expr(&mut self, _: &'a ast::Expr) {}
+    }
+    let mut leaving = Leaving {
+        loops: 0,
+        found: None,
+    };
+    leaving.visit_stmt(stmt);
+    leaving.found
 }

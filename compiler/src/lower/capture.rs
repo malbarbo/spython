@@ -189,9 +189,10 @@ impl<'a> Walk<'a, '_> {
                     self.exprs(exc, assigned);
                 }
             }
-            // Any statement of the body may raise, so a handler sees only
-            // what the code assigned before the `try`.
+            // Any statement of the body may raise, so a handler and the
+            // `finally` see only what the code assigned before the `try`.
             ast::Stmt::Try(t) => {
+                let entry = assigned.clone();
                 let mut outs = Vec::new();
                 let mut body = assigned.clone();
                 self.stmts(&t.body, &mut body);
@@ -216,7 +217,10 @@ impl<'a> Walk<'a, '_> {
                 let mut outs = outs.into_iter();
                 let first = outs.next().expect("a try has a body");
                 *assigned = outs.fold(first, |all, out| &all & &out);
-                self.stmts(&t.finalbody, assigned);
+                let mut cleanup = entry.clone();
+                self.stmts(&t.finalbody, &mut cleanup);
+                assigned.extend(cleanup.difference(&entry));
+                assigned.retain(|name| cleanup.contains(name) || !entry.contains(name));
             }
             ast::Stmt::Assert(a) => {
                 self.exprs(&a.test, assigned);

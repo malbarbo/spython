@@ -201,10 +201,10 @@ const TURNS: usize = 1_000_000;
 /// The time of a turn of a loop with a `try`, in deno and in CPython, in
 /// nanoseconds per turn. The time of a run with no turns, which is the
 /// start of the program, comes out of each. The first loop calls a
-/// function without a `try`, and the second calls it inside a `try` that
-/// catches nothing. The other loops catch a `ValueError` that the body
-/// raises, that a function raises one call or three calls below the body,
-/// and a `KeyError` of a `dict`.
+/// function without a `try`, the second calls it inside a `try` that
+/// catches nothing, and the third inside a `try` with `finally`. The other
+/// loops catch a `ValueError` that the body raises, that a function raises
+/// one call or three calls below the body, and a `KeyError` of a `dict`.
 #[test]
 #[ignore = "a measure"]
 fn measure_try() {
@@ -217,6 +217,14 @@ fn measure_try() {
                     total = f(i)
                 except ValueError:
                     total -= 1"},
+        ),
+        (
+            "a call in a try with finally",
+            indoc! {"
+                try:
+                    total = f(i)
+                finally:
+                    pass"},
         ),
         (
             "a raise in the try",

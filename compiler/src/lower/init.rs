@@ -290,9 +290,10 @@ impl<'s, 'a> Check<'s, 'a> {
                 }
                 return Ok(None);
             }
-            // Any statement of the body may raise, so a handler starts from
-            // the fields that the code assigned before the `try`.
-            ast::Stmt::Try(t) if t.finalbody.is_empty() => {
+            // Any statement of the body may raise, so a handler and the
+            // `finally` start from the fields that the code assigned before
+            // the `try`.
+            ast::Stmt::Try(t) => {
                 let body = self.body(&t.body, Some(assigned.clone()))?;
                 let mut after = self.body(&t.orelse, body)?;
                 for handler in &t.handlers {
@@ -303,7 +304,11 @@ impl<'s, 'a> Check<'s, 'a> {
                     let branch = self.body(&handler.body, Some(assigned.clone()))?;
                     after = meet(after, branch);
                 }
-                return Ok(after);
+                let cleanup = self.body(&t.finalbody, Some(assigned))?;
+                return Ok(after.zip(cleanup).map(|(mut after, cleanup)| {
+                    after.extend(cleanup);
+                    after
+                }));
             }
             ast::Stmt::Break(_) | ast::Stmt::Continue(_) => return Ok(None),
             // Any other statement may run its parts in any order, so `self`

@@ -288,8 +288,9 @@ struct Code {
     /// The local that holds the exception of each handler that encloses the
     /// current statement.
     caught: Vec<LocalIdx>,
-    /// What each [`Stmt::Bound`] and each handler that encloses the current
-    /// statement does at its exits, with the number of loops around it.
+    /// What each [`Stmt::Bound`], each handler and each cleanup of a
+    /// [`Stmt::Finally`] that encloses the current statement does at its
+    /// exits, with the number of loops around it.
     exits: Vec<(Exit, usize)>,
     /// The local that holds the object of the [`Stmt::UpdateField`] that
     /// the emitter is in.
@@ -306,7 +307,8 @@ struct Code {
     env: Option<(LocalIdx, TypeIdx, u32)>,
 }
 
-/// What the emitter does at an exit of a [`Stmt::Bound`] or of a handler.
+/// What the emitter does at an exit of a [`Stmt::Bound`], of a handler or
+/// of a cleanup.
 #[derive(Clone, Copy)]
 enum Exit {
     /// Takes the value of the variable at the place.
@@ -575,6 +577,7 @@ impl<'a> Emitter<'a> {
                 handler,
                 else_,
             } => self.try_(f, body, handler, else_),
+            Stmt::Finally { body, cleanup } => self.finally(f, body, cleanup),
             Stmt::Bound { place, body } => self.bound_body(f, *place, body),
             Stmt::Unbind(place) => self.unbind(f, *place),
             Stmt::Reraise => {
@@ -664,8 +667,9 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// Does what each [`Stmt::Bound`] and each handler that a `break` or a
-    /// `continue` of the innermost loop leaves does at its exits.
+    /// Does what each [`Stmt::Bound`], each handler and each cleanup that a
+    /// `break` or a `continue` of the innermost loop leaves does at its
+    /// exits.
     fn leave_loop_body(&mut self, f: &mut FuncState) {
         let loops = self.code.loops.len();
         let from = (self.code.exits.iter()).rposition(|(_, around)| *around != loops);
@@ -802,6 +806,56 @@ impl<'a> Emitter<'a> {
         f.end();
         f.free(caught);
         f.free(saved);
+    }
+
+    /// The `try_table` of the body catches its exception, which the cleanup
+    /// handles as a handler does. `which` tells the exit of the body, 1 for
+    /// an exception and 0 for the end, and the cleanup runs once for both.
+    /// An exception of a limit goes on at once, since a `return` in the
+    /// cleanup would drop it.
+    fn finally(&mut self, f: &mut FuncState, body: &[Stmt], cleanup: &[Stmt]) {
+        let saved = f.temp(CAUGHT);
+        self.reprs.handled(f);
+        f.ins().local_set(saved);
+        let which = f.temp(ValType::I32);
+        let open = self.reprs.begin_try(f, true);
+        self.body(f, body);
+        self.reprs.end_try_body(f);
+        f.ins().i32_const(0).local_set(which);
+        let caught = self.catch(f, &open);
+        self.is_limit(f, caught);
+        f.if_(BlockType::Empty);
+        self.reraise(f, caught);
+        f.end();
+        f.ins().local_get(caught);
+        self.reprs.set_handled(f);
+        f.ins().i32_const(1).local_set(which);
+        f.end();
+        (self.code.exits).push((Exit::Handled(saved), self.code.loops.len()));
+        self.body(f, cleanup);
+        self.code.exits.pop();
+        self.exit(f, Exit::Handled(saved));
+        f.ins().local_get(which);
+        f.if_(BlockType::Empty);
+        self.reraise(f, caught);
+        f.end();
+        f.free(caught);
+        f.free(which);
+        f.free(saved);
+    }
+
+    /// Pushes the `bool` of whether the exception in `caught` is of the
+    /// class `spython` of the limits.
+    fn is_limit(&mut self, f: &mut FuncState, caught: LocalIdx) {
+        let raising = &self.program.raising;
+        f.ins().local_get(caught);
+        dispatch::cast_class(f, self.reprs.layout(), raising.root);
+        dispatch::is_exact(
+            f,
+            self.reprs.layout(),
+            raising.limit,
+            Rep::Object(raising.root),
+        );
     }
 
     /// The `else` of the loop runs when the condition is false, after the
@@ -2475,6 +2529,7 @@ fn any_stmt(body: &[Stmt], pred: &impl Fn(&Stmt) -> bool) -> bool {
                     handler,
                     else_,
                 } => any_stmt(body, pred) || any_stmt(handler, pred) || any_stmt(else_, pred),
+                Stmt::Finally { body, cleanup } => any_stmt(body, pred) || any_stmt(cleanup, pred),
                 Stmt::If { then, else_, .. }
                 | Stmt::While {
                     body: then, else_, ..

@@ -22,6 +22,7 @@ mod dict;
 mod doctests;
 mod enums;
 mod exceptions;
+mod finally;
 mod float;
 mod format;
 mod functions;
