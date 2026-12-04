@@ -171,7 +171,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("pow_big_l0", Differs, "slice 8"),
     ("print_func", Unsupported, "part 7g"),
     ("raise_from", Unsupported, "part 7h"),
-    ("raise_reraise", Unsupported, "part 7h"),
     ("reduce_like_any_lambda", Rejected, "the checker rejects it"),
     ("slice_obj", Rejected, "the checker rejects it"),
     ("stopiter_value", Rejected, "the checker rejects it"),

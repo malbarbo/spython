@@ -122,6 +122,7 @@ pub(crate) fn lower(
         never_returns: RefCell::new(HashSet::new()),
         assigned_globals: RefCell::new(HashSet::new()),
         except_globals: RefCell::new(HashSet::new()),
+        module_handlers: Cell::new(0),
         type_forms: RefCell::new(HashMap::new()),
         scope: RefCell::new(None),
         comprehension: RefCell::default(),
@@ -511,6 +512,8 @@ struct Lowering<'a, 'db> {
     /// The globals that an `except` binds, which lose their value when the
     /// handler ends.
     except_globals: RefCell<HashSet<String>>,
+    /// The number of handlers of a `try` around the code of the module.
+    module_handlers: Cell<usize>,
     /// The globals that hold a type, as `A | B`, a `NewType` or the alias
     /// of a `type` statement, which the program reads in an annotation and
     /// in a call of a `NewType` alone. Each one is a variable of `bool`
@@ -932,6 +935,8 @@ struct Scope {
     /// The locals that an `except` binds, which lose their value when the
     /// handler ends.
     excepts: HashSet<String>,
+    /// The number of handlers of a `try` around the code.
+    handlers: usize,
     /// Whether the function is the one of a `lambda` or of a generator
     /// expression, whose code is an expression.
     expression: bool,
@@ -1024,6 +1029,7 @@ impl Scope {
             locals: order.iter().cloned().collect(),
             order,
             excepts: HashSet::new(),
+            handlers: 0,
             expression: false,
             vars,
             namespace: Vec::new(),

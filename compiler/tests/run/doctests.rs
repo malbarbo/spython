@@ -452,7 +452,8 @@ fn an_example_after_an_exception_in_a_repr_writes_the_whole_repr() {
 }
 
 /// An example catches an exception with a `try`, and an `except` that
-/// does not match raises it again, as the example expects. A handler takes
+/// does not match and a bare `raise` raise it again, as the example
+/// expects. A handler takes
 /// the object whose `__repr__` raised out of the objects whose `repr` runs.
 #[test]
 fn an_example_catches_an_exception() {
@@ -482,6 +483,14 @@ fn an_example_catches_an_exception() {
                 ...     g(5)
                 ... except KeyError:
                 ...     print('never')
+                Traceback (most recent call last):
+                  ...
+                ValueError: big
+                >>> try:
+                ...     g(5)
+                ... except ValueError:
+                ...     print('again')
+                ...     raise
                 Traceback (most recent call last):
                   ...
                 ValueError: big

@@ -182,7 +182,7 @@ impl<'a> Lowering<'a, '_> {
                     None,
                 ),
             };
-            let body = self.body(&handler.body)?;
+            let body = self.handler_body(&handler.body)?;
             let then = match &handler.name {
                 Some(name) => {
                     let (place, assign) = self.bind_caught(name)?;
@@ -203,6 +203,36 @@ impl<'a> Lowering<'a, '_> {
             handler,
             else_: self.body(&t.orelse)?,
         })
+    }
+
+    /// The body of a handler, where a bare `raise` raises the exception of
+    /// the handler again.
+    fn handler_body(&self, body: &'a [ast::Stmt]) -> Result<Vec<Stmt>, Error> {
+        self.add_handlers(1);
+        let body = self.body(body);
+        self.add_handlers(-1);
+        body
+    }
+
+    fn add_handlers(&self, delta: isize) {
+        let add = |count: usize| {
+            count
+                .checked_add_signed(delta)
+                .expect("a count of handlers")
+        };
+        match self.scope.borrow_mut().as_mut() {
+            Some(scope) => scope.handlers = add(scope.handlers),
+            None => self.module_handlers.set(add(self.module_handlers.get())),
+        }
+    }
+
+    /// Returns `true` if the code is in a handler of a `try` of the same
+    /// function, `false` otherwise.
+    pub(super) fn in_handler(&self) -> bool {
+        match self.scope.borrow().as_ref() {
+            Some(scope) => scope.handlers > 0,
+            None => self.module_handlers.get() > 0,
+        }
     }
 
     /// Whether the exception of the handler is an object of a class of

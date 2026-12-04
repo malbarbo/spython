@@ -1018,6 +1018,9 @@ impl<'a> Lowering<'a, '_> {
     /// of their function, and the `next` of the prelude has no exception,
     /// so a raise of a `StopIteration` stays out.
     fn raise(&self, r: &ast::StmtRaise) -> Result<Stmt, Error> {
+        if r.exc.is_none() && r.cause.is_none() && self.in_handler() {
+            return Ok(Stmt::Reraise);
+        }
         let (Some(exc), None) = (r.exc.as_deref(), &r.cause) else {
             return Err(unsupported(r, "this raise"));
         };

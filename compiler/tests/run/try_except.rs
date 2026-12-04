@@ -482,3 +482,100 @@ fn the_name_error_counts_no_global_of_an_except_that_lost_its_value() {
         &source,
     );
 }
+
+/// A bare `raise` in a handler raises its exception again with the
+/// traceback that the exception has, and `raise e` adds the frame again,
+/// in a function and in the module. After an inner `try` in the handler,
+/// the exception is the one of the handler, and in the body of an inner
+/// `try` the inner handler catches it.
+#[test]
+fn a_bare_raise_raises_the_exception_of_the_handler_again() {
+    for (name, last) in [
+        (
+            "a_bare_raise_raises_the_exception_of_the_handler_again",
+            "print(again(3))",
+        ),
+        (
+            "raise_e_raises_the_exception_with_the_frame_again",
+            "print(named(3))",
+        ),
+        (
+            "a_bare_raise_of_the_module_raises_the_exception_again",
+            "try:\n    f(4)\nexcept ValueError:\n    try:\n        named(9)\n    except ValueError:\n        pass\n    raise",
+        ),
+    ] {
+        same_as_cpython(
+            name,
+            &formatdoc! {"
+                def f(n: int) -> int:
+                    if n > 2:
+                        raise ValueError(n)
+                    return n
+
+
+                def again(n: int) -> int:
+                    try:
+                        return f(n)
+                    except ValueError:
+                        print('again')
+                        raise
+
+
+                def named(n: int) -> int:
+                    try:
+                        return f(n)
+                    except ValueError as e:
+                        raise e
+
+
+                def inner(n: int) -> int:
+                    try:
+                        return f(n)
+                    except ValueError:
+                        try:
+                            raise KeyError('k')
+                        except KeyError:
+                            print('inner')
+                        raise
+
+
+                def body(n: int) -> int:
+                    try:
+                        return f(n)
+                    except ValueError:
+                        try:
+                            raise
+                        except ValueError as v:
+                            print('body', v)
+                        return -1
+
+
+                for call in [again, named, inner, body]:
+                    try:
+                        print(call(5))
+                    except ValueError as e:
+                        print('caught', e)
+                {last}
+            "},
+        );
+    }
+}
+
+/// A bare `raise` goes in a handler of the same function alone, until the
+/// exception that a handler handles has a global of its own.
+#[test]
+fn a_bare_raise_outside_a_handler_is_unsupported() {
+    for source in [
+        "raise\n",
+        "def f() -> None:\n    raise\n",
+        indoc! {"
+            try:
+                pass
+            except ValueError:
+                def f() -> None:
+                    raise
+        "},
+    ] {
+        assert_eq!(unsupported(source), "this raise", "{source}");
+    }
+}
