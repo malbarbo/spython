@@ -424,101 +424,105 @@ class Sort[K: Ordered, T]:
         dest += 1
         b += 1
         nb -= 1
-        # The last item of the first run goes last when only it remains.
-        copy_b = False
-        if nb > 0 and na == 1:
-            copy_b = True
-        elif nb > 0:
-            min_gallop = self.min_gallop
-            done = False
-            while True:
-                acount = 0
-                bcount = 0
+        try:
+            # The last item of the first run goes last when only it remains.
+            copy_b = False
+            if nb > 0 and na == 1:
+                copy_b = True
+            elif nb > 0:
+                min_gallop = self.min_gallop
+                done = False
                 while True:
-                    if array_get(keys, b) < array_get(temp, pa):
+                    acount = 0
+                    bcount = 0
+                    while True:
+                        if array_get(keys, b) < array_get(temp, pa):
+                            self.put(dest, False, b, 1)
+                            dest += 1
+                            b += 1
+                            bcount += 1
+                            acount = 0
+                            nb -= 1
+                            if nb == 0:
+                                done = True
+                                break
+                            if bcount >= min_gallop:
+                                break
+                        else:
+                            self.put(dest, True, pa, 1)
+                            dest += 1
+                            pa += 1
+                            acount += 1
+                            bcount = 0
+                            na -= 1
+                            if na == 1:
+                                copy_b = True
+                                done = True
+                                break
+                            if acount >= min_gallop:
+                                break
+                    if done:
+                        break
+                    # One run wins so often that a search may skip many items.
+                    min_gallop += 1
+                    while True:
+                        if min_gallop > 1:
+                            min_gallop -= 1
+                        self.min_gallop = min_gallop
+                        k = gallop_right(array_get(keys, b), temp, pa, na, 0)
+                        acount = k
+                        if k > 0:
+                            self.put(dest, True, pa, k)
+                            dest += k
+                            pa += k
+                            na -= k
+                            if na == 1:
+                                copy_b = True
+                                done = True
+                                break
+                            # Only a comparison that is not a total order gets here.
+                            if na == 0:
+                                done = True
+                                break
                         self.put(dest, False, b, 1)
                         dest += 1
                         b += 1
-                        bcount += 1
-                        acount = 0
                         nb -= 1
                         if nb == 0:
                             done = True
                             break
-                        if bcount >= min_gallop:
-                            break
-                    else:
+                        k = gallop_left(array_get(temp, pa), keys, b, nb, 0)
+                        bcount = k
+                        if k > 0:
+                            self.put(dest, False, b, k)
+                            dest += k
+                            b += k
+                            nb -= k
+                            if nb == 0:
+                                done = True
+                                break
                         self.put(dest, True, pa, 1)
                         dest += 1
                         pa += 1
-                        acount += 1
-                        bcount = 0
                         na -= 1
                         if na == 1:
                             copy_b = True
                             done = True
                             break
-                        if acount >= min_gallop:
+                        if acount < 7 and bcount < 7:
                             break
-                if done:
-                    break
-                # One run wins so often that a search may skip many items.
-                min_gallop += 1
-                while True:
-                    if min_gallop > 1:
-                        min_gallop -= 1
+                    if done:
+                        break
+                    min_gallop += 1
                     self.min_gallop = min_gallop
-                    k = gallop_right(array_get(keys, b), temp, pa, na, 0)
-                    acount = k
-                    if k > 0:
-                        self.put(dest, True, pa, k)
-                        dest += k
-                        pa += k
-                        na -= k
-                        if na == 1:
-                            copy_b = True
-                            done = True
-                            break
-                        # Only a comparison that is not a total order gets here.
-                        if na == 0:
-                            done = True
-                            break
-                    self.put(dest, False, b, 1)
-                    dest += 1
-                    b += 1
-                    nb -= 1
-                    if nb == 0:
-                        done = True
-                        break
-                    k = gallop_left(array_get(temp, pa), keys, b, nb, 0)
-                    bcount = k
-                    if k > 0:
-                        self.put(dest, False, b, k)
-                        dest += k
-                        b += k
-                        nb -= k
-                        if nb == 0:
-                            done = True
-                            break
-                    self.put(dest, True, pa, 1)
-                    dest += 1
-                    pa += 1
-                    na -= 1
-                    if na == 1:
-                        copy_b = True
-                        done = True
-                        break
-                    if acount < 7 and bcount < 7:
-                        break
-                if done:
-                    break
-                min_gallop += 1
-                self.min_gallop = min_gallop
-        if copy_b:
-            self.put(dest, False, b, nb)
-            self.put(dest + nb, True, pa, 1)
-        elif na > 0:
-            self.put(dest, True, pa, na)
+            if copy_b:
+                self.put(dest, False, b, nb)
+                self.put(dest + nb, True, pa, 1)
+                na = 0
+        # The `na` items still in the room go back to the list, also when a comparison raises.
+        finally:
+            if na > 0:
+                self.put(dest, True, pa, na)
 
     def merge_hi(self, a: int, na: int, b: int, nb: int) -> None:
         """Merges the run of `na` items at `a` with the run of `nb` items after it, with
@@ -533,100 +537,104 @@ class Sort[K: Ordered, T]:
         dest -= 1
         pa -= 1
         na -= 1
-        # The first item of the second run goes first when only it remains.
-        copy_a = False
-        if na > 0 and nb == 1:
-            copy_a = True
-        elif na > 0:
-            min_gallop = self.min_gallop
-            done = False
-            while True:
-                acount = 0
-                bcount = 0
+        try:
+            # The first item of the second run goes first when only it remains.
+            copy_a = False
+            if na > 0 and nb == 1:
+                copy_a = True
+            elif na > 0:
+                min_gallop = self.min_gallop
+                done = False
                 while True:
-                    if array_get(temp, pb) < array_get(keys, pa):
-                        self.put(dest, False, pa, 1)
-                        dest -= 1
-                        pa -= 1
-                        acount += 1
-                        bcount = 0
-                        na -= 1
-                        if na == 0:
-                            done = True
-                            break
-                        if acount >= min_gallop:
-                            break
-                    else:
+                    acount = 0
+                    bcount = 0
+                    while True:
+                        if array_get(temp, pb) < array_get(keys, pa):
+                            self.put(dest, False, pa, 1)
+                            dest -= 1
+                            pa -= 1
+                            acount += 1
+                            bcount = 0
+                            na -= 1
+                            if na == 0:
+                                done = True
+                                break
+                            if acount >= min_gallop:
+                                break
+                        else:
+                            self.put(dest, True, pb, 1)
+                            dest -= 1
+                            pb -= 1
+                            bcount += 1
+                            acount = 0
+                            nb -= 1
+                            if nb == 1:
+                                copy_a = True
+                                done = True
+                                break
+                            if bcount >= min_gallop:
+                                break
+                    if done:
+                        break
+                    # One run wins so often that a search may skip many items.
+                    min_gallop += 1
+                    while True:
+                        if min_gallop > 1:
+                            min_gallop -= 1
+                        self.min_gallop = min_gallop
+                        k = na - gallop_right(array_get(temp, pb), keys, a, na, na - 1)
+                        acount = k
+                        if k > 0:
+                            dest -= k
+                            pa -= k
+                            self.put(dest + 1, False, pa + 1, k)
+                            na -= k
+                            if na == 0:
+                                done = True
+                                break
                         self.put(dest, True, pb, 1)
                         dest -= 1
                         pb -= 1
-                        bcount += 1
-                        acount = 0
                         nb -= 1
                         if nb == 1:
                             copy_a = True
                             done = True
                             break
-                        if bcount >= min_gallop:
-                            break
-                if done:
-                    break
-                # One run wins so often that a search may skip many items.
-                min_gallop += 1
-                while True:
-                    if min_gallop > 1:
-                        min_gallop -= 1
-                    self.min_gallop = min_gallop
-                    k = na - gallop_right(array_get(temp, pb), keys, a, na, na - 1)
-                    acount = k
-                    if k > 0:
-                        dest -= k
-                        pa -= k
-                        self.put(dest + 1, False, pa + 1, k)
-                        na -= k
+                        k = nb - gallop_left(array_get(keys, pa), temp, 0, nb, nb - 1)
+                        bcount = k
+                        if k > 0:
+                            dest -= k
+                            pb -= k
+                            self.put(dest + 1, True, pb + 1, k)
+                            nb -= k
+                            if nb == 1:
+                                copy_a = True
+                                done = True
+                                break
+                            # Only a comparison that is not a total order gets here.
+                            if nb == 0:
+                                done = True
+                                break
+                        self.put(dest, False, pa, 1)
+                        dest -= 1
+                        pa -= 1
+                        na -= 1
                         if na == 0:
                             done = True
                             break
-                    self.put(dest, True, pb, 1)
-                    dest -= 1
-                    pb -= 1
-                    nb -= 1
-                    if nb == 1:
-                        copy_a = True
-                        done = True
-                        break
-                    k = nb - gallop_left(array_get(keys, pa), temp, 0, nb, nb - 1)
-                    bcount = k
-                    if k > 0:
-                        dest -= k
-                        pb -= k
-                        self.put(dest + 1, True, pb + 1, k)
-                        nb -= k
-                        if nb == 1:
-                            copy_a = True
-                            done = True
+                        if acount < 7 and bcount < 7:
                             break
-                        # Only a comparison that is not a total order gets here.
-                        if nb == 0:
-                            done = True
-                            break
-                    self.put(dest, False, pa, 1)
-                    dest -= 1
-                    pa -= 1
-                    na -= 1
-                    if na == 0:
-                        done = True
+                    if done:
                         break
-                    if acount < 7 and bcount < 7:
-                        break
-                if done:
-                    break
-                min_gallop += 1
-                self.min_gallop = min_gallop
-        if copy_a:
-            self.put(dest + 1 - na, False, pa + 1 - na, na)
-            dest -= na
-            pa -= na
-            self.put(dest, True, pb, 1)
-        elif nb > 0:
-            self.put(dest - (nb - 1), True, 0, nb)
+                    min_gallop += 1
+                    self.min_gallop = min_gallop
+            if copy_a:
+                self.put(dest + 1 - na, False, pa + 1 - na, na)
+                dest -= na
+                pa -= na
+                self.put(dest, True, pb, 1)
+                nb = 0
+        # The `nb` items still in the room go back to the list, also when a comparison raises.
+        finally:
+            if nb > 0:
+                self.put(dest - (nb - 1), True, 0, nb)

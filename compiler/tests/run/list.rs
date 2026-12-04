@@ -1617,3 +1617,54 @@ fn a_sort_that_raises_gives_the_items_back() {
         "},
     );
 }
+
+#[test]
+fn a_merge_that_raises_gives_the_items_back() {
+    same_as_cpython(
+        "a_merge_that_raises_gives_the_items_back",
+        indoc! {"
+            calls = [0, 0]
+
+
+            class K:
+                def __init__(self, v: int, i: int) -> None:
+                    self.v = v
+                    self.i = i
+
+                def __lt__(self, other: 'K') -> bool:
+                    calls[0] += 1
+                    if calls[0] == calls[1]:
+                        raise ValueError(calls[0])
+                    return self.v < other.v
+
+
+            def build() -> list[K]:
+                vs = [i * 7919 % 211 for i in range(200)]
+                vs += list(range(150, 50, -1))
+                vs += [i % 13 for i in range(60)]
+                vs += list(range(40))
+                return [K(v, i) for i, v in enumerate(vs)]
+
+
+            for reverse in [False, True]:
+                calls[0] = 0
+                calls[1] = 0
+                build().sort(reverse=reverse)
+                total = calls[0]
+                for stop in range(1, total, total // 40):
+                    xs = build()
+                    calls[0] = 0
+                    calls[1] = stop
+                    try:
+                        xs.sort(reverse=reverse)
+                    except ValueError as e:
+                        print(reverse, e, [k.i for k in xs])
+                    ys = build()
+                    calls[0] = 0
+                    try:
+                        ys.sort(key=lambda k: k, reverse=reverse)
+                    except ValueError as e:
+                        print(reverse, 'key', e, [k.i for k in ys])
+        "},
+    );
+}
