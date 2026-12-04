@@ -360,8 +360,7 @@ impl Layout {
     /// The number of fields that an object of `class` has before the fields
     /// of its class.
     pub fn header(&self, class: ClassId) -> u32 {
-        1 + u32::from(self.has_identity(Some(class)))
-            + 2 * u32::from(self.has_traceback(Some(class)))
+        u32::try_from(self.header_fields(Some(class)).count()).expect("a few fields")
     }
 
     /// Returns `true` if `class` has subclasses, `false` otherwise.
