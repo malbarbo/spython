@@ -165,8 +165,8 @@ impl<'a> Lowering<'a, '_> {
 
     /// `try` with `except` and `else`. The handler tests the class of each
     /// `except` in order, and raises the exception again when none has it.
-    /// `except:` catches what `except BaseException:` does, so the class
-    /// `spython` of the limits stays out of its reach.
+    /// `except:` catches what `except BaseException:` does, so it does not
+    /// catch an exception of the class `spython` of the limits.
     pub(super) fn try_(&self, t: &'a ast::StmtTry) -> Result<Stmt, Error> {
         if !t.finalbody.is_empty() {
             return Err(unsupported(t, "a try with finally"));
