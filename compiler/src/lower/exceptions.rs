@@ -172,20 +172,7 @@ impl<'a> Lowering<'a, '_> {
         if t.finalbody.is_empty() {
             return self.try_except(t);
         }
-        let jump = (t.body.iter())
-            .chain(&t.orelse)
-            .chain(t.handlers.iter().flat_map(|handler| {
-                let ast::ExceptHandler::ExceptHandler(handler) = handler;
-                &handler.body
-            }))
-            .find_map(|stmt| leaving(stmt, false));
-        if let Some(stmt) = jump {
-            return Err(unsupported(
-                stmt,
-                "a break or a continue in a try with finally",
-            ));
-        }
-        if let Some(stmt) = t.finalbody.iter().find_map(|stmt| leaving(stmt, true)) {
+        if let Some(stmt) = t.finalbody.iter().find_map(leaving) {
             return Err(unsupported(
                 stmt,
                 "a return, a break or a continue in a finally",
@@ -749,11 +736,10 @@ fn many_args(call: &ast::ExprCall) -> bool {
     call.arguments.args.len() > 1 || unpacks(call)
 }
 
-/// The first `break` or `continue` of `stmt` that leaves the code around
-/// `stmt`, or the first `return` too when `returns`.
-fn leaving(stmt: &ast::Stmt, returns: bool) -> Option<&ast::Stmt> {
+/// The first `return`, `break` or `continue` of `stmt` that leaves the
+/// code around `stmt`.
+fn leaving(stmt: &ast::Stmt) -> Option<&ast::Stmt> {
     struct Leaving<'a> {
-        returns: bool,
         /// The number of loops around the statement inside `stmt`.
         loops: usize,
         found: Option<&'a ast::Stmt>,
@@ -762,7 +748,7 @@ fn leaving(stmt: &ast::Stmt, returns: bool) -> Option<&ast::Stmt> {
         fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
             match stmt {
                 _ if self.found.is_some() => {}
-                ast::Stmt::Return(_) if self.returns => self.found = Some(stmt),
+                ast::Stmt::Return(_) => self.found = Some(stmt),
                 ast::Stmt::Break(_) | ast::Stmt::Continue(_) if self.loops == 0 => {
                     self.found = Some(stmt);
                 }
@@ -782,7 +768,6 @@ fn leaving(stmt: &ast::Stmt, returns: bool) -> Option<&ast::Stmt> {
         fn visit_expr(&mut self, _: &'a ast::Expr) {}
     }
     let mut leaving = Leaving {
-        returns,
         loops: 0,
         found: None,
     };

@@ -244,22 +244,6 @@ fn a_bare_raise_in_a_finally_is_refused() {
 /// `return`, a `break` or a `continue` in a `finally`, stay refused.
 #[test]
 fn a_jump_out_of_a_finally_is_refused() {
-    for jump in ["break", "continue"] {
-        let source = formatdoc! {"
-            for _ in range(2):
-                try:
-                    {jump}
-                finally:
-                    pass
-        "};
-        assert_eq!(
-            unsupported_at(&source),
-            (
-                "a break or a continue in a try with finally".to_owned(),
-                jump
-            )
-        );
-    }
     for jump in ["return", "break", "continue"] {
         let source = formatdoc! {"
             def f() -> None:
@@ -498,6 +482,91 @@ fn a_loop_inside_a_finally_breaks_and_continues() {
                 while True:
                     print('cleanup')
                     break
+        "},
+    );
+}
+
+/// A `break` and a `continue` from the body, from a handler and from the
+/// `else` run the `finally` once before they leave the loop or go on with
+/// it.
+#[test]
+fn a_break_and_a_continue_run_the_finally() {
+    same_as_cpython(
+        "a_break_and_a_continue_run_the_finally",
+        indoc! {"
+            for i in range(5):
+                try:
+                    if i == 1:
+                        continue
+                    if i == 3:
+                        break
+                    print('body', i)
+                finally:
+                    print('finally', i)
+            else:
+                print('no break')
+
+            i = 0
+            while i < 4:
+                i += 1
+                try:
+                    if i % 2 == 0:
+                        raise ValueError(i)
+                except ValueError as e:
+                    print('caught', e)
+                    continue
+                else:
+                    if i == 3:
+                        break
+                finally:
+                    print('finally', i)
+                print('after', i)
+
+            for s in ['a', 'b']:
+                try:
+                    raise KeyError(s)
+                except KeyError:
+                    break
+                finally:
+                    print('finally', s)
+            raise ValueError('after the loop')
+        "},
+    );
+}
+
+/// A `break` runs each `finally` between it and its loop, from the
+/// innermost one, and a `break` of a loop inside the body of a `finally`
+/// does not run that `finally`.
+#[test]
+fn a_break_runs_only_the_finally_it_leaves() {
+    same_as_cpython(
+        "a_break_runs_only_the_finally_it_leaves",
+        indoc! {"
+            def f(n: int) -> int:
+                total = 0
+                for i in range(n):
+                    try:
+                        for j in range(3):
+                            try:
+                                if j == 1:
+                                    break
+                                total += j
+                            finally:
+                                print('inner', i, j)
+                        try:
+                            if i == 1:
+                                continue
+                            if i == 2:
+                                break
+                            total += 10
+                        finally:
+                            print('middle', i)
+                    finally:
+                        print('outer', i)
+                return total
+
+
+            print(f(4))
         "},
     );
 }
