@@ -531,9 +531,7 @@ impl<'a> Emitter<'a> {
                     (Some(value), None) => self.expr(f, value),
                     (None, _) => {}
                 }
-                for (exit, _) in self.code.exits.clone().into_iter().rev() {
-                    self.exit(f, exit);
-                }
+                self.run_exits(f, 0);
                 if self.code.site.is_some() {
                     self.reprs.leave(f);
                 }
@@ -680,16 +678,19 @@ impl<'a> Emitter<'a> {
     }
 
     /// Does what each [`Stmt::Bound`] and each handler that a `break` or a
-    /// `continue` of the innermost loop leaves does at its exits, from the
-    /// innermost one.
+    /// `continue` of the innermost loop leaves does at its exits.
     fn leave_loop_body(&mut self, f: &mut FuncState) {
         let loops = self.code.loops.len();
-        let left: Vec<Exit> = (self.code.exits.iter().rev())
-            .take_while(|(_, around)| *around == loops)
-            .map(|(exit, _)| *exit)
-            .collect();
-        for exit in left {
-            self.exit(f, exit);
+        let from = (self.code.exits.iter()).rposition(|(_, around)| *around != loops);
+        self.run_exits(f, from.map_or(0, |i| i + 1));
+    }
+
+    /// Does what each exit from `from` on does, from the innermost one.
+    fn run_exits(&mut self, f: &mut FuncState, from: usize) {
+        for i in (from..self.code.exits.len()).rev() {
+            if let Some(&(exit, _)) = self.code.exits.get(i) {
+                self.exit(f, exit);
+            }
         }
     }
 
