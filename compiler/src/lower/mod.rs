@@ -2078,8 +2078,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             None => self.body(&def.body)?,
         };
         // The checker gives `Never` to a name in code that it sees as
-        // unreachable, which may still run, so only a call of `assert_never`
-        // or of a `def` of `Never` counts.
+        // unreachable, which may still run, so only a call of `assert_never`,
+        // of `exit`, of `quit` or of a `def` of `Never` counts.
         let never = |expr: &ast::Expr| {
             let ast::Expr::Call(call) = expr else {
                 return false;
@@ -2087,6 +2087,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             if self
                 .member_of("typing", &call.func)
                 .is_some_and(|(_, member)| member == "assert_never")
+                || matches!(
+                    self.builtin_name(&call.func).as_deref(),
+                    Some("exit" | "quit")
+                )
             {
                 return true;
             }

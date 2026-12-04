@@ -2,6 +2,8 @@
 own name. A call of one of them binds its arguments as a call of a function
 of the program does."""
 
+from typing import NoReturn
+
 from __spython_prelude__.intrinsics import (
     builder_done,
     builder_new,
@@ -121,6 +123,17 @@ def print(
     write("\n" if end is None else end)
     if flush:
         flush_output()
+
+
+def exit(code: object = None) -> NoReturn:
+    """Ends the program with `code`, as `Quitter.__call__` of CPython does. The call raises
+    `SystemExit(code)`, so `exit()` gives a `SystemExit` whose `args` is `(None,)`."""
+    raise SystemExit(code)
+
+
+def quit(code: object = None) -> NoReturn:
+    """Ends the program with `code`, as [`exit`] does."""
+    raise SystemExit(code)
 
 
 def write_line(s: str) -> None:

@@ -7,7 +7,6 @@ use ty_python_semantic::types::lowering::{
     Shape, expr_shape, is_definitely_bound, is_implicit_global,
 };
 
-use super::call::is_builtins;
 use super::flow::named_target;
 use super::name_error::may_suggest;
 use super::{Lowering, read, unbound_local, unsupported};
@@ -282,14 +281,13 @@ impl<'a> Lowering<'a, '_> {
             if self.reads_protocol(name) {
                 return Err(unsupported(name, "a Protocol as a value"));
             }
-            match expr_shape(self.model(), name) {
-                Some(Shape::Class(class)) if self.is_builtin_class(&class) => {
-                    return Ok(self.builtin_object(&class.name));
-                }
-                Some(Shape::Function(def)) if is_builtins(self.model().db(), def.file) => {
-                    return Err(unsupported(name, "this builtin as a value"));
-                }
-                _ => {}
+            if let Some(Shape::Class(class)) = expr_shape(self.model(), name)
+                && self.is_builtin_class(&class)
+            {
+                return Ok(self.builtin_object(&class.name));
+            }
+            if self.builtin_name_of(name).is_some() {
+                return Err(unsupported(name, "this builtin as a value"));
             }
             return Err(unsupported(name, "a name that the module does not assign"));
         };

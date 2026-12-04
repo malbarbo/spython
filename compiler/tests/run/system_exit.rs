@@ -1,8 +1,12 @@
 //! `SystemExit`, which ends the program with its code when nothing
 //! catches it.
 
+use std::fs;
+
+use engine::Level;
 use indoc::{formatdoc, indoc};
 
+use super::corpus::{Outcome, run_at};
 use super::doctests::same_as_the_runner;
 use super::{compile, cpython, deno, path, run, same_as_cpython, wasmtime};
 
@@ -178,4 +182,126 @@ fn a_limit_in_the_str_of_the_code_ends_the_program() {
         "stderr"
     );
     assert_eq!(output.status.code(), Some(1), "exit code");
+}
+
+/// `exit` and `quit` raise `SystemExit` with their argument, so `exit()`
+/// gives a `SystemExit` whose code is `None`. The checker takes a code of
+/// `str`, `int` or `None` alone.
+#[test]
+fn exit_and_quit_end_the_program_with_their_code() {
+    let calls = [
+        "exit()",
+        "exit(None)",
+        "exit(0)",
+        "exit(3)",
+        "exit(True)",
+        "exit('msg')",
+        "quit()",
+        "quit(4)",
+    ];
+    for (i, call) in calls.iter().enumerate() {
+        same_as_cpython(
+            &format!("exit_and_quit_end_the_program_with_their_code_{i}"),
+            &formatdoc! {"
+                print('before')
+                {call}
+                print('after')
+            "},
+        );
+    }
+}
+
+/// A call of `exit` ends the body of a function with a result, goes in an
+/// expression, and a handler sees its code. The `__exit__` of a `with`
+/// runs before the program ends.
+#[test]
+fn a_call_of_exit_is_an_expression_that_never_returns() {
+    same_as_cpython(
+        "a_call_of_exit_is_an_expression_that_never_returns",
+        indoc! {"
+            class Block:
+                def __enter__(self) -> None:
+                    print('enter')
+
+                def __exit__(self, kind: object, value: object, tb: object) -> None:
+                    print('exit', repr(value))
+
+
+            def positive(x: int) -> int:
+                if x > 0:
+                    return x
+                quit(2)
+
+
+            print(positive(1))
+            a = 1
+            print(a or exit())
+            try:
+                exit(5)
+            except SystemExit as e:
+                print(e.code, repr(e))
+            with Block():
+                print(positive(0))
+            print('after')
+        "},
+    );
+}
+
+/// A `def exit` of the program hides the builtin.
+#[test]
+fn a_def_of_exit_hides_the_builtin() {
+    same_as_cpython(
+        "a_def_of_exit_hides_the_builtin",
+        indoc! {"
+            def exit(code: int) -> int:
+                return code + 1
+
+
+            print(exit(1))
+        "},
+    );
+}
+
+/// An example that calls `exit` expects `SystemExit` with its code, and an
+/// `exit` before the doctests ends the file.
+#[test]
+fn exit_in_a_doctest_raises_system_exit() {
+    let doc = indoc! {"
+        def stop(code: int) -> int:
+            '''
+            >>> stop(0)
+            Traceback (most recent call last):
+            ...
+            SystemExit: 0
+            >>> stop(1)
+            1
+            '''
+            if code == 0:
+                exit(code)
+            return code
+
+
+    "};
+    same_as_the_runner("exit_in_a_doctest_raises_system_exit_0", doc);
+    same_as_the_runner(
+        "exit_in_a_doctest_raises_system_exit_1",
+        &format!("{doc}print('before')\nexit()\n"),
+    );
+}
+
+/// A program of level 0 calls `exit`.
+#[test]
+fn a_program_of_level_0_calls_exit() {
+    let name = "a_program_of_level_0_calls_exit";
+    let file = path(name, "py");
+    let source = indoc! {"
+        def stop(code: int) -> None:
+            print('stop')
+            exit(code)
+
+
+        stop(3)
+    "};
+    fs::write(&file, source).expect("the file of the test");
+    assert_eq!(run_at(&file, Level::Functions), Outcome::Same);
 }

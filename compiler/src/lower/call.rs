@@ -1567,17 +1567,27 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The name of the function or the class of the builtins that `func`
     /// reads. `None` when `func` reads neither. A method through its type,
     /// as `float.hex`, is a function of the builtins for the checker, and
-    /// `func` has to be a name.
+    /// `func` has to be a name. The checker gives `exit` and `quit` the
+    /// type `_sitebuiltins.Quitter`, and the prelude defines both as
+    /// functions.
     pub(super) fn builtin_name(&self, func: &ast::Expr) -> Option<String> {
-        if !func.is_name_expr() {
-            return None;
+        self.builtin_name_of(func.as_name_expr()?)
+    }
+
+    /// The name of the function or the class of the builtins that `name`
+    /// reads, as [`Self::builtin_name`] gives it.
+    pub(super) fn builtin_name_of(&self, name: &ast::ExprName) -> Option<String> {
+        let db = self.model().db();
+        match expr_shape(self.model(), name)? {
+            Shape::Function(def) => is_builtins(db, def.file).then_some(def.name),
+            Shape::Class(class) => is_builtins(db, class.file).then_some(class.name),
+            Shape::Instance(class, _)
+                if class.name == "Quitter" && is_site_builtins(db, class.file) =>
+            {
+                Some(name.id.to_string())
+            }
+            _ => None,
         }
-        let (name, file) = match expr_shape(self.model(), func)? {
-            Shape::Function(def) => (def.name, def.file),
-            Shape::Class(class) => (class.name, class.file),
-            _ => return None,
-        };
-        is_builtins(self.model().db(), file).then_some(name)
     }
 }
 
@@ -1613,6 +1623,13 @@ pub(super) fn one_arg<'c>(call: &'c ast::ExprCall, what: &str) -> Result<&'c ast
 /// Returns `true` if `file` is the `builtins` module, `false` otherwise.
 pub(super) fn is_builtins(db: &dyn Db, file: File) -> bool {
     is_module(db, file, KnownModule::Builtins)
+}
+
+/// Returns `true` if `file` is the module `_sitebuiltins` of typeshed,
+/// `false` otherwise.
+fn is_site_builtins(db: &dyn Db, file: File) -> bool {
+    let resolver_file = db.program_file(file).resolver_file(db);
+    file_to_module(db, resolver_file).is_some_and(|m| m.name(db).as_str() == "_sitebuiltins")
 }
 
 /// Returns `true` if `file` is the module `known`, `false` otherwise.
