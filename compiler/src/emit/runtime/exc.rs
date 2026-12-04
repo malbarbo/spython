@@ -8,9 +8,9 @@ use wasm_encoder::{
 };
 
 use crate::cpython::{
-    Class, DURING_HANDLING, FLUSH_FAILED, FLUSH_FAILED_EXIT, MORE_TIME, MORE_TIMES, Message,
-    OS_ERRORS, RAISED_BEFORE_TESTS, RECURSION_LIMIT, RECURSIVE_CUTOFF, REPEATED, TRACEBACK,
-    exception::last_line,
+    Class, DURING_HANDLING, EXITED_BEFORE_TESTS, FLUSH_FAILED, FLUSH_FAILED_EXIT, MORE_TIME,
+    MORE_TIMES, Message, OS_ERRORS, RAISED_BEFORE_TESTS, RECURSION_LIMIT, RECURSIVE_CUTOFF,
+    REPEATED, TRACEBACK, exception::last_line,
 };
 use crate::emit::module::{
     FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TagIdx, TypeIdx,
@@ -151,8 +151,23 @@ pub(in crate::emit) struct Raisable {
     pub limit: i32,
     /// `last_line(e: Raisable) -> str`.
     pub last_line: FuncIdx,
+    /// What the end of the program needs of `SystemExit`, when the program
+    /// creates one.
+    pub exit: Option<SystemExit>,
     /// The function `new_C(text: str | None) -> Raisable` of each class.
     pub news: BTreeMap<Class, FuncIdx>,
+}
+
+/// What [`Exceptions::link`] needs of `SystemExit`.
+pub(in crate::emit) struct SystemExit {
+    /// The ids of the classes that descend from `SystemExit`, from the
+    /// first to the last.
+    pub ids: (i32, i32),
+    /// The struct of `SystemExit`.
+    pub ty: TypeIdx,
+    /// `exit_code(e: SystemExit) -> tuple[int, str]`, whose tuple comes as
+    /// an `i32` and a `str`.
+    pub code: FuncIdx,
 }
 
 impl Exceptions {
@@ -241,6 +256,7 @@ impl Exceptions {
             context,
             limit,
             last_line,
+            exit,
             news,
         } = raisable;
         self.news = news;
@@ -360,6 +376,9 @@ impl Exceptions {
             .local_get(e)
             .ref_cast(ty.heap_type(), false)
             .local_set(object);
+        if let Some(exit) = exit {
+            self.system_exit(m, (&mut f, object, ty), host, str, exit);
+        }
         let listed = f.block(BlockType::Empty);
         let contexts = f.loop_(BlockType::Empty);
         f.ins().local_get(object);
@@ -480,6 +499,71 @@ impl Exceptions {
             let caught = add_caught(m, str, (ty, limit, last_line), (self.tag, tests, capture));
             m.define(tests.caught, caught);
         }
+    }
+
+    /// Ends the program with the exit code of the exception in `object`, an
+    /// object of `root`, when the exception is a `SystemExit`. The text
+    /// that `exit_code` gives goes to the standard error, and a file with
+    /// doctests writes that it exited before them, with 1, as the runner of
+    /// the engine does.
+    fn system_exit(
+        &self,
+        m: &mut ModuleState,
+        (f, object, root): (&mut FuncState, LocalIdx, TypeIdx),
+        host: &Host,
+        str: &mut StrRepr,
+        exit: SystemExit,
+    ) {
+        let SystemExit {
+            ids: (lo, hi),
+            ty,
+            code,
+        } = exit;
+        let exit_code = f.local(ValType::I32);
+        // The results of a function that gives a tuple have the types of
+        // locals, and a local of a `str` may be null.
+        let text = f.local(str.val_type(true));
+        f.ins()
+            .local_get(object)
+            .struct_get(root, 0)
+            .i32_const(lo)
+            .i32_sub()
+            .i32_const(hi - lo)
+            .i32_le_u();
+        f.if_(BlockType::Empty);
+        // A limit of `spython` in the `str` of the code ends the program in
+        // place of the exit.
+        let done = f.block(BlockType::Empty);
+        let caught = f.block(BlockType::Result(PAYLOAD));
+        f.try_table(BlockType::Empty, self.tag, caught);
+        f.ins()
+            .local_get(object)
+            .ref_cast(ty.heap_type(), false)
+            .call(code)
+            .local_set(text)
+            .local_set(exit_code);
+        f.end();
+        f.br(done);
+        f.end();
+        f.ins().i32_const(-1).call(self.uncaught).unreachable();
+        f.end();
+        f.ins()
+            .call(host.flush)
+            .drop()
+            .call(host.to_stderr)
+            .local_get(text)
+            .ref_as_non_null();
+        str.write(f);
+        if let Some(tests) = &self.tests {
+            f.ins().global_get(tests.running).i32_eqz();
+            f.if_(BlockType::Empty);
+            str.literal(m, f, EXITED_BEFORE_TESTS);
+            str.write(f);
+            f.ins().i32_const(1).local_set(exit_code);
+            f.end();
+        }
+        f.ins().local_get(exit_code).call(self.exit).unreachable();
+        f.end();
     }
 
     fn tests(&self) -> &Tests {

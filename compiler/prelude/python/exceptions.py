@@ -1,7 +1,7 @@
 """The builtin exceptions, which follow the classes of CPython 3.13.
 
-The builtins have more classes. An exception group, `KeyboardInterrupt` and `SystemExit` do not
-end the program with the usual traceback, `SyntaxError` and the classes that derive from it write
+The builtins have more classes. An exception group and `KeyboardInterrupt` do not end the
+program with the usual traceback, `SyntaxError` and the classes that derive from it write
 the place of the error, and the three errors of Unicode take five arguments."""
 
 from __spython_prelude__.format import default_repr
@@ -38,6 +38,22 @@ class BaseException(Raisable):
 
 class GeneratorExit(BaseException):
     pass
+
+
+class SystemExit(BaseException):
+    """The exception that ends the program with the exit code of `code`. The compiler calls the
+    `__init__` after it fills `args`, as `SystemExit_init` of CPython runs."""
+
+    code: object
+
+    def __init__(self, *args: object) -> None:
+        self.args = args
+        if len(args) == 0:
+            self.code = None
+        elif len(args) == 1:
+            self.code = args[0]
+        else:
+            self.code = args
 
 
 class Exception(BaseException):
@@ -304,3 +320,19 @@ def last_line(e: Raisable) -> str:
     if text == "":
         return name
     return name + ": " + text
+
+
+def exit_code(e: SystemExit) -> tuple[int, str]:
+    """The exit code of `e`, which nothing caught, and the text that the program writes to the
+    standard error, as `_Py_HandleSystemExit` of CPython gives them. Linux keeps the low 8 bits of
+    an `int`, and a `str` that raises leaves the line empty."""
+    code = e.code
+    if code is None:
+        return 0, ""
+    if isinstance(code, int):
+        return code % 256, ""
+    try:
+        text = str(code)
+    except:
+        text = ""
+    return 1, text + "\n"

@@ -54,6 +54,9 @@ pub(crate) const MORE_TIMES: &str = " more times]\n";
 /// What the runner of the doctests writes after the traceback of a file
 /// that raises before its tests run.
 pub(crate) const RAISED_BEFORE_TESTS: &str = "The file raised an exception before its tests ran.\n";
+/// What the runner of the doctests writes after the text of a `SystemExit`
+/// that ends a file before its tests run.
+pub(crate) const EXITED_BEFORE_TESTS: &str = "The file exited before its tests ran.\n";
 
 /// The line before the error of the flush of `sys.stdout` at the exit.
 pub(crate) const FLUSH_FAILED: &str = "Exception ignored on flushing sys.stdout:\n";

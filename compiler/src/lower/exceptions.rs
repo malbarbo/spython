@@ -11,7 +11,9 @@ use super::class::{Method, generated_call, param, widen};
 use super::{HeldNode, Lowering, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{Binding, Check, ClassId, Expr, FuncId, LogicOp, Place, Raising, Rep, Site, Stmt};
+use crate::ir::{
+    Binding, Check, ClassId, Expr, FuncId, LogicOp, Place, Raising, Rep, Site, Stmt, VarId,
+};
 
 impl<'a> Lowering<'a, '_> {
     /// What the emitter needs of `exceptions.py` to raise an exception of
@@ -27,8 +29,28 @@ impl<'a> Lowering<'a, '_> {
             root: self.raisable(),
             limit: self.exception_class(Class::Limit),
             last_line,
+            exit: None,
             news,
         })
+    }
+
+    /// `SystemExit` together with `exit_code` of `exceptions.py`, once the
+    /// program creates an exception of a class that descends from
+    /// `SystemExit`, and `None` before.
+    pub(super) fn system_exit(&self) -> Result<Option<(ClassId, FuncId)>, Error> {
+        let unit = self.prelude_unit("exceptions").expect("exceptions.py");
+        let Some(class) = self.existing_copy(unit, "SystemExit") else {
+            return Ok(None);
+        };
+        let created: Vec<ClassId> = self.classes.borrow().instantiated.iter().copied().collect();
+        if !created
+            .into_iter()
+            .any(|object| self.descends(object, class))
+        {
+            return Ok(None);
+        }
+        let code = self.prelude_named("exceptions", "exit_code")?;
+        Ok(Some((class, code.expect("exit_code in exceptions.py"))))
     }
 
     /// The class of `exceptions.py` of the prelude that `class` names.
@@ -427,7 +449,10 @@ impl<'a> Lowering<'a, '_> {
     fn object_without_init(&self, class: ClassId, args: Expr) -> Expr {
         let mut stmts = Vec::new();
         let object = self.hold(&mut stmts, Expr::Empty(class));
-        stmts.push(self.set_args(class, read(object), args));
+        stmts.push(match self.copy_init(class) {
+            Some(init) => Stmt::Expr(self.init_call(init, read(object), args)),
+            None => self.set_args(class, read(object), args),
+        });
         stmts.extend(self.class_values(class, || read(object)));
         Expr::block(stmts, read(object))
     }
@@ -537,10 +562,67 @@ impl<'a> Lowering<'a, '_> {
     /// its `args`.
     pub(super) fn new_with_args(&self, class: ClassId, args: Expr) -> Expr {
         self.classes.borrow_mut().instantiated.insert(class);
-        Expr::New {
-            class,
-            fields: vec![args],
+        match self.copy_init(class) {
+            Some(init) => Expr::Call {
+                func: self.copy_new(class, init),
+                order: None,
+                args: vec![args],
+                rep: Rep::Object(class),
+                site: None,
+                check: None,
+            },
+            None => Expr::New {
+                class,
+                fields: vec![args],
+            },
         }
+    }
+
+    /// The `__init__` of `exceptions.py` that a new object of `class` runs
+    /// with the tuple of its arguments, as `SystemExit_init` of CPython
+    /// runs. `None` when the nearest `__init__` is the one of `Raisable`,
+    /// which keeps `args` alone, or one of the program.
+    fn copy_init(&self, class: ClassId) -> Option<FuncId> {
+        let (owner, _) = self.classes.borrow().find_method(class, "__init__")?;
+        if owner == self.raisable() || self.copy_file(owner).is_none() {
+            return None;
+        }
+        Some(self.method(owner, "__init__")?.func())
+    }
+
+    /// The call of `init`, an `__init__` of `exceptions.py`, on `object`
+    /// with `args`, the tuple of the arguments.
+    fn init_call(&self, init: FuncId, object: Expr, args: Expr) -> Expr {
+        let self_rep = *(self.funcs.borrow().get(init).params.first()).expect("a method has self");
+        generated_call(
+            init,
+            vec![widen(object, self_rep), args],
+            Rep::None,
+            Site::NONE,
+        )
+    }
+
+    /// The function that creates an object of `class` from the tuple of its
+    /// arguments, which runs `init`, the `__init__` of `exceptions.py` of
+    /// the class.
+    fn copy_new(&self, class: ClassId, init: FuncId) -> FuncId {
+        if let Some(func) = self.copy_news.borrow().get(&class) {
+            return *func;
+        }
+        let tuple = Rep::Object(self.uniform_copy());
+        let object = Rep::Object(class);
+        let func = self.reserve_quiet(vec![tuple], object);
+        self.copy_news.borrow_mut().insert(class, func);
+        let body = vec![
+            Stmt::Assign {
+                targets: vec![Place::Local(VarId::new(1))],
+                value: Expr::Empty(class),
+            },
+            Stmt::Expr(self.init_call(init, param(1, object), param(0, tuple))),
+            Stmt::Return(Some(param(1, object))),
+        ];
+        self.define_with(func, false, &[object], body);
+        func
     }
 
     /// Returns `true` if `class` is `KeyError` or descends from it, `false`
@@ -675,10 +757,7 @@ impl<'a> Lowering<'a, '_> {
             .expect("a str as a uniform value");
         let new = |items: Vec<Expr>| {
             let args = self.copy_of_items(tuple, items);
-            let new = Expr::New {
-                class: object,
-                fields: vec![args],
-            };
+            let new = self.new_with_args(object, args);
             let new = self
                 .coerce(new, Rep::Object(root))
                 .expect("an exception as a Raisable");

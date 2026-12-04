@@ -134,6 +134,12 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
                 .index
         })
     };
+    debug_assert!(
+        (program.raising.exit).is_none_or(|(_, code)| {
+            (program.funcs.get(code.index())).is_some_and(|func| func.spread.is_some())
+        }),
+        "exit_code gives its tuple as values of the wasm"
+    );
     reprs.link_exceptions(&mut m, &host, &program.raising, |func| {
         index(Some(func)).expect("a function")
     });

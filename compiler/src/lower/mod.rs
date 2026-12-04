@@ -139,6 +139,7 @@ pub(crate) fn lower(
         ops: RefCell::new(Vec::new()),
         raises: Cell::new(false),
         exception_news: RefCell::new(HashMap::new()),
+        copy_news: RefCell::new(HashMap::new()),
         arg_str: Cell::new(None),
         cached_exceptions: RefCell::default(),
         set_use: Cell::new(None),
@@ -161,7 +162,7 @@ pub(crate) fn lower(
         .borrow_mut()
         .extend(global_names(suite).into_iter().map(str::to_owned));
     lowering.declare_vars(&Bindings::of(suite))?;
-    let raising = lowering.emitted_exceptions()?;
+    let mut raising = lowering.emitted_exceptions()?;
     let body = lowering.body(suite)?;
     let tests = match &lowering.tests {
         Some(_) => Some(lowering.tests_driver()?),
@@ -202,7 +203,14 @@ pub(crate) fn lower(
         let tuple_eqs = lowering.declare_tuple_eqs()?;
         let late = lowering.define_late()?;
         lowering.lower_queue(&mut funcs)?;
+        // The code of the round may create the first `SystemExit`, and the
+        // next round lowers `exit_code`.
+        let exits = raising.exit.is_none() && {
+            raising.exit = lowering.system_exit()?;
+            raising.exit.is_some()
+        };
         if !resolved
+            && !exits
             && !eqs
             && !tuple_eqs
             && !late
@@ -565,6 +573,10 @@ struct Lowering<'a, 'db> {
     /// The function that creates an exception of each class of
     /// `exceptions.py` that the program raises, by the class.
     exception_news: RefCell<HashMap<ClassId, FuncId>>,
+    /// The function that creates an object of each class whose nearest
+    /// `__init__` is one of `exceptions.py` other than the one of
+    /// `Raisable`, from the tuple of its arguments.
+    copy_news: RefCell<HashMap<ClassId, FuncId>>,
     /// The function that every call of `arg_str` of the intrinsics calls,
     /// after the first call.
     arg_str: Cell<Option<FuncId>>,

@@ -340,7 +340,7 @@ fn a_print_after_an_os_error_of_a_write_goes_on() {
 
 #[test]
 fn a_try_refuses_these_classes() {
-    for class in ["SystemExit", "KeyboardInterrupt", "type(ValueError())"] {
+    for class in ["KeyboardInterrupt", "type(ValueError())"] {
         assert_eq!(
             unsupported(&formatdoc! {"
                 try:

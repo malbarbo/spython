@@ -51,6 +51,10 @@ pub(crate) struct Raising {
     pub limit: ClassId,
     /// `last_line(e: Raisable) -> str`, the last line of the traceback.
     pub last_line: FuncId,
+    /// `SystemExit` together with `exit_code(e: SystemExit) -> tuple[int,
+    /// str]`, for a program that creates an exception of a class that
+    /// descends from `SystemExit`.
+    pub exit: Option<(ClassId, FuncId)>,
     /// The function that creates an exception of each class that the
     /// emitter raises, by the class. It takes the text of the argument, or
     /// `None` for an exception without an argument.

@@ -15,7 +15,7 @@ use super::layout::Layout;
 use super::module::{
     Composite, FuncIdx, FuncState, GlobalIdx, Ins, Label, LocalIdx, ModuleState, TypeIdx,
 };
-use super::runtime::exc::{Exceptions, Raisable, STRUCT, Try};
+use super::runtime::exc::{Exceptions, Raisable, STRUCT, SystemExit, Try};
 use super::runtime::host::{Capture, Host};
 use crate::cpython::{Class, MATH_DOMAIN_ERROR, MEMORY_ERROR, Message, STR_INDEX_OUT_OF_RANGE};
 use crate::ir::{
@@ -1740,6 +1740,11 @@ impl Reprs {
             context: self.layout.context(raising.root),
             limit: self.layout.id(raising.limit),
             last_line: index(raising.last_line),
+            exit: (raising.exit).map(|(class, code)| SystemExit {
+                ids: self.layout.ids(class),
+                ty: self.layout.class(class),
+                code: index(code),
+            }),
             news: (raising.news.iter())
                 .map(|(class, func)| (*class, index(*func)))
                 .collect(),
