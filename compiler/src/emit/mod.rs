@@ -17,7 +17,7 @@ use crate::ir::{
     ValueKind, VarId,
 };
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TypeIdx};
-use repr::{Reprs, Types};
+use repr::{OpenTry, Reprs, Types};
 use runtime::exc::STRUCT;
 use runtime::host::Host;
 
@@ -578,8 +578,7 @@ impl<'a> Emitter<'a> {
             Stmt::Bound { place, body } => self.bound_body(f, *place, body),
             Stmt::Reraise => {
                 let caught = *self.code.caught.last().expect("a raise in a handler");
-                f.ins().local_get(caught).ref_as_non_null();
-                self.reprs.reraise(f, self.code.site);
+                self.reraise(f, caught);
             }
             Stmt::Exit(code) => {
                 self.expr(f, code);
@@ -706,14 +705,27 @@ impl<'a> Emitter<'a> {
         self.body(f, body);
         self.code.exits.pop();
         self.reprs.end_try_body(f);
-        let caught = f.temp(self.reprs.caught_type());
-        self.reprs.catch(f, &open, caught, self.code.site);
+        let caught = self.catch(f, &open);
         self.unbind(f, place);
-        f.ins().local_get(caught).ref_as_non_null();
-        self.reprs.reraise(f, self.code.site);
+        self.reraise(f, caught);
         f.end();
         f.free(caught);
         self.unbind(f, place);
+    }
+
+    /// Closes the `else` of `open`, and returns a new temp that holds the
+    /// exception of its body. The handler comes next.
+    fn catch(&mut self, f: &mut FuncState, open: &OpenTry) -> LocalIdx {
+        let caught = f.temp(self.reprs.caught_type());
+        self.reprs.catch(f, open, caught, self.code.site);
+        caught
+    }
+
+    /// Raises again the exception in `caught`, whose traceback has the
+    /// frame of the code.
+    fn reraise(&mut self, f: &mut FuncState, caught: LocalIdx) {
+        f.ins().local_get(caught).ref_as_non_null();
+        self.reprs.reraise(f, self.code.site);
     }
 
     /// Returns `true` if a read of the variable at `place` may find that it
@@ -777,8 +789,7 @@ impl<'a> Emitter<'a> {
         self.body(f, body);
         self.reprs.end_try_body(f);
         self.body(f, else_);
-        let caught = f.temp(self.reprs.caught_type());
-        self.reprs.catch(f, &open, caught, self.code.site);
+        let caught = self.catch(f, &open);
         f.ins().local_get(caught);
         self.reprs.set_handled(f);
         self.code.caught.push(caught);
