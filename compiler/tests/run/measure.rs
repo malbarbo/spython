@@ -165,11 +165,23 @@ fn measure_doctest_raise() {
 /// `true`.
 fn doctest_run(name: &str, raise: bool) -> Duration {
     let example = if raise {
-        "    >>> f(1)\n    Traceback (most recent call last):\n    ...\n    ValueError: x\n"
+        indoc! {"
+            >>> f(1)
+            Traceback (most recent call last):
+            ...
+            ValueError: x
+        "}
     } else {
-        "    >>> f(0)\n    0\n"
+        indoc! {"
+            >>> f(0)
+            0
+        "}
     };
-    let examples = example.repeat(EXAMPLES);
+    let examples: String = example
+        .repeat(EXAMPLES)
+        .lines()
+        .map(|line| format!("    {line}\n"))
+        .collect();
     let source = formatdoc! {r#"
         def f(n: int) -> int:
             """
@@ -200,28 +212,51 @@ fn measure_try() {
         ("a call", "total = f(i)"),
         (
             "a call in a try",
-            "try:\n            total = f(i)\n        except ValueError:\n            total -= 1",
+            indoc! {"
+                try:
+                    total = f(i)
+                except ValueError:
+                    total -= 1"},
         ),
         (
             "a raise in the try",
-            "try:\n            raise ValueError('x')\n        except ValueError:\n            total += 1",
+            indoc! {"
+                try:
+                    raise ValueError('x')
+                except ValueError:
+                    total += 1"},
         ),
         (
             "a raise one call below",
-            "try:\n            total = below(0)\n        except ValueError:\n            total += 1",
+            indoc! {"
+                try:
+                    total = below(0)
+                except ValueError:
+                    total += 1"},
         ),
         (
             "a raise three calls below",
-            "try:\n            total = below(2)\n        except ValueError:\n            total += 1",
+            indoc! {"
+                try:
+                    total = below(2)
+                except ValueError:
+                    total += 1"},
         ),
         (
             "a KeyError of a dict",
-            "try:\n            total = d['k']\n        except KeyError:\n            total += 1",
+            indoc! {"
+                try:
+                    total = d['k']
+                except KeyError:
+                    total += 1"},
         ),
     ];
     let turns = u32::try_from(TURNS).expect("a count of turns in 32 bits");
     for (case, body) in loops {
         let name = format!("measure_try_{}", case.replace(' ', "_"));
+        // The body goes in a loop of a function, eight columns in.
+        let body = body.replace('\n', "\n        ");
+        let body = body.as_str();
         let empty = try_run(&format!("{name}_empty"), body, 0);
         let full = try_run(&name, body, TURNS);
         let ours = full.0.saturating_sub(empty.0) / turns;

@@ -351,7 +351,12 @@ fn a_try_refuses_finally_and_these_classes() {
     );
     for class in ["SystemExit", "KeyboardInterrupt", "type(ValueError())"] {
         assert_eq!(
-            unsupported(&format!("try:\n    pass\nexcept {class}:\n    pass\n")),
+            unsupported(&formatdoc! {"
+                try:
+                    pass
+                except {class}:
+                    pass
+            "}),
             "an except of this class",
             "{class}"
         );
@@ -550,7 +555,15 @@ fn a_bare_raise_raises_the_exception_of_the_handler_again() {
         ),
         (
             "a_bare_raise_of_the_module_raises_the_exception_again",
-            "try:\n    f(4)\nexcept ValueError:\n    try:\n        named(9)\n    except ValueError:\n        pass\n    raise",
+            indoc! {"
+                try:
+                    f(4)
+                except ValueError:
+                    try:
+                        named(9)
+                    except ValueError:
+                        pass
+                    raise"},
         ),
     ] {
         same_as_cpython(
@@ -615,8 +628,13 @@ fn a_bare_raise_raises_the_exception_of_the_handler_again() {
 #[test]
 fn a_bare_raise_outside_a_handler_is_unsupported() {
     for source in [
-        "raise\n",
-        "def f() -> None:\n    raise\n",
+        indoc! {"
+            raise
+        "},
+        indoc! {"
+            def f() -> None:
+                raise
+        "},
         indoc! {"
             try:
                 pass
