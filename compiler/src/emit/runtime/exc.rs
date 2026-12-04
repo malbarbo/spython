@@ -44,6 +44,12 @@ pub(in crate::emit) struct Try {
     done: Label,
 }
 
+impl Try {
+    pub(in crate::emit) fn done(&self) -> Label {
+        self.done
+    }
+}
+
 pub(in crate::emit) struct Exceptions {
     /// `(struct (field $site i32) (field $next (ref null $Frame)))`, a
     /// frame of the traceback, from the innermost one.

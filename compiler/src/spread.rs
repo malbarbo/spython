@@ -29,11 +29,14 @@ pub(crate) fn spread(program: &mut Program) {
         .collect();
     let returns: Vec<Vec<Shape>> = (program.funcs.iter_mut().zip(&forms))
         .map(|(func, form)| {
-            let mut returns = Returns(Vec::new());
+            let mut returns = Returns {
+                shapes: Vec::new(),
+                finally: 0,
+            };
             if form.is_some() {
                 returns.body(&mut func.body);
             }
-            returns.0
+            returns.shapes
         })
         .collect();
     // The functions whose form may narrow when the form of each one does.
@@ -199,13 +202,30 @@ impl Shape {
 }
 
 /// The shape of the value of each `return` of a function, and
-/// [`Shape::Other`] for a `return` with no value.
-struct Returns(Vec<Shape>);
+/// [`Shape::Other`] for a `return` with no value or inside the body of a
+/// [`Stmt::Finally`], which keeps its value in a local while the cleanup
+/// runs.
+struct Returns {
+    shapes: Vec<Shape>,
+    /// The number of [`Stmt::Finally`] around the statement.
+    finally: usize,
+}
 
 impl Visit for Returns {
     fn stmt(&mut self, stmt: &mut Stmt) {
-        if let Stmt::Return(value) = stmt {
-            self.0.push(value.as_ref().map_or(Shape::Other, Shape::of));
+        match stmt {
+            Stmt::Return(value) => self.shapes.push(match value {
+                Some(value) if self.finally == 0 => Shape::of(value),
+                _ => Shape::Other,
+            }),
+            Stmt::Finally { body, cleanup } => {
+                self.finally += 1;
+                self.body(body);
+                self.finally -= 1;
+                self.body(cleanup);
+                return;
+            }
+            _ => {}
         }
         stmt.walk(self);
     }

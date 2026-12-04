@@ -45,7 +45,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("exit_l0_print", Unsupported, "part 7h"),
     ("fact13", Differs, "slice 8"),
     ("finally_break", Unsupported, "part 7h"),
-    ("finally_return", Unsupported, "part 7h"),
     (
         "format_runtime_attr",
         Unsupported,

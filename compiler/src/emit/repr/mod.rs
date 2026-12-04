@@ -74,6 +74,14 @@ pub struct OpenTry {
     top: Option<LocalIdx>,
 }
 
+impl OpenTry {
+    /// The label of the block that ends after the handler, where a jump
+    /// from the body goes past the handler.
+    pub fn done(&self) -> Label {
+        self.labels.done()
+    }
+}
+
 pub(crate) struct Reprs {
     int: IntRepr,
     float: FloatRepr,

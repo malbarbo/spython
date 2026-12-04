@@ -240,10 +240,26 @@ fn a_bare_raise_in_a_finally_is_refused() {
     );
 }
 
-/// A `return`, a `break` or a `continue` that leaves a `try` with
-/// `finally` stays refused.
+/// A `break` or a `continue` that leaves a `try` with `finally`, and a
+/// `return`, a `break` or a `continue` in a `finally`, stay refused.
 #[test]
 fn a_jump_out_of_a_finally_is_refused() {
+    for jump in ["break", "continue"] {
+        let source = formatdoc! {"
+            for _ in range(2):
+                try:
+                    {jump}
+                finally:
+                    pass
+        "};
+        assert_eq!(
+            unsupported_at(&source),
+            (
+                "a break or a continue in a try with finally".to_owned(),
+                jump
+            )
+        );
+    }
     for jump in ["return", "break", "continue"] {
         let source = formatdoc! {"
             def f() -> None:
@@ -256,21 +272,171 @@ fn a_jump_out_of_a_finally_is_refused() {
         assert_eq!(
             unsupported_at(&source),
             (
-                "a return, a break or a continue in a try with finally".to_owned(),
+                "a return, a break or a continue in a finally".to_owned(),
                 jump
             )
         );
     }
-    assert_eq!(
-        unsupported(indoc! {"
-            def f() -> None:
+}
+
+/// A `return` from the body, from a handler and from the `else` runs the
+/// `finally` once, with the value of the `return` computed before it.
+#[test]
+fn a_return_runs_the_finally() {
+    same_as_cpython(
+        "a_return_runs_the_finally",
+        indoc! {"
+            def value(n: int) -> int:
+                print('value', n)
+                return n
+
+
+            def f(n: int) -> int:
                 try:
-                    for _ in range(2):
-                        return
+                    if n == 0:
+                        return value(10)
+                    x = 10 // (n - 1)
+                except ZeroDivisionError:
+                    return value(20)
+                else:
+                    if x > 5:
+                        return value(30)
                 finally:
+                    print('finally', n)
+                print('after', n)
+                return value(40)
+
+
+            def g(n: int) -> None:
+                try:
+                    for i in range(n):
+                        if i == 2:
+                            return
+                        print('g', i)
+                finally:
+                    print('finally g')
+
+
+            def h(s: str) -> str:
+                try:
+                    return s
+                finally:
+                    s = s + '!'
+
+
+            for n in range(4):
+                print(f(n))
+            g(5)
+            g(1)
+            print(h('a'))
+        "},
+    );
+}
+
+/// A `return` from inside two `finally` runs both, from the innermost
+/// one, and the handler on the way gives back the handled exception, so
+/// the last exception has no context.
+#[test]
+fn a_return_runs_the_outer_finally_too() {
+    same_as_cpython(
+        "a_return_runs_the_outer_finally_too",
+        indoc! {"
+            def f(n: int) -> str:
+                try:
+                    try:
+                        raise ValueError(n)
+                    except ValueError as e:
+                        try:
+                            return f'inner {e}'
+                        finally:
+                            print('finally 1')
+                    finally:
+                        print('finally 2')
+                finally:
+                    print('finally 3')
+
+
+            def g() -> int:
+                try:
                     pass
-        "}),
-        "a return, a break or a continue in a try with finally"
+                finally:
+                    try:
+                        print('in the cleanup')
+                    finally:
+                        print('cleanup of the cleanup')
+                try:
+                    return 1
+                finally:
+                    try:
+                        print('second cleanup')
+                    finally:
+                        print('cleanup of the second cleanup')
+
+
+            print(f(1))
+            print(g())
+            raise KeyError('after')
+        "},
+    );
+}
+
+/// A `return` of a tuple from inside a `finally` gives the tuple.
+#[test]
+fn a_return_of_a_tuple_runs_the_finally() {
+    same_as_cpython(
+        "a_return_of_a_tuple_runs_the_finally",
+        indoc! {"
+            def f(n: int) -> tuple[int, str]:
+                try:
+                    if n > 0:
+                        return n, 'positive'
+                finally:
+                    print('finally', n)
+                return 0, 'zero'
+
+
+            a, b = f(1)
+            print(a, b)
+            print(f(0))
+        "},
+    );
+}
+
+/// An exception of the `finally` drops the `return`, and the function
+/// leaves its frame once, so the recursion reaches the same depth again.
+#[test]
+fn an_exception_of_a_finally_drops_the_return() {
+    same_as_cpython(
+        "an_exception_of_a_finally_drops_the_return",
+        indoc! {"
+            def f(n: int) -> int:
+                try:
+                    return n
+                finally:
+                    if n < 0:
+                        raise ValueError(n)
+
+
+            def deep(n: int) -> int:
+                return deep(n + 1) + 1
+
+
+            for n in [1, -1]:
+                try:
+                    print(f(n))
+                except ValueError as e:
+                    print('caught', e)
+            for _ in range(500):
+                try:
+                    f(-1)
+                except ValueError:
+                    pass
+            for _ in range(2):
+                try:
+                    deep(0)
+                except RecursionError as e:
+                    print(e)
+        "},
     );
 }
 

@@ -209,6 +209,8 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
             loops: Vec::new(),
             caught: Vec::new(),
             exits: Vec::new(),
+            cleanups: Vec::new(),
+            returned: None,
             vars: Vec::new(),
             target: None,
             chain: None,
@@ -288,10 +290,16 @@ struct Code {
     /// The local that holds the exception of each handler that encloses the
     /// current statement.
     caught: Vec<LocalIdx>,
-    /// What each [`Stmt::Bound`], each handler and each cleanup of a
-    /// [`Stmt::Finally`] that encloses the current statement does at its
-    /// exits, with the number of loops around it.
+    /// What each [`Stmt::Bound`], each handler, and each body and cleanup
+    /// of a [`Stmt::Finally`] that encloses the current statement does at
+    /// its exits, with the number of loops around it.
     exits: Vec<(Exit, usize)>,
+    /// Each [`Stmt::Finally`] that encloses the current statement, from the
+    /// outermost one.
+    cleanups: Vec<Cleanup>,
+    /// The local that holds the value of a `return` while a cleanup runs,
+    /// once a `return` leaves one.
+    returned: Option<LocalIdx>,
     /// The local that holds the object of the [`Stmt::UpdateField`] that
     /// the emitter is in.
     target: Option<LocalIdx>,
@@ -307,15 +315,36 @@ struct Code {
     env: Option<(LocalIdx, TypeIdx, u32)>,
 }
 
-/// What the emitter does at an exit of a [`Stmt::Bound`], of a handler or
-/// of a cleanup.
+/// What the emitter does at an exit of a [`Stmt::Bound`], of a handler, or
+/// of the body or the cleanup of a [`Stmt::Finally`].
 #[derive(Clone, Copy)]
 enum Exit {
     /// Takes the value of the variable at the place.
     Unbind(Place),
     /// Gives back the handled exception that the local holds.
     Handled(LocalIdx),
+    /// Jumps to the cleanup of the [`Stmt::Finally`] at the place among
+    /// [`Code::cleanups`], which runs the outer exits after it.
+    Finally(usize),
 }
+
+/// The state of a [`Stmt::Finally`] whose body the emitter is in.
+struct Cleanup {
+    /// The local that tells which exit of the body runs the cleanup, as
+    /// [`WHICH_END`], [`WHICH_RAISE`] and [`WHICH_RETURN`] say.
+    which: LocalIdx,
+    /// The label of the block that ends where the cleanup starts.
+    start: Label,
+    /// Whether a `return` leaves the body.
+    returns: bool,
+}
+
+/// The value of [`Cleanup::which`] at the end of the body.
+const WHICH_END: i32 = 0;
+/// The value of [`Cleanup::which`] when the body raises.
+const WHICH_RAISE: i32 = 1;
+/// The value of [`Cleanup::which`] at a `return` from the body.
+const WHICH_RETURN: i32 = 2;
 
 struct Loop {
     break_: Label,
@@ -399,6 +428,8 @@ impl<'a> Emitter<'a> {
             loops: Vec::new(),
             caught: Vec::new(),
             exits: Vec::new(),
+            cleanups: Vec::new(),
+            returned: None,
             vars,
             target: None,
             chain: None,
@@ -522,11 +553,15 @@ impl<'a> Emitter<'a> {
                     (Some(value), None) => self.expr(f, value),
                     (None, _) => {}
                 }
-                self.run_exits(f, 0);
-                if self.code.site.is_some() {
-                    self.reprs.leave(f);
+                if self.innermost_finally().is_none() {
+                    self.run_exits(f, 0);
+                    self.return_(f);
+                } else {
+                    if let Some(returned) = self.returned(f) {
+                        f.ins().local_set(returned);
+                    }
+                    self.leave_function(f);
                 }
-                f.ins().return_();
             }
             Stmt::Switch {
                 value,
@@ -676,6 +711,55 @@ impl<'a> Emitter<'a> {
         self.run_exits(f, from.map_or(0, |i| i + 1));
     }
 
+    /// Returns the value on the stack, as the last exit of a `return`.
+    fn return_(&mut self, f: &mut FuncState) {
+        if self.code.site.is_some() {
+            self.reprs.leave(f);
+        }
+        f.ins().return_();
+    }
+
+    /// The local that keeps the value of a `return` while a cleanup runs,
+    /// and `None` for a function whose result has no value.
+    fn returned(&mut self, f: &mut FuncState) -> Option<LocalIdx> {
+        let func = self.program_func(self.code.func.expect("a return in a function"));
+        assert!(
+            func.spread.is_none(),
+            "a function that spreads its tuple returns outside a finally"
+        );
+        let ty = self.reprs.local_type(func.ret)?;
+        Some(*self.code.returned.get_or_insert_with(|| f.local(ty)))
+    }
+
+    /// The place among [`Code::exits`] of the innermost [`Exit::Finally`].
+    fn innermost_finally(&self) -> Option<usize> {
+        (self.code.exits.iter()).rposition(|(exit, _)| matches!(exit, Exit::Finally(_)))
+    }
+
+    /// Does what each exit of a `return` whose value is in
+    /// [`Code::returned`] does, up to the innermost cleanup, and jumps to
+    /// it. Out of every cleanup, it returns the value.
+    fn leave_function(&mut self, f: &mut FuncState) {
+        let Some(at) = self.innermost_finally() else {
+            self.run_exits(f, 0);
+            if let Some(returned) = self.code.returned {
+                let func = self.program_func(self.code.func.expect("a return in a function"));
+                self.reprs.load(f, func.ret, returned);
+            }
+            self.return_(f);
+            return;
+        };
+        self.run_exits(f, at + 1);
+        let Some(&(Exit::Finally(index), _)) = self.code.exits.get(at) else {
+            unreachable!("a finally among the exits");
+        };
+        let cleanup = (self.code.cleanups.get_mut(index)).expect("a cleanup of a finally");
+        cleanup.returns = true;
+        let (which, start) = (cleanup.which, cleanup.start);
+        f.ins().i32_const(WHICH_RETURN).local_set(which);
+        f.br(start);
+    }
+
     /// Does what each exit from `from` on does, from the innermost one.
     fn run_exits(&mut self, f: &mut FuncState, from: usize) {
         for i in (from..self.code.exits.len()).rev() {
@@ -692,6 +776,7 @@ impl<'a> Emitter<'a> {
                 f.ins().local_get(saved);
                 self.reprs.set_handled(f);
             }
+            Exit::Finally(_) => unreachable!("an exit stops at a finally"),
         }
     }
 
@@ -809,19 +894,34 @@ impl<'a> Emitter<'a> {
     }
 
     /// The `try_table` of the body catches its exception, which the cleanup
-    /// handles as a handler does. `which` tells the exit of the body, 1 for
-    /// an exception and 0 for the end, and the cleanup runs once for both.
-    /// An exception of a limit goes on at once, since a `return` in the
-    /// cleanup would drop it.
+    /// handles as a handler does. A `return` from the body jumps to the
+    /// cleanup with its value in [`Code::returned`]. `which` tells the exit
+    /// of the body, and the cleanup runs once for every exit. Each exit
+    /// that the body takes goes on after the cleanup. An exception of a
+    /// limit goes on at once, since a `return` in the cleanup would drop
+    /// it.
     fn finally(&mut self, f: &mut FuncState, body: &[Stmt], cleanup: &[Stmt]) {
         let saved = f.temp(CAUGHT);
         self.reprs.handled(f);
         f.ins().local_set(saved);
         let which = f.temp(ValType::I32);
         let open = self.reprs.begin_try(f, true);
+        let index = self.code.cleanups.len();
+        self.code.cleanups.push(Cleanup {
+            which,
+            start: open.done(),
+            returns: false,
+        });
+        (self.code.exits).push((Exit::Finally(index), self.code.loops.len()));
         self.body(f, body);
+        self.code.exits.pop();
+        let state = self
+            .code
+            .cleanups
+            .pop()
+            .expect("the cleanup of the finally");
         self.reprs.end_try_body(f);
-        f.ins().i32_const(0).local_set(which);
+        f.ins().i32_const(WHICH_END).local_set(which);
         let caught = self.catch(f, &open);
         self.is_limit(f, caught);
         f.if_(BlockType::Empty);
@@ -829,13 +929,19 @@ impl<'a> Emitter<'a> {
         f.end();
         f.ins().local_get(caught);
         self.reprs.set_handled(f);
-        f.ins().i32_const(1).local_set(which);
+        f.ins().i32_const(WHICH_RAISE).local_set(which);
         f.end();
         (self.code.exits).push((Exit::Handled(saved), self.code.loops.len()));
         self.body(f, cleanup);
         self.code.exits.pop();
         self.exit(f, Exit::Handled(saved));
-        f.ins().local_get(which);
+        if state.returns {
+            f.ins().local_get(which).i32_const(WHICH_RETURN).i32_eq();
+            f.if_(BlockType::Empty);
+            self.leave_function(f);
+            f.end();
+        }
+        f.ins().local_get(which).i32_const(WHICH_RAISE).i32_eq();
         f.if_(BlockType::Empty);
         self.reraise(f, caught);
         f.end();

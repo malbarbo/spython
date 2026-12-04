@@ -202,7 +202,8 @@ const TURNS: usize = 1_000_000;
 /// nanoseconds per turn. The time of a run with no turns, which is the
 /// start of the program, comes out of each. The first loop calls a
 /// function without a `try`, the second calls it inside a `try` that
-/// catches nothing, and the third inside a `try` with `finally`. The other
+/// catches nothing, and the third inside a `try` with `finally`. The fourth
+/// calls a function that returns from a `try` with `finally`. The other
 /// loops catch a `ValueError` that the body raises, that a function raises
 /// one call or three calls below the body, and a `KeyError` of a `dict`.
 #[test]
@@ -226,6 +227,7 @@ fn measure_try() {
                 finally:
                     pass"},
         ),
+        ("a return from a try with finally", "total = g(i)"),
         (
             "a raise in the try",
             indoc! {"
@@ -283,6 +285,13 @@ fn try_run(name: &str, body: &str, turns: usize) -> (Duration, Duration) {
     let source = formatdoc! {"
         def f(n: int) -> int:
             return n + 1
+
+
+        def g(n: int) -> int:
+            try:
+                return n + 1
+            finally:
+                pass
 
 
         def below(n: int) -> int:
