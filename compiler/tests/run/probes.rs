@@ -40,7 +40,7 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("enum_mixed", Unsupported, "left out of slice 7"),
     ("exc_args", Rejected, "the checker rejects it"),
     ("exc_during_handling", Differs, "part 7h"),
-    ("exc_note", Unsupported, "part 7h"),
+    ("exc_note", Unsupported, "part 7k"),
     (
         "exec_accepted",
         Unsupported,
