@@ -4,6 +4,7 @@ The builtins have more classes. An exception group, `KeyboardInterrupt` and `Sys
 end the program with the usual traceback, `SyntaxError` and the classes that derive from it write
 the place of the error, and the three errors of Unicode take five arguments."""
 
+from __spython_prelude__.format import default_repr
 from __spython_prelude__.intrinsics import arg_str, type_name
 
 
@@ -278,6 +279,14 @@ class UserWarning(Warning):
 class spython(Raisable):
     """The exception of a program that leaves a limit of spython. It descends from no
     `BaseException`, so no `except` catches it."""
+
+
+class traceback:
+    """The traceback of an exception, which a program sees only as the third argument of
+    `__exit__`, without its frames."""
+
+    def __repr__(self) -> str:
+        return default_repr("traceback", id(self) // 16)
 
 
 def last_line(e: Raisable) -> str:
