@@ -66,6 +66,14 @@ pub(super) fn needs_flag(rep: Rep) -> bool {
     }
 }
 
+/// A `try` that [`Reprs::begin_try`] opens.
+pub struct OpenTry {
+    labels: Try,
+    /// The local that keeps the top of the stack of the objects whose
+    /// `repr` runs, which the handler restores.
+    top: Option<LocalIdx>,
+}
+
 pub(crate) struct Reprs {
     int: IntRepr,
     float: FloatRepr,
@@ -1150,13 +1158,16 @@ impl Reprs {
     /// Opens a `try`, whose body comes next. With `keep`, it keeps the top
     /// of the stack of the objects whose `repr` runs, which the handler
     /// restores.
-    pub fn begin_try(&self, f: &mut FuncState, keep: bool) -> (Try, Option<LocalIdx>) {
+    pub fn begin_try(&self, f: &mut FuncState, keep: bool) -> OpenTry {
         let top = self.repr_stack.filter(|_| keep).map(|(node, top)| {
             let saved = f.local(node.ref_to(true));
             f.ins().global_get(top).local_set(saved);
             saved
         });
-        (self.exc.begin_try(f), top)
+        OpenTry {
+            labels: self.exc.begin_try(f),
+            top,
+        }
     }
 
     /// Closes the body of a `try`. The `else` comes next, and then
@@ -1173,12 +1184,12 @@ impl Reprs {
     pub fn catch(
         &self,
         f: &mut FuncState,
-        (labels, top): (&Try, Option<LocalIdx>),
+        open: &OpenTry,
         caught: LocalIdx,
         site: Option<LocalIdx>,
     ) {
-        self.exc.catch(f, labels, caught, site);
-        if let (Some((_, global)), Some(top)) = (self.repr_stack, top) {
+        self.exc.catch(f, &open.labels, caught, site);
+        if let (Some((_, global)), Some(top)) = (self.repr_stack, open.top) {
             f.ins().local_get(top).global_set(global);
         }
     }

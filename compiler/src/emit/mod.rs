@@ -702,13 +702,12 @@ impl<'a> Emitter<'a> {
             return;
         }
         (self.code.exits).push((Exit::Unbind(place), self.code.loops.len()));
-        let labels = self.reprs.begin_try(f, false);
+        let open = self.reprs.begin_try(f, false);
         self.body(f, body);
         self.code.exits.pop();
         self.reprs.end_try_body(f);
         let caught = f.temp(self.reprs.caught_type());
-        self.reprs
-            .catch(f, (&labels.0, labels.1), caught, self.code.site);
+        self.reprs.catch(f, &open, caught, self.code.site);
         self.unbind(f, place);
         f.ins().local_get(caught).ref_as_non_null();
         self.reprs.reraise(f, self.code.site);
@@ -774,12 +773,12 @@ impl<'a> Emitter<'a> {
         let saved = f.temp(self.reprs.caught_type());
         self.reprs.handled(f);
         f.ins().local_set(saved);
-        let (labels, top) = self.reprs.begin_try(f, true);
+        let open = self.reprs.begin_try(f, true);
         self.body(f, body);
         self.reprs.end_try_body(f);
         self.body(f, else_);
         let caught = f.temp(self.reprs.caught_type());
-        self.reprs.catch(f, (&labels, top), caught, self.code.site);
+        self.reprs.catch(f, &open, caught, self.code.site);
         f.ins().local_get(caught);
         self.reprs.set_handled(f);
         self.code.caught.push(caught);
