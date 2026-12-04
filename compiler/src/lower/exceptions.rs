@@ -208,21 +208,21 @@ impl<'a> Lowering<'a, '_> {
     /// The body of a handler, where a bare `raise` raises the exception of
     /// the handler again.
     fn handler_body(&self, body: &'a [ast::Stmt]) -> Result<Vec<Stmt>, Error> {
-        self.add_handlers(1);
+        self.change_handlers(|count| *count += 1);
         let body = self.body(body);
-        self.add_handlers(-1);
+        self.change_handlers(|count| *count -= 1);
         body
     }
 
-    fn add_handlers(&self, delta: isize) {
-        let add = |count: usize| {
-            count
-                .checked_add_signed(delta)
-                .expect("a count of handlers")
-        };
+    /// Runs `change` on the number of handlers around the code.
+    fn change_handlers(&self, change: impl FnOnce(&mut usize)) {
         match self.scope.borrow_mut().as_mut() {
-            Some(scope) => scope.handlers = add(scope.handlers),
-            None => self.module_handlers.set(add(self.module_handlers.get())),
+            Some(scope) => change(&mut scope.handlers),
+            None => {
+                let mut count = self.module_handlers.get();
+                change(&mut count);
+                self.module_handlers.set(count);
+            }
         }
     }
 
