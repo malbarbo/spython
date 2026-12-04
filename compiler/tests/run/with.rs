@@ -294,3 +294,51 @@ fn a_limit_of_spython_skips_the_exit() {
         )
     );
 }
+
+/// An `__enter__` that gives `None` gives it to the target, which may hold
+/// other values too, in a function, in the module, or as a `global`.
+#[test]
+fn an_enter_of_none_gives_none_to_the_target() {
+    same_as_cpython(
+        "an_enter_of_none_gives_none_to_the_target",
+        indoc! {"
+            class Q:
+                def __enter__(self) -> None:
+                    print('enter')
+
+                def __exit__(self, a: object, b: object, c: object) -> None:
+                    print('exit')
+
+
+            def f() -> None:
+                x: int | None = 1
+                with Q() as x:
+                    print(x)
+                print(x is None)
+                w = 5
+                print(w)
+                with Q() as w:
+                    print(w)
+
+
+            def g() -> None:
+                global v
+                with Q() as v:
+                    print(v)
+
+
+            v = 5
+            g()
+            print(v)
+            x: int | None = 1
+            with Q() as x:
+                print(x)
+            print(x is None)
+            w = 5
+            print(w)
+            with Q() as w:
+                print(w)
+            f()
+        "},
+    );
+}

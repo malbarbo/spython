@@ -50,11 +50,15 @@ impl<'a> Lowering<'a, '_> {
         }
         let manager = self.hold(&mut stmts, manager);
         let enter = self.call_special(node, "__enter__", vec![read(manager)], (&[0], &[]))?;
+        // A value of `None` has no rep for a hidden variable, so the target
+        // takes `None` itself.
         let value = match &item.optional_vars {
-            Some(target) => Some((target, self.hold(&mut stmts, enter))),
-            None => {
+            Some(target) if enter.rep() != Rep::None => {
+                Some((target, read(self.hold(&mut stmts, enter))))
+            }
+            target => {
                 stmts.push(Stmt::Expr(enter));
-                None
+                target.as_ref().map(|target| (target, Expr::None))
             }
         };
         let hit = self.hidden_var(Rep::Bool);
@@ -63,7 +67,7 @@ impl<'a> Lowering<'a, '_> {
             value: Expr::Bool(false),
         });
         let mut inner = match value {
-            Some((target, value)) => self.assign_to(target, read(value))?,
+            Some((target, value)) => self.assign_to(target, value)?,
             None => Vec::new(),
         };
         match rest {
