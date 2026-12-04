@@ -256,19 +256,28 @@ impl Exceptions {
         let last = f.local(ValType::I32);
         let count = f.local(ValType::I32);
         let line = f.local(ValType::I32);
+        let text = f.local(str.val_type(false));
         f.ins()
             .local_get(e)
             .local_get(site)
             .call(add_frame)
+            .local_get(e)
+            .ref_cast(ty.heap_type(), false)
+            .local_set(object);
+        // The `str` of the exception writes to stdout, and a limit of
+        // `spython` in it ends the program before the traceback starts.
+        safe_last_line(&mut f, str, (object, last_line), self.tag, |f| {
+            f.ins().i32_const(-1).call(self.uncaught);
+        });
+        f.ins()
+            .local_set(text)
             .call(host.flush)
             .drop()
             .call(host.to_stderr);
         str.literal(m, &mut f, TRACEBACK);
         str.write(&mut f);
         f.ins()
-            .local_get(e)
-            .ref_cast(ty.heap_type(), false)
-            .local_tee(object)
+            .local_get(object)
             .struct_get(ty, traceback)
             .local_set(next)
             .i32_const(-1)
@@ -311,10 +320,7 @@ impl Exceptions {
         f.br(frames);
         f.end();
         f.end();
-        f.ins().local_get(count).call(self.repeated);
-        safe_last_line(&mut f, str, (object, last_line), self.tag, |f| {
-            f.ins().i32_const(-1).call(self.uncaught);
-        });
+        f.ins().local_get(count).call(self.repeated).local_get(text);
         str.write(&mut f);
         f.ins().i32_const('\n' as i32).call(host.write_char);
         if let Some(tests) = &self.tests {

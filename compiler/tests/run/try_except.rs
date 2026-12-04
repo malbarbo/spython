@@ -651,11 +651,13 @@ fn the_last_line_says_that_the_str_of_the_exception_failed() {
 }
 
 /// An exception of `spython` that the `str` of an exception raises goes
-/// past the `except` of the last line, and ends the program in its place.
+/// past the `except` of the last line, and ends the program before the
+/// traceback of the exception starts.
 #[test]
 fn a_limit_in_the_str_of_an_exception_ends_the_program() {
+    let name = "a_limit_in_the_str_of_an_exception_ends_the_program";
     let output = super::run(
-        "a_limit_in_the_str_of_an_exception_ends_the_program",
+        name,
         indoc! {"
             class E(Exception):
                 def __str__(self) -> str:
@@ -667,10 +669,34 @@ fn a_limit_in_the_str_of_an_exception_ends_the_program() {
     );
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
-        String::from_utf8_lossy(&output.stderr).lines().last(),
-        Some(
-            "spython: the result of int does not fit in an int, which goes from \
-             -1073741824 to 1073741823"
-        )
+        String::from_utf8_lossy(&output.stderr),
+        formatdoc! {r#"
+            Traceback (most recent call last):
+              File "{file}", line 3, in __str__
+                return str(int('1073741824'))
+                           ~~~^^^^^^^^^^^^^^
+            spython: the result of int does not fit in an int, which goes from -1073741824 to 1073741823
+        "#,
+            file = super::path(name, "py").display()
+        }
+    );
+}
+
+/// The `str` of an exception that ends the program writes to stdout, as in
+/// CPython, since the traceback goes to stderr after it.
+#[test]
+fn the_str_of_an_uncaught_exception_writes_to_stdout() {
+    same_as_cpython(
+        "the_str_of_an_uncaught_exception_writes_to_stdout",
+        indoc! {"
+            class E(Exception):
+                def __str__(self) -> str:
+                    print('in str')
+                    return 'x'
+
+
+            print('before')
+            raise E()
+        "},
     );
 }
