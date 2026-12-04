@@ -1148,10 +1148,11 @@ impl Reprs {
         self.exc.caught_type()
     }
 
-    /// Opens a `try`, whose body comes next, and keeps the top of the stack
-    /// of the objects whose `repr` runs, which the handler restores.
-    pub fn begin_try(&self, f: &mut FuncState) -> (Try, Option<LocalIdx>) {
-        let top = self.repr_stack.map(|(node, top)| {
+    /// Opens a `try`, whose body comes next. With `keep`, it keeps the top
+    /// of the stack of the objects whose `repr` runs, which the handler
+    /// restores.
+    pub fn begin_try(&self, f: &mut FuncState, keep: bool) -> (Try, Option<LocalIdx>) {
+        let top = self.repr_stack.filter(|_| keep).map(|(node, top)| {
             let saved = f.local(node.ref_to(true));
             f.ins().global_get(top).local_set(saved);
             saved

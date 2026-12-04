@@ -230,7 +230,11 @@ impl<'a> Lowering<'a, '_> {
             // would assign without a value, and they are names of a module
             // for the examples after it.
             let doctest = self.in_doctest();
-            let check = if !doctest && is_definitely_bound(self.model(), name) {
+            // The checker sees no exit of a handler but its end, where the
+            // name of the `except` loses its value.
+            let excepted =
+                (self.scope.borrow().as_ref()).is_some_and(|scope| scope.excepts.contains(id));
+            let check = if !doctest && !excepted && is_definitely_bound(self.model(), name) {
                 None
             } else {
                 if let Some(scope) = self.scope.borrow_mut().as_mut() {
@@ -386,7 +390,10 @@ impl<'a> Lowering<'a, '_> {
         if self.class_of_cls(name).is_some() {
             return Ok(None);
         }
-        if self.scope.borrow().is_none() && is_definitely_bound(self.model(), name) {
+        if self.scope.borrow().is_none()
+            && !self.except_globals.borrow().contains(name.id.as_str())
+            && is_definitely_bound(self.model(), name)
+        {
             return Ok(None);
         }
         // A name of the namespace of a class hides the global of the name in

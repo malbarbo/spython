@@ -38,6 +38,9 @@ pub(super) fn captures<'a>(
         bindings: params.iter().map(|param| (*param, 1)).collect(),
         loops: 0,
         found: Vec::new(),
+        excepts: (Bindings::of(body).handlers.iter())
+            .filter_map(|handler| Some(handler.name.as_ref()?.as_str()))
+            .collect(),
     };
     let mut assigned: HashSet<&str> = params.iter().copied().collect();
     walk.stmts(body, &mut assigned);
@@ -88,6 +91,9 @@ struct Walk<'a, 'f> {
     loops: u32,
     /// The captures of each function inside the body, by its range.
     found: Vec<(TextRange, Vec<Found<'a>>)>,
+    /// The names that an `except` of the body binds, which lose their value
+    /// when the handler ends, so a function may read them without one.
+    excepts: HashSet<&'a str>,
 }
 
 impl<'a> Walk<'a, '_> {
@@ -201,6 +207,9 @@ impl<'a> Walk<'a, '_> {
                         branch.insert(name.as_str());
                     }
                     self.stmts(&handler.body, &mut branch);
+                    if let Some(name) = &handler.name {
+                        branch.remove(name.as_str());
+                    }
                     outs.push(branch);
                 }
                 let mut outs = outs.into_iter();
@@ -295,7 +304,7 @@ impl<'a> Walk<'a, '_> {
             .filter(|name| (self.is_local)(name))
             .map(|name| Found {
                 name,
-                before: assigned.contains(name),
+                before: assigned.contains(name) && !self.excepts.contains(name),
                 own: own == Some(name),
             })
             .collect();

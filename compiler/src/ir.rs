@@ -503,6 +503,14 @@ pub(crate) enum Stmt {
     /// [`Stmt::Try`] around the statement, whose traceback has the frame
     /// already.
     Reraise,
+    /// Runs `body`, and takes the value of the variable at `place` at each
+    /// exit of the body, as the name of an `except` loses its value in
+    /// CPython. The exits are the end, a `break`, a `continue` or a
+    /// `return` that leaves the body, and an exception, which goes on.
+    Bound {
+        place: Place,
+        body: Vec<Stmt>,
+    },
 }
 
 pub(crate) enum Expr {
@@ -1937,7 +1945,7 @@ impl Stmt {
                 v.body(body);
                 v.body(else_);
             }
-            Stmt::Example(body) => v.body(body),
+            Stmt::Example(body) | Stmt::Bound { body, .. } => v.body(body),
             Stmt::Try {
                 body,
                 handler,

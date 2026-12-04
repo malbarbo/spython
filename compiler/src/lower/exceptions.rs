@@ -11,7 +11,7 @@ use super::class::{Method, generated_call, param, widen};
 use super::{HeldNode, Lowering, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{Binding, Check, ClassId, Expr, FuncId, LogicOp, Raising, Rep, Site, Stmt};
+use crate::ir::{Binding, Check, ClassId, Expr, FuncId, LogicOp, Place, Raising, Rep, Site, Stmt};
 
 impl<'a> Lowering<'a, '_> {
     /// What the emitter needs of `exceptions.py` to raise an exception of
@@ -182,11 +182,14 @@ impl<'a> Lowering<'a, '_> {
                     None,
                 ),
             };
-            let mut then = Vec::new();
-            if let Some(name) = &handler.name {
-                then.push(self.bind_caught(name)?);
-            }
-            then.extend(self.body(&handler.body)?);
+            let body = self.body(&handler.body)?;
+            let then = match &handler.name {
+                Some(name) => {
+                    let (place, assign) = self.bind_caught(name)?;
+                    vec![assign, Stmt::Bound { place, body }]
+                }
+                None => body,
+            };
             arms.push((test, then));
         }
         let handler = arms
@@ -250,9 +253,9 @@ impl<'a> Lowering<'a, '_> {
         }
     }
 
-    /// The assignment of the exception of the handler to the variable
-    /// `name`, which holds the classes of the `except`.
-    fn bind_caught(&self, name: &ast::Identifier) -> Result<Stmt, Error> {
+    /// The variable `name`, which holds the classes of the `except`,
+    /// together with the assignment of the exception of the handler to it.
+    fn bind_caught(&self, name: &ast::Identifier) -> Result<(Place, Stmt), Error> {
         let raisable = self.raisable();
         let (place, rep) = self
             .find_var(name.as_str())
@@ -271,10 +274,11 @@ impl<'a> Lowering<'a, '_> {
                 .coerce(value, rep)
                 .ok_or_else(|| unsupported(name, "a variable with values of two types"))?,
         };
-        Ok(Stmt::Assign {
+        let assign = Stmt::Assign {
             targets: vec![place],
             value,
-        })
+        };
+        Ok((place, assign))
     }
 
     /// Returns `true` if `class` is a class of the program that descends

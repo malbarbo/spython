@@ -1,6 +1,6 @@
 //! `try` with `except` and `else`.
 
-use indoc::indoc;
+use indoc::{formatdoc, indoc};
 
 use super::{same_as_cpython, unsupported};
 
@@ -356,4 +356,129 @@ fn a_try_refuses_finally_and_these_classes() {
             "{class}"
         );
     }
+}
+
+/// The name of an `except` loses its value at each exit of the handler, as
+/// the `del` of CPython, and a read after it raises `UnboundLocalError` in
+/// a function, `NameError` in the module, and the error of a free variable
+/// in a closure.
+#[test]
+fn the_name_of_an_except_loses_its_value_at_each_exit_of_the_handler() {
+    same_as_cpython(
+        "the_name_of_an_except_loses_its_value_at_each_exit_of_the_handler",
+        indoc! {"
+            from typing import Callable
+
+
+            def kept() -> Callable[[], str]:
+                try:
+                    raise ValueError('kept')
+                except ValueError as e:
+                    return lambda: str(e)
+
+
+            def jumps(n: int) -> str:
+                e = ValueError('before')
+                for i in range(n):
+                    try:
+                        raise ValueError(i)
+                    except ValueError as e:
+                        if i == 0:
+                            continue
+                        break
+                return str(e)
+
+
+            def returns(n: int) -> str:
+                e = ValueError('before')
+                while True:
+                    try:
+                        raise ValueError(n)
+                    except ValueError as e:
+                        if n > 0:
+                            return str(e)
+                        break
+                return str(e)
+
+
+            def raises() -> str:
+                e = ValueError('before')
+                try:
+                    try:
+                        raise ValueError(1)
+                    except ValueError as e:
+                        raise KeyError(2)
+                except KeyError:
+                    pass
+                return str(e)
+
+
+            for call in [lambda: jumps(0), lambda: jumps(2), lambda: returns(1),
+                         lambda: returns(0), raises, lambda: kept()()]:
+                try:
+                    print(call())
+                except NameError as u:
+                    print(u)
+            x = ValueError('module')
+            for i in range(2):
+                try:
+                    raise ValueError(i)
+                except ValueError as x:
+                    if i == 0:
+                        continue
+                    break
+            try:
+                print(x)
+            except NameError as u:
+                print(u)
+        "},
+    );
+}
+
+/// A global of an `except` that loses its value leaves the suggestions of
+/// a `NameError`, and comes back after the others when it gets a value
+/// again.
+#[test]
+fn the_name_error_suggests_no_global_of_an_except_that_lost_its_value() {
+    for (i, rebinds) in ["", "totb = ValueError('again')"].into_iter().enumerate() {
+        same_as_cpython(
+            &format!("the_name_error_suggests_no_global_of_an_except_that_lost_its_value_{i}"),
+            &formatdoc! {"
+                def f() -> int:
+                    return tota
+
+
+                try:
+                    raise ValueError(0)
+                except ValueError as totb:
+                    pass
+                totc = 3
+                {rebinds}
+                print(f())
+                tota = 1
+            "},
+        );
+    }
+}
+
+/// CPython makes no suggestion of the module with 287 globals with a value,
+/// and a global of an `except` that lost its value is not one of them.
+#[test]
+fn the_name_error_counts_no_global_of_an_except_that_lost_its_value() {
+    let mut source = String::from("abd = 0\n");
+    for i in 1..286 {
+        source.push_str(&format!("v{i} = {i}\n"));
+    }
+    source.push_str(indoc! {"
+        try:
+            raise ValueError(0)
+        except ValueError as w:
+            pass
+        print(abc)  # ty: ignore[unresolved-reference]
+        abc = 1
+    "});
+    same_as_cpython(
+        "the_name_error_counts_no_global_of_an_except_that_lost_its_value",
+        &source,
+    );
 }

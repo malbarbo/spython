@@ -184,6 +184,9 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
         || program.imports.iter().any(|import| import.ordered)
         || program.classes.iter().any(|class| class.ordered);
     let order = ordered.then(|| m.global(ValType::I32, &ConstExpr::i32_const(0)));
+    // A global that loses its value leaves a count below the last place.
+    let count = (ordered && unbinds_ordered(program))
+        .then(|| m.global(ValType::I32, &ConstExpr::i32_const(0)));
     let mut f = FuncState::new(0);
     let site = f.local(ValType::I32);
     let tries = has_try(&program.body) || program.tests.as_deref().is_some_and(has_try);
@@ -197,6 +200,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
         imports,
         classes,
         order,
+        count,
         values: HashMap::new(),
         closure_of,
         code: Code {
@@ -205,6 +209,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
             loops: Vec::new(),
             framed: Vec::new(),
             caught: Vec::new(),
+            bound: Vec::new(),
             vars: Vec::new(),
             target: None,
             chain: None,
@@ -253,10 +258,14 @@ struct Emitter<'a> {
     /// The global that is not 0 once the `class` statement has run, for
     /// each class.
     classes: Vec<GlobalIdx>,
-    /// The number of ordered globals with a value, which a global gets as
-    /// its flag at its first binding, when the program has an ordered
-    /// global.
+    /// The number of bindings of an ordered global without a value, which
+    /// gives the place of each binding among the ordered globals, when the
+    /// program has an ordered global.
     order: Option<GlobalIdx>,
+    /// The number of ordered globals with a value, when the program takes
+    /// the value of an ordered global. [`Self::order`] counts them
+    /// otherwise.
+    count: Option<GlobalIdx>,
     /// The global of the value of each function with
     /// [`Func::value`] that the program reads.
     values: HashMap<FuncId, GlobalIdx>,
@@ -287,6 +296,9 @@ struct Code {
     /// The local that holds the exception of each handler that encloses the
     /// current statement.
     caught: Vec<LocalIdx>,
+    /// The variable of each [`Stmt::Bound`] that encloses the current
+    /// statement, with the number of loops around the statement.
+    bound: Vec<(Place, usize)>,
     /// The local that holds the object of the [`Stmt::UpdateField`] that
     /// the emitter is in.
     target: Option<LocalIdx>,
@@ -384,6 +396,7 @@ impl<'a> Emitter<'a> {
             loops: Vec::new(),
             framed: Vec::new(),
             caught: Vec::new(),
+            bound: Vec::new(),
             vars,
             target: None,
             chain: None,
@@ -508,6 +521,9 @@ impl<'a> Emitter<'a> {
                     (Some(value), None) => self.expr(f, value),
                     (None, _) => {}
                 }
+                for (place, _) in self.code.bound.clone() {
+                    self.unbind(f, place);
+                }
                 if self.code.site.is_some() {
                     self.reprs.leave(f);
                 }
@@ -542,6 +558,7 @@ impl<'a> Emitter<'a> {
                 f.ins().unreachable();
             }
             Stmt::Break => {
+                self.leave_loop_body(f);
                 let target = self.code.loops.last().expect("a break in a loop").break_;
                 f.br(target);
             }
@@ -558,6 +575,7 @@ impl<'a> Emitter<'a> {
                 handler,
                 else_,
             } => self.try_(f, body, handler, else_),
+            Stmt::Bound { place, body } => self.bound_body(f, *place, body),
             Stmt::Reraise => {
                 let caught = *self.code.caught.last().expect("a raise in a handler");
                 f.ins().local_get(caught).ref_as_non_null();
@@ -628,6 +646,7 @@ impl<'a> Emitter<'a> {
                 self.at(f, *site, |e, f| e.reprs.throw(f));
             }
             Stmt::Continue => {
+                self.leave_loop_body(f);
                 let target = self
                     .code
                     .loops
@@ -645,11 +664,98 @@ impl<'a> Emitter<'a> {
         }
     }
 
+    /// Takes the value of the variable of each [`Stmt::Bound`] that a
+    /// `break` or a `continue` of the innermost loop leaves.
+    fn leave_loop_body(&mut self, f: &mut FuncState) {
+        let loops = self.code.loops.len();
+        let left: Vec<Place> = (self.code.bound.iter().rev())
+            .take_while(|(_, around)| *around == loops)
+            .map(|(place, _)| *place)
+            .collect();
+        for place in left {
+            self.unbind(f, place);
+        }
+    }
+
+    /// Runs `body`, and takes the value of the variable at `place` at each
+    /// exit of the body. A `try_table` catches the exception that leaves
+    /// the body, which goes on after the variable loses its value. A
+    /// variable without a flag and without a cell never shows that it has
+    /// no value, so its body runs alone.
+    fn bound_body(&mut self, f: &mut FuncState, place: Place, body: &[Stmt]) {
+        if !self.may_unbind(place) {
+            self.body(f, body);
+            return;
+        }
+        self.code.bound.push((place, self.code.loops.len()));
+        let labels = self.reprs.begin_try(f, false);
+        self.code.framed.push(labels.0.framed);
+        self.body(f, body);
+        self.code.framed.pop();
+        self.code.bound.pop();
+        self.reprs.end_try_body(f);
+        let caught = f.temp(self.reprs.caught_type());
+        self.reprs
+            .catch(f, (&labels.0, labels.1), caught, self.code.site);
+        self.unbind(f, place);
+        f.ins().local_get(caught).ref_as_non_null();
+        self.reprs.reraise(f, self.code.framed.last().copied());
+        f.end();
+        f.free(caught);
+        self.unbind(f, place);
+    }
+
+    /// Returns `true` if a read of the variable at `place` may find that it
+    /// has no value, `false` otherwise.
+    fn may_unbind(&self, place: Place) -> bool {
+        match place {
+            Place::Global(var) => self.global_slots(var).defined.is_some(),
+            Place::Local(var) => {
+                let slots = self.local_slots(var);
+                slots.defined.is_some() || slots.cell.is_some()
+            }
+        }
+    }
+
+    /// Takes the value of the variable at `place`, as `del` does.
+    fn unbind(&mut self, f: &mut FuncState, place: Place) {
+        match place {
+            Place::Global(var) => {
+                let Some(defined) = self.global_slots(var).defined else {
+                    return;
+                };
+                if self.var(place).ordered {
+                    let count = self.count.expect("a count of the ordered globals");
+                    f.ins().global_get(defined);
+                    f.if_(BlockType::Empty);
+                    f.ins()
+                        .global_get(count)
+                        .i32_const(1)
+                        .i32_sub()
+                        .global_set(count);
+                    f.end();
+                }
+                f.ins().i32_const(0).global_set(defined);
+            }
+            Place::Local(var) => {
+                let slots = self.local_slots(var);
+                let (cell, defined) = (slots.cell, slots.defined);
+                if let Some(defined) = defined {
+                    f.ins().i32_const(0).local_set(defined);
+                }
+                if let Some(cell) = cell {
+                    let ty = self.reprs.cell_type(self.var(place).rep);
+                    f.ins().local_get(cell).i32_const(0).struct_set(ty, 1);
+                }
+            }
+        }
+    }
+
     /// The `else` runs outside the `try_table` of the body, so the handler
     /// does not catch its exception. An exception that a handler inside the
     /// body raises again goes to this handler without a new frame.
     fn try_(&mut self, f: &mut FuncState, body: &[Stmt], handler: &[Stmt], else_: &[Stmt]) {
-        let (labels, top) = self.reprs.begin_try(f);
+        let (labels, top) = self.reprs.begin_try(f, true);
         self.code.framed.push(labels.framed);
         self.body(f, body);
         self.code.framed.pop();
@@ -814,6 +920,13 @@ impl<'a> Emitter<'a> {
             .global_set(order)
             .global_get(order)
             .global_set(defined);
+        if let Some(count) = self.count {
+            f.ins()
+                .global_get(count)
+                .i32_const(1)
+                .i32_add()
+                .global_set(count);
+        }
         f.end();
     }
 
@@ -957,7 +1070,7 @@ impl<'a> Emitter<'a> {
         }
         if let Some(limit) = &error.limit {
             f.ins().i32_const(count(limit.always));
-            if let Some(order) = self.order {
+            if let Some(order) = self.count.or(self.order) {
                 f.ins()
                     .global_get(order)
                     .i32_const(count(limit.globals))
@@ -2298,11 +2411,12 @@ impl<'a> Emitter<'a> {
     }
 }
 
-/// Returns `true` if `body` has a [`Stmt::Try`], `false` otherwise. A
-/// `try` is a statement of the program, which no expression holds.
+/// Returns `true` if `body` has a [`Stmt::Try`] or a [`Stmt::Bound`],
+/// whose exception goes on without a new frame, `false` otherwise. A `try`
+/// is a statement of the program, which no expression holds.
 fn has_try(body: &[Stmt]) -> bool {
     body.iter().any(|stmt| match stmt {
-        Stmt::Try { .. } => true,
+        Stmt::Try { .. } | Stmt::Bound { .. } => true,
         Stmt::If { then, else_, .. } => has_try(then) || has_try(else_),
         Stmt::While { body, else_, .. } | Stmt::ForRange { body, else_, .. } => {
             has_try(body) || has_try(else_)
@@ -2311,6 +2425,37 @@ fn has_try(body: &[Stmt]) -> bool {
         Stmt::Example(body) => has_try(body),
         _ => false,
     })
+}
+
+/// Returns `true` if the program takes the value of an ordered global,
+/// `false` otherwise.
+fn unbinds_ordered(program: &Program) -> bool {
+    fn walk(program: &Program, body: &[Stmt]) -> bool {
+        body.iter().any(|stmt| match stmt {
+            Stmt::Bound {
+                place: Place::Global(var),
+                ..
+            } if program.vars.get(var.index()).is_some_and(|var| var.ordered) => true,
+            Stmt::Bound { body, .. } | Stmt::Example(body) => walk(program, body),
+            Stmt::Try {
+                body,
+                handler,
+                else_,
+            } => walk(program, body) || walk(program, handler) || walk(program, else_),
+            Stmt::If { then, else_, .. } => walk(program, then) || walk(program, else_),
+            Stmt::While { body, else_, .. } | Stmt::ForRange { body, else_, .. } => {
+                walk(program, body) || walk(program, else_)
+            }
+            Stmt::Switch { arms, .. } => arms.iter().any(|(_, arm)| walk(program, arm)),
+            _ => false,
+        })
+    }
+    walk(program, &program.body)
+        || program
+            .tests
+            .as_deref()
+            .is_some_and(|tests| walk(program, tests))
+        || program.funcs.iter().any(|func| walk(program, &func.body))
 }
 
 fn binding(place: Place) -> Binding {
