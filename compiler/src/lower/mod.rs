@@ -1144,18 +1144,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// accepts, with the rep of the classes of the `except`.
     fn declare_handlers(
         &self,
-        handlers: &[&'a ast::ExceptHandlerExceptHandler],
+        handlers: &[(&'a ast::Identifier, &'a ast::ExceptHandlerExceptHandler)],
         keep: impl Fn(&str) -> bool,
     ) -> Result<(), Error> {
-        for handler in handlers {
-            let Some(name) = handler.name.as_ref().filter(|name| keep(name.as_str())) else {
+        for &(name, handler) in handlers {
+            if !keep(name.as_str()) {
                 continue;
-            };
+            }
             match self.scope.borrow_mut().as_mut() {
                 Some(scope) => scope.excepts.insert(name.to_string()),
                 None => self.except_globals.borrow_mut().insert(name.to_string()),
             };
-            if let Some(rep) = self.rep_of(expr_shape(self.model(), *handler)) {
+            if let Some(rep) = self.rep_of(expr_shape(self.model(), handler)) {
                 self.declare_var(name.as_str(), rep, name)?;
             }
         }

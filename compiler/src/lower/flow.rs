@@ -45,8 +45,8 @@ pub(super) struct Bindings<'a> {
     pub assignments: Vec<Assigned<'a>>,
     /// The target and the iterable of each `for`.
     pub loops: Vec<(&'a ast::Expr, &'a ast::Expr)>,
-    /// Each `except` with a name.
-    pub handlers: Vec<&'a ast::ExceptHandlerExceptHandler>,
+    /// Each `except` with a name, and the name.
+    pub handlers: Vec<(&'a ast::Identifier, &'a ast::ExceptHandlerExceptHandler)>,
     /// The `def` statements of the body, out of its `if`s and its loops
     /// too.
     pub defs: Vec<&'a ast::StmtFunctionDef>,
@@ -156,7 +156,7 @@ impl<'a> Bindings<'a> {
                         if let Some(name) = &handler.name {
                             self.assigned.insert(name.as_str());
                             self.order.push(name.as_str());
-                            self.handlers.push(handler);
+                            self.handlers.push((name, handler));
                         }
                         self.add(&handler.body);
                     }
