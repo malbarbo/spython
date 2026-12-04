@@ -402,6 +402,46 @@ fn a_return_of_a_tuple_runs_the_finally() {
     );
 }
 
+/// A function that returns its tuple by value keeps each value of the
+/// tuple in its own local while the `finally` runs, also for a field that
+/// holds a tuple, a field of `None` and a call of another such function.
+#[test]
+fn a_return_of_a_spread_tuple_keeps_each_value() {
+    same_as_cpython(
+        "a_return_of_a_spread_tuple_keeps_each_value",
+        indoc! {"
+            def proximo(xs: list[int], i: int) -> tuple[bool, tuple[int, None]]:
+                try:
+                    try:
+                        if i < len(xs):
+                            return True, (xs[i], None)
+                    finally:
+                        print('inner', i)
+                finally:
+                    print('outer', i)
+                return False, (0, None)
+
+
+            def guarda(xs: list[int], i: int) -> tuple[bool, tuple[int, None]]:
+                try:
+                    return proximo(xs, i)
+                finally:
+                    print('guarda', i)
+
+
+            xs = [7, 8]
+            i = 0
+            while True:
+                t = guarda(xs, i)
+                if not t[0]:
+                    break
+                print(t[1][0], t[1][1])
+                i += 1
+            print(guarda(xs, 5))
+        "},
+    );
+}
+
 /// An exception of the `finally` drops the `return`, and the function
 /// leaves its frame once, so the recursion reaches the same depth again.
 #[test]

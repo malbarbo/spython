@@ -297,9 +297,10 @@ struct Code {
     /// Each [`Stmt::Finally`] that encloses the current statement, from the
     /// outermost one.
     cleanups: Vec<Cleanup>,
-    /// The local that holds the value of a `return` while a cleanup runs,
-    /// once a `return` leaves one.
-    returned: Option<LocalIdx>,
+    /// The locals that hold the value of a `return` while a cleanup runs,
+    /// once a `return` leaves one. A function with
+    /// [`crate::ir::Func::spread`] keeps one local per value of its form.
+    returned: Option<Vec<(Rep, LocalIdx)>>,
     /// The local that holds the object of the [`Stmt::UpdateField`] that
     /// the emitter is in.
     target: Option<LocalIdx>,
@@ -557,8 +558,8 @@ impl<'a> Emitter<'a> {
                     self.run_exits(f, 0);
                     self.return_(f);
                 } else {
-                    if let Some(returned) = self.returned(f) {
-                        f.ins().local_set(returned);
+                    for &(_, local) in self.returned(f).iter().rev() {
+                        f.ins().local_set(local);
                     }
                     self.leave_function(f);
                 }
@@ -719,16 +720,21 @@ impl<'a> Emitter<'a> {
         f.ins().return_();
     }
 
-    /// The local that keeps the value of a `return` while a cleanup runs,
-    /// and `None` for a function whose result has no value.
-    fn returned(&mut self, f: &mut FuncState) -> Option<LocalIdx> {
-        let func = self.program_func(self.code.func.expect("a return in a function"));
-        assert!(
-            func.spread.is_none(),
-            "a function that spreads its tuple returns outside a finally"
-        );
-        let ty = self.reprs.local_type(func.ret)?;
-        Some(*self.code.returned.get_or_insert_with(|| f.local(ty)))
+    /// The locals that keep the values of a `return` while a cleanup runs,
+    /// in the order the `return` pushes them.
+    fn returned(&mut self, f: &mut FuncState) -> &[(Rep, LocalIdx)] {
+        if self.code.returned.is_none() {
+            let func = self.program_func(self.code.func.expect("a return in a function"));
+            let reps = match &func.spread {
+                Some(form) => form.leaves(&self.program.classes),
+                None => vec![func.ret],
+            };
+            let returned = (reps.into_iter())
+                .filter_map(|rep| Some((rep, f.local(self.reprs.local_type(rep)?))))
+                .collect();
+            self.code.returned = Some(returned);
+        }
+        self.code.returned.as_deref().unwrap_or_default()
     }
 
     /// The place among [`Code::exits`] of the innermost [`Exit::Finally`].
@@ -742,9 +748,8 @@ impl<'a> Emitter<'a> {
     fn leave_function(&mut self, f: &mut FuncState) {
         let Some(at) = self.innermost_finally() else {
             self.run_exits(f, 0);
-            if let Some(returned) = self.code.returned {
-                let func = self.program_func(self.code.func.expect("a return in a function"));
-                self.reprs.load(f, func.ret, returned);
+            for &(rep, local) in self.code.returned.as_deref().unwrap_or_default() {
+                self.reprs.load(f, rep, local);
             }
             self.return_(f);
             return;
