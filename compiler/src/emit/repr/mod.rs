@@ -1150,11 +1150,6 @@ impl Reprs {
         self.exc.end_function(f, site);
     }
 
-    /// The type of a local that holds an exception, or null.
-    pub fn caught_type(&self) -> ValType {
-        self.exc.caught_type()
-    }
-
     /// Opens a `try`, whose body comes next. With `keep`, it keeps the top
     /// of the stack of the objects whose `repr` runs, which the handler
     /// restores.

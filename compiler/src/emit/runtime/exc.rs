@@ -650,11 +650,6 @@ impl Exceptions {
         f.ins().local_get(site).call(self.reraise).unreachable();
     }
 
-    /// The type of a local that holds an exception, or null.
-    pub fn caught_type(&self) -> ValType {
-        caught_type()
-    }
-
     /// Pushes the exception that the innermost handler that runs handles,
     /// or null.
     pub fn handled(&self, f: &mut FuncState) {
