@@ -390,10 +390,10 @@ impl<'a> Lowering<'a, '_> {
         if self.class_of_cls(name).is_some() {
             return Ok(None);
         }
-        if self.scope.borrow().is_none()
-            && !self.except_globals.borrow().contains(name.id.as_str())
-            && is_definitely_bound(self.model(), name)
-        {
+        // The checker sees no exit of a handler but its end, where the name
+        // of the `except` loses its value.
+        let excepted = self.except_globals.borrow().contains(name.id.as_str());
+        if self.scope.borrow().is_none() && !excepted && is_definitely_bound(self.model(), name) {
             return Ok(None);
         }
         // A name of the namespace of a class hides the global of the name in
@@ -411,10 +411,9 @@ impl<'a> Lowering<'a, '_> {
         }
         // The body of a class runs once, at the `class` statement, and the
         // checker does not tell which names of the module have a value there.
-        // An `except` may have taken the value of its name away.
         let class = self.scope.borrow().as_ref().and_then(|scope| scope.class);
         if let Some(start) = class
-            && !self.except_globals.borrow().contains(name.id.as_str())
+            && !excepted
             && self.bound_before(name.id.as_str(), start)
         {
             return Ok(None);
