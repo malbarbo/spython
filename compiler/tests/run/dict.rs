@@ -2127,3 +2127,122 @@ fn a_typed_dict_in_a_function_is_unsupported() {
     "});
     assert_eq!(what, "a class in a function");
 }
+
+/// A `dict` stays whole when the `__hash__` or the `__eq__` of a key raises
+/// in the middle of a change, since it tests the key before it writes, and
+/// an `update` stops at the key that raised, as in CPython.
+#[test]
+fn a_dict_stays_whole_when_a_key_raises() {
+    same_as_cpython(
+        "a_dict_stays_whole_when_a_key_raises",
+        indoc! {"
+            class K:
+                def __init__(self, v: int, raises: str = '') -> None:
+                    self.v = v
+                    self.raises = raises
+
+                def __hash__(self) -> int:
+                    if self.raises == 'hash':
+                        raise ValueError(f'hash {self.v}')
+                    return self.v % 4
+
+                def __eq__(self, other: object) -> bool:
+                    if isinstance(other, K):
+                        if other.raises == 'eq':
+                            raise TypeError(f'eq {self.v} {other.v}')
+                        return self.v == other.v
+                    return False
+
+                def __repr__(self) -> str:
+                    return f'K{self.v}'
+
+
+            d: dict[K, int] = {}
+            for i in range(6):
+                d[K(i)] = i
+            for key in [K(9, 'hash'), K(4, 'eq')]:
+                try:
+                    d[key] = 9
+                except (ValueError, TypeError) as e:
+                    print(e)
+            print(d, len(d))
+            try:
+                d.update([(K(10), 10), (K(11, 'hash'), 11), (K(12), 12)])
+            except ValueError as e:
+                print(e)
+            print(d, len(d))
+            for key in [K(8, 'eq'), K(3, 'hash')]:
+                try:
+                    print(key in d)
+                except (ValueError, TypeError) as e:
+                    print(e)
+                try:
+                    print(d.pop(key))
+                except (ValueError, TypeError) as e:
+                    print(e)
+                try:
+                    print(d.get(key))
+                except (ValueError, TypeError) as e:
+                    print(e)
+            d[K(13)] = 13
+            print(d, len(d))
+        "},
+    );
+}
+
+/// An iterator of a `dict` that changed size raises again after the size
+/// comes back, as `di_used = -1` of CPython does, and so do its views and
+/// its reverse. A key that comes after the keys that the iterator expects
+/// raises once.
+#[test]
+fn an_iterator_of_a_dict_that_changed_raises_again() {
+    same_as_cpython(
+        "an_iterator_of_a_dict_that_changed_raises_again",
+        indoc! {"
+            def rest(keys: enumerate[str]) -> None:
+                for _ in range(2):
+                    try:
+                        for i, k in keys:
+                            print(i, k)
+                    except RuntimeError as e:
+                        print(e)
+
+
+            for reverse in [False, True]:
+                d = {'a': 1, 'b': 2, 'c': 3}
+                keys = enumerate(reversed(d)) if reverse else enumerate(d)
+                for i, k in keys:
+                    print(i, k)
+                    break
+                d['x'] = 0
+                rest(keys)
+                d.pop('x')
+                rest(keys)
+                keys = enumerate(reversed(d)) if reverse else enumerate(d)
+                for i, k in keys:
+                    print(i, k)
+                    break
+                d.pop('c' if reverse else 'a')
+                d['x'] = 0
+                rest(keys)
+            d = {'a': 1, 'b': 2}
+            values = enumerate(d.values())
+            for i, v in values:
+                print(i, v)
+                break
+            d['q'] = 1
+            for _ in range(2):
+                try:
+                    for i, v in values:
+                        print(i, v)
+                except RuntimeError as e:
+                    print(e)
+                d.pop('q', 0)
+            try:
+                for k in d:
+                    d[k + k] = 0
+            except RuntimeError as e:
+                print(e, len(d))
+        "},
+    );
+}

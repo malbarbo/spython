@@ -1222,3 +1222,98 @@ fn a_frozenset_of_objects_without_a_hash_is_unsupported() {
         "a variable of this type"
     );
 }
+
+/// A `set` stays whole when the `__hash__` or the `__eq__` of an item
+/// raises in the middle of a change, and an `update` stops at the item
+/// that raised, as in CPython.
+#[test]
+fn a_set_stays_whole_when_an_item_raises() {
+    same_as_cpython(
+        "a_set_stays_whole_when_an_item_raises",
+        indoc! {"
+            class K:
+                def __init__(self, v: int, raises: str = '') -> None:
+                    self.v = v
+                    self.raises = raises
+
+                def __hash__(self) -> int:
+                    if self.raises == 'hash':
+                        raise ValueError(f'hash {self.v}')
+                    return self.v % 4
+
+                def __eq__(self, other: object) -> bool:
+                    if isinstance(other, K):
+                        if other.raises == 'eq':
+                            raise TypeError(f'eq {self.v} {other.v}')
+                        return self.v == other.v
+                    return False
+
+                def __repr__(self) -> str:
+                    return f'K{self.v}'
+
+
+            def show(s: set[K]) -> None:
+                print(sorted(s, key=lambda k: k.v), len(s))
+
+
+            s: set[K] = set()
+            for i in range(6):
+                s.add(K(i))
+            for key in [K(9, 'hash'), K(4, 'eq')]:
+                try:
+                    s.add(key)
+                except (ValueError, TypeError) as e:
+                    print(e)
+            try:
+                s.update([K(20), K(21, 'hash'), K(22)])
+            except ValueError as e:
+                print(e)
+            show(s)
+            for key in [K(8, 'eq'), K(3, 'hash')]:
+                try:
+                    s.remove(key)
+                except (ValueError, TypeError, KeyError) as e:
+                    print(e)
+                try:
+                    s.discard(key)
+                except (ValueError, TypeError) as e:
+                    print(e)
+                try:
+                    print(key in s)
+                except (ValueError, TypeError) as e:
+                    print(e)
+            show(s)
+            s.add(K(30))
+            print(len(s), K(30) in s)
+        "},
+    );
+}
+
+/// An iterator of a `set` that changed size raises again after the size
+/// comes back, as in CPython.
+#[test]
+fn an_iterator_of_a_set_that_changed_raises_again() {
+    same_as_cpython(
+        "an_iterator_of_a_set_that_changed_raises_again",
+        indoc! {"
+            s = {1, 2, 3}
+            items = enumerate(s)
+            for i, x in items:
+                print(i, x)
+                break
+            s.add(10)
+            for _ in range(2):
+                try:
+                    for i, x in items:
+                        print(i, x)
+                except RuntimeError as e:
+                    print(e)
+                s.discard(10)
+            try:
+                for x in s:
+                    s.add(x + 100)
+            except RuntimeError as e:
+                print(e, len(s))
+        "},
+    );
+}
