@@ -145,7 +145,9 @@ impl<'a> Bindings<'a> {
                     }
                 }
                 ast::Stmt::Try(t) => {
+                    // CPython compiles the `else` before the handlers.
                     self.add(&t.body);
+                    self.add(&t.orelse);
                     for handler in &t.handlers {
                         let ast::ExceptHandler::ExceptHandler(handler) = handler;
                         if let Some(type_) = &handler.type_ {
@@ -158,7 +160,6 @@ impl<'a> Bindings<'a> {
                         }
                         self.add(&handler.body);
                     }
-                    self.add(&t.orelse);
                     self.add(&t.finalbody);
                 }
                 ast::Stmt::Assert(a) => {

@@ -485,6 +485,31 @@ fn the_name_error_suggests_no_global_of_an_except_that_lost_its_value() {
     }
 }
 
+/// The `NameError` suggests the local of the `else` before the local of a
+/// handler, since CPython compiles the `else` first.
+#[test]
+fn the_name_error_takes_the_locals_of_the_else_before_the_handlers() {
+    same_as_cpython(
+        "the_name_error_takes_the_locals_of_the_else_before_the_handlers",
+        indoc! {"
+            def f(n: int) -> int:
+                for i in range(2):
+                    try:
+                        if i == n:
+                            raise ValueError()
+                    except ValueError:
+                        abd = 1
+                    else:
+                        abe = 2
+                return abc
+
+
+            print(f(0))
+            abc = 3
+        "},
+    );
+}
+
 /// CPython makes no suggestion of the module with 287 globals with a value,
 /// and a global of an `except` that lost its value is not one of them.
 #[test]
