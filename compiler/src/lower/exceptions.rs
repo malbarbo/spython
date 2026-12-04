@@ -2,7 +2,6 @@
 //! `exceptions.py` of the prelude.
 
 use ruff_python_ast as ast;
-use ruff_python_ast::visitor::{Visitor, walk_stmt};
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
@@ -171,12 +170,6 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn try_(&self, t: &'a ast::StmtTry) -> Result<Stmt, Error> {
         if t.finalbody.is_empty() {
             return self.try_except(t);
-        }
-        if let Some(stmt) = t.finalbody.iter().find_map(leaving) {
-            return Err(unsupported(
-                stmt,
-                "a return, a break or a continue in a finally",
-            ));
         }
         let body = match t.handlers.is_empty() {
             true => self.body(&t.body)?,
@@ -734,43 +727,4 @@ fn refuse_keywords(call: &ast::ExprCall) -> Result<(), Error> {
 /// `false` otherwise.
 fn many_args(call: &ast::ExprCall) -> bool {
     call.arguments.args.len() > 1 || unpacks(call)
-}
-
-/// The first `return`, `break` or `continue` of `stmt` that leaves the
-/// code around `stmt`.
-fn leaving(stmt: &ast::Stmt) -> Option<&ast::Stmt> {
-    struct Leaving<'a> {
-        /// The number of loops around the statement inside `stmt`.
-        loops: usize,
-        found: Option<&'a ast::Stmt>,
-    }
-    impl<'a> Visitor<'a> for Leaving<'a> {
-        fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
-            match stmt {
-                _ if self.found.is_some() => {}
-                ast::Stmt::Return(_) => self.found = Some(stmt),
-                ast::Stmt::Break(_) | ast::Stmt::Continue(_) if self.loops == 0 => {
-                    self.found = Some(stmt);
-                }
-                // A jump in the body of an inner loop goes to that loop, and
-                // one in its `else` goes out.
-                ast::Stmt::For(ast::StmtFor { body, orelse, .. })
-                | ast::Stmt::While(ast::StmtWhile { body, orelse, .. }) => {
-                    self.loops += 1;
-                    self.visit_body(body);
-                    self.loops -= 1;
-                    self.visit_body(orelse);
-                }
-                ast::Stmt::FunctionDef(_) | ast::Stmt::ClassDef(_) => {}
-                _ => walk_stmt(self, stmt),
-            }
-        }
-        fn visit_expr(&mut self, _: &'a ast::Expr) {}
-    }
-    let mut leaving = Leaving {
-        loops: 0,
-        found: None,
-    };
-    leaving.visit_stmt(stmt);
-    leaving.found
 }

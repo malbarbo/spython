@@ -1,8 +1,8 @@
 //! `try` with `finally`.
 
-use indoc::{formatdoc, indoc};
+use indoc::indoc;
 
-use super::{same_as_cpython, unsupported, unsupported_at};
+use super::{same_as_cpython, unsupported};
 
 /// The `finally` runs at the end of the body, after a handler that catches
 /// the exception, and after an `else`.
@@ -240,27 +240,60 @@ fn a_bare_raise_in_a_finally_is_refused() {
     );
 }
 
-/// A `break` or a `continue` that leaves a `try` with `finally`, and a
-/// `return`, a `break` or a `continue` in a `finally`, stay refused.
+/// A `return`, a `break` and a `continue` in a `finally` replace the exit
+/// of the body and drop its exception, also the value of a `return` of
+/// the body.
 #[test]
-fn a_jump_out_of_a_finally_is_refused() {
-    for jump in ["return", "break", "continue"] {
-        let source = formatdoc! {"
-            def f() -> None:
-                for _ in range(2):
+fn a_jump_out_of_a_finally_drops_the_exit_of_the_body() {
+    same_as_cpython(
+        "a_jump_out_of_a_finally_drops_the_exit_of_the_body",
+        indoc! {"
+            def f(n: int) -> int:
+                try:
+                    if n > 0:
+                        raise ValueError(n)
+                    return 1
+                finally:
+                    print('finally', n)
+                    return 2
+
+
+            def g(n: int) -> int:
+                try:
+                    return n
+                finally:
                     try:
-                        pass
+                        raise KeyError(n)
                     finally:
-                        {jump}
-        "};
-        assert_eq!(
-            unsupported_at(&source),
-            (
-                "a return, a break or a continue in a finally".to_owned(),
-                jump
-            )
-        );
-    }
+                        if n > 0:
+                            return n + 10
+
+
+            def deep(n: int) -> int:
+                return deep(n + 1) + 1
+
+
+            print(f(0), f(1), g(1))
+            for i in range(4):
+                try:
+                    if i % 2 == 0:
+                        raise ValueError(i)
+                finally:
+                    if i == 0:
+                        continue
+                    if i == 2:
+                        break
+                print('after', i)
+            print('loop', i)
+            for _ in range(500):
+                f(1)
+            try:
+                deep(0)
+            except RecursionError:
+                print('recursion')
+            raise ValueError('at the end')
+        "},
+    );
 }
 
 /// A `return` from the body, from a handler and from the `else` runs the
