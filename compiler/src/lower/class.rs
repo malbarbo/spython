@@ -2228,7 +2228,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Ok(());
         }
         let other = match name {
-            "__call__" | "__round__" => return Ok(()),
+            "__call__" | "__round__" | "__enter__" | "__exit__" => return Ok(()),
             "__eq__" | "__ne__" => Some(Rep::Uniform),
             "__lt__" | "__le__" | "__gt__" | "__ge__" => None,
             "__contains__" | "__getitem__" | "__setitem__" | "__delitem__" => {
@@ -7429,6 +7429,8 @@ pub(super) const COMPILED_SPECIAL: &[&str] = &[
     "__round__",
     "__reversed__",
     "__delitem__",
+    "__enter__",
+    "__exit__",
 ];
 
 /// Returns `true` if `name` is the name of a special method, as `__eq__`

@@ -285,6 +285,9 @@ class traceback:
     """The traceback of an exception, which a program sees only as the third argument of
     `__exit__`, without its frames."""
 
+    def __init__(self) -> None:
+        pass
+
     def __repr__(self) -> str:
         return default_repr("traceback", id(self) // 16)
 

@@ -228,6 +228,18 @@ impl<'a> Walk<'a, '_> {
                     self.exprs(msg, assigned);
                 }
             }
+            // An `__exit__` may keep an exception of the body from going on,
+            // so the code after the `with` sees only what the code assigned
+            // before the body.
+            ast::Stmt::With(w) => {
+                for item in &w.items {
+                    self.exprs(&item.context_expr, assigned);
+                    if let Some(target) = &item.optional_vars {
+                        self.target(target, assigned);
+                    }
+                }
+                self.stmts(&w.body, &mut assigned.clone());
+            }
             ast::Stmt::Delete(d) => {
                 for target in &d.targets {
                     match target {

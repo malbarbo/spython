@@ -54,6 +54,7 @@ mod typing;
 mod union;
 mod unpack;
 mod vars;
+mod with;
 
 /// The module of `source`, which has to pass the checker at the last level.
 /// A traceback names the file by `path`.

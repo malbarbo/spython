@@ -2916,7 +2916,7 @@ fn arith_op(op: ast::Operator) -> Option<ArithOp> {
 
 /// The truth of `lowered` as a `bool`, for a value that calls no special
 /// method.
-fn truth(lowered: Expr) -> Expr {
+pub(super) fn truth(lowered: Expr) -> Expr {
     match lowered.rep() {
         Rep::Bool => lowered,
         // An object of a class without `__bool__` and `__len__` is true,

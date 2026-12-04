@@ -45,6 +45,8 @@ pub(super) struct Bindings<'a> {
     pub assignments: Vec<Assigned<'a>>,
     /// The target and the iterable of each `for`.
     pub loops: Vec<(&'a ast::Expr, &'a ast::Expr)>,
+    /// The target of each item of a `with` with `as`.
+    pub withs: Vec<&'a ast::Expr>,
     /// Each `except` with a name, and the name.
     pub handlers: Vec<(&'a ast::Identifier, &'a ast::ExceptHandlerExceptHandler)>,
     /// The `def` statements of the body, out of its `if`s and its loops
@@ -185,6 +187,17 @@ impl<'a> Bindings<'a> {
                         Declared::TypeAlias,
                     ));
                 }
+                ast::Stmt::With(w) => {
+                    for item in &w.items {
+                        self.visit(&item.context_expr);
+                        if let Some(target) = &item.optional_vars {
+                            self.visit(target);
+                            self.assign(target);
+                            self.withs.push(target);
+                        }
+                    }
+                    self.add(&w.body);
+                }
                 ast::Stmt::Delete(d) => {
                     for target in &d.targets {
                         self.visit(target);
@@ -258,31 +271,38 @@ impl<'a> Bindings<'a> {
 /// Returns `true` if `body` never reaches its end, `false` when it may.
 /// The answer is `false` in a case this check cannot decide. `never` says
 /// whether an expression never gives a value, as a call of a function of
-/// `NoReturn` does.
-pub(super) fn always_returns(body: &[ast::Stmt], never: &dyn Fn(&ast::Expr) -> bool) -> bool {
+/// `NoReturn` does, and `suppresses` whether a `with` may keep an exception
+/// of its body from going on.
+pub(super) fn always_returns(
+    body: &[ast::Stmt],
+    never: &dyn Fn(&ast::Expr) -> bool,
+    suppresses: &dyn Fn(&ast::StmtWith) -> bool,
+) -> bool {
     // The statement that ends a body is most often the last one.
     body.iter().rev().any(|stmt| match stmt {
         ast::Stmt::Return(_) | ast::Stmt::Raise(_) => true,
         ast::Stmt::Expr(e) => never(&e.value),
         ast::Stmt::If(i) => {
-            always_returns(&i.body, never)
+            always_returns(&i.body, never, suppresses)
                 && i.elif_else_clauses
                     .last()
                     .is_some_and(|clause| clause.test.is_none())
                 && i.elif_else_clauses
                     .iter()
-                    .all(|clause| always_returns(&clause.body, never))
+                    .all(|clause| always_returns(&clause.body, never, suppresses))
         }
         ast::Stmt::While(w) => {
             matches!(&*w.test, ast::Expr::BooleanLiteral(b) if b.value) && !breaks(&w.body)
         }
+        ast::Stmt::With(w) => always_returns(&w.body, never, suppresses) && !suppresses(w),
         // The body may raise anywhere, so each handler has to return too.
         ast::Stmt::Try(t) => {
-            always_returns(&t.finalbody, never)
-                || ((always_returns(&t.body, never) || always_returns(&t.orelse, never))
+            always_returns(&t.finalbody, never, suppresses)
+                || ((always_returns(&t.body, never, suppresses)
+                    || always_returns(&t.orelse, never, suppresses))
                     && t.handlers.iter().all(|handler| {
                         let ast::ExceptHandler::ExceptHandler(handler) = handler;
-                        always_returns(&handler.body, never)
+                        always_returns(&handler.body, never, suppresses)
                     }))
         }
         _ => false,

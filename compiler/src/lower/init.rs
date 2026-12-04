@@ -310,6 +310,19 @@ impl<'s, 'a> Check<'s, 'a> {
                     after
                 }));
             }
+            // An `__exit__` may keep an exception of the body from going on,
+            // so the code after the `with` may see only the fields that the
+            // code assigned before the body.
+            ast::Stmt::With(w) => {
+                for item in &w.items {
+                    self.reads(&item.context_expr, &assigned)?;
+                    if let Some(target) = &item.optional_vars {
+                        self.assign(target, &mut assigned)?;
+                    }
+                }
+                let body = self.body(&w.body, Some(assigned.clone()))?;
+                return Ok(meet(body, Some(assigned)));
+            }
             ast::Stmt::Break(_) | ast::Stmt::Continue(_) => return Ok(None),
             // Any other statement may run its parts in any order, so `self`
             // escapes in each use.

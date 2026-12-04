@@ -35,6 +35,7 @@ mod tuple;
 mod typing;
 mod unpack;
 mod vars;
+mod with;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -1118,6 +1119,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         nones.extend(self.declare_assigned(&bindings.assignments, keep)?);
         self.declare_loops(&bindings.loops, keep)?;
+        nones.extend(self.declare_withs(&bindings.withs, keep)?);
         self.declare_handlers(&bindings.handlers, keep)?;
         self.declare_deletes(&bindings.deletes, keep);
         // A `None` joins the other values of a variable once they are all
@@ -1135,10 +1137,35 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn declare_globals(&self, def: &'a ast::StmtFunctionDef) -> Result<Nones<'a>, Error> {
         let bindings = Bindings::of(&def.body);
         let keep = |name: &str| bindings.globals.contains(name);
-        let nones = self.declare_assigned(&bindings.assignments, keep)?;
+        let mut nones = self.declare_assigned(&bindings.assignments, keep)?;
         self.declare_loops(&bindings.loops, keep)?;
+        nones.extend(self.declare_withs(&bindings.withs, keep)?);
         self.declare_handlers(&bindings.handlers, keep)?;
         self.declare_deletes(&bindings.deletes, keep);
+        Ok(nones)
+    }
+
+    /// Declares each name of the target of each item of a `with` of
+    /// `targets` that `keep` accepts, with the rep of the value of its
+    /// `__enter__`.
+    fn declare_withs(
+        &self,
+        targets: &[&'a ast::Expr],
+        keep: impl Fn(&str) -> bool,
+    ) -> Result<Nones<'a>, Error> {
+        let mut nones = Vec::new();
+        for &target in targets {
+            let shape =
+                slot_shape(self.model(), target).or_else(|| expr_shape(self.model(), target));
+            if is_pattern(target) {
+                nones.extend(self.declare_pattern(target, shape, &keep, target)?);
+            } else if let ast::Expr::Name(name) = target
+                && keep(name.id.as_str())
+                && let Some(rep) = self.rep_of(shape)
+            {
+                self.declare_var(name.id.as_str(), rep, target)?;
+            }
+        }
         Ok(nones)
     }
 
@@ -2058,7 +2085,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 _ => false,
             }
         };
-        if ret != Rep::None && !always_returns(&def.body, &never) {
+        // An `__exit__` of `None` never keeps an exception of the body from
+        // going on.
+        let suppresses = |w: &ast::StmtWith| {
+            !w.items.iter().all(|item| {
+                expr_shape(self.model(), &item.context_expr)
+                    .and_then(|shape| self.class_of_shape(&shape))
+                    .and_then(|class| self.method(class, "__exit__"))
+                    .is_some_and(|exit| {
+                        exit.def
+                            .returns
+                            .as_deref()
+                            .is_some_and(ast::Expr::is_none_literal_expr)
+                    })
+            })
+        };
+        if ret != Rep::None && !always_returns(&def.body, &never, &suppresses) {
             return Err(unsupported(
                 &def.name,
                 "a function that may end without a return",

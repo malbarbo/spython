@@ -80,6 +80,7 @@ impl<'a> Lowering<'a, '_> {
             }
             match stmt {
                 ast::Stmt::For(f) => lowered.extend(self.for_(f)?),
+                ast::Stmt::With(w) => lowered.extend(self.with_(w)?),
                 // Each target of `a = b = value` may need its own conversion
                 // of the value, and so its own assignment.
                 ast::Stmt::Assign(a)

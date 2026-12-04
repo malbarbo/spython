@@ -297,7 +297,11 @@ impl<'a> Lowering<'a, '_> {
     /// Whether the exception of the handler is an object of `class`. A read
     /// of the class before its `class` statement raises the error of
     /// `check`.
-    fn instance_of_class(&self, class: ClassId, check: Option<(Binding, Check)>) -> Expr {
+    pub(super) fn instance_of_class(
+        &self,
+        class: ClassId,
+        check: Option<(Binding, Check)>,
+    ) -> Expr {
         Expr::IsInstance {
             value: Box::new(Expr::Caught(self.raisable())),
             rep: Some(Rep::Object(class)),
