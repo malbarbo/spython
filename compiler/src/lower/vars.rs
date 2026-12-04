@@ -231,7 +231,8 @@ impl<'a> Lowering<'a, '_> {
             // for the examples after it.
             let doctest = self.in_doctest();
             // The checker sees no exit of a handler but its end, where the
-            // name of the `except` loses its value.
+            // name of the `except` loses its value, and the lowering reads
+            // the names of a `del` the same way.
             let unbound =
                 (self.scope.borrow().as_ref()).is_some_and(|scope| scope.unbound.contains(id));
             let check = if !doctest && !unbound && is_definitely_bound(self.model(), name) {
@@ -391,9 +392,10 @@ impl<'a> Lowering<'a, '_> {
             return Ok(None);
         }
         // The checker sees no exit of a handler but its end, where the name
-        // of the `except` loses its value.
-        let excepted = self.except_globals.borrow().contains(name.id.as_str());
-        if self.scope.borrow().is_none() && !excepted && is_definitely_bound(self.model(), name) {
+        // of the `except` loses its value, and the lowering reads the names
+        // of a `del` the same way.
+        let unbound = self.unbound_globals.borrow().contains(name.id.as_str());
+        if self.scope.borrow().is_none() && !unbound && is_definitely_bound(self.model(), name) {
             return Ok(None);
         }
         // A name of the namespace of a class hides the global of the name in
@@ -413,7 +415,7 @@ impl<'a> Lowering<'a, '_> {
         // checker does not tell which names of the module have a value there.
         let class = self.scope.borrow().as_ref().and_then(|scope| scope.class);
         if let Some(start) = class
-            && !excepted
+            && !unbound
             && self.bound_before(name.id.as_str(), start)
         {
             return Ok(None);

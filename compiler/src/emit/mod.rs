@@ -576,6 +576,7 @@ impl<'a> Emitter<'a> {
                 else_,
             } => self.try_(f, body, handler, else_),
             Stmt::Bound { place, body } => self.bound_body(f, *place, body),
+            Stmt::Unbind(place) => self.unbind(f, *place),
             Stmt::Reraise => {
                 let caught = *self.code.caught.last().expect("a raise in a handler");
                 self.reraise(f, caught);
@@ -2451,7 +2452,10 @@ fn unbinds_ordered(program: &Program) -> bool {
         Stmt::Bound {
             place: Place::Global(var),
             ..
-        } => program.vars.get(var.index()).is_some_and(|var| var.ordered),
+        }
+        | Stmt::Unbind(Place::Global(var)) => {
+            program.vars.get(var.index()).is_some_and(|var| var.ordered)
+        }
         _ => false,
     };
     any_stmt(&program.body, &unbinds)

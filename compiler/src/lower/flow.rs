@@ -56,12 +56,14 @@ pub(super) struct Bindings<'a> {
     /// Each name that an import binds, with the alias that binds it and
     /// the module of a `from` import.
     pub imports: Vec<(&'a str, &'a ast::Alias, Option<&'a str>)>,
+    /// Each name that a `del` of the body takes the value of.
+    pub deletes: Vec<&'a str>,
     /// The names of the `global` statements.
     pub globals: HashSet<&'a str>,
     /// Each name that the body assigns, with `=`, `:=` or `type`, imports,
-    /// takes as the target of a `for` or of an `except`, or binds with a
-    /// `def`. Any other way to bind a name makes the lowering of the
-    /// function fail.
+    /// takes as the target of a `for` or of an `except`, binds with a
+    /// `def`, or deletes. Any other way to bind a name makes the lowering
+    /// of the function fail.
     pub assigned: HashSet<&'a str>,
     /// Each name of the body in the order of the code that CPython makes
     /// for it, which gives the order of the locals of a frame. The value of
@@ -182,6 +184,15 @@ impl<'a> Bindings<'a> {
                         &t.value,
                         Declared::TypeAlias,
                     ));
+                }
+                ast::Stmt::Delete(d) => {
+                    for target in &d.targets {
+                        self.visit(target);
+                        if let ast::Expr::Name(name) = target {
+                            self.assigned.insert(name.id.as_str());
+                            self.deletes.push(name.id.as_str());
+                        }
+                    }
                 }
                 ast::Stmt::Global(g) => self
                     .globals

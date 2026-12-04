@@ -439,6 +439,7 @@ impl<'a> Lowering<'a, '_> {
             ast::Stmt::Delete(d) => {
                 let stmts = (d.targets.iter())
                     .map(|target| match target {
+                        ast::Expr::Name(name) => self.delete_name(name),
                         ast::Expr::Attribute(attr) => self.delete_field(attr),
                         ast::Expr::Subscript(sub) => self.delete_item(sub),
                         target => Err(unsupported(target, "a del of this target")),
@@ -451,6 +452,19 @@ impl<'a> Lowering<'a, '_> {
             }
             _ => Err(unsupported(stmt, "this statement")),
         }
+    }
+
+    /// The `del` of the variable `name`, which raises the error of a read
+    /// when the variable has no value, as in CPython.
+    fn delete_name(&self, name: &ast::ExprName) -> Result<Stmt, Error> {
+        let read = self.load(name)?;
+        let Some((place, _)) = self.find_var(name.id.as_str()) else {
+            return Err(unsupported(name, "a del of this target"));
+        };
+        Ok(Stmt::Expr(Expr::Block {
+            stmts: vec![Stmt::Expr(read), Stmt::Unbind(place)],
+            value: Box::new(Expr::None),
+        }))
     }
 
     /// The `del` of `target`, an item of an object of a class of the

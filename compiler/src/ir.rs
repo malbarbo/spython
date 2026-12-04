@@ -511,6 +511,8 @@ pub(crate) enum Stmt {
         place: Place,
         body: Vec<Stmt>,
     },
+    /// Takes the value of the variable at `place`, as `del` does.
+    Unbind(Place),
 }
 
 pub(crate) enum Expr {
@@ -1976,6 +1978,7 @@ impl Stmt {
             | Stmt::Class(_)
             | Stmt::Break
             | Stmt::Continue
+            | Stmt::Unbind(_)
             | Stmt::Reraise
             | Stmt::Unreachable => {}
         }

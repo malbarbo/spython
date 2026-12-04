@@ -121,7 +121,7 @@ pub(crate) fn lower(
         inner_defs: RefCell::new(HashMap::new()),
         never_returns: RefCell::new(HashSet::new()),
         assigned_globals: RefCell::new(HashSet::new()),
-        except_globals: RefCell::new(HashSet::new()),
+        unbound_globals: RefCell::new(HashSet::new()),
         module_handlers: Cell::new(0),
         type_forms: RefCell::new(HashMap::new()),
         scope: RefCell::new(None),
@@ -509,9 +509,9 @@ struct Lowering<'a, 'db> {
     /// The globals that a function declares with `global`, which a call may
     /// assign between a test of the value and a read.
     assigned_globals: RefCell<HashSet<String>>,
-    /// The globals that an `except` binds, which lose their value when the
-    /// handler ends.
-    except_globals: RefCell<HashSet<String>>,
+    /// The globals that a statement takes the value of, such as the name of
+    /// an `except` when the handler ends and the name of a `del`.
+    unbound_globals: RefCell<HashSet<String>>,
     /// The number of handlers of a `try` around the code of the module.
     module_handlers: Cell<usize>,
     /// The globals that hold a type, as `A | B`, a `NewType` or the alias
@@ -933,7 +933,7 @@ struct Scope {
     /// The locals in the order of the frame of CPython.
     order: Vec<String>,
     /// The locals that a statement takes the value of, such as the name of
-    /// an `except` when the handler ends.
+    /// an `except` when the handler ends and the name of a `del`.
     unbound: HashSet<String>,
     /// The number of handlers of a `try` around the code.
     handlers: usize,
@@ -1119,6 +1119,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         nones.extend(self.declare_assigned(&bindings.assignments, keep)?);
         self.declare_loops(&bindings.loops, keep)?;
         self.declare_handlers(&bindings.handlers, keep)?;
+        self.declare_deletes(&bindings.deletes, keep);
         // A `None` joins the other values of a variable once they are all
         // declared. A variable of `None` alone has no rep.
         for (name, value) in nones {
@@ -1137,6 +1138,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let nones = self.declare_assigned(&bindings.assignments, keep)?;
         self.declare_loops(&bindings.loops, keep)?;
         self.declare_handlers(&bindings.handlers, keep)?;
+        self.declare_deletes(&bindings.deletes, keep);
         Ok(nones)
     }
 
@@ -1151,15 +1153,29 @@ impl<'a, 'db> Lowering<'a, 'db> {
             if !keep(name.as_str()) {
                 continue;
             }
-            match self.scope.borrow_mut().as_mut() {
-                Some(scope) => scope.unbound.insert(name.to_string()),
-                None => self.except_globals.borrow_mut().insert(name.to_string()),
-            };
+            self.declare_unbound(name.as_str());
             if let Some(rep) = self.rep_of(expr_shape(self.model(), handler)) {
                 self.declare_var(name.as_str(), rep, name)?;
             }
         }
         Ok(())
+    }
+
+    /// Declares that each name of `deletes` that `keep` accepts loses its
+    /// value at a `del`.
+    fn declare_deletes(&self, deletes: &[&str], keep: impl Fn(&str) -> bool) {
+        for name in deletes.iter().filter(|name| keep(name)) {
+            self.declare_unbound(name);
+        }
+    }
+
+    /// Declares that the variable `name` of the scope of the code may lose
+    /// its value after the checker sees that it has one.
+    fn declare_unbound(&self, name: &str) {
+        match self.scope.borrow_mut().as_mut() {
+            Some(scope) => scope.unbound.insert(name.to_string()),
+            None => self.unbound_globals.borrow_mut().insert(name.to_string()),
+        };
     }
 
     /// Declares the target of each `for` of `loops` whose name `keep`

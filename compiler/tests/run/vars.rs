@@ -523,3 +523,158 @@ fn a_function_inside_reads_the_value_of_a_named_expression() {
         "},
     );
 }
+
+#[test]
+fn a_del_takes_the_value_of_a_local() {
+    same_as_cpython(
+        "a_del_takes_the_value_of_a_local",
+        indoc! {"
+            def f(c: bool) -> int:
+                x = 1
+                if c:
+                    del x
+                return x  # ty: ignore[possibly-unresolved-reference]
+
+            print(f(False))
+            print(f(True))
+        "},
+    );
+    same_as_cpython(
+        "a_del_of_a_local_without_a_value_raises",
+        indoc! {"
+            def f(c: bool) -> None:
+                if c:
+                    x = 1
+                del x  # ty: ignore[possibly-unresolved-reference]
+                print('del')
+
+            f(True)
+            f(False)
+        "},
+    );
+}
+
+#[test]
+fn a_del_in_a_loop_takes_the_value_each_time() {
+    same_as_cpython(
+        "a_del_in_a_loop_takes_the_value_each_time",
+        indoc! {"
+            def f(n: int) -> None:
+                for i in range(n):
+                    x = i
+                    print(x)
+                    del x
+                print(x)  # ty: ignore[unresolved-reference]
+
+            f(2)
+        "},
+    );
+}
+
+#[test]
+fn a_del_takes_the_value_of_a_global() {
+    same_as_cpython(
+        "a_del_of_the_module_takes_the_value_of_a_global",
+        indoc! {"
+            x = 1
+
+            def f() -> int:
+                return x
+
+            print(f())
+            del x
+            print(f())
+        "},
+    );
+    same_as_cpython(
+        "a_del_of_a_function_takes_the_value_of_a_global",
+        indoc! {"
+            x = 1
+
+            def f() -> None:
+                global x
+                del x
+
+            def g(c: bool) -> None:
+                if c:
+                    f()
+                print(x)
+
+            g(False)
+            g(True)
+        "},
+    );
+}
+
+#[test]
+fn a_del_of_a_global_without_a_value_raises() {
+    same_as_cpython(
+        "a_del_of_a_global_without_a_value_raises",
+        indoc! {"
+            x = 1
+
+            def f() -> None:
+                global x
+                del x
+                print('del')
+
+            f()
+            f()
+        "},
+    );
+}
+
+#[test]
+fn a_del_of_a_global_leaves_it_out_of_the_suggestions() {
+    same_as_cpython(
+        "a_del_of_a_global_leaves_it_out_of_the_suggestions",
+        indoc! {"
+            totals = 1
+            del totals
+
+            def f() -> int:
+                return total
+
+            print(f())
+            total = 2
+        "},
+    );
+}
+
+#[test]
+fn a_function_inside_sees_the_del_of_a_variable() {
+    same_as_cpython(
+        "a_function_inside_sees_the_del_of_a_variable",
+        indoc! {"
+            from typing import Callable
+
+            def f() -> Callable[[], int]:
+                x = 1
+                g = lambda: x
+                print(g())
+                del x
+                return g
+
+            print(f()())
+        "},
+    );
+}
+
+#[test]
+fn a_class_sees_the_del_of_a_global() {
+    same_as_cpython(
+        "a_class_sees_the_del_of_a_global",
+        indoc! {"
+            def f(c: bool) -> None:
+                global x
+                if c:
+                    del x
+
+            x = 1
+            f(True)
+
+            class A:
+                y: int = x
+        "},
+    );
+}

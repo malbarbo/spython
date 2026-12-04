@@ -224,6 +224,16 @@ impl<'a> Walk<'a, '_> {
                     self.exprs(msg, assigned);
                 }
             }
+            ast::Stmt::Delete(d) => {
+                for target in &d.targets {
+                    match target {
+                        ast::Expr::Name(name) => {
+                            assigned.remove(name.id.as_str());
+                        }
+                        target => self.exprs(target, assigned),
+                    }
+                }
+            }
             _ => {}
         }
     }
