@@ -25,10 +25,7 @@ const PAYLOAD: ValType = ValType::Ref(PAYLOAD_REF);
 
 const PAYLOAD_REF: RefType = RefType {
     nullable: false,
-    heap_type: HeapType::Abstract {
-        shared: false,
-        ty: AbstractHeapType::Struct,
-    },
+    heap_type: STRUCT,
 };
 
 pub(in crate::emit) const STRUCT: HeapType = HeapType::Abstract {
@@ -37,12 +34,10 @@ pub(in crate::emit) const STRUCT: HeapType = HeapType::Abstract {
 };
 
 /// The type of a value that holds an exception, or null.
-pub(in crate::emit) fn caught_type() -> ValType {
-    ValType::Ref(RefType {
-        nullable: true,
-        ..PAYLOAD_REF
-    })
-}
+pub(in crate::emit) const CAUGHT: ValType = ValType::Ref(RefType {
+    nullable: true,
+    heap_type: STRUCT,
+});
 
 /// The label after a `try` that [`Exceptions::begin_try`] opens.
 pub(in crate::emit) struct Try {
@@ -172,7 +167,7 @@ impl Exceptions {
             (StorageType::Val(str_type.ref_to(false)), false),
             (StorageType::Val(chain.ref_to(true)), false),
         ]);
-        let handled = m.global(caught_type(), &ConstExpr::ref_null(STRUCT));
+        let handled = m.global(CAUGHT, &ConstExpr::ref_null(STRUCT));
         let sites = m.array_type(StorageType::Val(ValType::I32), true);
         let sites_global = m.global(sites.ref_to(true), &ConstExpr::ref_null(sites.heap_type()));
         let text_type = m.func_type(&[ValType::I32], &[str_type.ref_to(false)]);
@@ -285,9 +280,9 @@ impl Exceptions {
         // handled exception as its context, so no chain has a cycle.
         let mut f = FuncState::new(1);
         let e = f.param(0);
-        let handled = f.local(caught_type());
+        let handled = f.local(CAUGHT);
         let link = f.local(ty.ref_to(false));
-        let context_of = f.local(caught_type());
+        let context_of = f.local(CAUGHT);
         f.ins()
             .global_get(self.handled)
             .local_tee(handled)
@@ -343,7 +338,7 @@ impl Exceptions {
         let mut f = FuncState::new(2);
         let (e, site) = (f.param(0), f.param(1));
         let object = f.local(ty.ref_to(false));
-        let context_of = f.local(caught_type());
+        let context_of = f.local(CAUGHT);
         let chain = f.local(self.chain.ref_to(true));
         let link = f.local(self.chain.ref_to(false));
         let next = f.local(frame.ref_to(true));

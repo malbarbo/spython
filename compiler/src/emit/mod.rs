@@ -18,7 +18,7 @@ use crate::ir::{
 };
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TypeIdx};
 use repr::{OpenTry, Reprs, Types};
-use runtime::exc::{STRUCT, caught_type};
+use runtime::exc::{CAUGHT, STRUCT};
 use runtime::host::Host;
 
 /// The bytes of the module, with the place of the code of each site.
@@ -716,7 +716,7 @@ impl<'a> Emitter<'a> {
     /// Closes the `else` of `open`, and returns a new temp that holds the
     /// exception of its body. The handler comes next.
     fn catch(&mut self, f: &mut FuncState, open: &OpenTry) -> LocalIdx {
-        let caught = f.temp(caught_type());
+        let caught = f.temp(CAUGHT);
         self.reprs.catch(f, open, caught, self.code.site);
         caught
     }
@@ -782,7 +782,7 @@ impl<'a> Emitter<'a> {
     /// `try`. An exception that leaves the handler goes to a handler or to
     /// an example, which sets the handled exception again.
     fn try_(&mut self, f: &mut FuncState, body: &[Stmt], handler: &[Stmt], else_: &[Stmt]) {
-        let saved = f.temp(caught_type());
+        let saved = f.temp(CAUGHT);
         self.reprs.handled(f);
         f.ins().local_set(saved);
         let open = self.reprs.begin_try(f, true);
