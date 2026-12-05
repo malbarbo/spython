@@ -326,3 +326,76 @@ fn next_may_give_items_after_a_stop_iteration() {
         "},
     );
 }
+
+/// `list`, `tuple`, `sorted`, `[*c]` and `f(*c)` ask for the length of an
+/// object with `__len__` after its `__iter__`, as `PyObject_LengthHint`
+/// of CPython does, and the other builtins do not. A negative length
+/// raises `ValueError`, and a `TypeError` of `__len__` gives no length.
+#[test]
+fn a_builtin_asks_for_the_length_of_an_iterable_of_the_program() {
+    same_as_cpython(
+        "a_builtin_asks_for_the_length_of_an_iterable_of_the_program",
+        indoc! {"
+            class Sized:
+                error: str
+                i: int
+
+                def __init__(self, error: str) -> None:
+                    self.error = error
+                    self.i = 0
+
+                def __iter__(self) -> 'Sized':
+                    print('iter')
+                    return self
+
+                def __next__(self) -> int:
+                    self.i += 1
+                    if self.i > 2:
+                        raise StopIteration
+                    return self.i
+
+                def __len__(self) -> int:
+                    print('len')
+                    if self.error == 'type':
+                        raise TypeError('type')
+                    if self.error == 'value':
+                        raise ValueError('value')
+                    if self.error == 'negative':
+                        return -1
+                    return 2
+
+
+            def total(*args: int) -> int:
+                return sum(args)
+
+
+            def run(name: str, error: str) -> None:
+                s = Sized(error)
+                try:
+                    if name == 'list':
+                        print(list(s))
+                    elif name == 'tuple':
+                        print(tuple(s))
+                    elif name == 'sorted':
+                        print(sorted(s, reverse=True))
+                    elif name == 'star':
+                        print([0, *s])
+                    elif name == 'call':
+                        print(total(*s))
+                    elif name == 'print':
+                        print(*s, sep='-')
+                    else:
+                        print(set(s), sum(Sized(error)), max(Sized(error)))
+                        a, b = Sized(error)
+                        print(a, b, list(enumerate(Sized(error))))
+                except ValueError as e:
+                    print(name, repr(e), repr(e.__context__))
+
+
+            for name in ['list', 'tuple', 'sorted', 'star', 'call', 'print', 'other']:
+                for error in ['', 'type', 'value', 'negative']:
+                    run(name, error)
+            list(Sized('negative'))
+        "},
+    );
+}

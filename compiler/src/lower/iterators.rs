@@ -15,7 +15,8 @@ use super::class::{generated_call, param, widen};
 use super::structural::{Kind, Method, loop_item};
 use super::{Lowering, read, read_held, unsupported};
 use crate::Error;
-use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
+use crate::cpython::Class;
+use crate::ir::{ClassId, CmpOp, Expr, FuncId, Rep, Site, Stmt};
 
 impl<'a> Lowering<'a, '_> {
     /// The module of the prelude, the name of the class and its type
@@ -239,6 +240,66 @@ impl<'a> Lowering<'a, '_> {
         };
         let func = func.ok_or_else(|| unsupported(node, "an iterable of this type"))?;
         Ok(self.call_own(func, value, Vec::new(), site))
+    }
+
+    /// [`Self::iter_from`] for a builtin that asks for the length of the
+    /// iterable first, as `list` and `tuple` do by `PyObject_LengthHint` of
+    /// CPython 3.13. An object of the program with `__len__` gets a call of
+    /// it after its `__iter__`.
+    pub(super) fn iter_hinted(
+        &self,
+        node: &ast::Expr,
+        value: Expr,
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let hinted = match value.rep() {
+            Rep::Object(class) => {
+                self.program_method(class, "__iter__").is_some()
+                    && self.program_method(class, "__len__").is_some()
+            }
+            _ => false,
+        };
+        if !hinted {
+            return self.iter_from(node, value, site);
+        }
+        let mut stmts = Vec::new();
+        let object = self.hold(&mut stmts, value);
+        let it = self.hold(&mut stmts, self.iter_from(node, read(object), site)?);
+        stmts.push(Stmt::Expr(self.length_hint(node, read(object), site)?));
+        Ok(Expr::block(stmts, read(it)))
+    }
+
+    /// The call of `__len__` of `object`, an object of a class of the
+    /// program, for the length that a builtin asks for, which it does not
+    /// keep. As in `PyObject_LengthHint`, a negative length raises
+    /// `ValueError`, and a `TypeError` of `__len__` gives no length. The
+    /// `try` goes in a function of its own, out of the loop of the caller.
+    fn length_hint(&self, node: &ast::Expr, object: Expr, site: Site) -> Result<Expr, Error> {
+        let rep = object.rep();
+        let len = self.special_unary_at(node, "__len__", param(0, rep), site)?;
+        let len = self
+            .convert(len, Rep::Int, site)
+            .ok_or_else(|| unsupported(node, "a __len__ that gives a value of this type"))?;
+        let text = Expr::Str("__len__() should return >= 0".to_owned());
+        let error =
+            self.exception_object(self.exception_class(Class::ValueError), Some(text), site);
+        let type_error = self.exception_class(Class::TypeError);
+        let body = vec![Stmt::Try {
+            body: vec![Stmt::If {
+                cond: Expr::Compare(Box::new(len), vec![(CmpOp::Lt, Expr::Int(0))]),
+                then: vec![Stmt::Raise { value: error, site }],
+                else_: Vec::new(),
+            }],
+            handler: vec![Stmt::If {
+                cond: self.instance_of_class(type_error, None),
+                then: Vec::new(),
+                else_: vec![Stmt::Reraise],
+            }],
+            else_: Vec::new(),
+            frame: false,
+        }];
+        let func = self.generated(vec![rep], Rep::None, body);
+        Ok(generated_call(func, vec![object], Rep::None, site))
     }
 
     /// The iterator of the prelude over `it`, what the `__iter__` of

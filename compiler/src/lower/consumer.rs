@@ -228,7 +228,7 @@ impl Lowering<'_, '_> {
         arg: &ast::Expr,
         value: Expr,
     ) -> Result<Expr, Error> {
-        let it = self.iter_from(arg, value, self.site(call.range()))?;
+        let it = self.iter_hinted(arg, value, self.site(call.range()))?;
         self.module_call(call, "list", "items_of", vec![it])
     }
 

@@ -678,7 +678,7 @@ impl<'a> Lowering<'a, '_> {
                     stmts.push(Stmt::Expr(put));
                 }
             } else {
-                let it = self.iter_from(node, value, self.site(node.range()))?;
+                let it = self.iter_hinted(node, value, self.site(node.range()))?;
                 stmts.push(Stmt::Expr(self.call_own(
                     extend_iter,
                     read(list),
@@ -1426,7 +1426,7 @@ impl<'a> Lowering<'a, '_> {
                 self.module_call(call, "tuple", "list_tuple", vec![value])?
             }
             _ => {
-                let it = self.iter_from(arg, value, self.site(arg.range()))?;
+                let it = self.iter_hinted(arg, value, self.site(arg.range()))?;
                 self.module_call(call, "tuple", "tuple_of", vec![it])?
             }
         };
