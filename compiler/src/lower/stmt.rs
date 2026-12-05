@@ -492,14 +492,20 @@ impl<'a> Lowering<'a, '_> {
             if !deletes {
                 return Err(unsupported(target, "a del of this target"));
             }
-            let list = self.list_object(object.rep()).is_some();
-            let index = self.expr(&target.slice)?;
-            let index = match list && !self.indexes(index.rep()) {
-                true => self.int_value(index, &*target.slice)?,
-                false => index,
-            };
+            let index = self.item_index(&object, target)?;
             self.special_delitem(target, object, index).map(Stmt::Expr)
         })
+    }
+
+    /// The index of `target`, an item of `container`. A list takes an
+    /// `int`, and the call of its method converts an object with
+    /// `__index__` itself.
+    fn item_index(&self, container: &Expr, target: &ast::ExprSubscript) -> Result<Expr, Error> {
+        let index = self.expr(&target.slice)?;
+        if self.list_object(container.rep()).is_some() && !self.indexes(index.rep()) {
+            return self.int_value(index, &*target.slice);
+        }
+        Ok(index)
     }
 
     /// The assignment of a type to `targets`, which the program reads in
@@ -863,11 +869,7 @@ impl<'a> Lowering<'a, '_> {
                 return self.augmented_slice(a, target, slice, container);
             }
             let list = self.list_object(container.rep()).is_some();
-            let index = self.expr(&target.slice)?;
-            let index = match list && !self.indexes(index.rep()) {
-                true => self.int_value(index, &*target.slice)?,
-                false => index,
-            };
+            let index = self.item_index(&container, target)?;
             let mut stmts = Vec::new();
             let container = self.hold(&mut stmts, container);
             let index = self.hold(&mut stmts, index);
