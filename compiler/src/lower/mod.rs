@@ -1131,11 +1131,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .as_ref()
                 .is_none_or(|scope| scope.is_local(name))
         };
-        nones.extend(self.declare_assigned(&bindings.assignments, keep)?);
-        self.declare_loops(&bindings.loops, keep)?;
-        nones.extend(self.declare_withs(&bindings.withs, keep)?);
-        self.declare_handlers(&bindings.handlers, keep)?;
-        self.declare_deletes(&bindings.deletes, keep);
+        nones.extend(self.declare_bound(bindings, keep)?);
         // A `None` joins the other values of a variable once they are all
         // declared. A variable of `None` alone has no rep.
         for (name, value) in nones {
@@ -1150,7 +1146,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// code of the module may read it.
     fn declare_globals(&self, def: &'a ast::StmtFunctionDef) -> Result<Nones<'a>, Error> {
         let bindings = Bindings::of(&def.body);
-        let keep = |name: &str| bindings.globals.contains(name);
+        self.declare_bound(&bindings, |name: &str| bindings.globals.contains(name))
+    }
+
+    /// Declares each name that `bindings` binds and `keep` accepts.
+    fn declare_bound(
+        &self,
+        bindings: &Bindings<'a>,
+        keep: impl Fn(&str) -> bool + Copy,
+    ) -> Result<Nones<'a>, Error> {
         let mut nones = self.declare_assigned(&bindings.assignments, keep)?;
         self.declare_loops(&bindings.loops, keep)?;
         nones.extend(self.declare_withs(&bindings.withs, keep)?);
