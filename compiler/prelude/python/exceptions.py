@@ -5,7 +5,7 @@ program with the usual traceback, `SyntaxError` and the classes that derive from
 the place of the error, and the three errors of Unicode take five arguments."""
 
 from __spython_prelude__.format import default_repr
-from __spython_prelude__.intrinsics import arg_str, type_name
+from __spython_prelude__.intrinsics import arg_str, identity, type_name
 
 
 class Raisable:
@@ -306,7 +306,7 @@ class traceback:
         pass
 
     def __repr__(self) -> str:
-        return default_repr("traceback", id(self) // 16)
+        return default_repr("traceback", identity(self))
 
 
 def last_line(e: Raisable) -> str:
