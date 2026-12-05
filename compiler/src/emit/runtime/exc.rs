@@ -511,13 +511,14 @@ impl Exceptions {
         // CPython writes the first line only for an exception with a
         // traceback, and a cause or a context that the program never raised
         // has none. Without a cause, every exception of the chain was raised.
-        if cause.is_some() {
+        let guarded = cause.is_some();
+        if guarded {
             f.ins().local_get(next).ref_is_null().i32_eqz();
             f.if_(BlockType::Empty);
         }
         str.literal(m, &mut f, TRACEBACK);
         str.write(&mut f);
-        if cause.is_some() {
+        if guarded {
             f.end();
         }
         f.ins()
