@@ -3,6 +3,7 @@
 
 use indoc::indoc;
 
+use super::doctests::same_as_the_runner;
 use super::same_as_cpython;
 
 #[test]
@@ -178,4 +179,31 @@ fn a_generator_raises_runtime_error_at_a_stop_iteration() {
             source,
         );
     }
+}
+
+/// The guard of PEP 479 covers a program whose doctests alone name
+/// `StopIteration`.
+#[test]
+fn a_generator_of_a_doctest_raises_runtime_error_at_a_stop_iteration() {
+    same_as_the_runner(
+        "a_generator_of_a_doctest_raises_runtime_error_at_a_stop_iteration",
+        indoc! {r#"
+            def f(x: int, error: type[Exception]) -> int:
+                if x == 2:
+                    raise error('two')
+                return x
+
+
+            def total(error: type[Exception]) -> int:
+                """
+                >>> total(ValueError)
+                Traceback (most recent call last):
+                ValueError: two
+                >>> total(StopIteration)
+                Traceback (most recent call last):
+                RuntimeError: generator raised StopIteration
+                """
+                return sum(f(x, error) for x in [1, 2, 3])
+        "#},
+    );
 }

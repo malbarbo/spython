@@ -440,3 +440,25 @@ fn lambdas_of_generator(generator: &ast::ExprGenerator) -> Vec<&ast::ExprLambda>
     }
     lambdas.0
 }
+
+/// Returns `true` if `body`, the body of the program with the functions of
+/// its doctests, names `StopIteration` or the builtin `next`, `false`
+/// otherwise. Only the program raises a `StopIteration`, by the name of
+/// the class, directly or as a base, or by a call of `next` without a
+/// default.
+pub(super) fn may_stop(body: &[ast::Stmt]) -> bool {
+    struct Names(bool);
+    impl<'a> Visitor<'a> for Names {
+        fn visit_expr(&mut self, expr: &'a ast::Expr) {
+            if let ast::Expr::Name(name) = expr
+                && matches!(name.id.as_str(), "StopIteration" | "next")
+            {
+                self.0 = true;
+            }
+            walk_expr(self, expr);
+        }
+    }
+    let mut names = Names(false);
+    names.visit_body(body);
+    names.0
+}

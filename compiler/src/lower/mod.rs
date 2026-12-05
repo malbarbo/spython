@@ -64,6 +64,7 @@ use capture::Captures;
 use class::{Classes, MethodKind};
 use doctest::{DoctestScope, Tests};
 use flow::{Assigned, Bindings, Declared, always_returns, global_names, is_pattern, pattern_elts};
+use generator::may_stop;
 use name_error::unbound_local;
 use special::{Op, Side};
 
@@ -94,13 +95,7 @@ pub(crate) fn lower(
         errors: vars.add_unnamed(Rep::Int),
         outcome: vars.add_unnamed(Rep::Int),
     });
-    // Only the program creates a `StopIteration`, and only by its name,
-    // directly or as the base of a class.
-    let stop_iteration = main.source.as_str().contains("StopIteration")
-        || tests.as_ref().is_some_and(|tests| {
-            (tests.docstrings.iter().flat_map(|doc| &doc.examples))
-                .any(|example| example.source.contains("StopIteration"))
-        });
+    let stop_iteration = may_stop(&main.module.syntax().body);
     let lowering = Lowering {
         unit: Cell::new(&unit),
         stop_iteration,
@@ -603,7 +598,7 @@ struct Lowering<'a, 'db> {
     set_use: Cell<Option<(TextRange, expr::SetUse)>>,
     /// Whether the program gives the `repr` of a uniform value.
     uniform_repr: Cell<bool>,
-    /// Whether the program may create a `StopIteration`, so that a
+    /// Whether the program may raise a `StopIteration`, so that a
     /// generator expression needs the guard of PEP 479.
     stop_iteration: bool,
     /// Whether the program sets the cause of an exception, which
