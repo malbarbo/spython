@@ -30,8 +30,7 @@ def sort[T: Ordered](xs: List[T], reverse: bool) -> None:
     except:
         restore(xs, items, n)
         raise
-    else:
-        give_back(xs, items, n)
+    give_back(xs, items, n)
 
 
 def sort_key[T, K: Ordered](xs: List[T], key: Callable[[T], K], reverse: bool) -> None:
@@ -44,8 +43,7 @@ def sort_key[T, K: Ordered](xs: List[T], key: Callable[[T], K], reverse: bool) -
     except:
         restore(xs, items, n)
         raise
-    else:
-        give_back(xs, items, n)
+    give_back(xs, items, n)
 
 
 def sorted_of[T: Ordered](xs: List[T], reverse: bool) -> List[T]:
