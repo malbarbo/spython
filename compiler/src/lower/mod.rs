@@ -145,7 +145,6 @@ pub(crate) fn lower(
         cached_exceptions: RefCell::default(),
         set_use: Cell::new(None),
         uniform_repr: Cell::new(false),
-        consuming: Cell::new(None),
         chained: Cell::new(false),
         context_written: Cell::new(false),
         identity: RefCell::new(Identity::Roots(Vec::new())),
@@ -596,9 +595,6 @@ struct Lowering<'a, 'db> {
     set_use: Cell<Option<(TextRange, expr::SetUse)>>,
     /// Whether the program gives the `repr` of a uniform value.
     uniform_repr: Cell<bool>,
-    /// The global that says whether the step of `any` or `all` in the
-    /// function of a generator expression runs, which the first use makes.
-    consuming: Cell<Option<VarId>>,
     /// Whether the program sets the cause of an exception, which
     /// [`Raising::chained`] tells the emitter.
     chained: Cell<bool>,
