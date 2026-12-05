@@ -4055,6 +4055,317 @@ testes novos para:
     `exit_builtin`, `exit_code_str`, `exit_l0_print`, `l0_exit` e
     `systemexit_code`.
 
+### O item 49
+
+O item traz o `raise ... from ...`, o `from None`, a mensagem de causa do
+traceback, a leitura e a escrita de `__cause__`, `__context__` e
+`__suppress_context__`, e o `raise` sozinho fora de um `except`. Ele
+também deixa o aluno lançar o `StopIteration`. O `map` e o `filter`
+terminam num `StopIteration` da função, e a expressão geradora que um
+consumidor recebe troca o `StopIteration` do corpo pelo `RuntimeError` da
+PEP 479. A referência é o CPython 3.13.
+
+O pygments usa pouco do item. Ele tem um `raise ValueError(...) from err`
+no `lexer.py` e três `raise StopIteration` no lexer do robotframework,
+que um `except StopIteration` da mesma classe captura. Ele não usa o
+`from None`, os atributos nem a PEP 479, e os seis `raise` sozinhos dele
+estão dentro de um `except`.
+
+A recusa do `raise StopIteration` de hoje olha só a classe escrita no
+`raise`. Um `raise e` com `e: Exception`, um valor de `type[Exception]` e
+um `raise` sozinho dentro de um `except StopIteration` já lançam um
+`StopIteration`, e o compilador aceita hoje programas que divergem do
+CPython num `map` ou numa expressão geradora. O item fecha esse buraco,
+e os testes dos commits do `map` e da expressão geradora usam esses
+caminhos antes que a recusa saia.
+
+#### A causa e o cabeçalho
+
+O cabeçalho de uma exceção ganha dois campos depois da dica, a causa, um
+`(ref null struct)`, e a flag de supressão do contexto, um `i32`. Assim
+o lugar da dica não muda. O `header` do `repr`, que é o único lugar que
+cria um cabeçalho, os cria nulo e 0, e o `Raisable` do runtime ganha o
+lugar dos dois. O prelude não os vê, como o traceback, o contexto e a
+dica.
+
+A IR ganha `Stmt::SetLink { exception, link, value }` e
+`Expr::Link { exception, link }`, com `Link` igual a `Cause`, `Context`
+ou `Suppress`. Escrever a causa põe também 1 na flag, como o
+`PyException_SetCause` do CPython. O `value` da causa e do contexto tem a
+`Rep::ObjectOrNone` de `BaseException`, e a leitura do campo faz um
+`ref.cast` nulo para o struct de `BaseException`. O `value` da flag tem a
+`Rep::Bool`.
+
+#### O `raise ... from ...`
+
+O `do_raise` do CPython avalia `X`, depois `Y`, depois cria `X` se é uma
+classe e depois cria `Y` se é uma classe. Assim `raise E from g()` chama
+`g` antes do `__init__` de `E`. O `raise` de hoje cria o objeto de uma
+classe na hora em que avalia o operando, e por isso um commit antes
+separa as duas fases numa função que serve aos dois operandos. A
+primeira fase avalia o operando e guarda num local escondido o valor de
+classe ou o objeto. A segunda cria o objeto de um valor de classe, pelos
+caminhos de hoje, o `raise_object`, o `exception_without_args` e o
+`switch_on_class_as`. O `raise` sem `from` chama as duas fases em
+seguida e não muda.
+
+Um `None` literal dá a causa nula, e um valor de `BaseException | None`
+passa como está. Uma causa cuja rep não converte para a
+`Rep::ObjectOrNone` de `BaseException`, como uma união de duas classes
+com a `Rep::Uniform`, fica recusada. O objeto de `X` recebe a causa por
+um `Stmt::SetLink` e segue para o `Stmt::Raise`, que põe o contexto.
+Assim `raise X from None` deixa a causa nula e a flag em 1, e o
+traceback não mostra o contexto.
+
+#### O traceback com a causa
+
+Hoje o `uncaught` percorre só o contexto. Com o item, cada elo segue a
+regra do `TracebackException` do CPython 3.13 com `compact=True`. A
+causa vem primeiro, se não é nula e ainda não está na cadeia, com a
+mensagem `The above exception was the direct cause of the following
+exception:`. Senão vem o contexto, se a flag é 0, se ele não é nulo e
+se ainda não está na cadeia, com a mensagem de hoje. Uma causa que já
+está na cadeia cai assim para o contexto quando a flag é 0, como no
+CPython. O elo da cadeia ganha um `i32` que diz qual das duas mensagens
+vem depois dele.
+
+O teste de que uma exceção já está na cadeia percorre a lista da cadeia
+com `ref.eq`. Sem ele, `raise e from e` escreveria o traceback de `e`
+sem fim, e o CPython o escreve uma vez. A cadeia é curta, e o custo
+quadrático não pesa.
+
+O CPython só escreve `Traceback (most recent call last):` para uma
+exceção que tem traceback. Uma causa ou um contexto que nunca foi
+lançado, como o `KeyError("k")` de `raise ValueError from KeyError("k")`,
+aparece só com a última linha. O laço pula o cabeçalho e os quadros
+quando o campo do traceback é nulo.
+
+A leitura da causa e da flag, o teste da cadeia e o cabeçalho pulado só
+entram num programa que tem um `from`, uma escrita de um dos três
+atributos ou uma expressão geradora consumida. A lowering marca isso,
+como marca a criação de um `SystemExit` no item 48, e o `Raisable` do
+runtime leva a marca. Os outros programas guardam o laço de hoje, que lê
+só o contexto. Ele não precisa do teste, porque o `raise` corta o ciclo
+do contexto e o `raise` sozinho não muda o contexto, e todo elo dele foi
+lançado.
+
+#### O ciclo pelo contexto
+
+Um ciclo pelo contexto fica possível quando o aluno escreve
+`__context__`. O `raise` do runtime passa então a parar o percurso da
+cadeia num ciclo que já existia, pelo algoritmo de Floyd do
+`_PyErr_SetObject`, que anda um segundo ponteiro na metade da velocidade.
+Sem isso, o `raise` de outra exceção dentro de um handler cuja exceção
+está no ciclo ficaria preso. O algoritmo só entra num programa que
+escreve `__context__`, por uma segunda marca, e uma expressão geradora
+não paga por ele.
+
+#### Os atributos
+
+A leitura e a escrita de `__cause__`, `__context__` e
+`__suppress_context__` de um objeto cuja classe descende de
+`BaseException` viram o `Expr::Link` e o `Stmt::SetLink`, no caminho do
+atributo da lowering, ao lado da leitura de um campo. Uma `property` no
+prelude passaria pelo caminho geral, mas o `is_special` dá esses nomes
+como especiais, o `push_method` recusa um método especial decorado e o
+`plain_form` de uma classe do prelude pararia o compilador num `expect`.
+Mudar esses guardas para três nomes custa mais que o caso no caminho do
+atributo. O objeto pode ter a rep de uma classe só, como o `e` de
+`except (A, B) as e`, que tem a classe comum das duas. Uma rep sem
+classe fica recusada.
+
+Escrever `__suppress_context__` aceita só um `bool`, como o `ty`, e o
+`TypeError` do CPython para outro valor não aparece. O `__traceback__`,
+o `with_traceback` e o `add_note` ficam de fora. O `__traceback__`
+pediria o mesmo objeto de traceback a cada leitura, e o `traceback`
+escondido do item 48 cria um novo a cada `with`.
+
+#### O `raise` sozinho
+
+Fora de um handler, o `raise` sozinho vira `Stmt::RaiseHandled`, que lê
+o global da exceção tratada. Com o global nulo, ele lança `RuntimeError:
+No active exception to reraise` no sítio do `raise`. Senão, ele relança
+a exceção sem quadro novo, como o `Stmt::Reraise`. Assim o `raise` numa
+função que um `except` chama relança a exceção do `except`, e as
+chamadas acrescentam os seus quadros no caminho, como no CPython, que
+não acrescenta o quadro do `raise` sozinho.
+
+Dentro de um handler, o `Stmt::Reraise` de hoje continua, porque o local
+da exceção capturada é o mesmo valor do global e dispensa o teste. O
+`finally` do item 48 zera a contagem de handlers no `cleanup` e assim
+passa ao `Stmt::RaiseHandled`. No caminho da exceção, o `cleanup` já põe
+a exceção no global, e o `raise` a relança. No fim normal do corpo, o
+global é o do `try` de fora, e o `raise` relança essa exceção ou lança o
+`RuntimeError`, como no CPython. O `__exit__` de um `with` que recebe uma
+exceção roda dentro do handler da expansão, e um `raise` sozinho nele
+relança a exceção.
+
+#### O `StopIteration`
+
+A lowering deixa de recusar o `raise` de um `StopIteration`. O
+`StopIteration` passa a ser uma exceção como as outras em todo lugar,
+menos em dois, o `map` e o `filter`, e a expressão geradora.
+
+No CPython, o `map_next` e o `filter_next` devolvem o `StopIteration` da
+função como qualquer erro, e quem o limpa é o consumidor, o `FOR_ITER`,
+o `PyIter_Next` e o `next` com default. Todo consumidor de um iterador
+do prelude chama o `next()`, e assim limpar no `next()` dá o mesmo
+resultado. Um commit antes separa o corpo de hoje do `next()` de `Map1` a
+`Map5`, de `FilterBy` e de `FilterTrue` num método `step()`, e o
+`next()` passa a ser um `try` em volta do `step()`, com um `except
+StopIteration` que devolve `False`. O `__next__` público do item 27 chama
+o `step()` e deixa o `StopIteration` passar com a mensagem da função,
+como pede a seção "A iteração do prelude". O `__bool__` do aluno no
+teste do `filter` roda dentro do `step()`, como o `PyObject_IsTrue` do
+`filter_next`. O `return` de dentro do `except` restaura o global da
+exceção tratada, e uma exceção depois do laço não ganha o
+`StopIteration` como contexto. O `map` não termina com isso, e o `for`
+seguinte continua do próximo item, como no CPython.
+
+A função da expressão geradora, em `generator.rs`, envolve num `try` com
+`except StopIteration as e` a avaliação do elemento, das condições e dos
+iteráveis internos. O passo de consumo fica fora do `try`. O teste de
+verdade de `any` e de `all` e o `fsum_add` rodam no quadro do consumidor
+no CPython, e um `StopIteration` deles passa sem troca. O handler lança
+o objeto que a função `generator_raised(e)` do `exceptions.py` devolve,
+um `RuntimeError("generator raised StopIteration")` com `e` como causa,
+e assim cada expressão geradora tem só o `catch` e uma chamada. O
+`raise` do `RuntimeError` não acrescenta o quadro de `<genexpr>`. O
+`Stmt::Raise` ganha a forma sem quadro, que põe -1 no local do sítio
+antes do `throw`, como o `reraise` do runtime. Sem isso, o `end_function`
+acrescentaria o quadro do último sítio que o local guarda. O primeiro
+iterável roda fora da função, como no CPython, e um `StopIteration` dele
+passa sem troca. O traceback do `StopIteration` tem o quadro de
+`<genexpr>` na chamada que lançou, que o `try` acrescenta ao capturar. É
+o traceback do CPython:
+
+```
+Traceback (most recent call last):
+  File "g.py", line 7, in <genexpr>
+    print(sum(f(x) for x in [1, 2, 3]))
+              ~^^^
+  File "g.py", line 3, in f
+    raise StopIteration
+StopIteration
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "g.py", line 7, in <module>
+    print(sum(f(x) for x in [1, 2, 3]))
+          ~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: generator raised StopIteration
+```
+
+Uma compreensão de lista não é um gerador e deixa o `StopIteration`
+passar, como no CPython. Uma compreensão dentro de uma expressão
+geradora está no corpo dela, e o `StopIteration` vira o `RuntimeError`.
+O `StopIteration` de um `map` dentro de uma expressão geradora termina o
+`map` antes de chegar ao corpo dela.
+
+#### Fora do item
+
+- O `next()` sem default, que relança o `StopIteration` do `map` pelo
+  `step()`, no item 27, e o iterador do aluno, com o `__next__` que
+  lança `StopIteration`, no item 50. A sonda `user_iter` fica para o
+  item 50.
+- O `value` do `StopIteration`, que o `ty` dá como `Any`, e as funções
+  com `yield`.
+- O `__traceback__`, o `with_traceback` e o `add_note`.
+
+#### As medidas
+
+O primeiro commit acrescenta ao `measure.rs` três medidas, pelo
+`shortest` de várias rodadas e descontada a rodada vazia, como no
+`measure_print`. A primeira é um laço sobre um `map` e um sobre um
+`filter` de dez milhões de itens. A segunda é `sum` sobre uma expressão
+geradora de dez milhões de itens. A terceira é um milhão de chamadas de
+`sum` sobre uma expressão geradora de três itens, onde pesa o custo de
+entrar na função com o `try`. Cada uma tem de ficar a até 3% do tempo
+antes do commit que a afeta. O `measure_try` roda de novo nos commits 2,
+4 e 7, porque o campo novo, a causa e o algoritmo de Floyd mudam o
+caminho de todo `raise`.
+
+O portão de tamanho roda nos commits 2, 4, 5, 6, 7, 10 e 11. O limite é
+o nível 0 com até 1% a mais nos três programas e o corpus com até 1% a
+mais. O commit 5 mede também um programa que lê os atributos de várias
+classes de exceção. Fora de um desses limites, de tempo ou de tamanho,
+o item volta ao usuário.
+
+#### Os testes
+
+Cada commit tira de `EXPECTED` as sondas que passa a cobrir. Entram
+testes novos, comparados com o CPython, para:
+
+- `raise X from e` num `except`, `raise X from None`, `raise X from
+  ValueError`, `raise ValueError from KeyError("k")`, que escreve a
+  causa sem o cabeçalho do traceback, uma causa de uma variável
+  `BaseException | None` com e sem valor, uma causa de um valor de
+  `type[Exception]`, a recusa de uma causa de uma união, e a ordem de
+  `raise E from g()` e de `raise h()() from g()` com um `__init__` que
+  escreve;
+- `raise e from e`, uma causa cuja causa é a exceção lançada, uma causa
+  que já está na cadeia com a flag em 0, e uma causa com contexto
+  próprio, com o traceback de cada um;
+- a leitura dos três atributos antes de um `raise`, depois de um
+  `raise` num `except`, depois de um `from` e de um `from None`, e num
+  `except (A, B) as e`;
+- `e.__cause__ = None`, que põe a flag, `e.__cause__ = outra`,
+  `__suppress_context__ = False` depois de um `from None`, e
+  `__context__` escrito à mão, que aparece sem o cabeçalho do traceback;
+- um ciclo de dois pelo contexto na cadeia da exceção tratada, que um
+  `raise` dentro do handler atravessa sem travar, no commit 7;
+- o `raise` sozinho numa função que um `except` chama, com o traceback
+  sem o quadro dela, no corpo de um `try` dessa função com um `except`
+  local, num `finally` com exceção e sem, num `finally` dentro de um
+  `except`, num `__exit__` com exceção e sem, num exemplo de doctest, e
+  sem exceção tratada, no módulo e numa função;
+- `raise StopIteration` e `raise StopIteration("fim")` sem captura,
+  capturado por `except StopIteration` e por `except Exception`, uma
+  subclasse `class Fim(StopIteration)` do aluno, e os três caminhos que
+  já passavam pela recusa;
+- `list(map(f, xs))`, `sum(map(f, xs))`, `a, b = map(f, xs)`, `zip` e
+  `enumerate` sobre um `map` que termina cedo, `for` sobre `map` e sobre
+  `filter` com uma função que lança `StopIteration`, um segundo `for`
+  sobre o mesmo `map`, o padrão do robotframework, com um `raise
+  StopIteration` que a própria função do `map` captura, um `__bool__`
+  que lança no `filter(None, xs)` e no resultado da função de um
+  `filter`, e uma exceção depois do laço sem o `StopIteration` como
+  contexto;
+- `sum`, `any`, `all`, `min`, `max`, `sorted`, `list` e `"".join` sobre
+  uma expressão geradora cujo corpo lança `StopIteration`, o
+  `RuntimeError` com `__context__ is __cause__` e a flag em `True`, um
+  `__bool__` que lança no `any` e no `all`, uma `key` de `min` que
+  lança, um `StopIteration` do primeiro iterável, uma compreensão de
+  lista sozinha e uma dentro de uma expressão geradora, uma expressão
+  geradora dentro de outra, e um `map` dentro de uma expressão geradora;
+- um doctest cujo exemplo lança com `from`, que escreve só a última
+  linha.
+
+#### Os commits
+
+1. `compiler: measure the time of map, filter and a generator`.
+2. `compiler: add the cause and the suppress flag to exceptions`.
+3. `compiler: split the raised object out of raise`, com as duas fases.
+4. `compiler: lower raise from`, com a causa no traceback, a marca, o
+   elo com a mensagem, o teste da cadeia e o cabeçalho pulado. Sonda
+   `raise_from`.
+5. `compiler: read __cause__, __context__ and __suppress_context__`.
+6. `compiler: write __cause__ and __suppress_context__`.
+7. `compiler: write __context__ with the cycle check of CPython`.
+8. `compiler: lower a bare raise outside a handler`.
+9. `compiler: split the step of map and filter out of next`.
+10. `compiler: end map and filter at a StopIteration of the function`.
+11. `compiler: raise RuntimeError at a StopIteration of a generator`,
+    com a forma sem quadro do `Stmt::Raise`, que só o handler da PEP 479
+    usa.
+12. `compiler: allow a raise of StopIteration`.
+
+O commit 12 vem por último porque, antes do 10 e do 11, um
+`StopIteration` do aluno daria um resultado diferente do CPython num
+`map`, num `filter` e numa expressão geradora. Até o commit 12, os
+testes do 10 e do 11 lançam o `StopIteration` por uma variável anotada
+com `Exception`.
 ## Testes
 
 - Cada parte traz os testes do que compila, em `compiler/tests/run/`, com
