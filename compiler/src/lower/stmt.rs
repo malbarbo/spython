@@ -8,7 +8,9 @@ use super::call::is_builtins;
 use super::class_value::Copies;
 use super::flow::{Declared, imported_name, is_pattern};
 use super::special::is_not_implemented;
-use super::{HeldNode, Lowering, Substitute, dict_part, func_params, params_of, read, unsupported};
+use super::{
+    HeldNode, Lowering, Substitute, dict_part, func_params, params_of, read, read_held, unsupported,
+};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ArithOp, ClassId, CmpOp, Expr, FuncId, Link, Place, Rep, Site, Stmt};
@@ -1095,12 +1097,7 @@ impl<'a> Lowering<'a, '_> {
     /// local, so that the second phase runs after `stmts`.
     fn hold_raised(&self, stmts: &mut Vec<Stmt>, raised: Raised) -> Raised {
         match raised {
-            // A local of `None` keeps no value.
-            Raised::Object(value) if value.rep() == Rep::None => {
-                stmts.push(Stmt::Expr(value));
-                Raised::Object(Expr::None)
-            }
-            Raised::Object(value) => Raised::Object(read(self.hold(stmts, value))),
+            Raised::Object(value) => Raised::Object(read_held(self.hold_value(stmts, value))),
             Raised::Value(value, found) => Raised::Value(read(self.hold(stmts, value)), found),
             Raised::Class(class) => Raised::Class(class),
         }
