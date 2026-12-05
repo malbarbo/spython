@@ -15,6 +15,7 @@ use crate::cpython::{
 use crate::emit::module::{
     FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TagIdx, TypeIdx,
 };
+use crate::emit::repr::UNIFORM;
 use crate::emit::repr::str::StrRepr;
 use crate::emit::runtime::host::{Capture, Host};
 use crate::ir::SiteFrame;
@@ -37,16 +38,6 @@ pub(in crate::emit) const STRUCT: HeapType = HeapType::Abstract {
 pub(in crate::emit) const CAUGHT: ValType = ValType::Ref(RefType {
     nullable: true,
     heap_type: STRUCT,
-});
-
-/// The type of the field of the hint of an exception, which holds a `$Str`
-/// or null.
-pub(in crate::emit) const HINT: ValType = ValType::Ref(RefType {
-    nullable: true,
-    heap_type: HeapType::Abstract {
-        shared: false,
-        ty: AbstractHeapType::Eq,
-    },
 });
 
 /// The label after a `try` that [`Exceptions::begin_try`] opens.
@@ -387,7 +378,7 @@ impl Exceptions {
         let (e, site) = (f.param(0), f.param(1));
         let object = f.local(ty.ref_to(false));
         let context_of = f.local(CAUGHT);
-        let hint_of = f.local(HINT);
+        let hint_of = f.local(UNIFORM);
         let chain = f.local(self.chain.ref_to(true));
         let link = f.local(self.chain.ref_to(false));
         let next = f.local(frame.ref_to(true));

@@ -4,8 +4,8 @@
 use wasm_encoder::{StorageType, ValType};
 
 use super::module::{Composite, TypeIdx};
-use super::repr::needs_flag;
-use super::runtime::exc::{CAUGHT, HINT};
+use super::repr::{UNIFORM, needs_flag};
+use super::runtime::exc::CAUGHT;
 use crate::ir::{ClassId, Identity, Rep, UserClass};
 
 /// The field of the id of the class, first in the root and in the struct
@@ -358,7 +358,7 @@ impl Layout {
     fn header_fields(&self, class: Option<ClassId>) -> impl Iterator<Item = (StorageType, bool)> {
         let traceback = (StorageType::Val(self.frame.ref_to(true)), true);
         let context = (StorageType::Val(CAUGHT), true);
-        let hint = (StorageType::Val(HINT), true);
+        let hint = (StorageType::Val(UNIFORM), true);
         let exception = self.has_traceback(class);
         std::iter::once(ID_FIELD)
             .chain(self.has_identity(class).then_some(IDENTITY_FIELD))

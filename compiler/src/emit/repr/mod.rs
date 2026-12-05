@@ -8,7 +8,7 @@ mod uniform;
 
 use std::collections::HashMap;
 
-use wasm_encoder::{AbstractHeapType, BlockType, ConstExpr, HeapType, StorageType, ValType};
+use wasm_encoder::{BlockType, ConstExpr, HeapType, StorageType, ValType};
 
 use super::dispatch;
 use super::layout::Layout;
@@ -904,10 +904,7 @@ impl Reprs {
         if self.layout.has_traceback(class) {
             ins.ref_null(self.layout.frame().heap_type())
                 .ref_null(STRUCT)
-                .ref_null(HeapType::Abstract {
-                    shared: false,
-                    ty: AbstractHeapType::Eq,
-                });
+                .ref_null(uniform::EQ);
         }
     }
 
