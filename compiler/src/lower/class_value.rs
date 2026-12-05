@@ -293,19 +293,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let rep = self
             .rep_of(expr_shape(self.model(), node))
             .ok_or_else(unknown)?;
+        let value = self.expr(value)?;
         self.switch_on_class_as((value, call), found, (node, rep, copies), arm)
     }
 
-    /// [`Self::switch_on_class`] with a result of `rep`.
+    /// [`Self::switch_on_class`] with a result of `rep` and the value
+    /// already lowered.
     pub(super) fn switch_on_class_as(
         &self,
-        (value, call): (&ast::Expr, Option<&ast::ExprCall>),
+        (value, call): (Expr, Option<&ast::ExprCall>),
         (class, exact): (ClassId, bool),
         (node, rep, copies): (&impl Ranged, Rep, Option<Copies<'_>>),
         mut arm: impl FnMut(ClassId, &[HeldNode]) -> Result<Result<Expr, Stmt>, Error>,
     ) -> Result<Expr, Error> {
         let mut stmts = Vec::new();
-        let value = self.expr(value)?;
         let value = self.hold(&mut stmts, value);
         let held = match call {
             Some(call) => self.hold_args(&mut stmts, call)?,

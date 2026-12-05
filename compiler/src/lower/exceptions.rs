@@ -783,6 +783,14 @@ impl<'a> Lowering<'a, '_> {
     /// with `arg` as the text of its argument or without an argument, at
     /// `site`.
     pub(super) fn raise_object(&self, object: ClassId, arg: Option<Expr>, site: Site) -> Stmt {
+        let value = self.exception_object(object, arg, site);
+        Stmt::Raise { value, site }
+    }
+
+    /// A new exception of `object`, a class of `exceptions.py`, with `arg`
+    /// as the text of its argument or without an argument, for the
+    /// `raise` at `site`.
+    pub(super) fn exception_object(&self, object: ClassId, arg: Option<Expr>, site: Site) -> Expr {
         let root = self.raisable();
         let text = self
             .coerce(arg.unwrap_or(Expr::None), Rep::StrOrNone)
@@ -790,8 +798,7 @@ impl<'a> Lowering<'a, '_> {
         let new = self.exception_new(object);
         // The creation of the exception may trap for want of memory, and the
         // trap belongs to the site of the raise.
-        let value = generated_call(new, vec![text], Rep::Object(root), site);
-        Stmt::Raise { value, site }
+        generated_call(new, vec![text], Rep::Object(root), site)
     }
 }
 

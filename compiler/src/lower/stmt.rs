@@ -10,7 +10,7 @@ use super::flow::{Declared, imported_name, is_pattern};
 use super::special::is_not_implemented;
 use super::{HeldNode, Lowering, Substitute, dict_part, func_params, params_of, read, unsupported};
 use crate::Error;
-use crate::ir::{ArithOp, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
+use crate::ir::{ArithOp, ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
 
 /// The modules that a program may import. No import runs code in the
 /// compiled program.
@@ -1054,37 +1054,48 @@ impl<'a> Lowering<'a, '_> {
         let (Some(exc), None) = (r.exc.as_deref(), &r.cause) else {
             return Err(unsupported(r, "this raise"));
         };
+        let site = self.site(r.range());
+        let raised = self.raised(exc, site)?;
+        let value = self.raised_object(exc, raised)?;
+        Ok(Stmt::Raise { value, site })
+    }
+
+    /// The first phase of the `raise` of `exc` at `site`, which evaluates
+    /// `exc`. A call of a class creates its object here, and a class or a
+    /// class value waits for [`Self::raised_object`], as `do_raise` of
+    /// CPython creates them after it evaluates the cause.
+    fn raised(&self, exc: &ast::Expr, site: Site) -> Result<Raised, Error> {
         let refused = || unsupported(exc, "a raise of this exception");
         let stop = self.prelude_class_named("exceptions", "StopIteration");
-        let site = self.site(r.range());
         let call = match exc {
             ast::Expr::Call(call) => Some(call),
             _ => None,
         };
         let class = call.map_or(exc, |call| &*call.func);
-        let value = match (expr_shape(self.model(), class), call) {
+        Ok(match (expr_shape(self.model(), class), call) {
             (Some(Shape::Class(id)), _) if let Some(class) = self.exception_copy(&id) => {
                 if self.descends(class, stop) {
                     return Err(refused());
                 }
                 let args = call.map_or(&[][..], |call| &call.arguments.args);
                 let keywords = call.is_some_and(|call| !call.arguments.keywords.is_empty());
-                match args {
-                    [] if !keywords => return Ok(self.raise_object(class, None, site)),
+                Raised::Object(match args {
+                    [] if !keywords => self.exception_object(class, None, site),
                     [arg] if !keywords && !arg.is_starred_expr() => {
                         let value = self.expr(arg)?;
                         let key = self.is_key_error(class);
                         if value.rep() == Rep::Str && !key {
-                            return Ok(self.raise_object(class, Some(value), site));
+                            self.exception_object(class, Some(value), site)
+                        } else {
+                            let args = self.tuple_of_args(vec![(arg, value)], key)?;
+                            self.new_with_args(class, args)
                         }
-                        let args = self.tuple_of_args(vec![(arg, value)], key)?;
-                        self.new_with_args(class, args)
                     }
                     _ => {
                         let call = call.expect("a call, since a class alone has no argument");
                         self.new_exception(call, class)?
                     }
-                }
+                })
             }
             // The name of a class of the program needs no class object.
             (Some(Shape::Class(_)), None)
@@ -1092,21 +1103,13 @@ impl<'a> Lowering<'a, '_> {
                     && let Some((class, true)) = self.class_value_of(exc)
                     && self.is_program_exception(class) =>
             {
-                self.exception_without_args(exc, class)?
+                Raised::Class(class)
             }
-            // A raise of a class, or of a class value, raises an object made
-            // without arguments.
             (Some(Shape::Class(_) | Shape::SubclassOf(_)), None)
-                if let Some((class, exact)) = self.class_value_of(exc)
-                    && self.descends(class, self.raisable()) =>
+                if let Some(found) = self.class_value_of(exc)
+                    && self.descends(found.0, self.raisable()) =>
             {
-                let copies = |value: Expr, _: &[HeldNode]| {
-                    self.new_of_value(exc, value, (self.empty_args(), false), (class, exact))
-                };
-                let rep = (exc, Rep::Object(class), Some(&copies as Copies<'_>));
-                self.switch_on_class_as((exc, None), (class, exact), rep, |arm, _| {
-                    self.exception_without_args(exc, arm).map(Ok)
-                })?
+                Raised::Value(self.expr(exc)?, found)
             }
             // A builtin class that `exceptions.py` does not define.
             (Some(Shape::Class(id) | Shape::SubclassOf(id)), _)
@@ -1115,15 +1118,36 @@ impl<'a> Lowering<'a, '_> {
             {
                 return Err(refused());
             }
-            _ => self.expr(exc)?,
+            _ => Raised::Object(self.expr(exc)?),
+        })
+    }
+
+    /// The second phase of the `raise` of `exc`, which creates the object
+    /// of the class or the class value that `raised` holds and gives the
+    /// exception as a `Raisable`.
+    fn raised_object(&self, exc: &ast::Expr, raised: Raised) -> Result<Expr, Error> {
+        let value = match raised {
+            Raised::Object(value) => value,
+            Raised::Class(class) => self.exception_without_args(exc, class)?,
+            // A raise of a class value raises an object made without
+            // arguments.
+            Raised::Value(value, (class, exact)) => {
+                let copies = |value: Expr, _: &[HeldNode]| {
+                    self.new_of_value(exc, value, (self.empty_args(), false), (class, exact))
+                };
+                let rep = (exc, Rep::Object(class), Some(&copies as Copies<'_>));
+                self.switch_on_class_as((value, None), (class, exact), rep, |arm, _| {
+                    self.exception_without_args(exc, arm).map(Ok)
+                })?
+            }
         };
         let root = self.raisable();
+        let stop = self.prelude_class_named("exceptions", "StopIteration");
         match value.rep() {
             Rep::Object(class) if self.descends(class, root) && !self.descends(class, stop) => {
-                let value = self.coerce(value, Rep::Object(root)).expect("an exception");
-                Ok(Stmt::Raise { value, site })
+                Ok(self.coerce(value, Rep::Object(root)).expect("an exception"))
             }
-            _ => Err(refused()),
+            _ => Err(unsupported(exc, "a raise of this exception")),
         }
     }
 
@@ -1147,4 +1171,15 @@ impl<'a> Lowering<'a, '_> {
                 .ok_or_else(|| unsupported(value, "a return of this type")),
         }
     }
+}
+
+/// The operand of a `raise` after the first phase.
+enum Raised {
+    /// An object of an exception.
+    Object(Expr),
+    /// A class of the program, named in the `raise`.
+    Class(ClassId),
+    /// A class value of a class, or of a class that descends from it unless
+    /// the flag is `true`.
+    Value(Expr, (ClassId, bool)),
 }
