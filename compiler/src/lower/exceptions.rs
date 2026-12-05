@@ -11,6 +11,7 @@ use super::class::{Method, generated_call, param, widen};
 use super::{HeldNode, Lowering, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
+use crate::ir::Link;
 use crate::ir::{
     Binding, Check, ClassId, Expr, FuncId, LogicOp, Place, Raising, Rep, Site, Stmt, VarId,
 };
@@ -772,6 +773,40 @@ impl<'a> Lowering<'a, '_> {
         ];
         self.define(func, false, body);
         func
+    }
+
+    /// The link that `name` names when `value` is an exception, and `None`
+    /// otherwise.
+    pub(super) fn link_of(&self, value: &ast::Expr, name: &str) -> Option<Link> {
+        let link = match name {
+            "__cause__" => Link::Cause,
+            "__context__" => Link::Context,
+            "__suppress_context__" => Link::Suppress,
+            _ => return None,
+        };
+        match self.rep_of(expr_shape(self.model(), value))? {
+            Rep::Object(class) if self.descends(class, self.raisable()) => Some(link),
+            _ => None,
+        }
+    }
+
+    /// The read of `link` of the exception that `value` gives.
+    pub(super) fn link_read(&self, value: &ast::Expr, link: Link) -> Result<Expr, Error> {
+        let rep = match link {
+            Link::Suppress => Rep::Bool,
+            Link::Cause | Link::Context => {
+                Rep::ObjectOrNone(self.prelude_class_named("exceptions", "BaseException"))
+            }
+        };
+        // The context is in every exception, and the other two are not.
+        if link != Link::Context {
+            self.chained.set(true);
+        }
+        Ok(Expr::Link {
+            exception: Box::new(self.expr(value)?),
+            link,
+            rep,
+        })
     }
 
     /// The `raise` of an exception of `class`, with `arg` as the text of its

@@ -720,6 +720,7 @@ impl<'a> Emitter<'a> {
                     .i32_const(1)
                     .struct_set(ty, suppress);
             }
+            Link::Context | Link::Suppress => unreachable!("a write that the lowering refuses"),
         }
         f.free(object);
     }
@@ -2422,6 +2423,31 @@ impl<'a> Emitter<'a> {
             } => {
                 self.expr(f, object);
                 self.reprs.field(f, *class, *field, *rep);
+            }
+            Expr::Link {
+                exception,
+                link,
+                rep,
+            } => {
+                self.expr(f, exception);
+                let root = self.program.raising.root;
+                let layout = self.reprs.layout();
+                let ty = layout.class(root);
+                match (link, rep) {
+                    (Link::Suppress, _) => {
+                        f.ins().struct_get(ty, layout.suppress(root));
+                    }
+                    (Link::Cause | Link::Context, Rep::ObjectOrNone(class)) => {
+                        let field = match link {
+                            Link::Cause => layout.cause(root),
+                            _ => layout.context(root),
+                        };
+                        f.ins()
+                            .struct_get(ty, field)
+                            .ref_cast(layout.class(*class).heap_type(), true);
+                    }
+                    _ => unreachable!("an exception or None"),
+                }
             }
             Expr::HasValue {
                 object,

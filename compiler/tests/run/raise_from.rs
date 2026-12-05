@@ -240,3 +240,79 @@ fn a_doctest_of_a_raise_from_compares_the_last_line() {
         "},
     );
 }
+
+#[test]
+fn the_links_of_an_exception_read_as_in_cpython() {
+    same_as_cpython(
+        "the_links_of_an_exception_read_as_in_cpython",
+        indoc! {"
+            class A(Exception):
+                pass
+
+
+            class B(Exception):
+                pass
+
+
+            def show(e: BaseException) -> None:
+                print(repr(e), repr(e.__cause__), repr(e.__context__), e.__suppress_context__)
+
+
+            show(ValueError('new'))
+            try:
+                try:
+                    int('x')
+                except ValueError:
+                    raise KeyError('k')
+            except KeyError as e:
+                show(e)
+                context = e.__context__
+                if context is not None:
+                    show(context)
+            try:
+                try:
+                    int('x')
+                except ValueError as v:
+                    raise KeyError('k') from v
+            except KeyError as e:
+                show(e)
+                print(e.__cause__ is e.__context__)
+            try:
+                try:
+                    int('x')
+                except ValueError:
+                    raise KeyError('k') from None
+            except KeyError as e:
+                show(e)
+            for i in range(2):
+                try:
+                    try:
+                        raise ValueError('v')
+                    except ValueError as v:
+                        if i == 0:
+                            raise A('a') from v
+                        raise B('b')
+                except (A, B) as e:
+                    show(e)
+        "},
+    );
+}
+
+/// Every exception has its context, so a program that reads only the
+/// context needs no field of the cause.
+#[test]
+fn a_program_reads_the_context_alone() {
+    same_as_cpython(
+        "a_program_reads_the_context_alone",
+        indoc! {"
+            try:
+                try:
+                    raise KeyError('a')
+                except KeyError:
+                    int('x')
+            except ValueError as e:
+                print(repr(e.__context__))
+                int('y')
+        "},
+    );
+}

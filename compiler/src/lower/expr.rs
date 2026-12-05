@@ -267,6 +267,9 @@ impl<'a> Lowering<'a, '_> {
                         ast::Expr::Name(name) if let Some(class) = self.class_read(name) => {
                             self.class_attribute(attr, name, class)
                         }
+                        value if let Some(link) = self.link_of(value, &attr.attr) => {
+                            self.link_read(value, link)
+                        }
                         ast::Expr::Call(sup)
                             if self.builtin_name(&sup.func).as_deref() == Some("super") =>
                         {

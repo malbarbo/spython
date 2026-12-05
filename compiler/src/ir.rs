@@ -69,8 +69,12 @@ pub(crate) struct Raising {
 /// writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Link {
-    /// `__cause__`, an exception of the root or `None`.
+    /// `__cause__`, an exception or `None`.
     Cause,
+    /// `__context__`, an exception or `None`.
+    Context,
+    /// `__suppress_context__`, a `bool`.
+    Suppress,
 }
 
 /// The objects that have a field for their identity.
@@ -714,6 +718,13 @@ pub(crate) enum Expr {
         class: Class,
         text: String,
         site: Site,
+    },
+    /// `link` of `exception`, an object of a class that descends from the
+    /// root of every exception, which has `rep`.
+    Link {
+        exception: Box<Expr>,
+        link: Link,
+        rep: Rep,
     },
     /// The field at `field` of an object of `class`, which has `rep`.
     Field {
@@ -1890,6 +1901,7 @@ impl Expr {
             | Expr::Expect { rep, .. }
             | Expr::Item { rep, .. }
             | Expr::Field { rep, .. }
+            | Expr::Link { rep, .. }
             | Expr::Bits { rep, .. } => *rep,
             Expr::Member { class, .. }
             | Expr::New { class, .. }
@@ -2072,6 +2084,9 @@ impl Expr {
             | Expr::NotNone { value, .. }
             | Expr::Expect { value, .. }
             | Expr::Field { object: value, .. }
+            | Expr::Link {
+                exception: value, ..
+            }
             | Expr::HasValue { object: value, .. }
             | Expr::IsExact { value, .. }
             | Expr::IsInstance { value, .. }
