@@ -935,6 +935,12 @@ impl Exceptions {
         }
     }
 
+    /// Pops an exception and a site, and adds the frame of the site to the
+    /// traceback of the exception.
+    pub fn add_frame(&self, f: &mut FuncState) {
+        f.ins().call(self.add_frame);
+    }
+
     /// Pops an exception whose traceback has the frame of the code, and
     /// raises it again. The negative site keeps the handler that catches
     /// it from adding the frame again.

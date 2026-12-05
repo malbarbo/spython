@@ -524,16 +524,17 @@ pub(crate) enum Stmt {
     /// exception of the body ends it and runs `handler`, where
     /// [`Expr::Caught`] gives the exception. In a function with a frame,
     /// the frame goes to the traceback of the exception first, at the site
-    /// where the body raised, as `PyTraceBack_Here` of CPython does. The
-    /// handler goes on after the `try` when it ends.
+    /// where the body raised, as `PyTraceBack_Here` of CPython does, unless
+    /// `frame` is `false`. The handler goes on after the `try` when it
+    /// ends.
     Try {
         body: Vec<Stmt>,
         handler: Vec<Stmt>,
         else_: Vec<Stmt>,
+        frame: bool,
     },
     /// Raises again the exception of the handler of the innermost
-    /// [`Stmt::Try`] around the statement, whose traceback has the frame
-    /// already.
+    /// [`Stmt::Try`] around the statement, with the frame of the code.
     Reraise,
     /// Raises again the exception that the innermost handler that runs
     /// handles, as a `raise` alone outside a handler does, without a new
@@ -2012,6 +2013,7 @@ impl Stmt {
                 body,
                 handler,
                 else_,
+                ..
             } => {
                 v.body(body);
                 v.body(handler);

@@ -13,7 +13,8 @@ use super::class::generated_call;
 use super::flow::names_in;
 use super::{Lowering, Scope, ScopeCapture, Substitute, Vars, read, unsupported};
 use crate::Error;
-use crate::ir::{Captured, Expr, Place, Rep, Stmt};
+use crate::cpython::Class;
+use crate::ir::{Captured, Expr, Link, LogicOp, Place, Rep, Site, Stmt};
 
 /// What the function of a generator does with each value.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -187,6 +188,7 @@ impl Lowering<'_, '_> {
             body
         });
         let code = self.define_code(ty, scope, body?);
+        let site = self.site(call.range());
         let call = Expr::CallValue {
             callee: Box::new(Expr::Closure {
                 func: code,
@@ -196,7 +198,7 @@ impl Lowering<'_, '_> {
             }),
             args: vec![first_arg],
             rep: ret,
-            site: self.site(call.range()),
+            site,
             // CPython makes the generator in a frame of its own, before the
             // consumer runs it, and the frame raises at the generator, with
             // the parentheses of the call when the generator has none.
@@ -206,7 +208,97 @@ impl Lowering<'_, '_> {
                 call.arguments.range()
             }),
         };
-        Ok((stmts, call))
+        Ok((stmts, self.stop_iteration_guard(call, consume, ret, site)))
+    }
+
+    /// `call`, the call of the function of a generator expression whose
+    /// result has `ret`, in a `try` whose handler raises the `RuntimeError`
+    /// of PEP 479 at `site` for a `StopIteration` that the generator lets
+    /// out. The `try` adds no frame, since the traceback of the
+    /// `StopIteration` ends at `<genexpr>`. The step of `any` and of `all`
+    /// runs in the consumer in CPython, and a `StopIteration` of it goes on
+    /// as it is. The global of [`Self::consuming`] tells, and each call
+    /// keeps the value of the call around it.
+    fn stop_iteration_guard(&self, call: Expr, consume: Consume, ret: Rep, site: Site) -> Expr {
+        let stop = self.prelude_class_named("exceptions", "StopIteration");
+        let root = self.raisable();
+        let consuming = self.consuming();
+        let load = |place| Expr::Load {
+            place,
+            rep: Rep::Bool,
+            check: None,
+        };
+        let set = |value| Stmt::Assign {
+            targets: vec![consuming],
+            value,
+        };
+        // As `_PyErr_FormatFromCause` of CPython, the `StopIteration` is the
+        // cause of the `RuntimeError`.
+        self.chained.set(true);
+        let mut stmts = Vec::new();
+        let outer = matches!(consume, Consume::Any | Consume::All)
+            .then(|| self.hold(&mut stmts, load(consuming)).0);
+        if outer.is_some() {
+            stmts.push(set(Expr::Bool(false)));
+        }
+        let mut handler = Vec::new();
+        let mut cond = self.instance_of_class(stop, None);
+        if let Some(outer) = outer {
+            let (step, _) = self.hold(&mut handler, load(consuming));
+            handler.push(set(load(outer)));
+            cond = Expr::logic(LogicOp::And, cond, Expr::Not(Box::new(load(step))));
+        }
+        let mut raise = Vec::new();
+        let text = Expr::Str("generator raised StopIteration".to_owned());
+        let class = self.exception_class(Class::RuntimeError);
+        let error = self.hold(&mut raise, self.exception_object(class, Some(text), site));
+        raise.extend([
+            Stmt::SetLink {
+                exception: read(error),
+                link: Link::Cause,
+                value: (self.coerce(Expr::Caught(root), Rep::ObjectOrNone(root)))
+                    .expect("an exception as a cause"),
+            },
+            Stmt::Raise {
+                value: read(error),
+                site,
+            },
+        ]);
+        handler.push(Stmt::If {
+            cond,
+            then: raise,
+            else_: vec![Stmt::Reraise],
+        });
+        let result = self.hidden_var(ret);
+        stmts.push(Stmt::Try {
+            body: vec![Stmt::Assign {
+                targets: vec![result],
+                value: call,
+            }],
+            handler,
+            else_: Vec::new(),
+            frame: false,
+        });
+        if let Some(outer) = outer {
+            stmts.push(set(load(outer)));
+        }
+        Expr::block(
+            stmts,
+            Expr::Load {
+                place: result,
+                rep: ret,
+                check: None,
+            },
+        )
+    }
+
+    /// The global of [`Self::stop_iteration_guard`], which is `True` while
+    /// the step of `any` or of `all` runs.
+    fn consuming(&self) -> Place {
+        let var =
+            (self.consuming.get()).unwrap_or_else(|| self.vars.borrow_mut().add_unnamed(Rep::Bool));
+        self.consuming.set(Some(var));
+        Place::Global(var)
     }
 
     /// The code of the function of `generator`, whose result has `ret`.
@@ -272,16 +364,33 @@ impl Lowering<'_, '_> {
                         else_: Vec::new(),
                     }
                 }
-                (Consume::Any, _) => Stmt::If {
-                    cond: self.truth_of(&generator.elt)?,
-                    then: vec![Stmt::Return(Some(Expr::Bool(true)))],
-                    else_: Vec::new(),
-                },
-                _ => Stmt::If {
-                    cond: Expr::Not(Box::new(self.truth_of(&generator.elt)?)),
-                    then: vec![Stmt::Return(Some(Expr::Bool(false)))],
-                    else_: Vec::new(),
-                },
+                (Consume::Any | Consume::All, _) | (Consume::List, None) => {
+                    // The global of `consuming` marks the test of truth,
+                    // which runs in the consumer in CPython.
+                    let mut put = Vec::new();
+                    let value = self.expr(&generator.elt)?;
+                    let value = super::read(self.hold(&mut put, value));
+                    let truth = self.truth(value, &generator.elt, &*generator.elt)?;
+                    let (cond, ret) = match consume {
+                        Consume::Any => (truth, true),
+                        _ => (Expr::Not(Box::new(truth)), false),
+                    };
+                    let consuming = self.consuming();
+                    let set = |value| Stmt::Assign {
+                        targets: vec![consuming],
+                        value: Expr::Bool(value),
+                    };
+                    put.extend([
+                        set(true),
+                        Stmt::If {
+                            cond,
+                            then: vec![Stmt::Return(Some(Expr::Bool(ret)))],
+                            else_: Vec::new(),
+                        },
+                        set(false),
+                    ]);
+                    return Ok(put);
+                }
             };
             Ok(vec![put])
         })?);

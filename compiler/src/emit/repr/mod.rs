@@ -1204,6 +1204,12 @@ impl Reprs {
         }
     }
 
+    /// Pops an exception and a site, and adds the frame of the site to the
+    /// traceback of the exception.
+    pub fn add_frame(&self, f: &mut FuncState) {
+        self.exc.add_frame(f);
+    }
+
     /// Pops an exception whose traceback has the frame of the code, and
     /// raises it again, without a new frame. `site` is the local that holds
     /// the site of the code, if the code has a frame.

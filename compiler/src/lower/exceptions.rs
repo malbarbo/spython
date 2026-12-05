@@ -245,6 +245,7 @@ impl<'a> Lowering<'a, '_> {
             body,
             handler,
             else_: self.body(&t.orelse)?,
+            frame: true,
         })
     }
 

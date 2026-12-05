@@ -111,6 +111,7 @@ impl<'a> Lowering<'a, '_> {
                 body: inner,
                 handler,
                 else_: Vec::new(),
+                frame: true,
             }],
             cleanup: vec![Stmt::If {
                 cond: Expr::Not(Box::new(read((hit, Rep::Bool)))),
