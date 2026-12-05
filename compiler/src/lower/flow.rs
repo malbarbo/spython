@@ -173,8 +173,8 @@ impl<'a> Bindings<'a> {
                     }
                 }
                 ast::Stmt::Raise(r) => {
-                    if let Some(exc) = &r.exc {
-                        self.visit(exc);
+                    for value in r.exc.iter().chain(&r.cause) {
+                        self.visit(value);
                     }
                 }
                 // The alias evaluates its value when the program reads it.

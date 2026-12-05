@@ -460,3 +460,42 @@ fn a_raise_stops_at_a_cycle_of_contexts() {
         );
     }
 }
+
+#[test]
+fn a_cause_may_assign_a_name() {
+    same_as_cpython(
+        "a_cause_may_assign_a_name",
+        indoc! {"
+            def f() -> None:
+                def show() -> None:
+                    print(repr(c))
+
+                try:
+                    raise ValueError('v') from (c := KeyError('k'))
+                except ValueError as e:
+                    print(repr(e.__cause__))
+                    show()
+
+
+            f()
+        "},
+    );
+}
+
+#[test]
+fn a_lambda_in_a_cause_checks_the_name_it_captures() {
+    same_as_cpython(
+        "a_lambda_in_a_cause_checks_the_name_it_captures",
+        indoc! {"
+            def f() -> None:
+                try:
+                    raise ValueError() from KeyError((lambda: k)())
+                except ValueError as e:
+                    print(repr(e.__cause__))
+                k = 1
+
+
+            f()
+        "},
+    );
+}

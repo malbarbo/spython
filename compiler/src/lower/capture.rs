@@ -185,8 +185,8 @@ impl<'a> Walk<'a, '_> {
                 }
             }
             ast::Stmt::Raise(r) => {
-                if let Some(exc) = &r.exc {
-                    self.exprs(exc, assigned);
+                for value in r.exc.iter().chain(&r.cause) {
+                    self.exprs(value, assigned);
                 }
             }
             // Any statement of the body may raise, so a handler and the
