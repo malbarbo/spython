@@ -723,34 +723,23 @@ impl<'a> Emitter<'a> {
         let root = self.program.raising.root;
         let layout = self.reprs.layout();
         let ty = layout.class(root);
-        let (cause, context, suppress) = (
-            layout.cause(root),
-            layout.context(root),
-            layout.suppress(root),
-        );
+        let field = layout.link(root, link);
+        let suppress = (link == Link::Cause).then(|| layout.suppress(root));
         self.expr(f, exception);
-        match link {
-            Link::Cause => {
-                let object = f.temp(ty.ref_to(true));
-                f.ins().local_tee(object);
-                self.expr(f, value);
-                f.ins()
-                    .struct_set(ty, cause)
-                    .local_get(object)
-                    .i32_const(1)
-                    .struct_set(ty, suppress);
-                f.free(object);
-            }
-            Link::Context | Link::Suppress => {
-                self.expr(f, value);
-                let field = if link == Link::Context {
-                    context
-                } else {
-                    suppress
-                };
-                f.ins().struct_set(ty, field);
-            }
-        }
+        let Some(suppress) = suppress else {
+            self.expr(f, value);
+            f.ins().struct_set(ty, field);
+            return;
+        };
+        let object = f.temp(ty.ref_to(true));
+        f.ins().local_tee(object);
+        self.expr(f, value);
+        f.ins()
+            .struct_set(ty, field)
+            .local_get(object)
+            .i32_const(1)
+            .struct_set(ty, suppress);
+        f.free(object);
     }
 
     fn body(&mut self, f: &mut FuncState, body: &[Stmt]) {
@@ -2466,21 +2455,10 @@ impl<'a> Emitter<'a> {
                 self.expr(f, exception);
                 let root = self.program.raising.root;
                 let layout = self.reprs.layout();
-                let ty = layout.class(root);
-                match (link, rep) {
-                    (Link::Suppress, _) => {
-                        f.ins().struct_get(ty, layout.suppress(root));
-                    }
-                    (Link::Cause | Link::Context, Rep::ObjectOrNone(class)) => {
-                        let field = match link {
-                            Link::Cause => layout.cause(root),
-                            _ => layout.context(root),
-                        };
-                        f.ins()
-                            .struct_get(ty, field)
-                            .ref_cast(layout.class(*class).heap_type(), true);
-                    }
-                    _ => unreachable!("an exception or None"),
+                f.ins()
+                    .struct_get(layout.class(root), layout.link(root, *link));
+                if let Rep::ObjectOrNone(class) = rep {
+                    f.ins().ref_cast(layout.class(*class).heap_type(), true);
                 }
             }
             Expr::HasValue {

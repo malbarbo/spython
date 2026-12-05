@@ -6,7 +6,7 @@ use wasm_encoder::{StorageType, ValType};
 use super::module::{Composite, TypeIdx};
 use super::repr::{UNIFORM, needs_flag};
 use super::runtime::exc::CAUGHT;
-use crate::ir::{ClassId, Identity, Rep, UserClass};
+use crate::ir::{ClassId, Identity, Link, Rep, UserClass};
 
 /// The field of the id of the class, first in the root and in the struct
 /// of each class, so each struct of a class is a subtype of the root.
@@ -364,6 +364,15 @@ impl Layout {
     /// traceback leaves out the context.
     pub fn suppress(&self, class: ClassId) -> u32 {
         self.cause(class) + 1
+    }
+
+    /// The place of the field of `link` of an exception of `class`.
+    pub fn link(&self, class: ClassId, link: Link) -> u32 {
+        match link {
+            Link::Cause => self.cause(class),
+            Link::Context => self.context(class),
+            Link::Suppress => self.suppress(class),
+        }
     }
 
     /// Returns `true` if each exception has the fields of its cause and of
