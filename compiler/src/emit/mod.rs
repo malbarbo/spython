@@ -1264,14 +1264,19 @@ impl<'a> Emitter<'a> {
     /// Pushes the hint of `error`, with the suggestion of CPython for what
     /// the frame has now.
     fn name_error_hint(&mut self, f: &mut FuncState, error: &NameError) {
-        if error.groups.is_empty() && error.self_attr.is_none() {
-            self.reprs.str_literal(&mut self.m, f, &error.hint);
-            return;
-        }
         let str_type = self.reprs.local_type(Rep::Str).expect("a str has a value");
         let ValType::Ref(str_ref) = str_type else {
             unreachable!("a str is a reference");
         };
+        // A null hint stands for an empty one.
+        let hint = |this: &mut Self, f: &mut FuncState| match error.hint.as_str() {
+            "" => _ = f.ins().ref_null(str_ref.heap_type),
+            hint => this.reprs.str_literal(&mut this.m, f, hint),
+        };
+        if error.groups.is_empty() && error.self_attr.is_none() {
+            hint(self, f);
+            return;
+        }
         let found = f.temp(str_type);
         f.ins().ref_null(str_ref.heap_type).local_set(found);
         let suggested = f.block(BlockType::Empty);
@@ -1349,10 +1354,9 @@ impl<'a> Emitter<'a> {
         }
         f.end();
 
-        let str_value = self.reprs.value_type(Rep::Str).expect("a str has a value");
         f.ins().local_get(found).ref_is_null();
-        f.if_(BlockType::Result(str_value));
-        self.reprs.str_literal(&mut self.m, f, &error.hint);
+        f.if_(BlockType::Result(str_type));
+        hint(self, f);
         f.else_();
         self.reprs.str_literal(&mut self.m, f, ". Did you mean: '");
         self.reprs.load(f, Rep::Str, found);

@@ -124,7 +124,7 @@ pub(in crate::emit) struct Exceptions {
     /// The struct of `Raisable` and the place of the field of the hint,
     /// which [`Self::link`] gives.
     hint: Option<(TypeIdx, u32)>,
-    /// `(func (param (ref $Str) (ref $Str)))`, the type of
+    /// `(func (param (ref $Str) (ref null $Str)))`, the type of
     /// [`Self::name_error`].
     name_error_type: TypeIdx,
     /// The function that raises a `NameError` with the text and the hint,
@@ -245,7 +245,7 @@ impl Exceptions {
             tests,
             news: BTreeMap::new(),
             hint: None,
-            name_error_type: m.func_type(&[str_type.ref_to(false), str_type.ref_to(false)], &[]),
+            name_error_type: m.func_type(&[str_type.ref_to(false), str_type.ref_to(true)], &[]),
             name_error: Cell::new(None),
         }
     }
@@ -721,8 +721,8 @@ impl Exceptions {
         f.ins().call(raise).unreachable();
     }
 
-    /// Pops the text of a `NameError` and its hint, both `(ref $Str)`, and
-    /// raises the `NameError`.
+    /// Pops the text of a `NameError`, a `(ref $Str)`, and its hint, a
+    /// `(ref null $Str)` that is null when empty, and raises the `NameError`.
     pub fn raise_name_error(&self, m: &mut ModuleState, f: &mut FuncState) {
         let raise = self.name_error.get().unwrap_or_else(|| {
             let raise = m.reserve(self.name_error_type);

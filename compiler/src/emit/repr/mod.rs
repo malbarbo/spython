@@ -1782,8 +1782,9 @@ impl Reprs {
         self.exc.raise_text(m, f, class);
     }
 
-    /// Pops the text of a `NameError` and the suggestion of CPython, both
-    /// `str`s, and raises the `NameError` with the suggestion as its hint.
+    /// Pops the text of a `NameError` and the suggestion of CPython, a
+    /// `str` or null when empty, and raises the `NameError` with the
+    /// suggestion as its hint.
     pub fn raise_name_error(&self, m: &mut ModuleState, f: &mut FuncState) {
         self.exc.raise_name_error(m, f);
     }
