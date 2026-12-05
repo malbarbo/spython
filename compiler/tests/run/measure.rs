@@ -1,7 +1,7 @@
-//! Measures of the time of `print`, of a `try`, of a sort and of a doctest
-//! that raises, of the size of a module and of the time of a compile. They write numbers
-//! and assert nothing, so they are ignored. Run them in release, one at a
-//! time:
+//! Measures of the time of `print`, of a `try`, of a sort, of the
+//! iterators and of a doctest that raises, of the size of a module and of
+//! the time of a compile. They write numbers and assert nothing, so they
+//! are ignored. Run them in release, one at a time:
 //!
 //! ```sh
 //! cargo test --release -p compiler --test run measure -- --ignored --nocapture --test-threads 1
@@ -345,6 +345,96 @@ fn shortest(name: &str, command: impl Fn() -> Command) -> Duration {
         })
         .min()
         .expect("at least one run")
+}
+
+/// The time of the iterators that a `StopIteration` touches, in deno and
+/// in CPython, in milliseconds. A loop over a `map` and a loop over a
+/// `filter` of [`STEPS`] items, `sum` over a generator expression of
+/// [`STEPS`] items, and [`TURNS`] calls of `sum` over a generator
+/// expression of three items. The time of a run with no items or calls
+/// comes out of each.
+#[test]
+#[ignore = "a measure"]
+fn measure_iterators() {
+    let loops = [
+        (
+            "a loop over map",
+            STEPS,
+            indoc! {"
+                for x in map(f, range(n)):
+                    total = x"},
+        ),
+        (
+            "a loop over filter",
+            STEPS,
+            indoc! {"
+                for x in filter(odd, range(n)):
+                    total = x"},
+        ),
+        (
+            "sum over a generator",
+            STEPS,
+            "total = sum(x % 2 for x in range(n))",
+        ),
+        (
+            "short generators",
+            TURNS,
+            indoc! {"
+                for i in range(n):
+                    total = sum(x + i for x in t)"},
+        ),
+    ];
+    for (case, steps, body) in loops {
+        let name = format!("measure_iterators_{}", case.replace(' ', "_"));
+        // The body goes in a function, four columns in.
+        let body = body.replace('\n', "\n    ");
+        let body = body.as_str();
+        let empty = iterators_run(&format!("{name}_empty"), body, 0);
+        let full = iterators_run(&name, body, steps);
+        let ours = full.0.saturating_sub(empty.0);
+        let theirs = full.1.saturating_sub(empty.1);
+        eprintln!(
+            "{case}: {} ms, CPython {} ms",
+            ours.as_millis(),
+            theirs.as_millis()
+        );
+    }
+}
+
+/// How many items the long iterators of [`measure_iterators`] have.
+const STEPS: usize = 10_000_000;
+
+/// The shortest of [`RUNS`] runs in deno and in CPython of the function
+/// with `body` called with `n`.
+fn iterators_run(name: &str, body: &str, n: usize) -> (Duration, Duration) {
+    let source = formatdoc! {"
+        def f(x: int) -> int:
+            return x + 1
+
+
+        def odd(x: int) -> bool:
+            return x % 2 == 1
+
+
+        t = (1, 2, 3)
+
+
+        def run(n: int) -> int:
+            total = 0
+            {body}
+            return total
+
+
+        run({n})
+    "};
+    let file = path(name, "py");
+    let module = compile(&source, &file).expect("the program to compile");
+    std::fs::write(path(name, "wasm"), &module.bytes).expect("the module written to disk");
+    std::fs::write(&file, &source).expect("the program written to disk");
+    (
+        shortest_deno_run(name),
+        shortest(name, || python_command(&file)),
+    )
 }
 
 /// How many items each list of [`measure_sort`] has.
