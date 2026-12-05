@@ -4,7 +4,6 @@
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
-use super::expr::truth;
 use super::{Lowering, read, read_held, unsupported};
 use crate::Error;
 use crate::ir::{Expr, Rep, Stmt};
@@ -91,10 +90,7 @@ impl<'a> Lowering<'a, '_> {
         if exit.rep() == Rep::None {
             handler.extend([Stmt::Expr(exit), Stmt::Reraise]);
         } else {
-            let suppressed = match self.special_truth(node, exit, || None)? {
-                Ok(truth) => truth,
-                Err(exit) => truth(exit),
-            };
+            let suppressed = self.truth_of_shape(exit, node, || None)?;
             handler.push(Stmt::If {
                 cond: Expr::Not(Box::new(suppressed)),
                 then: vec![Stmt::Reraise],

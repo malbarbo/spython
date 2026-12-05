@@ -97,7 +97,16 @@ impl<'a> Lowering<'a, '_> {
         operand: &ast::Expr,
         node: &impl Ranged,
     ) -> Result<Expr, Error> {
-        let shape = || expr_shape(self.model(), operand);
+        self.truth_of_shape(lowered, node, || expr_shape(self.model(), operand))
+    }
+
+    /// The truth of `lowered`, a value of `shape`, at `node`, as a `bool`.
+    pub(super) fn truth_of_shape(
+        &self,
+        lowered: Expr,
+        node: &impl Ranged,
+        shape: impl FnOnce() -> Option<Shape>,
+    ) -> Result<Expr, Error> {
         match self.special_truth(node, lowered, shape)? {
             Ok(truth) => Ok(truth),
             Err(lowered) => Ok(truth(lowered)),
@@ -2916,7 +2925,7 @@ fn arith_op(op: ast::Operator) -> Option<ArithOp> {
 
 /// The truth of `lowered` as a `bool`, for a value that calls no special
 /// method.
-pub(super) fn truth(lowered: Expr) -> Expr {
+fn truth(lowered: Expr) -> Expr {
     match lowered.rep() {
         Rep::Bool => lowered,
         // An object of a class without `__bool__` and `__len__` is true,
