@@ -4083,7 +4083,10 @@ caminhos antes que a recusa saia.
 
 O cabeçalho de uma exceção ganha dois campos depois da dica, a causa, um
 `(ref null struct)`, e a flag de supressão do contexto, um `i32`. Assim
-o lugar da dica não muda. O `header` do `repr`, que é o único lugar que
+o lugar da dica não muda. Os dois campos só entram num programa com a
+marca da seção "O traceback com a causa". Em toda exceção, eles
+deixariam o nível 0 que não imprime nada 2% maior e o corpus 1,1%
+maior. O `header` do `repr`, que é o único lugar que
 cria um cabeçalho, os cria nulo e 0, e o `Raisable` do runtime ganha o
 lugar dos dois. O prelude não os vê, como o traceback, o contexto e a
 dica.
@@ -4126,8 +4129,10 @@ mensagem `The above exception was the direct cause of the following
 exception:`. Senão vem o contexto, se a flag é 0, se ele não é nulo e
 se ainda não está na cadeia, com a mensagem de hoje. Uma causa que já
 está na cadeia cai assim para o contexto quando a flag é 0, como no
-CPython. O elo da cadeia ganha um `i32` que diz qual das duas mensagens
-vem depois dele.
+CPython. A mensagem depois de um elo é a da causa quando a exceção do
+elo é a causa da exceção do elo seguinte. Um elo que entrou como
+contexto não pode ser essa causa, porque a causa vem antes e já estaria
+na cadeia.
 
 O teste de que uma exceção já está na cadeia percorre a lista da cadeia
 com `ref.eq`. Sem ele, `raise e from e` escreveria o traceback de `e`
@@ -4282,11 +4287,11 @@ O primeiro commit acrescenta ao `measure.rs` três medidas, pelo
 geradora de dez milhões de itens. A terceira é um milhão de chamadas de
 `sum` sobre uma expressão geradora de três itens, onde pesa o custo de
 entrar na função com o `try`. Cada uma tem de ficar a até 3% do tempo
-antes do commit que a afeta. O `measure_try` roda de novo nos commits 2,
-4 e 7, porque o campo novo, a causa e o algoritmo de Floyd mudam o
+antes do commit que a afeta. O `measure_try` roda de novo nos commits 4
+e 7, porque os campos novos, a causa e o algoritmo de Floyd mudam o
 caminho de todo `raise`.
 
-O portão de tamanho roda nos commits 2, 4, 5, 6, 7, 10 e 11. O limite é
+O portão de tamanho roda nos commits 4, 5, 6, 7, 10 e 11. O limite é
 o nível 0 com até 1% a mais nos três programas e o corpus com até 1% a
 mais. O commit 5 mede também um programa que lê os atributos de várias
 classes de exceção. Fora de um desses limites, de tempo ou de tamanho,
@@ -4345,11 +4350,13 @@ testes novos, comparados com o CPython, para:
 #### Os commits
 
 1. `compiler: measure the time of map, filter and a generator`.
-2. `compiler: add the cause and the suppress flag to exceptions`.
-3. `compiler: split the raised object out of raise`, com as duas fases.
-4. `compiler: lower raise from`, com a causa no traceback, a marca, o
-   elo com a mensagem, o teste da cadeia e o cabeçalho pulado. Sonda
-   `raise_from`.
+2. `compiler: split the raised object out of raise`, com as duas fases.
+3. `compiler: raise the class that a call gives`, porque o `raise g()`
+   com `g` que devolve uma classe era recusado.
+4. `compiler: lower raise from`, com os dois campos sob a marca, a causa
+   no traceback, o teste da cadeia e o cabeçalho pulado. Sonda
+   `raise_from`. A mensagem entre dois elos sai da causa do elo seguinte,
+   e o elo da cadeia não ganha campo.
 5. `compiler: read __cause__, __context__ and __suppress_context__`.
 6. `compiler: write __cause__ and __suppress_context__`.
 7. `compiler: write __context__ with the cycle check of CPython`.
