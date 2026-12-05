@@ -352,7 +352,8 @@ fn shortest(name: &str, command: impl Fn() -> Command) -> Duration {
 /// `filter` of [`STEPS`] items, `sum` over a generator expression of
 /// [`STEPS`] items, [`TURNS`] calls of `sum` over a generator expression
 /// of three items, [`STEPS`] calls of `next` over a `map` next to a loop
-/// that takes one item of the `map` at a time, and [`STEPS`] calls of a
+/// that takes one item of the `map` at a time, [`STEPS`] calls of `next`
+/// over an `Iterator` next to a loop over it, and [`STEPS`] calls of a
 /// method through a `Protocol`. The time of a run with no items or calls
 /// comes out of each.
 #[test]
@@ -404,6 +405,22 @@ fn measure_iterators() {
                         break"},
         ),
         (
+            "next over an Iterator",
+            STEPS,
+            indoc! {"
+                it: Iterator[int] = iter(list(range(n)))
+                for _ in range(n):
+                    total = next(it)"},
+        ),
+        (
+            "a loop over an Iterator",
+            STEPS,
+            indoc! {"
+                it: Iterator[int] = iter(list(range(n)))
+                for x in it:
+                    total = x"},
+        ),
+        (
             "calls through a protocol",
             STEPS,
             indoc! {"
@@ -435,7 +452,7 @@ const STEPS: usize = 10_000_000;
 /// with `body` called with `n`.
 fn iterators_run(name: &str, body: &str, n: usize) -> (Duration, Duration) {
     let source = formatdoc! {"
-        from typing import Protocol
+        from typing import Iterator, Protocol
 
 
         def f(x: int) -> int:

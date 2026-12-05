@@ -2372,7 +2372,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// A function that the compiler writes, without a frame in a
     /// traceback, with a parameter of each rep of `params` and the code of
     /// `body`, which reads the parameters as the first locals.
-    fn generated(&self, params: Vec<Rep>, ret: Rep, body: Vec<Stmt>) -> FuncId {
+    pub(super) fn generated(&self, params: Vec<Rep>, ret: Rep, body: Vec<Stmt>) -> FuncId {
         let id = self.reserve(params, ret);
         self.define(id, false, body);
         id

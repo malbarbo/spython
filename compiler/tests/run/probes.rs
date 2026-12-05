@@ -61,7 +61,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ),
     ("input_l0", Unsupported, "slice 10"),
     ("int_big_mult", Differs, "slice 8"),
-    ("iter_next", Unsupported, "part 7d"),
     ("iterable_ann", Rejected, "slice 11"),
     ("l0_dict_call", Unsupported, "part 7d"),
     ("l0_generic", Unsupported, "part 7f"),

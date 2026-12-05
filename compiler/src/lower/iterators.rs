@@ -9,7 +9,7 @@ use ty_module_resolver::KnownModule;
 use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
 
 use super::call::{is_builtins, is_module};
-use super::class::{generated_call, widen};
+use super::class::{generated_call, param, widen};
 use super::structural::{Kind, Method, loop_item};
 use super::{Lowering, read, read_held, unsupported};
 use crate::Error;
@@ -299,10 +299,12 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// `next(it)` or `next(it, default)`, of `call`, over an iterator of the
-    /// prelude. The call without a default calls `__next__`, which raises
-    /// `StopIteration` past the last item, and the one with a default calls
-    /// `next`. As in a `for`, the item may have another rep than the type
-    /// that the checker gives it, as a tuple of `enumerate`.
+    /// prelude or a uniform value of `Iterator`. The call without a default
+    /// calls `__next__`, which raises `StopIteration` past the last item.
+    /// With a default, an iterator of a known class calls `next`, and a
+    /// uniform value catches the `StopIteration`, as CPython does. As in a
+    /// `for`, the item may have another rep than the type that the checker
+    /// gives it, as a tuple of `enumerate`.
     pub(super) fn next_builtin(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let (it, default) = match (&*call.arguments.args, &*call.arguments.keywords) {
             ([it], []) => (it, None),
@@ -310,16 +312,30 @@ impl<'a> Lowering<'a, '_> {
             _ => return Err(unsupported(call, "a call of next with these arguments")),
         };
         let value = self.expr(it)?;
-        let class = match value.rep() {
-            Rep::Object(class) if self.is_iterator(class) => class,
-            _ => return Err(unsupported(it, "next over a value of this type")),
-        };
         let site = self.site(call.range());
         let rep_of = |node: &ast::Expr, shape| {
             self.rep_of(shape)
                 .ok_or_else(|| unsupported(node, "next over a value of this type"))
         };
         let item_rep = rep_of(it, self.item_of(it))?;
+        let class = match value.rep() {
+            Rep::Object(class) if self.is_iterator(class) => class,
+            Rep::Uniform
+                if let Some(structure) = self.structure(it)
+                    && structure.kind == Kind::Iterator =>
+            {
+                let ret = (item_rep, None);
+                let next = |value| {
+                    let call = (value, Vec::new());
+                    self.structural_method((it, structure), Method::Next, call, ret, site)
+                };
+                return match default {
+                    None => Ok(next(value)),
+                    Some(default) => self.next_or_caught(call, (value, default), next),
+                };
+            }
+            _ => return Err(unsupported(it, "next over a value of this type")),
+        };
         let as_item = |item: Expr| {
             self.convert(item, item_rep, site)
                 .ok_or_else(|| unsupported(it, "next over a value of this type"))
@@ -349,6 +365,54 @@ impl<'a> Lowering<'a, '_> {
             else_: as_ret(read_held(default))?,
         };
         Ok(Expr::block(stmts, value))
+    }
+
+    /// `next(it, default)`, of `call`, where `value` is the value of `it`
+    /// and `next` gives the item of `next(it)` for the iterator that it
+    /// takes. A `StopIteration` that `next` raises gives the default. The
+    /// `try` goes in a function of its own, out of the loop of the caller,
+    /// where it costs more.
+    fn next_or_caught(
+        &self,
+        call: &ast::ExprCall,
+        (value, default): (Expr, &ast::Expr),
+        next: impl FnOnce(Expr) -> Expr,
+    ) -> Result<Expr, Error> {
+        let ret = self
+            .rep_of(expr_shape(self.model(), call))
+            .ok_or_else(|| unsupported(call, "next with a default of this type"))?;
+        let as_ret = |value: Expr| {
+            self.coerce(value, ret)
+                .ok_or_else(|| unsupported(call, "next with a default of this type"))
+        };
+        let mut stmts = Vec::new();
+        let it = self.hold(&mut stmts, value);
+        let default = self.hold_value(&mut stmts, self.expr(default)?);
+        let mut params = vec![it.1];
+        params.extend(default.map(|(_, rep)| rep));
+        let given = match default {
+            Some((_, rep)) => param(1, rep),
+            None => Expr::None,
+        };
+        let stop = self.prelude_class_named("exceptions", "StopIteration");
+        let body = vec![
+            Stmt::Try {
+                body: vec![Stmt::Return(Some(as_ret(next(param(0, it.1)))?))],
+                handler: vec![Stmt::If {
+                    cond: self.instance_of_class(stop, None),
+                    then: vec![Stmt::Return(Some(as_ret(given)?))],
+                    else_: vec![Stmt::Reraise],
+                }],
+                else_: Vec::new(),
+                frame: false,
+            },
+            Stmt::Unreachable,
+        ];
+        let func = self.generated(params, ret, body);
+        let mut args = vec![read(it)];
+        args.extend(default.map(read));
+        let site = self.site(call.range());
+        Ok(Expr::block(stmts, generated_call(func, args, ret, site)))
     }
 
     /// `for target in iter` over `it`, an iterator of `iter`, with the code that

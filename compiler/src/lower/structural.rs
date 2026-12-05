@@ -112,6 +112,9 @@ pub(super) enum Method {
     /// `iter` as a value, which gives the object itself for an iterator and
     /// a new iterator for another iterable, as a uniform value.
     IterValue,
+    /// `next` without a default on an `Iterator`, which gives the item that
+    /// `__next__` gives.
+    Next,
     /// `reversed`, which gives an iterator of the rep of the function.
     Reversed,
     Len,
@@ -140,7 +143,12 @@ impl Method {
     fn gives_items(self) -> bool {
         matches!(
             self,
-            Method::Iter | Method::IterValue | Method::Reversed | Method::Item | Method::Slice
+            Method::Iter
+                | Method::IterValue
+                | Method::Next
+                | Method::Reversed
+                | Method::Item
+                | Method::Slice
         )
     }
 }
@@ -438,6 +446,7 @@ impl Lowering<'_, '_> {
                 self.iter_arm(object(), call, ("iter", "StrIter"))?
             }
             Method::Reversed => self.iter_arm(object(), call, ("reversed", "StrRevIter"))?,
+            Method::Next => self.own_method(object, "__next__", Vec::new())?,
             Method::Len => self.len_arm(object()),
             Method::Item => self.item_arm(object(), call)?,
             Method::Slice => self.slice_arm(object(), call, node)?,

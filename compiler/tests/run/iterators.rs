@@ -2025,3 +2025,76 @@ fn iter_gives_an_iterator_of_any_iterable() {
         "},
     );
 }
+
+#[test]
+fn next_gives_the_next_item_of_a_uniform_iterator() {
+    same_as_cpython(
+        "next_gives_the_next_item_of_a_uniform_iterator",
+        indoc! {"
+            from typing import Iterator
+
+
+            def half(x: int) -> int:
+                if x == 3:
+                    raise StopIteration('three')
+                return x // 2
+
+
+            def first(it: Iterator[tuple[int, str]]) -> tuple[int, str] | None:
+                return next(it, None)
+
+
+            def two(it: Iterator[int]) -> list[int]:
+                return [next(it), next(it, -1)]
+
+
+            it = iter([1, 2])
+            print(next(it), next(it), next(it, 'end'), next(it, None))
+            d = {'a': 1, 'b': 2}
+            keys = iter(d)
+            print(next(keys), next(keys), next(keys, 0.5))
+            print(first(enumerate('xy')), first(iter([(1, 'a')])), first(iter([])))
+            print(two(iter([4, 5, 6])), two(map(half, [1, 3])), two(iter(range(1))))
+            s = iter('ab')
+            print(next(s) + next(s))
+            try:
+                next(s)
+            except StopIteration as e:
+                print('stop', repr(e))
+            try:
+                print(next(s, 'x'))
+                raise ValueError('after')
+            except ValueError as e:
+                print(repr(e), e.__context__)
+            m: Iterator[int] = map(half, [3])
+            next(m)
+        "},
+    );
+}
+
+/// `next` with a default lets out an exception other than
+/// `StopIteration`, with the frames of CPython.
+#[test]
+fn next_with_a_default_lets_out_another_exception() {
+    same_as_cpython(
+        "next_with_a_default_lets_out_another_exception",
+        indoc! {"
+            from typing import Iterator
+
+
+            def bad(x: int) -> int:
+                if x == 2:
+                    raise ValueError(x)
+                return x
+
+
+            def take(it: Iterator[int]) -> int | None:
+                return next(it, None)
+
+
+            m = map(bad, [1, 2])
+            print(take(m))
+            print(take(m))
+        "},
+    );
+}
