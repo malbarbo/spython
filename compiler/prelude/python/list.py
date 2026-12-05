@@ -73,9 +73,7 @@ class List[T]:
         i = index + n if index < 0 else index
         if i < 0 or i >= n:
             raise IndexError("list assignment index out of range")
-        array_copy(self.items, i, self.items, i + 1, n - i - 1)
-        array_clear(self.items, n - 1, 1)
-        self.length = n - 1
+        self.remove_at(i)
 
     def __contains__(self, x: T) -> bool:
         """Returns `True` if an item is equal to `x`, `False` otherwise. The comparison has the
@@ -168,11 +166,15 @@ class List[T]:
         if j < 0 or j >= n:
             raise IndexError("pop index out of range")
         x = array_get(self.items, j)
-        if j < n - 1:
-            array_copy(self.items, j, self.items, j + 1, n - j - 1)
+        self.remove_at(j)
+        return x
+
+    def remove_at(self, i: int) -> None:
+        """Removes the item at `i`, which the caller has tested to be in range."""
+        n = self.length
+        array_copy(self.items, i, self.items, i + 1, n - i - 1)
         array_clear(self.items, n - 1, 1)
         self.length = n - 1
-        return x
 
     def insert(self, i: int, x: T) -> None:
         """Puts `x` before the item at `i`, which goes from the end when it is negative. An index
