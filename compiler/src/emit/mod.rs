@@ -707,7 +707,11 @@ impl<'a> Emitter<'a> {
         let root = self.program.raising.root;
         let layout = self.reprs.layout();
         let ty = layout.class(root);
-        let (cause, suppress) = (layout.cause(root), layout.suppress(root));
+        let (cause, context, suppress) = (
+            layout.cause(root),
+            layout.context(root),
+            layout.suppress(root),
+        );
         self.expr(f, exception);
         match link {
             Link::Cause => {
@@ -721,11 +725,15 @@ impl<'a> Emitter<'a> {
                     .struct_set(ty, suppress);
                 f.free(object);
             }
-            Link::Suppress => {
+            Link::Context | Link::Suppress => {
                 self.expr(f, value);
-                f.ins().struct_set(ty, suppress);
+                let field = if link == Link::Context {
+                    context
+                } else {
+                    suppress
+                };
+                f.ins().struct_set(ty, field);
             }
-            Link::Context => unreachable!("a write that the lowering refuses"),
         }
     }
 

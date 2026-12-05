@@ -59,6 +59,9 @@ pub(crate) struct Raising {
     /// exception has the fields of its cause and of
     /// `__suppress_context__`, and the traceback follows the cause.
     pub chained: bool,
+    /// Whether the program writes the context of an exception, so that a
+    /// chain of contexts may have a cycle, which the raise has to stop at.
+    pub context_written: bool,
     /// The function that creates an exception of each class that the
     /// emitter raises, by the class. It takes the text of the argument, or
     /// `None` for an exception without an argument.

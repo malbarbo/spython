@@ -146,6 +146,7 @@ pub(crate) fn lower(
         set_use: Cell::new(None),
         uniform_repr: Cell::new(false),
         chained: Cell::new(false),
+        context_written: Cell::new(false),
         identity: RefCell::new(Identity::Roots(Vec::new())),
         converting: Cell::new(None),
         converts: Cell::new(false),
@@ -255,6 +256,7 @@ pub(crate) fn lower(
         identity: lowering.identity.into_inner(),
         raising: Raising {
             chained: lowering.chained.get(),
+            context_written: lowering.context_written.get(),
             ..raising
         },
     })
@@ -596,6 +598,9 @@ struct Lowering<'a, 'db> {
     /// Whether the program sets the cause of an exception, which
     /// [`Raising::chained`] tells the emitter.
     chained: Cell<bool>,
+    /// Whether the program writes the context of an exception, which
+    /// [`Raising::context_written`] tells the emitter.
+    context_written: Cell<bool>,
     /// The objects whose identity the program asks for.
     identity: RefCell<Identity>,
     /// Whether a class of the program has `__index__` or `__float__`.

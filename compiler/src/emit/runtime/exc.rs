@@ -162,6 +162,9 @@ pub(in crate::emit) struct Raisable {
     /// The places of the fields of the cause and of `__suppress_context__`
     /// in the struct, in a program that sets a cause.
     pub cause: Option<(u32, u32)>,
+    /// Whether a chain of contexts may have a cycle, in a program that
+    /// writes the context.
+    pub cycles: bool,
     /// The id of the class `spython`, whose exception stops the doctests.
     pub limit: i32,
     /// `last_line(e: Raisable) -> str`.
@@ -274,6 +277,7 @@ impl Exceptions {
             context,
             hint,
             cause,
+            cycles,
             limit,
             last_line,
             exit,
@@ -320,12 +324,16 @@ impl Exceptions {
 
         // As `_PyErr_SetObject` of CPython, the exception leaves the chain
         // of the context of the handled exception before it takes the
-        // handled exception as its context, so no chain has a cycle.
+        // handled exception as its context, so the raise makes no cycle.
+        // A program that writes the context may make one, and the walk
+        // stops there by the algorithm of Floyd, as CPython does, with a
+        // second link that moves at half the speed.
         let mut f = FuncState::new(1);
         let e = f.param(0);
         let handled = f.local(CAUGHT);
         let link = f.local(ty.ref_to(false));
         let context_of = f.local(CAUGHT);
+        let slow = cycles.then(|| (f.local(ty.ref_to(false)), f.local(ValType::I32)));
         f.ins()
             .global_get(self.handled)
             .local_tee(handled)
@@ -340,6 +348,9 @@ impl Exceptions {
             .local_get(handled)
             .ref_cast(ty.heap_type(), false)
             .local_set(link);
+        if let Some((slow, _)) = slow {
+            f.ins().local_get(link).local_set(slow);
+        }
         let cut = f.block(BlockType::Empty);
         let links = f.loop_(BlockType::Empty);
         f.ins()
@@ -360,6 +371,19 @@ impl Exceptions {
             .local_get(context_of)
             .ref_cast(ty.heap_type(), false)
             .local_set(link);
+        if let Some((slow, toggle)) = slow {
+            f.ins().local_get(link).local_get(slow).ref_eq();
+            f.br_if(cut);
+            f.ins().local_get(toggle);
+            f.if_(BlockType::Empty);
+            f.ins()
+                .local_get(slow)
+                .struct_get(ty, context)
+                .ref_cast(ty.heap_type(), false)
+                .local_set(slow);
+            f.end();
+            f.ins().local_get(toggle).i32_eqz().local_set(toggle);
+        }
         f.br(links);
         f.end();
         f.end();

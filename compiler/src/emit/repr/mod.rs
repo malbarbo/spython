@@ -1750,6 +1750,7 @@ impl Reprs {
                 let root = raising.root;
                 (self.layout.cause(root), self.layout.suppress(root))
             }),
+            cycles: raising.context_written,
             limit: self.layout.id(raising.limit),
             last_line: index(raising.last_line),
             exit: (raising.exit).map(|(class, code)| SystemExit {

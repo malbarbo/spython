@@ -3,7 +3,7 @@
 use indoc::indoc;
 
 use super::doctests::same_as_the_runner;
-use super::{same_as_cpython, unsupported};
+use super::same_as_cpython;
 
 #[test]
 fn a_raise_from_an_exception_writes_the_cause_first() {
@@ -416,13 +416,44 @@ fn an_assignment_to_a_link_runs_the_value_first() {
     );
 }
 
+/// A context written by hand that the program never raised has no
+/// traceback, so CPython writes only its last line.
 #[test]
-fn an_assignment_to_the_context_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
+fn a_context_written_by_hand_writes_its_last_line() {
+    same_as_cpython(
+        "a_context_written_by_hand_writes_its_last_line",
+        indoc! {"
             e = KeyError('k')
             e.__context__ = ValueError('v')
-        "}),
-        "an assignment of this value to this attribute"
+            print(repr(e.__context__), e.__suppress_context__)
+            raise e
+        "},
     );
+}
+
+/// A raise in a handler whose exception is in a cycle of contexts walks
+/// the chain and stops, as `_PyErr_SetObject` of CPython does.
+#[test]
+fn a_raise_stops_at_a_cycle_of_contexts() {
+    for (name, cycle) in [
+        ("two", "a.__context__ = b\nb.__context__ = a"),
+        ("one", "a.__context__ = a"),
+        ("three", "c = OSError('c')\na.__context__ = b\nb.__context__ = c\nc.__context__ = a"),
+    ] {
+        same_as_cpython(
+            &format!("a_raise_stops_at_a_cycle_of_contexts_{name}"),
+            &format!(
+                indoc! {"
+                    a = ValueError('a')
+                    b = KeyError('b')
+                    {}
+                    try:
+                        raise a
+                    except ValueError:
+                        raise IndexError('i')
+                "},
+                cycle
+            ),
+        );
+    }
 }

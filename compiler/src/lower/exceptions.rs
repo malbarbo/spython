@@ -32,6 +32,7 @@ impl<'a> Lowering<'a, '_> {
             last_line,
             exit: None,
             chained: false,
+            context_written: false,
             news,
         })
     }
@@ -821,10 +822,10 @@ impl<'a> Lowering<'a, '_> {
         let root = self.raisable();
         let value = match (link, value.rep()) {
             (Link::Suppress, Rep::Bool) => value,
-            (Link::Cause, Rep::None) => self
+            (Link::Cause | Link::Context, Rep::None) => self
                 .coerce(value, Rep::ObjectOrNone(root))
                 .ok_or_else(refused)?,
-            (Link::Cause, Rep::Object(class) | Rep::ObjectOrNone(class))
+            (Link::Cause | Link::Context, Rep::Object(class) | Rep::ObjectOrNone(class))
                 if self.descends(class, root) =>
             {
                 self.coerce(value, Rep::ObjectOrNone(root))
@@ -833,6 +834,9 @@ impl<'a> Lowering<'a, '_> {
             _ => return Err(refused()),
         };
         self.chained.set(true);
+        if link == Link::Context {
+            self.context_written.set(true);
+        }
         let mut stmts = Vec::new();
         let value = read(self.hold(&mut stmts, value));
         stmts.push(Stmt::SetLink {
