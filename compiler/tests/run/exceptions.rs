@@ -267,22 +267,6 @@ fn a_raise_takes_a_class_a_class_value_or_an_object() {
     }
 }
 
-/// A raise of a `StopIteration` stays out, since the `next` of the prelude
-/// has no exception to end a loop over `map` with.
-#[test]
-fn a_raise_refuses_a_stop_iteration() {
-    for source in [
-        "raise StopIteration\n",
-        "e = StopIteration()\nraise e\n",
-        indoc! {"
-            def fail(c: type[StopIteration]) -> None:
-                raise c('x')
-        "},
-    ] {
-        assert_eq!(unsupported(source), "a raise of this exception");
-    }
-}
-
 /// The `__init__` of an exception keeps its arguments in `args`, as
 /// `BaseException_init` of CPython does.
 #[test]

@@ -48,6 +48,7 @@ mod recursion;
 mod repr;
 mod set;
 mod special;
+mod stop_iteration;
 mod str;
 mod system_exit;
 mod try_except;

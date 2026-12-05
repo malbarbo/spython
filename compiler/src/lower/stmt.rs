@@ -1045,10 +1045,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// `raise E`, `raise E(...)`, `raise c` and `raise e`, where `E` is a
     /// class of the builtins, `c` a class value of one and `e` an object of
-    /// one, each with a cause after `from` or without. CPython ends a loop
-    /// over `map` or `filter` at a `StopIteration` of their function, and
-    /// the `next` of the prelude has no exception, so a raise of a
-    /// `StopIteration` stays out.
+    /// one, each with a cause after `from` or without.
     fn raise(&self, r: &ast::StmtRaise) -> Result<Stmt, Error> {
         let site = self.site(r.range());
         let Some(exc) = r.exc.as_deref() else {
@@ -1119,7 +1116,6 @@ impl<'a> Lowering<'a, '_> {
     /// CPython creates them after it evaluates the cause.
     fn raised(&self, exc: &ast::Expr, site: Site) -> Result<Raised, Error> {
         let refused = || unsupported(exc, "a raise of this exception");
-        let stop = self.prelude_class_named("exceptions", "StopIteration");
         let call = match exc {
             ast::Expr::Call(call) => Some(call),
             _ => None,
@@ -1127,9 +1123,6 @@ impl<'a> Lowering<'a, '_> {
         let class = call.map_or(exc, |call| &*call.func);
         Ok(match (expr_shape(self.model(), class), call) {
             (Some(Shape::Class(id)), _) if let Some(class) = self.exception_copy(&id) => {
-                if self.descends(class, stop) {
-                    return Err(refused());
-                }
                 let args = call.map_or(&[][..], |call| &call.arguments.args);
                 let keywords = call.is_some_and(|call| !call.arguments.keywords.is_empty());
                 Raised::Object(match args {
@@ -1181,9 +1174,8 @@ impl<'a> Lowering<'a, '_> {
     fn raised_object(&self, exc: &ast::Expr, raised: Raised) -> Result<Expr, Error> {
         let value = self.raised_value(exc, raised)?;
         let root = self.raisable();
-        let stop = self.prelude_class_named("exceptions", "StopIteration");
         match value.rep() {
-            Rep::Object(class) if self.descends(class, root) && !self.descends(class, stop) => {
+            Rep::Object(class) if self.descends(class, root) => {
                 Ok(self.coerce(value, Rep::Object(root)).expect("an exception"))
             }
             _ => Err(unsupported(exc, "a raise of this exception")),
