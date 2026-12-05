@@ -7110,9 +7110,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ast::Stmt::Assign(node) if matches!(&*node.targets, [ast::Expr::Name(_)]) => {}
                 ast::Stmt::FunctionDef(method) if self.is_overload(method) => {}
                 // The compiler calls no special method other than `__init__`
-                // for an operator or a builtin yet.
+                // for an operator or a builtin yet. The prelude calls the
+                // special methods that it declares by their names.
                 ast::Stmt::FunctionDef(method)
                     if is_special(&method.name)
+                        && !self.in_prelude()
                         && method.name.as_str() != "__init__"
                         && !COMPILED_SPECIAL.contains(&method.name.as_str())
                         && !is_conversion(&method.name) =>

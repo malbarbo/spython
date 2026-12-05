@@ -350,8 +350,10 @@ fn shortest(name: &str, command: impl Fn() -> Command) -> Duration {
 /// The time of the iterators that a `StopIteration` touches, in deno and
 /// in CPython, in milliseconds. A loop over a `map` and a loop over a
 /// `filter` of [`STEPS`] items, `sum` over a generator expression of
-/// [`STEPS`] items, and [`TURNS`] calls of `sum` over a generator
-/// expression of three items. The time of a run with no items or calls
+/// [`STEPS`] items, [`TURNS`] calls of `sum` over a generator expression
+/// of three items, [`STEPS`] calls of `next` over a `map` next to a loop
+/// that takes one item of the `map` at a time, and [`STEPS`] calls of a
+/// method through a `Protocol`. The time of a run with no items or calls
 /// comes out of each.
 #[test]
 #[ignore = "a measure"]
@@ -383,6 +385,31 @@ fn measure_iterators() {
                 for i in range(n):
                     total = sum(x + i for x in t)"},
         ),
+        (
+            "next over map",
+            STEPS,
+            indoc! {"
+                it = map(f, range(n))
+                for _ in range(n):
+                    total = next(it)"},
+        ),
+        (
+            "a loop that calls next over map",
+            STEPS,
+            indoc! {"
+                it = map(f, range(n))
+                for _ in range(n):
+                    for x in it:
+                        total = x
+                        break"},
+        ),
+        (
+            "calls through a protocol",
+            STEPS,
+            indoc! {"
+                for i in range(n):
+                    total = shapes[i % 2].area()"},
+        ),
     ];
     for (case, steps, body) in loops {
         let name = format!("measure_iterators_{}", case.replace(' ', "_"));
@@ -408,6 +435,9 @@ const STEPS: usize = 10_000_000;
 /// with `body` called with `n`.
 fn iterators_run(name: &str, body: &str, n: usize) -> (Duration, Duration) {
     let source = formatdoc! {"
+        from typing import Protocol
+
+
         def f(x: int) -> int:
             return x + 1
 
@@ -417,6 +447,33 @@ fn iterators_run(name: &str, body: &str, n: usize) -> (Duration, Duration) {
 
 
         t = (1, 2, 3)
+
+
+        class Shape(Protocol):
+            def area(self) -> int: ...
+
+
+        class Square:
+            side: int
+
+            def __init__(self, side: int) -> None:
+                self.side = side
+
+            def area(self) -> int:
+                return self.side * self.side
+
+
+        class Rectangle:
+            width: int
+
+            def __init__(self, width: int) -> None:
+                self.width = width
+
+            def area(self) -> int:
+                return 2 * self.width
+
+
+        shapes: list[Shape] = [Square(2), Rectangle(3)]
 
 
         def run(n: int) -> int:

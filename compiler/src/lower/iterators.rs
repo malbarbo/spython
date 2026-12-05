@@ -11,7 +11,7 @@ use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_s
 use super::call::{is_builtins, is_module};
 use super::class::{generated_call, widen};
 use super::structural::{Kind, Method, loop_item};
-use super::{Lowering, read, unsupported};
+use super::{Lowering, read, read_held, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, Expr, FuncId, Rep, Site, Stmt};
 
@@ -272,6 +272,59 @@ impl<'a> Lowering<'a, '_> {
         let class = it.rep().class().expect("an iterator");
         let method = self.method(class, "next").expect("an iterator with next");
         self.call_own(self.dispatched(class, method), it, Vec::new(), site)
+    }
+
+    /// `next(it)` or `next(it, default)`, of `call`, over an iterator of the
+    /// prelude. The call without a default calls `__next__`, which raises
+    /// `StopIteration` past the last item, and the one with a default calls
+    /// `next`. As in a `for`, the item may have another rep than the type
+    /// that the checker gives it, as a tuple of `enumerate`.
+    pub(super) fn next_builtin(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let (it, default) = match (&*call.arguments.args, &*call.arguments.keywords) {
+            ([it], []) => (it, None),
+            ([it, default], []) => (it, Some(default)),
+            _ => return Err(unsupported(call, "a call of next with these arguments")),
+        };
+        let value = self.expr(it)?;
+        let class = match value.rep() {
+            Rep::Object(class) if self.is_iterator(class) => class,
+            _ => return Err(unsupported(it, "next over a value of this type")),
+        };
+        let site = self.site(call.range());
+        let rep_of = |node: &ast::Expr, shape| {
+            self.rep_of(shape)
+                .ok_or_else(|| unsupported(node, "next over a value of this type"))
+        };
+        let item_rep = rep_of(it, self.item_of(it))?;
+        let as_item = |item: Expr| {
+            self.convert(item, item_rep, site)
+                .ok_or_else(|| unsupported(it, "next over a value of this type"))
+        };
+        let Some(default) = default else {
+            let method = self.method(class, "__next__").expect("a method of Iter");
+            return as_item(self.call_own(self.dispatched(class, method), value, Vec::new(), site));
+        };
+        let ret = rep_of(call.func.as_ref(), expr_shape(self.model(), call))?;
+        let mut stmts = Vec::new();
+        let it = self.hold(&mut stmts, value);
+        let default = self.hold_value(&mut stmts, self.expr(default)?);
+        let step = self.hold(&mut stmts, self.next_call(read(it), site));
+        let field = |i: usize| {
+            let object = read(step);
+            let class = object.rep().class().expect("a tuple");
+            self.field_at(object, class, i)
+        };
+        let as_ret = |value: Expr| {
+            self.coerce(value, ret)
+                .map(Box::new)
+                .ok_or_else(|| unsupported(call, "next with a default of this type"))
+        };
+        let value = Expr::IfElse {
+            cond: Box::new(field(0)),
+            then: as_ret(as_item(field(1))?)?,
+            else_: as_ret(read_held(default))?,
+        };
+        Ok(Expr::block(stmts, value))
     }
 
     /// `for target in iter` over `it`, an iterator of `iter`, with the code that

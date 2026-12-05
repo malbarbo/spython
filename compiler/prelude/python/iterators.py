@@ -1,5 +1,6 @@
 """The iterators of the prelude. A `for` over one of them calls `next`, which gives `True` and the
-next item, or `False` past the last one, without an exception."""
+next item, or `False` past the last one, without an exception. The builtin `next` without a
+default calls `__next__`, which raises `StopIteration` past the last item."""
 
 # The checker of spython takes `Callable` from `typing` alone.
 from typing import Callable  # noqa: UP035
@@ -14,6 +15,9 @@ class Iter[T]:
 
     def next(self) -> tuple[bool, T]:
         return False, unset()
+
+    def __next__(self) -> T:
+        return next_item(self)
 
     def __contains__(self, x: T) -> bool:
         """Returns `True` if the iterator gives an item equal to `x`, `False` otherwise. It stops
@@ -105,6 +109,22 @@ class Enumerate[T](Iter[tuple[int, T]]):
         self.counted = True
         return True, (self.n, x)
 
+    def __next__(self) -> tuple[int, T]:
+        x = self.it.__next__()
+        if self.counted:
+            self.n += 1
+        self.counted = True
+        return self.n, x
+
+
+def next_item[T](it: Iter[T]) -> T:
+    """The next item of `it`, or `StopIteration` past the last one, where `next` of `it` takes a
+    `StopIteration` of an iterator inside it as the end."""
+    found, x = it.next()
+    if not found:
+        raise StopIteration()
+    return x
+
 
 def has_next[T](it: Iter[T]) -> bool:
     """Returns `True` if `it` gives one more item, `False` otherwise."""
@@ -132,7 +152,8 @@ def zip_error(i: int, what: str) -> None:
 class Zip1[A](Iter[tuple[A]]):
     """The object of `zip` over iterators of each type of the items of its tuples. With
     `strict`, an iterator that ends before or after the others raises `ValueError`, as in
-    `zip_next` of CPython 3.13."""
+    `zip_next` of CPython 3.13. Its `__next__` lets a `StopIteration` of an iterator out, but
+    with `strict` it takes one as the end of that iterator, as `next` does."""
 
     a: Iter[A]
     strict: bool
@@ -149,6 +170,12 @@ class Zip1[A](Iter[tuple[A]]):
         if not found:
             return False, unset()
         return True, (a,)
+
+    def __next__(self) -> tuple[A]:
+        if self.strict:
+            return next_item(self)
+        a = self.a.__next__()
+        return (a,)
 
 
 class Zip2[A, B](Iter[tuple[A, B]]):
@@ -177,6 +204,13 @@ class Zip2[A, B](Iter[tuple[A, B]]):
                 zip_error(1, "shorter")
             return False, unset()
         return True, (a, b)
+
+    def __next__(self) -> tuple[A, B]:
+        if self.strict:
+            return next_item(self)
+        a = self.a.__next__()
+        b = self.b.__next__()
+        return a, b
 
 
 class Zip3[A, B, C](Iter[tuple[A, B, C]]):
@@ -214,6 +248,14 @@ class Zip3[A, B, C](Iter[tuple[A, B, C]]):
                 zip_error(2, "shorter")
             return False, unset()
         return True, (a, b, c)
+
+    def __next__(self) -> tuple[A, B, C]:
+        if self.strict:
+            return next_item(self)
+        a = self.a.__next__()
+        b = self.b.__next__()
+        c = self.c.__next__()
+        return a, b, c
 
 
 class Zip4[A, B, C, D](Iter[tuple[A, B, C, D]]):
@@ -262,6 +304,15 @@ class Zip4[A, B, C, D](Iter[tuple[A, B, C, D]]):
                 zip_error(3, "shorter")
             return False, unset()
         return True, (a, b, c, d)
+
+    def __next__(self) -> tuple[A, B, C, D]:
+        if self.strict:
+            return next_item(self)
+        a = self.a.__next__()
+        b = self.b.__next__()
+        c = self.c.__next__()
+        d = self.d.__next__()
+        return a, b, c, d
 
 
 class Zip5[A, B, C, D, E](Iter[tuple[A, B, C, D, E]]):
@@ -320,10 +371,22 @@ class Zip5[A, B, C, D, E](Iter[tuple[A, B, C, D, E]]):
             return False, unset()
         return True, (a, b, c, d, e)
 
+    def __next__(self) -> tuple[A, B, C, D, E]:
+        if self.strict:
+            return next_item(self)
+        a = self.a.__next__()
+        b = self.b.__next__()
+        c = self.c.__next__()
+        d = self.d.__next__()
+        e = self.e.__next__()
+        return a, b, c, d, e
+
 
 class Map[R](Iter[R]):
     """The object of `map`, which gives the result of a function for the items of its iterators.
-    Each class `Map<n>` extends it for a function of `n` parameters."""
+    Each class `Map<n>` extends it for a function of `n` parameters. Its `next` takes a
+    `StopIteration` of the function as the end, as the `for` of CPython 3.13 does, and its
+    `__next__` lets it out, as `map_next` does."""
 
     def type_name(self) -> str:
         return "map"
@@ -346,6 +409,11 @@ class Map1[A, R](Map[R]):
             return True, f(a)
         except StopIteration:
             return False, unset()
+
+    def __next__(self) -> R:
+        a = self.a.__next__()
+        f = self.f
+        return f(a)
 
 
 class Map2[A, B, R](Map[R]):
@@ -370,6 +438,12 @@ class Map2[A, B, R](Map[R]):
             return True, f(a, b)
         except StopIteration:
             return False, unset()
+
+    def __next__(self) -> R:
+        a = self.a.__next__()
+        b = self.b.__next__()
+        f = self.f
+        return f(a, b)
 
 
 class Map3[A, B, C, R](Map[R]):
@@ -401,6 +475,13 @@ class Map3[A, B, C, R](Map[R]):
             return True, f(a, b, c)
         except StopIteration:
             return False, unset()
+
+    def __next__(self) -> R:
+        a = self.a.__next__()
+        b = self.b.__next__()
+        c = self.c.__next__()
+        f = self.f
+        return f(a, b, c)
 
 
 class Map4[A, B, C, D, R](Map[R]):
@@ -442,6 +523,14 @@ class Map4[A, B, C, D, R](Map[R]):
             return True, f(a, b, c, d)
         except StopIteration:
             return False, unset()
+
+    def __next__(self) -> R:
+        a = self.a.__next__()
+        b = self.b.__next__()
+        c = self.c.__next__()
+        d = self.d.__next__()
+        f = self.f
+        return f(a, b, c, d)
 
 
 class Map5[A, B, C, D, E, R](Map[R]):
@@ -490,10 +579,20 @@ class Map5[A, B, C, D, E, R](Map[R]):
         except StopIteration:
             return False, unset()
 
+    def __next__(self) -> R:
+        a = self.a.__next__()
+        b = self.b.__next__()
+        c = self.c.__next__()
+        d = self.d.__next__()
+        e = self.e.__next__()
+        f = self.f
+        return f(a, b, c, d, e)
+
 
 class Filter[T](Iter[T]):
     """The object of `filter`, which gives the items of its iterator that pass a test, as
-    `filter_next` of CPython 3.13 does. Each class `Filter<test>` extends it."""
+    `filter_next` of CPython 3.13 does. Each class `Filter<test>` extends it. Its `next` takes a
+    `StopIteration` of the test as the end, and its `__next__` lets it out, as `Map` does."""
 
     def type_name(self) -> str:
         return "filter"
@@ -522,6 +621,13 @@ class FilterBy[T, R](Filter[T]):
             if passed:
                 return True, x
 
+    def __next__(self) -> T:
+        while True:
+            x = self.it.__next__()
+            f = self.f
+            if bool(f(x)):
+                return x
+
 
 class FilterTrue[T](Filter[T]):
     """A `filter` of `None`, whose items pass when they are true."""
@@ -542,3 +648,9 @@ class FilterTrue[T](Filter[T]):
                 return False, unset()
             if passed:
                 return True, x
+
+    def __next__(self) -> T:
+        while True:
+            x = self.it.__next__()
+            if bool(x):
+                return x

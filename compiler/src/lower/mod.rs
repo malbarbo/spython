@@ -2191,7 +2191,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// `value`, which runs at the end of `stmts`, in a hidden variable, and
     /// `None` for the value `None`.
-    fn hold_value(&self, stmts: &mut Vec<Stmt>, value: Expr) -> Held {
+    pub(super) fn hold_value(&self, stmts: &mut Vec<Stmt>, value: Expr) -> Held {
         if value.rep() == Rep::None {
             stmts.push(Stmt::Expr(value));
             return None;
@@ -3198,7 +3198,7 @@ fn is_plain(node: &ast::Expr) -> bool {
 }
 
 /// The value of `held`.
-fn read_held(held: Held) -> Expr {
+pub(super) fn read_held(held: Held) -> Expr {
     held.map_or(Expr::None, read)
 }
 

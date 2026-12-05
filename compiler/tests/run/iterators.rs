@@ -1858,3 +1858,136 @@ fn an_exception_while_a_call_takes_the_items_has_the_site_of_the_call() {
         );
     }
 }
+
+#[test]
+fn next_gives_the_next_item_of_an_iterator() {
+    same_as_cpython(
+        "next_gives_the_next_item_of_an_iterator",
+        indoc! {"
+            def twice(x: int) -> int:
+                return 2 * x
+
+
+            def odd(x: int) -> bool:
+                return x % 2 == 1
+
+
+            e = enumerate('ab', 5)
+            print(next(e), next(e), next(e, None), next(e, 'end'))
+            z = zip([1, 2], 'xyz')
+            print(next(z), next(z), next(z, (0, '')))
+            m = map(twice, [1, 2])
+            print(next(m), next(m, -1), next(m, -1))
+            f = filter(odd, range(5))
+            print(next(f), next(f), next(f, None))
+            t = filter(None, [0, 3, 0])
+            print(next(t), next(t, 1.5))
+            w = map(twice, range(3))
+            print(next(w), list(w), next(w, 'none'))
+            it = enumerate([1])
+            next(it)
+            try:
+                next(it)
+            except StopIteration as stop:
+                print(repr(stop))
+            p: tuple[int, int] | None = next(enumerate([7]), None)
+            print(p)
+            next(m)
+        "},
+    );
+}
+
+/// The `next` of an iterator that holds another one lets out a
+/// `StopIteration` of the function of a `map` or of the test of a
+/// `filter`, which ends a `for` and a `next` with a default.
+#[test]
+fn next_lets_out_the_stop_iteration_of_a_function() {
+    for (name, call) in [
+        ("map", "next(map(half, [1, 3]))"),
+        ("enumerate", "next(enumerate(map(half, [3])))"),
+        ("zip", "next(zip([1], map(half, [3])))"),
+        ("filter", "next(filter(None, map(half, [1, 3])))"),
+        ("test", "next(filter(stop, [1, 2]))"),
+        ("truth", "next(filter(None, [Truth()]))"),
+        (
+            "strict",
+            "next(zip(map(half, [3]), [1], strict=True), 'end')",
+        ),
+    ] {
+        same_as_cpython(
+            &format!("next_lets_out_the_stop_iteration_of_a_function_{name}"),
+            &formatdoc! {"
+                def half(x: int) -> int:
+                    if x == 3:
+                        raise StopIteration('three')
+                    return x // 2
+
+
+                def stop(x: int) -> bool:
+                    if x == 2:
+                        raise StopIteration(x)
+                    return False
+
+
+                class Truth:
+                    def __bool__(self) -> bool:
+                        raise StopIteration('truth')
+
+
+                print(next(map(half, [3]), 'default'))
+                print(next(enumerate(map(half, [3])), 'default'))
+                print(list(enumerate(map(half, [1, 3]))))
+                print(list(zip(map(half, [1, 3]), [1, 2])))
+                print(list(zip([1, 2], map(half, [1, 3]), strict=True)))
+                print({call})
+            "},
+        );
+    }
+}
+
+#[test]
+fn next_over_a_strict_zip_raises_at_an_argument_of_another_length() {
+    for (name, call) in [
+        ("longer", "next(z)\nnext(z)"),
+        ("shorter", "next(z)\nnext(z)\nnext(z)"),
+        (
+            "end",
+            "next(zip([1], 'a', strict=True))\nprint(next(z, None))",
+        ),
+    ] {
+        same_as_cpython(
+            &format!("next_over_a_strict_zip_raises_at_an_argument_of_another_length_{name}"),
+            &formatdoc! {"
+                z = zip([1], 'ab', [1.5, 2.5, 3.5], strict=True)
+                try:
+                    next(z)
+                    next(z)
+                except ValueError as e:
+                    print(repr(e), e.__context__)
+                z = zip([1, 2, 3], 'ab', strict=True)
+                {call}
+            "},
+        );
+    }
+}
+
+/// PEP 479 turns the `StopIteration` of `next` in a generator expression
+/// into `RuntimeError`, but a list comprehension lets it out.
+#[test]
+fn next_in_a_generator_raises_runtime_error_at_the_end() {
+    for (name, source) in [
+        (
+            "generator",
+            "e = enumerate('ab')\nprint(sum(next(e)[0] for _ in range(3)))\n",
+        ),
+        (
+            "comprehension",
+            "e = enumerate('ab')\nprint([next(e) for _ in range(3)])\n",
+        ),
+    ] {
+        same_as_cpython(
+            &format!("next_in_a_generator_raises_runtime_error_at_the_end_{name}"),
+            source,
+        );
+    }
+}
