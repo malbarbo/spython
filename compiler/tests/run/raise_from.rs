@@ -317,6 +317,24 @@ fn a_program_reads_the_context_alone() {
     );
 }
 
+/// A program that never sets a cause reads `None` and `False`.
+#[test]
+fn a_program_reads_the_cause_and_the_flag_alone() {
+    same_as_cpython(
+        "a_program_reads_the_cause_and_the_flag_alone",
+        indoc! {"
+            try:
+                try:
+                    raise KeyError('a')
+                except KeyError:
+                    int('x')
+            except ValueError as e:
+                print(repr(e.__cause__), e.__suppress_context__)
+                int('y')
+        "},
+    );
+}
+
 /// An assignment to `__cause__` sets the flag of `__suppress_context__`
 /// too, as `PyException_SetCause` of CPython does.
 #[test]

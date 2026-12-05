@@ -2442,10 +2442,22 @@ impl<'a> Emitter<'a> {
                 self.expr(f, exception);
                 let root = self.program.raising.root;
                 let layout = self.reprs.layout();
-                f.ins()
-                    .struct_get(layout.class(root), layout.link(root, *link));
-                if let Rep::ObjectOrNone(class) = rep {
-                    f.ins().ref_cast(layout.class(*class).heap_type(), true);
+                // A program that sets no cause has no field for the cause
+                // or for the flag, and each one keeps its first value.
+                if *link != Link::Context && !layout.is_chained() {
+                    f.ins().drop();
+                    match rep {
+                        Rep::ObjectOrNone(class) => {
+                            f.ins().ref_null(layout.class(*class).heap_type())
+                        }
+                        _ => f.ins().i32_const(0),
+                    };
+                } else {
+                    f.ins()
+                        .struct_get(layout.class(root), layout.link(root, *link));
+                    if let Rep::ObjectOrNone(class) = rep {
+                        f.ins().ref_cast(layout.class(*class).heap_type(), true);
+                    }
                 }
             }
             Expr::HasValue {

@@ -799,10 +799,6 @@ impl<'a> Lowering<'a, '_> {
                 Rep::ObjectOrNone(self.prelude_class_named("exceptions", "BaseException"))
             }
         };
-        // The context is in every exception, and the other two are not.
-        if link != Link::Context {
-            self.chained.set(true);
-        }
         Ok(Expr::Link {
             exception: Box::new(self.expr(value)?),
             link,
