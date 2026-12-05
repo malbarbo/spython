@@ -425,7 +425,9 @@ impl Lowering<'_, '_> {
     fn takes(&self, kind: Kind, class: ClassId) -> bool {
         match kind {
             Kind::Iterable => true,
-            Kind::Iterator => self.is_iterator(class),
+            Kind::Iterator => {
+                self.is_iterator(class) || self.program_method(class, "__next__").is_some()
+            }
             Kind::Sequence => {
                 self.is_tuple_like(class)
                     || self.list_object(Rep::Object(class)).is_some()
@@ -731,6 +733,13 @@ impl Lowering<'_, '_> {
     fn may_reach(&self, class: ClassId, call: &Call) -> bool {
         if call.kind.dict_class().is_some() {
             return self.may_reach_dict(class, call);
+        }
+        // The arm of an iterable of the program waits for its `__iter__`.
+        if ["__iter__", "__next__"]
+            .iter()
+            .any(|name| self.program_method(class, name).is_some())
+        {
+            return true;
         }
         let Some(item) = call.types.first() else {
             return false;

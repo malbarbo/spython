@@ -173,8 +173,9 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// `iter(iterable)`, of `call`, as a value of the type that the checker
-    /// gives the call. An iterator gives itself, and another iterable a new
-    /// iterator.
+    /// gives the call. An iterator of the prelude gives itself, another
+    /// iterable of the prelude a new iterator, and an object of the program
+    /// what its `__iter__` gives.
     pub(super) fn iter_builtin(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let ([node], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return Err(unsupported(call, "a call of iter with these arguments"));
@@ -185,6 +186,9 @@ impl<'a> Lowering<'a, '_> {
         let value = self.expr(node)?;
         let site = self.site(call.range());
         let it = match self.structure(node) {
+            _ if self.has_program_method(&value, "__iter__") => {
+                self.special_unary(call, "__iter__", value)?
+            }
             Some(structure) if value.rep() == Rep::Uniform => {
                 let ret = (Rep::Uniform, None);
                 let call = (value, Vec::new());
@@ -227,6 +231,12 @@ impl<'a> Lowering<'a, '_> {
         };
         let func = func.ok_or_else(|| unsupported(node, "an iterable of this type"))?;
         Ok(self.call_own(func, value, Vec::new(), site))
+    }
+
+    /// Returns `true` if `value` is an object of a class of the program
+    /// with the method `name`, `false` otherwise.
+    fn has_program_method(&self, value: &Expr, name: &str) -> bool {
+        matches!(value.rep(), Rep::Object(class) if self.program_method(class, name).is_some())
     }
 
     /// The method `iter` of `class`, a class of the prelude that is no
@@ -317,6 +327,18 @@ impl<'a> Lowering<'a, '_> {
             self.rep_of(shape)
                 .ok_or_else(|| unsupported(node, "next over a value of this type"))
         };
+        if self.has_program_method(&value, "__next__") {
+            let ret = rep_of(call.func.as_ref(), expr_shape(self.model(), call))?;
+            let next = |value| {
+                let item = self.special_unary(call, "__next__", value)?;
+                self.convert(item, ret, site)
+                    .ok_or_else(|| unsupported(call, "a __next__ that gives a value of this type"))
+            };
+            return match default {
+                None => next(value),
+                Some(default) => self.next_or_caught(call, (value, default), next),
+            };
+        }
         let item_rep = rep_of(it, self.item_of(it))?;
         let class = match value.rep() {
             Rep::Object(class) if self.is_iterator(class) => class,
@@ -327,10 +349,10 @@ impl<'a> Lowering<'a, '_> {
                 let ret = (item_rep, None);
                 let next = |value| {
                     let call = (value, Vec::new());
-                    self.structural_method((it, structure), Method::Next, call, ret, site)
+                    Ok(self.structural_method((it, structure), Method::Next, call, ret, site))
                 };
                 return match default {
-                    None => Ok(next(value)),
+                    None => next(value),
                     Some(default) => self.next_or_caught(call, (value, default), next),
                 };
             }
@@ -376,7 +398,7 @@ impl<'a> Lowering<'a, '_> {
         &self,
         call: &ast::ExprCall,
         (value, default): (Expr, &ast::Expr),
-        next: impl FnOnce(Expr) -> Expr,
+        next: impl FnOnce(Expr) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
         let ret = self
             .rep_of(expr_shape(self.model(), call))
@@ -397,7 +419,7 @@ impl<'a> Lowering<'a, '_> {
         let stop = self.prelude_class_named("exceptions", "StopIteration");
         let body = vec![
             Stmt::Try {
-                body: vec![Stmt::Return(Some(as_ret(next(param(0, it.1)))?))],
+                body: vec![Stmt::Return(Some(as_ret(next(param(0, it.1))?)?))],
                 handler: vec![Stmt::If {
                     cond: self.instance_of_class(stop, None),
                     then: vec![Stmt::Return(Some(as_ret(given)?))],

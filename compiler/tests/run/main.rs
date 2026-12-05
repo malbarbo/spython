@@ -56,6 +56,7 @@ mod tuple;
 mod typing;
 mod union;
 mod unpack;
+mod user_iterators;
 mod vars;
 mod with;
 
