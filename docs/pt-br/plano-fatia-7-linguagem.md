@@ -2554,33 +2554,10 @@ o protocolo. Uma chamada sobre um protocolo que nenhuma classe satisfaz
 é recusada. O `/` nos parâmetros de um método de classe espera o item
 44, e o `_StringWriter` do pygments depende dele.
 
-#### O `Protocol` com `__call__`, depois do item 44
+#### O `Protocol` com `__call__` e a união fechada
 
-Um protocolo cujo único membro é `__call__` tem a `Rep::Func` da
-assinatura do `__call__`, sem `self`, como um `Callable`. Uma função
-vira esse valor pelo `adapt_func`, e um objeto com `__call__` vira o
-método ligado, que o item 43 traz. Um parâmetro do `__call__` com
-default lê o default do próprio valor, que o item 44 guarda nele, como
-o CPython faz. O
-desenho detalhado entra nesta seção quando o item 44 terminar.
-
-#### O protocolo como união fechada, com o `__call__`
-
-O `/simplify` do item 41 propôs que o valor de um protocolo seja a união
-das classes que o satisfazem, com `int` e `str` quando um builtin ou um
-`IntEnum` o satisfaz. A chamada de um método passa então pelo
-`union_method_call` e pelo `members`, que já tratam o campo chamável, o
-`classmethod`, o `IntEnum`, o `int` e o `str`. Saem o `protocol_call`, o
-`builtin_satisfies` e os ramos de `is_protocol` do `rep_of`, do
-`holds_any_class`, do `hash`, do `always_object` e do prelude, e o
-`hash(p)` passa a valer quando toda classe da união tem `hash`. A união
-só fecha depois que todas as classes têm declaração, e por isso a rep do
-protocolo sai numa fase depois do `declare_class`. A mudança entra junto
-do `Protocol` com `__call__`, porque uma função satisfaz esse protocolo
-e o caminho de hoje a recusaria. A monomorfização de uma função com
-parâmetro de protocolo não substitui a união, porque uma lista, um
-campo e um retorno de protocolo misturam classes. Ela fica para as
-funções genéricas com bound, se o pygments as usar.
+O desenho dos dois está na seção "Os itens 27 e 50", que os trouxe junto
+com os métodos especiais num `Protocol`.
 
 #### Para depois
 
@@ -4372,6 +4349,465 @@ testes novos, comparados com o CPython, para:
 O commit 11 vem por último porque, antes do 9 e do 10, um
 `StopIteration` do aluno daria um resultado diferente do CPython num
 `map`, num `filter` e numa expressão geradora.
+
+### Os itens 27 e 50
+
+O item 27 traz o `iter()` e o `next()` explícitos sobre os iteradores do
+prelude, e o item 50 traz o `__iter__` e o `__next__` do aluno e os
+métodos especiais num `Protocol`. Os dois têm um plano só, por decisão do
+usuário em 5/dez/2026, porque o `__next__` público do prelude serve aos
+dois. Os commits do item 27 vêm primeiro. A referência é o CPython 3.13.
+
+O usuário decidiu quatro pontos em 5/dez/2026:
+
+1. O `for` sobre uma classe que só tem `__getitem__`, o protocolo antigo
+   de sequência, fica de fora.
+2. Todo método especial entra num `Protocol`, e não só `__iter__` e
+   `__next__`.
+3. O protocolo como união fechada entra neste item, como base dos
+   métodos especiais.
+4. Uma operação sobre um valor de `Protocol` é uma função gerada no fim,
+   pelo mecanismo das funções estruturais, com um braço por classe, por
+   cópia do prelude e por tipo escalar que satisfaz o protocolo.
+
+O pygments usa o item assim. A classe `Lookahead` do lexer de SQL guarda
+`iter(x)` num campo, com `x: Iterable[str]`, e o `__next__` dela chama
+`next(self.iter)` e deixa o `StopIteration` passar. A `_TokenType` tem
+`__iter__ -> Iterator[str]`, que devolve `iter(self.parts)`. O
+`do_insertions` do `lexer.py` chama `next(insertions)` dentro de um
+`try` com `except StopIteration`. O `__iter__` da `Style` é um gerador e
+fica com as funções com `yield`.
+
+#### O `__next__` e o `next_or` do prelude
+
+A base `Iter[T]` ganha dois métodos públicos. O `__next__` chama o
+`next()` e lança `StopIteration()` no fim. O `next_or[D](d: D) -> T | D`
+devolve `d` no fim, como o `get_or` do `Dict`. O `next(it)` sobre um
+iterador do prelude chama o `__next__`, e o `next(it, d)` chama o
+`next_or` com o tipo do default. Um método do prelude só entra no módulo
+quando uma chamada o alcança, e por isso um programa sem `next` não muda.
+
+O `next()` de um iterador que embrulha outro, como `enumerate`, `map`,
+`filter` e `zip`, termina num `StopIteration` de dentro, que o `for`
+limpa. O `next(it)` do CPython deixa esse `StopIteration` passar com a
+mensagem dele:
+
+```python
+def f(x: int) -> int:
+    raise StopIteration("m")
+
+next(enumerate(map(f, [1])))    # StopIteration: m
+```
+
+Por isso cada classe que embrulha outro iterador ganha um `__next__`
+próprio, que chama o `__next__` do iterador de dentro e segue a função C
+do CPython. O `enum_next`, o `map_next` e o `filter_next` deixam o
+`StopIteration` passar. O `__next__` de `Map1` a `Map5`, de `FilterBy` e
+de `FilterTrue` chama a função e o teste de verdade sem o `try` do
+`next()`, porque um `__bool__` do aluno também pode lançar o
+`StopIteration`. O `zip_next` sem `strict` deixa passar. Com `strict`,
+ele limpa o `StopIteration` antes de olhar os outros argumentos, e o
+`ValueError` sai sem contexto, com "longer" quando um argumento seguinte
+ainda tem item e "shorter" quando um argumento depois do primeiro acaba
+antes. O `__next__` do `zip` com `strict` limpa o `StopIteration` por um
+`return` de dentro do `except`, como o `next()` do `map`, e lança o
+`ValueError` depois do `try`. O `has_next` ganha uma variante sobre o
+`__next__` para esse caso. Os iteradores do fim da cadeia, como
+`ListIter` e `DictKeyIter`, herdam o `__next__` da base.
+
+O `next()` de um iterador sobre um `dict`, sobre um `set` e sobre uma
+lista já termina de vez, como pede o item 27, e o item não muda isso. O
+`enumerate`, o `map`, o `filter` e o `zip` não terminam de vez, e chamam
+o iterador de dentro de novo a cada `next()`, como o CPython.
+
+O `plain_form` recusa hoje todo método especial fora do
+`COMPILED_SPECIAL`, inclusive no prelude. O commit 1 deixa o prelude
+declarar o `__next__`. A classe do aluno só o ganha no commit 4, que põe
+`__iter__` e `__next__` no `COMPILED_SPECIAL`, com um braço próprio no
+`check_special` para a forma `(self)`.
+
+#### A guarda da PEP 479
+
+O item 49 põe o `try` da PEP 479 em volta da expressão geradora só num
+programa em que o texto `StopIteration` aparece. Com o item 27, o
+`StopIteration` sai também do `next(it)` sem default. O teste de hoje
+procura um trecho do texto, e o trecho `next` aparece em `node.next` e
+em `next_node`. A regra nova olha os nós `Name` do programa e dos
+exemplos dos doctests, e liga a guarda quando um deles é o
+`StopIteration` ou o builtin `next`. O `__next__` do aluno que termina
+lança o `StopIteration` pelo nome ou por um `next()`, e fica coberto pela
+mesma regra. A chamada explícita de `it.__next__()` continua recusada. A
+compreensão de lista não é um gerador e não ganha a guarda.
+
+#### O `iter()` e o `next()` sobre um valor uniforme
+
+O typeshed dá `Iterator[T]` ao `iter()` de uma lista, de um `dict` e de
+um `str`, e por isso `it = iter(xs)` é um valor uniforme do
+`Kind::Iterator`, que guarda o próprio `ListIter`. O `iter(it)` de um
+iterador devolve o mesmo objeto, e `iter(it) is it` dá `True`.
+
+As funções estruturais ganham três métodos:
+
+- `Method::IterValue`, o `iter()` como valor. O braço de um iterador
+  devolve o próprio objeto, e o braço de um iterável devolve o iterador
+  novo da classe. O resultado é uniforme, e o do `Method::Iter` é a cópia
+  de `Iter` que o `for` e os consumidores pedem.
+- `Method::Next`, que chama o `__next__` da classe no braço e converte o
+  item para a `Rep` do tipo.
+- `Method::NextOr`, que chama o `next_or` com o tipo do default, como o
+  `Method::Get` faz com o `get_or`.
+
+O `iter()` e o `next()` sobre um valor de classe conhecida, como `e =
+enumerate(xs)`, chamam o método direto, sem função gerada. O `next()`
+sobre um `Iterator[T]` uniforme traz o `__next__` de toda classe de
+iterador que o programa faz, e o dos iteradores de dentro delas.
+
+#### O `__iter__` e o `__next__` do aluno
+
+A classe do aluno, comum ou dataclass, passa a aceitar `__iter__(self)`
+e `__next__(self)`, sem outros parâmetros. O `iter(obj)` chama o
+`__iter__` e devolve o que ele devolve, sem adaptador. O `next(obj)`
+chama o `__next__`. O `next(obj, d)` chama uma função gerada por classe
+e por `Rep` do default, com o `__next__` dentro de um `Stmt::Try` cujo
+handler devolve `d` para um `StopIteration` ou uma subclasse dele e
+relança o resto. A função mantém o `try` fora do laço de quem chama,
+que o item 49 mediu 16% mais lento com um `try` dentro. O handler não
+acrescenta quadro e restaura o global da exceção tratada pelo `return`,
+então uma exceção depois não ganha o `StopIteration` como contexto.
+
+O `for` e os consumidores pedem um `Iter[T]`. O `iter_from` sobre um
+objeto de uma classe com `__iter__` chama o `__iter__` e trata o
+resultado por três casos:
+
+- Um objeto de uma classe do aluno com `__next__` vira um `NextIter[T]`,
+  uma classe nova de `iterators.py` que guarda o `__next__` ligado como
+  um `Callable[[], T]`. O `next()` dela chama a função num `try` com
+  `except StopIteration` que devolve `False`, como o `Map1`, e o `return`
+  de dentro do `except` restaura o global da exceção tratada. O
+  `__next__` dela chama a função sem o `try`. O `NextIter` não guarda o
+  fim, porque o `__next__` do aluno pode voltar a dar itens depois de um
+  `StopIteration`.
+- Um iterador do prelude passa como está.
+- Um valor uniforme de `Iterator[T]` passa pela função estrutural do
+  `Method::Iter`.
+
+O `NextIter` fica só por dentro do `for` e dos campos de `enumerate`,
+`zip`, `map` e `filter`, e o programa nunca o vê. O `iter(obj)` do
+programa devolve o objeto do `__iter__`, e `type(iter(obj))` dá a classe
+do aluno. O `for` chama o `__iter__` mesmo quando ele devolve `self`,
+como o CPython, porque o método pode ter efeito. O `NextIter` fica fora
+dos braços das funções estruturais, como o `IterAs` ficou no item 24, e
+o comentário de `structural_func` sobre o adaptador muda junto.
+
+O método ligado do item 43, o `bound_method`, parte de um
+`ast::ExprAttribute` e recusa os métodos especiais. O commit 5 separa
+dele a parte que liga um método pelo slot e pelo nome, sem o nó, e a
+deixa ligar o `__next__`.
+
+O `NextIter` custa um `call_ref` por item, e o fim de cada `for` custa um
+`raise` que atravessa duas chamadas. A alternativa, um `while` com o
+`try` escrito pela lowering em volta da chamada direta do `__next__`,
+serve só ao `for` sobre uma classe conhecida. O plano fica com o
+adaptador em todo lugar e mede o custo no commit dele, com as medidas da
+seção "As medidas".
+
+Com o `iter_from`, o `for`, as compreensões, o desempacotamento,
+`list`, `tuple`, `set`, `dict`, `sorted`, `sum`, `min`, `max`, `any`,
+`all`, `enumerate`, `zip`, `map`, `filter` e o `join` passam a aceitar
+o objeto. O `for_loop` ganha o caminho do iterador para um objeto com
+`__iter__`, e o `iterator_item` ganha uma vez o item de uma classe do
+aluno, pelo `__next__` dela ou pelo `__next__` do que o `__iter__`
+devolve. Ele serve à `Rep` do alvo do `for`, aos consumidores de
+`consumer.rs` e de `set.rs`, ao `may_reach` e ao `may_widen`.
+
+O `list`, o `tuple`, o `sorted`, o `[*c]` e o `extend` do CPython chamam
+o `__len__` de uma classe que tem `__iter__` e `__len__`, para reservar
+o espaço, e um `__len__` que lança ou que devolve um número negativo
+muda o resultado. Esses consumidores chamam o `__len__` do aluno antes
+do iterador, como o `PyObject_LengthHint`, com o `ValueError:
+__len__() should return >= 0`. O `set`, o `sum`, o `enumerate` e as
+compreensões não o chamam.
+
+O `in` sobre um objeto sem `__contains__` e com `__iter__` cai no
+iterador, como o CPython, e usa o `__contains__` da base `Iter[T]`, que
+compara pelo item primeiro. O `in` e o `reversed` sobre uma classe com
+`__getitem__` e `__len__`, sem `__contains__`, `__iter__` ou
+`__reversed__`, caem no protocolo antigo no CPython, e o compilador os
+recusa, como o `for` da decisão 1.
+
+Nas funções estruturais, o `Kind::Iterable` ganha o braço de uma classe
+do aluno com `__iter__`, e o `Kind::Iterator` o de uma classe com
+`__next__`. O braço do `Method::Iter` faz o que o `iter_from` faz. O
+`takes` do `Kind::Iterable` dá `true` a toda classe, e hoje uma classe
+do aluno com `__iter__` cairia no `unreachable` do fim da função. Por
+isso o commit 4, que aceita o `__iter__`, faz o `may_reach` dar `true` a
+essa classe, e o programa é recusado até o commit 6 trazer o braço.
+
+#### O protocolo como união fechada
+
+Um valor de um `Protocol` do aluno continua uniforme. O que muda é o
+conjunto de tipos que ele pode guardar. Hoje são as classes do aluno, e
+o compilador recusa na declaração o protocolo que um builtin satisfaz.
+Com a união fechada, entram também as cópias do prelude, como uma
+`list[int]` num protocolo com `__len__`, e os tipos sem `class`.
+
+As classes do aluno e os tipos sem `class` são conhecidos antes da
+lowering. As cópias só aparecem durante a lowering, e um uso do
+protocolo baixado antes da coerção de uma `list[str]` não veria a cópia.
+Por isso toda operação sobre um valor de protocolo é a chamada de uma
+função gerada pelo `late_call`, que a lowering declara no primeiro uso e
+escreve no ponto fixo, como o `uniform_truth` e as funções estruturais.
+A função tem um braço por classe, por cópia e por tipo sem `class` que
+pode chegar ali, e o braço é a operação que o compilador faria sobre um
+valor daquele tipo.
+
+Uma cópia não guarda o tipo do checker, só a `Rep` dos argumentos, e uma
+`list[int | str]` e uma `list[object]` dividem a mesma cópia. O braço de
+uma classe ou de uma cópia existe então quando a operação baixa para
+ela, como no `may_reach` das funções estruturais, e não por uma consulta
+ao checker. Uma cópia que pode chegar ali e não baixa a operação recusa
+o programa no primeiro uso.
+
+O fork ganha uma consulta, `builtins_satisfying(model, protocol)`, que
+diz quais tipos sem `class` satisfazem o protocolo, entre `bool`,
+`int`, `float`, `str`, `None` e as funções. Ela toma o lugar do
+`builtin_satisfies`. O `type`, o `range`, o `set`, o `frozenset`, a
+tupla e o `BaseException` são cópias ou classes do prelude e entram pelo
+caminho das cópias. Um objeto de classe que satisfaz o protocolo
+continua recusado, como no item 41. Um protocolo que um `IntEnum` ou um
+`StrEnum` satisfaz continua recusado na chamada, porque o braço do `int`
+chamaria o método do `int`, e não o `def` do enum.
+
+O `protocol_call` do item 41 faz o `Stmt::Switch` no lugar da chamada, e
+o `call_positional` preenche ali os defaults do método da classe. A
+função gerada só tem os parâmetros da IR, e preencher os defaults a
+partir deles é código novo. Por isso a troca vai em dois commits. O
+primeiro leva o `protocol_call` para uma função gerada sobre as classes
+do aluno, com o mesmo comportamento. O segundo acrescenta as cópias e os
+tipos sem `class` e muda os lugares que supõem um objeto:
+
+- o `always_object`, que hoje dá `true` a todo protocolo e faz o `is`
+  comparar por referência, o que deixa de valer com um `int` no valor;
+- o `hashable_in` e o `holds_any_class`, que tratam o protocolo à parte.
+
+#### Os métodos especiais num `Protocol`
+
+O `check_protocol_method` deixa de recusar os métodos especiais. Cada
+operação sobre um valor de protocolo vira a função gerada da seção
+anterior, com o braço que a lowering já sabe fazer sobre o tipo do
+braço:
+
+- os de um operando, `len`, a verdade, `-`, `+`, `~`, `abs`, `round`,
+  `int`, `float`, o `__index__` de um índice, `iter`, `next`, `reversed`
+  e o `for`;
+- `x[i]`, `x[i] = v`, `del x[i]` e `in`;
+- os operadores de dois operandos, as atribuições como `+=` e as
+  comparações de ordem, com o protocolo num lado ou nos dois;
+- o `with` sobre um valor de protocolo, pelo `__enter__` e pelo
+  `__exit__`.
+
+O braço de dois operandos é a lowering de hoje sobre os dois tipos, e
+ela já segue a regra do CPython. O operando da direita de uma subclasse
+estrita da classe da esquerda vai primeiro quando a subclasse redefine o
+método refletido, e nas comparações vai primeiro mesmo com o método
+herdado. O `<` cai no `__gt__` do outro lado mesmo com os dois do mesmo
+tipo. O `+=` usa o `__iadd__` do tipo real do braço, mesmo que o
+protocolo só declare `__add__`, e assim o braço de uma lista muda a
+lista no lugar e aceita qualquer iterável. A mensagem de um tipo sem o
+operador diz `+=`. Os testes conferem cada uma dessas regras sobre um
+valor de protocolo.
+
+Com o protocolo nos dois lados, a função usa o `switch` aninhado do
+`class_pairs_body`. Um par cujos tipos não têm o operador um para o
+outro, como `int < str`, não ganha braço, e todos esses pares caem num
+braço só, que lança o `TypeError` do CPython com os nomes dos dois tipos.
+O tamanho cresce com o número de tipos mais o número de pares válidos.
+
+O `==`, o `!=`, o `hash`, o `str`, o `repr` e o `print` de um valor
+uniforme já têm um braço por classe do programa e não mudam. O `hash(p)`
+deixa de ser recusado, e o braço de um tipo sem `hash` lança o
+`TypeError` do CPython, como o `hash` de um valor uniforme faz hoje.
+
+#### O `Protocol` com `__call__`
+
+O plano do item 41 dava a um
+protocolo cujo único membro é `__call__` a `Rep::Func` da assinatura,
+com o objeto guardado como o método ligado. Um método ligado muda o que
+o programa vê, porque o `print`, o `type` e o `is` de um valor do
+protocolo dariam os do método, e não os do objeto:
+
+```python
+fs: list[F] = [Soma(1), dobro]
+print(fs[0], type(fs[0]).__name__, fs[0] is s)   # Soma(1) Soma True
+```
+
+Por isso esse protocolo segue o caminho dos outros. O valor é uniforme,
+a função do aluno é um tipo sem `class` que o satisfaz, e a chamada
+`p(x)` é a função gerada com um braço por classe com `__call__` e um
+braço por tipo de função. Um parâmetro do `__call__` com default lê o
+default do próprio valor, que o item 44 guarda nele.
+
+#### Fora do item
+
+- O `for`, o `in` e o `reversed` sobre uma classe que só tem
+  `__getitem__` e `__len__`, que o compilador recusa.
+- O `iter(f, sentinela)` de dois argumentos.
+- O `Protocol` genérico, que fica com as classes genéricas, e o
+  `Protocol` que herda de outro.
+- O `isinstance` com um protocolo `@runtime_checkable`, com
+  `Iterable` e com `Iterator`.
+- A classe do aluno que herda de `Iterator[T]` ou de `Iterable[T]`, que
+  ganha o `__iter__` da base.
+- A chamada explícita de um método especial, como `it.__next__()`.
+- O `in` sobre um `Iterable` que não é `Sequence`, como no item 24.
+- A função com `yield` como `__iter__`, e o `next()` sobre uma
+  expressão geradora guardada, que é a função com `yield`.
+
+#### As medidas
+
+O `measure_iterators` ganha casos com limites, cada um pelo `shortest`
+de várias rodadas e descontada a rodada vazia:
+
+1. Um laço de dez milhões de `next(it)` sobre o `iter()` de uma lista
+   guardado como `Iterator[int]`, a até 1,5 vez o `for` sobre o mesmo
+   `Iterator[int]`.
+2. Um `for` de dez milhões de itens sobre iteradores do aluno, com duas
+   classes alternadas, como na medida do item 23, porque as classes com
+   item `int` dividem o mesmo `NextIter` e o mesmo `call_ref`. O limite é
+   1,2 vez um `while` sobre as mesmas classes que chama um método comum
+   que devolve uma flag.
+3. Um milhão de `for` sobre um iterador do aluno de três itens, onde
+   pesa o `raise` do fim e as duas alocações. O limite é o tempo do
+   CPython, como no caso das expressões geradoras curtas.
+4. Um laço que soma `len(p)` de um valor de protocolo com `__len__`, que
+   guarda ora uma lista, ora um objeto do aluno, a até 1,1 vez o `len` de
+   um `Sequence[int]` com a mesma alternância.
+5. Um laço de chamadas de método sobre um valor de protocolo, que entra
+   antes do commit 9 e fica a até 3% do tempo de antes.
+
+Os casos que já existem têm que ficar a até 3% do tempo antes dos commits
+1, 6, 7 e 11, que mudam o `for`, as funções estruturais e os protocolos.
+
+O portão de tamanho de sempre, o nível 0 com até 1% a mais nos três
+programas e o corpus com até 1% a mais, roda em todo commit, mas o
+corpus quase não usa o que o item traz. Por isso o portão ganha três
+programas do item, com o tamanho medido no commit que os introduz e no
+máximo 1% a mais nos commits seguintes. O primeiro é o `Lookahead` do
+pygments com `next()` sobre `enumerate(map(...))` e `zip`. O segundo é um
+protocolo de ordem que `int`, `float`, `str` e três classes satisfazem,
+com o protocolo nos dois lados. O terceiro é um protocolo com `__len__` e
+`__iter__` que guarda listas, `dict` e classes. Fora de um desses
+limites, de tempo ou de tamanho, o item volta ao usuário.
+
+#### Os testes
+
+Os testes vão em `compiler/tests/run/iterators.rs`, num arquivo novo
+`user_iterators.rs` e em `protocols.rs`, e cada um compara com o
+CPython. Os casos de borda:
+
+- `next` sobre cada iterador do prelude, com e sem default, depois do
+  fim, e um default de outro tipo, como `next(it, None)` com `it:
+  Iterator[int]`;
+- o `StopIteration` com mensagem de uma função de `map` através de
+  `enumerate`, de `zip` com e sem `strict` e de `filter`, pelo `next()` e
+  pelo `for`, o `ValueError` do `zip` com `strict` com "longer" e com
+  "shorter" e sem contexto, e o `__bool__` do aluno no `filter(None,
+  ...)` que lança `StopIteration`;
+- `iter(it) is it`, `type(iter(xs))`, `iter(obj) is obj` e o `__iter__`
+  que devolve outro objeto, um iterador do prelude ou um `Iterator[T]`;
+- o `__next__` que lança outra exceção, com o traceback em cada
+  consumidor, com as marcas do CPython sob o iterável do `for`, sob o
+  `enumerate(c)`, sob os alvos do desempacotamento, sob o `in`, no
+  `print(*c)`, sem marcas no `list(c)` e com o quadro `<genexpr>`, e
+  sem quadro do prelude;
+- o `__next__` que chama `next()` sobre um campo, como o `Lookahead` do
+  pygments;
+- o `__next__` que volta a dar itens depois de um `StopIteration`, sob
+  `list`, `enumerate` e `zip`;
+- uma exceção depois do `for` e depois de `next(obj, d)`, que não ganha o
+  `StopIteration` como contexto, e uma subclasse de `StopIteration` que
+  termina o `for` e o `next(obj, d)`;
+- o `next(it)` dentro de uma expressão geradora, com o `RuntimeError` da
+  PEP 479, e dentro de uma compreensão de lista, sem ele;
+- o iterador do aluno em cada consumidor, numa compreensão, num
+  desempacotamento com as duas mensagens de tamanho errado, no `in`, e o
+  `__iter__` herdado por uma subclasse;
+- o `__len__` do aluno chamado pelo `list`, pelo `tuple`, pelo `sorted`,
+  pelo `[*c]` e pelo `extend`, com um `__len__` que lança e um que
+  devolve um número negativo;
+- um protocolo com cada método especial, guardando uma classe do aluno,
+  uma lista, um `dict`, um `str`, um `int`, um `bool`, uma função e
+  `None`, e um protocolo de ordem com os dois operandos de tipos
+  diferentes, com o `TypeError` do CPython, a ordem das mensagens do
+  `sorted` e do `max`, a subclasse à direita e o `<` que cai no `__gt__`;
+- o `+=` sobre um valor de protocolo que guarda uma lista e uma classe
+  só com `__add__`;
+- a cópia que só aparece depois do primeiro uso do protocolo, numa
+  função definida depois;
+- o `is` entre valores de um protocolo que guarda `int`.
+
+As sondas `iter_next` e `user_iter` saem da lista do `probes.rs`.
+
+#### Os commits
+
+1. `compiler: add __next__ and next_or to the iterators of the prelude`,
+   com o `next()` sobre um iterador de classe conhecida, o `__next__` de
+   cada iterador que embrulha outro, o `has_next` sobre o `__next__`, o
+   prelude fora da recusa do `plain_form` e as medidas 1 e 5.
+2. `compiler: guard a generator in a program that calls next`, com a
+   regra pelos nós `Name` no programa e nos doctests.
+3. `compiler: lower iter as a value`, com o `Method::IterValue`.
+4. `compiler: lower next over a uniform Iterator`, com o `Method::Next`
+   e o `Method::NextOr`. Sonda `iter_next`.
+5. `compiler: accept __iter__ and __next__ in a class of the program`,
+   com o `COMPILED_SPECIAL`, o `check_special`, o `iter()`, o `next()` e
+   a função gerada do `next(obj, d)`, e o `may_reach` que recusa a classe
+   nas funções estruturais.
+6. `compiler: bind a method by its slot and its name`, que separa do
+   `bound_method` a parte sem o nó do atributo.
+7. `compiler: add NextIter for a for over an object with __iter__`, com
+   o `for_loop`, o `iterator_item` e os consumidores, e as medidas 2 e 3.
+   Sonda `user_iter`.
+8. `compiler: call __len__ of an iterable before list and tuple`, com o
+   `sorted`, o `[*c]` e o `extend`.
+9. `compiler: take a class of the program in Iterable and Iterator`, com
+   o `NextIter` fora dos braços.
+10. `compiler: lower in over an object with __iter__ alone`, com a
+    recusa do `in` e do `reversed` sobre o protocolo antigo.
+11. `compiler: call a method of a Protocol by a generated function`, com
+    as classes do aluno e o comportamento de hoje.
+12. `compiler: ask the checker which builtins satisfy a Protocol`, com o
+    commit do fork e o `Cargo.lock`.
+13. `compiler: take the copies and the builtins in a Protocol`, que tira
+    o `builtin_satisfies` e muda o `always_object`, o `hashable_in` e o
+    `holds_any_class`. Medida 4.
+14. `compiler: lower the unary special methods of a Protocol`, com
+    `len`, a verdade, `iter`, `next`, o `for`, `[]`, `[]=`, `del` e `in`.
+15. `compiler: lower the operators of a Protocol`, com as atribuições e
+    as comparações de ordem.
+16. `compiler: lower with over a value of a Protocol`.
+17. `compiler: call a value of a Protocol with __call__`.
+18. `docs: record what the implementation of items 27 and 50 changed`.
+
+O commit 11 vem antes dos métodos especiais porque o braço de uma cópia e
+de um escalar sai da mesma função gerada. O `check_protocol_method` só
+aceita os métodos especiais de cada commit, e o resto continua recusado
+até o commit que o traz.
+
+#### O que a revisão mudou
+
+Três revisores leram o plano em 5/dez/2026, um do código, um da
+semântica do CPython e um do custo. A consulta ao fork sobre as cópias
+saiu, porque uma cópia não guarda o tipo do checker, e o braço passou a
+existir quando a operação baixa. O `Protocol` com `__call__` deixou de
+ser uma `Rep::Func`, porque o método ligado mudava o `print`, o `type` e
+o `is` do objeto. Entraram o commit do método ligado sem o nó, o do
+`__len__` antes do `list`, a separação do `protocol_call` em dois
+commits, a recusa do `in` e do `reversed` sobre o protocolo antigo, o
+`may_reach` que fecha a janela entre os commits 5 e 9 e a guarda pelos
+nós `Name`. As medidas ganharam limites, o caso dos iteradores curtos,
+as classes alternadas e os programas do portão de tamanho.
+
 ## Testes
 
 - Cada parte traz os testes do que compila, em `compiler/tests/run/`, com
