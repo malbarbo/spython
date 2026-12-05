@@ -342,7 +342,10 @@ class Map1[A, R](Map[R]):
         if not found:
             return False, unset()
         f = self.f
-        return True, f(a)
+        try:
+            return True, f(a)
+        except StopIteration:
+            return False, unset()
 
 
 class Map2[A, B, R](Map[R]):
@@ -363,7 +366,10 @@ class Map2[A, B, R](Map[R]):
         if not found:
             return False, unset()
         f = self.f
-        return True, f(a, b)
+        try:
+            return True, f(a, b)
+        except StopIteration:
+            return False, unset()
 
 
 class Map3[A, B, C, R](Map[R]):
@@ -391,7 +397,10 @@ class Map3[A, B, C, R](Map[R]):
         if not found:
             return False, unset()
         f = self.f
-        return True, f(a, b, c)
+        try:
+            return True, f(a, b, c)
+        except StopIteration:
+            return False, unset()
 
 
 class Map4[A, B, C, D, R](Map[R]):
@@ -429,7 +438,10 @@ class Map4[A, B, C, D, R](Map[R]):
         if not found:
             return False, unset()
         f = self.f
-        return True, f(a, b, c, d)
+        try:
+            return True, f(a, b, c, d)
+        except StopIteration:
+            return False, unset()
 
 
 class Map5[A, B, C, D, E, R](Map[R]):
@@ -473,7 +485,10 @@ class Map5[A, B, C, D, E, R](Map[R]):
         if not found:
             return False, unset()
         f = self.f
-        return True, f(a, b, c, d, e)
+        try:
+            return True, f(a, b, c, d, e)
+        except StopIteration:
+            return False, unset()
 
 
 class Filter[T](Iter[T]):
@@ -500,7 +515,11 @@ class FilterBy[T, R](Filter[T]):
             if not found:
                 return False, unset()
             f = self.f
-            if f(x):
+            try:
+                passed = bool(f(x))
+            except StopIteration:
+                return False, unset()
+            if passed:
                 return True, x
 
 
@@ -517,5 +536,9 @@ class FilterTrue[T](Filter[T]):
             found, x = self.it.next()
             if not found:
                 return False, unset()
-            if x:
+            try:
+                passed = bool(x)
+            except StopIteration:
+                return False, unset()
+            if passed:
                 return True, x
