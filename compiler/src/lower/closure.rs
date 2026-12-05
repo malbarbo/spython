@@ -530,10 +530,7 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The value of `attr`, a read of `method` on `object`, an object of
-    /// `class`, as a bound method. Its code calls the slot of the method,
-    /// which finds the method of the exact class of the object, as CPython
-    /// binds it on the read. The value holds the object and the number of
-    /// the name, which tell whether two bound methods are equal.
+    /// `class`, as a bound method.
     pub(super) fn bound_method(
         &self,
         attr: &ast::ExprAttribute,
@@ -542,6 +539,23 @@ impl<'a> Lowering<'a, '_> {
         method: Method<'a>,
     ) -> Result<Expr, Error> {
         self.check_bound(attr, class, method)?;
+        let text = format!("'NoneType' object has no attribute '{}'", attr.attr);
+        let object = match self.not_none(object, text, attr) {
+            object if let Rep::ObjectOrNone(class) = object.rep() => Expr::Narrow {
+                value: Box::new(object),
+                rep: Rep::Object(class),
+            },
+            object => object,
+        };
+        Ok(self.bind_method(object, class, method))
+    }
+
+    /// `method` bound to `object`, an object of `class` or of a class that
+    /// descends from it. Its code calls the slot of the method, which finds
+    /// the method of the exact class of the object, as CPython binds it on
+    /// the read. The value holds the object and the number of the name of
+    /// the method, which tell whether two bound methods are equal.
+    pub(super) fn bind_method(&self, object: Expr, class: ClassId, method: Method<'a>) -> Expr {
         let slot = self.method_slot(class, method);
         let ty = self.bound_type(slot).expect("a method has self");
         let FuncType { params, ret, .. } = self.func_type_of(ty);
@@ -575,23 +589,15 @@ impl<'a> Lowering<'a, '_> {
                 code
             }
         };
-        let text = format!("'NoneType' object has no attribute '{}'", attr.attr);
-        let object = match self.not_none(object, text, attr) {
-            object if let Rep::ObjectOrNone(class) = object.rep() => Expr::Narrow {
-                value: Box::new(object),
-                rep: Rep::Object(class),
-            },
-            object => object,
-        };
         let object = self
             .coerce(object, Rep::Object(class))
             .expect("an object of the class or of a subclass");
         let name = {
             let mut names = self.method_names.borrow_mut();
             let next = i32::try_from(names.len()).expect("fewer than 2^31 names");
-            *names.entry(attr.attr.to_string()).or_insert(next)
+            *names.entry(method.def.name.to_string()).or_insert(next)
         };
-        Ok(Expr::Closure {
+        Expr::Closure {
             func: code,
             ty,
             captures: Some(vec![
@@ -599,7 +605,7 @@ impl<'a> Lowering<'a, '_> {
                 Captured::Value(Expr::Int(name)),
             ]),
             defaults: Vec::new(),
-        })
+        }
     }
 
     /// Refuses `attr`, a read of `method` of `class` as a value, when the
