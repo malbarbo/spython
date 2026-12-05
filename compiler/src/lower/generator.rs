@@ -213,13 +213,17 @@ impl Lowering<'_, '_> {
     }
 
     /// `call`, the call of the function of a generator expression, in a
-    /// `try` whose handler raises the `RuntimeError`
-    /// of PEP 479 at `site` for a `StopIteration` that the generator lets
-    /// out. The `try` adds no frame, since the traceback of the
-    /// `StopIteration` ends at `<genexpr>`. The test of truth of `any` and
-    /// of `all` runs in the function, and it raises nothing, since the
-    /// lowering refuses a generator of objects there.
+    /// `try` whose handler raises the `RuntimeError` of PEP 479 at `site`
+    /// for a `StopIteration` that the generator lets out. A program that
+    /// never names `StopIteration` needs no `try`. The `try` adds no
+    /// frame, since the traceback of the `StopIteration` ends at
+    /// `<genexpr>`. The test of truth of `any` and of `all` runs in the
+    /// function, and it raises nothing, since the lowering refuses a
+    /// generator of objects there.
     fn stop_iteration_guard(&self, call: Expr, site: Site) -> Expr {
+        if !self.stop_iteration {
+            return call;
+        }
         let stop = self.prelude_class_named("exceptions", "StopIteration");
         let root = self.raisable();
         // As `_PyErr_FormatFromCause` of CPython, the `StopIteration` is the
