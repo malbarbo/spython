@@ -945,3 +945,33 @@ fn an_example_assigns_a_name_with_a_named_expression() {
         "#},
     );
 }
+
+/// A doctest compares the text of a `NameError` without the suggestion of
+/// CPython, and the error of an example shows that text too.
+#[test]
+fn a_doctest_leaves_the_suggestion_out_of_a_name_error() {
+    same_as_the_runner(
+        "a_doctest_leaves_the_suggestion_out_of_a_name_error",
+        indoc! {"
+            total = 1
+            tota = 2
+
+
+            def g() -> None:
+                global tota
+                del tota
+
+
+            def f() -> int:
+                '''
+                >>> g()
+                >>> f()
+                Traceback (most recent call last):
+                NameError: name 'tota' is not defined
+                >>> f()
+                3
+                '''
+                return tota
+        "},
+    );
+}

@@ -19,7 +19,7 @@ impl<'a> Lowering<'a, '_> {
         self.name_error_with(name, format!("name '{id}' is not defined"))
     }
 
-    /// [`Self::name_error`] with `base` as the text before the suggestion.
+    /// [`Self::name_error`] with `base` as the text of the error.
     pub(super) fn name_error_with(
         &self,
         node: &ast::ExprName,
@@ -303,8 +303,9 @@ impl<'a> Lowering<'a, '_> {
             (String::new(), String::new())
         };
         Ok(NameError {
-            text: format!("{base}{import}"),
-            suggested: (format!("{base}. Did you mean: '"), format!("'?{or_import}")),
+            text: base,
+            hint: import,
+            suggested: (". Did you mean: '".to_owned(), format!("'?{or_import}")),
             self_attr: self_attr.map(|binding| (binding, format!("self.{name}"))),
             self_has,
             limit,

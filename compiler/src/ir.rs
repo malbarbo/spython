@@ -1238,13 +1238,15 @@ pub(crate) enum Undefined {
     Global(Box<NameError>),
 }
 
-/// A `NameError`, whose message suggests a name that the frame has at the
-/// raise, as CPython does. The candidates are the locals of the frame, the
-/// globals in the order of their first binding, and the builtins.
+/// A `NameError`, whose traceback suggests a name that the frame has at
+/// the raise, as CPython does. The candidates are the locals of the frame,
+/// the globals in the order of their first binding, and the builtins.
 pub(crate) struct NameError {
-    /// The text of the error when no candidate has a value.
+    /// The text of the error.
     pub text: String,
-    /// The text with a suggestion is the first text, the suggestion and the
+    /// The hint when no candidate has a value.
+    pub hint: String,
+    /// The hint with a candidate is the first text, the candidate and the
     /// second text.
     pub suggested: (String, String),
     /// A `self` whose value has an attribute of the name, which CPython

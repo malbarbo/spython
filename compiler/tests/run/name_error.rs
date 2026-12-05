@@ -577,3 +577,58 @@ fn the_name_error_suggests_an_attribute_of_a_bool_self() {
         "},
     );
 }
+
+/// The suggestion goes to the traceback alone. The text of the exception
+/// and its `repr` leave it out, as does a `NameError` whose `__init__`
+/// skips the one of `NameError`.
+#[test]
+fn the_suggestion_is_not_in_the_text_of_the_exception() {
+    same_as_cpython(
+        "the_suggestion_is_not_in_the_text_of_the_exception",
+        indoc! {"
+            total = 1
+            tota = 2
+            random = 3
+
+
+            def g() -> None:
+                global tota, random
+                del tota
+                del random
+
+
+            class E(NameError):
+                def __init__(self) -> None:
+                    self.args = ('e',)
+
+
+            g()
+            try:
+                print(tota)
+            except NameError as e:
+                print(str(e), repr(e))
+            try:
+                print(random)
+            except NameError as e:
+                print(str(e), repr(e))
+            try:
+                raise E()
+            except NameError as e:
+                print(str(e), repr(e))
+            if total == 1:
+                print(tota)
+            raise E()
+        "},
+    );
+    same_as_cpython(
+        "the_name_error_of_a_subclass_has_no_suggestion",
+        indoc! {"
+            class E(NameError):
+                def __init__(self) -> None:
+                    self.args = ('e',)
+
+
+            raise E()
+        "},
+    );
+}

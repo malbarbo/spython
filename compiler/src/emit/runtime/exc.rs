@@ -1,6 +1,6 @@
 //! The exceptions, and the traceback of an exception that nothing catches.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 
 use wasm_encoder::{
@@ -37,6 +37,16 @@ pub(in crate::emit) const STRUCT: HeapType = HeapType::Abstract {
 pub(in crate::emit) const CAUGHT: ValType = ValType::Ref(RefType {
     nullable: true,
     heap_type: STRUCT,
+});
+
+/// The type of the field of the hint of an exception, which holds a `$Str`
+/// or null.
+pub(in crate::emit) const HINT: ValType = ValType::Ref(RefType {
+    nullable: true,
+    heap_type: HeapType::Abstract {
+        shared: false,
+        ty: AbstractHeapType::Eq,
+    },
 });
 
 /// The label after a `try` that [`Exceptions::begin_try`] opens.
@@ -120,6 +130,15 @@ pub(in crate::emit) struct Exceptions {
     /// The function that creates an exception of each class, which
     /// [`Self::link`] gives.
     news: BTreeMap<Class, FuncIdx>,
+    /// The struct of `Raisable` and the place of the field of the hint,
+    /// which [`Self::link`] gives.
+    hint: Option<(TypeIdx, u32)>,
+    /// `(func (param (ref $Str) (ref $Str)))`, the type of
+    /// [`Self::name_error`].
+    name_error_type: TypeIdx,
+    /// The function that raises a `NameError` with the text and the hint,
+    /// once the program raises one. [`Self::finish`] defines it.
+    name_error: Cell<Option<FuncIdx>>,
 }
 
 #[derive(Clone, Copy)]
@@ -147,6 +166,8 @@ pub(in crate::emit) struct Raisable {
     /// The place of the field of the context in the struct, the exception
     /// that a handler handled when the exception was raised.
     pub context: u32,
+    /// The place of the field of the hint in the struct.
+    pub hint: u32,
     /// The id of the class `spython`, whose exception stops the doctests.
     pub limit: i32,
     /// `last_line(e: Raisable) -> str`.
@@ -232,6 +253,9 @@ impl Exceptions {
             repeated,
             tests,
             news: BTreeMap::new(),
+            hint: None,
+            name_error_type: m.func_type(&[str_type.ref_to(false), str_type.ref_to(false)], &[]),
+            name_error: Cell::new(None),
         }
     }
 
@@ -254,12 +278,14 @@ impl Exceptions {
             ty,
             traceback,
             context,
+            hint,
             limit,
             last_line,
             exit,
             news,
         } = raisable;
         self.news = news;
+        self.hint = Some((ty, hint));
         let frame = self.frame;
         // The frame of the site goes before the frames of the functions
         // that the code at the site called. A `try` adds the frame when it
@@ -361,6 +387,7 @@ impl Exceptions {
         let (e, site) = (f.param(0), f.param(1));
         let object = f.local(ty.ref_to(false));
         let context_of = f.local(CAUGHT);
+        let hint_of = f.local(HINT);
         let chain = f.local(self.chain.ref_to(true));
         let link = f.local(self.chain.ref_to(false));
         let next = f.local(frame.ref_to(true));
@@ -385,6 +412,20 @@ impl Exceptions {
         safe_last_line(&mut f, str, (object, last_line), self.tag, |f| {
             f.ins().i32_const(-1).call(self.uncaught);
         });
+        // The hint goes after the text, which a doctest compares without it.
+        f.ins()
+            .local_get(object)
+            .struct_get(ty, hint)
+            .local_tee(hint_of)
+            .ref_is_null();
+        f.if_(BlockType::Result(str.val_type(false)));
+        str.literal(m, &mut f, "");
+        f.else_();
+        f.ins()
+            .local_get(hint_of)
+            .ref_cast(str.type_index().heap_type(), false);
+        f.end();
+        str.concat(&mut f);
         f.ins()
             .local_get(chain)
             .struct_new(self.chain)
@@ -689,6 +730,17 @@ impl Exceptions {
         f.ins().call(raise).unreachable();
     }
 
+    /// Pops the text of a `NameError` and its hint, both `(ref $Str)`, and
+    /// raises the `NameError`.
+    pub fn raise_name_error(&self, m: &mut ModuleState, f: &mut FuncState) {
+        let raise = self.name_error.get().unwrap_or_else(|| {
+            let raise = m.reserve(self.name_error_type);
+            self.name_error.set(Some(raise));
+            raise
+        });
+        f.ins().call(raise).unreachable();
+    }
+
     /// Pops an exception of the prelude, which is not null, and raises it
     /// with the exception that a handler handles as its context.
     pub fn throw(&self, f: &mut FuncState) {
@@ -845,6 +897,23 @@ impl Exceptions {
                 .ref_as_non_null()
                 .call(self.raise);
             m.define(*raise, f.finish());
+        }
+        if let Some(raise) = self.name_error.get() {
+            let new = *(self.news.get(&Class::NameError)).expect("new_C of NameError");
+            let (ty, hint) = self.hint.expect("the struct of Raisable");
+            let mut f = FuncState::new(2);
+            let (text, suggestion) = (f.param(0), f.param(1));
+            let object = f.local(ty.ref_to(false));
+            f.ins()
+                .local_get(text)
+                .call(new)
+                .ref_cast(ty.heap_type(), false)
+                .local_tee(object)
+                .local_get(suggestion)
+                .struct_set(ty, hint)
+                .local_get(object)
+                .call(self.raise);
+            m.define(raise, f.finish());
         }
     }
 }

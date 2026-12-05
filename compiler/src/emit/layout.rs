@@ -5,7 +5,7 @@ use wasm_encoder::{StorageType, ValType};
 
 use super::module::{Composite, TypeIdx};
 use super::repr::needs_flag;
-use super::runtime::exc::CAUGHT;
+use super::runtime::exc::{CAUGHT, HINT};
 use crate::ir::{ClassId, Identity, Rep, UserClass};
 
 /// The field of the id of the class, first in the root and in the struct
@@ -338,6 +338,14 @@ impl Layout {
         self.traceback(class) + 1
     }
 
+    /// The place of the field of the hint of an exception of `class`, after
+    /// the context. The field holds a `(ref null eq)`, the `str` that
+    /// the traceback adds after the text of the exception, as the
+    /// suggestion of a `NameError`.
+    pub fn hint(&self, class: ClassId) -> u32 {
+        self.context(class) + 1
+    }
+
     /// The type of a frame of the traceback.
     pub fn frame(&self) -> TypeIdx {
         self.frame
@@ -345,16 +353,18 @@ impl Layout {
 
     /// The fields that an object of `class` has before the fields of its
     /// class, or that every object has when `class` is `None`. The
-    /// traceback and the context are not fields of Python, so the prelude
-    /// does not see them.
+    /// traceback, the context and the hint are not fields of Python, so the
+    /// prelude does not see them.
     fn header_fields(&self, class: Option<ClassId>) -> impl Iterator<Item = (StorageType, bool)> {
         let traceback = (StorageType::Val(self.frame.ref_to(true)), true);
         let context = (StorageType::Val(CAUGHT), true);
+        let hint = (StorageType::Val(HINT), true);
         let exception = self.has_traceback(class);
         std::iter::once(ID_FIELD)
             .chain(self.has_identity(class).then_some(IDENTITY_FIELD))
             .chain(exception.then_some(traceback))
             .chain(exception.then_some(context))
+            .chain(exception.then_some(hint))
     }
 
     /// The number of fields that an object of `class` has before the fields

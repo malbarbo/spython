@@ -8,7 +8,7 @@ mod uniform;
 
 use std::collections::HashMap;
 
-use wasm_encoder::{BlockType, ConstExpr, HeapType, StorageType, ValType};
+use wasm_encoder::{AbstractHeapType, BlockType, ConstExpr, HeapType, StorageType, ValType};
 
 use super::dispatch;
 use super::layout::Layout;
@@ -903,7 +903,11 @@ impl Reprs {
         }
         if self.layout.has_traceback(class) {
             ins.ref_null(self.layout.frame().heap_type())
-                .ref_null(STRUCT);
+                .ref_null(STRUCT)
+                .ref_null(HeapType::Abstract {
+                    shared: false,
+                    ty: AbstractHeapType::Eq,
+                });
         }
     }
 
@@ -1738,6 +1742,7 @@ impl Reprs {
             ty: self.layout.class(raising.root),
             traceback: self.layout.traceback(raising.root),
             context: self.layout.context(raising.root),
+            hint: self.layout.hint(raising.root),
             limit: self.layout.id(raising.limit),
             last_line: index(raising.last_line),
             exit: (raising.exit).map(|(class, code)| SystemExit {
@@ -1778,6 +1783,12 @@ impl Reprs {
     /// with it as the text of the argument.
     pub fn raise_text(&self, m: &mut ModuleState, f: &mut FuncState, class: Class) {
         self.exc.raise_text(m, f, class);
+    }
+
+    /// Pops the text of a `NameError` and the suggestion of CPython, both
+    /// `str`s, and raises the `NameError` with the suggestion as its hint.
+    pub fn raise_name_error(&self, m: &mut ModuleState, f: &mut FuncState) {
+        self.exc.raise_name_error(m, f);
     }
 
     /// Pushes the `str` with the text `s`.

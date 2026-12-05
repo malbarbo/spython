@@ -1231,8 +1231,9 @@ impl<'a> Emitter<'a> {
                 e.reprs.raise(&mut e.m, f, &message);
             }
             Undefined::Global(error) => {
-                e.name_error_text(f, error);
-                e.reprs.raise_text(&mut e.m, f, Class::NameError);
+                e.reprs.str_literal(&mut e.m, f, &error.text);
+                e.name_error_hint(f, error);
+                e.reprs.raise_name_error(&mut e.m, f);
             }
         });
         f.end();
@@ -1260,11 +1261,11 @@ impl<'a> Emitter<'a> {
         f.mark(start, site);
     }
 
-    /// Pushes the text of `error`, with the suggestion of CPython for what
+    /// Pushes the hint of `error`, with the suggestion of CPython for what
     /// the frame has now.
-    fn name_error_text(&mut self, f: &mut FuncState, error: &NameError) {
+    fn name_error_hint(&mut self, f: &mut FuncState, error: &NameError) {
         if error.groups.is_empty() && error.self_attr.is_none() {
-            self.reprs.str_literal(&mut self.m, f, &error.text);
+            self.reprs.str_literal(&mut self.m, f, &error.hint);
             return;
         }
         let str_type = self.reprs.local_type(Rep::Str).expect("a str has a value");
@@ -1351,7 +1352,7 @@ impl<'a> Emitter<'a> {
         let str_value = self.reprs.value_type(Rep::Str).expect("a str has a value");
         f.ins().local_get(found).ref_is_null();
         f.if_(BlockType::Result(str_value));
-        self.reprs.str_literal(&mut self.m, f, &error.text);
+        self.reprs.str_literal(&mut self.m, f, &error.hint);
         f.else_();
         let (before, after) = &error.suggested;
         self.reprs.str_literal(&mut self.m, f, before);
