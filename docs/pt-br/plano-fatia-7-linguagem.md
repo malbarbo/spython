@@ -4215,34 +4215,35 @@ No CPython, o `map_next` e o `filter_next` devolvem o `StopIteration` da
 função como qualquer erro, e quem o limpa é o consumidor, o `FOR_ITER`,
 o `PyIter_Next` e o `next` com default. Todo consumidor de um iterador
 do prelude chama o `next()`, e assim limpar no `next()` dá o mesmo
-resultado. Um commit antes separa o corpo de hoje do `next()` de `Map1` a
-`Map5`, de `FilterBy` e de `FilterTrue` num método `step()`, e o
-`next()` passa a ser um `try` em volta do `step()`, com um `except
-StopIteration` que devolve `False`. O `__next__` público do item 27 chama
-o `step()` e deixa o `StopIteration` passar com a mensagem da função,
-como pede a seção "A iteração do prelude". O `__bool__` do aluno no
-teste do `filter` roda dentro do `step()`, como o `PyObject_IsTrue` do
-`filter_next`. O `return` de dentro do `except` restaura o global da
+resultado. O `next()` de `Map1` a `Map5`, de `FilterBy` e de
+`FilterTrue` põe um `try` em volta da chamada da função e do teste de
+verdade, com um `except StopIteration` que devolve `False`. Um método
+`step()` separado, com o `try` no `next()` em volta dele, custava 19% no
+laço sobre o `map` e sobre o `filter`, e o `try` só em volta da chamada
+fica no tempo de antes. O `__next__` público do item 27, que deixa o
+`StopIteration` passar com a mensagem da função, separa o passo então.
+O `__bool__` do aluno no teste do `filter` roda dentro do `try`, como o
+`PyObject_IsTrue` do `filter_next`. O `return` de dentro do `except` restaura o global da
 exceção tratada, e uma exceção depois do laço não ganha o
 `StopIteration` como contexto. O `map` não termina com isso, e o `for`
 seguinte continua do próximo item, como no CPython.
 
-A função da expressão geradora, em `generator.rs`, envolve num `try` com
-`except StopIteration as e` a avaliação do elemento, das condições e dos
-iteráveis internos. O passo de consumo fica fora do `try`. O teste de
-verdade de `any` e de `all` e o `fsum_add` rodam no quadro do consumidor
-no CPython, e um `StopIteration` deles passa sem troca. O handler lança
-o objeto que a função `generator_raised(e)` do `exceptions.py` devolve,
-um `RuntimeError("generator raised StopIteration")` com `e` como causa,
-e assim cada expressão geradora tem só o `catch` e uma chamada. O
-`raise` do `RuntimeError` não acrescenta o quadro de `<genexpr>`. O
-`Stmt::Raise` ganha a forma sem quadro, que põe -1 no local do sítio
-antes do `throw`, como o `reraise` do runtime. Sem isso, o `end_function`
-acrescentaria o quadro do último sítio que o local guarda. O primeiro
-iterável roda fora da função, como no CPython, e um `StopIteration` dele
-passa sem troca. O traceback do `StopIteration` tem o quadro de
-`<genexpr>` na chamada que lançou, que o `try` acrescenta ao capturar. É
-o traceback do CPython:
+A chamada da função da expressão geradora, em `generator.rs`, fica num
+`try` no código em volta, com um handler que troca o `StopIteration` por
+um `RuntimeError("generator raised StopIteration")` com ele como causa,
+no sítio da chamada. Um `try` dentro da função, em volta do laço, deixava
+o laço 16% mais lento no V8, e o `try` em volta da chamada roda uma vez
+por chamada. O `Stmt::Try` ganha a forma sem quadro, cujo `catch` não
+acrescenta o quadro do código em volta, porque o traceback do
+`StopIteration` termina em `<genexpr>`. Uma outra exceção ganha esse
+quadro no `raise` sozinho do handler. O prelude não cria exceções, e
+assim o `RuntimeError` sai da lowering, com o `new_C` da classe e o
+`Stmt::SetLink` da causa. O teste de verdade de `any` e de `all` roda no
+consumidor no CPython, mas não lança nada aqui, porque a lowering recusa
+o `any` e o `all` de uma expressão geradora de objetos. O `fsum_add` não
+chama código do aluno. O primeiro iterável roda fora da função, como no
+CPython, e um `StopIteration` dele passa sem troca. É o traceback do
+CPython:
 
 ```
 Traceback (most recent call last):
@@ -4270,8 +4271,8 @@ O `StopIteration` de um `map` dentro de uma expressão geradora termina o
 
 #### Fora do item
 
-- O `next()` sem default, que relança o `StopIteration` do `map` pelo
-  `step()`, no item 27, e o iterador do aluno, com o `__next__` que
+- O `next()` sem default, que relança o `StopIteration` do `map` com o
+  passo separado do `next()`, no item 27, e o iterador do aluno, com o `__next__` que
   lança `StopIteration`, no item 50. A sonda `user_iter` fica para o
   item 50.
 - O `value` do `StopIteration`, que o `ty` dá como `Any`, e as funções
@@ -4285,13 +4286,13 @@ O primeiro commit acrescenta ao `measure.rs` três medidas, pelo
 `measure_print`. A primeira é um laço sobre um `map` e um sobre um
 `filter` de dez milhões de itens. A segunda é `sum` sobre uma expressão
 geradora de dez milhões de itens. A terceira é um milhão de chamadas de
-`sum` sobre uma expressão geradora de três itens, onde pesa o custo de
-entrar na função com o `try`. Cada uma tem de ficar a até 3% do tempo
+`sum` sobre uma expressão geradora de três itens, onde pesa o custo do
+`try` em volta de cada chamada. Cada uma tem de ficar a até 3% do tempo
 antes do commit que a afeta. O `measure_try` roda de novo nos commits 4
 e 7, porque os campos novos, a causa e o algoritmo de Floyd mudam o
 caminho de todo `raise`.
 
-O portão de tamanho roda nos commits 4, 5, 6, 7, 10 e 11. O limite é
+O portão de tamanho roda nos commits 4, 5, 6, 7, 9 e 10. O limite é
 o nível 0 com até 1% a mais nos três programas e o corpus com até 1% a
 mais. O commit 5 mede também um programa que lê os atributos de várias
 classes de exceção. Fora de um desses limites, de tempo ou de tamanho,
@@ -4361,18 +4362,16 @@ testes novos, comparados com o CPython, para:
 6. `compiler: write __cause__ and __suppress_context__`.
 7. `compiler: write __context__ with the cycle check of CPython`.
 8. `compiler: lower a bare raise outside a handler`.
-9. `compiler: split the step of map and filter out of next`.
-10. `compiler: end map and filter at a StopIteration of the function`.
-11. `compiler: raise RuntimeError at a StopIteration of a generator`,
-    com a forma sem quadro do `Stmt::Raise`, que só o handler da PEP 479
+9. `compiler: end map and filter at a StopIteration of the function`.
+10. `compiler: raise RuntimeError at a StopIteration of a generator`,
+    com a forma sem quadro do `Stmt::Try`, que só o handler da PEP 479
     usa.
-12. `compiler: allow a raise of StopIteration`.
+11. `compiler: allow a raise of StopIteration`, com os testes do 9 e do
+    10.
 
-O commit 12 vem por último porque, antes do 10 e do 11, um
+O commit 11 vem por último porque, antes do 9 e do 10, um
 `StopIteration` do aluno daria um resultado diferente do CPython num
-`map`, num `filter` e numa expressão geradora. Até o commit 12, os
-testes do 10 e do 11 lançam o `StopIteration` por uma variável anotada
-com `Exception`.
+`map`, num `filter` e numa expressão geradora.
 ## Testes
 
 - Cada parte traz os testes do que compila, em `compiler/tests/run/`, com
