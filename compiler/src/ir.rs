@@ -1246,9 +1246,8 @@ pub(crate) struct NameError {
     pub text: String,
     /// The hint when no candidate has a value.
     pub hint: String,
-    /// The hint with a candidate is the first text, the candidate and the
-    /// second text.
-    pub suggested: (String, String),
+    /// The text after the candidate in the hint with a candidate.
+    pub suggested: String,
     /// A `self` whose value has an attribute of the name, which CPython
     /// suggests before any candidate when it has a value, with the text of
     /// that suggestion.

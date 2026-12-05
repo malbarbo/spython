@@ -1354,11 +1354,10 @@ impl<'a> Emitter<'a> {
         f.if_(BlockType::Result(str_value));
         self.reprs.str_literal(&mut self.m, f, &error.hint);
         f.else_();
-        let (before, after) = &error.suggested;
-        self.reprs.str_literal(&mut self.m, f, before);
+        self.reprs.str_literal(&mut self.m, f, ". Did you mean: '");
         self.reprs.load(f, Rep::Str, found);
         self.reprs.str_concat(f);
-        self.reprs.str_literal(&mut self.m, f, after);
+        self.reprs.str_literal(&mut self.m, f, &error.suggested);
         self.reprs.str_concat(f);
         f.end();
         f.free(found);

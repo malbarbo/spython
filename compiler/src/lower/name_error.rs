@@ -305,7 +305,7 @@ impl<'a> Lowering<'a, '_> {
         Ok(NameError {
             text: base,
             hint: import,
-            suggested: (". Did you mean: '".to_owned(), format!("'?{or_import}")),
+            suggested: format!("'?{or_import}"),
             self_attr: self_attr.map(|binding| (binding, format!("self.{name}"))),
             self_has,
             limit,
