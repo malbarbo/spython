@@ -172,6 +172,30 @@ impl<'a> Lowering<'a, '_> {
         self.method_iter(node, value, ("iter", "StrIter"), site)
     }
 
+    /// `iter(iterable)`, of `call`, as a value of the type that the checker
+    /// gives the call. An iterator gives itself, and another iterable a new
+    /// iterator.
+    pub(super) fn iter_builtin(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+        let ([node], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
+            return Err(unsupported(call, "a call of iter with these arguments"));
+        };
+        let ret = self
+            .rep_of(expr_shape(self.model(), call))
+            .ok_or_else(|| unsupported(call, "an iterator of this type"))?;
+        let value = self.expr(node)?;
+        let site = self.site(call.range());
+        let it = match self.structure(node) {
+            Some(structure) if value.rep() == Rep::Uniform => {
+                let ret = (Rep::Uniform, None);
+                let call = (value, Vec::new());
+                self.structural_method((node, structure), Method::IterValue, call, ret, site)
+            }
+            _ => self.iter_from(node, value, site)?,
+        };
+        self.coerce(it, ret)
+            .ok_or_else(|| unsupported(call, "an iterator of this type"))
+    }
+
     /// The iterator over `value`, the value of `node`, that the method
     /// `method` of its class gives, or an object of `str_iter`, a class of
     /// the module `iterators`, for a `str`. A tuple of a fixed length goes

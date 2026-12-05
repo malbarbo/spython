@@ -474,6 +474,7 @@ impl<'a> Lowering<'a, '_> {
             Some("map") => self.map(call),
             Some("filter") => self.filter(call),
             Some("reversed") => self.reversed(call),
+            Some("iter") => self.iter_builtin(call),
             Some("next") => self.next_builtin(call),
             Some("range") => self.range_value(call),
             Some("all") => self.any_all(call, Consume::All),

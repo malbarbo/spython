@@ -1991,3 +1991,37 @@ fn next_in_a_generator_raises_runtime_error_at_the_end() {
         );
     }
 }
+
+#[test]
+fn iter_gives_an_iterator_of_any_iterable() {
+    same_as_cpython(
+        "iter_gives_an_iterator_of_any_iterable",
+        indoc! {"
+            from typing import Iterable, Iterator
+
+
+            def items(xs: Iterable[int]) -> list[int]:
+                return list(iter(xs))
+
+
+            def same(it: Iterator[str]) -> bool:
+                return iter(it) is it
+
+
+            xs = [1, 2, 3]
+            d = {'a': 1, 'b': 2}
+            print(list(iter(xs)), list(iter('ab')), list(iter(d)), sorted(iter({3, 1})))
+            print(sum(iter(range(4))), tuple(iter((1, 'a'))), list(iter(d.items())))
+            for x in iter(xs):
+                print(x)
+            it = iter(xs)
+            print(type(it), type(iter('a')), type(iter(d)), type(iter(range(2))))
+            print(iter(it) is it, iter(xs) is iter(xs), list(it), list(it))
+            e = enumerate('ab')
+            print(iter(e) is e, list(iter(e)))
+            print(items(xs), items(range(2)), items({5: 'a'}), items(iter([7, 8])))
+            print(same(iter('ab')), same(iter(['x'])), same(map(str, xs)))
+            print(repr(iter(xs))[:20], repr(iter(range(1)))[:21])
+        "},
+    );
+}

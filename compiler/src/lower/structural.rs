@@ -109,6 +109,9 @@ pub(super) struct Structure {
 pub(super) enum Method {
     /// `iter`, which gives an iterator of the rep of the function.
     Iter,
+    /// `iter` as a value, which gives the object itself for an iterator and
+    /// a new iterator for another iterable, as a uniform value.
+    IterValue,
     /// `reversed`, which gives an iterator of the rep of the function.
     Reversed,
     Len,
@@ -137,7 +140,7 @@ impl Method {
     fn gives_items(self) -> bool {
         matches!(
             self,
-            Method::Iter | Method::Reversed | Method::Item | Method::Slice
+            Method::Iter | Method::IterValue | Method::Reversed | Method::Item | Method::Slice
         )
     }
 }
@@ -203,8 +206,8 @@ impl Lowering<'_, '_> {
         // each structural type share, and of an `Iterator`, which has the
         // copies of `Iter` alone.
         let kind = match (method, structure.kind) {
-            (Method::Iter, Kind::Iterator) => Kind::Iterator,
-            (Method::Iter, _) => Kind::Iterable,
+            (Method::Iter | Method::IterValue, Kind::Iterator) => Kind::Iterator,
+            (Method::Iter | Method::IterValue, _) => Kind::Iterable,
             (_, kind) => kind,
         };
         let types = match kind {
@@ -431,7 +434,9 @@ impl Lowering<'_, '_> {
     /// the class do not give one.
     fn structural_arm(&self, call: &Call, object: Object, node: TextRange) -> Option<Expr> {
         let value = match call.method {
-            Method::Iter => self.iter_arm(object(), call, ("iter", "StrIter"))?,
+            Method::Iter | Method::IterValue => {
+                self.iter_arm(object(), call, ("iter", "StrIter"))?
+            }
             Method::Reversed => self.iter_arm(object(), call, ("reversed", "StrRevIter"))?,
             Method::Len => self.len_arm(object()),
             Method::Item => self.item_arm(object(), call)?,
@@ -463,7 +468,7 @@ impl Lowering<'_, '_> {
         }
         let class = object.rep().class()?;
         if self.is_iterator(class) {
-            return (call.method == Method::Iter).then_some(object);
+            return (call.method != Method::Reversed).then_some(object);
         }
         let (copy, object) = self.as_tuple_of(object)?;
         self.own_call(copy, method, object, Vec::new())
