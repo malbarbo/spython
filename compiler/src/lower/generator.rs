@@ -208,17 +208,17 @@ impl Lowering<'_, '_> {
                 call.arguments.range()
             }),
         };
-        Ok((stmts, self.stop_iteration_guard(call, ret, site)))
+        Ok((stmts, self.stop_iteration_guard(call, site)))
     }
 
-    /// `call`, the call of the function of a generator expression whose
-    /// result has `ret`, in a `try` whose handler raises the `RuntimeError`
+    /// `call`, the call of the function of a generator expression, in a
+    /// `try` whose handler raises the `RuntimeError`
     /// of PEP 479 at `site` for a `StopIteration` that the generator lets
     /// out. The `try` adds no frame, since the traceback of the
     /// `StopIteration` ends at `<genexpr>`. The test of truth of `any` and
     /// of `all` runs in the function, and it raises nothing, since the
     /// lowering refuses a generator of objects there.
-    fn stop_iteration_guard(&self, call: Expr, ret: Rep, site: Site) -> Expr {
+    fn stop_iteration_guard(&self, call: Expr, site: Site) -> Expr {
         let stop = self.prelude_class_named("exceptions", "StopIteration");
         let root = self.raisable();
         // As `_PyErr_FormatFromCause` of CPython, the `StopIteration` is the
@@ -245,24 +245,15 @@ impl Lowering<'_, '_> {
             then: raise,
             else_: vec![Stmt::Reraise],
         }];
-        let result = self.hidden_var(ret);
+        let mut body = Vec::new();
+        let result = self.hold(&mut body, call);
         let try_ = Stmt::Try {
-            body: vec![Stmt::Assign {
-                targets: vec![result],
-                value: call,
-            }],
+            body,
             handler,
             else_: Vec::new(),
             frame: false,
         };
-        Expr::block(
-            vec![try_],
-            Expr::Load {
-                place: result,
-                rep: ret,
-                check: None,
-            },
-        )
+        Expr::block(vec![try_], read(result))
     }
 
     /// The code of the function of `generator`, whose result has `ret`.
