@@ -30,6 +30,7 @@ impl<'a> Lowering<'a, '_> {
             limit: self.exception_class(Class::Limit),
             last_line,
             exit: None,
+            chained: false,
             news,
         })
     }

@@ -44,6 +44,11 @@ pub(crate) const TRACEBACK: &str = "Traceback (most recent call last):\n";
 pub(crate) const DURING_HANDLING: &str =
     "\nDuring handling of the above exception, another exception occurred:\n\n";
 
+/// The text between the traceback of the cause of an exception and the
+/// traceback of the exception.
+pub(crate) const DIRECT_CAUSE: &str =
+    "\nThe above exception was the direct cause of the following exception:\n\n";
+
 /// The line of a traceback for a run of frames past the cutoff is
 /// `REPEATED`, the count, and `MORE_TIME` for one frame or `MORE_TIMES`
 /// for more.

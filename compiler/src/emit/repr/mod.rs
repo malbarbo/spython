@@ -195,6 +195,8 @@ pub(crate) struct Types<'p> {
     pub identity: &'p Identity,
     /// `Raisable`, the root of every exception.
     pub raisable: ClassId,
+    /// Whether the program sets the cause of an exception.
+    pub chained: bool,
 }
 
 /// The field `value` of a member of an `IntEnum`, after `name`.
@@ -217,6 +219,7 @@ impl Reprs {
             int_member,
             identity,
             raisable,
+            chained,
         } = *types;
         let own = (classes
             .iter()
@@ -235,7 +238,7 @@ impl Reprs {
             classes,
             (arrays.len(), funcs.len(), closures.len(), cells.len()),
             identity,
-            (raisable, exc.frame()),
+            (raisable, exc.frame(), chained),
         );
         let array_types: Vec<TypeIdx> = (0..arrays.len()).map(|i| layout.array(i)).collect();
         let mut reprs = Reprs {
@@ -905,6 +908,9 @@ impl Reprs {
             ins.ref_null(self.layout.frame().heap_type())
                 .ref_null(STRUCT)
                 .ref_null(uniform::EQ);
+            if self.layout.is_chained() {
+                ins.ref_null(STRUCT).i32_const(0);
+            }
         }
     }
 
@@ -1740,6 +1746,10 @@ impl Reprs {
             traceback: self.layout.traceback(raising.root),
             context: self.layout.context(raising.root),
             hint: self.layout.hint(raising.root),
+            cause: (self.layout.is_chained()).then(|| {
+                let root = raising.root;
+                (self.layout.cause(root), self.layout.suppress(root))
+            }),
             limit: self.layout.id(raising.limit),
             last_line: index(raising.last_line),
             exit: (raising.exit).map(|(class, code)| SystemExit {

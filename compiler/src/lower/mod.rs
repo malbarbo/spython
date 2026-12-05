@@ -56,7 +56,8 @@ use ty_python_semantic::{Db, HasType, SemanticModel};
 use crate::cpython::traceback::{self, FileLines};
 use crate::ir::{
     ArrayId, ArrayType, Binding, Capture, ClassId, Expr, Func, FuncId, FuncType, FuncTypeId,
-    Identity, Import, ImportId, Place, Program, Rep, Site, SiteFrame, Stmt, ValueKind, Var, VarId,
+    Identity, Import, ImportId, Place, Program, Raising, Rep, Site, SiteFrame, Stmt, ValueKind,
+    Var, VarId,
 };
 use crate::{Docstring, Error, Options, Unsupported};
 use capture::Captures;
@@ -144,6 +145,7 @@ pub(crate) fn lower(
         cached_exceptions: RefCell::default(),
         set_use: Cell::new(None),
         uniform_repr: Cell::new(false),
+        chained: Cell::new(false),
         identity: RefCell::new(Identity::Roots(Vec::new())),
         converting: Cell::new(None),
         converts: Cell::new(false),
@@ -251,7 +253,10 @@ pub(crate) fn lower(
         str_repr,
         int_member,
         identity: lowering.identity.into_inner(),
-        raising,
+        raising: Raising {
+            chained: lowering.chained.get(),
+            ..raising
+        },
     })
 }
 
@@ -588,6 +593,9 @@ struct Lowering<'a, 'db> {
     set_use: Cell<Option<(TextRange, expr::SetUse)>>,
     /// Whether the program gives the `repr` of a uniform value.
     uniform_repr: Cell<bool>,
+    /// Whether the program sets the cause of an exception, which
+    /// [`Raising::chained`] tells the emitter.
+    chained: Cell<bool>,
     /// The objects whose identity the program asks for.
     identity: RefCell<Identity>,
     /// Whether a class of the program has `__index__` or `__float__`.

@@ -10,7 +10,7 @@ use super::flow::{Declared, imported_name, is_pattern};
 use super::special::is_not_implemented;
 use super::{HeldNode, Lowering, Substitute, dict_part, func_params, params_of, read, unsupported};
 use crate::Error;
-use crate::ir::{ArithOp, ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
+use crate::ir::{ArithOp, ClassId, CmpOp, Expr, FuncId, Link, Place, Rep, Site, Stmt};
 
 /// The modules that a program may import. No import runs code in the
 /// compiled program.
@@ -1044,20 +1044,61 @@ impl<'a> Lowering<'a, '_> {
 
     /// `raise E`, `raise E(...)`, `raise c` and `raise e`, where `E` is a
     /// class of the builtins, `c` a class value of one and `e` an object of
-    /// one. CPython ends a loop over `map` or `filter` at a `StopIteration`
-    /// of their function, and the `next` of the prelude has no exception,
-    /// so a raise of a `StopIteration` stays out.
+    /// one, each with a cause after `from` or without. CPython ends a loop
+    /// over `map` or `filter` at a `StopIteration` of their function, and
+    /// the `next` of the prelude has no exception, so a raise of a
+    /// `StopIteration` stays out.
     fn raise(&self, r: &ast::StmtRaise) -> Result<Stmt, Error> {
         if r.exc.is_none() && r.cause.is_none() && self.in_handler() {
             return Ok(Stmt::Reraise);
         }
-        let (Some(exc), None) = (r.exc.as_deref(), &r.cause) else {
+        let Some(exc) = r.exc.as_deref() else {
             return Err(unsupported(r, "this raise"));
         };
         let site = self.site(r.range());
         let raised = self.raised(exc, site)?;
+        let Some(cause) = r.cause.as_deref() else {
+            let value = self.raised_object(exc, raised)?;
+            return Ok(Stmt::Raise { value, site });
+        };
+        self.chained.set(true);
+        // The operand and the cause run before the second phase of each.
+        let mut stmts = Vec::new();
+        let raised = self.hold_raised(&mut stmts, raised);
+        let caused = self.raised(cause, site)?;
+        let caused = self.hold_raised(&mut stmts, caused);
         let value = self.raised_object(exc, raised)?;
+        let object = self.hold(&mut stmts, value);
+        let refused = || unsupported(cause, "a cause of this type");
+        let root = self.raisable();
+        let value = self.raised_value(cause, caused)?;
+        let value = match value.rep() {
+            Rep::None => value,
+            Rep::Object(class) | Rep::ObjectOrNone(class) if self.descends(class, root) => value,
+            _ => return Err(refused()),
+        };
+        stmts.push(Stmt::SetLink {
+            exception: read(object),
+            link: Link::Cause,
+            value: (self.coerce(value, Rep::ObjectOrNone(root))).ok_or_else(refused)?,
+        });
+        let value = Expr::block(stmts, read(object));
         Ok(Stmt::Raise { value, site })
+    }
+
+    /// `raised` with the value that the first phase evaluated in a hidden
+    /// local, so that the second phase runs after `stmts`.
+    fn hold_raised(&self, stmts: &mut Vec<Stmt>, raised: Raised) -> Raised {
+        match raised {
+            // A local of `None` keeps no value.
+            Raised::Object(value) if value.rep() == Rep::None => {
+                stmts.push(Stmt::Expr(value));
+                Raised::Object(Expr::None)
+            }
+            Raised::Object(value) => Raised::Object(read(self.hold(stmts, value))),
+            Raised::Value(value, found) => Raised::Value(read(self.hold(stmts, value)), found),
+            Raised::Class(class) => Raised::Class(class),
+        }
     }
 
     /// The first phase of the `raise` of `exc` at `site`, which evaluates
@@ -1126,7 +1167,21 @@ impl<'a> Lowering<'a, '_> {
     /// of the class or the class value that `raised` holds and gives the
     /// exception as a `Raisable`.
     fn raised_object(&self, exc: &ast::Expr, raised: Raised) -> Result<Expr, Error> {
-        let value = match raised {
+        let value = self.raised_value(exc, raised)?;
+        let root = self.raisable();
+        let stop = self.prelude_class_named("exceptions", "StopIteration");
+        match value.rep() {
+            Rep::Object(class) if self.descends(class, root) && !self.descends(class, stop) => {
+                Ok(self.coerce(value, Rep::Object(root)).expect("an exception"))
+            }
+            _ => Err(unsupported(exc, "a raise of this exception")),
+        }
+    }
+
+    /// The value of `exc` that the second phase gives, with the object of
+    /// the class or the class value that `raised` holds.
+    fn raised_value(&self, exc: &ast::Expr, raised: Raised) -> Result<Expr, Error> {
+        Ok(match raised {
             Raised::Object(value) => value,
             Raised::Class(class) => self.exception_without_args(exc, class)?,
             // A raise of a class value raises an object made without
@@ -1140,15 +1195,7 @@ impl<'a> Lowering<'a, '_> {
                     self.exception_without_args(exc, arm).map(Ok)
                 })?
             }
-        };
-        let root = self.raisable();
-        let stop = self.prelude_class_named("exceptions", "StopIteration");
-        match value.rep() {
-            Rep::Object(class) if self.descends(class, root) && !self.descends(class, stop) => {
-                Ok(self.coerce(value, Rep::Object(root)).expect("an exception"))
-            }
-            _ => Err(unsupported(exc, "a raise of this exception")),
-        }
+        })
     }
 
     fn return_(&self, r: &ast::StmtReturn) -> Result<Stmt, Error> {

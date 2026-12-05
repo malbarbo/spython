@@ -55,10 +55,22 @@ pub(crate) struct Raising {
     /// str]`, for a program that creates an exception of a class that
     /// descends from `SystemExit`.
     pub exit: Option<(ClassId, FuncId)>,
+    /// Whether the program sets the cause of an exception, so that each
+    /// exception has the fields of its cause and of
+    /// `__suppress_context__`, and the traceback follows the cause.
+    pub chained: bool,
     /// The function that creates an exception of each class that the
     /// emitter raises, by the class. It takes the text of the argument, or
     /// `None` for an exception without an argument.
     pub news: BTreeMap<Class, FuncId>,
+}
+
+/// A field of the header of an exception that the program reads or
+/// writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Link {
+    /// `__cause__`, an exception of the root or `None`.
+    Cause,
 }
 
 /// The objects that have a field for their identity.
@@ -484,6 +496,15 @@ pub(crate) enum Stmt {
     StrSet {
         builder: Expr,
         index: Expr,
+        value: Expr,
+    },
+    /// Sets the link of `exception`, an object of a class that descends
+    /// from the root of every exception, to the value. A cause sets the
+    /// flag of `__suppress_context__` too, as `PyException_SetCause` of
+    /// CPython does.
+    SetLink {
+        exception: Expr,
+        link: Link,
         value: Expr,
     },
     /// Raises `value`, an exception of `exceptions.py` of the prelude, at
@@ -1989,6 +2010,12 @@ impl Stmt {
                 v.expr(value);
             }
             Stmt::Raise { value, .. } => v.expr(value),
+            Stmt::SetLink {
+                exception, value, ..
+            } => {
+                v.expr(exception);
+                v.expr(value);
+            }
             Stmt::Copy { .. }
             | Stmt::Def(_)
             | Stmt::Import(_)

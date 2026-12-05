@@ -8,9 +8,9 @@ use wasm_encoder::{
 };
 
 use crate::cpython::{
-    Class, DURING_HANDLING, EXITED_BEFORE_TESTS, FLUSH_FAILED, FLUSH_FAILED_EXIT, MORE_TIME,
-    MORE_TIMES, Message, OS_ERRORS, RAISED_BEFORE_TESTS, RECURSION_LIMIT, RECURSIVE_CUTOFF,
-    REPEATED, TRACEBACK, exception::last_line,
+    Class, DIRECT_CAUSE, DURING_HANDLING, EXITED_BEFORE_TESTS, FLUSH_FAILED, FLUSH_FAILED_EXIT,
+    MORE_TIME, MORE_TIMES, Message, OS_ERRORS, RAISED_BEFORE_TESTS, RECURSION_LIMIT,
+    RECURSIVE_CUTOFF, REPEATED, TRACEBACK, exception::last_line,
 };
 use crate::emit::module::{
     FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TagIdx, TypeIdx,
@@ -159,6 +159,9 @@ pub(in crate::emit) struct Raisable {
     pub context: u32,
     /// The place of the field of the hint in the struct.
     pub hint: u32,
+    /// The places of the fields of the cause and of `__suppress_context__`
+    /// in the struct, in a program that sets a cause.
+    pub cause: Option<(u32, u32)>,
     /// The id of the class `spython`, whose exception stops the doctests.
     pub limit: i32,
     /// `last_line(e: Raisable) -> str`.
@@ -270,6 +273,7 @@ impl Exceptions {
             traceback,
             context,
             hint,
+            cause,
             limit,
             last_line,
             exit,
@@ -420,12 +424,45 @@ impl Exceptions {
         f.ins()
             .local_get(chain)
             .struct_new(self.chain)
-            .local_set(chain)
-            .local_get(object)
-            .struct_get(ty, context)
-            .local_tee(context_of)
-            .ref_is_null();
-        f.br_if(listed);
+            .local_set(chain);
+        match cause {
+            // As `TracebackException` of CPython with `compact`, the chain
+            // goes on to the cause, or else to the context unless the flag
+            // of `__suppress_context__` says no. An exception already in
+            // the chain ends it.
+            Some((cause, suppress)) => {
+                let scan = f.local(self.chain.ref_to(true));
+                f.ins()
+                    .local_get(object)
+                    .struct_get(ty, cause)
+                    .local_set(context_of);
+                self.fresh(&mut f, (context_of, chain, scan));
+                f.if_(BlockType::Empty);
+                f.ins()
+                    .local_get(context_of)
+                    .ref_cast(ty.heap_type(), false)
+                    .local_set(object);
+                f.br(contexts);
+                f.end();
+                f.ins().local_get(object).struct_get(ty, suppress);
+                f.br_if(listed);
+                f.ins()
+                    .local_get(object)
+                    .struct_get(ty, context)
+                    .local_set(context_of);
+                self.fresh(&mut f, (context_of, chain, scan));
+                f.ins().i32_eqz();
+                f.br_if(listed);
+            }
+            None => {
+                f.ins()
+                    .local_get(object)
+                    .struct_get(ty, context)
+                    .local_tee(context_of)
+                    .ref_is_null();
+                f.br_if(listed);
+            }
+        }
         f.ins()
             .local_get(context_of)
             .ref_cast(ty.heap_type(), false)
@@ -439,15 +476,27 @@ impl Exceptions {
         // writes the count at the end of the run.
         let written = f.block(BlockType::Empty);
         let tracebacks = f.loop_(BlockType::Empty);
-        f.ins().local_get(chain).ref_as_non_null().local_set(link);
-        str.literal(m, &mut f, TRACEBACK);
-        str.write(&mut f);
         f.ins()
-            .local_get(link)
+            .local_get(chain)
+            .ref_as_non_null()
+            .local_tee(link)
             .struct_get(self.chain, 0)
             .ref_cast(ty.heap_type(), false)
             .struct_get(ty, traceback)
-            .local_set(next)
+            .local_set(next);
+        // CPython writes the first line only for an exception with a
+        // traceback, and a cause or a context that the program never raised
+        // has none. Without a cause, every exception of the chain was raised.
+        if cause.is_some() {
+            f.ins().local_get(next).ref_is_null().i32_eqz();
+            f.if_(BlockType::Empty);
+        }
+        str.literal(m, &mut f, TRACEBACK);
+        str.write(&mut f);
+        if cause.is_some() {
+            f.end();
+        }
+        f.ins()
             .i32_const(-1)
             .local_set(last)
             .i32_const(0)
@@ -504,15 +553,26 @@ impl Exceptions {
             .local_tee(chain)
             .ref_is_null();
         f.br_if(written);
-        // Only a chain needs the text, so it costs less as bytes.
-        let during = m.passive_data(DURING_HANDLING.as_bytes().to_vec());
-        let during_len = i32::try_from(DURING_HANDLING.len()).expect("a short text");
-        f.ins()
-            .i32_const(0)
-            .i32_const(during_len)
-            .array_new_data(str.bytes_type(), during);
-        str.ascii(&mut f);
-        str.write(&mut f);
+        // The next exception of the list has the exception of the link as
+        // its cause or as its context.
+        if let Some((cause, _)) = cause {
+            f.ins()
+                .local_get(chain)
+                .ref_as_non_null()
+                .struct_get(self.chain, 0)
+                .ref_cast(ty.heap_type(), false)
+                .struct_get(ty, cause)
+                .local_get(link)
+                .struct_get(self.chain, 0)
+                .ref_eq();
+            f.if_(BlockType::Empty);
+            ascii_data(m, &mut f, str, DIRECT_CAUSE);
+            f.else_();
+            ascii_data(m, &mut f, str, DURING_HANDLING);
+            f.end();
+        } else {
+            ascii_data(m, &mut f, str, DURING_HANDLING);
+        }
         f.br(tracebacks);
         f.end();
         f.end();
@@ -531,6 +591,36 @@ impl Exceptions {
             let caught = add_caught(m, str, (ty, limit, last_line), (self.tag, tests, capture));
             m.define(tests.caught, caught);
         }
+    }
+
+    /// Pushes 1 if the local `next`, a `(ref null struct)`, holds an
+    /// exception that is not in the list in the local `chain`, and 0
+    /// otherwise. The walk of the list goes in the local `scan`.
+    fn fresh(&self, f: &mut FuncState, (next, chain, scan): (LocalIdx, LocalIdx, LocalIdx)) {
+        let fresh = f.block(BlockType::Result(ValType::I32));
+        f.ins().i32_const(0).local_get(next).ref_is_null();
+        f.br_if(fresh);
+        f.ins().drop().local_get(chain).local_set(scan);
+        let links = f.loop_(BlockType::Empty);
+        f.ins().i32_const(1).local_get(scan).ref_is_null();
+        f.br_if(fresh);
+        f.ins()
+            .drop()
+            .i32_const(0)
+            .local_get(scan)
+            .struct_get(self.chain, 0)
+            .local_get(next)
+            .ref_eq();
+        f.br_if(fresh);
+        f.ins()
+            .drop()
+            .local_get(scan)
+            .struct_get(self.chain, 2)
+            .local_set(scan);
+        f.br(links);
+        f.end();
+        f.ins().unreachable();
+        f.end();
     }
 
     /// Ends the program with the exit code of the exception in `object`, an
@@ -1142,4 +1232,17 @@ fn add_exit(
     f.end();
     f.ins().local_get(code).call(host.exit).unreachable();
     m.add_func(ty, f.finish())
+}
+
+/// Writes `text`, an ASCII text that only a chain of exceptions needs, so
+/// that it costs less as bytes than a literal.
+fn ascii_data(m: &mut ModuleState, f: &mut FuncState, str: &mut StrRepr, text: &str) {
+    let data = m.passive_data(text.as_bytes().to_vec());
+    let len = i32::try_from(text.len()).expect("a short text");
+    f.ins()
+        .i32_const(0)
+        .i32_const(len)
+        .array_new_data(str.bytes_type(), data);
+    str.ascii(f);
+    str.write(f);
 }

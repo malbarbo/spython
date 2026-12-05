@@ -13,8 +13,8 @@ use wasm_encoder::{BlockType, ConstExpr, ValType};
 use crate::cpython::{Class, Message, RANGE_STEP_ZERO, RECURSION_ERROR};
 use crate::ir::{
     Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncTypeId, ImportId,
-    LogicOp, MinMaxOp, NameError, Place, Program, Rep, Site, Spread, Stmt, Tolerance, Undefined,
-    ValueKind, VarId,
+    Link, LogicOp, MinMaxOp, NameError, Place, Program, Rep, Site, Spread, Stmt, Tolerance,
+    Undefined, ValueKind, VarId,
 };
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TypeIdx};
 use repr::{OpenTry, Reprs, Types};
@@ -66,6 +66,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
             int_member: program.int_member,
             identity: &program.identity,
             raisable: program.raising.root,
+            chained: program.raising.chained,
         },
     );
     let vars = program
@@ -687,12 +688,40 @@ impl<'a> Emitter<'a> {
                 self.expr(f, value);
                 self.reprs.str_set(f);
             }
+            Stmt::SetLink {
+                exception,
+                link,
+                value,
+            } => self.set_link(f, exception, *link, value),
             Stmt::Raise { value, site } => {
                 self.expr(f, value);
                 self.at(f, *site, |e, f| e.reprs.throw(f));
             }
             Stmt::Continue => self.leave_loop(f, WHICH_CONTINUE),
         }
+    }
+
+    /// Sets `link` of `exception` to `value`, and the flag of
+    /// `__suppress_context__` with a cause.
+    fn set_link(&mut self, f: &mut FuncState, exception: &Expr, link: Link, value: &Expr) {
+        let root = self.program.raising.root;
+        let layout = self.reprs.layout();
+        let ty = layout.class(root);
+        let (cause, suppress) = (layout.cause(root), layout.suppress(root));
+        self.expr(f, exception);
+        let object = f.temp(ty.ref_to(true));
+        f.ins().local_tee(object);
+        self.expr(f, value);
+        match link {
+            Link::Cause => {
+                f.ins()
+                    .struct_set(ty, cause)
+                    .local_get(object)
+                    .i32_const(1)
+                    .struct_set(ty, suppress);
+            }
+        }
+        f.free(object);
     }
 
     fn body(&mut self, f: &mut FuncState, body: &[Stmt]) {

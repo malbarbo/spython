@@ -43,6 +43,7 @@ mod print;
 mod probes;
 mod protocols;
 mod raise;
+mod raise_from;
 mod recursion;
 mod repr;
 mod set;

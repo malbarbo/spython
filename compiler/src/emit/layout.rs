@@ -49,6 +49,9 @@ pub(crate) struct Layout {
     all: bool,
     /// The root of every exception.
     raisable: ClassId,
+    /// Whether each exception has the fields of its cause and of
+    /// `__suppress_context__`.
+    chained: bool,
     /// The type of a frame of the traceback, which the struct of every
     /// exception holds.
     frame: TypeIdx,
@@ -81,7 +84,7 @@ impl Layout {
         classes: &[UserClass],
         (arrays, funcs, closures, cells): (usize, usize, usize, usize),
         identity: &Identity,
-        (raisable, frame): (ClassId, TypeIdx),
+        (raisable, frame, chained): (ClassId, TypeIdx, bool),
     ) -> Self {
         let mut children = vec![Vec::new(); classes.len()];
         for (i, class) in classes.iter().enumerate() {
@@ -138,6 +141,7 @@ impl Layout {
             ids: Vec::new(),
             raisable,
             frame,
+            chained,
         };
         for i in 0..layout.classes() {
             let class = ClassId::new(i);
@@ -346,6 +350,28 @@ impl Layout {
         self.context(class) + 1
     }
 
+    /// The place of the field of the cause of an exception of `class`,
+    /// after the hint, in a program that [`Self::is_chained`]. The field
+    /// holds a `(ref null struct)`, the exception that `raise ... from ...`
+    /// gives.
+    pub fn cause(&self, class: ClassId) -> u32 {
+        debug_assert!(self.chained, "a program that sets a cause");
+        self.hint(class) + 1
+    }
+
+    /// The place of the field of `__suppress_context__` of an exception of
+    /// `class`, after the cause. The field holds an `i32`, 1 when the
+    /// traceback leaves out the context.
+    pub fn suppress(&self, class: ClassId) -> u32 {
+        self.cause(class) + 1
+    }
+
+    /// Returns `true` if each exception has the fields of its cause and of
+    /// `__suppress_context__`, `false` otherwise.
+    pub fn is_chained(&self) -> bool {
+        self.chained
+    }
+
     /// The type of a frame of the traceback.
     pub fn frame(&self) -> TypeIdx {
         self.frame
@@ -353,18 +379,24 @@ impl Layout {
 
     /// The fields that an object of `class` has before the fields of its
     /// class, or that every object has when `class` is `None`. The
-    /// traceback, the context and the hint are not fields of Python, so the
-    /// prelude does not see them.
+    /// traceback, the context, the hint, the cause and the flag of
+    /// `__suppress_context__` are not fields of the prelude, so the prelude
+    /// does not see them. Only a program that sets a cause has the last
+    /// two.
     fn header_fields(&self, class: Option<ClassId>) -> impl Iterator<Item = (StorageType, bool)> {
         let traceback = (StorageType::Val(self.frame.ref_to(true)), true);
         let context = (StorageType::Val(CAUGHT), true);
         let hint = (StorageType::Val(UNIFORM), true);
+        let cause = (StorageType::Val(CAUGHT), true);
+        let suppress = (StorageType::Val(ValType::I32), true);
         let exception = self.has_traceback(class);
         std::iter::once(ID_FIELD)
             .chain(self.has_identity(class).then_some(IDENTITY_FIELD))
             .chain(exception.then_some(traceback))
             .chain(exception.then_some(context))
             .chain(exception.then_some(hint))
+            .chain((exception && self.chained).then_some(cause))
+            .chain((exception && self.chained).then_some(suppress))
     }
 
     /// The number of fields that an object of `class` has before the fields
