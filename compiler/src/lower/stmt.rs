@@ -10,6 +10,7 @@ use super::flow::{Declared, imported_name, is_pattern};
 use super::special::is_not_implemented;
 use super::{HeldNode, Lowering, Substitute, dict_part, func_params, params_of, read, unsupported};
 use crate::Error;
+use crate::cpython::Class;
 use crate::ir::{ArithOp, ClassId, CmpOp, Expr, FuncId, Link, Place, Rep, Site, Stmt};
 
 /// The modules that a program may import. No import runs code in the
@@ -1049,13 +1050,24 @@ impl<'a> Lowering<'a, '_> {
     /// the `next` of the prelude has no exception, so a raise of a
     /// `StopIteration` stays out.
     fn raise(&self, r: &ast::StmtRaise) -> Result<Stmt, Error> {
-        if r.exc.is_none() && r.cause.is_none() && self.in_handler() {
-            return Ok(Stmt::Reraise);
-        }
-        let Some(exc) = r.exc.as_deref() else {
-            return Err(unsupported(r, "this raise"));
-        };
         let site = self.site(r.range());
+        let Some(exc) = r.exc.as_deref() else {
+            // The exception of a handler is the handled exception, which
+            // the handler needs no test for.
+            if self.in_handler() {
+                return Ok(Stmt::Reraise);
+            }
+            let text = Expr::Str("No active exception to reraise".to_owned());
+            let Stmt::Raise { value, site } =
+                self.raise_stmt(Class::RuntimeError, Some(text), site)
+            else {
+                unreachable!("raise_stmt gives a raise");
+            };
+            return Ok(Stmt::RaiseHandled {
+                missing: value,
+                site,
+            });
+        };
         let raised = self.raised(exc, site)?;
         let Some(cause) = r.cause.as_deref() else {
             let value = self.raised_object(exc, raised)?;

@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, unsupported};
+use super::same_as_cpython;
 
 /// The `finally` runs at the end of the body, after a handler that catches
 /// the exception, and after an `else`.
@@ -222,22 +222,61 @@ fn a_finally_starts_from_what_the_code_assigned_before_the_try() {
     );
 }
 
-/// A bare `raise` in a `finally` inside a handler stays refused, as a
-/// `finally` raises the exception of its own body there.
+/// A bare `raise` in a `finally` raises the exception of the body of the
+/// `try`, and at the normal end of the body the exception of the handler
+/// around it, or `RuntimeError` without one.
 #[test]
-fn a_bare_raise_in_a_finally_is_refused() {
-    assert_eq!(
-        unsupported(indoc! {"
-            try:
-                raise ValueError('a')
-            except ValueError:
+fn a_bare_raise_in_a_finally_raises_the_handled_exception() {
+    for (name, source) in [
+        (
+            "raised",
+            indoc! {"
                 try:
-                    pass
+                    raise ValueError('a')
+                finally:
+                    print('cleanup')
+                    raise
+            "},
+        ),
+        (
+            "normal",
+            indoc! {"
+                try:
+                    print('body')
                 finally:
                     raise
-        "}),
-        "this raise"
-    );
+            "},
+        ),
+        (
+            "handler",
+            indoc! {"
+                try:
+                    raise ValueError('a')
+                except ValueError:
+                    try:
+                        print('body')
+                    finally:
+                        raise
+            "},
+        ),
+        (
+            "inner",
+            indoc! {"
+                try:
+                    raise ValueError('a')
+                except ValueError:
+                    try:
+                        raise KeyError('k')
+                    finally:
+                        raise
+            "},
+        ),
+    ] {
+        same_as_cpython(
+            &format!("a_bare_raise_in_a_finally_raises_the_handled_exception_{name}"),
+            source,
+        );
+    }
 }
 
 /// A `return`, a `break` and a `continue` in a `finally` replace the exit

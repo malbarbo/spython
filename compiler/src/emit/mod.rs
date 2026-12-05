@@ -628,6 +628,17 @@ impl<'a> Emitter<'a> {
                 let caught = *self.code.caught.last().expect("a raise in a handler");
                 self.reraise(f, caught);
             }
+            Stmt::RaiseHandled { missing, site } => {
+                self.reprs.handled(f);
+                f.ins().ref_is_null();
+                f.if_(BlockType::Empty);
+                self.expr(f, missing);
+                self.at(f, *site, |e, f| e.reprs.throw(f));
+                f.end();
+                self.reprs.handled(f);
+                f.ins().ref_as_non_null();
+                self.reprs.reraise(f, self.code.site);
+            }
             Stmt::Exit(code) => {
                 self.expr(f, code);
                 self.reprs.exit(f);

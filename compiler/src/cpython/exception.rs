@@ -40,6 +40,7 @@ classes! {
     OverflowError,
     ZeroDivisionError,
     RecursionError,
+    RuntimeError,
     TypeError,
     ValueError,
     OSError,

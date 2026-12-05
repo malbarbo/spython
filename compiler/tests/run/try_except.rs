@@ -2,6 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
+use super::doctests::same_as_the_runner;
 use super::{same_as_cpython, unsupported};
 
 /// An `except` takes a class, a tuple of classes or nothing, with a name or
@@ -614,27 +615,99 @@ fn a_bare_raise_raises_the_exception_of_the_handler_again() {
     }
 }
 
-/// A bare `raise` goes in a handler of the same function alone, until the
-/// exception that a handler handles has a global of its own.
+/// A bare `raise` outside a handler raises the exception that the
+/// handler around it handles, without the frame of its function, or
+/// `RuntimeError` without one.
 #[test]
-fn a_bare_raise_outside_a_handler_is_unsupported() {
-    for source in [
-        indoc! {"
-            raise
-        "},
-        indoc! {"
-            def f() -> None:
-                raise
-        "},
-        indoc! {"
-            try:
-                pass
-            except ValueError:
+fn a_bare_raise_outside_a_handler_raises_the_handled_exception() {
+    for (name, source) in [
+        ("module", "print('before')\nraise\n"),
+        (
+            "function",
+            indoc! {"
                 def f() -> None:
                     raise
-        "},
+
+
+                f()
+            "},
+        ),
+        (
+            "called",
+            indoc! {"
+                def f() -> None:
+                    print('f')
+                    raise
+
+
+                def g() -> None:
+                    f()
+
+
+                try:
+                    int('x')
+                except ValueError:
+                    g()
+            "},
+        ),
+        (
+            "local",
+            indoc! {"
+                def f() -> None:
+                    try:
+                        raise
+                    except ValueError as e:
+                        print('local', e)
+                    raise
+
+
+                try:
+                    int('x')
+                except ValueError:
+                    f()
+            "},
+        ),
+        (
+            "caught",
+            indoc! {"
+                def f() -> None:
+                    raise
+
+
+                for i in range(2):
+                    try:
+                        try:
+                            raise KeyError(i)
+                        except KeyError:
+                            f()
+                    except KeyError as e:
+                        print('again', repr(e))
+                try:
+                    f()
+                except RuntimeError as e:
+                    print(e)
+            "},
+        ),
+        (
+            "nested",
+            indoc! {"
+                try:
+                    int('x')
+                except ValueError:
+                    def f() -> None:
+                        raise
+                    try:
+                        f()
+                    except ValueError as e:
+                        print('inside', e)
+                    f()
+            "},
+        ),
     ] {
-        assert_eq!(unsupported(source), "this raise", "{source}");
+        same_as_cpython(
+            &format!("a_bare_raise_outside_a_handler_raises_the_handled_exception_{name}"),
+            source,
+        );
     }
 }
 
@@ -883,4 +956,35 @@ fn an_exception_outside_a_handler_has_no_context() {
     ] {
         same_as_cpython(name, source);
     }
+}
+
+/// A bare `raise` in an example of a doctest raises the exception that
+/// the handler around the call handles.
+#[test]
+fn a_doctest_of_a_bare_raise_compares_the_last_line() {
+    same_as_the_runner(
+        "a_doctest_of_a_bare_raise_compares_the_last_line",
+        indoc! {"
+            def again() -> None:
+                raise
+
+
+            def f(s: str) -> int:
+                '''
+                >>> f('x')
+                Traceback (most recent call last):
+                ValueError: invalid literal for int() with base 10: 'x'
+                >>> again()
+                Traceback (most recent call last):
+                RuntimeError: No active exception to reraise
+                >>> f('1')
+                1
+                '''
+                try:
+                    return int(s)
+                except ValueError:
+                    again()
+                    return 0
+        "},
+    );
 }

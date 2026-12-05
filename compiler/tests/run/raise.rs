@@ -117,13 +117,6 @@ fn each_raise_outside_what_the_compiler_covers_has_its_own_message() {
     for raise in ["raise StopIteration\n", "raise StopIteration('a')\n"] {
         assert_eq!(unsupported(raise), "a raise of this exception");
     }
-    assert_eq!(
-        unsupported(indoc! {"
-            def f() -> None:
-                raise
-        "}),
-        "this raise"
-    );
 }
 
 #[test]

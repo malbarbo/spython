@@ -535,6 +535,13 @@ pub(crate) enum Stmt {
     /// [`Stmt::Try`] around the statement, whose traceback has the frame
     /// already.
     Reraise,
+    /// Raises again the exception that the innermost handler that runs
+    /// handles, as a `raise` alone outside a handler does, without a new
+    /// frame. Without one, it raises `missing` at the site.
+    RaiseHandled {
+        missing: Expr,
+        site: Site,
+    },
     /// Runs `body`, and takes the value of the variable at `place` at each
     /// exit of the body, as the name of an `except` loses its value in
     /// CPython. The exits are the end, a `break`, a `continue` or a
@@ -2024,7 +2031,7 @@ impl Stmt {
                 v.expr(index);
                 v.expr(value);
             }
-            Stmt::Raise { value, .. } => v.expr(value),
+            Stmt::Raise { value, .. } | Stmt::RaiseHandled { missing: value, .. } => v.expr(value),
             Stmt::SetLink {
                 exception, value, ..
             } => {

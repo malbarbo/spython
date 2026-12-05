@@ -342,3 +342,35 @@ fn an_enter_of_none_gives_none_to_the_target() {
         "},
     );
 }
+
+/// A bare `raise` in `__exit__` raises the exception of the body again,
+/// and without one the exception of the handler around the `with`.
+#[test]
+fn a_bare_raise_in_exit_raises_the_handled_exception() {
+    same_as_cpython(
+        "a_bare_raise_in_exit_raises_the_handled_exception",
+        indoc! {"
+            class C:
+                def __enter__(self) -> 'C':
+                    return self
+
+                def __exit__(self, a: object, b: object, c: object) -> None:
+                    print('exit', a is None)
+                    raise
+
+
+            try:
+                with C():
+                    raise KeyError('k')
+            except KeyError as e:
+                print('caught', repr(e))
+                try:
+                    with C():
+                        print('body')
+                except KeyError as e:
+                    print('again', repr(e))
+            with C():
+                print('last')
+        "},
+    );
+}

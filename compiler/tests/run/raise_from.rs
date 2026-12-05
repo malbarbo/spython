@@ -438,7 +438,10 @@ fn a_raise_stops_at_a_cycle_of_contexts() {
     for (name, cycle) in [
         ("two", "a.__context__ = b\nb.__context__ = a"),
         ("one", "a.__context__ = a"),
-        ("three", "c = OSError('c')\na.__context__ = b\nb.__context__ = c\nc.__context__ = a"),
+        (
+            "three",
+            "c = OSError('c')\na.__context__ = b\nb.__context__ = c\nc.__context__ = a",
+        ),
     ] {
         same_as_cpython(
             &format!("a_raise_stops_at_a_cycle_of_contexts_{name}"),
