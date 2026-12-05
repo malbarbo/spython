@@ -1049,8 +1049,8 @@ impl<'a> Lowering<'a, '_> {
     fn raise(&self, r: &ast::StmtRaise) -> Result<Stmt, Error> {
         let site = self.site(r.range());
         let Some(exc) = r.exc.as_deref() else {
-            // The exception of a handler is the handled exception, which
-            // the handler needs no test for.
+            // The exception of a handler is the handled exception, so the
+            // handler needs no test.
             if self.in_handler() {
                 return Ok(Stmt::Reraise);
             }
@@ -1111,9 +1111,11 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The first phase of the `raise` of `exc` at `site`, which evaluates
-    /// `exc`. A call of a class creates its object here, and a class or a
-    /// class value waits for [`Self::raised_object`], as `do_raise` of
-    /// CPython creates them after it evaluates the cause.
+    /// `exc`. A call of a class and a builtin class create their object
+    /// here. A class of the program and a class value wait for
+    /// [`Self::raised_object`], as `do_raise` of CPython creates them after
+    /// it evaluates the cause. A builtin class runs no code of the program,
+    /// so the order does not show.
     fn raised(&self, exc: &ast::Expr, site: Site) -> Result<Raised, Error> {
         let refused = || unsupported(exc, "a raise of this exception");
         let call = match exc {

@@ -198,8 +198,8 @@ impl<'a> Lowering<'a, '_> {
             true => self.body(&t.body)?,
             false => vec![self.try_except(t)?],
         };
-        // The lowering refuses a bare `raise` in the `finally`, since the
-        // exception that it raises depends on how the body ended.
+        // A bare `raise` in the `finally` raises the exception that the
+        // program handles when the `finally` runs, as CPython does.
         let handlers = self.change_handlers(std::mem::take);
         let cleanup = self.body(&t.finalbody);
         self.change_handlers(|count| *count = handlers);
