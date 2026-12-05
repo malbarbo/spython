@@ -809,6 +809,40 @@ impl<'a> Lowering<'a, '_> {
         })
     }
 
+    /// The assignment of `value` to `link` of the exception of `attr`. The
+    /// value runs before the exception, as in CPython.
+    pub(super) fn assign_link(
+        &self,
+        attr: &ast::ExprAttribute,
+        link: Link,
+        value: Expr,
+    ) -> Result<Stmt, Error> {
+        let refused = || unsupported(attr, "an assignment of this value to this attribute");
+        let root = self.raisable();
+        let value = match (link, value.rep()) {
+            (Link::Suppress, Rep::Bool) => value,
+            (Link::Cause, Rep::None) => self
+                .coerce(value, Rep::ObjectOrNone(root))
+                .ok_or_else(refused)?,
+            (Link::Cause, Rep::Object(class) | Rep::ObjectOrNone(class))
+                if self.descends(class, root) =>
+            {
+                self.coerce(value, Rep::ObjectOrNone(root))
+                    .ok_or_else(refused)?
+            }
+            _ => return Err(refused()),
+        };
+        self.chained.set(true);
+        let mut stmts = Vec::new();
+        let value = read(self.hold(&mut stmts, value));
+        stmts.push(Stmt::SetLink {
+            exception: self.expr(&attr.value)?,
+            link,
+            value,
+        });
+        Ok(Stmt::Expr(Expr::block(stmts, Expr::None)))
+    }
+
     /// The `raise` of an exception of `class`, with `arg` as the text of its
     /// argument or without an argument, at `site`.
     pub(super) fn raise_stmt(&self, class: Class, arg: Option<Expr>, site: Site) -> Stmt {

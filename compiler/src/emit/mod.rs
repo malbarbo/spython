@@ -709,20 +709,24 @@ impl<'a> Emitter<'a> {
         let ty = layout.class(root);
         let (cause, suppress) = (layout.cause(root), layout.suppress(root));
         self.expr(f, exception);
-        let object = f.temp(ty.ref_to(true));
-        f.ins().local_tee(object);
-        self.expr(f, value);
         match link {
             Link::Cause => {
+                let object = f.temp(ty.ref_to(true));
+                f.ins().local_tee(object);
+                self.expr(f, value);
                 f.ins()
                     .struct_set(ty, cause)
                     .local_get(object)
                     .i32_const(1)
                     .struct_set(ty, suppress);
+                f.free(object);
             }
-            Link::Context | Link::Suppress => unreachable!("a write that the lowering refuses"),
+            Link::Suppress => {
+                self.expr(f, value);
+                f.ins().struct_set(ty, suppress);
+            }
+            Link::Context => unreachable!("a write that the lowering refuses"),
         }
-        f.free(object);
     }
 
     fn body(&mut self, f: &mut FuncState, body: &[Stmt]) {

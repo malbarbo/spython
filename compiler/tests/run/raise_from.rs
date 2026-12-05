@@ -3,7 +3,7 @@
 use indoc::indoc;
 
 use super::doctests::same_as_the_runner;
-use super::same_as_cpython;
+use super::{same_as_cpython, unsupported};
 
 #[test]
 fn a_raise_from_an_exception_writes_the_cause_first() {
@@ -314,5 +314,115 @@ fn a_program_reads_the_context_alone() {
                 print(repr(e.__context__))
                 int('y')
         "},
+    );
+}
+
+/// An assignment to `__cause__` sets the flag of `__suppress_context__`
+/// too, as `PyException_SetCause` of CPython does.
+#[test]
+fn an_assignment_to_the_cause_sets_the_flag() {
+    for (name, assign) in [
+        ("none", "e.__cause__ = None"),
+        ("other", "e.__cause__ = ValueError('other')"),
+        (
+            "unset",
+            "e.__cause__ = ValueError('other')\n    e.__suppress_context__ = False",
+        ),
+    ] {
+        same_as_cpython(
+            &format!("an_assignment_to_the_cause_sets_the_flag_{name}"),
+            &format!(
+                indoc! {"
+                    def show(e: BaseException) -> None:
+                        print(repr(e.__cause__), repr(e.__context__), e.__suppress_context__)
+
+
+                    try:
+                        int('x')
+                    except ValueError:
+                        e = KeyError('k')
+                        {}
+                        show(e)
+                        raise e
+                "},
+                assign
+            ),
+        );
+    }
+}
+
+/// The flag of `__suppress_context__` brings the context back after a
+/// `raise ... from None`.
+#[test]
+fn an_assignment_to_the_flag_brings_the_context_back() {
+    same_as_cpython(
+        "an_assignment_to_the_flag_brings_the_context_back",
+        indoc! {"
+            try:
+                try:
+                    int('x')
+                except ValueError:
+                    raise KeyError('k') from None
+            except KeyError as e:
+                print(e.__suppress_context__)
+                e.__suppress_context__ = False
+                raise
+        "},
+    );
+}
+
+/// A cause already in the chain ends it, and the context goes on when the
+/// flag says so.
+#[test]
+fn a_cause_in_the_chain_lets_the_context_go_on() {
+    same_as_cpython(
+        "a_cause_in_the_chain_lets_the_context_go_on",
+        indoc! {"
+            try:
+                int('x')
+            except ValueError:
+                e = KeyError('k')
+                e.__cause__ = e
+                e.__suppress_context__ = False
+                raise e
+        "},
+    );
+}
+
+/// The value of an assignment runs before the exception, as in CPython.
+#[test]
+fn an_assignment_to_a_link_runs_the_value_first() {
+    same_as_cpython(
+        "an_assignment_to_a_link_runs_the_value_first",
+        indoc! {"
+            def exception() -> KeyError:
+                print('exception')
+                return KeyError('k')
+
+
+            def cause() -> ValueError:
+                print('cause')
+                return ValueError('v')
+
+
+            def flag() -> bool:
+                print('flag')
+                return True
+
+
+            exception().__cause__ = cause()
+            exception().__suppress_context__ = flag()
+        "},
+    );
+}
+
+#[test]
+fn an_assignment_to_the_context_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            e = KeyError('k')
+            e.__context__ = ValueError('v')
+        "}),
+        "an assignment of this value to this attribute"
     );
 }

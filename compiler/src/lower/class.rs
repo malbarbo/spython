@@ -3431,6 +3431,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(types) = self.attribute_union(&attr.value, &attr.attr) {
             return self.assign_union_field(attr, value, types);
         }
+        if let Some(link) = self.link_of(&attr.value, &attr.attr) {
+            return self.assign_link(attr, link, value);
+        }
         if let Some(class) = self.property_class(attr) {
             // The value runs before the object, as in CPython.
             let mut stmts = Vec::new();
