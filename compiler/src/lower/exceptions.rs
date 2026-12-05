@@ -11,9 +11,8 @@ use super::class::{Method, generated_call, param, widen};
 use super::{HeldNode, Lowering, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::Link;
 use crate::ir::{
-    Binding, Check, ClassId, Expr, FuncId, LogicOp, Place, Raising, Rep, Site, Stmt, VarId,
+    Binding, Check, ClassId, Expr, FuncId, Link, LogicOp, Place, Raising, Rep, Site, Stmt, VarId,
 };
 
 impl<'a> Lowering<'a, '_> {
