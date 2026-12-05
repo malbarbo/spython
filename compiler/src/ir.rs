@@ -506,9 +506,7 @@ pub(crate) enum Stmt {
         value: Expr,
     },
     /// Sets the link of `exception`, an object of a class that descends
-    /// from the root of every exception, to the value. A cause sets the
-    /// flag of `__suppress_context__` too, as `PyException_SetCause` of
-    /// CPython does.
+    /// from the root of every exception, to the value.
     SetLink {
         exception: Expr,
         link: Link,

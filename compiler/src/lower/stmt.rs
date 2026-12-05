@@ -6,6 +6,7 @@ use ty_python_semantic::types::lowering::{Shape, declared_shape, expr_shape};
 
 use super::call::is_builtins;
 use super::class_value::Copies;
+use super::exceptions::set_cause;
 use super::flow::{Declared, imported_name, is_pattern};
 use super::special::is_not_implemented;
 use super::{
@@ -13,7 +14,7 @@ use super::{
 };
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{ArithOp, ClassId, CmpOp, Expr, FuncId, Link, Place, Rep, Site, Stmt};
+use crate::ir::{ArithOp, ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
 
 /// The modules that a program may import. No import runs code in the
 /// compiled program.
@@ -1077,12 +1078,9 @@ impl<'a> Lowering<'a, '_> {
         let value = self.raised_object(exc, raised)?;
         let object = self.hold(&mut stmts, value);
         let value = self.raised_value(cause, caused)?;
-        stmts.push(Stmt::SetLink {
-            exception: read(object),
-            link: Link::Cause,
-            value: (self.exception_or_none(value))
-                .ok_or_else(|| unsupported(cause, "a cause of this type"))?,
-        });
+        let value = (self.exception_or_none(value))
+            .ok_or_else(|| unsupported(cause, "a cause of this type"))?;
+        set_cause(&mut stmts, object, value);
         let value = Expr::block(stmts, read(object));
         Ok(Stmt::Raise { value, site })
     }

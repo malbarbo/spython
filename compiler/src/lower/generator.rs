@@ -10,11 +10,12 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::capture::{free_names_of_generator, free_names_of_lambda};
 use super::class::generated_call;
+use super::exceptions::set_cause;
 use super::flow::names_in;
 use super::{Lowering, Scope, ScopeCapture, Substitute, Vars, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{Captured, Expr, Link, Place, Rep, Site, Stmt};
+use crate::ir::{Captured, Expr, Place, Rep, Site, Stmt};
 
 /// What the function of a generator does with each value.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -228,18 +229,12 @@ impl Lowering<'_, '_> {
         let text = Expr::Str("generator raised StopIteration".to_owned());
         let class = self.exception_class(Class::RuntimeError);
         let error = self.hold(&mut raise, self.exception_object(class, Some(text), site));
-        raise.extend([
-            Stmt::SetLink {
-                exception: read(error),
-                link: Link::Cause,
-                value: (self.exception_or_none(Expr::Caught(root)))
-                    .expect("an exception as a cause"),
-            },
-            Stmt::Raise {
-                value: read(error),
-                site,
-            },
-        ]);
+        let caught = self.exception_or_none(Expr::Caught(root));
+        set_cause(&mut raise, error, caught.expect("an exception as a cause"));
+        raise.push(Stmt::Raise {
+            value: read(error),
+            site,
+        });
         let handler = vec![Stmt::If {
             cond: self.instance_of_class(stop, None),
             then: raise,

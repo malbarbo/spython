@@ -845,11 +845,17 @@ impl<'a> Lowering<'a, '_> {
         }
         let mut stmts = Vec::new();
         let value = read(self.hold(&mut stmts, value));
-        stmts.push(Stmt::SetLink {
-            exception: self.expr(&attr.value)?,
-            link,
-            value,
-        });
+        let exception = self.expr(&attr.value)?;
+        if link == Link::Cause {
+            let exception = self.hold(&mut stmts, exception);
+            set_cause(&mut stmts, exception, value);
+        } else {
+            stmts.push(Stmt::SetLink {
+                exception,
+                link,
+                value,
+            });
+        }
         Ok(Stmt::Expr(Expr::block(stmts, Expr::None)))
     }
 
@@ -895,4 +901,22 @@ fn refuse_keywords(call: &ast::ExprCall) -> Result<(), Error> {
 /// `false` otherwise.
 fn many_args(call: &ast::ExprCall) -> bool {
     call.arguments.args.len() > 1 || unpacks(call)
+}
+
+/// Sets the cause of the exception that `exception` holds to `value`, at
+/// the end of `stmts`, and sets `__suppress_context__`, as
+/// `PyException_SetCause` of CPython does.
+pub(super) fn set_cause(stmts: &mut Vec<Stmt>, exception: (Place, Rep), value: Expr) {
+    stmts.extend([
+        Stmt::SetLink {
+            exception: read(exception),
+            link: Link::Cause,
+            value,
+        },
+        Stmt::SetLink {
+            exception: read(exception),
+            link: Link::Suppress,
+            value: Expr::Bool(true),
+        },
+    ]);
 }

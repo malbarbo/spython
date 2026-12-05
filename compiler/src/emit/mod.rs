@@ -724,22 +724,9 @@ impl<'a> Emitter<'a> {
         let layout = self.reprs.layout();
         let ty = layout.class(root);
         let field = layout.link(root, link);
-        let suppress = (link == Link::Cause).then(|| layout.suppress(root));
         self.expr(f, exception);
-        let Some(suppress) = suppress else {
-            self.expr(f, value);
-            f.ins().struct_set(ty, field);
-            return;
-        };
-        let object = f.temp(ty.ref_to(true));
-        f.ins().local_tee(object);
         self.expr(f, value);
-        f.ins()
-            .struct_set(ty, field)
-            .local_get(object)
-            .i32_const(1)
-            .struct_set(ty, suppress);
-        f.free(object);
+        f.ins().struct_set(ty, field);
     }
 
     fn body(&mut self, f: &mut FuncState, body: &[Stmt]) {
