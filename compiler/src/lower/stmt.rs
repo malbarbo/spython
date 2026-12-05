@@ -1055,13 +1055,9 @@ impl<'a> Lowering<'a, '_> {
                 return Ok(Stmt::Reraise);
             }
             let text = Expr::Str("No active exception to reraise".to_owned());
-            let Stmt::Raise { value, site } =
-                self.raise_stmt(Class::RuntimeError, Some(text), site)
-            else {
-                unreachable!("raise_stmt gives a raise");
-            };
+            let class = self.exception_class(Class::RuntimeError);
             return Ok(Stmt::RaiseHandled {
-                missing: value,
+                missing: self.exception_object(class, Some(text), site),
                 site,
             });
         };
