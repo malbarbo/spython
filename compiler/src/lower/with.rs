@@ -5,7 +5,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
 use super::expr::truth;
-use super::{Lowering, read, unsupported};
+use super::{Lowering, read, read_held, unsupported};
 use crate::Error;
 use crate::ir::{Expr, Rep, Stmt};
 
@@ -50,15 +50,11 @@ impl<'a> Lowering<'a, '_> {
         }
         let manager = self.hold(&mut stmts, manager);
         let enter = self.call_special(node, "__enter__", vec![read(manager)], (&[0], &[]))?;
-        // A value of `None` has no rep for a hidden variable, so the target
-        // takes `None` itself.
         let value = match &item.optional_vars {
-            Some(target) if enter.rep() != Rep::None => {
-                Some((target, read(self.hold(&mut stmts, enter))))
-            }
-            target => {
+            Some(target) => Some((target, read_held(self.hold_value(&mut stmts, enter)))),
+            None => {
                 stmts.push(Stmt::Expr(enter));
-                target.as_ref().map(|target| (target, Expr::None))
+                None
             }
         };
         let hit = self.hidden_var(Rep::Bool);
