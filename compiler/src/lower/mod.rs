@@ -1117,8 +1117,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             for def in self.implementations(&bindings.defs) {
                 self.declare_func(def)?;
             }
-            for def in defs_within(&bindings.defs, &bindings.classes) {
-                nones.extend(self.declare_globals(def)?);
+            // The code of the module may read a global that a `def` assigns.
+            for inner in bindings_within(&bindings.defs, &bindings.classes) {
+                nones.extend(self.declare_bound(&inner, |name| inner.globals.contains(name))?);
             }
         } else {
             for def in self.implementations(&bindings.defs) {
@@ -1140,13 +1141,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         }
         Ok(())
-    }
-
-    /// Declares in the module each global that `def` assigns, since the
-    /// code of the module may read it.
-    fn declare_globals(&self, def: &'a ast::StmtFunctionDef) -> Result<Nones<'a>, Error> {
-        let bindings = Bindings::of(&def.body);
-        self.declare_bound(&bindings, |name: &str| bindings.globals.contains(name))
     }
 
     /// Declares each name that `bindings` binds and `keep` accepts.
@@ -3113,20 +3107,21 @@ impl Lowering<'_, '_> {
 /// The assignments of `None`, by the name of the variable and the value.
 type Nones<'a> = Vec<(&'a str, &'a ast::Expr)>;
 
-/// Each `def` of `defs` and of the bodies of `classes`, together with each
-/// `def` inside them, directly or not. A `global` of any of them names a
-/// variable of the module.
-fn defs_within<'a>(
+/// The bindings of the body of each `def` of `defs` and of the bodies of
+/// `classes`, and of each `def` inside them, directly or not. A `global` of
+/// any of them names a variable of the module.
+fn bindings_within<'a>(
     defs: &[&'a ast::StmtFunctionDef],
     classes: &[&'a ast::StmtClassDef],
-) -> Vec<&'a ast::StmtFunctionDef> {
+) -> Vec<Bindings<'a>> {
     let methods = (classes.iter())
         .flat_map(|class| (class.body.iter()).filter_map(ast::Stmt::as_function_def_stmt));
     let mut pending: Vec<_> = defs.iter().copied().chain(methods).collect();
     let mut all = Vec::new();
     while let Some(def) = pending.pop() {
-        pending.extend(Bindings::of(&def.body).defs);
-        all.push(def);
+        let bindings = Bindings::of(&def.body);
+        pending.extend(&bindings.defs);
+        all.push(bindings);
     }
     all
 }
