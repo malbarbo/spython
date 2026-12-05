@@ -11,7 +11,7 @@ from __spython_prelude__.intrinsics import arg_str, type_name
 class Raisable:
     """The root of every exception, which a program does not see. The compiler fills `args` with
     the positional arguments of the creation of an exception, as `BaseException_new` of CPython
-    does, and the creation calls no `__init__` of this module."""
+    does, and the creation calls no `__init__` of this class."""
 
     args: tuple[object, ...]
 
@@ -41,8 +41,9 @@ class GeneratorExit(BaseException):
 
 
 class SystemExit(BaseException):
-    """The exception that ends the program with the exit code of `code`. The compiler calls the
-    `__init__` after it fills `args`, as `SystemExit_init` of CPython runs."""
+    """The exception that ends the program with the exit code of `code`. The compiler calls this
+    `__init__` with the tuple of the arguments, as `SystemExit_init` of CPython runs, and it fills
+    `args` and `code`."""
 
     code: object
 
