@@ -42,11 +42,9 @@ impl<'a> Lowering<'a, '_> {
         let Some(class) = self.existing_copy(unit, "SystemExit") else {
             return Ok(None);
         };
-        let created: Vec<ClassId> = self.classes.borrow().instantiated.iter().copied().collect();
-        if !created
-            .into_iter()
-            .any(|object| self.descends(object, class))
-        {
+        let created =
+            (self.classes.borrow().instantiated.iter()).any(|&object| self.descends(object, class));
+        if !created {
             return Ok(None);
         }
         let code = self.prelude_named("exceptions", "exit_code")?;
