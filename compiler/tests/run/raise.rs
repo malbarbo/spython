@@ -242,3 +242,34 @@ fn an_attribute_on_another_line_has_the_range_of_its_name() {
         same_as_cpython(name, code);
     }
 }
+
+/// A raise of a call that gives a class raises an object of the class,
+/// made without arguments.
+#[test]
+fn a_raise_of_a_call_that_gives_a_class_creates_its_object() {
+    same_as_cpython(
+        "a_raise_of_a_call_that_gives_a_class_creates_its_object",
+        indoc! {"
+            class B(Exception):
+                def __init__(self) -> None:
+                    print('init B')
+                    super().__init__('b')
+
+
+            def g(builtin: bool) -> type[Exception]:
+                print('g')
+                return KeyError if builtin else B
+
+
+            try:
+                raise g(False)
+            except B as e:
+                print('caught', repr(e))
+            try:
+                raise g(True)
+            except KeyError as e:
+                print('caught', repr(e))
+            raise g(False)
+        "},
+    );
+}

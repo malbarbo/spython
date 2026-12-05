@@ -1105,9 +1105,9 @@ impl<'a> Lowering<'a, '_> {
             {
                 Raised::Class(class)
             }
-            (Some(Shape::Class(_) | Shape::SubclassOf(_)), None)
-                if let Some(found) = self.class_value_of(exc)
-                    && self.descends(found.0, self.raisable()) =>
+            // A class value, which a call may give too.
+            _ if let Some(found) = self.class_value_of(exc)
+                && self.descends(found.0, self.raisable()) =>
             {
                 Raised::Value(self.expr(exc)?, found)
             }
