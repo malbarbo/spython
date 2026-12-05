@@ -6,7 +6,9 @@
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_module_resolver::KnownModule;
-use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
+use ty_python_semantic::types::lowering::{
+    ClassId as CheckerClass, Shape, expr_shape, function_info,
+};
 
 use super::call::{is_builtins, is_module};
 use super::class::{generated_call, param, widen};
@@ -161,6 +163,12 @@ impl<'a> Lowering<'a, '_> {
         {
             return Ok(value);
         }
+        if let Rep::Object(class) = value.rep()
+            && self.program_method(class, "__iter__").is_some()
+        {
+            let it = self.special_unary_at(node, "__iter__", value, site)?;
+            return self.program_iter(node, class, it, site);
+        }
         if let Some(class) = self.flag_of(node) {
             return self.flag_iter(class, (value, node), site);
         }
@@ -231,6 +239,65 @@ impl<'a> Lowering<'a, '_> {
         };
         let func = func.ok_or_else(|| unsupported(node, "an iterable of this type"))?;
         Ok(self.call_own(func, value, Vec::new(), site))
+    }
+
+    /// The iterator of the prelude over `it`, what the `__iter__` of
+    /// `class`, a class of the program, gives for the value of `node`. An
+    /// object of a class of the program goes in a `NextIter`, which calls
+    /// its `__next__`, an iterator of the prelude stays, and a uniform value
+    /// of `Iterator` takes the iterator that the function of its type gives.
+    fn program_iter(
+        &self,
+        node: &ast::Expr,
+        class: ClassId,
+        it: Expr,
+        site: Site,
+    ) -> Result<Expr, Error> {
+        match it.rep() {
+            Rep::Object(iterator) if self.is_iterator(iterator) => Ok(it),
+            Rep::Object(iterator) if let Some(next) = self.program_method(iterator, "__next__") => {
+                let next = self.bind_method(it, iterator, next);
+                let class = self.prelude_class_named("iterators", "NextIter");
+                self.try_new_copy(class, vec![next], site)
+                    .map_err(|_| unsupported(node, "an iterable of this type"))
+            }
+            Rep::Uniform
+                if let Some(shape) = self.iter_shape(class)
+                    && let Some(structure) = self.structure_of(shape)
+                    && structure.kind == Kind::Iterator =>
+            {
+                Ok(self.structural_iter((node, structure), it, Method::Iter, site))
+            }
+            _ => Err(unsupported(node, "an iterable of this type")),
+        }
+    }
+
+    /// The type that the `__iter__` of `class`, a class of the program,
+    /// gives, and `None` when the checker gives it none.
+    fn iter_shape(&self, class: ClassId) -> Option<Shape> {
+        let method = self.program_method(class, "__iter__")?;
+        let model = self.funcs.borrow().get(method.func()).unit.model;
+        Some(function_info(model, method.def)?.ret)
+    }
+
+    /// The type of the items that a `for` takes from an object of `class`,
+    /// a class of the program with `__iter__`: what the `__next__` of the
+    /// iterator gives, or the items of an iterator of another type.
+    pub(super) fn program_item_shape(&self, class: &CheckerClass) -> Option<Shape> {
+        let class = *self.classes.borrow().ids.get(class)?;
+        let shape = self.iter_shape(class)?;
+        let iterator = match &shape {
+            Shape::Instance(iterator, _) => self.classes.borrow().ids.get(iterator).copied(),
+            _ => None,
+        };
+        let next = iterator.and_then(|iterator| self.program_method(iterator, "__next__"));
+        match next {
+            Some(next) => {
+                let model = self.funcs.borrow().get(next.func()).unit.model;
+                Some(function_info(model, next.def)?.ret)
+            }
+            None => self.item_shape(shape),
+        }
     }
 
     /// Returns `true` if `value` is an object of a class of the program

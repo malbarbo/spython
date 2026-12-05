@@ -172,7 +172,13 @@ impl Lowering<'_, '_> {
     /// The structural type of `node`, and `None` for a value of another
     /// type.
     pub(super) fn structure(&self, node: &ast::Expr) -> Option<Structure> {
-        let Shape::Instance(class, args) = expr_shape(self.model(), node)? else {
+        self.structure_of(expr_shape(self.model(), node)?)
+    }
+
+    /// The structural type of a value of `shape`, and `None` for another
+    /// type.
+    pub(super) fn structure_of(&self, shape: Shape) -> Option<Structure> {
+        let Shape::Instance(class, args) = shape else {
             return None;
         };
         let kind = self.structural_kind(&class)?;

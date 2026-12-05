@@ -654,3 +654,69 @@ class FilterTrue[T](Filter[T]):
             x = self.it.__next__()
             if bool(x):
                 return x
+
+
+class NextIter[T](Iter[T]):
+    """The iterator of a `for` and of a builtin over an object of the program, which gives what
+    `f`, the `__next__` of the object, gives. The program never sees it. The `__next__` of the
+    object may give items again after a `StopIteration`, so the iterator keeps no end."""
+
+    f: Callable[[], T]
+
+    def __init__(self, f: Callable[[], T]) -> None:
+        self.f = f
+
+    def next(self) -> tuple[bool, T]:
+        f = self.f
+        try:
+            return True, f()
+        except StopIteration:
+            return False, unset()
+
+    def __next__(self) -> T:
+        f = self.f
+        return f()
+
+
+def unpack_items[T](it: Iter[T], before: int, after: int, star: bool) -> list[T]:
+    """The items of `it` for an unpacking with `before` targets and no `*` target, or with
+    `before` targets, a `*` target and `after` targets when `star`, as `unpack_iterable` of
+    CPython 3.13 takes them. Without `*`, it takes one more item to check the count, and with
+    `*`, it takes every item."""
+    items: list[T] = []
+    while len(items) < before:
+        found, x = it.next()
+        if not found:
+            if star:
+                raise ValueError(
+                    "not enough values to unpack (expected at least "
+                    + str(before + after)
+                    + ", got "
+                    + str(len(items))
+                    + ")"
+                )
+            raise ValueError(
+                "not enough values to unpack (expected "
+                + str(before)
+                + ", got "
+                + str(len(items))
+                + ")"
+            )
+        items.append(x)
+    if not star:
+        if has_next(it):
+            raise ValueError("too many values to unpack (expected " + str(before) + ")")
+        return items
+    found, x = it.next()
+    while found:
+        items.append(x)
+        found, x = it.next()
+    if len(items) < before + after:
+        raise ValueError(
+            "not enough values to unpack (expected at least "
+            + str(before + after)
+            + ", got "
+            + str(len(items))
+            + ")"
+        )
+    return items

@@ -1428,7 +1428,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Shape::Str | Shape::StrLit(_) => Some(Shape::Str),
             Shape::Instance(class, args) => match self.structural_kind(&class) {
                 Some(kind) => structural::loop_item(kind, args),
-                None => self.iterator_item_shape(&class, args),
+                None => (self.iterator_item_shape(&class, args.clone()))
+                    .or_else(|| self.program_item_shape(&class)),
             },
             Shape::Union(shapes) => (shapes.into_iter())
                 .map(|shape| self.item_shape(shape))

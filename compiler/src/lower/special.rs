@@ -1310,6 +1310,23 @@ impl Lowering<'_, '_> {
         self.call_special(node, name, vec![operand], (&[0], &[]))
     }
 
+    /// [`Self::special_unary`] with the site `site` in place of the site
+    /// of `node`, for a builtin that calls the method for the code around
+    /// it, as `list` calls `__iter__`.
+    pub(super) fn special_unary_at(
+        &self,
+        node: &impl Ranged,
+        name: &str,
+        operand: Expr,
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let mut call = self.special_unary(node, name, operand)?;
+        if let Expr::Call { site: at, .. } = &mut call {
+            *at = Some(site);
+        }
+        Ok(call)
+    }
+
     /// The call of `func`, the method of an operator at `node`, with
     /// `object` as `self` and `other` as the other operand.
     fn call_operator(

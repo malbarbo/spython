@@ -353,8 +353,10 @@ fn shortest(name: &str, command: impl Fn() -> Command) -> Duration {
 /// [`STEPS`] items, [`TURNS`] calls of `sum` over a generator expression
 /// of three items, [`STEPS`] calls of `next` over a `map` next to a loop
 /// that takes one item of the `map` at a time, [`STEPS`] calls of `next`
-/// over an `Iterator` next to a loop over it, and [`STEPS`] calls of a
-/// method through a `Protocol`. The time of a run with no items or calls
+/// over an `Iterator` next to a loop over it, loops over two iterators of
+/// the program of [`STEPS`] items in all next to loops of a method that
+/// gives a flag, [`TURNS`] loops over an iterator of the program of three
+/// items, and [`STEPS`] calls of a method through a `Protocol`. The time of a run with no items or calls
 /// comes out of each.
 #[test]
 #[ignore = "a measure"]
@@ -419,6 +421,34 @@ fn measure_iterators() {
                 it: Iterator[int] = iter(list(range(n)))
                 for x in it:
                     total = x"},
+        ),
+        (
+            "loops over iterators of the program",
+            STEPS,
+            indoc! {"
+                for x in Up(n // 2):
+                    total = x
+                for x in Down(n // 2):
+                    total = x"},
+        ),
+        (
+            "loops of a method that gives a flag",
+            STEPS,
+            indoc! {"
+                up = Up(n // 2)
+                while up.step():
+                    total = up.i
+                down = Down(n // 2)
+                while down.step():
+                    total = down.n"},
+        ),
+        (
+            "short loops over an iterator of the program",
+            TURNS,
+            indoc! {"
+                for i in range(n):
+                    for x in Up(3):
+                        total = x"},
         ),
         (
             "calls through a protocol",
@@ -491,6 +521,52 @@ fn iterators_run(name: &str, body: &str, n: usize) -> (Duration, Duration) {
 
 
         shapes: list[Shape] = [Square(2), Rectangle(3)]
+
+
+        class Up:
+            i: int
+            n: int
+
+            def __init__(self, n: int) -> None:
+                self.i = 0
+                self.n = n
+
+            def __iter__(self) -> 'Up':
+                return self
+
+            def __next__(self) -> int:
+                if self.i >= self.n:
+                    raise StopIteration
+                self.i += 1
+                return self.i
+
+            def step(self) -> bool:
+                if self.i >= self.n:
+                    return False
+                self.i += 1
+                return True
+
+
+        class Down:
+            n: int
+
+            def __init__(self, n: int) -> None:
+                self.n = n
+
+            def __iter__(self) -> 'Down':
+                return self
+
+            def __next__(self) -> int:
+                if self.n <= 0:
+                    raise StopIteration
+                self.n -= 1
+                return self.n
+
+            def step(self) -> bool:
+                if self.n <= 0:
+                    return False
+                self.n -= 1
+                return True
 
 
         def run(n: int) -> int:

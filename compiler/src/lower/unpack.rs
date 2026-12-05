@@ -192,6 +192,14 @@ impl Lowering<'_, '_> {
         value: Expr,
         stmts: &mut Vec<Stmt>,
     ) -> Result<Vec<Expr>, Error> {
+        let mut value = value;
+        // An object of the program gives its items to a list, which takes
+        // the count as CPython takes it of an iterator.
+        if let Rep::Object(class) = value.rep()
+            && self.program_method(class, "__iter__").is_some()
+        {
+            value = self.program_items(target, value)?;
+        }
         let rep = value.rep();
         let fixed = self.tuple_object(rep);
         let sequence = match rep {
@@ -214,6 +222,20 @@ impl Lowering<'_, '_> {
             .into_iter()
             .map(|item| read_held(self.hold_value(stmts, item)))
             .collect())
+    }
+
+    /// The list of the items of `value`, an object of a class of the
+    /// program with `__iter__`, that `target` takes. A count of items that
+    /// does not fit the targets raises `ValueError` at `target`.
+    fn program_items(&self, target: &ast::Expr, value: Expr) -> Result<Expr, Error> {
+        let elts = pattern_elts(target);
+        let (before, after) = counts(elts);
+        let star = elts.iter().any(ast::Expr::is_starred_expr);
+        let site = self.site(target.range());
+        let it = self.iter_from(target, value, site)?;
+        let int = |n: usize| Expr::Int(i32::try_from(n).expect("fewer than 2^31 targets"));
+        let args = vec![it, int(before), int(after), Expr::Bool(star)];
+        self.module_call_at("iterators", target, "unpack_items", args, site)
     }
 
     /// `value` as the unpacking reads it, once for each item. A read of a

@@ -170,3 +170,159 @@ fn an_iterable_of_the_program_waits_for_its_arm() {
     assert_eq!(what, "an iterable whose items do not convert");
     assert_eq!(at, "it");
 }
+
+/// A `for` and each builtin that takes an iterable take an object of the
+/// program with `__iter__`, which may give another object with
+/// `__next__`, and a subclass takes the `__iter__` of its base.
+#[test]
+fn each_consumer_takes_an_iterable_of_the_program() {
+    same_as_cpython(
+        "each_consumer_takes_an_iterable_of_the_program",
+        &format!(
+            "{COUNT}{}",
+            indoc! {"
+
+
+                class Cursor:
+                    n: int
+
+                    def __init__(self) -> None:
+                        self.n = 0
+
+                    def __iter__(self) -> 'Cursor':
+                        return self
+
+                    def __next__(self) -> str:
+                        self.n += 1
+                        if self.n > 2:
+                            raise StopIteration
+                        return 'xy'[self.n - 1]
+
+
+                class Word:
+                    def __iter__(self) -> Cursor:
+                        print('iter')
+                        return Cursor()
+
+
+                class Up(Count):
+                    pass
+
+
+                for x in Count(2):
+                    print(x)
+                else:
+                    print('else')
+                for w in Word():
+                    print(w)
+                print(list(Count(3)), [x * 2 for x in Count(2)], sorted(Count(3), reverse=True))
+                print(sum(Count(4)), max(Count(3)), min(Count(3)), tuple(Count(2)), set(Count(2)))
+                print(list(enumerate(Count(2))), list(zip(Count(2), 'ab')), list(Up(2)))
+                print(list(map(str, Count(2))), list(filter(None, Count(2))), '-'.join(Word()))
+                print({c: 1 for c in Word()}, {x for x in Count(2)}, any(Count(1)), all(Count(0)))
+                print(list(x for x in Count(2)), dict(zip(Word(), Count(5))), *Count(3))
+                a, b = Count(2)
+                c, *ds = Word()
+                *es, f = Count(3)
+                print(a, b, c, ds, es, f, list(Letters('ab')))
+            "}
+        ),
+    );
+}
+
+/// An unpacking of an object of the program takes one item more than its
+/// targets to check the count, as CPython does for an iterator.
+#[test]
+fn an_unpacking_of_an_iterable_of_the_program_checks_the_count() {
+    for (name, line) in [
+        ("many", "a, b = Count(3)"),
+        ("few", "a, b, c = Count(2)"),
+        ("star", "a, *b, c, d = Count(2)"),
+        ("star_before", "a, b, c, *d = Count(2)"),
+    ] {
+        same_as_cpython(
+            &format!("an_unpacking_of_an_iterable_of_the_program_checks_the_count_{name}"),
+            &format!("{COUNT}\n\nc = Count(5)\nx, y = c\nprint(x, y, list(c))\n{line}\n"),
+        );
+    }
+}
+
+/// An exception of `__next__` other than `StopIteration` goes out of each
+/// consumer with the frames of CPython.
+#[test]
+fn an_exception_of_next_goes_out_of_each_consumer() {
+    for (name, line) in [
+        ("for", "for x in Bad():\n    pass"),
+        ("list", "list(Bad())"),
+        ("enumerate", "for i, x in enumerate(Bad()):\n    pass"),
+        ("unpack", "a, b = Bad()"),
+        ("print", "print(*Bad())"),
+        ("generator", "sum(x for x in Bad())"),
+        ("comprehension", "[x for x in Bad()]"),
+        ("iter", "for x in Wrap():\n    pass"),
+        ("list_iter", "list(Wrap())"),
+    ] {
+        same_as_cpython(
+            &format!("an_exception_of_next_goes_out_of_each_consumer_{name}"),
+            &format!(
+                "{}{line}\n",
+                indoc! {"
+                    class Bad:
+                        def __iter__(self) -> 'Bad':
+                            return self
+
+                        def __next__(self) -> int:
+                            raise ValueError('bad')
+
+
+                    class Wrap:
+                        def __iter__(self) -> Bad:
+                            raise KeyError('wrap')
+
+
+                "}
+            ),
+        );
+    }
+}
+
+/// The `__next__` of an object may give items again after a
+/// `StopIteration`, and each consumer calls it again, as CPython does. A
+/// subclass of `StopIteration` ends a `for` too, which leaves no context
+/// for a later exception.
+#[test]
+fn next_may_give_items_after_a_stop_iteration() {
+    same_as_cpython(
+        "next_may_give_items_after_a_stop_iteration",
+        indoc! {"
+            class Blink:
+                n: int
+
+                def __init__(self) -> None:
+                    self.n = 0
+
+                def __iter__(self) -> 'Blink':
+                    return self
+
+                def __next__(self) -> int:
+                    self.n += 1
+                    if self.n % 3 == 0:
+                        raise Done(self.n)
+                    return self.n
+
+
+            class Done(StopIteration):
+                pass
+
+
+            b = Blink()
+            print(list(b), list(b), list(enumerate(b)), list(zip(b, 'abc')), next(b, -1))
+            try:
+                for x in Blink():
+                    print(x)
+                raise ValueError('after')
+            except ValueError as e:
+                print(repr(e), repr(e.__context__))
+        "},
+    );
+}

@@ -689,7 +689,9 @@ impl<'a> Lowering<'a, '_> {
                 Rep::Object(class) => {
                     self.list_object(seq.rep()).is_none()
                         && self.tuple_copy(seq.rep()).is_none()
-                        && (self.is_iterator(class) || self.own_iter(class).is_some())
+                        && (self.is_iterator(class)
+                            || self.own_iter(class).is_some()
+                            || self.program_method(class, "__iter__").is_some())
                 }
                 Rep::Uniform => self.structure(iter).is_some(),
                 _ => false,
