@@ -6,7 +6,7 @@ use std::ops::Range;
 use ruff_db::files::File;
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
-use ty_module_resolver::{KnownModule, file_to_module};
+use ty_module_resolver::{KnownModule, Module, file_to_module};
 use ty_python_semantic::types::lowering::{
     ArgBinding, CallTarget, Shape, call_bindings, call_target, expr_shape, function_info,
 };
@@ -1628,14 +1628,17 @@ pub(super) fn is_builtins(db: &dyn Db, file: File) -> bool {
 /// Returns `true` if `file` is the module `_sitebuiltins` of typeshed,
 /// `false` otherwise.
 fn is_site_builtins(db: &dyn Db, file: File) -> bool {
-    let resolver_file = db.program_file(file).resolver_file(db);
-    file_to_module(db, resolver_file).is_some_and(|m| m.name(db).as_str() == "_sitebuiltins")
+    module_of(db, file).is_some_and(|m| m.name(db).as_str() == "_sitebuiltins")
 }
 
 /// Returns `true` if `file` is the module `known`, `false` otherwise.
 pub(super) fn is_module(db: &dyn Db, file: File, known: KnownModule) -> bool {
-    let resolver_file = db.program_file(file).resolver_file(db);
-    file_to_module(db, resolver_file).is_some_and(|m| m.is_known(db, known))
+    module_of(db, file).is_some_and(|m| m.is_known(db, known))
+}
+
+/// The module of `file`, if `file` is one.
+fn module_of(db: &dyn Db, file: File) -> Option<Module<'_>> {
+    file_to_module(db, db.program_file(file).resolver_file(db))
 }
 
 /// Returns `true` if a value of `shape` is a function or holds one in a
