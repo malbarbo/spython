@@ -232,7 +232,7 @@ impl Lowering<'_, '_> {
             Stmt::SetLink {
                 exception: read(error),
                 link: Link::Cause,
-                value: (self.coerce(Expr::Caught(root), Rep::ObjectOrNone(root)))
+                value: (self.exception_or_none(Expr::Caught(root)))
                     .expect("an exception as a cause"),
             },
             Stmt::Raise {

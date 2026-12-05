@@ -1076,18 +1076,12 @@ impl<'a> Lowering<'a, '_> {
         let caused = self.hold_raised(&mut stmts, caused);
         let value = self.raised_object(exc, raised)?;
         let object = self.hold(&mut stmts, value);
-        let refused = || unsupported(cause, "a cause of this type");
-        let root = self.raisable();
         let value = self.raised_value(cause, caused)?;
-        let value = match value.rep() {
-            Rep::None => value,
-            Rep::Object(class) | Rep::ObjectOrNone(class) if self.descends(class, root) => value,
-            _ => return Err(refused()),
-        };
         stmts.push(Stmt::SetLink {
             exception: read(object),
             link: Link::Cause,
-            value: (self.coerce(value, Rep::ObjectOrNone(root))).ok_or_else(refused)?,
+            value: (self.exception_or_none(value))
+                .ok_or_else(|| unsupported(cause, "a cause of this type"))?,
         });
         let value = Expr::block(stmts, read(object));
         Ok(Stmt::Raise { value, site })

@@ -811,6 +811,18 @@ impl<'a> Lowering<'a, '_> {
         })
     }
 
+    /// `value` as an exception or `None`, and `None` if `value` may be
+    /// something else.
+    pub(super) fn exception_or_none(&self, value: Expr) -> Option<Expr> {
+        let root = self.raisable();
+        match value.rep() {
+            Rep::None => {}
+            Rep::Object(class) | Rep::ObjectOrNone(class) if self.descends(class, root) => {}
+            _ => return None,
+        }
+        self.coerce(value, Rep::ObjectOrNone(root))
+    }
+
     /// The assignment of `value` to `link` of the exception of `attr`. The
     /// value runs before the exception, as in CPython.
     pub(super) fn assign_link(
@@ -820,19 +832,12 @@ impl<'a> Lowering<'a, '_> {
         value: Expr,
     ) -> Result<Stmt, Error> {
         let refused = || unsupported(attr, "an assignment of this value to this attribute");
-        let root = self.raisable();
         let value = match (link, value.rep()) {
             (Link::Suppress, Rep::Bool) => value,
-            (Link::Cause | Link::Context, Rep::None) => self
-                .coerce(value, Rep::ObjectOrNone(root))
-                .ok_or_else(refused)?,
-            (Link::Cause | Link::Context, Rep::Object(class) | Rep::ObjectOrNone(class))
-                if self.descends(class, root) =>
-            {
-                self.coerce(value, Rep::ObjectOrNone(root))
-                    .ok_or_else(refused)?
+            (Link::Suppress, _) => return Err(refused()),
+            (Link::Cause | Link::Context, _) => {
+                self.exception_or_none(value).ok_or_else(refused)?
             }
-            _ => return Err(refused()),
         };
         self.chained.set(true);
         if link == Link::Context {
