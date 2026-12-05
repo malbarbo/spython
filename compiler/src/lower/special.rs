@@ -1228,6 +1228,18 @@ impl Lowering<'_, '_> {
         self.call_special(sub, "__getitem__", vec![object, index], (&[0, 1], &ints))
     }
 
+    /// `del object[index]` of `target`, which calls `__delitem__` of the
+    /// class of the object.
+    pub(super) fn special_delitem(
+        &self,
+        target: &ast::ExprSubscript,
+        object: Expr,
+        index: Expr,
+    ) -> Result<Expr, Error> {
+        let ints = [false, self.is_int_only(&*target.slice)];
+        self.call_special(target, "__delitem__", vec![object, index], (&[0, 1], &ints))
+    }
+
     /// `object[index] = value` of `target`, which calls `__setitem__` of the
     /// class of the object. The value runs first, then the object and then
     /// the index, as in CPython.

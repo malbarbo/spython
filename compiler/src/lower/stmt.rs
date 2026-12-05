@@ -498,10 +498,7 @@ impl<'a> Lowering<'a, '_> {
                 true => self.int_value(index, &*target.slice)?,
                 false => index,
             };
-            let ints = [false, self.is_int_only(&*target.slice)];
-            let args = vec![object, index];
-            let call = self.call_special(target, "__delitem__", args, (&[0, 1], &ints))?;
-            Ok(Stmt::Expr(call))
+            self.special_delitem(target, object, index).map(Stmt::Expr)
         })
     }
 
