@@ -267,9 +267,7 @@ impl<'a> Lowering<'a, '_> {
                 Err(unsupported(call, what))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let ret = self
-            .value_rep(expr_shape(self.model(), call))
-            .ok_or_else(|| unsupported(call, "a value of this type"))?;
+        let ret = self.result_rep(call)?;
         let nodes: Vec<&ast::Expr> = call.arguments.args.iter().collect();
         let (args, held) = self.protocol_operands(vec![receiver], &nodes)?;
         let (owned, attr) = (call.clone(), attr.clone());
@@ -291,6 +289,13 @@ impl<'a> Lowering<'a, '_> {
                 this.substituting(&owned, &held, || this.method_call_on(&owned, &attr, object))
             },
         )
+    }
+
+    /// The rep of the result of `node`, an operation on a value of a
+    /// protocol, by the type that the checker gives it.
+    pub(super) fn result_rep<T: HasType + Ranged>(&self, node: &T) -> Result<Rep, Error> {
+        self.value_rep(expr_shape(self.model(), node))
+            .ok_or_else(|| unsupported(node, "a value of this type"))
     }
 
     /// The protocol of the program of `value`, the lowered `node`, when it
