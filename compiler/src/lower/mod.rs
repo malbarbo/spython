@@ -2251,9 +2251,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         values: [(Expr, Vec<Rep>); N],
         arm: &dyn Fn([Expr; N]) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
-        let ret = self
-            .value_rep(expr_shape(self.model(), node))
-            .ok_or_else(|| unsupported(node, "a value of this type"))?;
+        let ret = self.result_rep(node)?;
         self.by_reps(values, &|values| {
             let value = arm(values)?;
             self.coerce(value, ret)

@@ -288,8 +288,8 @@ impl<'a> Lowering<'a, '_> {
         )
     }
 
-    /// The rep of the result of `node`, an operation on a value of a
-    /// protocol, by the type that the checker gives it.
+    /// The rep of the value of `node` by the type that the checker gives
+    /// it, which an operation that tests the type of its operands gives.
     pub(super) fn result_rep<T: HasType + Ranged>(&self, node: &T) -> Result<Rep, Error> {
         self.value_rep(expr_shape(self.model(), node))
             .ok_or_else(|| unsupported(node, "a value of this type"))

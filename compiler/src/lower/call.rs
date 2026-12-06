@@ -266,9 +266,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     "a call of a value of a Protocol with these arguments",
                 ));
             }
-            let ret = self
-                .value_rep(expr_shape(self.model(), call))
-                .ok_or_else(|| unsupported(call, "a value of this type"))?;
+            let ret = self.result_rep(call)?;
             let nodes: Vec<&ast::Expr> = call.arguments.args.iter().collect();
             let (args, held) = self.protocol_operands(vec![callee], &nodes)?;
             let owned = call.clone();
