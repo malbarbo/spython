@@ -12,7 +12,6 @@ use ty_python_semantic::types::lowering::{
 
 use super::call::{is_builtins, is_module};
 use super::class::{generated_call, param, widen};
-use super::protocol::BUILTIN_REFUSAL;
 use super::structural::{Kind, Method, loop_item};
 use super::{Lowering, read, read_held, unsupported};
 use crate::Error;
@@ -200,13 +199,9 @@ impl<'a> Lowering<'a, '_> {
         if let Some(protocol) = self.protocol_value(&value, node) {
             let (owned, node) = (call.clone(), node.clone());
             let args = (vec![value], 0, ret);
-            return self.protocol_op(
-                call,
-                &protocol,
-                args,
-                BUILTIN_REFUSAL,
-                move |this, mut ops| this.iter_value(&owned, &node, ops.swap_remove(0), ret),
-            );
+            return self.protocol_op(call, &protocol, args, move |this, mut ops| {
+                this.iter_value(&owned, &node, ops.swap_remove(0), ret)
+            });
         }
         self.iter_value(call, node, value, ret)
     }
@@ -345,19 +340,13 @@ impl<'a> Lowering<'a, '_> {
         let ret = Rep::Object(self.prelude_class_named("iterators", "Iter"));
         let owned = node.clone();
         let args = (vec![value], 0, ret);
-        self.protocol_op(
-            node,
-            &protocol,
-            args,
-            BUILTIN_REFUSAL,
-            move |this, mut ops| {
-                let object = ops.swap_remove(0);
-                match hinted {
-                    true => this.iter_hinted(&owned, object, site),
-                    false => this.iter_from(&owned, object, site),
-                }
-            },
-        )
+        self.protocol_op(node, &protocol, args, move |this, mut ops| {
+            let object = ops.swap_remove(0);
+            match hinted {
+                true => this.iter_hinted(&owned, object, site),
+                false => this.iter_from(&owned, object, site),
+            }
+        })
     }
 
     /// The iterator of the prelude over `it`, what the `__iter__` of
@@ -537,13 +526,9 @@ impl<'a> Lowering<'a, '_> {
             let next = |value| {
                 let owned = call.clone();
                 let args = (vec![value], 0, ret);
-                self.protocol_op(
-                    call,
-                    &protocol,
-                    args,
-                    BUILTIN_REFUSAL,
-                    move |this, mut ops| this.next_of(&owned, ops.swap_remove(0), ret),
-                )
+                self.protocol_op(call, &protocol, args, move |this, mut ops| {
+                    this.next_of(&owned, ops.swap_remove(0), ret)
+                })
             };
             return match default {
                 None => next(value),

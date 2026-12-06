@@ -16,7 +16,6 @@ use super::binding::unpacks;
 use super::class::{generated_call, param};
 use super::expr::float_value;
 use super::iterators::builtin_collection;
-use super::protocol::BUILTIN_REFUSAL;
 use super::structural::Method;
 use super::{Fill, Lowering, Sig, Unit, bound_param, params_of, read, read_held, unsupported};
 use crate::Error;
@@ -881,13 +880,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(protocol) = self.protocol_value(&operand, arg) {
             let (owned, arg) = (call.clone(), arg.clone());
             let args = (vec![operand], 0, Rep::Int);
-            return self.protocol_op(
-                call,
-                &protocol,
-                args,
-                BUILTIN_REFUSAL,
-                move |this, mut ops| this.len_of(&owned, &arg, ops.swap_remove(0)),
-            );
+            return self.protocol_op(call, &protocol, args, move |this, mut ops| {
+                this.len_of(&owned, &arg, ops.swap_remove(0))
+            });
         }
         self.len_of(call, arg, operand)
     }

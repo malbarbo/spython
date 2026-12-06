@@ -8,7 +8,6 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 use super::class::{generated_call, widen};
 use super::class_value::TYPE_FIELDS;
 use super::generator::Consume;
-use super::protocol::BUILTIN_REFUSAL;
 use super::set::Other;
 use super::structural::{Kind, Method, Structure};
 use super::{Lowering, Substitute, read, read_held, unsupported};
@@ -391,7 +390,6 @@ impl<'a> Lowering<'a, '_> {
                         expr,
                         &protocol,
                         (args, 0, ret),
-                        BUILTIN_REFUSAL,
                         move |this, mut ops| {
                             let ast::Expr::Subscript(sub) = &owned else {
                                 unreachable!("a subscript");
@@ -2173,7 +2171,7 @@ impl<'a> Lowering<'a, '_> {
         if let Some(protocol) = self.protocol_value(&s, right) {
             let (owned, left, right) = (c.clone(), left.clone(), right.clone());
             let args = (vec![sub, s], 1, Rep::Bool);
-            return self.protocol_op(c, &protocol, args, BUILTIN_REFUSAL, move |this, ops| {
+            return self.protocol_op(c, &protocol, args, move |this, ops| {
                 let [sub, s] = <[Expr; 2]>::try_from(ops).ok().expect("two operands");
                 this.contains(&owned, (sub, &left), (s, &right))
             });
@@ -2779,7 +2777,6 @@ impl<'a> Lowering<'a, '_> {
                 u,
                 &protocol,
                 (vec![lowered], 0, ret),
-                BUILTIN_REFUSAL,
                 move |this, mut operands| this.unary_on(&owned, operands.remove(0)),
             );
         }

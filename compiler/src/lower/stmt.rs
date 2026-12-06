@@ -9,7 +9,6 @@ use super::class_value::Copies;
 use super::exceptions::set_cause;
 use super::expr::index_nodes;
 use super::flow::{Declared, imported_name, is_pattern};
-use super::protocol::BUILTIN_REFUSAL;
 use super::special::is_not_implemented;
 use super::{
     HeldNode, Lowering, Substitute, dict_part, func_params, params_of, read, read_held, unsupported,
@@ -488,7 +487,6 @@ impl<'a> Lowering<'a, '_> {
                     target,
                     &protocol,
                     (args, 0, Rep::None),
-                    BUILTIN_REFUSAL,
                     move |this, mut ops| {
                         let object = ops.swap_remove(0);
                         this.substituting(&owned, &held, || {
@@ -840,7 +838,6 @@ impl<'a> Lowering<'a, '_> {
                     target,
                     &protocol,
                     (args, 1, Rep::None),
-                    BUILTIN_REFUSAL,
                     move |this, mut ops| {
                         let container = ops.remove(1);
                         let value = ops.remove(0);

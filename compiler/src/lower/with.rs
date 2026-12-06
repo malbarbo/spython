@@ -4,7 +4,6 @@
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
-use super::protocol::BUILTIN_REFUSAL;
 use super::{Lowering, read, read_held, unsupported};
 use crate::Error;
 use crate::ir::{Expr, Rep, Stmt};
@@ -66,19 +65,13 @@ impl<'a> Lowering<'a, '_> {
                 );
             };
             let owned = node.clone();
-            self.protocol_op(
-                node,
-                protocol,
-                (args, 0, ret),
-                BUILTIN_REFUSAL,
-                move |this, args| {
-                    then(
-                        this,
-                        this.call_special(&owned, name, args, (params, &[]))?,
-                        &owned,
-                    )
-                },
-            )
+            self.protocol_op(node, protocol, (args, 0, ret), move |this, args| {
+                then(
+                    this,
+                    this.call_special(&owned, name, args, (params, &[]))?,
+                    &owned,
+                )
+            })
         };
         let enter = call(
             "__enter__",

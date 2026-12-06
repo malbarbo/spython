@@ -20,10 +20,9 @@ use crate::Error;
 use crate::cpython::{Class, names};
 use crate::ir::{ClassId, Expr, FuncTypeId, Place, Rep, Site, Stmt, VarId};
 
-/// The refusal of an operation on a value of a protocol, when a copy of the
-/// prelude or a builtin type does not lower it.
-pub(super) const BUILTIN_REFUSAL: &str =
-    "this operation of a Protocol on a value of a builtin type";
+/// The refusal of an operation on a value of a protocol, when the value may
+/// be of a builtin type that the compiler does not take there.
+const BUILTIN_REFUSAL: &str = "this operation of a Protocol on a value of a builtin type";
 
 /// A class of `Protocol` of the program.
 pub(super) struct Protocol<'a> {
@@ -265,11 +264,11 @@ impl<'a> Lowering<'a, '_> {
         args.insert(0, receiver);
         let (call, attr) = (call.clone(), attr.clone());
         let refusal = "a call of this method of a Protocol on a value of a builtin type";
-        self.protocol_op(
+        self.protocol_op_with(
             &call.clone(),
             protocol,
             (args, 0, ret),
-            refusal,
+            (refusal, None),
             move |this, mut operands| {
                 let object = operands.swap_remove(0);
                 let method = (object.rep().class())
@@ -342,7 +341,6 @@ impl<'a> Lowering<'a, '_> {
             node,
             &protocol,
             (vec![left, right], at, ret),
-            BUILTIN_REFUSAL,
             move |this, operands| {
                 let Ok([left, right]) = <[Expr; 2]>::try_from(operands) else {
                     unreachable!("an operator has two operands");
@@ -503,18 +501,17 @@ impl<'a> Lowering<'a, '_> {
     /// of the program, each copy of the prelude and each builtin type whose
     /// values may be values of the protocol, since a copy that the lowering
     /// makes later may be one. `arm` takes the operands with the value of
-    /// the arm at `at`, and an operand of `None` as `None`. An arm that does
-    /// not lower refuses the program at `node`, with `refusal` for a copy
-    /// or a builtin type.
+    /// the arm at `at`, and an operand of `None` as `None`. An arm of a
+    /// class of the program that does not lower refuses the program at
+    /// `node`, and an arm of another type stops the program with a `Limit`.
     pub(super) fn protocol_op(
         &self,
         node: &impl Ranged,
         protocol: &CheckerClass,
         operands: (Vec<Expr>, usize, Rep),
-        refusal: &'static str,
         arm: impl Fn(&Self, Vec<Expr>) -> Result<Expr, Error> + 'a,
     ) -> Result<Expr, Error> {
-        self.protocol_op_with(node, protocol, operands, (refusal, None), arm)
+        self.protocol_op_with(node, protocol, operands, (BUILTIN_REFUSAL, None), arm)
     }
 
     /// [`Self::protocol_op`] of a call with `given` arguments, when it is
