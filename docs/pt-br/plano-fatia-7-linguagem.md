@@ -4820,11 +4820,16 @@ gerada que chama o `next` dentro de um `try` e dá o default para um
 porque o `extend` do prelude só aceita uma lista, como já acontecia com
 `xs.extend(range(3))`, e o `xs += 'ab'` tem o mesmo limite.
 
-A chamada de um método de um protocolo usa o `late_call_in_scope`, uma
-função gerada com escopo próprio, cujas variáveis escondidas são locais
-dela. Uma cópia do prelude ganha um braço quando o tipo do CPython tem
-cada método do protocolo, pelas tabelas de atributos de `names.rs`, e o
-enum `CopyKind` dá o tipo builtin de cada cópia. O `holds_any_class` não
+A chamada de um método de um protocolo usa uma função tardia com escopo
+próprio, cujas variáveis escondidas são locais dela, e na revisão toda
+função tardia passou a ter escopo próprio. Uma cópia do prelude ganha um
+braço quando o tipo do CPython tem cada método do protocolo, pelas
+tabelas de atributos de `names.rs`, e o enum `CopyKind` dá o tipo
+builtin de cada cópia. Uma tabela junta vários tipos do CPython, como o
+`type` com o `EnumType` e todas as exceções, e o prelude não tem todo
+método do CPython, como o `add_note`. Por isso o braço de uma cópia que
+não baixa para o programa quando roda, com um `Limit`, em vez de recusar
+o programa. O `holds_any_class` não
 mudou, porque já contava as cópias. O `hash(p)` passou a valer no commit
 13, como o de um valor de tipo desconhecido, e o `is` entre dois valores
 de um protocolo que um `int` satisfaz não tem teste, porque o checker já
