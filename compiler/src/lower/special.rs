@@ -650,8 +650,9 @@ impl Lowering<'_, '_> {
     /// The arms of an order `x.method(y)` where `x`, of the first of
     /// `reps`, may be an object of `classes`, and `y` an object of
     /// `others`, in a function of two operands. Two lists compare by their
-    /// items, and so do two tuples, each as a tuple of variable length.
-    /// Another pair falls through the arms.
+    /// items, and so do two tuples, each as a tuple of variable length, and
+    /// a `set` and a `frozenset` of the same items. Another pair falls
+    /// through the arms.
     fn sequence_order(
         &self,
         node: &impl Ranged,
@@ -662,9 +663,10 @@ impl Lowering<'_, '_> {
         let Some(cmp) = order_cmp(op, side) else {
             return Ok(Vec::new());
         };
+        let method = order_methods(cmp).expect("an order").0;
         // The function of the prelude has the name of the method, as `lt`
         // for `__lt__`.
-        let name = order_methods(cmp).expect("an order").0.trim_matches('_');
+        let name = method.trim_matches('_');
         let exact = |i: usize, class: ClassId| Expr::AsExact {
             value: Box::new(operand_param(reps, i)),
             class,
@@ -678,6 +680,13 @@ impl Lowering<'_, '_> {
                 let args = vec![exact(0, class), exact(1, class)];
                 let value = self.list_call_at(node, name, args, Site::NONE)?;
                 then.push((class, vec![Stmt::Return(Some(uniform(value)))]));
+            }
+            for &other in others {
+                if let Some(set) = self.mixed_sets([Rep::Object(class), Rep::Object(other)]) {
+                    let operands = [exact(0, class), exact(1, other)];
+                    let value = self.mixed_set_order(method, operands, set, Site::NONE);
+                    then.push((other, vec![Stmt::Return(Some(uniform(value)))]));
+                }
             }
             if self.is_tuple_like(class) {
                 for &other in others.iter().filter(|other| self.is_tuple_like(**other)) {

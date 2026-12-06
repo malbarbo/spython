@@ -619,6 +619,24 @@ fn the_comparisons_of_sets_run_as_cpython_does() {
     );
 }
 
+/// A `set` and a `frozenset` held as values of a union compare as
+/// subsets, as `sorted` and `max` find them.
+#[test]
+fn a_set_and_a_frozenset_of_a_union_compare_as_subsets() {
+    same_as_cpython(
+        "a_set_and_a_frozenset_of_a_union_compare_as_subsets",
+        indoc! {"
+            xs: list[set[int] | frozenset[int]] = [frozenset([1, 2]), {1}, frozenset([1]), {1, 2, 3}]
+            print(sorted(xs))
+            a = xs[0]
+            b = xs[1]
+            print(a < b, b < a, a <= b, b >= a, a > b)
+            ys: list[frozenset[int] | set[int]] = [{1}, frozenset([1]), {2}]
+            print(max(ys), min(ys))
+        "},
+    );
+}
+
 /// The item of the `set` on the left is on the left of `==` when a
 /// comparison of `set`s looks for it in the other one.
 #[test]
