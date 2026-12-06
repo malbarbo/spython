@@ -16,7 +16,7 @@ use ty_python_semantic::types::lowering::{
 use super::class::{MethodKind, param, try_switch};
 use super::special::{OPERATORS, Op, arith_methods, inplace_method, operator_symbol};
 use super::tuple::is_literal;
-use super::{HeldNode, Lowering, params_of, read_held, unsupported};
+use super::{HeldNode, Lowering, Unit, params_of, read_held, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names};
 use crate::ir::{ClassId, Expr, FuncTypeId, Place, Rep, Site, Stmt, VarId};
@@ -26,7 +26,9 @@ use crate::ir::{ClassId, Expr, FuncTypeId, Place, Rep, Site, Stmt, VarId};
 const BUILTIN_REFUSAL: &str = "this operation of a Protocol on a value of a builtin type";
 
 /// A class of `Protocol` of the program.
-pub(super) struct Protocol<'a> {
+pub(super) struct Protocol<'a, 'db> {
+    /// The file of `def`.
+    unit: &'a Unit<'a, 'db>,
     pub def: &'a ast::StmtClassDef,
     /// The class that the checker gives the protocol.
     pub class: CheckerClass,
@@ -43,7 +45,7 @@ pub(super) struct Protocol<'a> {
     kinds: Vec<CopyKind>,
 }
 
-impl<'a> Lowering<'a, '_> {
+impl<'a, 'db> Lowering<'a, 'db> {
     /// Returns `true` if `def` names `Protocol` of `typing` among its
     /// bases, `false` otherwise.
     pub(super) fn is_protocol_def(&self, def: &ast::StmtClassDef) -> bool {
@@ -138,6 +140,7 @@ impl<'a> Lowering<'a, '_> {
         let mut builtins = builtins_satisfying(self.model(), def);
         builtins.sort_by_key(|builtin| *builtin != Builtin::Bool);
         self.protocols.borrow_mut().push(Protocol {
+            unit: self.unit.get(),
             def,
             class,
             satisfying: OnceCell::new(),
@@ -773,11 +776,12 @@ impl<'a> Lowering<'a, '_> {
             return None;
         }
         let iter = self.with_protocol(class, |p| {
-            (p.def.body.iter())
+            let iter = (p.def.body.iter())
                 .filter_map(ast::Stmt::as_function_def_stmt)
-                .find(|method| method.name.as_str() == "__iter__")
+                .find(|method| method.name.as_str() == "__iter__")?;
+            function_info(p.unit.model, iter)
         })?;
-        self.item_shape(function_info(self.model(), iter)?.ret)
+        self.item_shape(iter.ret)
     }
 
     /// Returns `true` if `protocol` declares the method `name`, `false`
@@ -787,7 +791,7 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// What `f` gives for the protocol of the program of `class`.
-    fn with_protocol<T>(&self, class: &CheckerClass, f: impl FnOnce(&Protocol<'a>) -> T) -> T {
+    fn with_protocol<T>(&self, class: &CheckerClass, f: impl FnOnce(&Protocol<'a, 'db>) -> T) -> T {
         let protocols = self.protocols.borrow();
         f((protocols.iter())
             .find(|p| p.class == *class)

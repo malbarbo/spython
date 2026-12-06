@@ -370,11 +370,15 @@ impl<'a, 'db> Unit<'a, 'db> {
         }
     }
 
-    /// `name`, a name of the module, with the name of the module before
-    /// it.
+    /// The name of the module.
+    fn name(&self) -> &'a str {
+        let (Module::Program(name) | Module::Prelude(name)) = self.module;
+        name
+    }
+
+    /// `name`, a name of the module, after the name of the module.
     fn qualified(&self, name: &str) -> String {
-        let (Module::Program(module) | Module::Prelude(module)) = self.module;
-        format!("{module}.{name}")
+        format!("{}.{name}", self.name())
     }
 }
 
@@ -506,7 +510,7 @@ struct Lowering<'a, 'db> {
     funcs: RefCell<Funcs<'a, 'db>>,
     /// The names that the imports bind.
     imports: RefCell<Vec<Import>>,
-    classes: RefCell<Classes<'a>>,
+    classes: RefCell<Classes<'a, 'db>>,
     arrays: RefCell<Arrays>,
     func_types: RefCell<FuncTypes>,
     /// The function that gives the value of each function of the module
@@ -580,7 +584,7 @@ struct Lowering<'a, 'db> {
     /// The functions that call a method on a value of a structural type.
     structurals: RefCell<Vec<structural::Structural>>,
     /// The protocols of the program, in the order of their statements.
-    protocols: RefCell<Vec<protocol::Protocol<'a>>>,
+    protocols: RefCell<Vec<protocol::Protocol<'a, 'db>>>,
     /// The rep of each type variable of the copy of a generic function of
     /// the prelude whose signature or body the lowering is in.
     types: RefCell<Vec<(String, TypeArg)>>,

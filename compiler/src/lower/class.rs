@@ -14,6 +14,7 @@ use ruff_python_ast::statement_visitor::StatementVisitor;
 use ruff_python_ast::visitor::{Visitor, walk_expr};
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use ty_module_resolver::KnownModule;
+use ty_python_semantic::SemanticModel;
 use ty_python_semantic::types::KnownClass;
 use ty_python_semantic::types::lowering::{
     ArgBinding, ClassId as CheckerClass, ClassInfo, Shape, call_bindings, class_info,
@@ -49,10 +50,10 @@ use crate::ir::{
 
 /// The classes of the module.
 #[derive(Default)]
-pub(super) struct Classes<'a> {
+pub(super) struct Classes<'a, 'db> {
     /// The class of each class of the checker.
     pub ids: HashMap<CheckerClass, ClassId>,
-    pub list: Vec<Declared<'a>>,
+    pub list: Vec<Declared<'a, 'db>>,
     /// `true` once the program declares a dataclass with `eq`, without
     /// which no object compares by the `__eq__` of a decorator.
     pub eq_dataclasses: bool,
@@ -189,12 +190,12 @@ pub(super) struct Slot {
     made: Option<Vec<ClassId>>,
 }
 
-impl<'a> Classes<'a> {
-    pub fn get(&self, id: ClassId) -> &Declared<'a> {
+impl<'a, 'db> Classes<'a, 'db> {
+    pub fn get(&self, id: ClassId) -> &Declared<'a, 'db> {
         self.list.get(id.index()).expect("a class of the module")
     }
 
-    pub fn get_mut(&mut self, id: ClassId) -> &mut Declared<'a> {
+    pub fn get_mut(&mut self, id: ClassId) -> &mut Declared<'a, 'db> {
         self.list
             .get_mut(id.index())
             .expect("a class of the module")
@@ -474,11 +475,12 @@ impl<'a> Classes<'a> {
             let literals: Vec<Vec<Literal>> = (objects.classes.iter())
                 .map(|class| {
                     // Only a copy of a class of `exceptions.py` has an object.
-                    let module = match self.get(*class).copy {
+                    let declared = self.get(*class);
+                    let module = match declared.copy {
                         Some(_) => "builtins",
-                        None => "__main__",
+                        None => declared.unit().name(),
                     };
-                    object_literals(*class, self.get(*class).name(), module)
+                    object_literals(*class, declared.name(), module)
                 })
                 .collect();
             (objects.type_class, literals)
@@ -565,10 +567,12 @@ impl<'a> Classes<'a> {
 type Checked = Vec<(String, Shape)>;
 
 /// A class of the module, with what the lowering knows of it.
-pub(super) struct Declared<'a> {
+pub(super) struct Declared<'a, 'db> {
     /// The `class` statement of the class, and `None` for the class of a
     /// tuple, which the compiler makes.
     pub statement: Option<&'a ast::StmtClassDef>,
+    /// The file of `statement`.
+    pub unit: Option<&'a Unit<'a, 'db>>,
     /// `true` when the program asks which globals got a value first.
     pub ordered: bool,
     pub kind: Kind,
@@ -672,12 +676,13 @@ pub(super) struct Declared<'a> {
     pub copy: Option<ClassCopy>,
 }
 
-impl Declared<'_> {
+impl Declared<'_, '_> {
     /// A class of `kind` with `fields`, without a statement, a base, a
     /// method or a function of the compiler yet.
     fn new(kind: Kind, fields: Vec<(String, Rep)>) -> Self {
         Declared {
             statement: None,
+            unit: None,
             ordered: false,
             kind,
             base: None,
@@ -839,7 +844,7 @@ pub(super) struct ClassCopy {
     pub extended: bool,
 }
 
-impl<'a> Declared<'a> {
+impl<'a, 'db> Declared<'a, 'db> {
     /// Returns `true` if the class is an `Enum` with `__init__`, which may
     /// give each member fields after the name and the value, `false`
     /// otherwise.
@@ -851,6 +856,16 @@ impl<'a> Declared<'a> {
     /// The `class` statement of a class that is not the class of a tuple.
     pub fn def(&self) -> &'a ast::StmtClassDef {
         self.statement.expect("a class with a class statement")
+    }
+
+    /// The file of a class that is not the class of a tuple.
+    pub fn unit(&self) -> &'a Unit<'a, 'db> {
+        self.unit.expect("a class with a class statement")
+    }
+
+    /// The name of a class of the program after the name of its module.
+    pub fn full_name(&self) -> String {
+        self.unit().qualified(self.name())
     }
 
     /// The name of the class, which is `tuple` for the class of a tuple.
@@ -1205,6 +1220,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let id = ClassId::new(classes.list.len());
         classes.list.push(Declared {
             statement: Some(def),
+            unit: Some(self.unit.get()),
             flag,
             base,
             init_escapes,
@@ -1322,7 +1338,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// declares with `fields`.
     fn member_base(
         &self,
-        slot: for<'c> fn(&'c mut Classes<'a>) -> &'c mut Option<ClassId>,
+        slot: for<'c> fn(&'c mut Classes<'a, 'db>) -> &'c mut Option<ClassId>,
         fields: Vec<(String, Rep)>,
     ) -> ClassId {
         let mut classes = self.classes.borrow_mut();
@@ -1434,6 +1450,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let id = ClassId::new(classes.list.len());
         classes.list.push(Declared {
             statement: Some(def),
+            unit: Some(unit),
             base,
             checked,
             shapes,
@@ -1784,17 +1801,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let defs: Vec<_> = {
             let classes = self.classes.borrow();
             (classes.chain(class))
-                .map(|class| classes.get(class).statement)
+                .map(|class| {
+                    let declared = classes.get(class);
+                    Some((declared.unit?, declared.statement?))
+                })
                 .collect::<Option<_>>()
                 .unwrap_or_default()
         };
-        if defs.is_empty() || defs.iter().any(|def| body_attribute(def, name).is_some()) {
+        if defs.is_empty() || (defs.iter()).any(|(_, def)| body_attribute(def, name).is_some()) {
             return Ok(None);
         }
-        let Some(node) = (defs.iter()).find_map(|def| find_annotation(def, name)) else {
+        let Some((unit, node)) =
+            (defs.iter()).find_map(|(unit, def)| Some((unit, find_annotation(def, name)?)))
+        else {
             return Ok(None);
         };
-        self.rep_of(declared_shape(self.model(), node))
+        self.rep_of(declared_shape(unit.model, node))
             .filter(|rep| *rep != Rep::None)
             .map(Some)
             .ok_or_else(|| unsupported(node, "an attribute of a class of this type"))
@@ -1818,7 +1840,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         else {
             return;
         };
-        let Some(shape) = self.attribute_shape(stmt) else {
+        let Some(shape) = attribute_shape(classes.get(owner).unit().model, stmt) else {
             return;
         };
         let declared = classes.get_mut(owner);
@@ -1861,7 +1883,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 continue;
             }
             let rep = self
-                .rep_of(self.attribute_shape(stmt))
+                .rep_of(attribute_shape(self.model(), stmt))
                 .filter(|rep| *rep != Rep::None)
                 .ok_or_else(|| unsupported(stmt, "an attribute of a class of this type"))?;
             attributes.push(Attribute {
@@ -1872,17 +1894,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             });
         }
         Ok(attributes)
-    }
-
-    /// The type of the attribute that `stmt`, a statement of the body of a
-    /// class that [`attribute_name`] accepts, gives the class. An assignment
-    /// without an annotation takes the type of its value.
-    fn attribute_shape(&self, stmt: &ast::Stmt) -> Option<Shape> {
-        match stmt {
-            ast::Stmt::AnnAssign(node) => declared_shape(self.model(), node),
-            ast::Stmt::Assign(node) => expr_shape(self.model(), &*node.value),
-            _ => None,
-        }
     }
 
     /// Checks the field `name` that `class` declares first and that may
@@ -2935,10 +2946,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     let load = load_global(var, rep);
                     self.type_name(load, value, site)?
                 }
-                None => Expr::Str(format!(
-                    "__main__.{}",
-                    self.classes.borrow().get(class).name()
-                )),
+                None => Expr::Str(self.classes.borrow().get(class).full_name()),
             };
             let (before, after) = mutable_default(name);
             let text = Expr::Concat {
@@ -4195,7 +4203,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let name = def.name.to_string();
         if kind == Kind::Plain {
             let args = vec![
-                Expr::Str(format!("__main__.{name}")),
+                Expr::Str(self.classes.borrow().get(class).full_name()),
                 self.identity(own(class), Site::NONE),
             ];
             let repr = self.prelude_call_at("format", "default_repr", args, Site::NONE)?;
@@ -4469,7 +4477,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return self.construct_exception(call, class);
         }
         if unpacks(call) {
-            let name = format!("__main__.{}", self.classes.borrow().get(class).name());
+            let name = self.classes.borrow().get(class).full_name();
             let name = || Expr::Str(name.clone());
             return self.run_time_construct(call, class, Vec::new(), (&name, None));
         }
@@ -4994,7 +5002,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return None;
         }
         let classes = self.classes.borrow();
-        let (class, method) = classes.list.iter().enumerate().find_map(|(i, declared)| {
+        let file = self.unit.get().file;
+        let mut own = (classes.list.iter().enumerate())
+            .filter(|(_, declared)| declared.unit.is_some_and(|unit| unit.file == file));
+        let (class, method) = own.find_map(|(i, declared)| {
             (declared.methods.iter().flat_map(Method::accessors))
                 .find(|method| method.def.range().contains_range(node.range()))
                 .map(|method| (ClassId::new(i), method))
@@ -7303,6 +7314,18 @@ fn written_attributes(suite: &[ast::Stmt]) -> Vec<&ast::ExprAttribute> {
     let mut writes = Writes(Vec::new());
     writes.visit_body(suite);
     writes.0
+}
+
+/// The type of the attribute that `stmt`, a statement of the body of a
+/// class that [`attribute_name`] accepts, gives the class, by `model`, the
+/// types of its file. An assignment without an annotation takes the type
+/// of its value.
+fn attribute_shape(model: &SemanticModel, stmt: &ast::Stmt) -> Option<Shape> {
+    match stmt {
+        ast::Stmt::AnnAssign(node) => declared_shape(model, node),
+        ast::Stmt::Assign(node) => expr_shape(model, &*node.value),
+        _ => None,
+    }
 }
 
 /// The statement of the body of `def` that gives the class the attribute
