@@ -59,7 +59,8 @@ impl Lowering<'_, '_> {
         op: CmpOp,
     ) -> bool {
         if order_methods(op).is_some() {
-            return self.orders_in_prelude([left.rep(), right.rep()]);
+            let shapes = [left_node, right_node].map(|node| expr_shape(self.model(), *node));
+            return self.orders_in_prelude([left.rep(), right.rep()], [&shapes[0], &shapes[1]]);
         }
         self.calls_eq(
             (left.rep(), || expr_shape(self.model(), *left_node)),
@@ -68,14 +69,18 @@ impl Lowering<'_, '_> {
         )
     }
 
-    /// Returns `true` if an order of values of `reps` goes to `richcompare`
-    /// of the prelude, `false` otherwise. An object finds its method there.
-    /// The checker proves the order of a uniform value of the program, but
-    /// not of one of a type variable of the prelude, as the items of a
-    /// `list[int | str]`, where `richcompare` raises the `TypeError`.
-    fn orders_in_prelude(&self, reps: [Rep; 2]) -> bool {
-        reps.iter()
-            .any(|rep| rep.class().is_some() || *rep == Rep::Uniform && self.in_prelude())
+    /// Returns `true` if an order of values of `reps`, of the types of
+    /// `shapes`, goes to `richcompare` of the prelude, `false` otherwise.
+    /// An object finds its method there. The checker proves the order of a
+    /// uniform value of the program, but not of one of a type variable of
+    /// the prelude, as the items of a `list[int | str]`, or of a protocol,
+    /// which `int` and `str` may both satisfy. `richcompare` raises the
+    /// `TypeError` for them.
+    fn orders_in_prelude(&self, reps: [Rep; 2], shapes: [&Option<Shape>; 2]) -> bool {
+        reps.iter().zip(shapes).any(|(rep, shape)| {
+            rep.class().is_some()
+                || *rep == Rep::Uniform && (self.in_prelude() || self.is_protocol_shape(shape))
+        })
     }
 
     /// Returns `true` if `left op right` of values of the reps of `left`
@@ -152,7 +157,8 @@ impl Lowering<'_, '_> {
         site: Site,
     ) -> Result<Expr, Error> {
         let object = left.0.rep().class().is_some() || right.0.rep().class().is_some();
-        if order_methods(op).is_some() && self.orders_in_prelude([left.0.rep(), right.0.rep()]) {
+        let reps = [left.0.rep(), right.0.rep()];
+        if order_methods(op).is_some() && self.orders_in_prelude(reps, [&left.1, &right.1]) {
             return self.special_order(c, op, left, right, site);
         }
         if self.calls_eq(

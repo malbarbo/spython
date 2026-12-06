@@ -72,6 +72,12 @@ impl<'a> Lowering<'a, '_> {
         }
     }
 
+    /// Returns `true` if `shape` is the type of a value of a protocol of
+    /// the program, `false` otherwise.
+    pub(super) fn is_protocol_shape(&self, shape: &Option<Shape>) -> bool {
+        matches!(shape, Some(Shape::Instance(class, _)) if self.is_protocol(class))
+    }
+
     /// Returns `true` if `expr` reads a protocol of the program, `false`
     /// otherwise.
     pub(super) fn reads_protocol<T: HasType + ?Sized>(&self, expr: &T) -> bool {
@@ -526,13 +532,17 @@ impl<'a> Lowering<'a, '_> {
 }
 
 /// The special methods that the compiler lowers on a value of a protocol.
-const LOWERED_SPECIAL: [&str; 8] = [
+const LOWERED_SPECIAL: [&str; 12] = [
     "__bool__",
     "__contains__",
     "__delitem__",
+    "__ge__",
     "__getitem__",
+    "__gt__",
     "__iter__",
+    "__le__",
     "__len__",
+    "__lt__",
     "__next__",
     "__setitem__",
 ];

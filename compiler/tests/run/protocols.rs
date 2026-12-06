@@ -900,3 +900,96 @@ fn a_protocol_takes_the_special_methods_of_one_value() {
         );
     }
 }
+
+/// An order of values of a protocol follows the protocol of CPython for the
+/// types of the two values, with the reflected method of a subclass on the
+/// right first, and the `TypeError` for two types without an order.
+#[test]
+fn a_protocol_takes_an_order() {
+    same_as_cpython(
+        "a_protocol_takes_an_order",
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import Protocol, Self
+
+
+            class Ord(Protocol):
+                def __lt__(self, other: Self, /) -> bool: ...
+
+
+            class Greater(Protocol):
+                def __gt__(self, other: Self, /) -> bool: ...
+
+
+            class V:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __lt__(self, other: 'V') -> bool:
+                    print('V.lt')
+                    return self.n < other.n
+
+                def __gt__(self, other: 'V') -> bool:
+                    print('V.gt')
+                    return self.n > other.n
+
+                def __repr__(self) -> str:
+                    return f'V({self.n})'
+
+
+            class W(V):
+                def __gt__(self, other: V) -> bool:
+                    print('W.gt')
+                    return self.n > other.n
+
+
+            class X(V):
+                pass
+
+
+            class G:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __gt__(self, other: 'G') -> bool:
+                    print('G.gt')
+                    return self.n > other.n
+
+
+            @dataclass(order=True)
+            class D:
+                n: int
+
+
+            def less(a: Ord, b: Ord) -> bool:
+                return a < b
+
+
+            def chain(a: Ord, b: Ord, c: Ord) -> bool:
+                return a < b < c
+
+
+            def greater(a: Greater, b: Greater) -> bool:
+                return a < b
+
+
+            print(less(1, 2.5), less(2.5, True), less(False, 1), less('b', 'a'))
+            print(less([1, 2], [1, 3]), less((1, 'a'), (1, 'b')), less({1}, {1, 2}))
+            print(less(V(1), V(2)), less(V(1), W(2)), less(W(1), V(2)), less(V(1), X(2)))
+            print(less(D(1), D(2)), greater(G(1), G(2)), greater(3, 2))
+            print(chain(1, 2, 3), chain(V(1), V(3), V(2)))
+            o: Ord = 1
+            print(o < 2, 0 < o, o < 1.5)
+            xs: list[Ord] = [3, 1.5, True, 2]
+            print(sorted(xs), min(xs), max(xs), max(D(1), D(3)))
+            pairs: list[tuple[Ord, Ord]] = [(1, 'a'), ('a', [1]), ([1], (1,)), (2.5, 'b')]
+            for a, b in pairs:
+                try:
+                    print(less(a, b))
+                except TypeError as e:
+                    print(e)
+            ys: list[Ord] = [1, 'a']
+            ys.sort()
+        "},
+    );
+}
