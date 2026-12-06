@@ -383,8 +383,7 @@ impl<'a> Lowering<'a, '_> {
                     let ret = self
                         .value_rep(expr_shape(self.model(), expr))
                         .ok_or_else(|| unsupported(expr, "a subscript of this type"))?;
-                    let (mut args, held) = self.protocol_operands(&index, 1)?;
-                    args.insert(0, value);
+                    let (args, held) = self.protocol_operands(vec![value], &index)?;
                     let owned = expr.clone();
                     return self.protocol_op(
                         expr,

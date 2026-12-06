@@ -480,8 +480,7 @@ impl<'a> Lowering<'a, '_> {
         self.converting(target, || {
             let object = self.expr(&target.value)?;
             if let Some(protocol) = self.protocol_value(&object, &target.value) {
-                let (mut args, held) = self.protocol_operands(&index_nodes(target), 1)?;
-                args.insert(0, object);
+                let (args, held) = self.protocol_operands(vec![object], &index_nodes(target))?;
                 let owned = target.clone();
                 let call = self.protocol_op(
                     target,
@@ -831,8 +830,8 @@ impl<'a> Lowering<'a, '_> {
         self.converting(target, || {
             let container = self.expr(&target.value)?;
             if let Some(protocol) = self.protocol_value(&container, &target.value) {
-                let (mut args, held) = self.protocol_operands(&index_nodes(target), 2)?;
-                args.splice(0..0, [value, container]);
+                let (args, held) =
+                    self.protocol_operands(vec![value, container], &index_nodes(target))?;
                 let owned = target.clone();
                 let call = self.protocol_op(
                     target,

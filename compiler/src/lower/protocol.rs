@@ -260,8 +260,7 @@ impl<'a> Lowering<'a, '_> {
             .value_rep(expr_shape(self.model(), call))
             .ok_or_else(|| unsupported(call, "a value of this type"))?;
         let nodes: Vec<&ast::Expr> = call.arguments.args.iter().collect();
-        let (mut args, held) = self.protocol_operands(&nodes, 1)?;
-        args.insert(0, receiver);
+        let (args, held) = self.protocol_operands(vec![receiver], &nodes)?;
         let (call, attr) = (call.clone(), attr.clone());
         let refusal = "a call of this method of a Protocol on a value of a builtin type";
         self.protocol_op_with(
@@ -469,21 +468,21 @@ impl<'a> Lowering<'a, '_> {
         }
     }
 
-    /// The values of `nodes`, the operands of an operation on a value of a
-    /// protocol that come at `first` and after it, each lowered, together
-    /// with the node of each operand for [`Self::substituting`] in an arm
-    /// of [`Self::protocol_op`]. A constant runs nothing and lowers again
-    /// in each arm, and `None` goes as `None`.
+    /// The operands of an operation on a value of a protocol, `leading`
+    /// and then the values of `nodes`, each lowered, together with the node
+    /// of each operand of `nodes` for [`Self::substituting`] in an arm of
+    /// [`Self::protocol_op`]. A constant runs nothing and lowers again in
+    /// each arm, and `None` goes as `None`.
     pub(super) fn protocol_operands(
         &self,
+        leading: Vec<Expr>,
         nodes: &[&ast::Expr],
-        first: usize,
     ) -> Result<(Vec<Expr>, Vec<HeldNode>), Error> {
-        let mut values = Vec::new();
+        let mut values = leading;
         let mut held = Vec::new();
         for node in nodes.iter().filter(|node| !is_constant(node)) {
             let value = self.expr(node)?;
-            let at = first + values.len();
+            let at = values.len();
             let rep = (value.rep() != Rep::None).then(|| value.rep());
             held.push((
                 node.range(),
