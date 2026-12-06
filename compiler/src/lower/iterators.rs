@@ -307,9 +307,9 @@ impl<'a> Lowering<'a, '_> {
     /// object of a class of the program goes in a `NextIter`, which calls
     /// its `__next__`, an iterator of the prelude stays, and a uniform value
     /// of `Iterator` takes the iterator that the function of its type gives.
-    fn program_iter(
+    pub(super) fn program_iter(
         &self,
-        node: &ast::Expr,
+        node: &impl Ranged,
         class: ClassId,
         it: Expr,
         site: Site,
@@ -336,7 +336,14 @@ impl<'a> Lowering<'a, '_> {
     /// The type that the `__iter__` of `class`, a class of the program,
     /// gives, and `None` when the checker gives it none.
     fn iter_shape(&self, class: ClassId) -> Option<Shape> {
-        let method = self.program_method(class, "__iter__")?;
+        self.method_ret_shape(class, "__iter__")
+    }
+
+    /// The type that the method `name` of `class`, a class of the program,
+    /// gives, and `None` when the class has no such method or the checker
+    /// gives it no type.
+    fn method_ret_shape(&self, class: ClassId, name: &str) -> Option<Shape> {
+        let method = self.program_method(class, name)?;
         let model = self.funcs.borrow().get(method.func()).unit.model;
         Some(function_info(model, method.def)?.ret)
     }
@@ -346,19 +353,30 @@ impl<'a> Lowering<'a, '_> {
     /// iterator gives, or the items of an iterator of another type.
     pub(super) fn program_item_shape(&self, class: &CheckerClass) -> Option<Shape> {
         let class = *self.classes.borrow().ids.get(class)?;
+        self.class_item_shape(class)
+    }
+
+    /// [`Self::program_item_shape`] for the class `class`.
+    fn class_item_shape(&self, class: ClassId) -> Option<Shape> {
         let shape = self.iter_shape(class)?;
         let iterator = match &shape {
             Shape::Instance(iterator, _) => self.classes.borrow().ids.get(iterator).copied(),
             _ => None,
         };
-        let next = iterator.and_then(|iterator| self.program_method(iterator, "__next__"));
-        match next {
-            Some(next) => {
-                let model = self.funcs.borrow().get(next.func()).unit.model;
-                Some(function_info(model, next.def)?.ret)
-            }
+        match iterator.and_then(|iterator| self.method_ret_shape(iterator, "__next__")) {
+            Some(item) => Some(item),
             None => self.item_shape(shape),
         }
+    }
+
+    /// The rep of the items of an object of `class`, a class of the
+    /// program, that its `__next__` gives when `next` is `true`, and that
+    /// a `for` takes otherwise.
+    pub(super) fn program_item(&self, class: ClassId, next: bool) -> Option<Rep> {
+        self.rep_of(match next {
+            true => self.method_ret_shape(class, "__next__"),
+            false => self.class_item_shape(class),
+        })
     }
 
     /// Returns `true` if `value` is an object of a class of the program

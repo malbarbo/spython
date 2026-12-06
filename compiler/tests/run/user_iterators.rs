@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, unsupported_at};
+use super::same_as_cpython;
 
 /// A class that counts up to `n`, whose `__iter__` gives the object
 /// itself.
@@ -129,46 +129,63 @@ fn iter_gives_what_iter_of_a_class_gives() {
     );
 }
 
-/// A function of a structural type refuses a class with `__iter__` until
-/// it has its arm.
+/// A value of `Iterable` or of `Iterator` may hold an object of the
+/// program, next to the classes of the prelude, and a subclass takes the
+/// methods of its base. An exception of `__next__` has the frames of
+/// CPython.
 #[test]
-fn an_iterable_of_the_program_waits_for_its_arm() {
-    let source = format!(
-        "{COUNT}{}",
-        indoc! {"
+fn an_iterable_of_the_program_is_a_value_of_iterable() {
+    same_as_cpython(
+        "an_iterable_of_the_program_is_a_value_of_iterable",
+        &format!(
+            "{COUNT}{}",
+            indoc! {"
 
 
-            from typing import Iterable
+                from typing import Iterable, Iterator
 
 
-            def total(xs: Iterable[int]) -> int:
-                return sum(xs)
+                class Evens:
+                    def __iter__(self) -> Iterator[int]:
+                        return iter([2, 4])
 
 
-            print(total([1]), total(Count(2)))
-        "}
+                class Up(Count):
+                    pass
+
+
+                class Bad:
+                    def __iter__(self) -> 'Bad':
+                        return self
+
+                    def __next__(self) -> int:
+                        raise ValueError('bad')
+
+
+                def total(xs: Iterable[int]) -> int:
+                    t = 0
+                    for x in xs:
+                        t += x
+                    return t
+
+
+                def first(it: Iterator[int]) -> int:
+                    return next(it, -1)
+
+
+                def again(xs: Iterable[int]) -> list[int]:
+                    it = iter(xs)
+                    return [next(it, 0), *it]
+
+
+                print(total(Count(3)), total([1, 2]), total(Evens()), total(Up(2)), total(range(3)))
+                print(first(Count(2)), first(iter([5])), first(Up(0)), sum(Evens()))
+                print(again(Count(3)), again(Evens()), again((7, 8)))
+                print(list(zip(Count(2), Evens())), sorted(Evens(), reverse=True))
+                total(Bad())
+            "}
+        ),
     );
-    let (what, at) = unsupported_at(&source);
-    assert_eq!(what, "an iterable whose items do not convert");
-    assert_eq!(at, "xs");
-    let source = format!(
-        "{COUNT}{}",
-        indoc! {"
-
-
-            from typing import Iterator
-
-
-            def first(it: Iterator[int]) -> int:
-                return next(it)
-
-
-            print(first(iter([1])), first(Count(2)))
-        "}
-    );
-    let (what, at) = unsupported_at(&source);
-    assert_eq!(what, "an iterable whose items do not convert");
-    assert_eq!(at, "it");
 }
 
 /// A `for` and each builtin that takes an iterable take an object of the
@@ -396,6 +413,41 @@ fn a_builtin_asks_for_the_length_of_an_iterable_of_the_program() {
                 for error in ['', 'type', 'value', 'negative']:
                     run(name, error)
             list(Sized('negative'))
+        "},
+    );
+}
+
+/// The `__next__` of a class may call `next` on an iterator of its own
+/// and let its `StopIteration` out, as the lexer of pygments does.
+#[test]
+fn next_of_a_class_may_call_next() {
+    same_as_cpython(
+        "next_of_a_class_may_call_next",
+        indoc! {"
+            from typing import Iterable, Iterator
+
+
+            class Lookahead:
+                iter: Iterator[str]
+                last: str | None
+
+                def __init__(self, x: Iterable[str]) -> None:
+                    self.iter = iter(x)
+                    self.last = None
+
+                def __iter__(self) -> 'Lookahead':
+                    return self
+
+                def __next__(self) -> str:
+                    value = next(self.iter)
+                    self.last = value
+                    return value
+
+
+            words = Lookahead(['a', 'b'])
+            for w in words:
+                print(w, words.last)
+            print(list(Lookahead('xy')), next(Lookahead(''), 'empty'))
         "},
     );
 }

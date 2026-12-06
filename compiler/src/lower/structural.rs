@@ -194,7 +194,7 @@ impl Lowering<'_, '_> {
     /// `for` gives items of `T`.
     pub(super) fn structural_iter(
         &self,
-        (node, structure): (&ast::Expr, Structure),
+        (node, structure): (&impl Ranged, Structure),
         value: Expr,
         method: Method,
         site: Site,
@@ -210,7 +210,7 @@ impl Lowering<'_, '_> {
     /// when the call gives one.
     pub(super) fn structural_method(
         &self,
-        (node, structure): (&ast::Expr, Structure),
+        (node, structure): (&impl Ranged, Structure),
         method: Method,
         (value, args): (Expr, Vec<Expr>),
         (ret, default): (Rep, Option<TypeArg>),
@@ -315,7 +315,7 @@ impl Lowering<'_, '_> {
 
     /// The call of the function of `call` with `args`, the value first.
     /// The argument of `in` runs before the value.
-    fn structural_call(&self, node: &ast::Expr, call: Call, args: Vec<Expr>, site: Site) -> Expr {
+    fn structural_call(&self, node: &impl Ranged, call: Call, args: Vec<Expr>, site: Site) -> Expr {
         let ret = call.ret;
         let contains = call.method == Method::Contains;
         let func = self.structural_func(node, call);
@@ -334,7 +334,7 @@ impl Lowering<'_, '_> {
 
     /// The function of `call`, which the lowering declares at the first
     /// call, the one of `node`.
-    fn structural_func(&self, node: &ast::Expr, call: Call) -> FuncId {
+    fn structural_func(&self, node: &impl Ranged, call: Call) -> FuncId {
         let known = self
             .structurals
             .borrow()
@@ -429,6 +429,11 @@ impl Lowering<'_, '_> {
     /// `false` otherwise. A `Sequence` takes a `list`, a `tuple` and a
     /// `range`, and a `Mapping` takes a `dict`.
     fn takes(&self, kind: Kind, class: ClassId) -> bool {
+        // The program never sees a `NextIter`, which holds the `__next__`
+        // of an object of the program for a loop.
+        if self.is_copy(class, "iterators", "NextIter") {
+            return false;
+        }
         match kind {
             Kind::Iterable => true,
             Kind::Iterator => {
@@ -449,6 +454,9 @@ impl Lowering<'_, '_> {
     /// a value of the rep of the function, and `None` when the objects of
     /// the class do not give one.
     fn structural_arm(&self, call: &Call, object: Object, node: TextRange) -> Option<Expr> {
+        if let Some(value) = self.program_arm(call, object(), node) {
+            return self.convert(value?, call.ret, Site::NONE);
+        }
         let value = match call.method {
             Method::Iter | Method::IterValue => {
                 self.iter_arm(object(), call, ("iter", "StrIter"))?
@@ -467,6 +475,28 @@ impl Lowering<'_, '_> {
             Method::Items => self.own_method(object, "items", Vec::new())?,
         };
         self.convert(value, call.ret, Site::NONE)
+    }
+
+    /// The call of `call` on `object`, an object of a class of the program
+    /// with the method that `call` calls, which is `Some(None)` when the
+    /// method does not give a value of the call, and `None` for another
+    /// object. `iter` calls `__iter__` as [`Self::iter_from`] does.
+    #[expect(clippy::option_option)]
+    fn program_arm(&self, call: &Call, object: Expr, node: TextRange) -> Option<Option<Expr>> {
+        let class = object.rep().class()?;
+        let name = match call.method {
+            Method::Iter | Method::IterValue => "__iter__",
+            Method::Next => "__next__",
+            _ => return None,
+        };
+        self.program_method(class, name)?;
+        let value = self.special_unary_at(&node, name, object, Site::NONE).ok();
+        Some(match call.method {
+            Method::Iter => {
+                value.and_then(|it| self.program_iter(&node, class, it, Site::NONE).ok())
+            }
+            _ => value,
+        })
     }
 
     /// The iterator that `method` gives for `object`, a `str` or an object
@@ -740,16 +770,19 @@ impl Lowering<'_, '_> {
         if call.kind.dict_class().is_some() {
             return self.may_reach_dict(class, call);
         }
-        // The arm of an iterable of the program waits for its `__iter__`.
-        if ["__iter__", "__next__"]
-            .iter()
-            .any(|name| self.program_method(class, name).is_some())
-        {
-            return true;
-        }
         let Some(item) = call.types.first() else {
             return false;
         };
+        let name = match call.method {
+            Method::Next => "__next__",
+            _ => "__iter__",
+        };
+        if self.program_method(class, name).is_some() {
+            // The checker gives no item to an `__iter__` that gives a value
+            // of an unknown type, which may hold any item.
+            return (self.program_item(class, call.method == Method::Next))
+                .is_none_or(|from| self.may_widen(item.rep, from));
+        }
         let items = match self.is_tuple(class) {
             true => self.field_reps(class),
             false => match self.iterator_item(Rep::Object(class)) {
