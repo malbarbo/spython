@@ -357,21 +357,21 @@ impl<'a> Lowering<'a, '_> {
     /// of the type of the value.
     fn math_number(&self, arg: &ast::Expr) -> Result<Expr, Error> {
         let operand = self.expr(arg)?;
+        if let Some(protocol) = self.protocol_value(&operand, arg) {
+            let value = (operand, Rep::Float);
+            return self.protocol_unary(arg, &protocol, value, |this, arg, value| {
+                float_value(this.math_number_of(value, arg)?, arg)
+            });
+        }
+        self.math_number_of(operand, arg)
+    }
+
+    /// The number of `operand`, the lowered `arg`, as [`Self::math_number`]
+    /// gives it for a value of a type other than a protocol.
+    fn math_number_of(&self, operand: Expr, arg: &ast::Expr) -> Result<Expr, Error> {
         match operand.rep() {
             Rep::Int | Rep::Bool | Rep::Float => Ok(operand),
             Rep::Uniform if self.is_number_union(arg) => Ok(operand),
-            Rep::Uniform if let Some(protocol) = self.protocol_value(&operand, arg) => {
-                let range = arg.range();
-                let operands = (vec![operand], 0, Rep::Float);
-                self.protocol_op(arg, &protocol, operands, move |this, mut operands| {
-                    let value = operands.swap_remove(0);
-                    if value.rep().class().is_none() {
-                        return float_value(value, &range);
-                    }
-                    (this.float_of(value, &range))
-                        .ok_or_else(|| unsupported(&range, "a function of math of this type"))
-                })
-            }
             Rep::Object(_) => (self.float_of(operand, arg))
                 .ok_or_else(|| unsupported(arg, "a function of math of this type")),
             Rep::Str
