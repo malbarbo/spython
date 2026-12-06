@@ -364,6 +364,40 @@ fn a_call_of_a_method_of_a_protocol_calls_the_method_of_the_object() {
 /// a literal, a method with `*args`, and a call of the same method inside
 /// it. The object runs first, then each argument, and an exception of the
 /// method has the frames of CPython.
+/// `Self` in a method of a protocol names the protocol, and CPython reads
+/// it from `typing`.
+#[test]
+fn a_method_of_a_protocol_may_give_self() {
+    same_as_cpython(
+        "a_method_of_a_protocol_may_give_self",
+        indoc! {"
+            from typing import Protocol, Self
+
+
+            class Grows(Protocol):
+                def grown(self) -> Self: ...
+
+
+            class P:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def grown(self) -> 'P':
+                    return P(self.n + 1)
+
+                def __repr__(self) -> str:
+                    return f'P({self.n})'
+
+
+            def twice(g: Grows) -> Grows:
+                return g.grown().grown()
+
+
+            print(twice(P(1)))
+        "},
+    );
+}
+
 #[test]
 fn a_call_of_a_method_of_a_protocol_takes_any_argument() {
     for (name, last) in [("ok", ""), ("error", "show(Tree(2), 'a')\n")] {

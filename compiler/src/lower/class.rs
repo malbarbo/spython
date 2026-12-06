@@ -6298,8 +6298,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         annotations: impl Iterator<Item = &'e ast::Expr>,
     ) -> Result<(), Error> {
         for name in annotations.flat_map(names_in) {
+            // `Self` in a protocol has the type of the protocol, but CPython
+            // reads the name `Self` of `typing`.
             let is_class = self.classes.borrow().names.contains_key(name.id.as_str())
-                || self.protocol_of(name).is_some();
+                || (self.protocol_of(name)).is_some_and(|class| class.name == name.id.as_str());
             if is_class && self.global_check(name)?.is_some() {
                 return Err(unsupported(
                     name,
