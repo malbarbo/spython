@@ -626,7 +626,7 @@ fn a_call_of_a_method_of_a_protocol_of_these_forms_is_unsupported() {
                 def g(p: P) -> int:
                     return p.f(1)
             "},
-            "a call of a method of a Protocol that an IntEnum or a StrEnum satisfies",
+            "an operation on a Protocol that an IntEnum or a StrEnum satisfies",
             "p.f(1)",
         ),
     ] {

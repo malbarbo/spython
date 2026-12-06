@@ -251,9 +251,6 @@ impl<'a> Lowering<'a, '_> {
                     Some(method) if method.kind != MethodKind::Instance => {
                         "a call of a method of a Protocol that a class has as a decorated method"
                     }
-                    Some(_) if self.is_int_enum(class) || self.is_str_enum(class) => {
-                        "a call of a method of a Protocol that an IntEnum or a StrEnum satisfies"
-                    }
                     Some(method) => return Ok((class, method)),
                 };
                 Err(unsupported(call, what))
