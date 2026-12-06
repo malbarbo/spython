@@ -129,6 +129,25 @@ against the tree on 2026-11-27, at the commit that edits this line.
   `s.update(())` and the other consumers still refuse it. The general fix
   passes the type of item that the consumer wants to `iter_from` (the
   /simplify of item 26, finding 10).
+- Each operation on a value of a Protocol writes a function of its own,
+  with an arm for each class and copy, so the module grows with the
+  sites times the arms. A table by protocol, operation, reps and result,
+  with the site on the call, as `structural_func` has, would share them.
+  The protocol also splits its values on a path beside the one of a
+  closed union, so `abs`, `round`, `int`, `float`, `__index__` and
+  `reversed` stay refused on it; as one more split of `split_operands`,
+  it would take each of them. The arithmetic of a protocol copies the
+  table of CPython in `builtins_have` and `type_error_text`, where the
+  order goes to `richcompare`; arms of arithmetic in `builtin_arms`
+  would leave it to `binary_op` of the prelude. An arm that does not
+  lower refuses the program for a class of the program and stops it
+  for another type, and arms chosen by what lowers, as `may_reach` does,
+  would need no rule. About nine places ask whether an object of the program
+  has `__iter__`, where one query of the class would serve. A late
+  function that writes its code again leaves the functions of the old
+  code, as those of `length_hint`, in the module. Each arm clones the
+  node that it lowers again, where some need only its range (the
+  /simplify of items 27 and 50, findings 25 to 31).
 - CPython 3.13.15 deletes `__file__` and `__cached__` before the
   traceback, so the NameError candidates change; when Debian moves past
   3.13.5, the two tests of the 750 limit and the table of globals change.
