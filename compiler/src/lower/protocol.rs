@@ -712,35 +712,24 @@ impl<'a> Lowering<'a, '_> {
         if program || self.is_copy(class, "iterators", "NextIter") {
             return None;
         }
-        Some(
-            if self.is_tuple(class) || self.is_copy(class, "tuple", "Tuple") {
-                CopyKind::Tuple
-            } else if self.is_copy(class, "list", "List") {
-                CopyKind::List
-            } else if self.is_copy(class, "dict", "Dict") {
-                CopyKind::Dict
-            } else if self.is_copy(class, "dict", "DictKeys") {
-                CopyKind::DictKeys
-            } else if self.is_copy(class, "dict", "DictValues") {
-                CopyKind::DictValues
-            } else if self.is_copy(class, "dict", "DictItems") {
-                CopyKind::DictItems
-            } else if self.is_copy(class, "set", "Set") {
-                CopyKind::Set
-            } else if self.is_copy(class, "set", "FrozenSet") {
-                CopyKind::FrozenSet
-            } else if self.is_copy(class, "range", "Range") {
-                CopyKind::Range
-            } else if self.is_iterator(class) {
-                CopyKind::Iterator
-            } else if self.is_type_copy(class) {
-                CopyKind::Type
-            } else if file.is_some_and(|file| self.is_exceptions_file(file)) {
-                CopyKind::Exception
-            } else {
-                return None;
-            },
-        )
+        if self.is_tuple_like(class) {
+            return Some(CopyKind::Tuple);
+        }
+        if let Some(&(_, _, kind)) = COPY_KINDS
+            .iter()
+            .find(|(module, name, _)| self.is_copy(class, module, name))
+        {
+            return Some(kind);
+        }
+        if self.is_iterator(class) {
+            Some(CopyKind::Iterator)
+        } else if self.is_type_copy(class) {
+            Some(CopyKind::Type)
+        } else if file.is_some_and(|file| self.is_exceptions_file(file)) {
+            Some(CopyKind::Exception)
+        } else {
+            None
+        }
     }
 
     /// The builtin types without a class of their own whose values may be
@@ -792,6 +781,19 @@ impl<'a> Lowering<'a, '_> {
         })
     }
 }
+
+/// The copies of the prelude that [`Lowering::copy_kind`] finds by their
+/// module and class.
+const COPY_KINDS: [(&str, &str, CopyKind); 8] = [
+    ("list", "List", CopyKind::List),
+    ("dict", "Dict", CopyKind::Dict),
+    ("dict", "DictKeys", CopyKind::DictKeys),
+    ("dict", "DictValues", CopyKind::DictValues),
+    ("dict", "DictItems", CopyKind::DictItems),
+    ("set", "Set", CopyKind::Set),
+    ("set", "FrozenSet", CopyKind::FrozenSet),
+    ("range", "Range", CopyKind::Range),
+];
 
 /// The builtin type of CPython of a copy of the prelude.
 #[derive(Clone, Copy, PartialEq, Eq)]
