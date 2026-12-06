@@ -5343,9 +5343,9 @@ O `__import__` do `traceback.py` tem outro efeito. Quando o módulo do
 o CPython roda o corpo de novo enquanto monta o traceback, e os `print`
 do topo saem outra vez. Isso acontece num import circular, num nome que
 falta durante o corpo de um pacote e num `ImportError` que só aparece
-como contexto de outra exceção. A proposta é não repetir o corpo, não
-escrever a sugestão nesse caso e registrar a divergência, e ela espera a
-decisão do usuário. O `AttributeError` não tem esse efeito.
+como contexto de outra exceção. O compilador não repete o corpo
+e não escreve a sugestão nesse caso, e a divergência fica registrada, por
+decisão do usuário de 6/dez. O `AttributeError` não tem esse efeito.
 
 #### O `import` dentro de uma função
 
