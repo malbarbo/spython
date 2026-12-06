@@ -337,7 +337,7 @@ impl<'a> Lowering<'a, '_> {
         let inplace = inplace_method(op);
         if augmented
             && at == 0
-            && !self.with_protocol(&protocol, |p| p.names.iter().any(|name| name == inplace))
+            && !self.declares(&protocol, inplace)
             && (self.satisfying(&protocol).iter())
                 .any(|&class| self.method(class, inplace).is_some())
         {
@@ -772,6 +772,12 @@ impl<'a> Lowering<'a, '_> {
                 .find(|method| method.name.as_str() == "__iter__")
         })?;
         self.item_shape(function_info(self.model(), iter)?.ret)
+    }
+
+    /// Returns `true` if `protocol` declares the method `name`, `false`
+    /// otherwise.
+    pub(super) fn declares(&self, protocol: &CheckerClass, name: &str) -> bool {
+        self.with_protocol(protocol, |p| p.names.iter().any(|n| n == name))
     }
 
     /// What `f` gives for the protocol of the program of `class`.
