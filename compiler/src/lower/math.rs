@@ -7,7 +7,6 @@ use ty_python_semantic::types::lowering::expr_shape;
 use super::consumer::start_keyword;
 use super::expr::float_value;
 use super::generator::Consume;
-use super::index::FLOAT_METHODS;
 use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::ir::{Choice, Expr, FloatFunc2, MathFunc, MathFunc2, Rep, Tolerance};
@@ -362,7 +361,6 @@ impl<'a> Lowering<'a, '_> {
             Rep::Int | Rep::Bool | Rep::Float => Ok(operand),
             Rep::Uniform if self.is_number_union(arg) => Ok(operand),
             Rep::Uniform if let Some(protocol) = self.protocol_value(&operand, arg) => {
-                let site = self.conversion_site(arg);
                 let range = arg.range();
                 let operands = (vec![operand], 0, Rep::Float);
                 self.protocol_op(arg, &protocol, operands, move |this, mut operands| {
@@ -370,7 +368,7 @@ impl<'a> Lowering<'a, '_> {
                     if value.rep().class().is_none() {
                         return float_value(value, &range);
                     }
-                    (this.number_of(value, &FLOAT_METHODS, Rep::Float, site))
+                    (this.float_of(value, &range))
                         .ok_or_else(|| unsupported(&range, "a function of math of this type"))
                 })
             }

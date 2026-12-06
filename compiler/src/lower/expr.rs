@@ -2847,13 +2847,12 @@ impl<'a> Lowering<'a, '_> {
             && let Some(protocol) = self.protocol_of(operand)
             && self.declares(&protocol, "__index__")
         {
-            let site = self.conversion_site(operand);
             let range = operand.range();
             let operands = (vec![lowered], 0, Rep::Int);
             return self.protocol_op(operand, &protocol, operands, move |this, mut operands| {
                 let value = operands.swap_remove(0);
                 if this.indexes(value.rep()) {
-                    return Ok(this.index_of(value, site));
+                    return Ok(this.index_of(value, this.conversion_site(&range)));
                 }
                 int_of(value, &range)
             });
