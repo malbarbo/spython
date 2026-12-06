@@ -72,6 +72,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let reps = args.iter().map(Expr::rep).collect();
         let func = self.generated_in_scope(reps, ret, || body(self, found.clone()))?;
         if any {
+            // A later round writes the code again outside the call or the
+            // subscript, whose range a conversion in the code still takes.
+            let converting = self.converting.get();
+            let body = move |this: &Self, classes| {
+                let outer = this.converting.replace(converting);
+                let code = body(this, classes);
+                this.converting.set(outer);
+                code
+            };
             let asker = Asker {
                 unit: self.unit.get(),
                 types: self.types.borrow().clone(),
