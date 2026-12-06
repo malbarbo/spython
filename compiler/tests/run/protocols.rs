@@ -638,27 +638,6 @@ fn a_call_of_a_method_of_a_protocol_of_these_forms_is_unsupported() {
         assert_eq!(unsupported_at(&source), (what.to_owned(), at), "{body}");
     }
     let source = indoc! {"
-        from typing import Protocol
-
-
-        class Notes(Protocol):
-            def add_note(self, note: str, /) -> None: ...
-
-
-        def note(n: Notes) -> None:
-            n.add_note('a')
-
-
-        note(ValueError())
-    "};
-    assert_eq!(
-        unsupported_at(source),
-        (
-            "a call of this method of a Protocol on a value of a builtin type".to_owned(),
-            "n.add_note('a')"
-        )
-    );
-    let source = indoc! {"
         from typing import NamedTuple, Protocol
 
 
@@ -1110,6 +1089,77 @@ fn a_protocol_takes_the_operators() {
 
 /// A list of `int` does not hold a `str`, which `+=` of a protocol of
 /// `Self` may give it, so the program stops when it runs.
+#[test]
+fn a_protocol_takes_a_method_that_another_type_of_a_copy_has() {
+    same_as_cpython(
+        "a_protocol_takes_a_method_that_another_type_of_a_copy_has",
+        indoc! {"
+            from typing import Protocol
+
+
+            class Sized(Protocol):
+                def __len__(self) -> int: ...
+
+
+            class Words(Protocol):
+                def split(self) -> list[str]: ...
+
+
+            def size(s: Sized) -> int:
+                return len(s)
+
+
+            def count(w: Words) -> int:
+                return len(w.split())
+
+
+            k = type(3)
+            print(k, size([1, 2]), size('abc'))
+            print(count('a b c'))
+        "},
+    );
+}
+
+#[test]
+fn a_method_of_a_protocol_that_the_compiler_does_not_take_on_a_copy_stops_the_program() {
+    let name = "a_method_of_a_protocol_that_the_compiler_does_not_take_on_a_copy_stops_the_program";
+    let output = run(
+        name,
+        indoc! {"
+            from typing import Protocol
+
+
+            class Notes(Protocol):
+                def add_note(self, note: str, /) -> None: ...
+
+
+            def note(n: Notes) -> None:
+                n.add_note('a')
+
+
+            print('start')
+            note(ValueError())
+        "},
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "start\n", "stdout");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!(
+            "Traceback (most recent call last):\n  \
+             File \"{file}\", line 13, in <module>\n    \
+             note(ValueError())\n    \
+             ~~~~^^^^^^^^^^^^^^\n  \
+             File \"{file}\", line 9, in note\n    \
+             n.add_note('a')\n    \
+             ~~~~~~~~~~^^^^^\n\
+             spython: the compiler does not take this operation of a Protocol on a value of this builtin type\n",
+            file = path(name, "py").display()
+        ),
+        "stderr"
+    );
+    assert_eq!(output.status.code(), Some(1), "exit code");
+}
+
 #[test]
 fn an_operator_on_copies_that_the_compiler_does_not_hold_together_stops_the_program() {
     let name = "an_operator_on_copies_that_the_compiler_does_not_hold_together_stops_the_program";

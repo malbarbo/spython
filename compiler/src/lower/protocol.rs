@@ -625,10 +625,17 @@ impl<'a> Lowering<'a, '_> {
                         .expect("one value at `at`")
                 })
                 .collect();
+            // A copy may take an arm that does not lower, for a method of
+            // CPython that the prelude lacks or for a method of another type
+            // in the same table of `names.rs`. The arm stops the program.
             let value = match arm(self, operands) {
                 Ok(value) => value,
                 Err(error) if program => return Err(error),
-                Err(_) => return Err(unsupported(&node, refusal)),
+                Err(_) => {
+                    let text = "the compiler does not take this operation of a Protocol on a value of this builtin type";
+                    let text = Some(Expr::Str(text.to_owned()));
+                    return Ok(vec![self.raise_stmt(Class::Limit, text, self.site(node))]);
+                }
             };
             let value = self
                 .convert(value, ret, Site::NONE)
