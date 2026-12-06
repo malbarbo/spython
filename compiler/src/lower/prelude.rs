@@ -451,7 +451,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .ok_or_else(|| unsupported(call, "a call with these arguments"))?;
         // `join` makes a list of an iterable that is not a list first, as
         // `PySequence_Fast` does.
-        let join = unit.prelude == Some("str") && name == "join";
+        let join = unit.prelude() == Some("str") && name == "join";
         let mut slots: Vec<Option<u32>> = params.iter().map(|_| None).collect();
         let first = usize::from(receiver.is_some());
         let mut args: Vec<Expr> = receiver.into_iter().collect();
@@ -1162,7 +1162,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn prelude_unit(&self, module: &str) -> Option<&'a Unit<'a, 'db>> {
         self.prelude
             .iter()
-            .find(|unit| unit.prelude == Some(module))
+            .find(|unit| unit.prelude() == Some(module))
     }
 
     /// Returns `true` if `file` is `exceptions.py` of the prelude, `false`
@@ -1696,7 +1696,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Returns `true` if the lowering is in the code of the prelude,
     /// `false` in the code of the program.
     pub(super) fn in_prelude(&self) -> bool {
-        self.unit.get().prelude.is_some()
+        self.unit.get().prelude().is_some()
     }
 }
 

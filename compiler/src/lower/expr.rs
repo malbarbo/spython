@@ -576,7 +576,7 @@ impl<'a> Lowering<'a, '_> {
             Some(_) => "slice_step",
             None => "slice_of",
         };
-        let Some(module) = unit.prelude.filter(|_| unit.defs.contains_key(name)) else {
+        let Some(module) = unit.prelude().filter(|_| unit.defs.contains_key(name)) else {
             return Err(unsupported(&*sub.value, "a subscript of this type"));
         };
         let args = std::iter::once(value)

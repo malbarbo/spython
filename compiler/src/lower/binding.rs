@@ -7,7 +7,7 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
 use super::class::{Key, Method, MethodKind, generated_call, param, widen};
-use super::{Error, Lowering, ParamKind, params_of, read, unsupported};
+use super::{Error, Lowering, ParamKind, Sig, params_of, read, unsupported};
 use crate::ir::{Binding, Check, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
 
 /// A parameter that `bind` of the prelude binds.
@@ -43,12 +43,12 @@ impl<'a> Lowering<'a, '_> {
         check: Option<Check>,
     ) -> Result<Expr, Error> {
         let sig = self.funcs.borrow().get(func).clone();
-        let Some(def) = sig.def.filter(|_| sig.unit.prelude.is_none()) else {
+        if sig.def.is_none() || sig.unit.prelude().is_some() {
             return Err(unsupported(call, "a call with these arguments"));
-        };
+        }
         let site = self.site(call.range());
         let mut stmts = Vec::new();
-        let name = format!("__main__.{}", self.qualified(def));
+        let name = self.full_name(&sig);
         let (positional, kw) =
             self.run_time_arguments(call, &mut stmts, &|| Expr::Str(name.clone()), site)?;
         let args = vec![positional, read(kw)];
@@ -81,7 +81,7 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         let func = method.func();
         let sig = self.funcs.borrow().get(func).clone();
-        if method.kind != MethodKind::Instance || sig.unit.prelude.is_some() {
+        if method.kind != MethodKind::Instance || sig.unit.prelude().is_some() {
             return Err(unsupported(call, "a call with these arguments"));
         }
         let site = self.site(call.range());
@@ -111,7 +111,7 @@ impl<'a> Lowering<'a, '_> {
                 (Box::new(name), binder, read(object))
             }
             _ => {
-                let name = format!("__main__.{}", self.qualified(method.def));
+                let name = self.full_name(&sig);
                 let receiver = widen(read(object), self.self_rep(func));
                 (
                     Box::new(move || Expr::Str(name.clone())),
@@ -386,13 +386,7 @@ impl<'a> Lowering<'a, '_> {
         if let Some(named) = self.names.borrow().get(&func) {
             return *named;
         }
-        let def = self
-            .funcs
-            .borrow()
-            .get(func)
-            .def
-            .expect("a method of the program");
-        let name = Expr::Str(format!("__main__.{}", self.qualified(def)));
+        let name = Expr::Str(self.full_name(self.funcs.borrow().get(func)));
         let named = self.generated(
             vec![self.self_rep(func)],
             Rep::Str,
@@ -400,6 +394,14 @@ impl<'a> Lowering<'a, '_> {
         );
         self.names.borrow_mut().insert(func, named);
         named
+    }
+
+    /// The qualified name of the function of `sig`, a function of the
+    /// program, after the name of its module, as CPython gives it in the
+    /// error of an argument by name that a call gives twice.
+    fn full_name(&self, sig: &Sig) -> String {
+        let def = sig.def.expect("a function of the program");
+        sig.unit.qualified(&self.qualified(def))
     }
 
     /// The qualified name of `def`, as CPython gives it in the errors of a

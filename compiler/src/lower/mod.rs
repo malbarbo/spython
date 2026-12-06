@@ -80,10 +80,10 @@ pub(crate) fn lower(
 ) -> Result<Program, Error> {
     let main = Loaded::new(db, file);
     let prelude = prelude::load(db, file);
-    let unit = Unit::new(&main, path, None);
+    let unit = Unit::new(&main, path, Module::Program("__main__"));
     let prelude: Vec<Unit> = prelude
         .iter()
-        .map(|(name, loaded)| Unit::new(loaded, name, Some(name)))
+        .map(|(name, loaded)| Unit::new(loaded, name, Module::Prelude(name)))
         .collect();
     let extended = extended(&prelude);
     let mut vars = Vars::default();
@@ -282,6 +282,13 @@ impl<'db> Loaded<'db> {
     }
 }
 
+/// The module that a file is, with its name.
+#[derive(Clone, Copy)]
+enum Module<'a> {
+    Program(&'a str),
+    Prelude(&'a str),
+}
+
 /// What the lowering reads of one file of the program.
 struct Unit<'a, 'db> {
     file: File,
@@ -291,9 +298,7 @@ struct Unit<'a, 'db> {
     lines: FileLines<'a>,
     /// The path of the file in a traceback.
     path: &'a str,
-    /// The name of the module of the prelude that the file is, and `None`
-    /// for the file of the program.
-    prelude: Option<&'a str>,
+    module: Module<'a>,
     /// The statements of the module.
     suite: &'a [ast::Stmt],
     /// The functions of a module of the prelude, by name.
@@ -314,10 +319,10 @@ struct Unit<'a, 'db> {
 }
 
 impl<'a, 'db> Unit<'a, 'db> {
-    fn new(loaded: &'a Loaded<'db>, path: &'a str, prelude: Option<&'a str>) -> Self {
-        let suite = match prelude {
-            Some(_) => loaded.module.suite().as_slice(),
-            None => &[],
+    fn new(loaded: &'a Loaded<'db>, path: &'a str, module: Module<'a>) -> Self {
+        let suite = match module {
+            Module::Prelude(_) => loaded.module.suite().as_slice(),
+            Module::Program(_) => &[],
         };
         let defs = suite
             .iter()
@@ -335,9 +340,9 @@ impl<'a, 'db> Unit<'a, 'db> {
             .collect();
         let (imported, bound) = class::first_bindings(loaded.module.suite());
         let lines = FileLines::new(loaded.source.as_str());
-        let attr_ranges = match prelude {
-            Some(_) => HashMap::new(),
-            None => attr_ranges(loaded.module.suite(), &lines),
+        let attr_ranges = match module {
+            Module::Prelude(_) => HashMap::new(),
+            Module::Program(_) => attr_ranges(loaded.module.suite(), &lines),
         };
         Unit {
             file: loaded.file,
@@ -345,7 +350,7 @@ impl<'a, 'db> Unit<'a, 'db> {
             source: loaded.source.as_str(),
             lines,
             path,
-            prelude,
+            module,
             suite: loaded.module.suite(),
             defs,
             classes,
@@ -354,6 +359,22 @@ impl<'a, 'db> Unit<'a, 'db> {
             attr_ranges,
             names: RefCell::default(),
         }
+    }
+
+    /// The name of the module of the prelude that the file is, and `None`
+    /// for a file of the program.
+    fn prelude(&self) -> Option<&'a str> {
+        match self.module {
+            Module::Prelude(name) => Some(name),
+            Module::Program(_) => None,
+        }
+    }
+
+    /// `name`, a name of the module, with the name of the module before
+    /// it.
+    fn qualified(&self, name: &str) -> String {
+        let (Module::Program(module) | Module::Prelude(module)) = self.module;
+        format!("{module}.{name}")
     }
 }
 

@@ -577,7 +577,7 @@ impl Lowering<'_, '_> {
             return Some(self.sequence_prelude("str", "slice_step", args));
         }
         let (class, object) = self.as_tuple_of(object)?;
-        let module = self.prelude_unit_of(self.copy_file(class)?).prelude?;
+        let module = self.prelude_unit_of(self.copy_file(class)?).prelude()?;
         let args = std::iter::once(object).chain(bounds).collect();
         self.module_call_at(module, &node, "slice_step", args, Site::NONE)
             .ok()

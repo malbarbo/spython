@@ -196,7 +196,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     self.program_node.set(node);
                     // No lowering of the program is under the rewrite, so an
                     // error of the prelude takes the expression that asked.
-                    let code = match asker.unit.prelude {
+                    let code = match asker.unit.prelude() {
                         Some(_) => self.mark_prelude_error(code),
                         None => code,
                     };
