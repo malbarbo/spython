@@ -407,8 +407,9 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The type of the items that a `for` takes from an object of `class`,
-    /// a class of the program with `__iter__`: what the `__next__` of the
-    /// iterator gives, or the items of an iterator of another type.
+    /// a class of the program with `__iter__`. The items are what the
+    /// `__next__` of the iterator gives, or the items of an iterator of
+    /// another type.
     pub(super) fn program_item_shape(&self, class: &CheckerClass) -> Option<Shape> {
         let class = *self.classes.borrow().ids.get(class)?;
         self.class_item_shape(class)
