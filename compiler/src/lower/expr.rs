@@ -2899,20 +2899,24 @@ impl<'a> Lowering<'a, '_> {
             && let Some(protocol) = self.protocol_of(operand)
             && self.declares(&protocol, "__index__")
         {
-            let range = operand.range();
-            let operands = (vec![lowered], 0, Rep::Int);
-            return self.protocol_op(operand, &protocol, operands, move |this, mut operands| {
-                let value = operands.swap_remove(0);
-                if this.indexes(value.rep()) {
-                    return Ok(this.index_of(value, this.conversion_site(&range)));
-                }
-                int_of(value, &range)
-            });
+            let value = (lowered, Rep::Int);
+            return self.protocol_unary(
+                &operand.range(),
+                &protocol,
+                value,
+                |this, range, value| this.index_or_int(value, range),
+            );
         }
-        if self.indexes(lowered.rep()) {
-            return Ok(self.index_of(lowered, self.conversion_site(operand)));
+        self.index_or_int(lowered, operand)
+    }
+
+    /// `value`, the value of `operand`, as an `int`, by `__index__` for an
+    /// object.
+    fn index_or_int(&self, value: Expr, operand: &impl Ranged) -> Result<Expr, Error> {
+        if self.indexes(value.rep()) {
+            return Ok(self.index_of(value, self.conversion_site(operand)));
         }
-        int_of(lowered, operand)
+        int_of(value, operand)
     }
 
     /// Returns `true` if the checker gives `node` the type `int`, `bool` or
