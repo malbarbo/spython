@@ -3,6 +3,7 @@
 //! runs.
 
 use std::cell::OnceCell;
+use std::rc::Rc;
 
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
@@ -30,7 +31,7 @@ pub(super) struct Protocol<'a> {
     /// The class that the checker gives the protocol.
     pub class: CheckerClass,
     /// What [`Lowering::satisfying`] gives, once a call needs it.
-    satisfying: OnceCell<Vec<ClassId>>,
+    satisfying: OnceCell<Rc<[ClassId]>>,
     /// The builtin types without a class of their own whose values may be
     /// values of the protocol, with `bool` first, since a test of an `int`
     /// finds a `bool` too.
@@ -242,8 +243,8 @@ impl<'a> Lowering<'a, '_> {
                 "a call of a special method of a Protocol",
             ));
         }
-        let methods = (self.satisfying(protocol).into_iter())
-            .map(|class| {
+        let methods = (self.satisfying(protocol).iter())
+            .map(|&class| {
                 let what = match self.method(class, name) {
                     // A field or a method that the compiler writes, as
                     // `_asdict` of a `NamedTuple`, may satisfy the protocol.
@@ -327,8 +328,8 @@ impl<'a> Lowering<'a, '_> {
         if augmented
             && at == 0
             && !self.with_protocol(&protocol, |p| p.names.iter().any(|name| name == inplace))
-            && (self.satisfying(&protocol).into_iter())
-                .any(|class| self.method(class, inplace).is_some())
+            && (self.satisfying(&protocol).iter())
+                .any(|&class| self.method(class, inplace).is_some())
         {
             return Err(unsupported(
                 node,
@@ -590,7 +591,7 @@ impl<'a> Lowering<'a, '_> {
             found,
             copies,
             move |this, (copies, funcs)| {
-                let arms = (classes.as_slice(), builtins.as_slice(), copies, funcs);
+                let arms = (&*classes, builtins.as_slice(), copies, funcs);
                 this.protocol_body((range, refusal), (&reps, at, ret), arms, &arm)
             },
         )
@@ -762,7 +763,7 @@ impl<'a> Lowering<'a, '_> {
     /// `protocol`, including the classes that descend from one of them.
     /// Every class of the program has its declaration before the first
     /// call, which comes in the code of a function or of the module.
-    pub(super) fn satisfying(&self, protocol: &CheckerClass) -> Vec<ClassId> {
+    pub(super) fn satisfying(&self, protocol: &CheckerClass) -> Rc<[ClassId]> {
         self.with_protocol(protocol, |protocol| {
             let classes = protocol.satisfying.get_or_init(|| {
                 self.all_classes()

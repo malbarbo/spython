@@ -2137,7 +2137,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         .collect(),
                 };
                 !classes.is_empty()
-                    && classes.into_iter().all(|class| {
+                    && classes.iter().all(|&class| {
                         self.method(class, "__exit__").is_some_and(|exit| {
                             exit.def
                                 .returns
