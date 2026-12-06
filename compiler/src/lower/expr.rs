@@ -1750,9 +1750,7 @@ impl<'a> Lowering<'a, '_> {
         right: Expr,
     ) -> Result<Expr, Error> {
         if self.has_protocol_operand([(&left, &b.left), (&right, &b.right)]) {
-            let ret = self
-                .value_rep(expr_shape(self.model(), expr))
-                .ok_or_else(|| unsupported(expr, "a value of this type"))?;
+            let ret = self.result_rep(expr)?;
             let operands = [(left, &*b.left), (right, &*b.right)];
             let owned = expr.clone();
             return self.protocol_arith(expr, (b.op, false), operands, ret, move |this, l, r| {
@@ -2765,9 +2763,7 @@ impl<'a> Lowering<'a, '_> {
     fn unary_on(&self, u: &ast::ExprUnaryOp, lowered: Expr) -> Result<Expr, Error> {
         let operand = &*u.operand;
         if let Some(protocol) = self.protocol_value(&lowered, operand) {
-            let ret = self
-                .value_rep(expr_shape(self.model(), u))
-                .ok_or_else(|| unsupported(u, "a value of this type"))?;
+            let ret = self.result_rep(u)?;
             return self.protocol_unary(u, &protocol, (lowered, ret), |this, u, operand| {
                 this.unary_on(u, operand)
             });
