@@ -345,6 +345,11 @@ fn a_range_is_a_value() {
             else:
                 print('vazio', vazio)
             print(-3 in range(-5, 0, 2), -2 in range(-5, 0, 2), range(-1, -10, -4))
+            print('a' in r, 2.0 in r, 2.5 in r, True in r, None in r, 'a' not in r)
+            xs = [1, 2]
+            d = {1: 'a'}
+            t = (0, 1)
+            print(True in xs, 1.0 in xs, 'a' in d, True in d, 1.0 in d, False in t, 'a' in t)
         "},
     );
 }

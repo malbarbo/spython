@@ -824,6 +824,7 @@ fn a_protocol_takes_the_special_methods_of_one_value() {
 
                 look([1, 2])
                 look((1, 'a'))
+                look(range(3))
                 look({0: 'zero', 1: 'um', -1: 'menos'})
                 look(Grid())
                 change([1, 2, 3])

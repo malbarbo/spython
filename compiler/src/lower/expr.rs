@@ -2193,7 +2193,24 @@ impl<'a> Lowering<'a, '_> {
             let it = self.iter_from(right, s, self.site(c.range()))?;
             return self.special_contains(c, sub, it);
         }
-        if s.rep().class().is_some() {
+        if let Some(class) = s.rep().class() {
+            // `__contains__` of a class of the prelude takes an item of the
+            // type of the container, and `contains_object` any other value.
+            if let Some(func) = self.method_func(class, "__contains__")
+                && let Some(object) = self.method_func(class, "contains_object")
+                && let Some(&rep) = self.funcs.borrow().get(func).params.get(1)
+                && !self.holds(rep, sub.rep())
+            {
+                // The item runs before the container.
+                return Ok(Expr::Call {
+                    func: object,
+                    args: vec![widen(sub, Rep::Uniform), widen(s, self.self_rep(object))],
+                    order: Some(vec![1, 0]),
+                    rep: Rep::Bool,
+                    site: Some(self.site(c.range())),
+                    check: None,
+                });
+            }
             return self.special_contains(c, sub, s);
         }
         if sub.rep() != Rep::Str || s.rep() != Rep::Str {
