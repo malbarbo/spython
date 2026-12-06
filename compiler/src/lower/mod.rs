@@ -164,7 +164,7 @@ pub(crate) fn lower(
         .borrow_mut()
         .assigned
         .extend(global_names(suite).into_iter().map(str::to_owned));
-    lowering.declare_vars(&Bindings::of(suite))?;
+    lowering.declare_program(&[&unit])?;
     let mut raising = lowering.emitted_exceptions()?;
     let body = lowering.body(suite)?;
     let tests = match &lowering.tests {
@@ -1157,44 +1157,68 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.unit.get().source
     }
 
-    /// Gives each variable that the code assigns the rep of its values,
-    /// which the checker infers, and declares each function of the module.
-    /// A read or a call may come before the assignment, as in a loop, so
-    /// every variable has a rep before the lowering of the code starts.
-    fn declare_vars(&self, bindings: &Bindings<'a>) -> Result<(), Error> {
-        let mut nones = Vec::new();
-        // The module declares its imports, classes and functions. Inside a
-        // function, a `def` is a variable.
-        if self.scope.borrow().is_none() {
+    /// Declares the names of the modules of `units`. Each kind of name goes
+    /// through every module before the next kind, since a class may hold an
+    /// object of a class of another module, and the modules may import each
+    /// other.
+    fn declare_program(&self, units: &[&'a Unit<'a, 'db>]) -> Result<(), Error> {
+        let modules: Vec<_> = (units.iter())
+            .map(|unit| (*unit, Bindings::of(unit.suite)))
+            .collect();
+        let each = |declare: &mut dyn FnMut(&Bindings<'a>) -> Result<(), Error>| {
+            (modules.iter())
+                .try_for_each(|(unit, bindings)| self.in_unit(unit, || declare(bindings)))
+        };
+        each(&mut |bindings| {
             for (name, alias, from) in &bindings.imports {
                 self.declare_import(name, alias, *from)?;
             }
-            // A class may hold a value of a protocol that comes later.
-            let (protocols, classes): (Vec<_>, Vec<_>) =
-                (bindings.classes.iter()).partition(|class| self.is_protocol_def(class));
-            for class in protocols {
+            Ok(())
+        })?;
+        // A class may hold a value of a protocol that comes later.
+        each(&mut |bindings| {
+            for class in (bindings.classes.iter()).filter(|class| self.is_protocol_def(class)) {
                 self.declare_protocol(class)?;
             }
-            for class in classes {
+            Ok(())
+        })?;
+        each(&mut |bindings| {
+            for class in (bindings.classes.iter()).filter(|class| !self.is_declared_protocol(class))
+            {
                 if self.is_typed_dict(class) {
                     self.declare_typed_dict(class)?;
                 } else {
                     self.declare_class(class)?;
                 }
             }
-            self.declare_fields()?;
-            self.declare_methods()?;
+            Ok(())
+        })?;
+        self.declare_fields(units)?;
+        self.declare_methods()?;
+        each(&mut |bindings| {
             for def in self.implementations(&bindings.defs) {
                 self.declare_func(def)?;
             }
+            Ok(())
+        })?;
+        each(&mut |bindings| {
+            let mut nones = Vec::new();
             // The code of the module may read a global that a `def` assigns.
             for inner in bindings_within(&bindings.defs, &bindings.classes) {
                 nones.extend(self.declare_bound(&inner, |name| inner.globals.contains(name))?);
             }
-        } else {
-            for def in self.implementations(&bindings.defs) {
-                self.declare_inner(def)?;
-            }
+            nones.extend(self.declare_bound(bindings, |_| true)?);
+            self.declare_nones(nones)
+        })
+    }
+
+    /// Gives each variable that the code of a function assigns the rep of
+    /// its values, which the checker infers. A read or a call may come
+    /// before the assignment, as in a loop, so every variable has a rep
+    /// before the lowering of the code starts. A `def` is a variable.
+    fn declare_vars(&self, bindings: &Bindings<'a>) -> Result<(), Error> {
+        for def in self.implementations(&bindings.defs) {
+            self.declare_inner(def)?;
         }
         let keep = |name: &str| {
             self.scope
@@ -1202,9 +1226,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .as_ref()
                 .is_none_or(|scope| scope.is_local(name))
         };
-        nones.extend(self.declare_bound(bindings, keep)?);
-        // A `None` joins the other values of a variable once they are all
-        // declared. A variable of `None` alone has no rep.
+        let nones = self.declare_bound(bindings, keep)?;
+        self.declare_nones(nones)
+    }
+
+    /// Joins the `None` of each variable of `nones` to its other values,
+    /// once they are all declared. A variable of `None` alone has no rep.
+    fn declare_nones(&self, nones: Nones<'a>) -> Result<(), Error> {
         for (name, value) in nones {
             if self.find_var(name).is_some() {
                 self.declare_var(name, Rep::None, value)?;
@@ -1928,6 +1956,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let sig = self.funcs.borrow().get(id).clone();
         let (types, ops) = (sig.types.clone(), sig.ops.clone());
         self.in_context(sig.unit, types, ops, || self.func_of(&sig))
+    }
+
+    /// Runs `f` in the file `unit`, a module of the program.
+    fn in_unit<T>(&self, unit: &'a Unit<'a, 'db>, f: impl FnOnce() -> T) -> T {
+        self.in_context(unit, Vec::new(), Vec::new(), f)
     }
 
     /// Runs `f` in the file `unit`, with the reps of the type variables

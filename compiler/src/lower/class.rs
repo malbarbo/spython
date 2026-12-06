@@ -1568,227 +1568,270 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
-    /// Gives each field of each class of the module with fields that the
-    /// checker gives the rep of its values, once every class of the module
-    /// has an id.
-    pub(super) fn declare_fields(&self) -> Result<(), Error> {
-        let (deletes, stores): (Vec<_>, Vec<_>) = written_attributes(self.unit.get().suite)
-            .into_iter()
-            .partition(|attr| attr.ctx.is_del());
+    /// Runs `f` in the file of `class`, a class of the program.
+    fn in_class<T>(&self, class: ClassId, f: impl FnOnce() -> T) -> T {
+        let unit = self.classes.borrow().get(class).unit();
+        self.in_unit(unit, f)
+    }
+
+    /// The classes of the program so far, without the copies of the
+    /// prelude and the classes that the compiler makes.
+    fn program_classes(&self) -> Vec<ClassId> {
+        let classes = self.classes.borrow();
+        (self.all_classes())
+            .filter(|class| {
+                let declared = classes.get(*class);
+                declared.unit.is_some() && declared.copy.is_none()
+            })
+            .collect()
+    }
+
+    /// Gives each field of each class of `units` with fields that the
+    /// checker gives the rep of its values, once every class of the
+    /// program has an id.
+    pub(super) fn declare_fields(&self, units: &[&'a Unit<'a, 'db>]) -> Result<(), Error> {
+        let mut class_stores = HashMap::new();
+        // A store may give a field that a `del` then deletes, so the `del`s
+        // come after the stores.
+        for deletes in [false, true] {
+            for unit in units {
+                self.in_unit(unit, || self.declare_written(deletes, &mut class_stores));
+            }
+        }
+        let unset = self.classes.borrow().unset_fields();
+        let classes = self.program_classes();
+        let mut missing = Vec::new();
+        for class in &classes {
+            let stores = class_stores.get(class).map_or(&[][..], Vec::as_slice);
+            let names =
+                self.in_class(*class, || self.declare_class_fields(*class, stores, &unset))?;
+            missing.extend(names.into_iter().map(|name| (*class, name)));
+        }
+        for (class, name) in unset {
+            self.in_class(class, || self.check_unset_field(class, &name))?;
+        }
+        for (class, name) in missing {
+            self.in_class(class, || self.check_missing_attribute(class, name))?;
+        }
+        for class in classes {
+            self.in_class(class, || self.check_post_init_of(class))?;
+        }
+        Ok(())
+    }
+
+    /// Declares what each assignment to an attribute in the file gives an
+    /// object, and adds the ones through a class to `class_stores`. With
+    /// `deletes`, declares what each `del` of an attribute takes from an
+    /// object.
+    fn declare_written(&self, deletes: bool, class_stores: &mut HashMap<ClassId, Vec<&'a str>>) {
+        let written = (written_attributes(self.unit.get().suite).into_iter())
+            .filter(|attr| attr.ctx.is_del() == deletes);
         // A class as a value is an object of `Type`, which has no attribute
         // that the program assigns.
         let object_class = |value: &ast::Expr| match self.rep_of(expr_shape(self.model(), value)) {
             Some(Rep::Object(class)) if !self.is_class_object(class) => Some(class),
             _ => None,
         };
-        let mut class_stores: HashMap<ClassId, Vec<&str>> = HashMap::new();
-        for attr in stores {
-            if let Some(class) = object_class(&attr.value) {
-                self.declare_object_attribute(class, attr);
-            } else if let Some(name) = attr.value.as_name_expr()
-                && let Some(class) = self.class_named(name)
-            {
-                class_stores
-                    .entry(class)
-                    .or_default()
-                    .push(attr.attr.as_str());
-            }
-        }
-        // A store may give a field that a `del` then deletes, so the `del`s
-        // come after the stores.
-        for attr in deletes {
+        for attr in written {
             let name = attr.attr.as_str();
             if let Some(class) = object_class(&attr.value) {
                 let mut classes = self.classes.borrow_mut();
-                if classes.deletable(class, name) {
+                if !deletes {
+                    drop(classes);
+                    self.declare_object_attribute(class, attr);
+                } else if classes.deletable(class, name) {
                     classes.get_mut(class).unset.push(name.to_owned());
                 }
+            } else if !deletes
+                && let Some(value) = attr.value.as_name_expr()
+                && let Some(class) = self.class_named(value)
+            {
+                class_stores.entry(class).or_default().push(name);
             }
         }
-        let unset = self.classes.borrow().unset_fields();
-        let mut missing = Vec::new();
-        let count = self.classes.borrow().list.len();
-        for class in (0..count).map(ClassId::new) {
-            let (def, kind, checked, implicit, base) = {
-                let classes = self.classes.borrow();
-                let declared = classes.get(class);
-                // The value of a member of an `Enum` may make the class of
-                // a tuple before the fields.
-                if matches!(declared.kind, Kind::Enum | Kind::Tuple) || declared.copy.is_some() {
-                    continue;
-                }
-                let base = declared.base.map(|base| {
-                    let base = classes.get(base);
-                    (
-                        base.fields.clone(),
-                        base.defaults.clone(),
-                        base.field_options.clone(),
-                        base.shapes.clone(),
-                        base.optional.clone(),
-                    )
-                });
+    }
+
+    /// Gives each field of `class` its rep, as [`Self::declare_fields`]
+    /// says. `stores` are the attributes that the program assigns through
+    /// the class, and `unset` are the fields that may have no value. The
+    /// names that it gives are the attributes that only an assignment
+    /// through the class gives.
+    fn declare_class_fields(
+        &self,
+        class: ClassId,
+        stores: &[&'a str],
+        unset: &[(ClassId, String)],
+    ) -> Result<Vec<&'a str>, Error> {
+        let (def, kind, checked, implicit, base) = {
+            let classes = self.classes.borrow();
+            let declared = classes.get(class);
+            if declared.kind == Kind::Enum {
+                return Ok(Vec::new());
+            }
+            let base = declared.base.map(|base| {
+                let base = classes.get(base);
                 (
-                    declared.def(),
-                    declared.kind,
-                    declared.checked.clone(),
-                    declared.implicit.clone(),
-                    base,
+                    base.fields.clone(),
+                    base.defaults.clone(),
+                    base.field_options.clone(),
+                    base.shapes.clone(),
+                    base.optional.clone(),
                 )
+            });
+            (
+                declared.def(),
+                declared.kind,
+                declared.checked.clone(),
+                declared.implicit.clone(),
+                base,
+            )
+        };
+        // The fields of the base come first, and a field that the class
+        // declares again keeps its place, with the default of the class.
+        let (mut fields, mut defaults, mut field_options, mut shapes, mut optional) =
+            base.unwrap_or_default();
+        let inherited = fields.len();
+        // A copy of the prelude, as a class of `exceptions.py`, has
+        // fields without defaults or options.
+        defaults.resize(inherited, None);
+        field_options.resize_with(inherited, FieldOptions::default);
+        shapes.resize(inherited, Shape::Any);
+        optional.resize(inherited, false);
+        for (name, shape) in checked {
+            let node = annotation_of(def, &name);
+            let rep = self
+                .rep_of(Some(shape.clone()))
+                .filter(|rep| *rep != Rep::None)
+                .ok_or_else(|| unsupported(node, "a field of this type"))?;
+            // The value of a field of a class of the plain form is an
+            // attribute of the class, which `__init__` does not read.
+            let (value, options) = match kind {
+                Kind::Dataclass(_) => self.field_spec(node)?,
+                _ => (node.value.as_deref(), FieldOptions::default()),
             };
-            // The fields of the base come first, and a field that the class
-            // declares again keeps its place, with the default of the class.
-            let (mut fields, mut defaults, mut field_options, mut shapes, mut optional) =
-                base.unwrap_or_default();
-            let inherited = fields.len();
-            // A copy of the prelude, as a class of `exceptions.py`, has
-            // fields without defaults or options.
-            defaults.resize(inherited, None);
-            field_options.resize_with(inherited, FieldOptions::default);
-            shapes.resize(inherited, Shape::Any);
-            optional.resize(inherited, false);
-            for (name, shape) in checked {
-                let node = annotation_of(def, &name);
-                let rep = self
-                    .rep_of(Some(shape.clone()))
-                    .filter(|rep| *rep != Rep::None)
-                    .ok_or_else(|| unsupported(node, "a field of this type"))?;
-                // The value of a field of a class of the plain form is an
-                // attribute of the class, which `__init__` does not read.
-                let (value, options) = match kind {
-                    Kind::Dataclass(_) => self.field_spec(node)?,
-                    _ => (node.value.as_deref(), FieldOptions::default()),
-                };
-                if options.factory && self.factory_class(rep).is_none() {
-                    return Err(unsupported(node, "a default_factory of this type"));
-                }
-                // The call fills a field of a factory that it leaves out
-                // with a new value in place of the variable, which no code
-                // reads.
-                let default = ((value.is_some() || options.factory) && kind != Kind::Plain)
-                    .then(|| self.vars.borrow_mut().add_unnamed(rep));
-                match fields.iter().position(|(field, _)| *field == name) {
-                    Some(i) => {
-                        let inherited = fields.get(i).expect("a field of the base").1;
-                        // The checker rejects a field of another type, which
-                        // the struct of a subclass cannot have.
-                        if inherited != rep {
-                            return Err(unsupported(
-                                node,
-                                "a field of another type than in the base",
-                            ));
-                        }
-                        *defaults.get_mut(i).expect("a field of the base") = default;
-                        *field_options.get_mut(i).expect("a field of the base") = options;
-                        *shapes.get_mut(i).expect("a field of the base") = shape;
+            if options.factory && self.factory_class(rep).is_none() {
+                return Err(unsupported(node, "a default_factory of this type"));
+            }
+            // The call fills a field of a factory that it leaves out
+            // with a new value in place of the variable, which no code
+            // reads.
+            let default = ((value.is_some() || options.factory) && kind != Kind::Plain)
+                .then(|| self.vars.borrow_mut().add_unnamed(rep));
+            match fields.iter().position(|(field, _)| *field == name) {
+                Some(i) => {
+                    let inherited = fields.get(i).expect("a field of the base").1;
+                    // The checker rejects a field of another type, which
+                    // the struct of a subclass cannot have.
+                    if inherited != rep {
+                        return Err(unsupported(
+                            node,
+                            "a field of another type than in the base",
+                        ));
                     }
-                    None => {
-                        fields.push((name, rep));
-                        defaults.push(default);
-                        field_options.push(options);
-                        shapes.push(shape);
-                    }
+                    *defaults.get_mut(i).expect("a field of the base") = default;
+                    *field_options.get_mut(i).expect("a field of the base") = options;
+                    *shapes.get_mut(i).expect("a field of the base") = shape;
+                }
+                None => {
+                    fields.push((name, rep));
+                    defaults.push(default);
+                    field_options.push(options);
+                    shapes.push(shape);
                 }
             }
-            for Implicit { name, shape, range } in implicit {
-                // A base may hold the field for an assignment through an
-                // object of the base.
-                if fields.iter().any(|(field, _)| *field == name) {
-                    continue;
-                }
-                let rep = self
-                    .rep_of(Some(shape.clone()))
-                    .filter(|rep| *rep != Rep::None)
-                    .ok_or_else(|| unsupported(&range, "a field of this type"))?;
-                fields.push((name, rep));
-                defaults.push(None);
-                field_options.push(FieldOptions::default());
-                shapes.push(shape);
+        }
+        for Implicit { name, shape, range } in implicit {
+            // A base may hold the field for an assignment through an
+            // object of the base.
+            if fields.iter().any(|(field, _)| *field == name) {
+                continue;
             }
-            // An attribute of an object hides a method of its class, and
-            // the compiler would call the method in its place.
-            for (name, _) in &fields {
-                let Some((owner, method)) = self.classes.borrow().find_method(class, name) else {
-                    continue;
-                };
-                let message = "a field with the name of a method";
-                return Err(match find_annotation(def, name) {
-                    Some(node) if owner != class => unsupported(node, message),
-                    _ => unsupported(&method.def.name, message),
-                });
-            }
-            optional.extend(
-                (fields.get(inherited..).unwrap_or_default().iter())
-                    .map(|(name, _)| unset.iter().any(|(c, n)| *c == class && n == name)),
-            );
-            // A `NamedTuple` goes where the tuple of its reps goes.
-            let named = self.is_named_tuple_class(class);
-            let tuple =
-                named.then(|| self.tuple_class(fields.iter().map(|(_, rep)| *rep).collect()));
-            let init_vars = self.declare_init_vars(class, &fields)?;
-            let has_attributes = matches!(kind, Kind::Plain | Kind::Dataclass(_));
-            let mut attributes = if has_attributes {
-                self.class_attributes(def, kind)?
-            } else {
-                Vec::new()
+            let rep = self
+                .rep_of(Some(shape.clone()))
+                .filter(|rep| *rep != Rep::None)
+                .ok_or_else(|| unsupported(&range, "a field of this type"))?;
+            fields.push((name, rep));
+            defaults.push(None);
+            field_options.push(FieldOptions::default());
+            shapes.push(shape);
+        }
+        // An attribute of an object hides a method of its class, and
+        // the compiler would call the method in its place.
+        for (name, _) in &fields {
+            let Some((owner, method)) = self.classes.borrow().find_method(class, name) else {
+                continue;
             };
-            // An assignment through the class to an attribute of a base, or
-            // to a name that an annotation without a value declares, gives
-            // the class an attribute of its own from then on. A `ClassVar`
-            // without a value declares such an attribute even when no
-            // assignment comes.
-            let base = self.classes.borrow().get(class).base;
-            let class_vars = (dataclass_fields(def))
-                .filter(|node| node.value.is_none() && self.is_class_var(node))
-                .filter_map(|node| Some(node.target.as_name_expr()?.id.as_str()));
-            let stores = class_stores.get(&class).into_iter().flatten().copied();
-            for name in class_vars.chain(stores).filter(|_| has_attributes) {
-                if attributes.iter().any(|a| a.name == *name) {
-                    continue;
-                }
-                let inherited = base.and_then(|base| self.classes.borrow().inherited(base, name));
-                let rep = match inherited {
-                    Some(inherited) => inherited.rep,
-                    None => match self.declared_attribute(class, name)? {
-                        Some(rep) => {
-                            missing.push((class, name));
-                            rep
-                        }
-                        None => continue,
-                    },
-                };
-                let mut vars = self.vars.borrow_mut();
-                let var = vars.add_unnamed(rep);
-                vars.get_mut(var).flagged = true;
-                attributes.push(Attribute {
-                    name: name.to_owned(),
-                    rep,
-                    var,
-                    flagged: true,
-                });
+            let message = "a field with the name of a method";
+            return Err(match find_annotation(def, name) {
+                Some(node) if owner != class => unsupported(node, message),
+                _ => unsupported(&method.def.name, message),
+            });
+        }
+        optional.extend(
+            (fields.get(inherited..).unwrap_or_default().iter())
+                .map(|(name, _)| unset.iter().any(|(c, n)| *c == class && n == name)),
+        );
+        // A `NamedTuple` goes where the tuple of its reps goes.
+        let named = self.is_named_tuple_class(class);
+        let tuple = named.then(|| self.tuple_class(fields.iter().map(|(_, rep)| *rep).collect()));
+        let init_vars = self.declare_init_vars(class, &fields)?;
+        let has_attributes = matches!(kind, Kind::Plain | Kind::Dataclass(_));
+        let mut attributes = if has_attributes {
+            self.class_attributes(def, kind)?
+        } else {
+            Vec::new()
+        };
+        // An assignment through the class to an attribute of a base, or
+        // to a name that an annotation without a value declares, gives
+        // the class an attribute of its own from then on. A `ClassVar`
+        // without a value declares such an attribute even when no
+        // assignment comes.
+        let mut missing = Vec::new();
+        let base = self.classes.borrow().get(class).base;
+        let class_vars = (dataclass_fields(def))
+            .filter(|node| node.value.is_none() && self.is_class_var(node))
+            .filter_map(|node| Some(node.target.as_name_expr()?.id.as_str()));
+        for name in class_vars
+            .chain(stores.iter().copied())
+            .filter(|_| has_attributes)
+        {
+            if attributes.iter().any(|a| a.name == *name) {
+                continue;
             }
-            let mut classes = self.classes.borrow_mut();
-            let declared = classes.get_mut(class);
-            declared.fields = fields;
-            declared.defaults = defaults;
-            declared.field_options = field_options;
-            declared.init_vars = init_vars;
-            declared.shapes = shapes;
-            declared.optional = optional;
-            declared.attributes = attributes;
-            if tuple.is_some() {
-                declared.base = tuple;
-            }
+            let inherited = base.and_then(|base| self.classes.borrow().inherited(base, name));
+            let rep = match inherited {
+                Some(inherited) => inherited.rep,
+                None => match self.declared_attribute(class, name)? {
+                    Some(rep) => {
+                        missing.push(name);
+                        rep
+                    }
+                    None => continue,
+                },
+            };
+            let mut vars = self.vars.borrow_mut();
+            let var = vars.add_unnamed(rep);
+            vars.get_mut(var).flagged = true;
+            attributes.push(Attribute {
+                name: name.to_owned(),
+                rep,
+                var,
+                flagged: true,
+            });
         }
-        for (class, name) in unset {
-            self.check_unset_field(class, &name)?;
+        let mut classes = self.classes.borrow_mut();
+        let declared = classes.get_mut(class);
+        declared.fields = fields;
+        declared.defaults = defaults;
+        declared.field_options = field_options;
+        declared.init_vars = init_vars;
+        declared.shapes = shapes;
+        declared.optional = optional;
+        declared.attributes = attributes;
+        if tuple.is_some() {
+            declared.base = tuple;
         }
-        for (class, name) in missing {
-            self.check_missing_attribute(class, name)?;
-        }
-        for class in self.all_classes() {
-            self.check_post_init_of(class)?;
-        }
-        Ok(())
+        Ok(missing)
     }
 
     /// The rep of the attribute `name` that an assignment through `class`
@@ -1948,90 +1991,91 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Declares each method of each class, once each field has its rep.
     pub(super) fn declare_methods(&self) -> Result<(), Error> {
-        let count = self.classes.borrow().list.len();
-        for class in (0..count).map(ClassId::new) {
-            // A call declares a method of a copy, with the types of the copy.
-            if self.classes.borrow().get(class).copy.is_some() {
+        // A call declares a method of a copy, with the types of the copy.
+        for class in self.program_classes() {
+            self.in_class(class, || self.declare_class_methods(class))?;
+        }
+        Ok(())
+    }
+
+    fn declare_class_methods(&self, class: ClassId) -> Result<(), Error> {
+        let mut methods = self.classes.borrow().get(class).methods.clone();
+        for method in &mut methods {
+            method.func = Some(self.declare_method(*method, class)?);
+            if let Some(setter) = method.setter() {
+                let func = self.declare_method(setter, class)?;
+                method.setter = Some((setter.def, Some(func)));
+            }
+        }
+        self.classes.borrow_mut().get_mut(class).methods = methods.clone();
+        for method in methods.iter().flat_map(Method::accessors) {
+            self.check_special(class, method)?;
+        }
+        // A field or an attribute of the class with the name would hide
+        // the method, or the method would hide it.
+        let descendants = self.classes.borrow().descendants(class);
+        for method in &methods {
+            let Some(decorator) = method.kind.decorator() else {
                 continue;
+            };
+            let name = method.def.name.as_str();
+            let classes = self.classes.borrow();
+            if descendants.iter().any(|&object| {
+                classes.field_index(object, name).is_some()
+                    || (classes.chain(object)).any(|class| {
+                        (classes.get(class).attributes.iter())
+                            .any(|attribute| attribute.name == name)
+                    })
+                    || (classes.get(object).members.iter()).any(|member| member.is_named(name))
+            }) {
+                return Err(unsupported(
+                    method.def,
+                    &format!("a {decorator} with the name of an attribute"),
+                ));
             }
-            let mut methods = self.classes.borrow().get(class).methods.clone();
-            for method in &mut methods {
-                method.func = Some(self.declare_method(*method, class)?);
-                if let Some(setter) = method.setter() {
-                    let func = self.declare_method(setter, class)?;
-                    method.setter = Some((setter.def, Some(func)));
+        }
+        let base = self.classes.borrow().get(class).base;
+        for method in (methods.iter().flat_map(Method::accessors))
+            .filter(|method| method.def.name.as_str() != "__init__")
+        {
+            let name = method.def.name.as_str();
+            if let Some(base) = base
+                && method.kind != MethodKind::Setter
+            {
+                self.check_init_setters(base, method)?;
+            }
+            // A setter overrides the nearest setter, even past a getter
+            // without one, so each setter of a slot takes the same rep.
+            let overridden = match method.kind {
+                MethodKind::Setter => base.and_then(|base| {
+                    let classes = self.classes.borrow();
+                    (classes.chain(base)).find_map(|class| classes.own_setter(class, name))
+                }),
+                _ => base.and_then(|base| self.method(base, name)),
+            };
+            let Some(overridden) = overridden else {
+                continue;
+            };
+            // A call through the class takes the `staticmethod` of the
+            // class, and a call through an object checks the classes
+            // that descend from the class of the object.
+            match (method.kind, overridden.kind) {
+                (MethodKind::Static, MethodKind::Static) => {
+                    let mut classes = self.classes.borrow_mut();
+                    let (owner, _) = classes
+                        .find_method(base.expect("a base"), name)
+                        .expect("the overridden method");
+                    let methods = &mut classes.get_mut(owner).methods;
+                    (methods.iter_mut())
+                        .filter(|method| method.def.name.as_str() == name)
+                        .for_each(|method| method.overridden = true);
                 }
-            }
-            self.classes.borrow_mut().get_mut(class).methods = methods.clone();
-            for method in methods.iter().flat_map(Method::accessors) {
-                self.check_special(class, method)?;
-            }
-            // A field or an attribute of the class with the name would hide
-            // the method, or the method would hide it.
-            let descendants = self.classes.borrow().descendants(class);
-            for method in &methods {
-                let Some(decorator) = method.kind.decorator() else {
-                    continue;
-                };
-                let name = method.def.name.as_str();
-                let classes = self.classes.borrow();
-                if descendants.iter().any(|&object| {
-                    classes.field_index(object, name).is_some()
-                        || (classes.chain(object)).any(|class| {
-                            (classes.get(class).attributes.iter())
-                                .any(|attribute| attribute.name == name)
-                        })
-                        || (classes.get(object).members.iter()).any(|member| member.is_named(name))
-                }) {
+                (ours, theirs) if ours == theirs => self.check_override(method, overridden)?,
+                _ => {
                     return Err(unsupported(
                         method.def,
-                        &format!("a {decorator} with the name of an attribute"),
+                        "an override of a method by a method of another kind",
                     ));
-                }
-            }
-            let base = self.classes.borrow().get(class).base;
-            for method in (methods.iter().flat_map(Method::accessors))
-                .filter(|method| method.def.name.as_str() != "__init__")
-            {
-                let name = method.def.name.as_str();
-                if let Some(base) = base
-                    && method.kind != MethodKind::Setter
-                {
-                    self.check_init_setters(base, method)?;
-                }
-                // A setter overrides the nearest setter, even past a getter
-                // without one, so each setter of a slot takes the same rep.
-                let overridden = match method.kind {
-                    MethodKind::Setter => base.and_then(|base| {
-                        let classes = self.classes.borrow();
-                        (classes.chain(base)).find_map(|class| classes.own_setter(class, name))
-                    }),
-                    _ => base.and_then(|base| self.method(base, name)),
-                };
-                let Some(overridden) = overridden else {
-                    continue;
-                };
-                // A call through the class takes the `staticmethod` of the
-                // class, and a call through an object checks the classes
-                // that descend from the class of the object.
-                match (method.kind, overridden.kind) {
-                    (MethodKind::Static, MethodKind::Static) => {
-                        let mut classes = self.classes.borrow_mut();
-                        let (owner, _) = classes
-                            .find_method(base.expect("a base"), name)
-                            .expect("the overridden method");
-                        let methods = &mut classes.get_mut(owner).methods;
-                        (methods.iter_mut())
-                            .filter(|method| method.def.name.as_str() == name)
-                            .for_each(|method| method.overridden = true);
-                    }
-                    (ours, theirs) if ours == theirs => self.check_override(method, overridden)?,
-                    _ => {
-                        return Err(unsupported(
-                            method.def,
-                            "an override of a method by a method of another kind",
-                        ));
-                    }
                 }
             }
         }
