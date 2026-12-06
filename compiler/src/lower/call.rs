@@ -922,6 +922,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn abs(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let arg = one_arg(call, "this call of abs")?;
         let operand = self.expr(arg)?;
+        if let Some(protocol) = self.protocol_value(&operand, arg) {
+            let ret = self.result_rep(call)?;
+            let arg = arg.clone();
+            return self.protocol_unary(call, &protocol, (operand, ret), move |this, call, v| {
+                this.abs_of(call, &arg, v)
+            });
+        }
+        self.abs_of(call, arg, operand)
+    }
+
+    /// `abs` of `operand`, the lowered `arg` of `call`.
+    fn abs_of(&self, call: &ast::ExprCall, arg: &ast::Expr, operand: Expr) -> Result<Expr, Error> {
         match operand.rep() {
             Rep::Float => Ok(Expr::FloatAbs(Box::new(operand))),
             Rep::Int | Rep::Bool => Ok(Expr::IntAbs {

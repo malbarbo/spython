@@ -124,10 +124,10 @@ fn a_protocol_of_these_forms_is_unsupported() {
         (
             indoc! {"
                 class P(Protocol):
-                    def __abs__(self) -> int: ...
+                    def __ceil__(self) -> int: ...
             "},
             "a special method in a Protocol",
-            "__abs__",
+            "__ceil__",
         ),
         (
             indoc! {"
@@ -1531,4 +1531,49 @@ fn an_index_of_a_protocol_of_these_forms_is_unsupported() {
             {body}"};
         assert_eq!(unsupported_at(&source), (what.to_owned(), at), "{body}");
     }
+}
+
+/// `abs` of a value of a protocol gives the `abs` of the type of the value,
+/// and an `int` stays an `int` in a protocol whose `__abs__` gives a
+/// `float`.
+#[test]
+fn a_protocol_takes_abs() {
+    same_as_cpython(
+        "a_protocol_takes_abs",
+        indoc! {"
+            from typing import Protocol
+
+
+            class Absolute(Protocol):
+                def __abs__(self) -> int: ...
+
+
+            class FloatAbsolute(Protocol):
+                def __abs__(self) -> float: ...
+
+
+            class Minus:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __abs__(self) -> int:
+                    print('abs', self.n)
+                    return -self.n
+
+
+            def absolute(p: Absolute) -> int:
+                return abs(p)
+
+
+            def float_absolute(p: FloatAbsolute) -> float:
+                return abs(p)
+
+
+            for p in [-3, True, False, Minus(-4)]:
+                print(absolute(p))
+            for q in [-3, True, -0.0, -2.5, Minus(-5)]:
+                x = float_absolute(q)
+                print(x, type(x).__name__)
+        "},
+    );
 }
