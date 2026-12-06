@@ -151,7 +151,17 @@ impl<'a> Lowering<'a, '_> {
     /// Returns `true` if `name` reads a variable, `false` if it reads a
     /// function or a class. The sources are the ones of `load`.
     pub(super) fn is_variable(&self, name: &str) -> bool {
-        self.binds_locally(name) || self.vars.borrow().ids.contains_key(name)
+        self.binds_locally(name) || self.global_var(name).is_some()
+    }
+
+    /// The global of the program named `name`, with its rep. The prelude
+    /// does not see the globals of the program, whose names may be the
+    /// names of its own functions.
+    fn global_var(&self, name: &str) -> Option<(VarId, Rep)> {
+        if self.in_prelude() {
+            return None;
+        }
+        self.vars.borrow().find(name)
     }
 
     /// Returns `true` if `name` reads a comprehension variable, a local of
@@ -176,7 +186,7 @@ impl<'a> Lowering<'a, '_> {
         if !self.type_forms.borrow().contains_key(id) {
             return None;
         }
-        self.vars.borrow().find(id).map(|(var, _)| var)
+        self.global_var(id).map(|(var, _)| var)
     }
 
     /// The value of the variable that `name` reads.
@@ -260,8 +270,7 @@ impl<'a> Lowering<'a, '_> {
         if self.type_form(name).is_some() && !self.is_typed_dict_name(id) {
             return Err(unsupported(name, "a type as a value"));
         }
-        let global = self.vars.borrow().find(id);
-        let Some((var, rep)) = global else {
+        let Some((var, rep)) = self.global_var(id) else {
             if self.imports.borrow().ids.contains_key(id) {
                 return Err(unsupported(name, "a name of an import as a value"));
             }

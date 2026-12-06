@@ -741,3 +741,19 @@ fn a_method_and_an_inner_def_change_a_global() {
         "},
     );
 }
+
+/// A global of the program may have the name of a function of the prelude,
+/// as `same` and `exact`, which the code of the prelude still calls.
+#[test]
+fn a_global_may_have_the_name_of_a_function_of_the_prelude() {
+    same_as_cpython(
+        "a_global_may_have_the_name_of_a_function_of_the_prelude",
+        indoc! {"
+            same = [1]
+            exact = int | str
+            xs: list[exact] = [1, 'a']
+            t: tuple[int, ...] = (1, 2)
+            print(xs == [1, 'a'], t == (1, 2), same)
+        "},
+    );
+}
