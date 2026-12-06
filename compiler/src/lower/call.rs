@@ -876,20 +876,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(call, "this call of len"));
         };
         let operand = self.expr(arg)?;
-        if let Some(protocol) = self.protocol_value(&operand, arg) {
-            let arg = arg.clone();
-            return self.protocol_unary(
-                call,
-                &protocol,
-                (operand, Rep::Int),
-                move |this, call, v| this.len_of(call, &arg, v),
-            );
-        }
-        self.len_of(call, arg, operand)
-    }
-
-    /// `len` of `operand`, the lowered `arg` of `call`.
-    fn len_of(&self, call: &ast::ExprCall, arg: &ast::Expr, operand: Expr) -> Result<Expr, Error> {
         if let Some(class) = self.tuple_object(operand.rep()) {
             return Ok(self.tuple_len(operand, class));
         }
@@ -922,18 +908,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn abs(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let arg = one_arg(call, "this call of abs")?;
         let operand = self.expr(arg)?;
-        if let Some(protocol) = self.protocol_value(&operand, arg) {
-            let ret = self.result_rep(call)?;
-            let arg = arg.clone();
-            return self.protocol_unary(call, &protocol, (operand, ret), move |this, call, v| {
-                this.abs_of(call, &arg, v)
-            });
-        }
-        self.abs_of(call, arg, operand)
-    }
-
-    /// `abs` of `operand`, the lowered `arg` of `call`.
-    fn abs_of(&self, call: &ast::ExprCall, arg: &ast::Expr, operand: Expr) -> Result<Expr, Error> {
         match operand.rep() {
             Rep::Float => Ok(Expr::FloatAbs(Box::new(operand))),
             Rep::Int | Rep::Bool => Ok(Expr::IntAbs {
@@ -1080,35 +1054,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// and `round(x, n)`, which keeps the type of `x`. Only the literal
     /// `None` stands for the missing number of digits.
     pub(super) fn round(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
-        let (arg, digits) = round_args(call)?;
+        let (arg, digits) = match (&*call.arguments.args, &*call.arguments.keywords) {
+            ([arg] | [arg, ast::Expr::NoneLiteral(_)], []) => (arg, None),
+            ([arg, digits], []) => (arg, Some(digits)),
+            _ => return Err(unsupported(call, "this call of round")),
+        };
         let operand = self.expr(arg)?;
-        if let Some(protocol) = self.protocol_value(&operand, arg) {
-            let ret = self.result_rep(call)?;
-            let (args, held) = self.protocol_operands(vec![operand], &Vec::from_iter(digits))?;
-            let owned = call.clone();
-            return self.protocol_op(
-                call,
-                &protocol,
-                (args, 0, ret),
-                move |this, mut operands| {
-                    let operand = operands.swap_remove(0);
-                    let (arg, digits) = round_args(&owned)?;
-                    this.substituting(&owned, &held, || {
-                        this.round_of(&owned, (arg, digits), operand)
-                    })
-                },
-            );
-        }
-        self.round_of(call, (arg, digits), operand)
-    }
-
-    /// `round` of `operand`, the lowered `arg` of `call`, to `digits`.
-    fn round_of(
-        &self,
-        call: &ast::ExprCall,
-        (arg, digits): (&ast::Expr, Option<&ast::Expr>),
-        operand: Expr,
-    ) -> Result<Expr, Error> {
         let site = self.site(call.range());
         match (operand.rep(), digits) {
             (Rep::Object(_), digits) => self.special_round(call, operand, digits),
@@ -1454,44 +1405,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ([], []) => Ok(Expr::Float(0.0)),
             ([arg], []) => {
                 let lowered = self.expr(arg)?;
-                if let Some(protocol) = self.protocol_value(&lowered, arg) {
-                    let arg = arg.clone();
-                    return self.protocol_unary(
-                        call,
-                        &protocol,
-                        (lowered, Rep::Float),
-                        move |this, call, v| this.float_of_value(call, &arg, v),
-                    );
+                match lowered.rep() {
+                    Rep::Int | Rep::Bool | Rep::Float => float_value(lowered, arg),
+                    Rep::Str => self.prelude_call(call, "float", "float_of_str", vec![lowered]),
+                    Rep::Uniform if self.is_number_union(arg) => {
+                        self.prelude_call(call, "number", "as_float", vec![lowered])
+                    }
+                    Rep::Object(_) => (self.float_of(lowered, arg))
+                        .ok_or_else(|| unsupported(arg, "float of this type")),
+                    Rep::None
+                    | Rep::StrOrNone
+                    | Rep::Uniform
+                    | Rep::ObjectOrNone(_)
+                    | Rep::Array(_)
+                    | Rep::Hash
+                    | Rep::Func(_) => Err(unsupported(arg, "float of this type")),
                 }
-                self.float_of_value(call, arg, lowered)
             }
             _ => Err(unsupported(call, "this call of float")),
-        }
-    }
-
-    /// `float` of `lowered`, the lowered `arg` of `call`.
-    fn float_of_value(
-        &self,
-        call: &ast::ExprCall,
-        arg: &ast::Expr,
-        lowered: Expr,
-    ) -> Result<Expr, Error> {
-        match lowered.rep() {
-            Rep::Int | Rep::Bool | Rep::Float => float_value(lowered, arg),
-            Rep::Str => self.prelude_call(call, "float", "float_of_str", vec![lowered]),
-            Rep::Uniform if self.is_number_union(arg) => {
-                self.prelude_call(call, "number", "as_float", vec![lowered])
-            }
-            Rep::Object(_) => {
-                (self.float_of(lowered, arg)).ok_or_else(|| unsupported(arg, "float of this type"))
-            }
-            Rep::None
-            | Rep::StrOrNone
-            | Rep::Uniform
-            | Rep::ObjectOrNone(_)
-            | Rep::Array(_)
-            | Rep::Hash
-            | Rep::Func(_) => Err(unsupported(arg, "float of this type")),
         }
     }
 
@@ -1589,16 +1520,31 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ([], []) => Ok(Expr::Int(0)),
             ([arg], []) => {
                 let lowered = self.expr(arg)?;
-                if let Some(protocol) = self.protocol_value(&lowered, arg) {
-                    let arg = arg.clone();
-                    return self.protocol_unary(
-                        call,
-                        &protocol,
-                        (lowered, Rep::Int),
-                        move |this, call, v| this.int_of_value(call, &arg, v),
-                    );
+                match lowered.rep() {
+                    Rep::Int | Rep::Bool => self.int_value(lowered, arg),
+                    Rep::Float => Ok(Expr::FloatAsInt {
+                        operand: Box::new(lowered),
+                        site: self.site(call.range()),
+                    }),
+                    Rep::Str => {
+                        self.prelude_call(call, "int", "int_of_str", vec![lowered, Expr::Int(10)])
+                    }
+                    Rep::Uniform if self.is_number_union(arg) => {
+                        self.prelude_call(call, "number", "as_int", vec![lowered])
+                    }
+                    Rep::Object(_) => {
+                        let site = self.site(call.range());
+                        self.number_of(lowered, &["__int__", "__index__"], Rep::Int, site)
+                            .ok_or_else(|| unsupported(arg, "int of this type"))
+                    }
+                    Rep::None
+                    | Rep::StrOrNone
+                    | Rep::Uniform
+                    | Rep::ObjectOrNone(_)
+                    | Rep::Array(_)
+                    | Rep::Hash
+                    | Rep::Func(_) => Err(unsupported(arg, "int of this type")),
                 }
-                self.int_of_value(call, arg, lowered)
             }
             ([arg, base], []) => self.int_with_base(call, arg, base),
             ([arg], [keyword])
@@ -1610,38 +1556,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 self.int_with_base(call, arg, &keyword.value)
             }
             _ => Err(unsupported(call, "this call of int")),
-        }
-    }
-
-    /// `int` of `lowered`, the lowered `arg` of `call`.
-    fn int_of_value(
-        &self,
-        call: &ast::ExprCall,
-        arg: &ast::Expr,
-        lowered: Expr,
-    ) -> Result<Expr, Error> {
-        match lowered.rep() {
-            Rep::Int | Rep::Bool => self.int_value(lowered, arg),
-            Rep::Float => Ok(Expr::FloatAsInt {
-                operand: Box::new(lowered),
-                site: self.site(call.range()),
-            }),
-            Rep::Str => self.prelude_call(call, "int", "int_of_str", vec![lowered, Expr::Int(10)]),
-            Rep::Uniform if self.is_number_union(arg) => {
-                self.prelude_call(call, "number", "as_int", vec![lowered])
-            }
-            Rep::Object(_) => {
-                let site = self.site(call.range());
-                self.number_of(lowered, &["__int__", "__index__"], Rep::Int, site)
-                    .ok_or_else(|| unsupported(arg, "int of this type"))
-            }
-            Rep::None
-            | Rep::StrOrNone
-            | Rep::Uniform
-            | Rep::ObjectOrNone(_)
-            | Rep::Array(_)
-            | Rep::Hash
-            | Rep::Func(_) => Err(unsupported(arg, "int of this type")),
         }
     }
 
@@ -1832,14 +1746,4 @@ fn push_arg(order: &mut [Option<u32>], param: usize, args: &mut Vec<Expr>, value
         *slot = Some(u32::try_from(args.len()).expect("fewer than 2^32 arguments"));
     }
     args.push(value);
-}
-
-/// The number and the digits of `call`, a call of `round`, where the literal
-/// `None` stands for the missing digits.
-fn round_args(call: &ast::ExprCall) -> Result<(&ast::Expr, Option<&ast::Expr>), Error> {
-    match (&*call.arguments.args, &*call.arguments.keywords) {
-        ([arg] | [arg, ast::Expr::NoneLiteral(_)], []) => Ok((arg, None)),
-        ([arg, digits], []) => Ok((arg, Some(digits))),
-        _ => Err(unsupported(call, "this call of round")),
-    }
 }

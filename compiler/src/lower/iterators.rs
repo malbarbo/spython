@@ -196,24 +196,6 @@ impl<'a> Lowering<'a, '_> {
             .rep_of(expr_shape(self.model(), call))
             .ok_or_else(|| unsupported(call, "an iterator of this type"))?;
         let value = self.expr(node)?;
-        if let Some(protocol) = self.protocol_value(&value, node) {
-            let node = node.clone();
-            return self.protocol_unary(call, &protocol, (value, ret), move |this, call, v| {
-                this.iter_value(call, &node, v, ret)
-            });
-        }
-        self.iter_value(call, node, value, ret)
-    }
-
-    /// `iter(value)`, of `call`, where `value` is the lowered `node`, as a
-    /// value of `ret`.
-    fn iter_value(
-        &self,
-        call: &ast::ExprCall,
-        node: &ast::Expr,
-        value: Expr,
-        ret: Rep,
-    ) -> Result<Expr, Error> {
         let site = self.site(call.range());
         let it = match self.structure(node) {
             _ if self.has_program_method(&value, "__iter__") => {
@@ -801,23 +783,6 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(call, "this call of reversed"));
         };
         let value = self.expr(node)?;
-        if let Some(protocol) = self.protocol_value(&value, node) {
-            let ret = self.result_rep(call)?;
-            let node = node.clone();
-            return self.protocol_unary(call, &protocol, (value, ret), move |this, call, v| {
-                this.reversed_of(call, &node, v)
-            });
-        }
-        self.reversed_of(call, node, value)
-    }
-
-    /// `reversed` of `value`, the lowered `node` of `call`.
-    fn reversed_of(
-        &self,
-        call: &ast::ExprCall,
-        node: &ast::Expr,
-        value: Expr,
-    ) -> Result<Expr, Error> {
         let site = self.site(call.range());
         if value.rep() == Rep::Uniform
             && let Some(structure) = self.structure(node)

@@ -33,6 +33,9 @@ const BIG_SET: usize = 30;
 /// it holds more than `BIG_SET / 2` items and one more comes.
 const DICT_RUN: usize = BIG_SET / 2 + 2;
 
+/// The builtins that take a value of a protocol as their first argument.
+const PROTOCOL_BUILTINS: [&str; 7] = ["abs", "float", "int", "iter", "len", "reversed", "round"];
+
 /// The call that puts the value of `node`, an item of a display, in the
 /// list or the `set` that a variable holds.
 type PutItem<'f> = dyn Fn((Place, Rep), &ast::Expr) -> Result<Expr, Error> + 'f;
@@ -423,6 +426,9 @@ impl<'a> Lowering<'a, '_> {
             Some("sum" | "min" | "max" | "any" | "all" | "sorted" | "set" | "frozenset")
                 | Some("list" | "tuple" | "enumerate" | "reversed" | "len")
         );
+        if let Some(value) = self.protocol_builtin(call, name)? {
+            return Ok(value);
+        }
         let ([arg], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return self.call_expr(call, name);
         };
@@ -447,6 +453,52 @@ impl<'a> Lowering<'a, '_> {
                 .push((arg.range(), Substitute::Once(value)));
             self.call_expr(call, name)
         })
+    }
+
+    /// The call `call` of the builtin `name` on a value of a protocol, as
+    /// its first argument, and `None` for another call. The arguments run
+    /// once, and each arm of [`Self::protocol_op`] lowers the call again
+    /// with the value of its type.
+    fn protocol_builtin(
+        &self,
+        call: &ast::ExprCall,
+        name: Option<&str>,
+    ) -> Result<Option<Expr>, Error> {
+        let Some(name) = PROTOCOL_BUILTINS.into_iter().find(|n| Some(*n) == name) else {
+            return Ok(None);
+        };
+        let ([first, rest @ ..], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
+            return Ok(None);
+        };
+        if rest.len() > 1 {
+            return Ok(None);
+        }
+        let Some(protocol) = self.protocol_of(first) else {
+            return Ok(None);
+        };
+        let value = self.expr(first)?;
+        if value.rep() != Rep::Uniform {
+            self.substitutes
+                .borrow_mut()
+                .push((first.range(), Substitute::Once(value)));
+            return self.call_expr(call, Some(name)).map(Some);
+        }
+        // `len` and `int` give an `int`, and `float` a `float`, of any type.
+        let ret = match name {
+            "len" | "int" => Rep::Int,
+            "float" => Rep::Float,
+            _ => self.result_rep(call)?,
+        };
+        let rest: Vec<&ast::Expr> = rest.iter().collect();
+        let (args, held) = self.protocol_operands(vec![value], &rest)?;
+        let owned = call.clone();
+        let first = first.range();
+        let value = self.protocol_op(call, &protocol, (args, 0, ret), move |this, mut ops| {
+            let value = ops.swap_remove(0);
+            (this.substitutes.borrow_mut()).push((first, Substitute::Once(value)));
+            this.substituting(&owned, &held, || this.call_expr(&owned, Some(name)))
+        })?;
+        Ok(Some(value))
     }
 
     /// The call `call`, of the builtin `name`, of a member of `math` or
