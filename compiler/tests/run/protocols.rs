@@ -124,10 +124,10 @@ fn a_protocol_of_these_forms_is_unsupported() {
         (
             indoc! {"
                 class P(Protocol):
-                    def __neg__(self) -> int: ...
+                    def __abs__(self) -> int: ...
             "},
             "a special method in a Protocol",
-            "__neg__",
+            "__abs__",
         ),
         (
             indoc! {"
@@ -1160,4 +1160,63 @@ fn an_operator_on_copies_that_the_compiler_does_not_hold_together_stops_the_prog
         "stderr"
     );
     assert_eq!(output.status.code(), Some(1), "exit code");
+}
+
+/// `-`, `+` and `~` on a value of a protocol call the method of the type of
+/// the value.
+#[test]
+fn a_protocol_takes_the_unary_operators() {
+    same_as_cpython(
+        "a_protocol_takes_the_unary_operators",
+        indoc! {"
+            from typing import Protocol
+
+
+            class Neg(Protocol):
+                def __neg__(self) -> object: ...
+
+
+            class Inv(Protocol):
+                def __invert__(self) -> int: ...
+
+
+            class Pos(Protocol):
+                def __pos__(self) -> object: ...
+
+
+            class V:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __neg__(self) -> 'V':
+                    return V(-self.n)
+
+                def __pos__(self) -> 'V':
+                    print('pos')
+                    return self
+
+                def __invert__(self) -> int:
+                    return 99
+
+                def __repr__(self) -> str:
+                    return f'V({self.n})'
+
+
+            def neg(x: Neg) -> object:
+                return -x
+
+
+            def inv(x: Inv) -> int:
+                return ~x
+
+
+            def pos(x: Pos) -> object:
+                return +x
+
+
+            print(neg(3), neg(2.5), neg(True), neg(V(4)))
+            print(inv(5), inv(V(1)), inv(-1))
+            print(pos(3), pos(-2.5), pos(False), pos(V(2)))
+        "},
+    );
 }

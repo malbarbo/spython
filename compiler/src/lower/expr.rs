@@ -2770,6 +2770,19 @@ impl<'a> Lowering<'a, '_> {
     /// operand.
     fn unary_on(&self, u: &ast::ExprUnaryOp, lowered: Expr) -> Result<Expr, Error> {
         let operand = &*u.operand;
+        if let Some(protocol) = self.protocol_value(&lowered, operand) {
+            let ret = self
+                .value_rep(expr_shape(self.model(), u))
+                .ok_or_else(|| unsupported(u, "a value of this type"))?;
+            let owned = u.clone();
+            return self.protocol_op(
+                u,
+                &protocol,
+                (vec![lowered], 0, ret),
+                BUILTIN_REFUSAL,
+                move |this, mut operands| this.unary_on(&owned, operands.remove(0)),
+            );
+        }
         match u.op {
             ast::UnaryOp::USub => {
                 if lowered.rep().class().is_some() {
