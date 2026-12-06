@@ -124,10 +124,20 @@ fn a_protocol_of_these_forms_is_unsupported() {
         (
             indoc! {"
                 class P(Protocol):
-                    def __len__(self) -> int: ...
+                    def __neg__(self) -> int: ...
             "},
             "a special method in a Protocol",
-            "__len__",
+            "__neg__",
+        ),
+        (
+            indoc! {"
+                class P(Protocol):
+                    def __len__(self) -> int: ...
+                def f(p: P) -> int:
+                    return p.__len__()
+            "},
+            "a call of a special method of a Protocol",
+            "p.__len__()",
         ),
         (
             indoc! {"
@@ -628,4 +638,230 @@ fn a_call_of_a_method_of_a_protocol_of_these_forms_is_unsupported() {
             "p._asdict()"
         )
     );
+}
+
+#[test]
+fn a_protocol_takes_the_special_methods_of_one_value() {
+    for (name, source) in [
+        (
+            "len",
+            indoc! {"
+            from typing import Protocol
+
+
+            class Sized(Protocol):
+                def __len__(self) -> int: ...
+
+
+            class Three:
+                def __len__(self) -> int:
+                    print('len')
+                    return 3
+
+
+            def size(s: Sized) -> int:
+                return len(s)
+
+
+            def later() -> None:
+                print(size({1: 'a'}), size(range(4)), size(frozenset([1, 2])))
+
+
+            for s in [[1, 2], 'abc', Three(), (1, 2, 3, 4), {'a': 1}, {1.5}]:
+                print(size(s), 'cheio' if s else 'vazio')
+            later()
+            print(size(''), bool(Three()))
+        "},
+        ),
+        (
+            "iter",
+            indoc! {"
+            from typing import Iterator, Protocol
+
+
+            class Many(Protocol):
+                def __iter__(self) -> Iterator[int]: ...
+
+
+            class Count:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __iter__(self) -> Iterator[int]:
+                    return iter(range(self.n))
+
+
+            class Sized3:
+                def __iter__(self) -> Iterator[int]:
+                    print('iter')
+                    return iter([7, 8, 9])
+
+                def __len__(self) -> int:
+                    print('len')
+                    return 3
+
+
+            class Down:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __iter__(self) -> 'Down':
+                    return self
+
+                def __next__(self) -> int:
+                    if self.n == 0:
+                        raise StopIteration
+                    self.n -= 1
+                    return self.n
+
+
+            def show(m: Many) -> None:
+                for x in m:
+                    print(x, end=' ')
+                print('|', sum(m), list(m), sorted(m, reverse=True), 2 in m)
+                it = iter(m)
+                print(next(it), next(it, -1), [*m], min(m))
+
+
+            def later() -> None:
+                show({4: 'a', 5: 'b'})
+                show(frozenset([6]))
+
+
+            for m in [[1, 2, 3], Count(3), (4, 5), range(2, 5), {9, 10}]:
+                show(m)
+            show(Sized3())
+            show(Down(3))
+            later()
+        "},
+        ),
+        (
+            "next",
+            indoc! {"
+            from typing import Protocol
+
+
+            class Step(Protocol):
+                def __next__(self) -> int: ...
+
+
+            class Up:
+                def __init__(self) -> None:
+                    self.n = 0
+
+                def __next__(self) -> int:
+                    self.n += 1
+                    if self.n > 2:
+                        raise StopIteration
+                    return self.n
+
+
+            def take(s: Step) -> None:
+                print(next(s), next(s, None), next(s, -1))
+
+
+            take(Up())
+            take(iter([5, 6, 7, 8]))
+            take(iter(range(1)))
+            take(iter({8: 'x'}))
+        "},
+        ),
+        (
+            "items",
+            indoc! {"
+                from typing import Protocol
+
+
+                class Get(Protocol):
+                    def __getitem__(self, i: int, /) -> object: ...
+
+                    def __contains__(self, x: object, /) -> bool: ...
+
+
+                class Table(Protocol):
+                    def __setitem__(self, i: int, v: int, /) -> None: ...
+
+                    def __delitem__(self, i: int, /) -> None: ...
+
+
+                class Grid:
+                    def __init__(self) -> None:
+                        self.cells = {0: 5}
+
+                    def __getitem__(self, i: int) -> int:
+                        print('get', i)
+                        return self.cells[i]
+
+                    def __setitem__(self, i: int, v: int) -> None:
+                        print('set', i, v)
+                        self.cells[i] = v
+
+                    def __delitem__(self, i: int) -> None:
+                        print('del', i)
+                        del self.cells[i]
+
+                    def __contains__(self, x: object) -> bool:
+                        return x in self.cells
+
+                    def __repr__(self) -> str:
+                        return f'Grid({self.cells})'
+
+
+                def at(i: int) -> int:
+                    print('at', i)
+                    return i
+
+
+                def look(g: Get) -> None:
+                    print(g[at(0)], g[-1] if 1 in g else None, 'a' in g, 0 in g)
+
+
+                def change(t: Table) -> None:
+                    t[at(0)] = 7
+                    del t[at(0)]
+                    print(t)
+
+
+                look([1, 2])
+                look((1, 'a'))
+                look({0: 'zero', 1: 'um', -1: 'menos'})
+                look(Grid())
+                change([1, 2, 3])
+                change({0: 1, 1: 2})
+                change(Grid())
+                empty: list[int] = []
+                try:
+                    look(empty)
+                except IndexError as e:
+                    print('erro', e)
+                g = Grid()
+                del g[0]
+                look(g)
+            "},
+        ),
+        (
+            "truth",
+            indoc! {"
+                from typing import Protocol
+
+
+                class Truth(Protocol):
+                    def __bool__(self) -> bool: ...
+
+
+                class Never:
+                    def __bool__(self) -> bool:
+                        return False
+
+
+                ts: list[Truth] = [0, 1, 0.0, 2.5, None, True, Never()]
+                print([bool(t) for t in ts], [1 if t else 0 for t in ts])
+            "},
+        ),
+    ] {
+        same_as_cpython(
+            &format!("a_protocol_takes_the_special_methods_{name}"),
+            source,
+        );
+    }
 }

@@ -9,7 +9,7 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
 use ty_python_semantic::types::lowering::{
     Builtin, ClassId as CheckerClass, Shape, builtins_satisfying, class_info,
-    class_object_satisfies, expr_shape, satisfies,
+    class_object_satisfies, expr_shape, function_info, satisfies,
 };
 
 use super::class::{MethodKind, param, try_switch};
@@ -18,6 +18,11 @@ use super::{HeldNode, Lowering, params_of, unsupported};
 use crate::Error;
 use crate::cpython::names;
 use crate::ir::{ClassId, Expr, Place, Rep, Site, Stmt, VarId};
+
+/// The refusal of an operation on a value of a protocol, when a copy of the
+/// prelude or a builtin type does not lower it.
+pub(super) const BUILTIN_REFUSAL: &str =
+    "this operation of a Protocol on a value of a builtin type";
 
 /// A class of `Protocol` of the program.
 pub(super) struct Protocol<'a> {
@@ -132,7 +137,7 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(decorator, "this decorator in a Protocol"));
         }
         let name = method.name.as_str();
-        if name.starts_with("__") && name.ends_with("__") {
+        if name.starts_with("__") && name.ends_with("__") && !LOWERED_SPECIAL.contains(&name) {
             return Err(unsupported(&method.name, "a special method in a Protocol"));
         }
         if let Some(default) = params_of(method)
@@ -214,6 +219,12 @@ impl<'a> Lowering<'a, '_> {
             ));
         }
         let name = attr.attr.as_str();
+        if name.starts_with("__") && name.ends_with("__") {
+            return Err(unsupported(
+                call,
+                "a call of a special method of a Protocol",
+            ));
+        }
         let methods = (self.satisfying(protocol).into_iter())
             .map(|class| {
                 let what = match self.method(class, name) {
@@ -256,6 +267,14 @@ impl<'a> Lowering<'a, '_> {
                 this.substituting(&call, &held, || this.method_call_on(&call, &attr, object))
             },
         )
+    }
+
+    /// The protocol of the program of `value`, the lowered `node`, when it
+    /// is a uniform value of one, and `None` otherwise.
+    pub(super) fn protocol_value(&self, value: &Expr, node: &ast::Expr) -> Option<CheckerClass> {
+        (value.rep() == Rep::Uniform)
+            .then(|| self.protocol_of(node))
+            .flatten()
     }
 
     /// The values of `nodes`, the operands of an operation on a value of a
@@ -462,6 +481,21 @@ impl<'a> Lowering<'a, '_> {
         self.with_protocol(protocol, |p| p.builtins.clone())
     }
 
+    /// The type of the items that a `for` takes from a value of `class`, a
+    /// protocol of the program, by the type that its `__iter__` gives, and
+    /// `None` for another class.
+    pub(super) fn protocol_item_shape(&self, class: &CheckerClass) -> Option<Shape> {
+        if !self.is_protocol(class) {
+            return None;
+        }
+        let iter = self.with_protocol(class, |p| {
+            (p.def.body.iter())
+                .filter_map(ast::Stmt::as_function_def_stmt)
+                .find(|method| method.name.as_str() == "__iter__")
+        })?;
+        self.item_shape(function_info(self.model(), iter)?.ret)
+    }
+
     /// What `f` gives for the protocol of the program of `class`.
     fn with_protocol<T>(&self, class: &CheckerClass, f: impl FnOnce(&Protocol<'a>) -> T) -> T {
         let protocols = self.protocols.borrow();
@@ -490,6 +524,18 @@ impl<'a> Lowering<'a, '_> {
         })
     }
 }
+
+/// The special methods that the compiler lowers on a value of a protocol.
+const LOWERED_SPECIAL: [&str; 8] = [
+    "__bool__",
+    "__contains__",
+    "__delitem__",
+    "__getitem__",
+    "__iter__",
+    "__len__",
+    "__next__",
+    "__setitem__",
+];
 
 /// Returns `true` if `default` is a literal, `None` or `...`, whose
 /// value runs nothing, `false` otherwise.

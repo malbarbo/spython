@@ -7,7 +7,9 @@ use ty_python_semantic::types::lowering::{Shape, declared_shape, expr_shape};
 use super::call::is_builtins;
 use super::class_value::Copies;
 use super::exceptions::set_cause;
+use super::expr::index_nodes;
 use super::flow::{Declared, imported_name, is_pattern};
+use super::protocol::BUILTIN_REFUSAL;
 use super::special::is_not_implemented;
 use super::{
     HeldNode, Lowering, Substitute, dict_part, func_params, params_of, read, read_held, unsupported,
@@ -478,27 +480,52 @@ impl<'a> Lowering<'a, '_> {
     fn delete_item(&self, target: &ast::ExprSubscript) -> Result<Stmt, Error> {
         self.converting(target, || {
             let object = self.expr(&target.value)?;
-            if let ast::Expr::Slice(slice) = &*target.slice {
-                if self.list_object(object.rep()).is_none() {
-                    return Err(unsupported(target, "a del of this target"));
-                }
-                let name = match slice.step {
-                    Some(_) => "del_slice_step",
-                    None => "del_slice",
-                };
-                let args = std::iter::once(object)
-                    .chain(self.list_slice_bounds(slice)?)
-                    .collect();
-                return self.list_call(target, name, args).map(Stmt::Expr);
+            if let Some(protocol) = self.protocol_value(&object, &target.value) {
+                let (mut args, held) = self.protocol_operands(&index_nodes(target), 1)?;
+                args.insert(0, object);
+                let owned = target.clone();
+                let call = self.protocol_op(
+                    target,
+                    &protocol,
+                    (args, 0, Rep::None),
+                    BUILTIN_REFUSAL,
+                    move |this, mut ops| {
+                        let object = ops.swap_remove(0);
+                        this.substituting(&owned, &held, || {
+                            let stmt = this.delete_item_of(&owned, object)?;
+                            Ok(Expr::block(vec![stmt], Expr::None))
+                        })
+                    },
+                )?;
+                return Ok(Stmt::Expr(call));
             }
-            let deletes = (object.rep().class())
-                .is_some_and(|class| self.method(class, "__delitem__").is_some());
-            if !deletes {
+            self.delete_item_of(target, object)
+        })
+    }
+
+    /// The `del` of `target`, an item of `object`, the lowered value of the
+    /// target.
+    fn delete_item_of(&self, target: &ast::ExprSubscript, object: Expr) -> Result<Stmt, Error> {
+        if let ast::Expr::Slice(slice) = &*target.slice {
+            if self.list_object(object.rep()).is_none() {
                 return Err(unsupported(target, "a del of this target"));
             }
-            let index = self.item_index(&object, target)?;
-            self.special_delitem(target, object, index).map(Stmt::Expr)
-        })
+            let name = match slice.step {
+                Some(_) => "del_slice_step",
+                None => "del_slice",
+            };
+            let args = std::iter::once(object)
+                .chain(self.list_slice_bounds(slice)?)
+                .collect();
+            return self.list_call(target, name, args).map(Stmt::Expr);
+        }
+        let deletes =
+            (object.rep().class()).is_some_and(|class| self.method(class, "__delitem__").is_some());
+        if !deletes {
+            return Err(unsupported(target, "a del of this target"));
+        }
+        let index = self.item_index(&object, target)?;
+        self.special_delitem(target, object, index).map(Stmt::Expr)
     }
 
     /// The index of `target`, an item of `container`. A list takes an
@@ -693,7 +720,7 @@ impl<'a> Lowering<'a, '_> {
                             || self.own_iter(class).is_some()
                             || self.program_method(class, "__iter__").is_some())
                 }
-                Rep::Uniform => self.structure(iter).is_some(),
+                Rep::Uniform => self.structure(iter).is_some() || self.protocol_of(iter).is_some(),
                 _ => false,
             };
         if by_iterator {
@@ -805,27 +832,58 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Stmt, Error> {
         self.converting(target, || {
             let container = self.expr(&target.value)?;
-            if let ast::Expr::Slice(slice) = &*target.slice
-                && self.list_object(container.rep()).is_some()
-            {
-                return self.assign_slice(target, slice, container, value);
-            }
-            if container.rep().class().is_some() {
-                let index = self.expr(&target.slice)?;
-                let call = self.special_setitem(target, value, container, index)?;
+            if let Some(protocol) = self.protocol_value(&container, &target.value) {
+                let (mut args, held) = self.protocol_operands(&index_nodes(target), 2)?;
+                args.splice(0..0, [value, container]);
+                let owned = target.clone();
+                let call = self.protocol_op(
+                    target,
+                    &protocol,
+                    (args, 1, Rep::None),
+                    BUILTIN_REFUSAL,
+                    move |this, mut ops| {
+                        let container = ops.remove(1);
+                        let value = ops.remove(0);
+                        this.substituting(&owned, &held, || {
+                            let stmt = this.assign_item_of(&owned, value, container)?;
+                            Ok(Expr::block(vec![stmt], Expr::None))
+                        })
+                    },
+                )?;
                 return Ok(Stmt::Expr(call));
             }
-            match container.rep() {
-                // A builder of the prelude is a `str` that its code writes one
-                // code point at a time.
-                Rep::Str if self.in_prelude() => Ok(Stmt::StrSet {
-                    builder: container,
-                    index: self.expr(&target.slice)?,
-                    value,
-                }),
-                _ => Err(unsupported(target, "an assignment to an item of this type")),
-            }
+            self.assign_item_of(target, value, container)
         })
+    }
+
+    /// The assignment of `value` to `target`, an item or a slice of
+    /// `container`, the lowered value of the target.
+    fn assign_item_of(
+        &self,
+        target: &ast::ExprSubscript,
+        value: Expr,
+        container: Expr,
+    ) -> Result<Stmt, Error> {
+        if let ast::Expr::Slice(slice) = &*target.slice
+            && self.list_object(container.rep()).is_some()
+        {
+            return self.assign_slice(target, slice, container, value);
+        }
+        if container.rep().class().is_some() {
+            let index = self.expr(&target.slice)?;
+            let call = self.special_setitem(target, value, container, index)?;
+            return Ok(Stmt::Expr(call));
+        }
+        match container.rep() {
+            // A builder of the prelude is a `str` that its code writes one
+            // code point at a time.
+            Rep::Str if self.in_prelude() => Ok(Stmt::StrSet {
+                builder: container,
+                index: self.expr(&target.slice)?,
+                value,
+            }),
+            _ => Err(unsupported(target, "an assignment to an item of this type")),
+        }
     }
 
     /// `container[slice] = items` of `target`, where `container` is a

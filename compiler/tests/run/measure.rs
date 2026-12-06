@@ -356,8 +356,9 @@ fn shortest(name: &str, command: impl Fn() -> Command) -> Duration {
 /// over an `Iterator` next to a loop over it, loops over two iterators of
 /// the program of [`STEPS`] items in all next to loops of a method that
 /// gives a flag, [`TURNS`] loops over an iterator of the program of three
-/// items, and [`STEPS`] calls of a method through a `Protocol`. The time of a run with no items or calls
-/// comes out of each.
+/// items, [`STEPS`] calls of a method through a `Protocol`, and [`STEPS`]
+/// calls of `len` through a `Protocol` next to `len` of a `Sequence`. The
+/// time of a run with no items or calls comes out of each.
 #[test]
 #[ignore = "a measure"]
 fn measure_iterators() {
@@ -457,6 +458,27 @@ fn measure_iterators() {
                 for i in range(n):
                     total = shapes[i % 2].area()"},
         ),
+        (
+            "len through a protocol",
+            STEPS,
+            indoc! {"
+                for i in range(n):
+                    total = len(sized[i % 2])"},
+        ),
+        (
+            "len through a protocol of copies",
+            STEPS,
+            indoc! {"
+                for i in range(n):
+                    total = len(ranged[i % 2])"},
+        ),
+        (
+            "len of a Sequence",
+            STEPS,
+            indoc! {"
+                for i in range(n):
+                    total = len(seqs[i % 2])"},
+        ),
     ];
     for (case, steps, body) in loops {
         let name = format!("measure_iterators_{}", case.replace(' ', "_"));
@@ -482,7 +504,7 @@ const STEPS: usize = 10_000_000;
 /// with `body` called with `n`.
 fn iterators_run(name: &str, body: &str, n: usize) -> (Duration, Duration) {
     let source = formatdoc! {"
-        from typing import Iterator, Protocol
+        from typing import Iterator, Protocol, Sequence
 
 
         def f(x: int) -> int:
@@ -521,6 +543,20 @@ fn iterators_run(name: &str, body: &str, n: usize) -> (Duration, Duration) {
 
 
         shapes: list[Shape] = [Square(2), Rectangle(3)]
+
+
+        class Sized(Protocol):
+            def __len__(self) -> int: ...
+
+
+        class Box:
+            def __len__(self) -> int:
+                return 3
+
+
+        sized: list[Sized] = [[1, 2], Box()]
+        ranged: list[Sized] = [[1, 2], range(3)]
+        seqs: list[Sequence[int]] = [[1, 2], range(3)]
 
 
         class Up:

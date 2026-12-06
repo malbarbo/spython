@@ -12,6 +12,7 @@ use ty_python_semantic::types::lowering::{
 
 use super::call::{is_builtins, is_module};
 use super::class::{generated_call, param, widen};
+use super::protocol::BUILTIN_REFUSAL;
 use super::structural::{Kind, Method, loop_item};
 use super::{Lowering, read, read_held, unsupported};
 use crate::Error;
@@ -159,6 +160,9 @@ impl<'a> Lowering<'a, '_> {
         value: Expr,
         site: Site,
     ) -> Result<Expr, Error> {
+        if let Some(protocol) = self.protocol_value(&value, node) {
+            return self.protocol_iter(node, (value, protocol), site, false);
+        }
         if let Rep::Object(class) = value.rep()
             && self.is_iterator(class)
         {
@@ -193,6 +197,29 @@ impl<'a> Lowering<'a, '_> {
             .rep_of(expr_shape(self.model(), call))
             .ok_or_else(|| unsupported(call, "an iterator of this type"))?;
         let value = self.expr(node)?;
+        if let Some(protocol) = self.protocol_value(&value, node) {
+            let (owned, node) = (call.clone(), node.clone());
+            let args = (vec![value], 0, ret);
+            return self.protocol_op(
+                call,
+                &protocol,
+                args,
+                BUILTIN_REFUSAL,
+                move |this, mut ops| this.iter_value(&owned, &node, ops.swap_remove(0), ret),
+            );
+        }
+        self.iter_value(call, node, value, ret)
+    }
+
+    /// `iter(value)`, of `call`, where `value` is the lowered `node`, as a
+    /// value of `ret`.
+    fn iter_value(
+        &self,
+        call: &ast::ExprCall,
+        node: &ast::Expr,
+        value: Expr,
+        ret: Rep,
+    ) -> Result<Expr, Error> {
         let site = self.site(call.range());
         let it = match self.structure(node) {
             _ if self.has_program_method(&value, "__iter__") => {
@@ -252,6 +279,9 @@ impl<'a> Lowering<'a, '_> {
         value: Expr,
         site: Site,
     ) -> Result<Expr, Error> {
+        if let Some(protocol) = self.protocol_value(&value, node) {
+            return self.protocol_iter(node, (value, protocol), site, true);
+        }
         let hinted = match value.rep() {
             Rep::Object(class) => {
                 self.program_method(class, "__iter__").is_some()
@@ -300,6 +330,34 @@ impl<'a> Lowering<'a, '_> {
         }];
         let func = self.generated(vec![rep], Rep::None, body);
         Ok(generated_call(func, vec![object], Rep::None, site))
+    }
+
+    /// The iterator over `value`, a value of `protocol` at `node`, as an
+    /// object of `Iter`, which [`Self::iter_hinted`] gives when `hinted` is
+    /// `true` and [`Self::iter_from`] otherwise.
+    fn protocol_iter(
+        &self,
+        node: &ast::Expr,
+        (value, protocol): (Expr, CheckerClass),
+        site: Site,
+        hinted: bool,
+    ) -> Result<Expr, Error> {
+        let ret = Rep::Object(self.prelude_class_named("iterators", "Iter"));
+        let owned = node.clone();
+        let args = (vec![value], 0, ret);
+        self.protocol_op(
+            node,
+            &protocol,
+            args,
+            BUILTIN_REFUSAL,
+            move |this, mut ops| {
+                let object = ops.swap_remove(0);
+                match hinted {
+                    true => this.iter_hinted(&owned, object, site),
+                    false => this.iter_from(&owned, object, site),
+                }
+            },
+        )
     }
 
     /// The iterator of the prelude over `it`, what the `__iter__` of
@@ -473,6 +531,24 @@ impl<'a> Lowering<'a, '_> {
             self.rep_of(shape)
                 .ok_or_else(|| unsupported(node, "next over a value of this type"))
         };
+        if let Some(protocol) = self.protocol_value(&value, it) {
+            let ret = rep_of(call.func.as_ref(), expr_shape(self.model(), call))?;
+            let next = |value| {
+                let owned = call.clone();
+                let args = (vec![value], 0, ret);
+                self.protocol_op(
+                    call,
+                    &protocol,
+                    args,
+                    BUILTIN_REFUSAL,
+                    move |this, mut ops| this.next_of(&owned, ops.swap_remove(0), ret),
+                )
+            };
+            return match default {
+                None => next(value),
+                Some(default) => self.next_or_caught(call, (value, default), next),
+            };
+        }
         if self.has_program_method(&value, "__next__") {
             let ret = rep_of(call.func.as_ref(), expr_shape(self.model(), call))?;
             let next = |value| {
@@ -533,6 +609,25 @@ impl<'a> Lowering<'a, '_> {
             else_: as_ret(read_held(default))?,
         };
         Ok(Expr::block(stmts, value))
+    }
+
+    /// `next(value)`, of `call`, where `value` is an object of a class of
+    /// the program with `__next__` or an iterator of the prelude, as a value
+    /// of `ret`.
+    fn next_of(&self, call: &ast::ExprCall, value: Expr, ret: Rep) -> Result<Expr, Error> {
+        let site = self.site(call.range());
+        let item = match value.rep() {
+            _ if self.has_program_method(&value, "__next__") => {
+                self.special_unary(call, "__next__", value)?
+            }
+            Rep::Object(class) if self.is_iterator(class) => {
+                let method = self.method(class, "__next__").expect("a method of Iter");
+                self.call_own(self.dispatched(class, method), value, Vec::new(), site)
+            }
+            _ => return Err(unsupported(call, "next over a value of this type")),
+        };
+        self.convert(item, ret, site)
+            .ok_or_else(|| unsupported(call, "a __next__ that gives a value of this type"))
     }
 
     /// `next(it, default)`, of `call`, where `value` is the value of `it`

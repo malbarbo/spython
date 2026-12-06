@@ -16,6 +16,7 @@ use super::binding::unpacks;
 use super::class::{generated_call, param};
 use super::expr::float_value;
 use super::iterators::builtin_collection;
+use super::protocol::BUILTIN_REFUSAL;
 use super::structural::Method;
 use super::{Fill, Lowering, Sig, Unit, bound_param, params_of, read, read_held, unsupported};
 use crate::Error;
@@ -851,6 +852,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(call, "this call of len"));
         };
         let operand = self.expr(arg)?;
+        if let Some(protocol) = self.protocol_value(&operand, arg) {
+            let (owned, arg) = (call.clone(), arg.clone());
+            let args = (vec![operand], 0, Rep::Int);
+            return self.protocol_op(
+                call,
+                &protocol,
+                args,
+                BUILTIN_REFUSAL,
+                move |this, mut ops| this.len_of(&owned, &arg, ops.swap_remove(0)),
+            );
+        }
+        self.len_of(call, arg, operand)
+    }
+
+    /// `len` of `operand`, the lowered `arg` of `call`.
+    fn len_of(&self, call: &ast::ExprCall, arg: &ast::Expr, operand: Expr) -> Result<Expr, Error> {
         if let Some(class) = self.tuple_object(operand.rep()) {
             return Ok(self.tuple_len(operand, class));
         }

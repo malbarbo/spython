@@ -8,6 +8,7 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 use super::class::{generated_call, widen};
 use super::class_value::TYPE_FIELDS;
 use super::generator::Consume;
+use super::protocol::BUILTIN_REFUSAL;
 use super::set::Other;
 use super::structural::{Kind, Method, Structure};
 use super::{Lowering, Substitute, read, read_held, unsupported};
@@ -378,16 +379,31 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::Tuple(tuple) => self.tuple(expr, tuple),
             ast::Expr::Subscript(sub) => self.after_operands(expr, || {
                 let value = self.expr(&sub.value)?;
+                let index = index_nodes(sub);
+                if let Some(protocol) = self.protocol_value(&value, &sub.value) {
+                    let ret = self
+                        .value_rep(expr_shape(self.model(), expr))
+                        .ok_or_else(|| unsupported(expr, "a subscript of this type"))?;
+                    let (mut args, held) = self.protocol_operands(&index, 1)?;
+                    args.insert(0, value);
+                    let owned = expr.clone();
+                    return self.protocol_op(
+                        expr,
+                        &protocol,
+                        (args, 0, ret),
+                        BUILTIN_REFUSAL,
+                        move |this, mut ops| {
+                            let ast::Expr::Subscript(sub) = &owned else {
+                                unreachable!("a subscript");
+                            };
+                            let object = ops.swap_remove(0);
+                            this.substituting(&owned, &held, || this.subscript(&owned, sub, object))
+                        },
+                    );
+                }
                 if self.union_reps(&value, &sub.value)?.is_none() {
                     return self.subscript(expr, sub, value);
                 }
-                let index: Vec<&ast::Expr> = match &*sub.slice {
-                    ast::Expr::Slice(slice) => [&slice.lower, &slice.upper, &slice.step]
-                        .into_iter()
-                        .filter_map(|bound| bound.as_deref())
-                        .collect(),
-                    index => vec![index],
-                };
                 self.hold_after(value, &index, |value, held| {
                     self.split_operands(expr, [(value, &sub.value)], &|[value]| {
                         self.substituting(expr, held, || self.subscript(expr, sub, value))
@@ -2141,6 +2157,14 @@ impl<'a> Lowering<'a, '_> {
         (sub, left): (Expr, &ast::Expr),
         (s, right): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
+        if let Some(protocol) = self.protocol_value(&s, right) {
+            let (owned, left, right) = (c.clone(), left.clone(), right.clone());
+            let args = (vec![sub, s], 1, Rep::Bool);
+            return self.protocol_op(c, &protocol, args, BUILTIN_REFUSAL, move |this, ops| {
+                let [sub, s] = <[Expr; 2]>::try_from(ops).ok().expect("two operands");
+                this.contains(&owned, (sub, &left), (s, &right))
+            });
+        }
         if let Some(class) = self.tuple_object(s.rep()) {
             return self.tuple_contains(sub, s, (class, self.site(c.range())));
         }
@@ -3021,4 +3045,15 @@ fn first_starred(elts: &[ast::Expr]) -> usize {
     elts.iter()
         .position(ast::Expr::is_starred_expr)
         .unwrap_or(elts.len())
+}
+
+/// The nodes of the index of `sub`, the bounds of a slice or the index.
+pub(super) fn index_nodes(sub: &ast::ExprSubscript) -> Vec<&ast::Expr> {
+    match &*sub.slice {
+        ast::Expr::Slice(slice) => [&slice.lower, &slice.upper, &slice.step]
+            .into_iter()
+            .filter_map(|bound| bound.as_deref())
+            .collect(),
+        index => vec![index],
+    }
 }
