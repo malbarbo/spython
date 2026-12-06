@@ -584,7 +584,7 @@ impl<'a> Lowering<'a, '_> {
         let reps: Vec<Rep> = args.iter().map(Expr::rep).collect();
         let site = self.site(node.range());
         let range = node.range();
-        self.late_call_in_scope(
+        self.late_call(
             node,
             (args, ret, site),
             found,
