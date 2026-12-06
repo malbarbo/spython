@@ -4808,6 +4808,77 @@ commits, a recusa do `in` e do `reversed` sobre o protocolo antigo, o
 nós `Name`. As medidas ganharam limites, o caso dos iteradores curtos,
 as classes alternadas e os programas do portão de tamanho.
 
+#### O que a implementação mudou
+
+O commit da guarda da PEP 479 veio primeiro, porque o `next` do prelude
+lança `StopIteration` e a guarda olhava o texto do programa. O prelude
+não ganhou o `next_or`, o `has_next` sobre o `__next__` nem o
+`Method::NextOr`. O `next_or` genérico do `Iter` copiado no contexto de
+um `Map` errava o tipo do item, e o `next(it, d)` virou uma função
+gerada que chama o `next` dentro de um `try` e dá o default para um
+`StopIteration`. O `extend` com uma classe do aluno continua recusado,
+porque o `extend` do prelude só aceita uma lista, como já acontecia com
+`xs.extend(range(3))`, e o `xs += 'ab'` tem o mesmo limite.
+
+A chamada de um método de um protocolo usa o `late_call_in_scope`, uma
+função gerada com escopo próprio, cujas variáveis escondidas são locais
+dela. Uma cópia do prelude ganha um braço quando o tipo do CPython tem
+cada método do protocolo, pelas tabelas de atributos de `names.rs`, e o
+enum `CopyKind` dá o tipo builtin de cada cópia. O `holds_any_class` não
+mudou, porque já contava as cópias. O `hash(p)` passou a valer no commit
+13, como o de um valor de tipo desconhecido, e o `is` entre dois valores
+de um protocolo que um `int` satisfaz não tem teste, porque o checker já
+o recusa.
+
+O commit 14 virou três. O `protocol_op` saiu do `protocol_call` num
+commit próprio, os métodos especiais de um operando vieram depois, e o
+`'a' in range(3)`, que o `__contains__` da cópia recusava, passou ao
+`contains_object`. O commit 15 virou quatro, com a ordem, o `CopyKind`,
+a aritmética e os operadores de um operando. A ordem vai ao
+`richcompare` do prelude, que já ordena dois valores uniformes como o
+CPython, e não ao `switch` aninhado do `class_pairs_body`. A aritmética
+e as atribuições como `+=` passam pelo `protocol_arith`. Entre dois
+tipos builtin, a tabela `builtins_have` escolhe entre a lowering de hoje
+e o `TypeError` com a mensagem do CPython. Um par com um objeto do aluno
+que a lowering recusa vai ao `binary_op` ou ao `inplace_op` do prelude.
+Um par de cópias que a lowering não junta, como uma lista de `int` e um
+`str` no `+=` de um protocolo de `Self`, para o programa quando roda,
+porque recusá-lo recusaria quase todo `+=` desse protocolo. O resultado
+do `+=` é um valor uniforme, porque o `__iadd__` real pode dar outro
+tipo que o do checker. O `+=` é recusado quando uma classe que satisfaz
+o protocolo tem o `__iadd__` e o protocolo não o declara, porque o
+checker dá ao alvo o tipo do `__add__`. O `abs`, o `round`, o `int`, o
+`float`, o `__index__` e o `reversed` sobre um protocolo continuam
+recusados. Um método do aluno que recebe um operando de outro tipo, como
+`'a' < V(1)`, para o programa com o limite que já existia, onde o
+CPython lança `AttributeError`.
+
+O `with` chama o `__enter__` e o `__exit__` pelo `protocol_op`, e um
+`with` cujas classes têm todas um `__exit__` que dá `None` termina a
+função que retorna no corpo. O `Protocol` com `__call__` usa o
+`protocol_op_with`, que recebe o número de argumentos da chamada e põe
+um braço para cada tipo de função que a chamada aceita. Quando a chamada
+de uma função desse tipo não baixa, o braço para o programa quando roda.
+O `int`, o `abs` e o `print` como valor e a classe como valor do
+protocolo continuam recusados.
+
+A medida 1 tem duas variantes, o `next` sobre um `map` no commit 1 e o
+`next` sobre um `Iterator[int]` no commit 4, que deu 1,06 vez o `for`. A
+medida 2 ficou perto de 1,0 vez o `while` em duas rodadas e deu 1,27 vez
+numa terceira. A medida 3 ficou abaixo do CPython. A medida 4 passou ao
+commit 14, que trouxe o `len` sobre um protocolo. A medida 5 não decide
+os 3%, porque o mínimo subiu 6% e a mediana caiu 4%, e a variação da
+máquina é maior que a diferença. Os três programas do portão de tamanho
+não viraram teste e foram medidos à parte. O segundo tem 101481 bytes e
+o terceiro tem 93380.
+
+Quatro problemas achados no caminho ganharam commits próprios. O `Self`
+numa anotação de um método de um `Protocol` era recusado. Um `set` e um
+`frozenset` uniformes não se ordenavam. A repetição de uma tupla de
+tamanho variável recusava uma contagem `bool`. Um global do programa com
+o nome de uma função do prelude, como `same`, mudava a igualdade de
+listas, porque o prelude via os globais do programa.
+
 ## Testes
 
 - Cada parte traz os testes do que compila, em `compiler/tests/run/`, com
