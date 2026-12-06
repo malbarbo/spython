@@ -881,7 +881,7 @@ impl CopyKind {
 
 /// The special methods that the compiler lowers on a value of a protocol,
 /// other than the methods of the operators of two operands.
-const LOWERED_SPECIAL: [&str; 21] = [
+const LOWERED_SPECIAL: [&str; 22] = [
     "__abs__",
     "__bool__",
     "__call__",
@@ -893,6 +893,7 @@ const LOWERED_SPECIAL: [&str; 21] = [
     "__getitem__",
     "__gt__",
     "__index__",
+    "__int__",
     "__invert__",
     "__iter__",
     "__le__",

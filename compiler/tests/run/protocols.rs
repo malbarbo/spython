@@ -1711,3 +1711,58 @@ fn a_round_of_a_protocol_to_an_index_of_a_class_is_unsupported() {
         ("round to this number of digits".to_owned(), "q")
     );
 }
+
+/// `int` of a value of a protocol gives the `int` of the type of the
+/// value, by `__int__` before `__index__`.
+#[test]
+fn a_protocol_takes_int() {
+    same_as_cpython(
+        "a_protocol_takes_int",
+        indoc! {"
+            from typing import Protocol
+
+
+            class Integral(Protocol):
+                def __int__(self) -> int: ...
+
+
+            class Indexable(Protocol):
+                def __index__(self) -> int: ...
+
+
+            class Both:
+                def __int__(self) -> int:
+                    print('int')
+                    return 1
+
+                def __index__(self) -> int:
+                    print('index')
+                    return 2
+
+
+            class Index:
+                def __index__(self) -> int:
+                    print('index')
+                    return 3
+
+
+            def integral(p: Integral) -> int:
+                return int(p)
+
+
+            def indexable(p: Indexable) -> int:
+                return int(p)
+
+
+            for p in [-3.9, 3.9, True, 5, Both()]:
+                print(integral(p))
+            for q in [True, 5, Both(), Index()]:
+                print(indexable(q))
+            for f in [float('inf'), float('nan')]:
+                try:
+                    print(integral(f))
+                except (OverflowError, ValueError) as e:
+                    print(type(e).__name__, e)
+        "},
+    );
+}

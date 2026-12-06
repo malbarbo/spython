@@ -1569,31 +1569,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ([], []) => Ok(Expr::Int(0)),
             ([arg], []) => {
                 let lowered = self.expr(arg)?;
-                match lowered.rep() {
-                    Rep::Int | Rep::Bool => self.int_value(lowered, arg),
-                    Rep::Float => Ok(Expr::FloatAsInt {
-                        operand: Box::new(lowered),
-                        site: self.site(call.range()),
-                    }),
-                    Rep::Str => {
-                        self.prelude_call(call, "int", "int_of_str", vec![lowered, Expr::Int(10)])
-                    }
-                    Rep::Uniform if self.is_number_union(arg) => {
-                        self.prelude_call(call, "number", "as_int", vec![lowered])
-                    }
-                    Rep::Object(_) => {
-                        let site = self.site(call.range());
-                        self.number_of(lowered, &["__int__", "__index__"], Rep::Int, site)
-                            .ok_or_else(|| unsupported(arg, "int of this type"))
-                    }
-                    Rep::None
-                    | Rep::StrOrNone
-                    | Rep::Uniform
-                    | Rep::ObjectOrNone(_)
-                    | Rep::Array(_)
-                    | Rep::Hash
-                    | Rep::Func(_) => Err(unsupported(arg, "int of this type")),
+                if let Some(protocol) = self.protocol_value(&lowered, arg) {
+                    let arg = arg.clone();
+                    return self.protocol_unary(
+                        call,
+                        &protocol,
+                        (lowered, Rep::Int),
+                        move |this, call, v| this.int_of_value(call, &arg, v),
+                    );
                 }
+                self.int_of_value(call, arg, lowered)
             }
             ([arg, base], []) => self.int_with_base(call, arg, base),
             ([arg], [keyword])
@@ -1605,6 +1590,38 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 self.int_with_base(call, arg, &keyword.value)
             }
             _ => Err(unsupported(call, "this call of int")),
+        }
+    }
+
+    /// `int` of `lowered`, the lowered `arg` of `call`.
+    fn int_of_value(
+        &self,
+        call: &ast::ExprCall,
+        arg: &ast::Expr,
+        lowered: Expr,
+    ) -> Result<Expr, Error> {
+        match lowered.rep() {
+            Rep::Int | Rep::Bool => self.int_value(lowered, arg),
+            Rep::Float => Ok(Expr::FloatAsInt {
+                operand: Box::new(lowered),
+                site: self.site(call.range()),
+            }),
+            Rep::Str => self.prelude_call(call, "int", "int_of_str", vec![lowered, Expr::Int(10)]),
+            Rep::Uniform if self.is_number_union(arg) => {
+                self.prelude_call(call, "number", "as_int", vec![lowered])
+            }
+            Rep::Object(_) => {
+                let site = self.site(call.range());
+                self.number_of(lowered, &["__int__", "__index__"], Rep::Int, site)
+                    .ok_or_else(|| unsupported(arg, "int of this type"))
+            }
+            Rep::None
+            | Rep::StrOrNone
+            | Rep::Uniform
+            | Rep::ObjectOrNone(_)
+            | Rep::Array(_)
+            | Rep::Hash
+            | Rep::Func(_) => Err(unsupported(arg, "int of this type")),
         }
     }
 
