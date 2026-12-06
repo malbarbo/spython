@@ -1894,3 +1894,100 @@ fn a_protocol_takes_the_math_functions() {
         "},
     );
 }
+
+/// `reversed` of a value of a protocol gives the `reversed` of the type of
+/// the value, by `__reversed__` or by the items of a sequence.
+#[test]
+fn a_protocol_takes_reversed() {
+    same_as_cpython(
+        "a_protocol_takes_reversed",
+        indoc! {"
+            from typing import Iterator, Protocol
+
+
+            class Reversible(Protocol):
+                def __reversed__(self) -> Iterator[object]: ...
+
+
+            class Sequence(Protocol):
+                def __len__(self) -> int: ...
+
+                def __getitem__(self, i: int, /) -> object: ...
+
+
+            class Back:
+                def __reversed__(self) -> Iterator[object]:
+                    print('reversed')
+                    return iter([3, 2, 1])
+
+
+            def back(p: Reversible) -> list[object]:
+                return list(reversed(p))
+
+
+            def items(p: Sequence) -> list[object]:
+                return list(reversed(p))
+
+
+            d = {'a': 1, 'b': 2}
+            for p in [Back(), [1, 2], 'ab', (1, 2, 3), range(3), d, d.keys(), d.values(), d.items()]:
+                print(back(p))
+            for q in [[1, 2], 'ab', (1, 2, 3), range(3)]:
+                print(items(q))
+        "},
+    );
+}
+
+#[test]
+fn a_reversed_of_a_protocol_of_these_forms_is_unsupported() {
+    let source = indoc! {"
+        from typing import Protocol
+
+
+        class Sequence(Protocol):
+            def __len__(self) -> int: ...
+
+            def __getitem__(self, i: int, /) -> int: ...
+
+
+        class Items:
+            def __len__(self) -> int:
+                return 1
+
+            def __getitem__(self, i: int) -> int:
+                return i
+
+
+        def items(p: Sequence) -> list[int]:
+            return list(reversed(p))
+    "};
+    assert_eq!(
+        unsupported_at(source),
+        ("an iterable of this type".to_owned(), "p")
+    );
+    let source = indoc! {"
+        from enum import StrEnum
+        from typing import Iterator, Protocol
+
+
+        class Reversible(Protocol):
+            def __reversed__(self) -> Iterator[str]: ...
+
+
+        class Color(StrEnum):
+            RED = 'red'
+
+
+        def back(p: Reversible) -> list[str]:
+            return list(reversed(p))
+    "};
+    assert_eq!(
+        unsupported_at(source),
+        (
+            "a Protocol that a class object satisfies".to_owned(),
+            indoc! {"
+                class Reversible(Protocol):
+                    def __reversed__(self) -> Iterator[str]: ..."}
+        )
+    );
+}

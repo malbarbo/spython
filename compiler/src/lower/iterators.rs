@@ -801,6 +801,23 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(call, "this call of reversed"));
         };
         let value = self.expr(node)?;
+        if let Some(protocol) = self.protocol_value(&value, node) {
+            let ret = self.result_rep(call)?;
+            let node = node.clone();
+            return self.protocol_unary(call, &protocol, (value, ret), move |this, call, v| {
+                this.reversed_of(call, &node, v)
+            });
+        }
+        self.reversed_of(call, node, value)
+    }
+
+    /// `reversed` of `value`, the lowered `node` of `call`.
+    fn reversed_of(
+        &self,
+        call: &ast::ExprCall,
+        node: &ast::Expr,
+        value: Expr,
+    ) -> Result<Expr, Error> {
         let site = self.site(call.range());
         if value.rep() == Rep::Uniform
             && let Some(structure) = self.structure(node)

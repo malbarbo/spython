@@ -129,10 +129,7 @@ impl<'a> Lowering<'a, '_> {
             .map(|method| method.name.to_string())
             .collect();
         let kinds = (CopyKind::ALL.into_iter())
-            .filter(|kind| {
-                let attributes = kind.attributes();
-                (names.iter()).all(|name| attributes.binary_search(&name.as_str()).is_ok())
-            })
+            .filter(|kind| names.iter().all(|name| kind.has(name)))
             .collect();
         let mut builtins = builtins_satisfying(self.model(), def);
         builtins.sort_by_key(|builtin| *builtin != Builtin::Bool);
@@ -860,6 +857,15 @@ impl CopyKind {
         CopyKind::Exception,
     ];
 
+    /// Returns `true` if a value of the type is a value of a protocol with
+    /// the method `name`, `false` otherwise. The checker takes a tuple for a
+    /// protocol of `__reversed__`, as typeshed gives the method to every
+    /// `Sequence`, and `reversed` of a tuple goes by its items.
+    fn has(self, name: &str) -> bool {
+        self.attributes().binary_search(&name).is_ok()
+            || self == CopyKind::Tuple && name == "__reversed__"
+    }
+
     /// The names of the attributes of the type in CPython, in order.
     fn attributes(self) -> &'static [&'static str] {
         match self {
@@ -881,7 +887,7 @@ impl CopyKind {
 
 /// The special methods that the compiler lowers on a value of a protocol,
 /// other than the methods of the operators of two operands.
-const LOWERED_SPECIAL: [&str; 23] = [
+const LOWERED_SPECIAL: [&str; 24] = [
     "__abs__",
     "__bool__",
     "__call__",
@@ -903,6 +909,7 @@ const LOWERED_SPECIAL: [&str; 23] = [
     "__neg__",
     "__next__",
     "__pos__",
+    "__reversed__",
     "__round__",
     "__setitem__",
 ];
