@@ -1577,3 +1577,137 @@ fn a_protocol_takes_abs() {
         "},
     );
 }
+
+/// `round` of a value of a protocol gives the `round` of the type of the
+/// value. The `__round__` of a class takes the digits as they are, and the
+/// one of a number takes their `__index__`, after the digits run.
+#[test]
+fn a_protocol_takes_round() {
+    same_as_cpython(
+        "a_protocol_takes_round",
+        indoc! {"
+            from typing import Protocol
+
+
+            class Whole(Protocol):
+                def __round__(self) -> int: ...
+
+
+            class Digits(Protocol):
+                def __round__(self, n: int, /) -> float: ...
+
+
+            class Indexable(Protocol):
+                def __index__(self) -> int: ...
+
+
+            class Money:
+                def __round__(self, n: int = 0) -> int:
+                    print('round', n)
+                    return 7
+
+
+            class One:
+                def __index__(self) -> int:
+                    print('index')
+                    return 1
+
+
+            def whole(p: Whole) -> int:
+                return round(p)
+
+
+            def whole_none(p: Whole) -> int:
+                return round(p, None)
+
+
+            def digits(p: Digits, n: int) -> float:
+                return round(p, n)
+
+
+            def digits_true(p: Digits) -> float:
+                return round(p, True)
+
+
+            def n() -> int:
+                print('n')
+                return -1
+
+
+            for p in [2.5, 3.5, -0.5, True, 7, Money()]:
+                print(whole(p), whole_none(p))
+            for q in [2.675, -0.4, 15, 25, -15, 5, True, 1.25, Money()]:
+                for k in [2, 1, 0, -1]:
+                    x = digits(q, k)
+                    print(x, type(x).__name__)
+                print(digits_true(q), round(q, n()) if isinstance(q, float) else 0)
+            for f in [float('inf'), float('nan')]:
+                try:
+                    print(whole(f))
+                except (OverflowError, ValueError) as e:
+                    print(type(e).__name__, e)
+        "},
+    );
+}
+
+/// `round(p, q)` of numbers takes the `__index__` of `q` after both
+/// operands run.
+#[test]
+fn a_protocol_takes_round_to_an_index() {
+    same_as_cpython(
+        "a_protocol_takes_round_to_an_index",
+        indoc! {"
+            from typing import Protocol
+
+
+            class Digits(Protocol):
+                def __round__(self, n: int, /) -> float: ...
+
+
+            class Indexable(Protocol):
+                def __index__(self) -> int: ...
+
+
+            class One:
+                def __index__(self) -> int:
+                    print('index')
+                    return 1
+
+
+            def indexed(p: Digits, q: Indexable) -> float:
+                return round(p, q)
+
+
+            for q in [2.675, 15, True]:
+                print(indexed(q, One()), indexed(q, 1), indexed(q, True))
+        "},
+    );
+}
+
+#[test]
+fn a_round_of_a_protocol_to_an_index_of_a_class_is_unsupported() {
+    let source = indoc! {"
+        from typing import Protocol
+
+
+        class Digits(Protocol):
+            def __round__(self, n: int, /) -> float: ...
+
+
+        class Indexable(Protocol):
+            def __index__(self) -> int: ...
+
+
+        class Money:
+            def __round__(self, n: int) -> float:
+                return 1.0
+
+
+        def indexed(p: Digits, q: Indexable) -> float:
+            return round(p, q)
+    "};
+    assert_eq!(
+        unsupported_at(source),
+        ("round to this number of digits".to_owned(), "q")
+    );
+}

@@ -1080,12 +1080,35 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// and `round(x, n)`, which keeps the type of `x`. Only the literal
     /// `None` stands for the missing number of digits.
     pub(super) fn round(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
-        let (arg, digits) = match (&*call.arguments.args, &*call.arguments.keywords) {
-            ([arg] | [arg, ast::Expr::NoneLiteral(_)], []) => (arg, None),
-            ([arg, digits], []) => (arg, Some(digits)),
-            _ => return Err(unsupported(call, "this call of round")),
-        };
+        let (arg, digits) = round_args(call)?;
         let operand = self.expr(arg)?;
+        if let Some(protocol) = self.protocol_value(&operand, arg) {
+            let ret = self.result_rep(call)?;
+            let (args, held) = self.protocol_operands(vec![operand], &Vec::from_iter(digits))?;
+            let owned = call.clone();
+            return self.protocol_op(
+                call,
+                &protocol,
+                (args, 0, ret),
+                move |this, mut operands| {
+                    let operand = operands.swap_remove(0);
+                    let (arg, digits) = round_args(&owned)?;
+                    this.substituting(&owned, &held, || {
+                        this.round_of(&owned, (arg, digits), operand)
+                    })
+                },
+            );
+        }
+        self.round_of(call, (arg, digits), operand)
+    }
+
+    /// `round` of `operand`, the lowered `arg` of `call`, to `digits`.
+    fn round_of(
+        &self,
+        call: &ast::ExprCall,
+        (arg, digits): (&ast::Expr, Option<&ast::Expr>),
+        operand: Expr,
+    ) -> Result<Expr, Error> {
         let site = self.site(call.range());
         match (operand.rep(), digits) {
             (Rep::Object(_), digits) => self.special_round(call, operand, digits),
@@ -1772,4 +1795,14 @@ fn push_arg(order: &mut [Option<u32>], param: usize, args: &mut Vec<Expr>, value
         *slot = Some(u32::try_from(args.len()).expect("fewer than 2^32 arguments"));
     }
     args.push(value);
+}
+
+/// The number and the digits of `call`, a call of `round`, where the literal
+/// `None` stands for the missing digits.
+fn round_args(call: &ast::ExprCall) -> Result<(&ast::Expr, Option<&ast::Expr>), Error> {
+    match (&*call.arguments.args, &*call.arguments.keywords) {
+        ([arg] | [arg, ast::Expr::NoneLiteral(_)], []) => Ok((arg, None)),
+        ([arg, digits], []) => Ok((arg, Some(digits))),
+        _ => Err(unsupported(call, "this call of round")),
+    }
 }
