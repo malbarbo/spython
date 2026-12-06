@@ -264,10 +264,10 @@ impl<'a> Lowering<'a, '_> {
             .ok_or_else(|| unsupported(call, "a value of this type"))?;
         let nodes: Vec<&ast::Expr> = call.arguments.args.iter().collect();
         let (args, held) = self.protocol_operands(vec![receiver], &nodes)?;
-        let (call, attr) = (call.clone(), attr.clone());
+        let (owned, attr) = (call.clone(), attr.clone());
         let refusal = "a call of this method of a Protocol on a value of a builtin type";
         self.protocol_op_with(
-            &call.clone(),
+            call,
             protocol,
             (args, 0, ret),
             (refusal, None),
@@ -276,11 +276,11 @@ impl<'a> Lowering<'a, '_> {
                 let method = (object.rep().class())
                     .and_then(|class| methods.iter().find(|(c, _)| *c == class));
                 if let Some(&(_, method)) = method {
-                    return this.substituting(&call, &held, || {
-                        this.call_positional(&call, object, method)
+                    return this.substituting(&owned, &held, || {
+                        this.call_positional(&owned, object, method)
                     });
                 }
-                this.substituting(&call, &held, || this.method_call_on(&call, &attr, object))
+                this.substituting(&owned, &held, || this.method_call_on(&owned, &attr, object))
             },
         )
     }
