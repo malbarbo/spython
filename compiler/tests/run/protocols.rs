@@ -1862,3 +1862,35 @@ fn a_float_of_a_protocol_that_raises_shows_the_call() {
         );
     }
 }
+
+/// A function of `math` takes the `float` of a value of a protocol, and
+/// `math.floor` of an `int` gives the `int`.
+#[test]
+fn a_protocol_takes_the_math_functions() {
+    same_as_cpython(
+        "a_protocol_takes_the_math_functions",
+        indoc! {"
+            import math
+            from typing import Protocol
+
+
+            class Real(Protocol):
+                def __float__(self) -> float: ...
+
+
+            class Quarter:
+                def __float__(self) -> float:
+                    print('float')
+                    return 2.25
+
+
+            def show(p: Real) -> None:
+                print(math.sqrt(p), math.floor(p), math.ceil(p))
+                print(math.isnan(p), math.hypot(p, 1), math.fabs(p), math.log(p, 2))
+
+
+            for p in [4, 6.25, True, Quarter()]:
+                show(p)
+        "},
+    );
+}

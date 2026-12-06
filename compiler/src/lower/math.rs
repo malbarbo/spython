@@ -7,6 +7,7 @@ use ty_python_semantic::types::lowering::expr_shape;
 use super::consumer::start_keyword;
 use super::expr::float_value;
 use super::generator::Consume;
+use super::index::FLOAT_METHODS;
 use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::ir::{Choice, Expr, FloatFunc2, MathFunc, MathFunc2, Rep, Tolerance};
@@ -353,12 +354,26 @@ impl<'a> Lowering<'a, '_> {
     /// The number of `arg`, an `int`, a `bool`, a `float` or a uniform
     /// value of them, or the `float` of an object, which comes from the
     /// `__float__` of its class, and without it from `__index__`, as
-    /// `PyFloat_AsDouble` takes it.
+    /// `PyFloat_AsDouble` takes it. A value of a protocol gives the `float`
+    /// of the type of the value.
     fn math_number(&self, arg: &ast::Expr) -> Result<Expr, Error> {
         let operand = self.expr(arg)?;
         match operand.rep() {
             Rep::Int | Rep::Bool | Rep::Float => Ok(operand),
             Rep::Uniform if self.is_number_union(arg) => Ok(operand),
+            Rep::Uniform if let Some(protocol) = self.protocol_value(&operand, arg) => {
+                let site = self.conversion_site(arg);
+                let range = arg.range();
+                let operands = (vec![operand], 0, Rep::Float);
+                self.protocol_op(arg, &protocol, operands, move |this, mut operands| {
+                    let value = operands.swap_remove(0);
+                    if value.rep().class().is_none() {
+                        return float_value(value, &range);
+                    }
+                    (this.number_of(value, &FLOAT_METHODS, Rep::Float, site))
+                        .ok_or_else(|| unsupported(&range, "a function of math of this type"))
+                })
+            }
             Rep::Object(_) => (self.float_of(operand, arg))
                 .ok_or_else(|| unsupported(arg, "a function of math of this type")),
             Rep::Str
