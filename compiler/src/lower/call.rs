@@ -1142,13 +1142,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.call_result(call, value, Some((model, method.def)))
     }
 
-    /// The number of digits of `round`, an `int`, a `bool` or an object of a
-    /// class with `__index__`.
+    /// The number of digits of `round`, an `int`, a `bool`, an object of a
+    /// class with `__index__` or a value of a protocol.
     fn digits(&self, digits: &ast::Expr) -> Result<Expr, Error> {
         let lowered = self.expr(digits)?;
         match lowered.rep() {
             Rep::Int | Rep::Bool => self.int_value(lowered, digits),
-            Rep::Uniform if self.is_int_only(digits) => self.int_value(lowered, digits),
+            Rep::Uniform if self.is_int_only(digits) || self.protocol_of(digits).is_some() => {
+                self.int_value(lowered, digits)
+            }
             rep if self.indexes(rep) => self.int_value(lowered, digits),
             Rep::Float
             | Rep::Str

@@ -455,7 +455,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut slots: Vec<Option<u32>> = params.iter().map(|_| None).collect();
         let first = usize::from(receiver.is_some());
         let mut args: Vec<Expr> = receiver.into_iter().collect();
-        let mut ints = vec![false; args.len()];
+        let mut ints = vec![ArgKind::Other; args.len()];
         if let (1, Some(slot)) = (first, slots.first_mut()) {
             *slot = Some(0);
         }
@@ -495,7 +495,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
                 value => self.expr(value)?,
             });
-            ints.push(self.is_int_only(arg.value()));
+            ints.push(self.arg_kind(arg.value()));
         }
         for (slot, param) in slots.iter_mut().zip(&params) {
             if slot.is_none() {
@@ -504,7 +504,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 })?;
                 *slot = Some(u32::try_from(args.len()).expect("fewer than 2^32 arguments"));
                 args.push(default);
-                ints.push(false);
+                ints.push(ArgKind::Other);
             }
         }
         let order: Vec<u32> = slots
@@ -528,11 +528,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let args = (args.into_iter().zip(ints))
             .zip(param_of)
-            .map(|((value, int_only), param)| {
+            .map(|((value, kind), param)| {
                 sig.params
                     .get(param)
                     .zip(params.0.get(param))
-                    .and_then(|(rep, shape)| self.prelude_arg(value, (*rep, shape), int_only, call))
+                    .and_then(|(rep, shape)| self.prelude_arg(value, (*rep, shape), kind, call))
                     .ok_or_else(|| unsupported(call, "an argument of this type"))
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -589,10 +589,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let text = format!("'NoneType' object has no attribute '{name}'");
         let mut given = vec![self.not_none(receiver, text, attr)];
-        let mut ints = vec![false];
+        let mut ints = vec![ArgKind::Other];
         for arg in args {
             given.push(self.expr(arg)?);
-            ints.push(self.is_int_only(arg));
+            ints.push(self.arg_kind(arg));
         }
         let func = match method.func {
             Some(_) => self.dispatched(class, method),
@@ -770,13 +770,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// When `defaults` holds, a missing argument is `None`, which stands
     /// for the default of the parameter. A number of arguments that does
     /// not fit is `count`, a construct that the compiler does not support.
-    /// `ints` says what [`Self::int_arg`] takes of each argument, and an
-    /// argument without an entry takes `false`.
+    /// `ints` gives the [`ArgKind`] of each argument, and an argument
+    /// without an entry is [`ArgKind::Other`].
     fn prelude_args(
         &self,
         node: &impl Ranged,
         (func, shapes): (FuncId, &[Shape]),
-        (given, ints): (Vec<Expr>, &[bool]),
+        (given, ints): (Vec<Expr>, &[ArgKind]),
         (defaults, count): (bool, &str),
     ) -> Result<Vec<Expr>, Error> {
         let params = self.funcs.borrow().get(func).params.clone();
@@ -786,11 +786,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut given = given.into_iter();
         (params.iter().zip(shapes).enumerate())
             .map(|(i, (rep, shape))| {
-                let int_only = ints.get(i).copied().unwrap_or(false);
+                let kind = ints.get(i).copied().unwrap_or(ArgKind::Other);
                 self.prelude_arg(
                     given.next().unwrap_or(Expr::None),
                     (*rep, shape),
-                    int_only,
+                    kind,
                     node,
                 )
                 .ok_or_else(|| unsupported(node, "an argument of this type"))
@@ -1863,23 +1863,59 @@ impl Lowering<'_, '_> {
     /// a `bool` as the `int` it is, because the prelude reads the union as an
     /// `int` after a test. A parameter of a type variable takes it as an `int`
     /// only when the variable is `int`, so a list of `bool`s keeps its items.
-    /// Any other parameter keeps the `bool`. `int_only` and `node`, the
-    /// call, are what [`Self::int_arg`] takes.
+    /// Any other parameter keeps the `bool`. A parameter of a number does
+    /// not take a value of a protocol, which the compiler does not convert
+    /// there. `node` is the call.
     fn prelude_arg(
         &self,
         value: Expr,
         (rep, shape): (Rep, &Shape),
-        int_only: bool,
+        kind: ArgKind,
         node: &impl Ranged,
     ) -> Option<Expr> {
+        if kind == ArgKind::Protocol && is_number_shape(shape) {
+            return None;
+        }
         let as_int = match shape {
             Shape::TypeVar(_) => rep == Rep::Int,
             _ => matches!(rep, Rep::Int | Rep::Uniform),
         };
         match value.rep() {
             Rep::Bool if as_int => self.coerce(Expr::BoolAsInt(Box::new(value)), rep),
-            _ => self.int_arg(value, (rep, takes_int(shape)), int_only, node),
+            _ => self.int_arg(value, (rep, takes_int(shape)), kind == ArgKind::Int, node),
         }
+    }
+
+    /// The [`ArgKind`] of `arg`, an argument of a function of the prelude.
+    fn arg_kind(&self, arg: &ast::Expr) -> ArgKind {
+        if self.is_int_only(arg) {
+            ArgKind::Int
+        } else if self.protocol_of(arg).is_some() {
+            ArgKind::Protocol
+        } else {
+            ArgKind::Other
+        }
+    }
+}
+
+/// What a call of the prelude knows of an argument, for
+/// [`Lowering::prelude_arg`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ArgKind {
+    /// The checker gives the argument the type `int`, `bool` or their union.
+    Int,
+    /// A value of a protocol of the program.
+    Protocol,
+    Other,
+}
+
+/// Returns `true` if `shape`, the declared type of a parameter of the
+/// prelude, is `int` or `float`, alone or in a union, `false` otherwise.
+fn is_number_shape(shape: &Shape) -> bool {
+    match shape {
+        Shape::Int | Shape::Float => true,
+        Shape::Union(shapes) => shapes.iter().any(is_number_shape),
+        _ => false,
     }
 }
 

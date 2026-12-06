@@ -243,14 +243,18 @@ impl Lowering<'_, '_> {
     }
 
     /// Returns `true` if `node` is an object of a class with `__index__`,
-    /// `false` otherwise.
+    /// or a value of a protocol that declares it, `false` otherwise.
     pub(super) fn has_index(&self, node: &ast::Expr) -> bool {
         self.has_method(node, "__index__")
     }
 
     /// Returns `true` if `node` is an object of a class with the method
-    /// `name`, `false` otherwise.
+    /// `name`, or a value of a protocol that declares it, `false`
+    /// otherwise.
     fn has_method(&self, node: &ast::Expr, name: &str) -> bool {
+        if let Some(protocol) = self.protocol_of(node) {
+            return self.declares(&protocol, name);
+        }
         matches!(
             self.rep_of(expr_shape(self.model(), node)),
             Some(Rep::Object(class)) if self.method(class, name).is_some()

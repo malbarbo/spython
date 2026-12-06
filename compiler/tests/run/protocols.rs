@@ -1447,3 +1447,88 @@ fn a_protocol_takes_a_call() {
         "},
     );
 }
+
+/// The `__index__` of a protocol gives the `int` of the type of the value,
+/// after every operand runs, as CPython converts the operands in the
+/// builtin.
+#[test]
+fn a_protocol_takes_an_index() {
+    same_as_cpython(
+        "a_protocol_takes_an_index",
+        indoc! {"
+            import math
+            from typing import Protocol
+
+
+            class Indexable(Protocol):
+                def __index__(self) -> int: ...
+
+
+            class Two:
+                def __index__(self) -> int:
+                    print('index')
+                    return 2
+
+
+            def f() -> int:
+                print('f')
+                return 4
+
+
+            def show(p: Indexable, q: Indexable) -> None:
+                xs = [10, 20, 30, 40, 50]
+                print(xs[p], xs[p:q], xs[q:p:-1], list(range(p)))
+                print([0] * p, p * [1], math.factorial(p), repr(chr(p)))
+                print(round(1.23456, p), round(12345, p), repr(range(p)))
+                print(xs[p:f()], list(range(p, f())), xs[0:5:p])
+
+
+            for p in [Two(), 3, True]:
+                show(p, Two())
+                show(1, p)
+        "},
+    );
+}
+
+#[test]
+fn an_index_of_a_protocol_of_these_forms_is_unsupported() {
+    for (body, what, at) in [
+        (
+            indoc! {"
+                def g(p: P) -> int:
+                    return [1, 2].pop(p)
+            "},
+            "an argument of this type",
+            "[1, 2].pop(p)",
+        ),
+        (
+            indoc! {"
+                from enum import IntEnum
+                class A(IntEnum):
+                    X = 1
+                def g(p: P) -> int:
+                    return [1, 2][p]
+            "},
+            "an operation on a Protocol that an IntEnum or a StrEnum satisfies",
+            "p",
+        ),
+        (
+            indoc! {"
+                from enum import IntFlag
+                class A(IntFlag):
+                    X = 1
+                def g(p: P) -> int:
+                    return [1, 2][p]
+            "},
+            "an operation on a Protocol that an IntEnum or a StrEnum satisfies",
+            "p",
+        ),
+    ] {
+        let source = formatdoc! {"
+            from typing import Protocol
+            class P(Protocol):
+                def __index__(self) -> int: ...
+            {body}"};
+        assert_eq!(unsupported_at(&source), (what.to_owned(), at), "{body}");
+    }
+}
