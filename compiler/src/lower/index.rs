@@ -7,6 +7,7 @@ use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, switch, widen};
+use super::expr::index_nodes;
 use super::{Error, Lowering, read};
 use crate::cpython::constants::is_constant;
 use crate::ir::{Expr, Rep, Site, Stmt};
@@ -194,16 +195,9 @@ impl Lowering<'_, '_> {
                     .chain(call.arguments.iter_source_order().map(|arg| arg.value()))
                     .collect()
             }
-            ast::Expr::Subscript(sub) => {
-                let index = match &*sub.slice {
-                    ast::Expr::Slice(slice) => [&slice.lower, &slice.upper, &slice.step]
-                        .into_iter()
-                        .filter_map(|bound| bound.as_deref())
-                        .collect(),
-                    index => vec![index],
-                };
-                std::iter::once(&*sub.value).chain(index).collect()
-            }
+            ast::Expr::Subscript(sub) => std::iter::once(&*sub.value)
+                .chain(index_nodes(sub))
+                .collect(),
             _ => Vec::new(),
         };
         operands
