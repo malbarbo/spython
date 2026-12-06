@@ -5101,10 +5101,14 @@ ao prelude como era, o que dava `[1, 2].pop(p)` errado. O `prelude_arg`
 passou a recusar um valor de protocolo num parâmetro de um número, pelo
 `ArgKind` de cada argumento, no commit do `__index__`.
 
-O `float` e o `math` calculam o sítio da conversão antes do teste do
-tipo, e o braço chama o `number_of` com esse sítio, pela constante
-`FLOAT_METHODS` que o `float_of` também usa. O `result_rep` dá o `ret` do
-`abs`, do `round`, do `reversed` e da chamada de método de um protocolo.
+O teste do protocolo nos builtins ficou num lugar só, o
+`protocol_builtin` do `split_call`, para o `abs`, o `float`, o `int`, o
+`iter`, o `len`, o `reversed` e o `round`. Os argumentos rodam uma vez, e
+cada braço baixa a chamada de novo com o valor do seu tipo, sem dividir
+cada builtin em duas funções. O `late_call` restaura o `converting` numa
+rodada posterior, e por isso o braço chama o `float_of` e o `index_of`
+como o código fora de um protocolo. O `result_rep` dá o `ret` das
+operações de um protocolo que não dão sempre um `int` ou um `float`.
 
 O `StrEnum` num protocolo de `__reversed__` é recusado antes, pelo
 `check_class_object`, porque a classe do enum satisfaz o protocolo pela
