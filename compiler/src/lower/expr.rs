@@ -2196,10 +2196,7 @@ impl<'a> Lowering<'a, '_> {
         }
         // CPython takes the items of an object without `__contains__` from
         // its `__iter__`.
-        if let Some(class) = s.rep().class()
-            && self.program_method(class, "__contains__").is_none()
-            && self.program_method(class, "__iter__").is_some()
-        {
+        if !self.has_program_method(&s, "__contains__") && self.has_program_method(&s, "__iter__") {
             let it = self.iter_from(right, s, self.site(c.range()))?;
             return self.special_contains(c, sub, it);
         }

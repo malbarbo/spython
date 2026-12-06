@@ -195,9 +195,7 @@ impl Lowering<'_, '_> {
         let mut value = value;
         // An object of the program gives its items to a list, which takes
         // the count as CPython takes it of an iterator.
-        if let Rep::Object(class) = value.rep()
-            && self.program_method(class, "__iter__").is_some()
-        {
+        if self.has_program_method(&value, "__iter__") {
             value = self.program_items(target, value)?;
         }
         let rep = value.rep();

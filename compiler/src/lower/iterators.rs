@@ -276,13 +276,8 @@ impl<'a> Lowering<'a, '_> {
         if let Some(protocol) = self.protocol_value(&value, node) {
             return self.protocol_iter(node, (value, protocol), site, true);
         }
-        let hinted = match value.rep() {
-            Rep::Object(class) => {
-                self.program_method(class, "__iter__").is_some()
-                    && self.program_method(class, "__len__").is_some()
-            }
-            _ => false,
-        };
+        let hinted = self.has_program_method(&value, "__iter__")
+            && self.has_program_method(&value, "__len__");
         if !hinted {
             return self.iter_from(node, value, site);
         }
@@ -428,7 +423,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// Returns `true` if `value` is an object of a class of the program
     /// with the method `name`, `false` otherwise.
-    fn has_program_method(&self, value: &Expr, name: &str) -> bool {
+    pub(super) fn has_program_method(&self, value: &Expr, name: &str) -> bool {
         matches!(value.rep(), Rep::Object(class) if self.program_method(class, name).is_some())
     }
 
