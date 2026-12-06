@@ -364,7 +364,7 @@ impl<'a> Lowering<'a, '_> {
                     .map_err(|_| unsupported(node, "an iterable of this type"))
             }
             Rep::Uniform
-                if let Some(shape) = self.iter_shape(class)
+                if let Some(shape) = self.method_ret_shape(class, "__iter__")
                     && let Some(structure) = self.structure_of(shape)
                     && structure.kind == Kind::Iterator =>
             {
@@ -372,12 +372,6 @@ impl<'a> Lowering<'a, '_> {
             }
             _ => Err(unsupported(node, "an iterable of this type")),
         }
-    }
-
-    /// The type that the `__iter__` of `class`, a class of the program,
-    /// gives, and `None` when the checker gives it none.
-    fn iter_shape(&self, class: ClassId) -> Option<Shape> {
-        self.method_ret_shape(class, "__iter__")
     }
 
     /// The type that the method `name` of `class`, a class of the program,
@@ -400,7 +394,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// [`Self::program_item_shape`] for the class `class`.
     fn class_item_shape(&self, class: ClassId) -> Option<Shape> {
-        let shape = self.iter_shape(class)?;
+        let shape = self.method_ret_shape(class, "__iter__")?;
         let iterator = match &shape {
             Shape::Instance(iterator, _) => self.classes.borrow().ids.get(iterator).copied(),
             _ => None,
