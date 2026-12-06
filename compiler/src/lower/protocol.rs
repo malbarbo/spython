@@ -8,8 +8,8 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::HasType;
 use ty_python_semantic::types::lowering::{
-    ClassId as CheckerClass, Shape, builtin_satisfies, class_info, class_object_satisfies,
-    expr_shape, satisfies,
+    Builtin, ClassId as CheckerClass, Shape, builtin_satisfies, builtins_satisfying, class_info,
+    class_object_satisfies, expr_shape, satisfies,
 };
 
 use super::class::{MethodKind, generated_call, param, try_switch};
@@ -98,6 +98,20 @@ impl<'a> Lowering<'a, '_> {
                 ast::Stmt::Pass(_) => {}
                 _ => return Err(unsupported(stmt, "this statement in a Protocol")),
             }
+        }
+        if let Some(builtin) = builtins_satisfying(self.model(), def).first() {
+            let name = match builtin {
+                Builtin::Bool => "a bool",
+                Builtin::Int => "an int",
+                Builtin::Float => "a float",
+                Builtin::Str => "a str",
+                Builtin::None => "None",
+                Builtin::Function => "a function",
+            };
+            return Err(unsupported(
+                def,
+                &format!("a Protocol that {name} satisfies"),
+            ));
         }
         if builtin_satisfies(self.model(), def) {
             return Err(unsupported(

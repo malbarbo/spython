@@ -142,10 +142,38 @@ fn a_protocol_of_these_forms_is_unsupported() {
                 class P(Protocol):
                     def upper(self) -> str: ...
             "},
-            "a Protocol that a value of a builtin type satisfies",
+            "a Protocol that a str satisfies",
             indoc! {"
                 class P(Protocol):
                     def upper(self) -> str: ..."},
+        ),
+        (
+            indoc! {"
+                class P(Protocol):
+                    def __hash__(self) -> int: ...
+            "},
+            "a special method in a Protocol",
+            "__hash__",
+        ),
+        (
+            indoc! {"
+                class P(Protocol):
+                    def bit_length(self) -> int: ...
+            "},
+            "a Protocol that a bool satisfies",
+            indoc! {"
+                class P(Protocol):
+                    def bit_length(self) -> int: ..."},
+        ),
+        (
+            indoc! {"
+                class P(Protocol):
+                    def append(self, x: int, /) -> None: ...
+            "},
+            "a Protocol that a value of a builtin type satisfies",
+            indoc! {"
+                class P(Protocol):
+                    def append(self, x: int, /) -> None: ..."},
         ),
         (
             indoc! {"
