@@ -42,7 +42,8 @@ impl<'a> Lowering<'a, '_> {
             ));
         }
         let mut scope = self.scope.borrow_mut();
-        let mut module = self.vars.borrow_mut();
+        let names = self.namespace().borrow();
+        let mut vars = self.vars.borrow_mut();
         let mut funcs = self.funcs.borrow_mut();
         let mut imports = self.imports.borrow_mut();
         let mut classes = self.classes.borrow_mut();
@@ -85,14 +86,14 @@ impl<'a> Lowering<'a, '_> {
         });
         // The names that the checker adds for the doctests are not names of
         // the program.
-        let globals: Vec<(Binding, String)> = module
-            .names()
+        let globals: Vec<(Binding, String)> = names
+            .var_names()
             .into_iter()
             .map(|(id, global)| (Binding::Global(id), global.to_owned()))
-            .chain(funcs.names.iter().map(|(func, id)| {
+            .chain(names.funcs.iter().map(|(func, id)| {
                 // A name with more than one `def` has a value once its
                 // global has one.
-                let binding = match funcs.redefined.get(func) {
+                let binding = match names.redefined.get(func) {
                     Some((current, _)) => Binding::Global(*current),
                     None => Binding::Func(*id),
                 };
@@ -100,17 +101,17 @@ impl<'a> Lowering<'a, '_> {
             }))
             .filter(|(_, name)| !name.starts_with(RESERVED_PREFIX))
             .chain(
-                imports
-                    .ids
+                names
+                    .imports
                     .iter()
-                    .map(|(name, id)| (Binding::Import(*id), name.clone())),
+                    .map(|(name, (id, _))| (Binding::Import(*id), name.clone())),
             )
-            .chain(
-                classes
-                    .names
-                    .iter()
-                    .map(|(name, id)| (Binding::Class(*id), name.clone())),
-            )
+            // The first `class` of a name runs before the others, since a
+            // class in an `if` or a `while` is unsupported, so the name has
+            // a value once the first one has.
+            .chain(names.classes.iter().filter_map(|(name, classes)| {
+                Some((Binding::Class(*classes.first()?), name.clone()))
+            }))
             .collect();
 
         // CPython lists the locals, the globals and the builtins, and the
@@ -196,8 +197,10 @@ impl<'a> Lowering<'a, '_> {
                 }
                 _ => None,
             },
-            None => match (module.find("self"), funcs.names.get("self")) {
-                (Some((id, rep)), _) if has_attribute(Some(rep), name) => Some(Binding::Global(id)),
+            None => match (names.vars.get("self"), names.funcs.get("self")) {
+                (Some(id), _) if has_attribute(Some(vars.get(*id).rep), name) => {
+                    Some(Binding::Global(*id))
+                }
                 (_, Some(id)) if has_attribute(None, name) => Some(Binding::Func(*id)),
                 _ => None,
             },
@@ -210,7 +213,7 @@ impl<'a> Lowering<'a, '_> {
                 }
             }
             Binding::Global(id) => {
-                let var = module.get_mut(id);
+                let var = vars.get_mut(id);
                 var.flagged = true;
                 var.ordered |= ordered;
             }
@@ -220,7 +223,12 @@ impl<'a> Lowering<'a, '_> {
                     .get_mut(id.index())
                     .expect("a function of the module") |= ordered;
             }
-            Binding::Import(id) => imports.get_mut(id).ordered |= ordered,
+            Binding::Import(id) => {
+                imports
+                    .get_mut(id.index())
+                    .expect("an import of the program")
+                    .ordered |= ordered;
+            }
             Binding::Class(id) => classes.get_mut(id).ordered |= ordered,
             // A cell tells whether its variable has a value.
             Binding::Capture(_) => {}

@@ -157,9 +157,9 @@ impl<'a> Lowering<'a, '_> {
         let mut total = 0;
         for docstring in docstrings {
             let func = *self
-                .funcs
+                .namespace()
                 .borrow()
-                .names
+                .funcs
                 .get(&docstring.function)
                 .expect("the function of a docstring");
             total += docstring.examples.len();

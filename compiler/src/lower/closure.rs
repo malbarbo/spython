@@ -10,7 +10,8 @@ use super::class::{Method, MethodKind, generated_call, is_special, param};
 use super::name_error::free_variable;
 use super::prelude::builtin_module;
 use super::{
-    Lowering, ParamKind, Scope, ScopeCapture, ValueGetter, Vars, check_self, params_of, unsupported,
+    Locals, Lowering, ParamKind, Scope, ScopeCapture, ValueGetter, check_self, params_of,
+    unsupported,
 };
 use crate::Error;
 use crate::ir::{
@@ -68,7 +69,7 @@ impl<'a> Lowering<'a, '_> {
             ));
         }
         let (captured, captures) = self.closure_captures(expr, lambda.range(), free)?;
-        let mut vars = Vars::default();
+        let mut vars = Locals::default();
         for (name, rep) in names.iter().zip(&ty_of.params) {
             check_self(name.as_str(), *rep, *name)?;
             vars.add(name.as_str(), *rep);
@@ -189,7 +190,7 @@ impl<'a> Lowering<'a, '_> {
                     cell: capture.cell,
                 })
                 .collect(),
-            ..Func::new(true, scope.params, scope.vars.list, ret, body)
+            ..Func::new(true, scope.params, scope.vars.vars.list, ret, body)
         };
         self.lowered.borrow_mut().insert(code.index(), func);
         code
@@ -324,14 +325,14 @@ impl<'a> Lowering<'a, '_> {
     /// ran.
     pub(super) fn func_value(&self, name: &ast::ExprName) -> Result<Expr, Error> {
         let id = name.id.as_str();
-        let redefined = self.funcs.borrow().redefined.get(id).cloned();
+        let redefined = self.namespace().borrow().redefined.get(id).cloned();
         let funcs = match &redefined {
             Some((_, defs)) => defs.clone(),
             None => vec![
                 *self
-                    .funcs
+                    .namespace()
                     .borrow()
-                    .names
+                    .funcs
                     .get(id)
                     .expect("a function of the module"),
             ],

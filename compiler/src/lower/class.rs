@@ -34,7 +34,7 @@ use super::name_error::may_suggest;
 use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;
 use super::{
-    Comprehension, Fill, HashSet, Held, Lowering, ParamKind, Scope, Sig, TypeArg, Unit, Vars,
+    Comprehension, Fill, HashSet, Held, Locals, Lowering, ParamKind, Scope, Sig, TypeArg, Unit,
     bound_param, fill, func_params, params_of, read, read_held, unsupported,
 };
 use crate::Error;
@@ -50,9 +50,6 @@ use crate::ir::{
 /// The classes of the module.
 #[derive(Default)]
 pub(super) struct Classes<'a> {
-    /// The class that each name of the module binds, the first one for a
-    /// name with more than one `class`.
-    pub names: HashMap<String, ClassId>,
     /// The class of each class of the checker.
     pub ids: HashMap<CheckerClass, ClassId>,
     pub list: Vec<Declared<'a>>,
@@ -1128,7 +1125,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// may hold an object of a class that comes later.
     pub(super) fn declare_class(&self, def: &'a ast::StmtClassDef) -> Result<(), Error> {
         let name = def.name.as_str();
-        if self.imports.borrow().ids.contains_key(name) {
+        if self.namespace().borrow().imports.contains_key(name) {
             return Err(unsupported(&def.name, "a name of an import and of a class"));
         }
         // A decorator other than `dataclass` may make the class something
@@ -1233,10 +1230,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let escapes = classes.find_method(id, "__post_init__").is_some();
             classes.get_mut(id).init_escapes = escapes;
         }
-        // The first `class` of a name runs before the others, since a class
-        // in an `if` or a `while` is unsupported, so the name has a value
-        // once the first one has.
-        classes.names.entry(name.to_owned()).or_insert(id);
+        (self.namespace().borrow_mut().classes)
+            .entry(name.to_owned())
+            .or_default()
+            .push(id);
         classes.ids.insert(info.id, id);
         drop(classes);
         // A uniform `int` may be a member, whose `str` and `repr` the
@@ -2681,7 +2678,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             unbound: HashSet::new(),
             handlers: 0,
             expression: false,
-            vars: Vars::default(),
+            vars: Locals::default(),
             namespace,
             class: Some(def.start()),
             inner: Default::default(),
@@ -2700,7 +2697,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let func = self.reserve(Vec::new(), Rep::None);
             // The variables of the body are the hidden ones that hold a
             // value, as for a split of a union by type.
-            let code = Func::new(true, 0, scope.vars.list, Rep::None, body);
+            let code = Func::new(true, 0, scope.vars.vars.list, Rep::None, body);
             self.lowered.borrow_mut().insert(func.index(), code);
             stmts.push(Stmt::Expr(generated_call(
                 func,
@@ -6259,14 +6256,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         {
             return None;
         }
-        let classes = self.classes.borrow();
-        let named = classes.names.get(id).copied()?;
-        match expr_shape(self.model(), name) {
-            Some(Shape::Class(class)) => classes.ids.get(&class).copied(),
+        let names = self.namespace().borrow();
+        let named = names.classes.get(id)?;
+        match (expr_shape(self.model(), name), named.as_slice()) {
+            (Some(Shape::Class(class)), _) => self.classes.borrow().ids.get(&class).copied(),
+            (_, [class]) => Some(*class),
             // The checker sees each class of a name with two classes in a
             // function.
-            _ if classes.list.iter().filter(|c| c.name() == id).count() > 1 => None,
-            _ => Some(named),
+            _ => None,
         }
     }
 
@@ -6300,7 +6297,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         for name in annotations.flat_map(names_in) {
             // `Self` in a protocol has the type of the protocol, but CPython
             // reads the name `Self` of `typing`.
-            let is_class = self.classes.borrow().names.contains_key(name.id.as_str())
+            let is_class = self
+                .namespace()
+                .borrow()
+                .classes
+                .contains_key(name.id.as_str())
                 || (self.protocol_of(name)).is_some_and(|class| class.name == name.id.as_str());
             if is_class && self.global_check(name)?.is_some() {
                 return Err(unsupported(
@@ -6853,7 +6854,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Returns `true` if `name` is the global of a `TypedDict`, `false`
     /// otherwise.
     pub(super) fn is_typed_dict_name(&self, name: &str) -> bool {
-        self.type_forms.borrow().get(name) == Some(&true)
+        self.namespace().borrow().type_forms.get(name) == Some(&true)
     }
 
     /// Declares the global of `def`, a `TypedDict`, which is a type form.
@@ -6882,7 +6883,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let name = def.name.as_str();
         self.declare_var(name, Rep::Object(self.type_class()), def)?;
-        self.type_forms.borrow_mut().insert(name.to_owned(), true);
+        (self.namespace().borrow_mut().type_forms).insert(name.to_owned(), true);
         Ok(())
     }
 

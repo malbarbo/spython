@@ -45,8 +45,8 @@ impl Lowering<'_, '_> {
     /// they read no name of a module.
     pub(super) fn import_member(&self, name: &str, attr: Option<&str>) -> Option<(String, String)> {
         let (module, member) = {
-            let imports = self.imports.borrow();
-            let imported = imports.imported.get(name)?;
+            let names = self.namespace().borrow();
+            let (_, imported) = names.imports.get(name)?;
             (imported.module.clone(), imported.member.clone())
         };
         if self.binds_locally(name) {
@@ -79,10 +79,7 @@ impl Lowering<'_, '_> {
         imported: &ast::ExprName,
         value: Expr,
     ) -> Result<Expr, Error> {
-        let import = *self
-            .imports
-            .borrow()
-            .ids
+        let (import, _) = *(self.namespace().borrow().imports)
             .get(imported.id.as_str())
             .expect("a declared import");
         self.after(Binding::Import(import), imported, value)

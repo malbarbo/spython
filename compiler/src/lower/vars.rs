@@ -97,9 +97,7 @@ impl<'a> Lowering<'a, '_> {
                 .find(name)
                 .map(|(id, rep)| (Place::Local(id), rep)),
             _ => self
-                .vars
-                .borrow()
-                .find(name)
+                .global_var(name)
                 .map(|(id, rep)| (Place::Global(id), rep)),
         }
     }
@@ -154,14 +152,11 @@ impl<'a> Lowering<'a, '_> {
         self.binds_locally(name) || self.global_var(name).is_some()
     }
 
-    /// The global of the program named `name`, with its rep. The prelude
-    /// does not see the globals of the program, whose names may be the
-    /// names of its own functions.
-    fn global_var(&self, name: &str) -> Option<(VarId, Rep)> {
-        if self.in_prelude() {
-            return None;
-        }
-        self.vars.borrow().find(name)
+    /// The global named `name` of the module that the lowering is in, with
+    /// its rep.
+    pub(super) fn global_var(&self, name: &str) -> Option<(VarId, Rep)> {
+        let var = *self.namespace().borrow().vars.get(name)?;
+        Some((var, self.vars.borrow().get(var).rep))
     }
 
     /// Returns `true` if `name` reads a comprehension variable, a local of
@@ -183,7 +178,7 @@ impl<'a> Lowering<'a, '_> {
         if self.binds_locally(id) {
             return None;
         }
-        if !self.type_forms.borrow().contains_key(id) {
+        if !self.namespace().borrow().type_forms.contains_key(id) {
             return None;
         }
         self.global_var(id).map(|(var, _)| var)
@@ -271,10 +266,10 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(name, "a type as a value"));
         }
         let Some((var, rep)) = self.global_var(id) else {
-            if self.imports.borrow().ids.contains_key(id) {
+            if self.namespace().borrow().imports.contains_key(id) {
                 return Err(unsupported(name, "a name of an import as a value"));
             }
-            if self.funcs.borrow().names.contains_key(id) {
+            if self.namespace().borrow().funcs.contains_key(id) {
                 return self.func_value(name);
             }
             if let Some(class) = self.class_named(name) {
@@ -284,7 +279,7 @@ impl<'a> Lowering<'a, '_> {
                 let value = self.value_of_class(class, self.site(name.range()));
                 return self.after(Binding::Class(class), name, value);
             }
-            if self.classes.borrow().names.contains_key(id) {
+            if self.namespace().borrow().classes.contains_key(id) {
                 return Err(unsupported(name, "a class as a value"));
             }
             if self.reads_protocol(name) {
@@ -311,7 +306,7 @@ impl<'a> Lowering<'a, '_> {
         };
         // A call between the test of the value and the read may assign a
         // global that a function declares.
-        if self.assigned_globals.borrow().contains(id) {
+        if self.namespace().borrow().assigned.contains(id) {
             // A number keeps the uniform rep of the global, so the read
             // tests the value.
             if rep == Rep::Uniform {
@@ -401,7 +396,7 @@ impl<'a> Lowering<'a, '_> {
         // The checker sees no exit of a handler but its end, where the name
         // of the `except` loses its value, and the lowering reads the names
         // of a `del` the same way.
-        let unbound = self.unbound_globals.borrow().contains(name.id.as_str());
+        let unbound = (self.namespace().borrow().unbound).contains(name.id.as_str());
         if self.scope.borrow().is_none() && !unbound && is_definitely_bound(self.model(), name) {
             return Ok(None);
         }

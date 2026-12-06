@@ -12,7 +12,7 @@ use super::capture::{free_names_of_generator, free_names_of_lambda};
 use super::class::generated_call;
 use super::exceptions::set_cause;
 use super::flow::names_in;
-use super::{Lowering, Scope, ScopeCapture, Substitute, Vars, read, unsupported};
+use super::{Locals, Lowering, Scope, ScopeCapture, Substitute, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{Captured, Expr, Place, Rep, Site, Stmt};
@@ -114,7 +114,7 @@ impl Lowering<'_, '_> {
         let mut operands = operands.into_iter();
         let (first_node, first_arg) = operands.next().expect("an iterable with a part");
         let first_rep = first_arg.rep();
-        let mut vars = Vars::default();
+        let mut vars = Locals::default();
         vars.add(".0", first_rep);
         let mut order = vec![".0".to_owned()];
         for clause in &generator.generators {

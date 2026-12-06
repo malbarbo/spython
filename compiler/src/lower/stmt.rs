@@ -111,8 +111,8 @@ impl<'a> Lowering<'a, '_> {
     /// more than one `def`.
     fn bind_current(&self, def: &ast::StmtFunctionDef) -> Option<Stmt> {
         let func = self.def_func(def);
-        let funcs = self.funcs.borrow();
-        let (current, defs) = funcs.redefined.get(def.name.as_str())?;
+        let names = self.namespace().borrow();
+        let (current, defs) = names.redefined.get(def.name.as_str())?;
         let place = defs.iter().position(|other| *other == func);
         let place = i32::try_from(place.expect("a def of the name")).expect("few defs");
         Some(Stmt::Assign {
@@ -124,7 +124,12 @@ impl<'a> Lowering<'a, '_> {
     /// The assignment of the default of each parameter of `def`, which the
     /// `def` evaluates once, in the order of the parameters.
     fn defaults(&self, def: &ast::StmtFunctionDef) -> Result<Vec<Stmt>, Error> {
-        if !self.funcs.borrow().names.contains_key(def.name.as_str()) {
+        if !self
+            .namespace()
+            .borrow()
+            .funcs
+            .contains_key(def.name.as_str())
+        {
             return Ok(Vec::new());
         }
         let func = self.def_func(def);
@@ -215,9 +220,7 @@ impl<'a> Lowering<'a, '_> {
                     .module_copy(&a.targets, &a.value)
                     .expect("a copy of a name of the module");
                 let (from, rep) = self
-                    .vars
-                    .borrow()
-                    .find(from)
+                    .global_var(from)
                     .ok_or_else(|| unsupported(&*a.value, "a variable of this type"))?;
                 // The copy asks whether `from` has a value.
                 self.vars.borrow_mut().get_mut(from).flagged = true;
@@ -1089,14 +1092,14 @@ impl<'a> Lowering<'a, '_> {
         if self.scope.borrow().is_some() {
             return Err(unsupported(stmt, "an import in a function"));
         }
-        let imports = self.imports.borrow();
+        let names = self.namespace().borrow();
         let ids = aliases
             .iter()
             .map(|alias| {
-                *imports
-                    .ids
+                let (id, _) = (names.imports)
                     .get(imported_name(alias, from))
-                    .expect("a declared import")
+                    .expect("a declared import");
+                *id
             })
             .collect();
         Ok(Some(Stmt::Import(ids)))

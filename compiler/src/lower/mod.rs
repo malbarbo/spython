@@ -107,7 +107,7 @@ pub(crate) fn lower(
         sites: RefCell::new(Vec::new()),
         vars: RefCell::new(vars),
         funcs: RefCell::new(Funcs::default()),
-        imports: RefCell::new(Imports::default()),
+        imports: RefCell::new(Vec::new()),
         classes: RefCell::new(Classes::default()),
         arrays: RefCell::new(Arrays::default()),
         func_types: RefCell::new(FuncTypes::default()),
@@ -125,10 +125,7 @@ pub(crate) fn lower(
         method_names: RefCell::new(HashMap::new()),
         inner_defs: RefCell::new(HashMap::new()),
         never_returns: RefCell::new(HashSet::new()),
-        assigned_globals: RefCell::new(HashSet::new()),
-        unbound_globals: RefCell::new(HashSet::new()),
         module_handlers: Cell::new(0),
-        type_forms: RefCell::new(HashMap::new()),
         scope: RefCell::new(None),
         comprehension: RefCell::default(),
         substitutes: RefCell::default(),
@@ -163,9 +160,9 @@ pub(crate) fn lower(
         program_node: Cell::new(None),
     };
     let suite = main.module.suite().as_slice();
-    lowering
-        .assigned_globals
+    unit.names
         .borrow_mut()
+        .assigned
         .extend(global_names(suite).into_iter().map(str::to_owned));
     lowering.declare_vars(&Bindings::of(suite))?;
     let mut raising = lowering.emitted_exceptions()?;
@@ -242,7 +239,7 @@ pub(crate) fn lower(
         tests,
         vars: lowering.vars.into_inner().list,
         funcs,
-        imports: lowering.imports.into_inner().list,
+        imports: lowering.imports.into_inner(),
         classes: lowering.classes.into_inner().into_ir(),
         arrays: {
             let arrays = lowering.arrays.into_inner();
@@ -311,6 +308,9 @@ struct Unit<'a, 'db> {
     /// The range that CPython gives to each attribute and method call that
     /// spans lines, by the range of the node.
     attr_ranges: HashMap<TextRange, TextRange>,
+    /// The names of the module, which a module of the prelude does not
+    /// declare.
+    names: RefCell<Namespace>,
 }
 
 impl<'a, 'db> Unit<'a, 'db> {
@@ -352,6 +352,7 @@ impl<'a, 'db> Unit<'a, 'db> {
             imported,
             bound,
             attr_ranges,
+            names: RefCell::default(),
         }
     }
 }
@@ -482,7 +483,8 @@ struct Lowering<'a, 'db> {
     /// The variables of the module.
     vars: RefCell<Vars>,
     funcs: RefCell<Funcs<'a, 'db>>,
-    imports: RefCell<Imports>,
+    /// The names that the imports bind.
+    imports: RefCell<Vec<Import>>,
     classes: RefCell<Classes<'a>>,
     arrays: RefCell<Arrays>,
     func_types: RefCell<FuncTypes>,
@@ -525,21 +527,8 @@ struct Lowering<'a, 'db> {
     inner_defs: RefCell<HashMap<DefId, FuncTypeId>>,
     /// The `def`s that declare a result of `Never` or `NoReturn`.
     never_returns: RefCell<HashSet<DefId>>,
-    /// The globals that a function declares with `global`, which a call may
-    /// assign between a test of the value and a read.
-    assigned_globals: RefCell<HashSet<String>>,
-    /// The globals that a statement takes the value of, such as the name of
-    /// an `except` when the handler ends and the name of a `del`.
-    unbound_globals: RefCell<HashSet<String>>,
     /// The number of handlers of a `try` around the code of the module.
     module_handlers: Cell<usize>,
-    /// The globals that hold a type, as `A | B`, a `NewType` or the alias
-    /// of a `type` statement, which the program reads in an annotation and
-    /// in a call of a `NewType` alone. Each one is a variable of `bool`
-    /// whose value no code reads, which tells whether the module assigned
-    /// the global. The value is `true` for a `TypedDict`, whose call makes
-    /// a `dict`.
-    type_forms: RefCell<HashMap<String, bool>>,
     /// The function whose body the lowering is in, and `None` in the code
     /// of the module.
     scope: RefCell<Option<Scope>>,
@@ -646,19 +635,56 @@ struct Lowering<'a, 'db> {
     program_node: Cell<Option<TextRange>>,
 }
 
+/// The names that the code of a module of the program binds.
+#[derive(Default)]
+struct Namespace {
+    vars: HashMap<String, VarId>,
+    /// The function that each name binds, the last one for a name with
+    /// more than one `def`.
+    funcs: HashMap<String, FuncId>,
+    /// The functions of each name with more than one `def`, in the order
+    /// of the code, with the global that holds the place of the function
+    /// that the name has now.
+    redefined: HashMap<String, (VarId, Vec<FuncId>)>,
+    /// The classes of each name, in the order of the code.
+    classes: HashMap<String, Vec<ClassId>>,
+    /// Each name that an import binds, with what it stands for.
+    imports: HashMap<String, (ImportId, Imported)>,
+    /// The globals that a function declares with `global`, which a call may
+    /// assign between a test of the value and a read.
+    assigned: HashSet<String>,
+    /// The globals that a statement takes the value of, such as the name of
+    /// an `except` when the handler ends and the name of a `del`.
+    unbound: HashSet<String>,
+    /// The globals that hold a type, as `A | B`, a `NewType` or the alias
+    /// of a `type` statement, which the program reads in an annotation and
+    /// in a call of a `NewType` alone. Each one is a variable of `bool`
+    /// whose value no code reads, which tells whether the module assigned
+    /// the global. The value is `true` for a `TypedDict`, whose call makes
+    /// a `dict`.
+    type_forms: HashMap<String, bool>,
+}
+
+impl Namespace {
+    /// The name of each variable, in the order of the ids.
+    fn var_names(&self) -> Vec<(VarId, &str)> {
+        let mut names: Vec<_> = self
+            .vars
+            .iter()
+            .map(|(name, id)| (*id, name.as_str()))
+            .collect();
+        names.sort_by_key(|(id, _)| id.index());
+        names
+    }
+}
+
+/// The variables of the program, or of a function.
 #[derive(Default)]
 struct Vars {
-    ids: HashMap<String, VarId>,
     list: Vec<Var>,
 }
 
 impl Vars {
-    /// The variable of `name`, and its rep.
-    fn find(&self, name: &str) -> Option<(VarId, Rep)> {
-        let id = *self.ids.get(name)?;
-        Some((id, self.get(id).rep))
-    }
-
     fn get(&self, id: VarId) -> &Var {
         self.list.get(id.index()).expect("a variable of the scope")
     }
@@ -669,10 +695,11 @@ impl Vars {
             .expect("a variable of the scope")
     }
 
-    fn add(&mut self, name: &str, rep: Rep) {
+    /// A new variable that a name of the program reads.
+    fn add_named(&mut self, rep: Rep) -> VarId {
         let id = self.add_unnamed(rep);
         self.get_mut(id).hidden = false;
-        self.ids.insert(name.to_owned(), id);
+        id
     }
 
     /// A new variable that no name of the program reads.
@@ -686,16 +713,34 @@ impl Vars {
         });
         VarId::new(self.list.len() - 1)
     }
+}
 
-    /// The name of each variable, by its id.
-    fn names(&self) -> Vec<(VarId, &str)> {
-        let mut names: Vec<_> = self
-            .ids
-            .iter()
-            .map(|(name, id)| (*id, name.as_str()))
-            .collect();
-        names.sort_by_key(|(id, _)| id.index());
-        names
+/// The variables of a function, with their names.
+#[derive(Default)]
+struct Locals {
+    ids: HashMap<String, VarId>,
+    vars: Vars,
+}
+
+impl Locals {
+    /// The variable of `name`, and its rep.
+    fn find(&self, name: &str) -> Option<(VarId, Rep)> {
+        let id = *self.ids.get(name)?;
+        Some((id, self.vars.get(id).rep))
+    }
+
+    fn get_mut(&mut self, id: VarId) -> &mut Var {
+        self.vars.get_mut(id)
+    }
+
+    fn add(&mut self, name: &str, rep: Rep) {
+        let id = self.vars.add_named(rep);
+        self.ids.insert(name.to_owned(), id);
+    }
+
+    /// A new variable that no name of the program reads.
+    fn add_unnamed(&mut self, rep: Rep) -> VarId {
+        self.vars.add_unnamed(rep)
     }
 }
 
@@ -758,13 +803,6 @@ struct FuncTypes {
 #[derive(Default)]
 struct Funcs<'a, 'db> {
     ids: HashMap<DefId, FuncId>,
-    /// The function that each name of the module binds, the last one for a
-    /// name with more than one `def`.
-    names: HashMap<String, FuncId>,
-    /// The functions of each name with more than one `def`, in the order
-    /// of the code, with the global that holds the place of the function
-    /// that the name has now.
-    redefined: HashMap<String, (VarId, Vec<FuncId>)>,
     sigs: Vec<Sig<'a, 'db>>,
     /// Whether the program asks which globals got a value first, by the id
     /// of the function.
@@ -796,29 +834,12 @@ impl<'a, 'db> Funcs<'a, 'db> {
     }
 }
 
-/// The names of the module that an import binds.
-#[derive(Default)]
-struct Imports {
-    ids: HashMap<String, ImportId>,
-    list: Vec<Import>,
-    /// What each name stands for.
-    imported: HashMap<String, Imported>,
-}
-
 /// A module, or a name in a module, that an import binds.
 #[derive(Clone, PartialEq, Eq)]
 struct Imported {
     module: String,
     /// The name in the module, and `None` for the module itself.
     member: Option<String>,
-}
-
-impl Imports {
-    fn get_mut(&mut self, id: ImportId) -> &mut Import {
-        self.list
-            .get_mut(id.index())
-            .expect("an import of the module")
-    }
 }
 
 /// What a call needs to know of a function before its body is lowered.
@@ -972,7 +993,7 @@ struct Scope {
     /// Whether the function is the one of a `lambda` or of a generator
     /// expression, whose code is an expression.
     expression: bool,
-    vars: Vars,
+    vars: Locals,
     /// The names that the namespace of the class has, in the body of a
     /// class, where the scope has no variables.
     namespace: Vec<String>,
@@ -1049,7 +1070,7 @@ impl Scope {
         name: String,
         params: usize,
         ret: Rep,
-        vars: Vars,
+        vars: Locals,
         order: Vec<String>,
         captures: Vec<ScopeCapture>,
     ) -> Scope {
@@ -1100,6 +1121,11 @@ impl Scope {
 impl<'a, 'db> Lowering<'a, 'db> {
     fn model(&self) -> &'a SemanticModel<'db> {
         self.unit.get().model
+    }
+
+    /// The names of the module that the lowering is in.
+    fn namespace(&self) -> &'a RefCell<Namespace> {
+        &self.unit.get().names
     }
 
     fn source(&self) -> &'a str {
@@ -1232,7 +1258,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn declare_unbound(&self, name: &str) {
         match self.scope.borrow_mut().as_mut() {
             Some(scope) => scope.unbound.insert(name.to_string()),
-            None => self.unbound_globals.borrow_mut().insert(name.to_string()),
+            None => (self.namespace().borrow_mut().unbound).insert(name.to_string()),
         };
     }
 
@@ -1516,8 +1542,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         return Err(unsupported(value, "a type in a variable of a function"));
                     }
                     self.declare_var(name.id.as_str(), Rep::Bool, value)?;
-                    self.type_forms
+                    self.namespace()
                         .borrow_mut()
+                        .type_forms
                         .insert(name.id.to_string(), false);
                     continue;
                 }
@@ -1543,7 +1570,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 // only in a branch that the checker deems dead.
                 let copied = self
                     .module_copy(targets, value)
-                    .and_then(|(_, from)| self.vars.borrow().find(from))
+                    .and_then(|(_, from)| self.global_var(from))
                     .map(|(_, rep)| rep);
                 let none = shape == Some(Shape::None);
                 let rep = match (self.rep_of(shape), copied) {
@@ -1587,36 +1614,38 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     fn declare_var(&self, name: &str, rep: Rep, value: &impl Ranged) -> Result<(), Error> {
         let mut scope = self.scope.borrow_mut();
+        let mut names = self.namespace().borrow_mut();
         let mut module = self.vars.borrow_mut();
-        let vars = match scope.as_mut() {
-            Some(scope) => &mut scope.vars,
+        let (ids, vars) = match scope.as_mut() {
+            Some(scope) => (&mut scope.vars.ids, &mut scope.vars.vars),
             None => {
-                if self.funcs.borrow().names.contains_key(name) {
+                if names.funcs.contains_key(name) {
                     return Err(unsupported(value, "a name of a function and of a variable"));
                 }
-                if self.imports.borrow().ids.contains_key(name) {
+                if names.imports.contains_key(name) {
                     return Err(unsupported(value, "a name of an import and of a variable"));
                 }
-                if self.classes.borrow().names.contains_key(name) {
+                if names.classes.contains_key(name) {
                     return Err(unsupported(value, "a name of a class and of a variable"));
                 }
-                &mut *module
+                (&mut names.vars, &mut *module)
             }
         };
-        match vars.find(name) {
+        match ids.get(name) {
             // A variable with values of more than one type holds them all,
             // and each read narrows to the type the checker gives it there.
-            Some((id, declared)) => {
+            Some(id) => {
+                let var = vars.get_mut(*id);
                 let joined = self
-                    .join(declared, rep)
+                    .join(var.rep, rep)
                     .ok_or_else(|| unsupported(value, "a variable with values of two types"))?;
                 check_self(name, joined, value)?;
-                vars.get_mut(id).rep = joined;
+                var.rep = joined;
                 Ok(())
             }
             None => {
                 check_self(name, rep, value)?;
-                vars.add(name, rep);
+                ids.insert(name.to_owned(), vars.add_named(rep));
                 Ok(())
             }
         }
@@ -1625,13 +1654,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn declare_func(&self, def: &'a ast::StmtFunctionDef) -> Result<(), Error> {
         let (id, params, ret) = self.signature(def, None)?;
         let name = def.name.as_str();
-        if self.vars.borrow().ids.contains_key(name) {
+        let mut names = self.namespace().borrow_mut();
+        if names.vars.contains_key(name) {
             return Err(unsupported(def, "a name of a function and of a variable"));
         }
-        if self.imports.borrow().ids.contains_key(name) {
+        if names.imports.contains_key(name) {
             return Err(unsupported(def, "a name of an import and of a function"));
         }
-        if self.classes.borrow().names.contains_key(name) {
+        if names.classes.contains_key(name) {
             return Err(unsupported(def, "a name of a class and of a function"));
         }
         let mut funcs = self.funcs.borrow_mut();
@@ -1653,8 +1683,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ..Sig::new(self.unit.get(), Some(def), (params, fills, ret))
             },
         );
-        if let Some(first) = funcs.names.insert(name.to_owned(), func) {
-            let (_, defs) = funcs.redefined.entry(name.to_owned()).or_insert_with(|| {
+        if let Some(first) = names.funcs.insert(name.to_owned(), func) {
+            let (_, defs) = names.redefined.entry(name.to_owned()).or_insert_with(|| {
                 let current = vars.add_unnamed(Rep::Int);
                 vars.get_mut(current).flagged = true;
                 (current, vec![first])
@@ -1715,8 +1745,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn def_func(&self, def: &ast::StmtFunctionDef) -> FuncId {
         let funcs = self.funcs.borrow();
         let name = def.name.as_str();
-        let last = *funcs.names.get(name).expect("a declared function");
-        funcs
+        let names = self.namespace().borrow();
+        let last = *names.funcs.get(name).expect("a declared function");
+        names
             .redefined
             .get(name)
             .and_then(|(_, defs)| {
@@ -1850,20 +1881,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 member: None,
             },
         };
-        let mut imports = self.imports.borrow_mut();
-        match imports.imported.get(name) {
-            Some(declared) if *declared != imported => {
+        let mut names = self.namespace().borrow_mut();
+        match names.imports.get(name) {
+            Some((_, declared)) if *declared != imported => {
                 return Err(unsupported(alias, "a name of two imports"));
             }
             Some(_) => {}
             None => {
-                imports.imported.insert(name.to_owned(), imported);
+                let mut imports = self.imports.borrow_mut();
+                let id = ImportId::new(imports.len());
+                imports.push(Import { ordered: false });
+                names.imports.insert(name.to_owned(), (id, imported));
             }
-        }
-        if !imports.ids.contains_key(name) {
-            let id = ImportId::new(imports.list.len());
-            imports.ids.insert(name.to_owned(), id);
-            imports.list.push(Import { ordered: false });
         }
         Ok(())
     }
@@ -1935,7 +1964,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(Func::new(
             !self.in_prelude() || scope.frame.is_some(),
             sig.params.len(),
-            scope.vars.list,
+            scope.vars.vars.list,
             sig.ret,
             body,
         ))
@@ -2038,7 +2067,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         ret: Rep,
         captures: Vec<ScopeCapture>,
     ) -> (Scope, Bindings<'a>) {
-        let mut vars = Vars::default();
+        let mut vars = Locals::default();
         let mut locals = HashSet::new();
         let mut order = Vec::new();
         let mut reps = params.iter();
@@ -2414,13 +2443,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         lower: impl FnOnce() -> Result<T, Error>,
     ) -> (Vec<Rep>, Result<T, Error>) {
         let count = params.len();
-        let mut vars = Vars::default();
+        let mut vars = Locals::default();
         for rep in &params {
             vars.add_unnamed(*rep);
         }
         let scope = Scope::function(String::new(), count, ret, vars, Vec::new(), Vec::new());
         let (scope, value) = self.in_scope(scope, lower);
-        let locals = (scope.vars.list.iter().skip(count))
+        let locals = (scope.vars.vars.list.iter().skip(count))
             .map(|var| var.rep)
             .collect();
         (locals, value)

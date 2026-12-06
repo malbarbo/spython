@@ -83,7 +83,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         // A name with more than one `def` has the function of the last `def`
         // that ran, which the checker knows only in the code of the module.
-        let redefined = self.funcs.borrow().redefined.get(callee).cloned();
+        let redefined = self.namespace().borrow().redefined.get(callee).cloned();
         if let Some((current, defs)) = redefined {
             let known = match &target {
                 Some(CallTarget::Function(def)) if self.scope.borrow().is_none() => {
@@ -112,12 +112,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 };
                 (func, call_bindings(self.model(), call))
             }
-            _ => (self.funcs.borrow().names.get(callee).copied(), None),
+            _ => (self.namespace().borrow().funcs.get(callee).copied(), None),
         };
         let Some(func) = func else {
             // The checker sees each class of a name with two classes in a
             // function, which may run when the name has either one.
-            if self.classes.borrow().names.contains_key(callee) {
+            if self.namespace().borrow().classes.contains_key(callee) {
                 return Err(unsupported(call, "a call of a name of two classes"));
             }
             return Err(unsupported(
