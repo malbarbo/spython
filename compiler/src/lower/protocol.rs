@@ -32,7 +32,8 @@ pub(super) struct Protocol<'a> {
     /// What [`Lowering::satisfying`] gives, once a call needs it.
     satisfying: OnceCell<Vec<ClassId>>,
     /// The builtin types without a class of their own whose values may be
-    /// values of the protocol.
+    /// values of the protocol, with `bool` first, since a test of an `int`
+    /// finds a `bool` too.
     builtins: Vec<Builtin>,
     /// The names of the methods of the protocol.
     names: Vec<String>,
@@ -123,11 +124,13 @@ impl<'a> Lowering<'a, '_> {
             .filter_map(ast::Stmt::as_function_def_stmt)
             .map(|method| method.name.to_string())
             .collect();
+        let mut builtins = builtins_satisfying(self.model(), def);
+        builtins.sort_by_key(|builtin| *builtin != Builtin::Bool);
         self.protocols.borrow_mut().push(Protocol {
             def,
             class,
             satisfying: OnceCell::new(),
-            builtins: builtins_satisfying(self.model(), def),
+            builtins,
             names,
         });
         Ok(())
@@ -617,19 +620,12 @@ impl<'a> Lowering<'a, '_> {
                     .ok_or_else(|| unsupported(&node, refusal))?,
                 _ => object,
             };
+            let mut object = Some(object);
             let operands = (reps.iter().enumerate())
                 .map(|(i, rep)| match rep {
-                    _ if i == at => None,
-                    Rep::None => Some(Expr::None),
-                    rep => Some(param(i, *rep)),
-                })
-                .collect::<Vec<_>>();
-            let mut object = Some(object);
-            let operands = (operands.into_iter())
-                .map(|operand| {
-                    operand
-                        .or_else(|| object.take())
-                        .expect("one value at `at`")
+                    _ if i == at => object.take().expect("one value at `at`"),
+                    Rep::None => Expr::None,
+                    rep => param(i, *rep),
                 })
                 .collect();
             // A copy may take an arm that does not lower, for a method of
@@ -649,6 +645,15 @@ impl<'a> Lowering<'a, '_> {
                 .ok_or_else(|| unsupported(&node, "results of two types"))?;
             Ok::<_, Error>(vec![Stmt::Return(Some(value))])
         };
+        let test = |rep, then| Stmt::If {
+            cond: Expr::IsInstance {
+                value: Box::new(value()),
+                rep: Some(rep),
+                check: None,
+            },
+            then,
+            else_: Vec::new(),
+        };
         let mut body = Vec::new();
         for ty in funcs {
             let rep = Rep::Func(ty);
@@ -662,20 +667,9 @@ impl<'a> Lowering<'a, '_> {
                     self.raise_stmt(Class::Limit, Some(Expr::Str(text.to_owned())), Site::NONE);
                 vec![raise]
             });
-            body.push(Stmt::If {
-                cond: Expr::IsInstance {
-                    value: Box::new(value()),
-                    rep: Some(rep),
-                    check: None,
-                },
-                then,
-                else_: Vec::new(),
-            });
+            body.push(test(rep, then));
         }
-        // A test of an `int` finds a `bool` too, so the `bool` comes first.
-        let mut builtins = builtins.to_vec();
-        builtins.sort_by_key(|builtin| *builtin != Builtin::Bool);
-        for builtin in builtins {
+        for &builtin in builtins {
             let rep = match builtin {
                 Builtin::Bool => Rep::Bool,
                 Builtin::Int => Rep::Int,
@@ -684,15 +678,7 @@ impl<'a> Lowering<'a, '_> {
                 Builtin::Function => continue,
                 Builtin::None => return Err(unsupported(&node, refusal)),
             };
-            body.push(Stmt::If {
-                cond: Expr::IsInstance {
-                    value: Box::new(value()),
-                    rep: Some(rep),
-                    check: None,
-                },
-                then: give(self.as_rep(value(), rep), false)?,
-                else_: Vec::new(),
-            });
+            body.push(test(rep, give(self.as_rep(value(), rep), false)?));
         }
         let arms = (classes.iter().map(|&class| (class, true)))
             .chain(copies.into_iter().map(|class| (class, false)));
