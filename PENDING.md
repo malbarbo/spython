@@ -131,7 +131,12 @@ against the tree on 2026-11-27, at the commit that edits this line.
   /simplify of item 26, finding 10).
 - Each operation on a value of a Protocol writes a function of its own,
   with an arm for each class and copy, so the module grows with the
-  sites times the arms. The arm lowers the node of the operation again,
+  sites times the arms. A conversion in an arm multiplies them, so
+  `round(p, q)`, with a value of a protocol in `p` and in `q`, writes a
+  function of `__index__` for `q` in each arm of a number of `p`, and
+  each `math` call or index of a value of a protocol writes the same
+  conversion again (the /simplify of finding 26, G and K). The arm
+  lowers the node of the operation again,
   and the call of a method, the call of a value, the operators and `[]`
   read the node in dozens of places. A lowering that reads from the node
   only what the checker knows, and then works on values, would let one
