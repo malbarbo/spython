@@ -131,12 +131,15 @@ against the tree on 2026-11-27, at the commit that edits this line.
   /simplify of item 26, finding 10).
 - Each operation on a value of a Protocol writes a function of its own,
   with an arm for each class and copy, so the module grows with the
-  sites times the arms. A table by protocol, operation, reps and result,
-  with the site on the call, as `structural_func` has, would share them.
-  The protocol also splits its values on a path beside the one of a
-  closed union, so `abs`, `round`, `int`, `float`, `__index__` and
-  `reversed` stay refused on it; as one more split of `split_operands`,
-  it would take each of them. The arithmetic of a protocol copies the
+  sites times the arms. The arm lowers the node of the operation again,
+  and the call of a method, the call of a value, the operators and `[]`
+  read the node in dozens of places. A lowering that reads from the node
+  only what the checker knows, and then works on values, would let one
+  function serve every site, with the site on the call, as
+  `structural_func` has, and would also serve findings 27 and 31. The
+  protocol also splits its values on a path beside the one of a closed
+  union, so `abs`, `round`, `int` and `float` of a union `A | B` of
+  classes stay refused. The arithmetic of a protocol copies the
   table of CPython in `builtins_have` and `type_error_text`, where the
   order goes to `richcompare`; arms of arithmetic in `builtin_arms`
   would leave it to `binary_op` of the prelude. An arm that does not
@@ -148,6 +151,9 @@ against the tree on 2026-11-27, at the commit that edits this line.
   code, as those of `length_hint`, in the module. Each arm clones the
   node that it lowers again, where some need only its range (the
   /simplify of items 27 and 50, findings 25 to 31).
+- `~` on a `bool` writes a `DeprecationWarning` in CPython 3.12 and
+  later, which the compiler does not write (the plan of finding 26 of
+  the /simplify of items 27 and 50).
 - CPython 3.13.15 deletes `__file__` and `__cached__` before the
   traceback, so the NameError candidates change; when Debian moves past
   3.13.5, the two tests of the 750 limit and the table of globals change.

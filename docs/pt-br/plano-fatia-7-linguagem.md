@@ -5092,6 +5092,29 @@ o `IntFlag` e o `StrEnum` na recusa, e o traceback, que não sublinha
 `y = float(p)`. Os commits se dividiram por operação, com o `__index__`
 primeiro.
 
+#### O que a implementação mudou
+
+O plano dizia que o `int_arg` recusava um protocolo num argumento de um
+método do prelude, e ele não recusava num parâmetro `int | None`, como o
+de `list.pop`. Esse parâmetro é uniforme, e o valor do protocolo chegava
+ao prelude como era, o que dava `[1, 2].pop(p)` errado. O `prelude_arg`
+passou a recusar um valor de protocolo num parâmetro de um número, pelo
+`ArgKind` de cada argumento, no commit do `__index__`.
+
+O `float` e o `math` calculam o sítio da conversão antes do teste do
+tipo, e o braço chama o `number_of` com esse sítio, pela constante
+`FLOAT_METHODS` que o `float_of` também usa. O `result_rep` dá o `ret` do
+`abs`, do `round`, do `reversed` e da chamada de método de um protocolo.
+
+O `StrEnum` num protocolo de `__reversed__` é recusado antes, pelo
+`check_class_object`, porque a classe do enum satisfaz o protocolo pela
+metaclasse. O `reversed` de um protocolo de `__len__` e `__getitem__`
+que uma classe sem `__reversed__` satisfaz é recusado com "an iterable
+of this type". O teste do `__trunc__` saiu do `math`, porque o checker
+pede o `__trunc__` no `math.trunc` de um protocolo.
+
+O tamanho do nível 0 e do corpus não mudou em nenhum dos sete commits.
+
 ## Testes
 
 - Cada parte traz os testes do que compila, em `compiler/tests/run/`, com
