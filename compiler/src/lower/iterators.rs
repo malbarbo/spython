@@ -520,29 +520,19 @@ impl<'a> Lowering<'a, '_> {
             self.rep_of(shape)
                 .ok_or_else(|| unsupported(node, "next over a value of this type"))
         };
-        if let Some(protocol) = self.protocol_value(&value, it) {
-            let ret = rep_of(call.func.as_ref(), expr_shape(self.model(), call))?;
-            let next = |value| {
-                self.protocol_unary(call, &protocol, (value, ret), move |this, call, v| {
-                    this.next_of(call, v, ret)
-                })
+        let ret = || rep_of(call.func.as_ref(), expr_shape(self.model(), call));
+        let protocol = self.protocol_value(&value, it);
+        if protocol.is_some() || self.has_program_method(&value, "__next__") {
+            let ret = ret()?;
+            let next = |value| match &protocol {
+                Some(protocol) => {
+                    self.protocol_unary(call, protocol, (value, ret), move |this, call, v| {
+                        this.next_of(call, v, ret)
+                    })
+                }
+                None => self.next_of(call, value, ret),
             };
-            return match default {
-                None => next(value),
-                Some(default) => self.next_or_caught(call, (value, default), next),
-            };
-        }
-        if self.has_program_method(&value, "__next__") {
-            let ret = rep_of(call.func.as_ref(), expr_shape(self.model(), call))?;
-            let next = |value| {
-                let item = self.special_unary(call, "__next__", value)?;
-                self.convert(item, ret, site)
-                    .ok_or_else(|| unsupported(call, "a __next__ that gives a value of this type"))
-            };
-            return match default {
-                None => next(value),
-                Some(default) => self.next_or_caught(call, (value, default), next),
-            };
+            return self.next_or_caught(call, (value, default), (ret, site), next);
         }
         let item_rep = rep_of(it, self.item_of(it))?;
         let class = match value.rep() {
@@ -551,14 +541,14 @@ impl<'a> Lowering<'a, '_> {
                 if let Some(structure) = self.structure(it)
                     && structure.kind == Kind::Iterator =>
             {
-                let ret = (item_rep, None);
                 let next = |value| {
-                    let call = (value, Vec::new());
-                    Ok(self.structural_method((it, structure), Method::Next, call, ret, site))
+                    let args = (value, Vec::new());
+                    let ret = (item_rep, None);
+                    Ok(self.structural_method((it, structure), Method::Next, args, ret, site))
                 };
                 return match default {
                     None => next(value),
-                    Some(default) => self.next_or_caught(call, (value, default), next),
+                    Some(_) => self.next_or_caught(call, (value, default), (ret()?, site), next),
                 };
             }
             _ => return Err(unsupported(it, "next over a value of this type")),
@@ -571,7 +561,7 @@ impl<'a> Lowering<'a, '_> {
             let method = self.method(class, "__next__").expect("a method of Iter");
             return as_item(self.call_own(self.dispatched(class, method), value, Vec::new(), site));
         };
-        let ret = rep_of(call.func.as_ref(), expr_shape(self.model(), call))?;
+        let ret = ret()?;
         let mut stmts = Vec::new();
         let it = self.hold(&mut stmts, value);
         let default = self.hold_value(&mut stmts, self.expr(default)?);
@@ -613,20 +603,22 @@ impl<'a> Lowering<'a, '_> {
             .ok_or_else(|| unsupported(call, "a __next__ that gives a value of this type"))
     }
 
-    /// `next(it, default)`, of `call`, where `value` is the value of `it`
-    /// and `next` gives the item of `next(it)` for the iterator that it
-    /// takes. A `StopIteration` that `next` raises gives the default. The
-    /// `try` goes in a function of its own, out of the loop of the caller,
-    /// where it costs more.
+    /// `next(it, default)`, of `call`, as a value of `ret`, where `value`
+    /// is the value of `it` and `next` gives the item of `next(it)` for the
+    /// iterator that it takes. A `StopIteration` that `next` raises gives
+    /// the default. The `try` goes in a function of its own, out of the
+    /// loop of the caller, where it costs more. Without a default, the
+    /// value is the one of `next`.
     fn next_or_caught(
         &self,
         call: &ast::ExprCall,
-        (value, default): (Expr, &ast::Expr),
+        (value, default): (Expr, Option<&ast::Expr>),
+        (ret, site): (Rep, Site),
         next: impl FnOnce(Expr) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
-        let ret = self
-            .rep_of(expr_shape(self.model(), call))
-            .ok_or_else(|| unsupported(call, "next with a default of this type"))?;
+        let Some(default) = default else {
+            return next(value);
+        };
         let as_ret = |value: Expr| {
             self.coerce(value, ret)
                 .ok_or_else(|| unsupported(call, "next with a default of this type"))
@@ -657,7 +649,6 @@ impl<'a> Lowering<'a, '_> {
         let func = self.generated(params, ret, body);
         let mut args = vec![read(it)];
         args.extend(default.map(read));
-        let site = self.site(call.range());
         Ok(Expr::block(stmts, generated_call(func, args, ret, site)))
     }
 
