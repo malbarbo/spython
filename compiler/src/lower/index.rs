@@ -14,7 +14,7 @@ use crate::ir::{Expr, Rep, Site, Stmt};
 
 /// The methods that give the `float` of an object, in the order that
 /// `PyFloat_AsDouble` tries them.
-const FLOAT_METHODS: [&str; 2] = ["__float__", "__index__"];
+pub(super) const FLOAT_METHODS: [&str; 2] = ["__float__", "__index__"];
 
 impl Lowering<'_, '_> {
     /// Returns `true` if a value of `rep` is an object of a class with

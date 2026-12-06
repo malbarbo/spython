@@ -15,6 +15,7 @@ use ty_python_semantic::{Db, SemanticModel};
 use super::binding::unpacks;
 use super::class::{generated_call, param};
 use super::expr::float_value;
+use super::index::FLOAT_METHODS;
 use super::iterators::builtin_collection;
 use super::structural::Method;
 use super::{Fill, Lowering, Sig, Unit, bound_param, params_of, read, read_held, unsupported};
@@ -1454,24 +1455,45 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ([], []) => Ok(Expr::Float(0.0)),
             ([arg], []) => {
                 let lowered = self.expr(arg)?;
-                match lowered.rep() {
-                    Rep::Int | Rep::Bool | Rep::Float => float_value(lowered, arg),
-                    Rep::Str => self.prelude_call(call, "float", "float_of_str", vec![lowered]),
-                    Rep::Uniform if self.is_number_union(arg) => {
-                        self.prelude_call(call, "number", "as_float", vec![lowered])
-                    }
-                    Rep::Object(_) => (self.float_of(lowered, arg))
-                        .ok_or_else(|| unsupported(arg, "float of this type")),
-                    Rep::None
-                    | Rep::StrOrNone
-                    | Rep::Uniform
-                    | Rep::ObjectOrNone(_)
-                    | Rep::Array(_)
-                    | Rep::Hash
-                    | Rep::Func(_) => Err(unsupported(arg, "float of this type")),
+                let site = self.conversion_site(arg);
+                if let Some(protocol) = self.protocol_value(&lowered, arg) {
+                    let arg = arg.clone();
+                    return self.protocol_unary(
+                        call,
+                        &protocol,
+                        (lowered, Rep::Float),
+                        move |this, call, v| this.float_of_value(call, (&arg, site), v),
+                    );
                 }
+                self.float_of_value(call, (arg, site), lowered)
             }
             _ => Err(unsupported(call, "this call of float")),
+        }
+    }
+
+    /// `float` of `lowered`, the lowered `arg` of `call`, where the
+    /// `__float__` or the `__index__` of an object raises at `site`.
+    fn float_of_value(
+        &self,
+        call: &ast::ExprCall,
+        (arg, site): (&ast::Expr, Site),
+        lowered: Expr,
+    ) -> Result<Expr, Error> {
+        match lowered.rep() {
+            Rep::Int | Rep::Bool | Rep::Float => float_value(lowered, arg),
+            Rep::Str => self.prelude_call(call, "float", "float_of_str", vec![lowered]),
+            Rep::Uniform if self.is_number_union(arg) => {
+                self.prelude_call(call, "number", "as_float", vec![lowered])
+            }
+            Rep::Object(_) => (self.number_of(lowered, &FLOAT_METHODS, Rep::Float, site))
+                .ok_or_else(|| unsupported(arg, "float of this type")),
+            Rep::None
+            | Rep::StrOrNone
+            | Rep::Uniform
+            | Rep::ObjectOrNone(_)
+            | Rep::Array(_)
+            | Rep::Hash
+            | Rep::Func(_) => Err(unsupported(arg, "float of this type")),
         }
     }
 

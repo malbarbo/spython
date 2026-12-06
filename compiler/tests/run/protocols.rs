@@ -1766,3 +1766,99 @@ fn a_protocol_takes_int() {
         "},
     );
 }
+
+/// `float` of a value of a protocol gives the `float` of the type of the
+/// value, by `__float__` before `__index__`, even when the protocol
+/// declares only `__index__`.
+#[test]
+fn a_protocol_takes_float() {
+    same_as_cpython(
+        "a_protocol_takes_float",
+        indoc! {"
+            from typing import Protocol
+
+
+            class Real(Protocol):
+                def __float__(self) -> float: ...
+
+
+            class Indexable(Protocol):
+                def __index__(self) -> int: ...
+
+
+            class Both:
+                def __float__(self) -> float:
+                    print('float')
+                    return 1.5
+
+                def __index__(self) -> int:
+                    print('index')
+                    return 2
+
+
+            class Index:
+                def __index__(self) -> int:
+                    return 3
+
+
+            def real(p: Real) -> float:
+                return float(p)
+
+
+            def indexable(p: Indexable) -> float:
+                return float(p)
+
+
+            for p in [-3.5, True, 5, Both()]:
+                print(real(p))
+            for q in [True, 5, Both(), Index()]:
+                print(indexable(q))
+        "},
+    );
+}
+
+/// A `__float__` that raises through a protocol points at the line of
+/// the call, as CPython does.
+#[test]
+fn a_float_of_a_protocol_that_raises_shows_the_call() {
+    let program = indoc! {"
+        from typing import Protocol
+
+
+        class Real(Protocol):
+            def __float__(self) -> float: ...
+
+
+        class Bad:
+            def __float__(self) -> float:
+                raise ValueError('bad')
+
+
+        def two(a: Real, b: Real) -> float:
+            return float(a) + float(b)
+
+
+        def lines(a: Real, b: Real) -> float:
+            return (
+                float(a)
+                +
+                float(b)
+            )
+
+
+        def one(p: Real) -> None:
+            y = float(p)
+            print(y)
+
+
+    "};
+    for (i, call) in ["two(1.0, Bad())", "lines(1.0, Bad())", "one(Bad())"]
+        .iter()
+        .enumerate()
+    {
+        same_as_cpython(
+            &format!("a_float_of_a_protocol_that_raises_shows_the_call_{i}"),
+            &format!("{program}{call}\n"),
+        );
+    }
+}
