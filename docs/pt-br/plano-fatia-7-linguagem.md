@@ -4884,6 +4884,214 @@ tamanho variável recusava uma contagem `bool`. Um global do programa com
 o nome de uma função do prelude, como `same`, mudava a igualdade de
 listas, porque o prelude via os globais do programa.
 
+### O achado 26 do `/simplify` dos itens 27 e 50
+
+O `/simplify` dos itens 27 e 50 deixou no `PENDING.md` dois achados de
+desenho. O 26 diz que o `abs`, o `round`, o `int`, o `float`, o
+`__index__` e o `reversed` continuam recusados sobre um valor de
+`Protocol`. O 25 diz que cada uso de um protocolo escreve uma função
+própria. Os dois tinham um plano juntos, com a operação como um dado e
+uma tabela de funções compartilhadas. Três revisores leram esse plano em
+6/dez/2026, e o usuário decidiu fazer só o 26, pelo mecanismo de hoje.
+
+O braço de hoje baixa de novo o nó do uso, com o valor do braço no lugar
+do valor do protocolo. Por isso ele é correto por construção, porque lê
+tudo o que o checker sabe do nó. A tabela pedia um braço que só lê
+valores, e a chamada de método, a chamada de um valor, os operadores e o
+`[]` leem o nó em dezenas de lugares. Fazer isso só para o protocolo
+deixaria duas lowerings de cada operação, uma pelo nó e outra pelos
+valores. O 25 volta ao `PENDING.md` como a separação, em todo o
+compilador, entre o que a lowering lê do nó e o que ela faz com os
+valores, que resolveria junto o 25, o 27 e o 31.
+
+#### Os seis métodos
+
+O `LOWERED_SPECIAL` ganha `__index__`, `__abs__`, `__round__`,
+`__int__`, `__float__` e `__reversed__`, cada um no commit da sua
+operação. Os tipos que satisfazem cada protocolo, no CPython 3.13 e no
+checker:
+
+| método         | builtins que o têm                                 |
+|----------------|----------------------------------------------------|
+| `__index__`    | `int`, `bool`                                      |
+| `__abs__`      | `int`, `bool`, `float`                             |
+| `__round__`    | `int`, `bool`, `float`                             |
+| `__int__`      | `int`, `bool`, `float`                             |
+| `__float__`    | `int`, `bool`, `float`                             |
+| `__reversed__` | `list`, `dict`, as três views, `range`, e no checker também `str` e tupla |
+
+O typeshed põe o `__reversed__` no `Sequence`, e por isso o checker
+aceita um `str` e uma tupla num protocolo de `__reversed__`, embora os
+dois não tenham o método no CPython. O `reversed` deles vai pelo
+protocolo de sequência. O `str` ganha o braço pelo `builtins_satisfying`,
+que segue o checker. A tupla é uma cópia, e o `declare_protocol` só dá o
+braço de uma cópia quando a tabela de atributos do CPython tem cada
+método, e a da tupla não tem `__reversed__`. O `declare_protocol` passa a
+contar o `__reversed__` na tupla, como o typeshed faz. A chamada
+explícita `p.__reversed__()`, que daria `AttributeError` num `str`,
+continua recusada, como toda chamada explícita de um método especial de
+um protocolo.
+
+Cada builtin hoje baixa o argumento dentro da função que o baixa, como o
+`abs` chama o `self.expr(arg)`. Cada um se divide em duas funções, como
+o `len` e o `len_of`: a que baixa o argumento e testa o protocolo, e a que
+recebe o valor, que é o braço. O `ret` vem do tipo que o checker dá à
+chamada, pelo `value_rep`, como no subscript. Um `float` do programa é
+uniforme e guarda um `int`, e por isso o braço de um `int` num protocolo
+`-> float` dá o `int`, como o CPython, e não um `float`. Um `bool` vai no
+seu braço antes do braço do `int`, como hoje, e `abs(True)`,
+`round(True)` e `int(True)` dão `1`, e `float(True)` dá `1.0`.
+
+As operações:
+
+- O `__index__` entra no `int_value`, que já recebe o valor e o nó, e o
+  braço é o `int_value` do valor do braço. Por ele passam o índice, a
+  fatia, o `range`, o `math.factorial` e o `chr`. O `digits` do `round`
+  ganha o caso do protocolo, que vai ao `int_value`. O `has_method` e o
+  `has_index` passam a responder pelo protocolo que declara o método,
+  para que o `held_operands` guarde o operando e o converta depois do
+  último, como o CPython faz em `xs[p:f()]` e em `range(p, f())`. A
+  repetição `xs * p` passa pelo `protocol_arith` e funciona quando o
+  `__index__` entra no `LOWERED_SPECIAL`. Um argumento de um método do
+  prelude, como `xs.pop(p)`, passa pelo `int_arg` e continua recusado.
+- `abs(p)` vai ao braço do `abs`, que dá o `IntAbs`, o `FloatAbs` ou o
+  `__abs__` da classe.
+- `round(p)` e `round(p, n)` usam o `protocol_operands`, o `protocol_op`
+  e o `substituting`, como o subscript, porque o `n` é um segundo
+  operando, baixado uma vez antes do teste do tipo. O braço de uma classe
+  recebe o `n` como ele é, e só os braços de `int` e `float` chamam o
+  `__index__` dele, como o CPython.
+- `int(p)` e `float(p)` vão ao braço do `int` e do `float`, que usam o
+  `__int__` ou o `__float__` antes do `__index__`, como hoje.
+- O `math` de um protocolo entra no `math_number`, e cada braço dá o
+  `float` do valor, pelo `float_value` ou pelo `float_of`. O
+  `math.floor`, o `math.ceil` e o `math.trunc` de um `int` passam pelo
+  `float` e são exatos, porque o `int` do compilador tem 31 bits.
+- `reversed(p)` vai ao braço do `reversed`. O `reversed` de um protocolo
+  de `__len__` e `__getitem__`, que já pode ser declarado, passa a
+  compilar quando só builtins e cópias o satisfazem.
+
+#### O que continua recusado
+
+- `round(p, n)` com um `n` que pode ser `None` e não é o literal `None`,
+  como hoje. O `round(p, None)` literal é o `round(p)`.
+- `round(p, q)` com `p` de uma classe e `q` de outra classe com
+  `__index__`, porque o `special_round` só aceita um `n` `int`.
+- O `__index__` e o `__int__` que dão um `bool`, e o `__float__` que dá
+  um `int`, que o `check_special` já recusa na classe, porque o CPython
+  escreve um `DeprecationWarning` ou lança `TypeError`.
+- Um protocolo que um `IntEnum`, um `IntFlag` ou um `StrEnum` satisfaz,
+  como em toda operação de protocolo, porque o braço do `int` ou do `str`
+  chamaria o método do builtin, e não o `def` do enum. Todo protocolo de
+  número é satisfeito por um `IntEnum` e um `IntFlag`, e o de
+  `__reversed__` por um `StrEnum`.
+- O `reversed(p)` de um protocolo de `__len__` e `__getitem__` que uma
+  classe do programa sem `__reversed__` satisfaz, como o `reversed` dessa
+  classe hoje.
+- Uma classe como valor, como a de um `Enum`, que satisfaz um protocolo
+  de `__reversed__` pela metaclasse, e que o `check_class_object` já
+  recusa.
+
+#### Fora do item
+
+- O `SupportsAbs`, o `SupportsIndex`, o `SupportsInt`, o `SupportsFloat`
+  e os outros protocolos de `typing`, que ficam com o `Protocol` genérico
+  e com o `typing` que o compilador aceita.
+- O `abs`, o `round`, o `int` e o `float` de uma união `A | B` de classes
+  do aluno, que o compilador recusa hoje.
+- O `int_arg`, que recusa um protocolo num argumento `int` de um método
+  do prelude.
+- O `DeprecationWarning` do `~` sobre um `bool`, que o compilador não
+  escreve, já antes deste item. Ele vai para o `PENDING.md`.
+
+#### As medidas
+
+O portão de tamanho de sempre roda em todo commit, o nível 0 com até 1% a
+mais nos três programas e o corpus com até 1% a mais. Um protocolo que
+declara um dos seis métodos é recusado hoje na declaração, e cada braço
+novo só existe para um valor uniforme de protocolo, então nada muda num
+programa que compila hoje. O `reversed` de um protocolo de `__len__` e
+`__getitem__` é a exceção, e passa de recusado a aceito. Por isso o item
+não tem medida de tempo.
+
+#### Os testes
+
+Os testes vão em `compiler/tests/run/protocols.rs`, e cada um compara
+com o CPython. Cada método tem um protocolo que guarda uma classe do
+aluno e os builtins da tabela acima, e os casos:
+
+- o `__index__` em `xs[p]`, `xs[p:q]`, `range(p)`, `[0] * p`, `p * [0]`,
+  `math.factorial(p)` e `round(x, p)`, com `repr(range(p))` de um `True`,
+  que é `range(0, 1)`, e a ordem do CPython em `xs[p:f()]`,
+  `range(p, f())` e `xs[a:b:p]`, com um `__index__` e um `f` que
+  escrevem;
+- a recusa de `xs.pop(p)`;
+- `abs` de `-3`, de `True`, de `-0.0` e de uma classe;
+- `round` de `2.5`, `3.5`, `-0.5` e `True`, `round(p, 1)`,
+  `round(-0.4, 0)`, `round(15, -1)`, `round(25, -1)`, `round(-15, -1)`,
+  `round(5, -1)`, `round(2.675, 2)`, `round(True, 1)`, `round(True, -1)`,
+  `round(p, None)` e `round(p, True)`, com o `__round__` da classe que
+  escreve o `n` que recebe;
+- `round(p, q)` com `p` de builtins e `q` de uma classe com um
+  `__index__` que escreve, e a recusa com `p` de uma classe;
+- `abs(p)` e `round(p, 1)` com `p` que guarda um `int` num protocolo
+  `-> float`, que escrevem um `int`;
+- `int` de `-3.9`, de `True`, de uma classe só com `__index__` e de uma
+  classe com `__int__` e `__index__`, e `float` de uma classe com
+  `__index__` e `__float__` num protocolo que só declara `__index__`;
+- `int(p)` e `round(p)` de `inf` e de `nan`, com o `OverflowError` e o
+  `ValueError` do CPython;
+- `math.sqrt(p)` e `math.floor(p)` de uma classe com `__float__`, de um
+  `int` e de um `float`;
+- `list(reversed(p))` de uma classe, de uma lista, de um `str`, de uma
+  tupla, de um `range`, de um `dict` e das três views, e de um protocolo
+  de `__len__` e `__getitem__` que só builtins satisfazem;
+- um `__float__` que lança, com o traceback em `x = float(a) +
+  float(b)`, numa expressão de várias linhas e em `y = float(p)`, onde o
+  CPython 3.13 não sublinha a chamada;
+- a recusa de um protocolo de `__index__` num programa com um `IntEnum` e
+  com um `IntFlag`, e de um protocolo de `__reversed__` com um `StrEnum`.
+
+#### Os commits
+
+1. `compiler: lower the __index__ of a Protocol in int_value`, com o
+   `digits`, o `has_method` e o `has_index`.
+2. `compiler: lower abs of a Protocol`.
+3. `compiler: lower round of a Protocol`.
+4. `compiler: lower int of a Protocol`.
+5. `compiler: lower float of a Protocol`.
+6. `compiler: lower the math functions of a Protocol`.
+7. `compiler: lower reversed of a Protocol`, com o `__reversed__` da
+   tupla no `declare_protocol`.
+8. `docs: record what the implementation of finding 26 changed`, com o
+   `PENDING.md` sem o achado 26, com o 25 reescrito e com o `~` sobre um
+   `bool`.
+
+O `__index__` vem primeiro porque os testes do `int`, do `float` e do
+`round` usam um protocolo que o declara.
+
+#### O que a revisão mudou
+
+O primeiro plano juntava o 25 e o 26, com um enum `ProtocolOp`, um braço
+que só lê valores e uma tabela de funções compartilhadas por chave. O
+revisor do código mostrou que a chamada de método, a chamada de um
+valor, os operadores e o `[]` leem o nó em dezenas de lugares, que a
+chave proposta deixava de fora fatos do checker, como o `is_int_only` e o
+`is_number_union`, e que passar os literais como parâmetros recusaria
+`p[0]` sobre uma `NamedTuple`. O revisor do custo mediu que o ganho de
+tamanho fica no `len` e no `for`, perto de 1 KB por uso, e que o de um
+método fica entre 35 e 160 bytes. O usuário decidiu fazer só o 26.
+
+Na segunda leitura, o revisor do código achou que a tupla não tinha
+braço no `reversed`, que o `math` não passava pelo `float_of`, que o
+`round(x, p)` não chegava ao `int_value`, que a repetição vai pelo
+`protocol_arith` e que o `held_operands` não via o protocolo, o que
+trocaria a ordem do CPython. O revisor da semântica conferiu a tabela dos
+métodos, o `round` que passa o `n` como é ao `__round__` de uma classe,
+o `IntFlag` e o `StrEnum` na recusa, e o traceback, que não sublinha
+`y = float(p)`. Os commits se dividiram por operação, com o `__index__`
+primeiro.
+
 ## Testes
 
 - Cada parte traz os testes do que compila, em `compiler/tests/run/`, com
