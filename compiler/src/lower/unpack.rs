@@ -233,7 +233,7 @@ impl Lowering<'_, '_> {
         let it = self.iter_from(target, value, site)?;
         let int = |n: usize| Expr::Int(i32::try_from(n).expect("fewer than 2^31 targets"));
         let args = vec![it, int(before), int(after), Expr::Bool(star)];
-        self.module_call_at("iterators", target, "unpack_items", args, site)
+        self.module_call_at("tuple", target, "unpack_items", args, site)
     }
 
     /// `value` as the unpacking reads it, once for each item. A read of a

@@ -22,7 +22,7 @@ from __spython_prelude__.intrinsics import (
     same,
     unset,
 )
-from __spython_prelude__.iterators import Iter
+from __spython_prelude__.iterators import Iter, has_next
 from __spython_prelude__.list import List, items_of, repeat_count, repeat_items
 from __spython_prelude__.slices import (
     slice_end,
@@ -318,6 +318,31 @@ def check_unpack_star(n: int, expected: int) -> None:
             + str(n)
             + ")"
         )
+
+
+def unpack_items[T](it: Iter[T], before: int, after: int, star: bool) -> list[T]:
+    """The items of `it` for an unpacking with `before` targets and no `*` target, or with
+    `before` targets, a `*` target and `after` targets when `star`, as `unpack_iterable` of
+    CPython 3.13 takes them. Without `*`, it takes one more item to check the count, and with
+    `*`, it takes every item."""
+    items: list[T] = []
+    while len(items) < before:
+        found, x = it.next()
+        if not found:
+            if star:
+                check_unpack_star(len(items), before + after)
+            check_unpack(len(items), before)
+        items.append(x)
+    if not star:
+        if has_next(it):
+            check_unpack(before + 1, before)
+        return items
+    found, x = it.next()
+    while found:
+        items.append(x)
+        found, x = it.next()
+    check_unpack_star(len(items), before + after)
+    return items
 
 
 def rest_of[T](xs: Tuple[T], start: int, stop: int) -> list[T]:
