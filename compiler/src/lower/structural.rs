@@ -8,7 +8,7 @@
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_module_resolver::KnownModule;
-use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_shape};
+use ty_python_semantic::types::lowering::{Builtin, ClassId as CheckerClass, Shape, expr_shape};
 
 use super::call::is_module;
 use super::class::{generated_call, param, switch, widen};
@@ -419,7 +419,9 @@ impl Lowering<'_, '_> {
     /// values are all objects with an identity, `false` otherwise.
     pub(super) fn always_object(&self, node: &ast::Expr) -> bool {
         if let Some(protocol) = self.protocol_of(node) {
-            return self.protocol_builtins(&protocol).is_empty();
+            // A function has an identity, as an object does.
+            return (self.protocol_builtins(&protocol).iter())
+                .all(|builtin| *builtin == Builtin::Function);
         }
         self.structure(node)
             .is_some_and(|structure| !structure.kind.takes_str())

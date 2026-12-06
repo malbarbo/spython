@@ -18,7 +18,7 @@ use super::tuple::is_literal;
 use super::{HeldNode, Lowering, params_of, read_held, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names};
-use crate::ir::{ClassId, Expr, Place, Rep, Site, Stmt, VarId};
+use crate::ir::{ClassId, Expr, FuncTypeId, Place, Rep, Site, Stmt, VarId};
 
 /// The refusal of an operation on a value of a protocol, when a copy of the
 /// prelude or a builtin type does not lower it.
@@ -518,8 +518,23 @@ impl<'a> Lowering<'a, '_> {
         &self,
         node: &impl Ranged,
         protocol: &CheckerClass,
-        (args, at, ret): (Vec<Expr>, usize, Rep),
+        operands: (Vec<Expr>, usize, Rep),
         refusal: &'static str,
+        arm: impl Fn(&Self, Vec<Expr>) -> Result<Expr, Error> + 'a,
+    ) -> Result<Expr, Error> {
+        self.protocol_op_with(node, protocol, operands, (refusal, None), arm)
+    }
+
+    /// [`Self::protocol_op`] of a call with `given` arguments, when it is
+    /// `Some`, which has an arm for each type of function whose values the
+    /// call takes. Without `given`, a protocol that a function satisfies
+    /// refuses the program at `node`.
+    pub(super) fn protocol_op_with(
+        &self,
+        node: &impl Ranged,
+        protocol: &CheckerClass,
+        (args, at, ret): (Vec<Expr>, usize, Rep),
+        (refusal, given): (&'static str, Option<usize>),
         arm: impl Fn(&Self, Vec<Expr>) -> Result<Expr, Error> + 'a,
     ) -> Result<Expr, Error> {
         let classes = self.satisfying(protocol);
@@ -534,11 +549,29 @@ impl<'a> Lowering<'a, '_> {
         }
         let (builtins, names) =
             self.with_protocol(protocol, |p| (p.builtins.clone(), p.names.clone()));
+        // A function is a value of the protocol of `__call__` when a call
+        // with the other operands gives an argument for each parameter
+        // without a default. A value of a type with more defaults is a value
+        // of the type with fewer, so the arms test the type with as many
+        // defaults as parameters without an argument.
+        if builtins.contains(&Builtin::Function) && given.is_none() {
+            return Err(unsupported(node, refusal));
+        }
         let copies = move |this: &Self| {
             this.reads_classes.set(true);
-            (this.made_classes().into_iter())
+            let classes = (this.made_classes().into_iter())
                 .filter(|&class| this.copy_may_be(class, &names))
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            let types = this.func_types.borrow();
+            let funcs = (types.list.iter().enumerate())
+                .filter(|(_, ty)| {
+                    given.is_some_and(|given| {
+                        ty.params.len().checked_sub(given) == Some(ty.defaults)
+                    })
+                })
+                .map(|(i, _)| FuncTypeId::new(i))
+                .collect::<Vec<_>>();
+            (classes, funcs)
         };
         let found = self.reading_classes(|| copies(self));
         let reps: Vec<Rep> = args.iter().map(Expr::rep).collect();
@@ -549,8 +582,8 @@ impl<'a> Lowering<'a, '_> {
             (args, ret, site),
             found,
             copies,
-            move |this, copies| {
-                let arms = (classes.as_slice(), builtins.as_slice(), copies);
+            move |this, (copies, funcs)| {
+                let arms = (classes.as_slice(), builtins.as_slice(), copies, funcs);
                 this.protocol_body((range, refusal), (&reps, at, ret), arms, &arm)
             },
         )
@@ -563,7 +596,7 @@ impl<'a> Lowering<'a, '_> {
         &self,
         (node, refusal): (TextRange, &str),
         (reps, at, ret): (&[Rep], usize, Rep),
-        (classes, builtins, copies): (&[ClassId], &[Builtin], Vec<ClassId>),
+        (classes, builtins, copies, funcs): (&[ClassId], &[Builtin], Vec<ClassId>, Vec<FuncTypeId>),
         arm: &impl Fn(&Self, Vec<Expr>) -> Result<Expr, Error>,
     ) -> Result<Vec<Stmt>, Error> {
         let value = || param(at, Rep::Uniform);
@@ -603,6 +636,28 @@ impl<'a> Lowering<'a, '_> {
             Ok::<_, Error>(vec![Stmt::Return(Some(value))])
         };
         let mut body = Vec::new();
+        for ty in funcs {
+            let rep = Rep::Func(ty);
+            // A function of this type that the lowering does not call with
+            // the operands is no value of the protocol, which the checker
+            // rules out, unless the compiler does not take the call.
+            let then = give(self.as_rep(value(), rep), false).unwrap_or_else(|_| {
+                let text =
+                    "the function takes arguments of types that the compiler does not give it here";
+                let raise =
+                    self.raise_stmt(Class::Limit, Some(Expr::Str(text.to_owned())), Site::NONE);
+                vec![raise]
+            });
+            body.push(Stmt::If {
+                cond: Expr::IsInstance {
+                    value: Box::new(value()),
+                    rep: Some(rep),
+                    check: None,
+                },
+                then,
+                else_: Vec::new(),
+            });
+        }
         // A test of an `int` finds a `bool` too, so the `bool` comes first.
         let mut builtins = builtins.to_vec();
         builtins.sort_by_key(|builtin| *builtin != Builtin::Bool);
@@ -612,7 +667,8 @@ impl<'a> Lowering<'a, '_> {
                 Builtin::Int => Rep::Int,
                 Builtin::Float => Rep::Float,
                 Builtin::Str => Rep::Str,
-                Builtin::None | Builtin::Function => return Err(unsupported(&node, refusal)),
+                Builtin::Function => continue,
+                Builtin::None => return Err(unsupported(&node, refusal)),
             };
             body.push(Stmt::If {
                 cond: Expr::IsInstance {
@@ -776,8 +832,9 @@ impl CopyKind {
 
 /// The special methods that the compiler lowers on a value of a protocol,
 /// other than the methods of the operators of two operands.
-const LOWERED_SPECIAL: [&str; 17] = [
+const LOWERED_SPECIAL: [&str; 18] = [
     "__bool__",
+    "__call__",
     "__contains__",
     "__delitem__",
     "__enter__",

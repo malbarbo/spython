@@ -158,14 +158,6 @@ fn a_protocol_of_these_forms_is_unsupported() {
         (
             indoc! {"
                 class P(Protocol):
-                    def __call__(self) -> int: ...
-            "},
-            "a special method in a Protocol",
-            "__call__",
-        ),
-        (
-            indoc! {"
-                class P(Protocol):
                     def __hash__(self) -> int: ...
             "},
             "a special method in a Protocol",
@@ -1315,6 +1307,93 @@ fn a_protocol_takes_a_with() {
 
 
             print(count(Counter()))
+        "},
+    );
+}
+
+/// A call of a value of a protocol of `__call__` calls the object of a class
+/// with `__call__` or the function that the value is, either of which may
+/// take its last argument from a default.
+#[test]
+fn a_protocol_takes_a_call() {
+    same_as_cpython(
+        "a_protocol_takes_a_call",
+        indoc! {"
+            from typing import Callable, Protocol
+
+
+            class F(Protocol):
+                def __call__(self, x: int, /) -> int: ...
+
+
+            class Add:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __call__(self, x: int) -> int:
+                    return x + self.n
+
+                def __repr__(self) -> str:
+                    return f'Add({self.n})'
+
+
+            class Scale:
+                def __init__(self, k: int) -> None:
+                    self.k = k
+
+                def times(self, x: int) -> int:
+                    return x * self.k
+
+
+            def double(x: int) -> int:
+                return 2 * x
+
+
+            def times(x: int, e: int = 3) -> int:
+                return x * e
+
+
+            def apply(f: F, x: int) -> int:
+                return f(x)
+
+
+            a = Add(1)
+            less: Callable[[int], int] = lambda x: x - 1
+            fs: list[F] = [a, double, times, Scale(5).times, less]
+            print([apply(f, 2) for f in fs], [f(3) for f in fs])
+            print(fs[0], fs[0] is a, fs[1] is double)
+
+
+            class G(Protocol):
+                def __call__(self, x: int, y: str, /) -> object: ...
+
+
+            class Join:
+                def __call__(self, x: int, y: str, z: bool = True) -> str:
+                    return y * x if z else y
+
+
+            def make(g: G, x: int) -> object:
+                return g(x, 'ab')
+
+
+            def pair(x: int, y: str) -> tuple[int, str]:
+                return (x, y)
+
+
+            def first(x: object, y: object) -> object:
+                return x
+
+
+            def nothing(x: int, y: str) -> None:
+                print('nothing', x, y)
+
+
+            gs: list[G] = [Join(), pair, first, nothing]
+            for g in gs:
+                print(make(g, 2))
+            k: Callable[[int, str], float] = lambda x, y: x / 4
+            print(make(k, 3))
         "},
     );
 }

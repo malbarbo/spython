@@ -260,6 +260,32 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `call` of `callee`, the value of `call.func`, a function or an
     /// object whose class has `__call__`.
     pub(super) fn call_callee(&self, call: &ast::ExprCall, callee: Expr) -> Result<Expr, Error> {
+        if let Some(protocol) = self.protocol_value(&callee, &call.func) {
+            if !call.arguments.keywords.is_empty() || unpacks(call) {
+                return Err(unsupported(
+                    call,
+                    "a call of a value of a Protocol with these arguments",
+                ));
+            }
+            let ret = self
+                .value_rep(expr_shape(self.model(), call))
+                .ok_or_else(|| unsupported(call, "a value of this type"))?;
+            let nodes: Vec<&ast::Expr> = call.arguments.args.iter().collect();
+            let (mut args, held) = self.protocol_operands(&nodes, 1)?;
+            args.insert(0, callee);
+            let owned = call.clone();
+            let refusal = "a call of a value of a Protocol that a builtin type satisfies";
+            return self.protocol_op_with(
+                call,
+                &protocol,
+                (args, 0, ret),
+                (refusal, Some(nodes.len())),
+                move |this, mut operands| {
+                    let callee = operands.swap_remove(0);
+                    this.substituting(&owned, &held, || this.call_callee(&owned, callee))
+                },
+            );
+        }
         if let Rep::Object(class) = callee.rep()
             && let Some(method) = self.method(class, "__call__")
         {
