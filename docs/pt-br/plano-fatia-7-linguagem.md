@@ -5438,10 +5438,9 @@ aceita. Entram:
 #### Os commits
 
 1. `compiler: test a program with modules beside it`.
-2. `compiler: keep the names of the program in a namespace per module`.
+2. `compiler: keep the names of each module in a Namespace`.
 3. `compiler: give a unit the name of its module`.
-4. `compiler: keep the unit of a class and of a Protocol`, com a mudança
-   do `satisfies` no fork do ruff.
+4. `compiler: keep the file of a class and of a Protocol`.
 5. `compiler: set a flag at the statement of a Protocol`.
 6. `compiler: declare the program in phases over its units`.
 7. `compiler: resolve a class or a function in one place`.
@@ -5459,7 +5458,8 @@ aceita. Entram:
     carga, as recusas do import e o `AttributeError`. Uma anotação `m.C`
     fica recusada.
 17. `compiler: lower a call of a function of a module`.
-18. `compiler: lower a class of a module`, com a anotação `m.C`.
+18. `compiler: lower a class of a module`, com a anotação `m.C`, a ordem
+    das classes pela MRO e a mudança do `satisfies` no fork do ruff.
 19. `compiler: lower from m import of a function or a class`, com o `as`,
     os apelidos de tipo e o `ImportError`.
 20. `compiler: lower from m import of a variable`.
