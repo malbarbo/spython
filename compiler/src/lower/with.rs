@@ -57,21 +57,15 @@ impl<'a> Lowering<'a, '_> {
                     then: fn(&Self, Expr, &ast::Expr) -> Result<Expr, Error>|
          -> Result<Expr, Error> {
             let params: &'static [usize] = if args.len() == 1 { &[0] } else { &[0, 1, 2, 3] };
-            let Some(protocol) = &protocol else {
-                return then(
-                    self,
-                    self.call_special(node, name, args, (params, &[]))?,
-                    node,
-                );
-            };
             let owned = node.clone();
-            self.protocol_op(node, protocol, (args, 0, ret), move |this, args| {
-                then(
-                    this,
-                    this.call_special(&owned, name, args, (params, &[]))?,
-                    &owned,
-                )
-            })
+            let arm = move |this: &Self, args| {
+                let value = this.call_special(&owned, name, args, (params, &[]))?;
+                then(this, value, &owned)
+            };
+            match &protocol {
+                Some(protocol) => self.protocol_op(node, protocol, (args, 0, ret), arm),
+                None => arm(self, args),
+            }
         };
         let enter = call(
             "__enter__",
