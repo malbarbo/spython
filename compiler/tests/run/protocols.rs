@@ -362,6 +362,71 @@ fn a_call_of_a_method_of_a_protocol_calls_the_method_of_the_object() {
     );
 }
 
+/// The call of a method of a protocol takes `None`, a default that is not
+/// a literal, a method with `*args`, and a call of the same method inside
+/// it. The object runs first, then each argument, and an exception of the
+/// method has the frames of CPython.
+#[test]
+fn a_call_of_a_method_of_a_protocol_takes_any_argument() {
+    for (name, last) in [("ok", ""), ("error", "show(Tree(2), 'a')\n")] {
+        same_as_cpython(
+            &format!("a_call_of_a_method_of_a_protocol_takes_any_argument_{name}"),
+            &format!(
+                "{}{last}",
+                indoc! {"
+                    from typing import Protocol
+
+
+                    class Node(Protocol):
+                        def size(self, label: str | None, /) -> int: ...
+
+
+                    def start() -> list[int]:
+                        print('start')
+                        return [1]
+
+
+                    class Leaf:
+                        def size(self, label: str | None, base: list[int] = start(), *rest: int) -> int:
+                            print('leaf', label, base, rest)
+                            return 1
+
+
+                    class Tree:
+                        n: int
+
+                        def __init__(self, n: int) -> None:
+                            self.n = n
+
+                        def size(self, label: str | None) -> int:
+                            if label == 'a':
+                                raise ValueError(label)
+                            child: Node = Leaf() if self.n <= 1 else Tree(self.n - 1)
+                            return 1 + child.size(None) + child.size(label)
+
+
+                    def pick(n: Node) -> Node:
+                        print('pick')
+                        return n
+
+
+                    def arg(s: str) -> str:
+                        print('arg', s)
+                        return s
+
+
+                    def show(n: Node, label: str | None) -> None:
+                        print(n.size(label))
+
+
+                    print(pick(Tree(3)).size(arg('x')), pick(Leaf()).size(None))
+                    show(Tree(2), None)
+                "}
+            ),
+        );
+    }
+}
+
 #[test]
 fn a_call_of_a_method_of_a_protocol_of_these_forms_is_unsupported() {
     for (body, what, at) in [

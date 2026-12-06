@@ -2379,6 +2379,31 @@ impl<'a, 'db> Lowering<'a, 'db> {
         id
     }
 
+    /// [`Self::generated`] whose code `lower` gives in a scope of its own,
+    /// where each hidden variable that the code needs is a local of the
+    /// function.
+    fn generated_in_scope(
+        &self,
+        params: Vec<Rep>,
+        ret: Rep,
+        lower: impl FnOnce() -> Result<Vec<Stmt>, Error>,
+    ) -> Result<FuncId, Error> {
+        let count = params.len();
+        let mut vars = Vars::default();
+        for rep in &params {
+            vars.add_unnamed(*rep);
+        }
+        let scope = Scope::function(String::new(), count, ret, vars, Vec::new(), Vec::new());
+        let (scope, body) = self.in_scope(scope, lower);
+        let body = body?;
+        let locals: Vec<Rep> = (scope.vars.list.iter().skip(count))
+            .map(|var| var.rep)
+            .collect();
+        let id = self.reserve(params, ret);
+        self.define_with(id, false, &locals, body);
+        Ok(id)
+    }
+
     /// A function that the compiler writes, with a parameter of each rep of
     /// `params`, whose code [`Self::define`] gives later. The code may call
     /// the function.

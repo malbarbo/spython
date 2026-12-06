@@ -12,11 +12,11 @@ use ty_python_semantic::types::lowering::{
     expr_shape, satisfies,
 };
 
-use super::class::{MethodKind, try_switch};
+use super::class::{MethodKind, generated_call, param, try_switch};
 use super::tuple::is_literal;
-use super::{Lowering, params_of, read, unsupported};
+use super::{HeldNode, Lowering, params_of, unsupported};
 use crate::Error;
-use crate::ir::{ClassId, Expr, Rep, Stmt};
+use crate::ir::{ClassId, Expr, Place, Rep, Stmt, VarId};
 
 /// A class of `Protocol` of the program.
 pub(super) struct Protocol<'a> {
@@ -233,42 +233,37 @@ impl<'a> Lowering<'a, '_> {
         let ret = self
             .value_rep(expr_shape(self.model(), call))
             .ok_or_else(|| unsupported(call, "a value of this type"))?;
-        let args: Vec<_> = call.arguments.args.iter().collect();
-        self.hold_after(receiver, &args, |receiver, held| {
-            let mut stmts = Vec::new();
-            let object = self.hold(&mut stmts, receiver);
-            let out = (ret != Rep::None).then(|| self.hidden_var(ret));
-            let mut switch = try_switch(
-                || read(object),
-                methods.iter().copied(),
-                |method, object| {
-                    let value = self
-                        .substituting(call, held, || self.call_positional(call, object, method))?;
-                    let value = self
-                        .coerce(value, ret)
-                        .ok_or_else(|| unsupported(call, "results of two types"))?;
-                    Ok::<_, Error>(match out {
-                        Some(out) => vec![Stmt::Assign {
-                            targets: vec![out],
-                            value,
-                        }],
-                        None => vec![Stmt::Expr(value)],
-                    })
-                },
-            )?;
+        let mut args = vec![self.as_arg(receiver)];
+        // An argument of `None` goes as a uniform value, and the method takes
+        // the `None` itself.
+        let mut held: Vec<HeldNode> = Vec::new();
+        for (i, node) in call.arguments.args.iter().enumerate() {
+            let value = self.expr(node)?;
+            let rep = (value.rep() != Rep::None).then(|| value.rep());
+            held.push((
+                node.range(),
+                rep.map(|rep| (Place::Local(VarId::new(i + 1)), rep)),
+            ));
+            args.push(self.as_arg(value));
+        }
+        let params = args.iter().map(Expr::rep).collect();
+        let func = self.generated_in_scope(params, ret, || {
+            let object = || param(0, Rep::Uniform);
+            let mut switch = try_switch(object, methods.iter().copied(), |method, object| {
+                let value =
+                    self.substituting(call, &held, || self.call_positional(call, object, method))?;
+                let value = self
+                    .coerce(value, ret)
+                    .ok_or_else(|| unsupported(call, "results of two types"))?;
+                Ok::<_, Error>(vec![Stmt::Return(Some(value))])
+            })?;
             // `satisfying` has every class whose objects reach the call.
             if let Stmt::Switch { complete, .. } = &mut switch {
                 *complete = true;
             }
-            stmts.push(switch);
-            Ok(Expr::Block {
-                stmts,
-                value: Box::new(match out {
-                    Some(out) => read((out, ret)),
-                    None => Expr::None,
-                }),
-            })
-        })
+            Ok(vec![switch])
+        })?;
+        Ok(generated_call(func, args, ret, self.site(call.range())))
     }
 
     /// The classes of the program whose objects may be values of
