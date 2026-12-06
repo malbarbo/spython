@@ -38,6 +38,9 @@ pub(super) struct Protocol<'a> {
     builtins: Vec<Builtin>,
     /// The names of the methods of the protocol.
     names: Vec<String>,
+    /// The builtin types of CPython that have each method of the protocol,
+    /// whose copies may be values of the protocol.
+    kinds: Vec<CopyKind>,
 }
 
 impl<'a> Lowering<'a, '_> {
@@ -121,9 +124,15 @@ impl<'a> Lowering<'a, '_> {
         let class = class_info(self.model(), def)
             .ok_or_else(|| unsupported(def, "this class"))?
             .id;
-        let names = (def.body.iter())
+        let names: Vec<String> = (def.body.iter())
             .filter_map(ast::Stmt::as_function_def_stmt)
             .map(|method| method.name.to_string())
+            .collect();
+        let kinds = (CopyKind::ALL.into_iter())
+            .filter(|kind| {
+                let attributes = kind.attributes();
+                (names.iter()).all(|name| attributes.binary_search(&name.as_str()).is_ok())
+            })
             .collect();
         let mut builtins = builtins_satisfying(self.model(), def);
         builtins.sort_by_key(|builtin| *builtin != Builtin::Bool);
@@ -133,6 +142,7 @@ impl<'a> Lowering<'a, '_> {
             satisfying: OnceCell::new(),
             builtins,
             names,
+            kinds,
         });
         Ok(())
     }
@@ -555,8 +565,8 @@ impl<'a> Lowering<'a, '_> {
                 "an operation on a Protocol that an IntEnum or a StrEnum satisfies",
             ));
         }
-        let (builtins, names) =
-            self.with_protocol(protocol, |p| (p.builtins.clone(), p.names.clone()));
+        let (builtins, kinds) =
+            self.with_protocol(protocol, |p| (p.builtins.clone(), p.kinds.clone()));
         // A function is a value of the protocol of `__call__` when a call
         // with the other operands gives an argument for each parameter
         // without a default. A value of a type with more defaults is a value
@@ -565,10 +575,19 @@ impl<'a> Lowering<'a, '_> {
         if builtins.contains(&Builtin::Function) && given.is_none() {
             return Err(unsupported(node, refusal));
         }
+        // Without a builtin type for the copies and without a function, the
+        // arms never change.
+        let late = !kinds.is_empty() || given.is_some();
         let copies = move |this: &Self| {
+            if !late {
+                return (Vec::new(), Vec::new());
+            }
             this.reads_classes.set(true);
             let classes = (this.made_classes().into_iter())
-                .filter(|&class| this.copy_may_be(class, &names))
+                .filter(|&class| {
+                    this.copy_kind(class)
+                        .is_some_and(|kind| kinds.contains(&kind))
+                })
                 .collect::<Vec<_>>();
             let types = this.func_types.borrow();
             let funcs = (types.list.iter().enumerate())
@@ -690,17 +709,6 @@ impl<'a> Lowering<'a, '_> {
         Ok(body)
     }
 
-    /// Returns `true` if an object of `class` may be a value of a protocol
-    /// whose methods have `names`, when `class` is not a class of the
-    /// program, as a copy of the prelude, `false` otherwise. CPython has
-    /// each method of the protocol on the builtin type of the class.
-    fn copy_may_be(&self, class: ClassId, names: &[String]) -> bool {
-        self.copy_kind(class).is_some_and(|kind| {
-            let attributes = kind.attributes();
-            (names.iter()).all(|name| attributes.binary_search(&name.as_str()).is_ok())
-        })
-    }
-
     /// The builtin type of CPython of an object of `class`, a copy of the
     /// prelude, and `None` for a class of the program or another class of
     /// the prelude, whose objects the program does not see.
@@ -811,6 +819,21 @@ enum CopyKind {
 }
 
 impl CopyKind {
+    const ALL: [CopyKind; 12] = [
+        CopyKind::Tuple,
+        CopyKind::List,
+        CopyKind::Dict,
+        CopyKind::DictKeys,
+        CopyKind::DictValues,
+        CopyKind::DictItems,
+        CopyKind::Set,
+        CopyKind::FrozenSet,
+        CopyKind::Range,
+        CopyKind::Iterator,
+        CopyKind::Type,
+        CopyKind::Exception,
+    ];
+
     /// The names of the attributes of the type in CPython, in order.
     fn attributes(self) -> &'static [&'static str] {
         match self {
