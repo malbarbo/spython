@@ -455,7 +455,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut slots: Vec<Option<u32>> = params.iter().map(|_| None).collect();
         let first = usize::from(receiver.is_some());
         let mut args: Vec<Expr> = receiver.into_iter().collect();
-        let mut ints = vec![ArgKind::Other; args.len()];
+        let mut kinds = vec![ArgKind::Other; args.len()];
         if let (1, Some(slot)) = (first, slots.first_mut()) {
             *slot = Some(0);
         }
@@ -495,7 +495,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
                 value => self.expr(value)?,
             });
-            ints.push(self.arg_kind(arg.value()));
+            kinds.push(self.arg_kind(arg.value()));
         }
         for (slot, param) in slots.iter_mut().zip(&params) {
             if slot.is_none() {
@@ -504,7 +504,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 })?;
                 *slot = Some(u32::try_from(args.len()).expect("fewer than 2^32 arguments"));
                 args.push(default);
-                ints.push(ArgKind::Other);
+                kinds.push(ArgKind::Other);
             }
         }
         let order: Vec<u32> = slots
@@ -526,7 +526,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 *slot = param;
             }
         }
-        let args = (args.into_iter().zip(ints))
+        let args = (args.into_iter().zip(kinds))
             .zip(param_of)
             .map(|((value, kind), param)| {
                 sig.params
@@ -589,10 +589,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let text = format!("'NoneType' object has no attribute '{name}'");
         let mut given = vec![self.not_none(receiver, text, attr)];
-        let mut ints = vec![ArgKind::Other];
+        let mut kinds = vec![ArgKind::Other];
         for arg in args {
             given.push(self.expr(arg)?);
-            ints.push(self.arg_kind(arg));
+            kinds.push(self.arg_kind(arg));
         }
         let func = match method.func {
             Some(_) => self.dispatched(class, method),
@@ -607,7 +607,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let args = self.prelude_args(
             call,
             (func, &shapes),
-            (given, &ints),
+            (given, &kinds),
             (true, "a call of this method with these arguments"),
         )?;
         let site = self.call_site(func, call);
@@ -770,13 +770,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// When `defaults` holds, a missing argument is `None`, which stands
     /// for the default of the parameter. A number of arguments that does
     /// not fit is `count`, a construct that the compiler does not support.
-    /// `ints` gives the [`ArgKind`] of each argument, and an argument
+    /// `kinds` gives the [`ArgKind`] of each argument, and an argument
     /// without an entry is [`ArgKind::Other`].
     fn prelude_args(
         &self,
         node: &impl Ranged,
         (func, shapes): (FuncId, &[Shape]),
-        (given, ints): (Vec<Expr>, &[ArgKind]),
+        (given, kinds): (Vec<Expr>, &[ArgKind]),
         (defaults, count): (bool, &str),
     ) -> Result<Vec<Expr>, Error> {
         let params = self.funcs.borrow().get(func).params.clone();
@@ -786,7 +786,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut given = given.into_iter();
         (params.iter().zip(shapes).enumerate())
             .map(|(i, (rep, shape))| {
-                let kind = ints.get(i).copied().unwrap_or(ArgKind::Other);
+                let kind = kinds.get(i).copied().unwrap_or(ArgKind::Other);
                 self.prelude_arg(
                     given.next().unwrap_or(Expr::None),
                     (*rep, shape),
