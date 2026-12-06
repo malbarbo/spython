@@ -1873,7 +1873,7 @@ impl Lowering<'_, '_> {
         kind: ArgKind,
         node: &impl Ranged,
     ) -> Option<Expr> {
-        if kind == ArgKind::Protocol && is_number_shape(shape) {
+        if kind == ArgKind::Protocol && has_number_member(shape) {
             return None;
         }
         let as_int = match shape {
@@ -1911,10 +1911,10 @@ enum ArgKind {
 
 /// Returns `true` if `shape`, the declared type of a parameter of the
 /// prelude, is `int` or `float`, alone or in a union, `false` otherwise.
-fn is_number_shape(shape: &Shape) -> bool {
+fn has_number_member(shape: &Shape) -> bool {
     match shape {
         Shape::Int | Shape::Float => true,
-        Shape::Union(shapes) => shapes.iter().any(is_number_shape),
+        Shape::Union(shapes) => shapes.iter().any(has_number_member),
         _ => false,
     }
 }
