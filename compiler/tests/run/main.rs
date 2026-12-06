@@ -8,8 +8,8 @@ use std::sync::OnceLock;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use engine::Level;
-use engine::check::check_source;
+use engine::check::{TypeErrors, check_file_keeping_db, check_source};
+use engine::{Level, SpythonError};
 use ruff_db::diagnostic::Severity;
 
 mod classes;
@@ -35,6 +35,7 @@ mod loops;
 mod math;
 mod measure;
 mod memory;
+mod modules;
 mod name_error;
 mod named_tuple;
 mod numeric;
@@ -62,10 +63,6 @@ mod with;
 
 /// The module of `source`, which has to pass the checker at the last level.
 /// A traceback names the file by `path`.
-///
-/// A test may hide an error of the checker with an ignore comment, to reach
-/// an error that the program raises when it runs, as a `NameError`. The
-/// checker rejects the comment itself, and only that error is let through.
 fn compile(source: &str, path: &Path) -> Result<compiler::Module, compiler::Error> {
     let path = path.to_str().expect("a path in utf-8");
     match check_source(source, Level::Full, false) {
@@ -75,17 +72,43 @@ fn compile(source: &str, path: &Path) -> Result<compiler::Module, compiler::Erro
             path,
             compiler::Options::default(),
         ),
-        Err(errors)
-            if errors
-                .diagnostics
-                .iter()
-                .filter(|d| d.severity() == Severity::Error)
-                .all(|d| d.id().is_lint_named("ignore-comment")) =>
-        {
-            compiler::compile(&errors.db, errors.file, path, compiler::Options::default())
-        }
-        Err(errors) => panic!("the checker rejects the program: {:?}", errors.diagnostics),
+        Err(errors) => compile_ignored(&errors, path),
     }
+}
+
+/// The module of the program in `file`, as [`compile`] gives it, with the
+/// modules beside the file.
+fn compile_file(file: &Path) -> Result<compiler::Module, compiler::Error> {
+    let path = file.to_str().expect("a path in utf-8");
+    match check_file_keeping_db(file, Level::Full) {
+        Ok(checked) => compiler::compile(
+            &checked.db,
+            checked.file,
+            path,
+            compiler::Options::default(),
+        ),
+        Err(SpythonError::TypeErrors(errors)) => compile_ignored(&errors, path),
+        Err(_) => panic!("the checker cannot read {path}"),
+    }
+}
+
+/// The module of a program that the checker rejects only for an ignore
+/// comment.
+///
+/// A test may hide an error of the checker with an ignore comment, to reach
+/// an error that the program raises when it runs, as a `NameError`. The
+/// checker rejects the comment itself, and only that error is let through.
+fn compile_ignored(errors: &TypeErrors, path: &str) -> Result<compiler::Module, compiler::Error> {
+    assert!(
+        errors
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity() == Severity::Error)
+            .all(|d| d.id().is_lint_named("ignore-comment")),
+        "the checker rejects the program: {:?}",
+        errors.diagnostics
+    );
+    compiler::compile(&errors.db, errors.file, path, compiler::Options::default())
 }
 
 /// The path of a file for the test `name`. Tests run at the same time, so
@@ -290,8 +313,12 @@ fn read_in_thread(mut pipe: impl Read + Send + 'static) -> JoinHandle<Vec<u8>> {
 /// Asserts that the compiled `source` prints what CPython prints, and exits
 /// as CPython exits.
 fn same_as_cpython(name: &str, source: &str) {
-    let ours = run(name, source);
-    let theirs = cpython(name, source);
+    assert_same(&run(name, source), &cpython(name, source));
+}
+
+/// Asserts that the two outputs and the two exit codes are the same, apart
+/// from the addresses that [`masked`] replaces.
+fn assert_same(ours: &Output, theirs: &Output) {
     assert_eq!(masked(&ours.stdout), masked(&theirs.stdout), "stdout");
     assert_eq!(masked(&ours.stderr), masked(&theirs.stderr), "stderr");
     assert_eq!(ours.status.code(), theirs.status.code(), "exit code");
@@ -333,7 +360,12 @@ fn masked_replaces_only_the_address_of_a_repr() {
 /// print the same and exit the same.
 fn run(name: &str, source: &str) -> Output {
     let module = compile(source, &path(name, "py")).expect("the program to compile");
-    let output = wasmtime(name, &module, None);
+    run_module(name, &module)
+}
+
+/// Runs `module` in wasmtime and in deno, as [`run`] says.
+fn run_module(name: &str, module: &compiler::Module) -> Output {
+    let output = wasmtime(name, module, None);
     assert_eq!(deno(name), output, "deno and wasmtime");
     output
 }
