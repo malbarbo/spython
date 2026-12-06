@@ -445,40 +445,50 @@ impl<'a> Lowering<'a, '_> {
     /// program, as a copy of the prelude, `false` otherwise. CPython has
     /// each method of the protocol on the builtin type of the class.
     fn copy_may_be(&self, class: ClassId, names: &[String]) -> bool {
+        self.copy_kind(class).is_some_and(|kind| {
+            let attributes = kind.attributes();
+            (names.iter()).all(|name| attributes.binary_search(&name.as_str()).is_ok())
+        })
+    }
+
+    /// The builtin type of CPython of an object of `class`, a copy of the
+    /// prelude, and `None` for a class of the program or another class of
+    /// the prelude, whose objects the program does not see.
+    fn copy_kind(&self, class: ClassId) -> Option<CopyKind> {
         let file = self.copy_file(class);
         let program = file.is_none() && self.classes.borrow().get(class).statement.is_some();
         if program || self.is_copy(class, "iterators", "NextIter") {
-            return false;
+            return None;
         }
-        let attributes = if self.is_tuple(class) || self.is_copy(class, "tuple", "Tuple") {
-            names::TUPLE_ATTRIBUTES
-        } else if self.is_copy(class, "list", "List") {
-            names::LIST_ATTRIBUTES
-        } else if self.is_copy(class, "dict", "Dict") {
-            names::DICT_ATTRIBUTES
-        } else if self.is_copy(class, "dict", "DictKeys") {
-            names::DICT_KEYS_ATTRIBUTES
-        } else if self.is_copy(class, "dict", "DictValues") {
-            names::DICT_VALUES_ATTRIBUTES
-        } else if self.is_copy(class, "dict", "DictItems") {
-            names::DICT_ITEMS_ATTRIBUTES
-        } else if self.is_copy(class, "set", "Set") {
-            names::SET_ATTRIBUTES
-        } else if self.is_copy(class, "set", "FrozenSet") {
-            names::FROZENSET_ATTRIBUTES
-        } else if self.is_copy(class, "range", "Range") {
-            names::RANGE_ATTRIBUTES
-        } else if self.is_iterator(class) {
-            names::ITERATOR_ATTRIBUTES
-        } else if self.is_type_copy(class) {
-            names::TYPE_ATTRIBUTES
-        } else if file.is_some_and(|file| self.is_exceptions_file(file)) {
-            names::EXCEPTION_ATTRIBUTES
-        } else {
-            // The program sees no object of another class of the prelude.
-            return false;
-        };
-        (names.iter()).all(|name| attributes.binary_search(&name.as_str()).is_ok())
+        Some(
+            if self.is_tuple(class) || self.is_copy(class, "tuple", "Tuple") {
+                CopyKind::Tuple
+            } else if self.is_copy(class, "list", "List") {
+                CopyKind::List
+            } else if self.is_copy(class, "dict", "Dict") {
+                CopyKind::Dict
+            } else if self.is_copy(class, "dict", "DictKeys") {
+                CopyKind::DictKeys
+            } else if self.is_copy(class, "dict", "DictValues") {
+                CopyKind::DictValues
+            } else if self.is_copy(class, "dict", "DictItems") {
+                CopyKind::DictItems
+            } else if self.is_copy(class, "set", "Set") {
+                CopyKind::Set
+            } else if self.is_copy(class, "set", "FrozenSet") {
+                CopyKind::FrozenSet
+            } else if self.is_copy(class, "range", "Range") {
+                CopyKind::Range
+            } else if self.is_iterator(class) {
+                CopyKind::Iterator
+            } else if self.is_type_copy(class) {
+                CopyKind::Type
+            } else if file.is_some_and(|file| self.is_exceptions_file(file)) {
+                CopyKind::Exception
+            } else {
+                return None;
+            },
+        )
     }
 
     /// The builtin types without a class of their own whose values may be
@@ -528,6 +538,43 @@ impl<'a> Lowering<'a, '_> {
             });
             classes.clone()
         })
+    }
+}
+
+/// The builtin type of CPython of a copy of the prelude.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CopyKind {
+    Tuple,
+    List,
+    Dict,
+    DictKeys,
+    DictValues,
+    DictItems,
+    Set,
+    FrozenSet,
+    Range,
+    Iterator,
+    Type,
+    Exception,
+}
+
+impl CopyKind {
+    /// The names of the attributes of the type in CPython, in order.
+    fn attributes(self) -> &'static [&'static str] {
+        match self {
+            CopyKind::Tuple => names::TUPLE_ATTRIBUTES,
+            CopyKind::List => names::LIST_ATTRIBUTES,
+            CopyKind::Dict => names::DICT_ATTRIBUTES,
+            CopyKind::DictKeys => names::DICT_KEYS_ATTRIBUTES,
+            CopyKind::DictValues => names::DICT_VALUES_ATTRIBUTES,
+            CopyKind::DictItems => names::DICT_ITEMS_ATTRIBUTES,
+            CopyKind::Set => names::SET_ATTRIBUTES,
+            CopyKind::FrozenSet => names::FROZENSET_ATTRIBUTES,
+            CopyKind::Range => names::RANGE_ATTRIBUTES,
+            CopyKind::Iterator => names::ITERATOR_ATTRIBUTES,
+            CopyKind::Type => names::TYPE_ATTRIBUTES,
+            CopyKind::Exception => names::EXCEPTION_ATTRIBUTES,
+        }
     }
 }
 
