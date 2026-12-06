@@ -487,12 +487,12 @@ impl<'a> Lowering<'a, '_> {
         }
     }
 
-    /// The call of the method `next` of `it`, an iterator, which finds the
-    /// method of the exact class of the iterator when a class of the
-    /// prelude extends the class of `it`.
-    fn next_call(&self, it: Expr, site: Site) -> Expr {
+    /// The call of the method `name` of `it`, an iterator, `next` or
+    /// `__next__`, which finds the method of the exact class of the
+    /// iterator when a class of the prelude extends the class of `it`.
+    fn iterator_call(&self, it: Expr, name: &str, site: Site) -> Expr {
         let class = it.rep().class().expect("an iterator");
-        let method = self.method(class, "next").expect("an iterator with next");
+        let method = self.method(class, name).expect("a method of Iter");
         self.call_own(self.dispatched(class, method), it, Vec::new(), site)
     }
 
@@ -530,8 +530,8 @@ impl<'a> Lowering<'a, '_> {
             return self.next_or_caught(call, (value, default), (ret, site), next);
         }
         let item_rep = rep_of(it, self.item_of(it))?;
-        let class = match value.rep() {
-            Rep::Object(class) if self.is_iterator(class) => class,
+        match value.rep() {
+            Rep::Object(class) if self.is_iterator(class) => {}
             Rep::Uniform
                 if let Some(structure) = self.structure(it)
                     && structure.kind == Kind::Iterator =>
@@ -547,20 +547,19 @@ impl<'a> Lowering<'a, '_> {
                 };
             }
             _ => return Err(unsupported(it, "next over a value of this type")),
-        };
+        }
         let as_item = |item: Expr| {
             self.convert(item, item_rep, site)
                 .ok_or_else(|| unsupported(it, "next over a value of this type"))
         };
         let Some(default) = default else {
-            let method = self.method(class, "__next__").expect("a method of Iter");
-            return as_item(self.call_own(self.dispatched(class, method), value, Vec::new(), site));
+            return as_item(self.iterator_call(value, "__next__", site));
         };
         let ret = ret()?;
         let mut stmts = Vec::new();
         let it = self.hold(&mut stmts, value);
         let default = self.hold_value(&mut stmts, self.expr(default)?);
-        let step = self.hold(&mut stmts, self.next_call(read(it), site));
+        let step = self.hold(&mut stmts, self.iterator_call(read(it), "next", site));
         let field = |i: usize| {
             let object = read(step);
             let class = object.rep().class().expect("a tuple");
@@ -589,8 +588,7 @@ impl<'a> Lowering<'a, '_> {
                 self.special_unary(call, "__next__", value)?
             }
             Rep::Object(class) if self.is_iterator(class) => {
-                let method = self.method(class, "__next__").expect("a method of Iter");
-                self.call_own(self.dispatched(class, method), value, Vec::new(), site)
+                self.iterator_call(value, "__next__", site)
             }
             _ => return Err(unsupported(call, "next over a value of this type")),
         };
@@ -661,7 +659,7 @@ impl<'a> Lowering<'a, '_> {
         let mut stmts = Vec::new();
         let it = self.hold(&mut stmts, it);
         let mut next_stmts = Vec::new();
-        let step = self.hold(&mut next_stmts, self.next_call(read(it), site));
+        let step = self.hold(&mut next_stmts, self.iterator_call(read(it), "next", site));
         let field = |i: usize| {
             let object = read(step);
             let class = object.rep().class().expect("a tuple");
