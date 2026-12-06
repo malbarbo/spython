@@ -8,14 +8,15 @@ use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::HasType;
 use ty_python_semantic::types::lowering::{
-    Builtin, ClassId as CheckerClass, Shape, builtin_satisfies, builtins_satisfying, class_info,
+    Builtin, ClassId as CheckerClass, Shape, builtins_satisfying, class_info,
     class_object_satisfies, expr_shape, satisfies,
 };
 
-use super::class::{MethodKind, generated_call, param, try_switch};
+use super::class::{Method, MethodKind, param, try_switch};
 use super::tuple::is_literal;
 use super::{HeldNode, Lowering, params_of, unsupported};
 use crate::Error;
+use crate::cpython::names;
 use crate::ir::{ClassId, Expr, Place, Rep, Stmt, VarId};
 
 /// A class of `Protocol` of the program.
@@ -25,6 +26,11 @@ pub(super) struct Protocol<'a> {
     pub class: CheckerClass,
     /// What [`Lowering::satisfying`] gives, once a call needs it.
     satisfying: OnceCell<Vec<ClassId>>,
+    /// The builtin types without a class of their own whose values may be
+    /// values of the protocol.
+    builtins: Vec<Builtin>,
+    /// The names of the methods of the protocol.
+    names: Vec<String>,
 }
 
 impl<'a> Lowering<'a, '_> {
@@ -99,33 +105,19 @@ impl<'a> Lowering<'a, '_> {
                 _ => return Err(unsupported(stmt, "this statement in a Protocol")),
             }
         }
-        if let Some(builtin) = builtins_satisfying(self.model(), def).first() {
-            let name = match builtin {
-                Builtin::Bool => "a bool",
-                Builtin::Int => "an int",
-                Builtin::Float => "a float",
-                Builtin::Str => "a str",
-                Builtin::None => "None",
-                Builtin::Function => "a function",
-            };
-            return Err(unsupported(
-                def,
-                &format!("a Protocol that {name} satisfies"),
-            ));
-        }
-        if builtin_satisfies(self.model(), def) {
-            return Err(unsupported(
-                def,
-                "a Protocol that a value of a builtin type satisfies",
-            ));
-        }
         let class = class_info(self.model(), def)
             .ok_or_else(|| unsupported(def, "this class"))?
             .id;
+        let names = (def.body.iter())
+            .filter_map(ast::Stmt::as_function_def_stmt)
+            .map(|method| method.name.to_string())
+            .collect();
         self.protocols.borrow_mut().push(Protocol {
             def,
             class,
             satisfying: OnceCell::new(),
+            builtins: builtins_satisfying(self.model(), def),
+            names,
         });
         Ok(())
     }
@@ -202,10 +194,12 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// `call`, the call of the method `attr` on `receiver`, a value of
-    /// `protocol`, as the call of the method of the class of the object.
-    /// The arguments run once, before the switch on the exact class of the
-    /// object, and go to the parameters of the method of the class in
-    /// order, since the names of the parameters of the protocol may differ.
+    /// `protocol`, as the call of the method of the type of the value. The
+    /// arguments run once, before the test of the type of the value, and go
+    /// to the parameters of the method of a class in order, since the names
+    /// of the parameters of the protocol may differ. The call is a late
+    /// function, since a copy of the prelude that the lowering makes later
+    /// may be a value of the protocol.
     pub(super) fn protocol_call(
         &self,
         call: &ast::ExprCall,
@@ -219,16 +213,9 @@ impl<'a> Lowering<'a, '_> {
                 "a keyword argument of a method of a Protocol",
             ));
         }
-        let classes = self.satisfying(protocol);
-        if classes.is_empty() {
-            return Err(unsupported(
-                call,
-                "a call of a method of a Protocol that no class satisfies",
-            ));
-        }
         let name = attr.attr.as_str();
-        let methods = (classes.iter())
-            .map(|&class| {
+        let methods = (self.satisfying(protocol).into_iter())
+            .map(|class| {
                 let what = match self.method(class, name) {
                     // A field or a method that the compiler writes, as
                     // `_asdict` of a `NamedTuple`, may satisfy the protocol.
@@ -260,24 +247,161 @@ impl<'a> Lowering<'a, '_> {
             ));
             args.push(self.as_arg(value));
         }
-        let params = args.iter().map(Expr::rep).collect();
-        let func = self.generated_in_scope(params, ret, || {
-            let object = || param(0, Rep::Uniform);
-            let mut switch = try_switch(object, methods.iter().copied(), |method, object| {
-                let value =
-                    self.substituting(call, &held, || self.call_positional(call, object, method))?;
-                let value = self
-                    .coerce(value, ret)
-                    .ok_or_else(|| unsupported(call, "results of two types"))?;
-                Ok::<_, Error>(vec![Stmt::Return(Some(value))])
-            })?;
-            // `satisfying` has every class whose objects reach the call.
-            if let Stmt::Switch { complete, .. } = &mut switch {
-                *complete = true;
+        let (builtins, names) =
+            self.with_protocol(protocol, |p| (p.builtins.clone(), p.names.clone()));
+        let copies = move |this: &Self| {
+            this.reads_classes.set(true);
+            (this.made_classes().into_iter())
+                .filter(|&class| this.copy_may_be(class, &names))
+                .collect::<Vec<_>>()
+        };
+        let found = self.reading_classes(|| copies(self));
+        let (call, attr) = (call.clone(), attr.clone());
+        let site = self.site(call.range());
+        self.late_call_in_scope(
+            &call.clone(),
+            (args, ret, site),
+            found,
+            copies,
+            move |this, copies| {
+                let arms = (methods.as_slice(), builtins.as_slice(), copies);
+                this.protocol_body((&call, &attr), &held, arms, ret)
+            },
+        )
+    }
+
+    /// The code of the function of [`Self::protocol_call`], with an arm for
+    /// each class of the program of `methods`, for each builtin type of
+    /// `builtins` and for each copy of `copies`.
+    fn protocol_body(
+        &self,
+        (call, attr): (&ast::ExprCall, &ast::ExprAttribute),
+        held: &[HeldNode],
+        (methods, builtins, copies): (&[(ClassId, Method<'a>)], &[Builtin], Vec<ClassId>),
+        ret: Rep,
+    ) -> Result<Vec<Stmt>, Error> {
+        let value = || param(0, Rep::Uniform);
+        let give = |value: Expr| {
+            let value = self
+                .coerce(value, ret)
+                .ok_or_else(|| unsupported(call, "results of two types"))?;
+            Ok::<_, Error>(vec![Stmt::Return(Some(value))])
+        };
+        let on_type = |object: Expr| {
+            // A tuple of a fixed length goes as a tuple of the copy of
+            // `Tuple`, since the class of the tuple has no methods.
+            let object = match object.rep().class() {
+                Some(class) if self.is_tuple(class) => {
+                    self.as_tuple_of(object).map(|(_, object)| object)
+                }
+                _ => Some(object),
+            };
+            let value = object
+                .ok_or_else(|| unsupported(call, "a tuple of this type"))
+                .and_then(|object| {
+                    self.substituting(call, held, || self.method_call_on(call, attr, object))
+                });
+            value.map_err(|_| {
+                unsupported(
+                    call,
+                    "a call of this method of a Protocol on a value of a builtin type",
+                )
+            })
+        };
+        let mut body = Vec::new();
+        // A test of an `int` finds a `bool` too, so the `bool` comes first.
+        let mut builtins = builtins.to_vec();
+        builtins.sort_by_key(|builtin| *builtin != Builtin::Bool);
+        for builtin in builtins {
+            let rep = match builtin {
+                Builtin::Bool => Rep::Bool,
+                Builtin::Int => Rep::Int,
+                Builtin::Float => Rep::Float,
+                Builtin::Str => Rep::Str,
+                // `None` and a function have no method that is not special.
+                Builtin::None | Builtin::Function => continue,
+            };
+            body.push(Stmt::If {
+                cond: Expr::IsInstance {
+                    value: Box::new(value()),
+                    rep: Some(rep),
+                    check: None,
+                },
+                then: give(on_type(self.as_rep(value(), rep))?)?,
+                else_: Vec::new(),
+            });
+        }
+        let arms = (methods.iter())
+            .map(|&(class, method)| (class, Some(method)))
+            .chain(copies.into_iter().map(|class| (class, None)));
+        let mut switch = try_switch(value, arms, |method, object| match method {
+            Some(method) => {
+                give(self.substituting(call, held, || self.call_positional(call, object, method))?)
             }
-            Ok(vec![switch])
+            None => give(on_type(object)?),
         })?;
-        Ok(generated_call(func, args, ret, self.site(call.range())))
+        // A value of the protocol is an object of a class of `methods` or of
+        // `copies` when it is no builtin.
+        if let Stmt::Switch { complete, .. } = &mut switch {
+            *complete = true;
+        }
+        body.extend([switch, Stmt::Unreachable]);
+        Ok(body)
+    }
+
+    /// Returns `true` if an object of `class` may be a value of a protocol
+    /// whose methods have `names`, when `class` is not a class of the
+    /// program, as a copy of the prelude, `false` otherwise. CPython has
+    /// each method of the protocol on the builtin type of the class.
+    fn copy_may_be(&self, class: ClassId, names: &[String]) -> bool {
+        let file = self.copy_file(class);
+        let program = file.is_none() && self.classes.borrow().get(class).statement.is_some();
+        if program || self.is_copy(class, "iterators", "NextIter") {
+            return false;
+        }
+        let attributes = if self.is_tuple(class) || self.is_copy(class, "tuple", "Tuple") {
+            names::TUPLE_ATTRIBUTES
+        } else if self.is_copy(class, "list", "List") {
+            names::LIST_ATTRIBUTES
+        } else if self.is_copy(class, "dict", "Dict") {
+            names::DICT_ATTRIBUTES
+        } else if self.is_copy(class, "dict", "DictKeys") {
+            names::DICT_KEYS_ATTRIBUTES
+        } else if self.is_copy(class, "dict", "DictValues") {
+            names::DICT_VALUES_ATTRIBUTES
+        } else if self.is_copy(class, "dict", "DictItems") {
+            names::DICT_ITEMS_ATTRIBUTES
+        } else if self.is_copy(class, "set", "Set") {
+            names::SET_ATTRIBUTES
+        } else if self.is_copy(class, "set", "FrozenSet") {
+            names::FROZENSET_ATTRIBUTES
+        } else if self.is_copy(class, "range", "Range") {
+            names::RANGE_ATTRIBUTES
+        } else if self.is_iterator(class) {
+            names::ITERATOR_ATTRIBUTES
+        } else if self.is_type_copy(class) {
+            names::TYPE_ATTRIBUTES
+        } else if file.is_some_and(|file| self.is_exceptions_file(file)) {
+            names::EXCEPTION_ATTRIBUTES
+        } else {
+            // The program sees no object of another class of the prelude.
+            return false;
+        };
+        (names.iter()).all(|name| attributes.binary_search(&name.as_str()).is_ok())
+    }
+
+    /// The builtin types without a class of their own whose values may be
+    /// values of `protocol`.
+    pub(super) fn protocol_builtins(&self, protocol: &CheckerClass) -> Vec<Builtin> {
+        self.with_protocol(protocol, |p| p.builtins.clone())
+    }
+
+    /// What `f` gives for the protocol of the program of `class`.
+    fn with_protocol<T>(&self, class: &CheckerClass, f: impl FnOnce(&Protocol<'a>) -> T) -> T {
+        let protocols = self.protocols.borrow();
+        f((protocols.iter())
+            .find(|p| p.class == *class)
+            .expect("a protocol of the program"))
     }
 
     /// The classes of the program whose objects may be values of
@@ -285,20 +409,19 @@ impl<'a> Lowering<'a, '_> {
     /// Every class of the program has its declaration before the first
     /// call, which comes in the code of a function or of the module.
     fn satisfying(&self, protocol: &CheckerClass) -> Vec<ClassId> {
-        let protocols = self.protocols.borrow();
-        let protocol = (protocols.iter())
-            .find(|p| p.class == *protocol)
-            .expect("a protocol of the program");
-        let classes = protocol.satisfying.get_or_init(|| {
-            self.all_classes()
-                .filter(|class| {
-                    let statement = self.classes.borrow().get(*class).statement;
-                    self.copy_file(*class).is_none()
-                        && statement.is_some_and(|def| satisfies(self.model(), def, protocol.def))
-                })
-                .collect()
-        });
-        classes.clone()
+        self.with_protocol(protocol, |protocol| {
+            let classes = protocol.satisfying.get_or_init(|| {
+                self.all_classes()
+                    .filter(|class| {
+                        let statement = self.classes.borrow().get(*class).statement;
+                        self.copy_file(*class).is_none()
+                            && statement
+                                .is_some_and(|def| satisfies(self.model(), def, protocol.def))
+                    })
+                    .collect()
+            });
+            classes.clone()
+        })
     }
 }
 

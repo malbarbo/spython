@@ -418,8 +418,8 @@ impl Lowering<'_, '_> {
     /// Returns `true` if `node` has a structural type or a protocol whose
     /// values are all objects with an identity, `false` otherwise.
     pub(super) fn always_object(&self, node: &ast::Expr) -> bool {
-        if self.protocol_of(node).is_some() {
-            return true;
+        if let Some(protocol) = self.protocol_of(node) {
+            return self.protocol_builtins(&protocol).is_empty();
         }
         self.structure(node)
             .is_some_and(|structure| !structure.kind.takes_str())
@@ -523,7 +523,7 @@ impl Lowering<'_, '_> {
 
     /// `object`, an object of a class, as an object of the copy of `Tuple`
     /// when it is a tuple of a fixed length, with the class of the result.
-    fn as_tuple_of(&self, object: Expr) -> Option<(ClassId, Expr)> {
+    pub(super) fn as_tuple_of(&self, object: Expr) -> Option<(ClassId, Expr)> {
         let class = object.rep().class()?;
         if !self.is_tuple(class) {
             return Some((class, object));

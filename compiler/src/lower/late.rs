@@ -22,6 +22,10 @@ pub(super) struct Late<'a, 'db> {
     func: FuncId,
     /// `true` for a function with a frame in a traceback.
     frame: bool,
+    /// The reps of the parameters and of the result of a function whose
+    /// code runs in a scope of its own, and `None` for a function whose
+    /// code needs no local besides its parameters.
+    scope: Option<(Vec<Rep>, Rep)>,
     /// The code that asked for the function, and `None` for code that
     /// reads nothing of it.
     asker: Option<Asker<'a, 'db>>,
@@ -62,14 +66,45 @@ impl<'a, 'db> Lowering<'a, 'db> {
         &self,
         node: &impl Ranged,
         (args, ret, site): (Vec<Expr>, Rep, Site),
+        found: (C, bool),
+        classes: impl Fn(&Self) -> C + 'a,
+        body: impl Fn(&Self, C) -> Result<Vec<Stmt>, Error> + 'a,
+    ) -> Result<Expr, Error> {
+        self.late_call_with(node, (args, ret, site), found, false, classes, body)
+    }
+
+    /// [`Self::late_call`] whose code runs in a scope of its own, where
+    /// each hidden variable that the code needs is a local of the function.
+    pub(super) fn late_call_in_scope<C: Clone + PartialEq + 'a>(
+        &self,
+        node: &impl Ranged,
+        (args, ret, site): (Vec<Expr>, Rep, Site),
+        found: (C, bool),
+        classes: impl Fn(&Self) -> C + 'a,
+        body: impl Fn(&Self, C) -> Result<Vec<Stmt>, Error> + 'a,
+    ) -> Result<Expr, Error> {
+        self.late_call_with(node, (args, ret, site), found, true, classes, body)
+    }
+
+    /// [`Self::late_call`], whose code runs in a scope of its own when
+    /// `scoped` is `true`.
+    fn late_call_with<C: Clone + PartialEq + 'a>(
+        &self,
+        node: &impl Ranged,
+        (args, ret, site): (Vec<Expr>, Rep, Site),
         (found, any): (C, bool),
+        scoped: bool,
         classes: impl Fn(&Self) -> C + 'a,
         body: impl Fn(&Self, C) -> Result<Vec<Stmt>, Error> + 'a,
     ) -> Result<Expr, Error> {
         let args: Vec<Expr> = args.into_iter().map(|arg| self.as_arg(arg)).collect();
-        let reps = args.iter().map(Expr::rep).collect();
-        let code = body(self, found.clone())?;
-        let func = self.generated(reps, ret, code);
+        let reps: Vec<Rep> = args.iter().map(Expr::rep).collect();
+        let func = if scoped {
+            self.generated_in_scope(reps.clone(), ret, || body(self, found.clone()))?
+        } else {
+            let code = body(self, found.clone())?;
+            self.generated(reps.clone(), ret, code)
+        };
         if any {
             let asker = Asker {
                 unit: self.unit.get(),
@@ -81,7 +116,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     Some(node.range())
                 },
             };
-            self.push_late(func, false, Some(asker), Some(found), classes, body);
+            let scope = scoped.then_some((reps, ret));
+            self.push_late(
+                func,
+                (false, scope),
+                Some(asker),
+                Some(found),
+                classes,
+                body,
+            );
         }
         Ok(generated_call(func, args, ret, site))
     }
@@ -97,7 +140,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         classes: impl Fn(&Self) -> C + 'a,
         body: impl Fn(&Self, C) -> Result<Vec<Stmt>, Error> + 'a,
     ) {
-        self.push_late(func, frame, None, None, classes, body);
+        self.push_late(func, (frame, None), None, None, classes, body);
     }
 
     /// Adds the [`Late`] function `func`, whose code knows the classes of
@@ -105,7 +148,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn push_late<C: Clone + PartialEq + 'a>(
         &self,
         func: FuncId,
-        frame: bool,
+        (frame, scope): (bool, Option<(Vec<Rep>, Rep)>),
         asker: Option<Asker<'a, 'db>>,
         known: Option<C>,
         classes: impl Fn(&Self) -> C + 'a,
@@ -123,6 +166,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.late.borrow_mut().push(Late {
             func,
             frame,
+            scope,
             asker,
             code,
         });
@@ -159,13 +203,21 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let Some(late) = self.late.borrow().get(i).cloned() else {
                 break;
             };
-            let code = match late.asker {
-                None => (late.code)(self),
+            let run = || match &late.scope {
+                None => (late.code)(self).map(|code| code.map(|code| (code, Vec::new()))),
+                Some((params, ret)) => {
+                    let (locals, code) =
+                        self.in_own_scope(params.clone(), *ret, || (late.code)(self));
+                    code.map(|code| code.map(|code| (code, locals)))
+                }
+            };
+            let code = match &late.asker {
+                None => run(),
                 Some(asker) => {
                     let node = self.program_node.replace(asker.origin);
                     let raises = self.raises.get();
-                    let (unit, types, ops) = (asker.unit, asker.types, asker.ops);
-                    let code = self.in_context(unit, types, ops, || (late.code)(self));
+                    let (unit, types, ops) = (asker.unit, asker.types.clone(), asker.ops.clone());
+                    let code = self.in_context(unit, types, ops, run);
                     self.raises.set(raises);
                     self.program_node.set(node);
                     // No lowering of the program is under the rewrite, so an
@@ -180,8 +232,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     }
                 }
             };
-            if let Some(code) = code? {
-                self.define(late.func, late.frame, code);
+            if let Some((code, locals)) = code? {
+                self.define_with(late.func, late.frame, &locals, code);
                 wrote = true;
             }
         }

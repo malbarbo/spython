@@ -140,40 +140,10 @@ fn a_protocol_of_these_forms_is_unsupported() {
         (
             indoc! {"
                 class P(Protocol):
-                    def upper(self) -> str: ...
-            "},
-            "a Protocol that a str satisfies",
-            indoc! {"
-                class P(Protocol):
-                    def upper(self) -> str: ..."},
-        ),
-        (
-            indoc! {"
-                class P(Protocol):
                     def __hash__(self) -> int: ...
             "},
             "a special method in a Protocol",
             "__hash__",
-        ),
-        (
-            indoc! {"
-                class P(Protocol):
-                    def bit_length(self) -> int: ...
-            "},
-            "a Protocol that a bool satisfies",
-            indoc! {"
-                class P(Protocol):
-                    def bit_length(self) -> int: ..."},
-        ),
-        (
-            indoc! {"
-                class P(Protocol):
-                    def append(self, x: int, /) -> None: ...
-            "},
-            "a Protocol that a value of a builtin type satisfies",
-            indoc! {"
-                class P(Protocol):
-                    def append(self, x: int, /) -> None: ..."},
         ),
         (
             indoc! {"
@@ -225,16 +195,6 @@ fn a_protocol_of_these_forms_is_unsupported() {
             "},
             "a call of a method of a class",
             "P.f(x)",
-        ),
-        (
-            indoc! {"
-                class P(Protocol):
-                    def f(self) -> int: ...
-                def g(x: P) -> int:
-                    return hash(x)
-            "},
-            "hash of this type",
-            "x",
         ),
         (
             indoc! {"
@@ -455,6 +415,126 @@ fn a_call_of_a_method_of_a_protocol_takes_any_argument() {
     }
 }
 
+/// A value of a protocol may be a value of a builtin type, and a call of a
+/// method of the protocol calls the method of that type.
+#[test]
+fn a_protocol_takes_the_values_of_the_builtins() {
+    for (name, source) in [
+        (
+            "str",
+            indoc! {"
+                from typing import Protocol
+
+
+                class Upper(Protocol):
+                    def upper(self) -> str: ...
+
+
+                class Shout:
+                    def upper(self) -> str:
+                        return 'SHOUT'
+
+
+                for u in ['abc', Shout(), 'é']:
+                    print(u.upper())
+            "},
+        ),
+        (
+            "int",
+            indoc! {"
+                from typing import Protocol
+
+
+                class Bits(Protocol):
+                    def bit_length(self) -> int: ...
+
+
+                class Wide:
+                    def bit_length(self) -> int:
+                        return 64
+
+
+                bits: list[Bits] = [True, 255, Wide(), -1, False]
+                print([b.bit_length() for b in bits])
+            "},
+        ),
+        (
+            "list",
+            indoc! {"
+                from typing import Protocol
+
+
+                class Sink(Protocol):
+                    def append(self, x: int, /) -> None: ...
+
+
+                class Log:
+                    def append(self, x: int) -> None:
+                        print('log', x)
+
+
+                def fill(s: Sink) -> None:
+                    for i in range(3):
+                        s.append(i)
+
+
+                def later() -> list[int]:
+                    xs: list[int] = []
+                    fill(xs)
+                    return xs
+
+
+                fill(Log())
+                print(later())
+            "},
+        ),
+        (
+            "count",
+            indoc! {"
+                from typing import Protocol
+
+
+                class Counts(Protocol):
+                    def count(self, x: int, /) -> int: ...
+
+
+                class Zero:
+                    def count(self, x: int) -> int:
+                        return 0
+
+
+                cs: list[Counts] = [[1, 2, 1], (1, 1, 1), Zero(), (1, 'a')]
+                print([c.count(1) for c in cs])
+            "},
+        ),
+        (
+            "any",
+            indoc! {"
+                from typing import Protocol
+
+
+                class Anything(Protocol):
+                    pass
+
+
+                xs: list[Anything] = [1, 'a', [1, 2], None, 2.5, True, {'a': 1}, (1, 2)]
+                print(len(xs), xs[:3], xs[3:6], xs[6:])
+                print([x == 1 for x in xs])
+                print(hash(xs[0]), hash(xs[5]))
+                try:
+                    print(hash(xs[2]))
+                except TypeError as e:
+                    print(e)
+            "},
+        ),
+    ] {
+        same_as_cpython(
+            &format!("a_protocol_takes_the_values_of_the_builtins_{name}"),
+            source,
+        );
+    }
+}
+
 #[test]
 fn a_call_of_a_method_of_a_protocol_of_these_forms_is_unsupported() {
     for (body, what, at) in [
@@ -497,14 +577,6 @@ fn a_call_of_a_method_of_a_protocol_of_these_forms_is_unsupported() {
             "a call of a method of a Protocol that an IntEnum or a StrEnum satisfies",
             "p.f(1)",
         ),
-        (
-            indoc! {"
-                def g(p: P) -> int:
-                    return p.f(1)
-            "},
-            "a call of a method of a Protocol that no class satisfies",
-            "p.f(1)",
-        ),
     ] {
         let source = formatdoc! {"
             from typing import Protocol
@@ -513,6 +585,27 @@ fn a_call_of_a_method_of_a_protocol_of_these_forms_is_unsupported() {
             {body}"};
         assert_eq!(unsupported_at(&source), (what.to_owned(), at), "{body}");
     }
+    let source = indoc! {"
+        from typing import Protocol
+
+
+        class Notes(Protocol):
+            def add_note(self, note: str, /) -> None: ...
+
+
+        def note(n: Notes) -> None:
+            n.add_note('a')
+
+
+        note(ValueError())
+    "};
+    assert_eq!(
+        unsupported_at(source),
+        (
+            "a call of this method of a Protocol on a value of a builtin type".to_owned(),
+            "n.add_note('a')"
+        )
+    );
     let source = indoc! {"
         from typing import NamedTuple, Protocol
 

@@ -113,15 +113,17 @@ impl Lowering<'_, '_> {
                 return shapes.iter().all(|shape| self.hashable_in(shape, seen));
             }
             Shape::None => return true,
-            // An unknown type is a uniform value, and the hash of a value
-            // without one raises `TypeError` when it runs, as in CPython.
+            // An unknown type and a protocol are uniform values, and the
+            // hash of a value without one raises `TypeError` when it runs,
+            // as in CPython.
             Shape::Any => return true,
+            Shape::Instance(class, _) if self.is_protocol(class) => return true,
             // A tuple has a `hash` when each item has one. The test reads
             // the type of each item, since the class of a tuple serves items
             // of more than one type.
             Shape::Tuple(items) => return items.iter().all(|item| self.hashable_in(item, seen)),
             Shape::TupleOf(item) => return self.hashable_in(item, seen),
-            Shape::Instance(class, _) if self.is_object(class) || self.is_protocol(class) => {
+            Shape::Instance(class, _) if self.is_object(class) => {
                 return false;
             }
             Shape::Dict(..) | Shape::Set(_) | Shape::List(_) => return false,

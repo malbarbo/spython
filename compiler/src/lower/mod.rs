@@ -2388,20 +2388,33 @@ impl<'a, 'db> Lowering<'a, 'db> {
         ret: Rep,
         lower: impl FnOnce() -> Result<Vec<Stmt>, Error>,
     ) -> Result<FuncId, Error> {
+        let (locals, body) = self.in_own_scope(params.clone(), ret, lower);
+        let body = body?;
+        let id = self.reserve(params, ret);
+        self.define_with(id, false, &locals, body);
+        Ok(id)
+    }
+
+    /// What `lower` gives in the scope of a function with a parameter of
+    /// each rep of `params` and a result of `ret`, together with the rep of
+    /// each local that it adds after the parameters.
+    fn in_own_scope<T>(
+        &self,
+        params: Vec<Rep>,
+        ret: Rep,
+        lower: impl FnOnce() -> Result<T, Error>,
+    ) -> (Vec<Rep>, Result<T, Error>) {
         let count = params.len();
         let mut vars = Vars::default();
         for rep in &params {
             vars.add_unnamed(*rep);
         }
         let scope = Scope::function(String::new(), count, ret, vars, Vec::new(), Vec::new());
-        let (scope, body) = self.in_scope(scope, lower);
-        let body = body?;
-        let locals: Vec<Rep> = (scope.vars.list.iter().skip(count))
+        let (scope, value) = self.in_scope(scope, lower);
+        let locals = (scope.vars.list.iter().skip(count))
             .map(|var| var.rep)
             .collect();
-        let id = self.reserve(params, ret);
-        self.define_with(id, false, &locals, body);
-        Ok(id)
+        (locals, value)
     }
 
     /// A function that the compiler writes, with a parameter of each rep of

@@ -227,7 +227,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The call `call` of the method `attr` on `receiver`, the value of
     /// `attr.value`.
-    fn method_call_on(
+    pub(super) fn method_call_on(
         &self,
         call: &ast::ExprCall,
         attr: &ast::ExprAttribute,

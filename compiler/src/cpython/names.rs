@@ -99,6 +99,155 @@ pub const STR_ATTRIBUTES: &[&str] = &[
     "startswith", "strip", "swapcase", "title", "translate", "upper", "zfill",
 ];
 
+/// The attributes of a list, sorted for a binary search.
+#[rustfmt::skip]
+pub const LIST_ATTRIBUTES: &[&str] = &[
+    "__add__", "__class__", "__class_getitem__", "__contains__", "__delattr__", "__delitem__",
+    "__dir__", "__doc__", "__eq__", "__format__", "__ge__", "__getattribute__", "__getitem__",
+    "__getstate__", "__gt__", "__hash__", "__iadd__", "__imul__", "__init__", "__init_subclass__",
+    "__iter__", "__le__", "__len__", "__lt__", "__mul__", "__ne__", "__new__", "__reduce__",
+    "__reduce_ex__", "__repr__", "__reversed__", "__rmul__", "__setattr__", "__setitem__",
+    "__sizeof__", "__str__", "__subclasshook__", "append", "clear", "copy", "count", "extend",
+    "index", "insert", "pop", "remove", "reverse", "sort",
+];
+
+/// The attributes of a `dict`, sorted for a binary search.
+#[rustfmt::skip]
+pub const DICT_ATTRIBUTES: &[&str] = &[
+    "__class__", "__class_getitem__", "__contains__", "__delattr__", "__delitem__", "__dir__",
+    "__doc__", "__eq__", "__format__", "__ge__", "__getattribute__", "__getitem__", "__getstate__",
+    "__gt__", "__hash__", "__init__", "__init_subclass__", "__ior__", "__iter__", "__le__",
+    "__len__", "__lt__", "__ne__", "__new__", "__or__", "__reduce__", "__reduce_ex__", "__repr__",
+    "__reversed__", "__ror__", "__setattr__", "__setitem__", "__sizeof__", "__str__",
+    "__subclasshook__", "clear", "copy", "fromkeys", "get", "items", "keys", "pop", "popitem",
+    "setdefault", "update", "values",
+];
+
+/// The attributes of a `set`, sorted for a binary search.
+#[rustfmt::skip]
+pub const SET_ATTRIBUTES: &[&str] = &[
+    "__and__", "__class__", "__class_getitem__", "__contains__", "__delattr__", "__dir__",
+    "__doc__", "__eq__", "__format__", "__ge__", "__getattribute__", "__getstate__", "__gt__",
+    "__hash__", "__iand__", "__init__", "__init_subclass__", "__ior__", "__isub__", "__iter__",
+    "__ixor__", "__le__", "__len__", "__lt__", "__ne__", "__new__", "__or__", "__rand__",
+    "__reduce__", "__reduce_ex__", "__repr__", "__ror__", "__rsub__", "__rxor__", "__setattr__",
+    "__sizeof__", "__str__", "__sub__", "__subclasshook__", "__xor__", "add", "clear", "copy",
+    "difference", "difference_update", "discard", "intersection", "intersection_update",
+    "isdisjoint", "issubset", "issuperset", "pop", "remove", "symmetric_difference",
+    "symmetric_difference_update", "union", "update",
+];
+
+/// The attributes of a `frozenset`, sorted for a binary search.
+#[rustfmt::skip]
+pub const FROZENSET_ATTRIBUTES: &[&str] = &[
+    "__and__", "__class__", "__class_getitem__", "__contains__", "__delattr__", "__dir__",
+    "__doc__", "__eq__", "__format__", "__ge__", "__getattribute__", "__getstate__", "__gt__",
+    "__hash__", "__init__", "__init_subclass__", "__iter__", "__le__", "__len__", "__lt__",
+    "__ne__", "__new__", "__or__", "__rand__", "__reduce__", "__reduce_ex__", "__repr__", "__ror__",
+    "__rsub__", "__rxor__", "__setattr__", "__sizeof__", "__str__", "__sub__", "__subclasshook__",
+    "__xor__", "copy", "difference", "intersection", "isdisjoint", "issubset", "issuperset",
+    "symmetric_difference", "union",
+];
+
+/// The attributes of a tuple, sorted for a binary search.
+#[rustfmt::skip]
+pub const TUPLE_ATTRIBUTES: &[&str] = &[
+    "__add__", "__class__", "__class_getitem__", "__contains__", "__delattr__", "__dir__",
+    "__doc__", "__eq__", "__format__", "__ge__", "__getattribute__", "__getitem__",
+    "__getnewargs__", "__getstate__", "__gt__", "__hash__", "__init__", "__init_subclass__",
+    "__iter__", "__le__", "__len__", "__lt__", "__mul__", "__ne__", "__new__", "__reduce__",
+    "__reduce_ex__", "__repr__", "__rmul__", "__setattr__", "__sizeof__", "__str__",
+    "__subclasshook__", "count", "index",
+];
+
+/// The attributes of a `range`, sorted for a binary search.
+#[rustfmt::skip]
+pub const RANGE_ATTRIBUTES: &[&str] = &[
+    "__bool__", "__class__", "__contains__", "__delattr__", "__dir__", "__doc__", "__eq__",
+    "__format__", "__ge__", "__getattribute__", "__getitem__", "__getstate__", "__gt__", "__hash__",
+    "__init__", "__init_subclass__", "__iter__", "__le__", "__len__", "__lt__", "__ne__", "__new__",
+    "__reduce__", "__reduce_ex__", "__repr__", "__reversed__", "__setattr__", "__sizeof__",
+    "__str__", "__subclasshook__", "count", "index", "start", "step", "stop",
+];
+
+/// The attributes of the view of the keys of a `dict`, sorted for a binary
+/// search.
+#[rustfmt::skip]
+pub const DICT_KEYS_ATTRIBUTES: &[&str] = &[
+    "__and__", "__class__", "__contains__", "__delattr__", "__dir__", "__doc__", "__eq__",
+    "__format__", "__ge__", "__getattribute__", "__getstate__", "__gt__", "__hash__", "__init__",
+    "__init_subclass__", "__iter__", "__le__", "__len__", "__lt__", "__ne__", "__new__", "__or__",
+    "__rand__", "__reduce__", "__reduce_ex__", "__repr__", "__reversed__", "__ror__", "__rsub__",
+    "__rxor__", "__setattr__", "__sizeof__", "__str__", "__sub__", "__subclasshook__", "__xor__",
+    "isdisjoint", "mapping",
+];
+
+/// The attributes of the view of the values of a `dict`, sorted for a
+/// binary search.
+#[rustfmt::skip]
+pub const DICT_VALUES_ATTRIBUTES: &[&str] = &[
+    "__class__", "__delattr__", "__dir__", "__doc__", "__eq__", "__format__", "__ge__",
+    "__getattribute__", "__getstate__", "__gt__", "__hash__", "__init__", "__init_subclass__",
+    "__iter__", "__le__", "__len__", "__lt__", "__ne__", "__new__", "__reduce__", "__reduce_ex__",
+    "__repr__", "__reversed__", "__setattr__", "__sizeof__", "__str__", "__subclasshook__",
+    "mapping",
+];
+
+/// The attributes of the view of the items of a `dict`, sorted for a
+/// binary search.
+#[rustfmt::skip]
+pub const DICT_ITEMS_ATTRIBUTES: &[&str] = &[
+    "__and__", "__class__", "__contains__", "__delattr__", "__dir__", "__doc__", "__eq__",
+    "__format__", "__ge__", "__getattribute__", "__getstate__", "__gt__", "__hash__", "__init__",
+    "__init_subclass__", "__iter__", "__le__", "__len__", "__lt__", "__ne__", "__new__", "__or__",
+    "__rand__", "__reduce__", "__reduce_ex__", "__repr__", "__reversed__", "__ror__", "__rsub__",
+    "__rxor__", "__setattr__", "__sizeof__", "__str__", "__sub__", "__subclasshook__", "__xor__",
+    "isdisjoint", "mapping",
+];
+
+/// The attributes of a class object, of `type` or of `EnumType`, sorted for
+/// a binary search.
+#[rustfmt::skip]
+pub const TYPE_ATTRIBUTES: &[&str] = &[
+    "__abstractmethods__", "__annotations__", "__base__", "__bases__", "__basicsize__", "__bool__",
+    "__call__", "__class__", "__contains__", "__delattr__", "__dict__", "__dictoffset__", "__dir__",
+    "__doc__", "__eq__", "__firstlineno__", "__flags__", "__format__", "__ge__", "__getattribute__",
+    "__getitem__", "__getstate__", "__gt__", "__hash__", "__init__", "__init_subclass__",
+    "__instancecheck__", "__itemsize__", "__iter__", "__le__", "__len__", "__lt__", "__members__",
+    "__module__", "__mro__", "__name__", "__ne__", "__new__", "__or__", "__prepare__",
+    "__qualname__", "__reduce__", "__reduce_ex__", "__repr__", "__reversed__", "__ror__",
+    "__setattr__", "__sizeof__", "__static_attributes__", "__str__", "__subclasscheck__",
+    "__subclasses__", "__subclasshook__", "__text_signature__", "__type_params__",
+    "__weakrefoffset__", "_add_member_", "_check_for_existing_members_", "_convert_", "_create_",
+    "_find_data_repr_", "_find_data_type_", "_find_new_", "_get_mixins_", "mro",
+];
+
+/// The attributes of an iterator of the builtins, of any of its types,
+/// sorted for a binary search.
+#[rustfmt::skip]
+pub const ITERATOR_ATTRIBUTES: &[&str] = &[
+    "__class__", "__class_getitem__", "__delattr__", "__dir__", "__doc__", "__eq__", "__format__",
+    "__ge__", "__getattribute__", "__getstate__", "__gt__", "__hash__", "__init__",
+    "__init_subclass__", "__iter__", "__le__", "__length_hint__", "__lt__", "__ne__", "__new__",
+    "__next__", "__reduce__", "__reduce_ex__", "__repr__", "__setattr__", "__setstate__",
+    "__sizeof__", "__str__", "__subclasshook__",
+];
+
+/// The attributes of an exception of the builtins, of any of its types,
+/// sorted for a binary search.
+#[rustfmt::skip]
+pub const EXCEPTION_ATTRIBUTES: &[&str] = &[
+    "__cause__", "__class__", "__class_getitem__", "__context__", "__delattr__", "__dict__",
+    "__dir__", "__doc__", "__eq__", "__format__", "__ge__", "__getattribute__", "__getstate__",
+    "__gt__", "__hash__", "__init__", "__init_subclass__", "__le__", "__lt__", "__module__",
+    "__ne__", "__new__", "__reduce__", "__reduce_ex__", "__repr__", "__setattr__", "__setstate__",
+    "__sizeof__", "__str__", "__subclasshook__", "__suppress_context__", "__traceback__",
+    "__weakref__", "add_note", "args", "characters_written", "code", "derive", "encoding", "end",
+    "end_lineno", "end_offset", "errno", "exceptions", "filename", "filename2", "lineno", "message",
+    "msg", "name", "name_from", "obj", "object", "offset", "path", "print_file_and_line", "reason",
+    "split", "start", "strerror", "subgroup", "text", "value", "with_traceback",
+];
+
 /// The attributes of a function, sorted for a binary search.
 #[rustfmt::skip]
 pub const FUNCTION_ATTRIBUTES: &[&str] = &[
