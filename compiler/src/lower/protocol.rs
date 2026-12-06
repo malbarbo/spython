@@ -2,7 +2,7 @@
 //! uniform value, and a protocol has no class of its own when the program
 //! runs.
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
 use ruff_python_ast as ast;
@@ -627,6 +627,12 @@ impl<'a> Lowering<'a, '_> {
         arm: &impl Fn(&Self, Vec<Expr>) -> Result<Expr, Error>,
     ) -> Result<Vec<Stmt>, Error> {
         let value = || param(at, Rep::Uniform);
+        let failed = Cell::new(false);
+        let limit = || {
+            let text = "the compiler does not take this operation of a Protocol on a value of this builtin type";
+            let text = Some(Expr::Str(text.to_owned()));
+            self.raise_stmt(Class::Limit, text, self.site(node))
+        };
         let give = |object: Expr, program: bool| {
             // A tuple of a fixed length goes as a tuple of the copy of
             // `Tuple`, since the class of the tuple has no methods.
@@ -647,14 +653,14 @@ impl<'a> Lowering<'a, '_> {
                 .collect();
             // A copy may take an arm that does not lower, for a method of
             // CPython that the prelude lacks or for a method of another type
-            // in the same table of `names.rs`. The arm stops the program.
+            // in the same table of `names.rs`. The arm of a copy goes on to
+            // the end of the function, which stops the program.
             let value = match arm(self, operands) {
                 Ok(value) => value,
                 Err(error) if program => return Err(error),
                 Err(_) => {
-                    let text = "the compiler does not take this operation of a Protocol on a value of this builtin type";
-                    let text = Some(Expr::Str(text.to_owned()));
-                    return Ok(vec![self.raise_stmt(Class::Limit, text, self.site(node))]);
+                    failed.set(true);
+                    return Ok(Vec::new());
                 }
             };
             let value = self
@@ -695,7 +701,11 @@ impl<'a> Lowering<'a, '_> {
                 Builtin::Function => continue,
                 Builtin::None => return Err(unsupported(&node, refusal)),
             };
-            body.push(test(rep, give(self.as_rep(value(), rep), false)?));
+            let then = give(self.as_rep(value(), rep), false)?;
+            body.push(test(
+                rep,
+                if then.is_empty() { vec![limit()] } else { then },
+            ));
         }
         let arms = (classes.iter().map(|&class| (class, true)))
             .chain(copies.into_iter().map(|class| (class, false)));
@@ -705,7 +715,12 @@ impl<'a> Lowering<'a, '_> {
         if let Stmt::Switch { complete, .. } = &mut switch {
             *complete = true;
         }
-        body.extend([switch, Stmt::Unreachable]);
+        body.push(switch);
+        body.push(if failed.get() {
+            limit()
+        } else {
+            Stmt::Unreachable
+        });
         Ok(body)
     }
 
