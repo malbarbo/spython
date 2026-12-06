@@ -252,11 +252,14 @@ impl Lowering<'_, '_> {
     /// `name`, or a value of a protocol that declares it, `false`
     /// otherwise.
     fn has_method(&self, node: &ast::Expr, name: &str) -> bool {
-        if let Some(protocol) = self.protocol_of(node) {
-            return self.declares(&protocol, name);
+        let shape = expr_shape(self.model(), node);
+        if let Some(Shape::Instance(class, _)) = &shape
+            && self.is_protocol(class)
+        {
+            return self.declares(class, name);
         }
         matches!(
-            self.rep_of(expr_shape(self.model(), node)),
+            self.rep_of(shape),
             Some(Rep::Object(class)) if self.method(class, name).is_some()
         )
     }
