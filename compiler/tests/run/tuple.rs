@@ -163,6 +163,28 @@ fn a_tuple_of_variable_length_has_the_operations_of_cpython() {
     );
 }
 
+/// A tuple of variable length takes the count of a repetition as a `bool`
+/// too, as a parameter of `int` may hold one.
+#[test]
+fn a_tuple_of_variable_length_repeats_by_a_bool() {
+    same_as_cpython(
+        "a_tuple_of_variable_length_repeats_by_a_bool",
+        indoc! {"
+            def times(t: tuple[int | str, ...], n: int) -> tuple[int | str, ...]:
+                return t * n
+
+
+            def by(t: tuple[int, ...], n: int) -> tuple[int, ...]:
+                return n * t
+
+
+            t: tuple[int, ...] = (1, 2)
+            print(times((1, 'a'), 2), times((1, 'a'), True), by(t, False), by(t, 2))
+            print(t * True, False * t)
+        "},
+    );
+}
+
 /// `in`, `count`, `index`, the slice, `+` and `*` of a tuple of a fixed
 /// length, which give a tuple of a fixed length when the checker knows the
 /// length of the result, and a `tuple[T, ...]` otherwise.

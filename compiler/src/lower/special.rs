@@ -1356,10 +1356,11 @@ impl Lowering<'_, '_> {
         let (Some(receiver), Some(param)) = (sig.params.first(), sig.params.get(1)) else {
             unreachable!("a method of an operator has self and other");
         };
-        // A list takes the count of a repetition as an `int`, which a
-        // `bool` gives as 0 or 1.
+        // A list and a tuple take the count of a repetition as an `int`,
+        // which a `bool` gives as 0 or 1. A method of the program sees the
+        // `bool` itself.
         let other = match (other.rep(), *param) {
-            (Rep::Bool, Rep::Int) if self.list_class(object.rep()).is_some() => {
+            (Rep::Bool, Rep::Int) if self.is_builtin(object.rep()) => {
                 Expr::BoolAsInt(Box::new(other))
             }
             _ => other,
