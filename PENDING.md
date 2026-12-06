@@ -21,11 +21,7 @@ against the tree on 2026-11-27, at the commit that edits this line.
 
 ## Waiting on a decision (the user's)
 
-- **Push**: `wasmgc` is 706 commits ahead of `origin/wasmgc`, and `main` is
-  2 ahead of `origin/main`.
-- **The backup branches**: `backup-before-reword`,
-  `backup-before-reword-2`, `backup-before-reword-item23`,
-  `backup-before-reword-item24` and `backup-before-reword-item25` can go.
+- **Push**: `main` is 2 commits ahead of `origin/main`.
 
 ## Found on the way, not fixed
 
