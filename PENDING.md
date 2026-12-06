@@ -74,6 +74,14 @@ against the tree on 2026-11-27, at the commit that edits this line.
   with subclasses, since it tests a uniform operand with `IsExact`. No
   such method exists today. The range test of the class id, `IsInstance`
   with `Rep::Object(class)`, would take the subclasses too.
+- A file beside the program with the name of a module that `traceback`,
+  `dataclasses` or `enum` imports, as `textwrap.py` or `copy.py`, runs in
+  CPython even when the program does not import it. The compiler ignores
+  the file (the second review of the plan of items 51 to 54).
+- A string with an invalid escape, as `"\d"`, writes a `SyntaxWarning` in
+  CPython, which the compiler does not write.
+- A traceback of the wasmgc backend names the main file by the path that
+  the user typed, and CPython by the absolute path.
 
 ## The compiler, left for later
 

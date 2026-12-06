@@ -5158,9 +5158,12 @@ O compilador recusa, no import:
   K`, que também roda o arquivo uma segunda vez;
 - um módulo que resolve para um `.pyi`, porque o CPython roda o `.py`;
 - um módulo de topo com um nome que o CPython já tem antes de olhar o
-  diretório do programa, como `os`, `io` e `stat`. A lista é a união de
-  `sys.modules` no início, dos módulos embutidos e dos congelados, com 86
-  nomes no 3.13.5 do Debian, e vai para `cpython/names.rs`;
+  diretório do programa, como `os`, `io` e `stat`, ou que o `traceback`,
+  o `dataclasses`, o `enum` e o `typing` importam depois, como `copy`,
+  `operator` e `textwrap`. A lista fica fixa em `cpython/names.rs`, sem
+  os nomes que vêm só da instalação;
+- um submódulo com o nome de um builtin, como `a/max.py`, que esconde o
+  builtin dentro do `a/__init__.py` depois do import;
 - um pacote de namespace, sem `__init__.py`.
 
 #### Os nomes e as declarações
@@ -5177,16 +5180,33 @@ O `Declared` e o `Protocol` ganham a `Unit` deles, porque o código que
 usa o `def` de uma classe com o `self.model()` corrente perguntaria ao
 arquivo errado.
 
+O `satisfies` e o `class_object_satisfies` do fork do ruff recebem dois
+nós e um modelo só, e passam a receber o modelo de cada nó. O statement
+de um `Protocol`, que hoje não emite nada, ganha a flag de uma classe,
+que a leitura num ciclo e a sugestão do `NameError` usam.
+
 As declarações rodam em fases, cada uma por todos os módulos: os
 imports, os protocolos, as classes pela MRO, os campos, os métodos, as
-funções, as variáveis e as variáveis importadas. Módulo a módulo não
-serve. O `declare_methods` percorre todas as classes a cada chamada, um
+funções, as variáveis, as variáveis importadas, as cópias dos doctests e
+os `None` pendentes. Módulo a módulo não serve. O `declare_methods` e o
+`declare_fields` percorrem todas as classes a cada chamada, um
 `obj.x = 1` num módulo pode escrever num campo de uma classe de outro, e
 num ciclo nenhuma ordem dos módulos põe a base antes da subclasse.
 
 O `stop_iteration`, que decide a guarda da PEP 479, passa a olhar todos
 os módulos. O contador da ordem dos globais, que o limite de 750
-candidatos do `NameError` usa, passa a ser um por módulo.
+candidatos do `NameError` usa, passa a ser um por módulo. O
+`MODULE_GLOBALS` de hoje é o do principal. Um módulo importado só tem
+`__annotations__` com uma anotação no topo, tem o `__builtins__` por
+último, e um pacote tem também o `__path__`.
+
+Duas recusas novas valem também para um programa de um arquivo. Um nome
+`__x` dentro de uma classe, que o CPython troca por `_C__x`, é recusado
+quando é um nome, um import ou um atributo de módulo. Um módulo não liga,
+por nenhuma forma, um nome que todo módulo tem ou que muda a busca, como
+`__name__`, `__doc__`, `__spec__`, `__path__`, `__dir__` e `__getattr__`.
+O `__all__` e o `__version__` são variáveis comuns. De fora, `m.__d__` só
+vale para o `__name__` e para um nome que `m` atribui.
 
 #### A carga
 
@@ -5216,9 +5236,21 @@ aceitam um nome hoje, e passam por ela. Entram `m.x`, `m.f()`, `m.C()`,
 `class E(m.Base)`, `except m.Erro`, `raise m.Erro`, `isinstance(x, m.C)`,
 `m.C.attr`, `m.Cor.AZUL` e `x: m.C`.
 
-A anotação `x: m.C` de um `def` é avaliada quando o `def` roda, e o
-compilador emite ali a leitura de `m.C`, com o `AttributeError` dela. O
-mesmo vale para a anotação de uma variável do módulo e de um campo.
+Num ciclo, o checker dá a `m.x` o tipo do fim de `m`, e o valor pode ser
+outro quando a leitura roda. A leitura de `m.x` e a de uma variável
+importada testam a representação e param com um `Limit` quando ela não
+confere. O `m.f()` de uma função com mais de um `def` passa pelo
+`redefined_call`, e um `m.C` com dois `class` é recusado.
+
+A anotação `m.C` é uma leitura, com o `AttributeError` dela:
+
+- num `def`, também interno, ela roda depois dos defaults;
+- numa variável do módulo ou num campo, ela roda depois do valor e da
+  atribuição;
+- uma anotação entre aspas, a de um local, a de `self.w`, o `type T = m.C`
+  e o limite de um parâmetro de tipo não são lidos;
+- `X = m.C | None` e `list[m.C]` como valor são lidos no lugar deles;
+- num `Protocol`, num `TypedDict` e num `NamedTuple`, `m.C` é recusado.
 
 Um nome ligado por imports de dois módulos, como `import o1 as m` e
 `import o2 as m`, é recusado. `import a.b` e `import a.c` ligam o mesmo
@@ -5233,16 +5265,22 @@ ligados. A forma do nome em `m` decide a ligação:
 - uma variável vira uma variável de quem importa, com a mesma
   representação e o valor do momento do import;
 - uma função ou uma classe cujo `def` ou `class` roda no máximo uma vez
-  vira um apelido do mesmo `FuncId` ou `ClassId`. Todo uso do apelido
-  testa o `Binding::Import` de quem importa, e nunca o `Binding::Func` ou
-  o `Binding::Class` do original;
-- uma função com mais de um `def`, ou que dois imports ligam ao mesmo
-  nome, vira uma variável com o valor da função;
-- um módulo vira um apelido do módulo.
+  vira um apelido do mesmo `FuncId` ou `ClassId`;
+- um apelido de tipo, um `NewType`, um `TypedDict` e um `Protocol` viram
+  um apelido do original;
+- um módulo do programa vira um apelido do módulo.
 
-Um `def` ou um `class` dentro de um laço, uma classe com duas origens e
-um nome de um import e de um `def` são recusados. Um nome que `m`
-importou de outro módulo segue a forma do original.
+Todo uso de um apelido testa o `Binding::Import` de quem importa, e nunca
+o `Binding::Func` ou o `Binding::Class` do original. Um nome que `m`
+importou de outro módulo do programa segue a forma do original.
+
+São recusados uma função com mais de um `def`, um `def` ou um `class`
+dentro de um laço, um nome importado de duas origens, um ciclo de imports
+de um nome que ninguém define e um nome da biblioteca que `m` importou,
+como `from m import sqrt` e `m.math.pi`. As recusas de hoje de um nome
+que é import, função ou classe e também variável continuam, em `m` e em
+quem importa. Com elas, a representação de uma variável importada sai
+direto da original.
 
 #### O pacote e o import relativo
 
@@ -5278,23 +5316,36 @@ O `AttributeError` de `m.x` tem cinco formas, testadas nesta ordem:
 
 O `ImportError` de `from m import x` tem quatro formas, com as condições
 1, 2, 3 e 5. A 1 e a 2 são `cannot import name 'fa' from 'a'` com o
-parêntese do `AttributeError`. A 3 é `cannot import name 'h' from
+parêntese do `AttributeError`, mas com o `repr` do caminho no lugar do
+texto entre aspas simples. A 3 é `cannot import name 'h' from
 partially initialized module 'pkg.x' (most likely due to a circular
 import) (<caminho>)`, e a 5 é `cannot import name 'f' from 'd'
 (<caminho>)`.
 
 Sem captura, a última linha do traceback pode ganhar `. Did you mean:
 'y'?`, que o `str(e)` não tem. Os candidatos do `AttributeError` são os
-nomes de `m` com valor. Os do `ImportError` são os do pacote de topo,
-porque o `traceback.py` usa o resultado de `__import__("p.s")`, que é
-`p`. Um nome com `_` só entra quando o nome errado começa com `_`. A
-sugestão do `NameError` de hoje passa a servir aos três.
+nomes de `m` com valor, com os dunders e os submódulos carregados. Os do
+`ImportError` são os do pacote de topo, porque o `traceback.py` usa o
+resultado de `__import__("p.s")`, que é `p`. Num empate ganha o primeiro
+em ordem alfabética, e não o primeiro a ter valor, como no `NameError`.
+Um nome com `_` sai antes da conta quando o nome errado não começa com
+`_`, e com 750 nomes ou mais não há sugestão.
 
-Esse `__import__` tem outro efeito. Num import circular sem captura, o
-módulo já saiu do `sys.modules`, e o CPython roda o corpo dele de novo
-enquanto monta o traceback. Os `print` do topo de `a` e de `b` saem duas
-vezes. A proposta é não repetir o corpo e registrar a divergência, e ela
-espera a decisão do usuário. O `AttributeError` não tem esse efeito.
+O CPython lê os candidatos quando monta o traceback, e um `finally` pode
+dar valor a um nome antes disso. O campo da dica de uma exceção passa a
+aceitar, além do texto, o número de uma sugestão, que uma função gerada
+calcula na hora de escrever. O texto da mensagem depende do estado do
+módulo, e por isso o lançamento recebe o objeto da exceção e a dica, e o
+`ImportError` não entra no `Class::ALL`, que todo programa emite.
+
+O `__import__` do `traceback.py` tem outro efeito. Quando o módulo do
+`ImportError`, ou o pacote de topo dele, falhou e saiu do `sys.modules`,
+o CPython roda o corpo de novo enquanto monta o traceback, e os `print`
+do topo saem outra vez. Isso acontece num import circular, num nome que
+falta durante o corpo de um pacote e num `ImportError` que só aparece
+como contexto de outra exceção. A proposta é não repetir o corpo, não
+escrever a sugestão nesse caso e registrar a divergência, e ela espera a
+decisão do usuário. O `AttributeError` não tem esse efeito.
 
 #### O `import` dentro de uma função
 
@@ -5323,21 +5374,22 @@ lê como valor.
 
 #### O caminho e a recusa
 
-O caminho de um módulo, no traceback e nas mensagens, é o diretório
-absoluto do principal, com os links simbólicos resolvidos, juntado ao
-caminho relativo do módulo. O CPython faz o mesmo, e um `print(e)` mostra
+O caminho de um módulo, no traceback e nas mensagens, é o
+`dirname(realpath(principal))` juntado ao caminho relativo do módulo no
+`search_path` dele. O CPython faz o mesmo, e um `print(e)` mostra
 o caminho. O `compile` recebe esse diretório, e não usa o `file.path(db)`,
 que no comando `test` é o do projeto em memória. O principal continua
 com o caminho que o usuário digitou.
 
 O `Unsupported` ganha o arquivo, posto onde o erro sai de uma `Unit` do
-programa, e o CLI mostra a recusa no arquivo do módulo.
+programa, e o CLI mostra a recusa no arquivo do módulo. O `at_node` e o
+`Asker.origin`, que hoje guardam só um intervalo, levam também o arquivo.
 
 #### Fora do item
 
 - Um módulo como valor, como `print(m)` e `x = m`, e a escrita e o `del`
   de um atributo de um módulo.
-- `from m import *`, o `__all__`, o `__file__`, o `__getattr__` de um
+- `from m import *`, o `__file__`, o `__getattr__` de um
   módulo, o `importlib`, o `sys.modules` e o `__import__`.
 
 #### As medidas
@@ -5361,8 +5413,7 @@ aceita. Entram:
 - `oa.f(g())` com `oa.f` sem valor, que lança antes de `g`;
 - cada forma das mensagens, capturada e sem captura, com e sem sugestão,
   num pacote de topo, num aninhado e num módulo no estado 3;
-- `from m import x` com `x` escrito depois, com uma função redefinida,
-  com duas origens, com um nome reexportado e com o segundo nome da
+- `from m import x` com `x` escrito depois, com um nome reexportado e com o segundo nome da
   lista sem valor, e a leitura de um apelido antes do import;
 - `from p import s1, nope, s2`, que carrega `s2` antes de lançar, e
   `from . import x` com `x` no estado 1;
@@ -5375,6 +5426,13 @@ aceita. Entram:
   mensagem de chamada de `m.f`;
 - o traceback de `x = 1; from z import nope` e de um `from z import (` de
   várias linhas;
+- uma leitura de `m.x` num ciclo com um valor de outro tipo, que para, e
+  a chamada de uma função redefinida no meio do ciclo;
+- uma classe de um módulo num `Protocol` de outro, e um apelido de tipo
+  importado;
+- uma sugestão com empate, uma de um nome que um `finally` define e o
+  limite de 750;
+- um diretório com `'` no nome e um principal por link simbólico;
 - cada recusa, e no CLI uma recusa com o arquivo do módulo.
 
 #### Os commits
@@ -5382,33 +5440,39 @@ aceita. Entram:
 1. `compiler: test a program with modules beside it`.
 2. `compiler: keep the names of the program in a namespace per module`.
 3. `compiler: give a unit the name of its module`.
-4. `compiler: keep the unit of a class and of a Protocol`.
-5. `compiler: declare the program in phases over its units`.
-6. `compiler: resolve a class or a function in one place`.
-7. `compiler: count the order of the globals per module`.
-8. `compiler: share the suggestion of NameError with other errors`.
-9. `compiler: name the file of an unsupported construct`.
-10. `compiler: write the module of a class in the last line`.
-11. `compiler: name the main module __doctest__ in the tests`.
-12. `compiler: lower __name__`.
-13. `compiler: lower import m and the variables of m`, com o `as`, a
-    carga, as recusas do import e o `AttributeError`.
-14. `compiler: lower a call of a function of a module`.
-15. `compiler: lower a class of a module`.
-16. `compiler: lower from m import of a function or a class`, com o `as`
-    e o `ImportError`.
-17. `compiler: lower from m import of a variable`, com a função
-    redefinida e a de duas origens.
-18. `engine: check the parent packages of an import`.
-19. `compiler: lower a package`, com a forma 4 do `AttributeError`.
-20. `compiler: lower a relative import`.
-21. `compiler: lower an import in a function`.
-22. `compiler: compile ok_package_imports.py in the corpus`.
-23. `docs: record what the implementation of items 51 to 54 changed`.
+4. `compiler: keep the unit of a class and of a Protocol`, com a mudança
+   do `satisfies` no fork do ruff.
+5. `compiler: set a flag at the statement of a Protocol`.
+6. `compiler: declare the program in phases over its units`.
+7. `compiler: resolve a class or a function in one place`.
+8. `compiler: count the order of the globals per module`.
+9. `compiler: raise an object with a hint`, para as sugestões.
+10. `compiler: name the file of an unsupported construct`, com o
+    diretório no `compile`.
+11. `compiler: refuse a private name in a class`.
+12. `compiler: refuse an assignment to a global of every module`.
+13. `compiler: write the module of a class`, no lugar de todo
+    `"__main__"` fixo e na última linha do traceback.
+14. `compiler: name the main module __doctest__ in the tests`.
+15. `compiler: lower __name__`.
+16. `compiler: lower import m and the variables of m`, com o `as`, a
+    carga, as recusas do import e o `AttributeError`. Uma anotação `m.C`
+    fica recusada.
+17. `compiler: lower a call of a function of a module`.
+18. `compiler: lower a class of a module`, com a anotação `m.C`.
+19. `compiler: lower from m import of a function or a class`, com o `as`,
+    os apelidos de tipo e o `ImportError`.
+20. `compiler: lower from m import of a variable`.
+21. `engine: check the parent packages of an import`.
+22. `compiler: lower a package`, com a forma 4 do `AttributeError`.
+23. `compiler: lower a relative import`, com o `ok_package_imports.py` de
+    volta ao corpus, que falha quando um arquivo da lista compila.
+24. `compiler: lower an import in a function`.
+25. `docs: record what the implementation of items 51 to 54 changed`.
 
-Os commits 2 a 9 só mudam a estrutura, menos o texto da recusa no 9. Cada
-forma continua recusada até o commit dela, e nenhum commit aceita um
-programa que um commit seguinte corrige.
+Os commits 2 a 4 e 6 a 9 só mudam a estrutura. Cada forma continua
+recusada até o commit dela, e nenhum commit aceita um programa que um
+commit seguinte corrige.
 
 #### O que a revisão mudou
 
@@ -5421,6 +5485,14 @@ CPython já tem. Do código vieram as declarações em fases, a `Unit` no
 `Declared`, o local escondido, o intrínseco do nome qualificado, o
 pacote pai no engine e a ordem dos commits. A repetição do corpo no
 traceback apareceu ao conferir as sugestões.
+
+A segunda rodada leu a versão reescrita. Dela vieram o teste da
+representação num ciclo, o `satisfies` com dois modelos, a flag do
+`Protocol`, os apelidos de tipo, a ordem e a hora das sugestões, as
+recusas dos nomes privados, dos dunders e dos submódulos com nome de
+builtin, e a lista maior de nomes de módulo recusados. A função
+redefinida e o nome de duas origens, que a versão anterior aceitava,
+passaram a ser recusados no `from`.
 
 ## Testes
 
