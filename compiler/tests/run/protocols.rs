@@ -1220,3 +1220,101 @@ fn a_protocol_takes_the_unary_operators() {
         "},
     );
 }
+
+/// `with` over a value of a protocol calls `__enter__` and `__exit__` of the
+/// class of the value, and `__exit__` keeps an exception from going on when
+/// it gives a true value.
+#[test]
+fn a_protocol_takes_a_with() {
+    same_as_cpython(
+        "a_protocol_takes_a_with",
+        indoc! {"
+            from typing import Protocol, Self
+
+
+            class Managed(Protocol):
+                def __enter__(self) -> Self: ...
+
+                def __exit__(
+                    self,
+                    kind: type[BaseException] | None,
+                    error: BaseException | None,
+                    tb: object,
+                    /,
+                ) -> bool | None: ...
+
+
+            class Quiet:
+                def __init__(self, name: str) -> None:
+                    self.name = name
+
+                def __enter__(self) -> 'Quiet':
+                    print('enter', self.name)
+                    return self
+
+                def __exit__(
+                    self,
+                    kind: type[BaseException] | None,
+                    error: BaseException | None,
+                    tb: object,
+                ) -> bool:
+                    print('exit', self.name, kind, error)
+                    return True
+
+
+            class Loud:
+                def __enter__(self) -> 'Loud':
+                    print('enter loud')
+                    return self
+
+                def __exit__(
+                    self,
+                    kind: type[BaseException] | None,
+                    error: BaseException | None,
+                    tb: object,
+                ) -> None:
+                    print('exit loud', kind, error)
+
+
+            def use(m: Managed, fail: bool) -> None:
+                with m as n:
+                    print(n is m)
+                    if fail:
+                        raise ValueError('bad')
+                print('after')
+
+
+            for m in [Quiet('a'), Loud()]:
+                for fail in [False, True]:
+                    try:
+                        use(m, fail)
+                    except ValueError as e:
+                        print('ValueError:', e)
+            ms: list[Managed] = [Quiet('b'), Loud()]
+            with ms[0], ms[1]:
+                print('body')
+
+
+            class Counted(Protocol):
+                def __enter__(self) -> int: ...
+
+                def __exit__(self, kind: object, error: object, tb: object, /) -> None: ...
+
+
+            class Counter:
+                def __enter__(self) -> int:
+                    return 41
+
+                def __exit__(self, kind: object, error: object, tb: object) -> None:
+                    print('exit counter', error)
+
+
+            def count(c: Counted) -> int:
+                with c as n:
+                    return n + 1
+
+
+            print(count(Counter()))
+        "},
+    );
+}

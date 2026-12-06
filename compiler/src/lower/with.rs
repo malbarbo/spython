@@ -4,6 +4,7 @@
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
+use super::protocol::BUILTIN_REFUSAL;
 use super::{Lowering, read, read_held, unsupported};
 use crate::Error;
 use crate::ir::{Expr, Rep, Stmt};
@@ -44,11 +45,47 @@ impl<'a> Lowering<'a, '_> {
         let node = &item.context_expr;
         let mut stmts = Vec::new();
         let manager = self.expr(node)?;
-        if !matches!(manager.rep(), Rep::Object(_)) {
+        let protocol = self.protocol_value(&manager, node);
+        if !matches!(manager.rep(), Rep::Object(_)) && protocol.is_none() {
             return Err(unsupported(node, "a with of this value"));
         }
         let manager = self.hold(&mut stmts, manager);
-        let enter = self.call_special(node, "__enter__", vec![read(manager)], (&[0], &[]))?;
+        // The call of a method of the manager, as a value of `ret`, where
+        // `then` takes the value of the method.
+        let call = |name: &'static str,
+                    args: Vec<Expr>,
+                    ret: Rep,
+                    then: fn(&Self, Expr, &ast::Expr) -> Result<Expr, Error>|
+         -> Result<Expr, Error> {
+            let params: &'static [usize] = if args.len() == 1 { &[0] } else { &[0, 1, 2, 3] };
+            let Some(protocol) = &protocol else {
+                return then(
+                    self,
+                    self.call_special(node, name, args, (params, &[]))?,
+                    node,
+                );
+            };
+            let owned = node.clone();
+            self.protocol_op(
+                node,
+                protocol,
+                (args, 0, ret),
+                BUILTIN_REFUSAL,
+                move |this, args| {
+                    then(
+                        this,
+                        this.call_special(&owned, name, args, (params, &[]))?,
+                        &owned,
+                    )
+                },
+            )
+        };
+        let enter = call(
+            "__enter__",
+            vec![read(manager)],
+            Rep::Uniform,
+            |_, value, _| Ok(value),
+        )?;
         let value = match &item.optional_vars {
             Some(target) => Some((target, read_held(self.hold_value(&mut stmts, enter)))),
             None => {
@@ -81,22 +118,24 @@ impl<'a> Lowering<'a, '_> {
         let traceback = self.prelude_class_named("exceptions", "traceback");
         let traceback = self.new_copy(traceback, Vec::new(), site);
         let args = vec![read(manager), class, caught(), traceback];
-        let exit = self.call_special(node, "__exit__", args, (&[0, 1, 2, 3], &[]))?;
-        let mut handler = vec![Stmt::Assign {
-            targets: vec![hit],
-            value: Expr::Bool(true),
-        }];
         // An `__exit__` of `None` never keeps the exception from going on.
-        if exit.rep() == Rep::None {
-            handler.extend([Stmt::Expr(exit), Stmt::Reraise]);
-        } else {
-            let suppressed = self.truth_of_shape(exit, node, || None)?;
-            handler.push(Stmt::If {
+        let suppressed = call("__exit__", args, Rep::Bool, |this, exit, node| {
+            if exit.rep() == Rep::None {
+                return Ok(Expr::block(vec![Stmt::Expr(exit)], Expr::Bool(false)));
+            }
+            this.truth_of_shape(exit, node, || None)
+        })?;
+        let handler = vec![
+            Stmt::Assign {
+                targets: vec![hit],
+                value: Expr::Bool(true),
+            },
+            Stmt::If {
                 cond: Expr::Not(Box::new(suppressed)),
                 then: vec![Stmt::Reraise],
                 else_: Vec::new(),
-            });
-        }
+            },
+        ];
         // `except BaseException` leaves out an exception of the limits of
         // spython.
         let handler = vec![Stmt::If {
@@ -105,7 +144,9 @@ impl<'a> Lowering<'a, '_> {
             else_: vec![Stmt::Reraise],
         }];
         let nones = vec![read(manager), Expr::None, Expr::None, Expr::None];
-        let exit = self.call_special(node, "__exit__", nones, (&[0, 1, 2, 3], &[]))?;
+        let exit = call("__exit__", nones, Rep::None, |_, exit, _| {
+            Ok(Expr::block(vec![Stmt::Expr(exit)], Expr::None))
+        })?;
         stmts.push(Stmt::Finally {
             body: vec![Stmt::Try {
                 body: inner,

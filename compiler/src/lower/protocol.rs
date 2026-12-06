@@ -720,7 +720,7 @@ impl<'a> Lowering<'a, '_> {
     /// `protocol`, including the classes that descend from one of them.
     /// Every class of the program has its declaration before the first
     /// call, which comes in the code of a function or of the module.
-    fn satisfying(&self, protocol: &CheckerClass) -> Vec<ClassId> {
+    pub(super) fn satisfying(&self, protocol: &CheckerClass) -> Vec<ClassId> {
         self.with_protocol(protocol, |protocol| {
             let classes = protocol.satisfying.get_or_init(|| {
                 self.all_classes()
@@ -776,10 +776,12 @@ impl CopyKind {
 
 /// The special methods that the compiler lowers on a value of a protocol,
 /// other than the methods of the operators of two operands.
-const LOWERED_SPECIAL: [&str; 15] = [
+const LOWERED_SPECIAL: [&str; 17] = [
     "__bool__",
     "__contains__",
     "__delitem__",
+    "__enter__",
+    "__exit__",
     "__ge__",
     "__getitem__",
     "__gt__",

@@ -2124,16 +2124,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         // An `__exit__` of `None` never keeps an exception of the body from
         // going on.
+        // The value of a protocol is an object of a class of the program
+        // that satisfies it.
         let suppresses = |w: &ast::StmtWith| {
             !w.items.iter().all(|item| {
-                expr_shape(self.model(), &item.context_expr)
-                    .and_then(|shape| self.class_of_shape(&shape))
-                    .and_then(|class| self.method(class, "__exit__"))
-                    .is_some_and(|exit| {
-                        exit.def
-                            .returns
-                            .as_deref()
-                            .is_some_and(ast::Expr::is_none_literal_expr)
+                let node = &item.context_expr;
+                let classes = match self.protocol_of(node) {
+                    Some(protocol) => self.satisfying(&protocol),
+                    None => (expr_shape(self.model(), node))
+                        .and_then(|shape| self.class_of_shape(&shape))
+                        .into_iter()
+                        .collect(),
+                };
+                !classes.is_empty()
+                    && classes.into_iter().all(|class| {
+                        self.method(class, "__exit__").is_some_and(|exit| {
+                            exit.def
+                                .returns
+                                .as_deref()
+                                .is_some_and(ast::Expr::is_none_literal_expr)
+                        })
                     })
             })
         };
