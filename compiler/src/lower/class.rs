@@ -6303,12 +6303,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// the module or when the checker sees more than one class in it.
     pub(super) fn class_named(&self, name: &ast::ExprName) -> Option<ClassId> {
         let id = name.id.as_str();
-        if self
-            .scope
-            .borrow()
-            .as_ref()
-            .is_some_and(|scope| scope.is_local(id))
-        {
+        if self.binds_locally(id) {
             return None;
         }
         let names = self.namespace().borrow();

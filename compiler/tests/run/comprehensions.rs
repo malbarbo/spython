@@ -947,3 +947,28 @@ fn a_consumer_takes_the_items_of_any_iterable_as_they_come() {
         "},
     );
 }
+
+#[test]
+fn a_comprehension_variable_hides_a_class_of_its_name() {
+    same_as_cpython(
+        "comprehension_variable_hides_a_class",
+        indoc! {"
+            class C:
+                x: int = 1
+
+                def m(self) -> int:
+                    return 7
+
+            class D:
+                def __init__(self) -> None:
+                    self.x = 5
+
+                def m(self) -> int:
+                    return self.x
+
+            ds = [D()]
+            print([C.x for C in ds], [C.m() for C in ds], [isinstance(C, D) for C in ds])
+            print([C().x for C in [D, D]], C.x)
+        "},
+    );
+}
