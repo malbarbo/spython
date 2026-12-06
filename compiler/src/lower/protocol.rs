@@ -99,7 +99,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// Declares `def`, a protocol of the module, after the checks of its
-    /// form.
+    /// form. Its global is a type form.
     pub(super) fn declare_protocol(&self, def: &'a ast::StmtClassDef) -> Result<(), Error> {
         let arguments = def.arguments.as_deref();
         if def.type_params.is_some()
@@ -148,6 +148,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             names,
             kinds,
         });
+        let name = def.name.as_str();
+        self.declare_var(name, Rep::Bool, def)?;
+        (self.namespace().borrow_mut().type_forms).insert(name.to_owned(), false);
         Ok(())
     }
 
@@ -182,8 +185,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The `class` statement of `def`, a protocol, which evaluates the
-    /// annotations of its methods.
-    pub(super) fn protocol_stmt(&self, def: &ast::StmtClassDef) -> Result<(), Error> {
+    /// annotations of its methods and then gives its global a value.
+    pub(super) fn protocol_stmt(&self, def: &ast::StmtClassDef) -> Result<Stmt, Error> {
         let annotations = (def.body.iter())
             .filter_map(ast::Stmt::as_function_def_stmt)
             .flat_map(|method| {
@@ -191,7 +194,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .filter_map(|param| param.annotation())
                     .chain(method.returns.as_deref())
             });
-        self.check_annotations(annotations)
+        self.check_annotations(annotations)?;
+        let (var, _) = (self.global_var(def.name.as_str())).expect("the global of a protocol");
+        Ok(Stmt::Assign {
+            targets: vec![Place::Global(var)],
+            value: Expr::Bool(true),
+        })
     }
 
     /// Refuses `def`, a class of the program, when a class of `mro`, the

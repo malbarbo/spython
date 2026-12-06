@@ -1991,3 +1991,34 @@ fn a_reversed_of_a_protocol_of_these_forms_is_unsupported() {
         )
     );
 }
+
+/// The suggestion of a `NameError` takes the name of a protocol once its
+/// `class` statement runs.
+#[test]
+fn the_name_error_suggests_a_protocol_after_its_class() {
+    let source = |before: &str, after: &str| {
+        formatdoc! {"
+            from typing import Protocol
+
+
+            def f() -> None:
+                print(Writre)
+
+
+            {before}
+            class Writer(Protocol):
+                def write(self, s: str, /) -> object: ...
+
+
+            {after}
+            if len('a') == 2:
+                Writre = 1
+        "}
+    };
+    for (name, source) in [
+        ("the_name_error_before_a_protocol", source("f()", "")),
+        ("the_name_error_after_a_protocol", source("", "f()")),
+    ] {
+        same_as_cpython(name, &source);
+    }
+}

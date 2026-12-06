@@ -263,7 +263,11 @@ impl<'a> Lowering<'a, '_> {
             return self.narrowed_name(name, load);
         }
         if self.type_form(name).is_some() && !self.is_typed_dict_name(id) {
-            return Err(unsupported(name, "a type as a value"));
+            let what = match self.reads_protocol(name) {
+                true => "a Protocol as a value",
+                false => "a type as a value",
+            };
+            return Err(unsupported(name, what));
         }
         let Some((var, rep)) = self.global_var(id) else {
             if self.namespace().borrow().imports.contains_key(id) {
@@ -281,9 +285,6 @@ impl<'a> Lowering<'a, '_> {
             }
             if self.namespace().borrow().classes.contains_key(id) {
                 return Err(unsupported(name, "a class as a value"));
-            }
-            if self.reads_protocol(name) {
-                return Err(unsupported(name, "a Protocol as a value"));
             }
             if let Some(Shape::Class(class)) = expr_shape(self.model(), name)
                 && self.is_builtin_class(&class)

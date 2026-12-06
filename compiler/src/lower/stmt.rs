@@ -366,8 +366,7 @@ impl<'a> Lowering<'a, '_> {
             }
             ast::Stmt::ClassDef(def) if self.is_typed_dict(def) => self.typed_dict_stmt(def),
             ast::Stmt::ClassDef(def) if self.is_declared_protocol(def) => {
-                self.protocol_stmt(def)?;
-                Ok(None)
+                self.protocol_stmt(def).map(Some)
             }
             ast::Stmt::ClassDef(def) => Ok(Some(Stmt::Class(self.class_of(def)?))),
             ast::Stmt::Return(r) => self.return_(r).map(Some),

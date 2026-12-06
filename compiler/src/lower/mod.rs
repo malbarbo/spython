@@ -681,8 +681,8 @@ struct Namespace {
     /// The globals that a statement takes the value of, such as the name of
     /// an `except` when the handler ends and the name of a `del`.
     unbound: HashSet<String>,
-    /// The globals that hold a type, as `A | B`, a `NewType` or the alias
-    /// of a `type` statement, which the program reads in an annotation and
+    /// The globals that hold a type, as `A | B`, a `NewType`, a protocol or
+    /// the alias of a `type` statement, which the program reads in an annotation and
     /// in a call of a `NewType` alone. Each one is a variable of `bool`
     /// whose value no code reads, which tells whether the module assigned
     /// the global. The value is `true` for a `TypedDict`, whose call makes
