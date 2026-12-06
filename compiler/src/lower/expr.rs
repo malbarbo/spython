@@ -2834,7 +2834,8 @@ impl<'a> Lowering<'a, '_> {
 
     /// `lowered`, the value of `operand`, as an `int`. A uniform value of
     /// `int` or `bool` alone gives its `int`, which is 0 or 1 for a `bool`,
-    /// and a value of a protocol gives the `int` of the type of the value.
+    /// and a value of a protocol that declares `__index__` gives the `int`
+    /// of the type of the value.
     pub(super) fn int_value(
         &self,
         lowered: Expr,
@@ -2848,6 +2849,7 @@ impl<'a> Lowering<'a, '_> {
         }
         if lowered.rep() == Rep::Uniform
             && let Some(protocol) = self.protocol_of(operand)
+            && self.declares(&protocol, "__index__")
         {
             let site = self.conversion_site(operand);
             let range = operand.range();
