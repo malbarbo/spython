@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::same_as_cpython;
+use super::{same_as_cpython, unsupported_at};
 
 /// A class that counts up to `n`, whose `__iter__` gives the object
 /// itself.
@@ -450,4 +450,90 @@ fn next_of_a_class_may_call_next() {
             print(list(Lookahead('xy')), next(Lookahead(''), 'empty'))
         "},
     );
+}
+
+/// `in` over an object without `__contains__` takes the items of its
+/// `__iter__` until one is equal, with the item on the left of `==`, as
+/// CPython does. An exception of `__next__` goes out of the `in`.
+#[test]
+fn in_takes_the_items_of_iter() {
+    for (name, last) in [
+        ("found", "print(3 in Up(4))"),
+        ("error", "print(1 in Bad())"),
+    ] {
+        same_as_cpython(
+            &format!("in_takes_the_items_of_iter_{name}"),
+            &format!(
+                "{COUNT}{}{last}\n",
+                indoc! {"
+
+
+                    from typing import Iterator
+
+
+                    class Point:
+                        n: int
+
+                        def __init__(self, n: int) -> None:
+                            self.n = n
+
+                        def __eq__(self, other: object) -> bool:
+                            print('eq', self.n)
+                            return isinstance(other, Point) and other.n == self.n
+
+
+                    class Points:
+                        def __iter__(self) -> Iterator[Point]:
+                            return iter([Point(1), Point(2)])
+
+
+                    class Up(Count):
+                        pass
+
+
+                    class Bad:
+                        def __iter__(self) -> 'Bad':
+                            return self
+
+                        def __next__(self) -> int:
+                            raise ValueError('bad')
+
+
+                    c = Count(5)
+                    print(2 in c, 2 in c, 9 not in Count(2), 4 in c, list(c))
+                    print(Point(2) in Points(), Point(7) in Points(), 'a' in Points())
+                "}
+            ),
+        );
+    }
+}
+
+/// CPython goes over an object with `__getitem__` and `__len__` alone by
+/// the index, in a `for`, in `in` and in `reversed`. The compiler refuses
+/// that protocol.
+#[test]
+fn the_protocol_of_getitem_is_refused() {
+    for (line, what, at) in [
+        ("for x in s:\n    pass", "a for over this type", "s"),
+        ("print(1 in s)", "this operation on an object", "1 in s"),
+        ("print(list(reversed(s)))", "an iterable of this type", "s"),
+    ] {
+        let source = format!(
+            "{}{line}\n",
+            indoc! {"
+                class Seq:
+                    def __getitem__(self, i: int) -> int:
+                        if i >= 3:
+                            raise IndexError
+                        return i
+
+                    def __len__(self) -> int:
+                        return 3
+
+
+                s = Seq()
+            "}
+        );
+        assert_eq!(unsupported_at(&source), (what.to_owned(), at));
+    }
 }

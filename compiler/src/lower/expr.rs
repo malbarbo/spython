@@ -2160,6 +2160,15 @@ impl<'a> Lowering<'a, '_> {
             let structure = (right, structure);
             return Ok(self.structural_method(structure, Method::Contains, call, ret, site));
         }
+        // CPython takes the items of an object without `__contains__` from
+        // its `__iter__`.
+        if let Some(class) = s.rep().class()
+            && self.program_method(class, "__contains__").is_none()
+            && self.program_method(class, "__iter__").is_some()
+        {
+            let it = self.iter_from(right, s, self.site(c.range()))?;
+            return self.special_contains(c, sub, it);
+        }
         if s.rep().class().is_some() {
             return self.special_contains(c, sub, s);
         }
