@@ -13,10 +13,11 @@ use ty_python_semantic::types::lowering::{
 };
 
 use super::class::{MethodKind, param, try_switch};
+use super::special::{OPERATORS, Op, arith_methods, inplace_method, operator_symbol};
 use super::tuple::is_literal;
-use super::{HeldNode, Lowering, params_of, unsupported};
+use super::{HeldNode, Lowering, params_of, read_held, unsupported};
 use crate::Error;
-use crate::cpython::names;
+use crate::cpython::{Class, names};
 use crate::ir::{ClassId, Expr, Place, Rep, Site, Stmt, VarId};
 
 /// The refusal of an operation on a value of a protocol, when a copy of the
@@ -143,7 +144,15 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(decorator, "this decorator in a Protocol"));
         }
         let name = method.name.as_str();
-        if name.starts_with("__") && name.ends_with("__") && !LOWERED_SPECIAL.contains(&name) {
+        let operator = OPERATORS.into_iter().any(|op| {
+            let (direct, reflected) = arith_methods(op);
+            [direct, reflected, inplace_method(op)].contains(&name)
+        });
+        if name.starts_with("__")
+            && name.ends_with("__")
+            && !LOWERED_SPECIAL.contains(&name)
+            && !operator
+        {
             return Err(unsupported(&method.name, "a special method in a Protocol"));
         }
         if let Some(default) = params_of(method)
@@ -281,6 +290,193 @@ impl<'a> Lowering<'a, '_> {
         (value.rep() == Rep::Uniform)
             .then(|| self.protocol_of(node))
             .flatten()
+    }
+
+    /// Returns `true` if a value of `operands`, each lowered beside its
+    /// node, is a value of a protocol, `false` otherwise.
+    pub(super) fn has_protocol_operand(&self, operands: [(&Expr, &ast::Expr); 2]) -> bool {
+        (operands.iter()).any(|(value, node)| self.protocol_value(value, node).is_some())
+    }
+
+    /// `left op right` at `node`, or `left op= right` when `augmented`
+    /// holds, as a value of `ret`, where an operand is a value of a
+    /// protocol, each operand lowered beside its node. The arm of each type
+    /// of that operand gives the operator as `lower` does, which takes
+    /// apart the other operand when it is a value of a protocol too. Two
+    /// builtin types without the operator, as an `int` and a `str` for `+`,
+    /// raise the `TypeError` of CPython.
+    pub(super) fn protocol_arith(
+        &self,
+        node: &impl Ranged,
+        (op, augmented): (ast::Operator, bool),
+        [(left, left_node), (right, right_node)]: [(Expr, &ast::Expr); 2],
+        ret: Rep,
+        lower: impl Fn(&Self, Expr, Expr) -> Result<Expr, Error> + 'a,
+    ) -> Result<Expr, Error> {
+        let (at, protocol) = match self.protocol_value(&left, left_node) {
+            Some(protocol) => (0, protocol),
+            None => (
+                1,
+                (self.protocol_value(&right, right_node)).expect("an operand of a protocol"),
+            ),
+        };
+        // The checker gives the target the result of the method of the
+        // protocol, as `__add__`, and a class of the program with the method
+        // of the assignment, as `__iadd__`, may give a value of another type.
+        // The method of the assignment of a builtin type gives a value of its
+        // type, as the other method does.
+        let inplace = inplace_method(op);
+        if augmented
+            && at == 0
+            && !self.with_protocol(&protocol, |p| p.names.iter().any(|name| name == inplace))
+            && (self.satisfying(&protocol).into_iter())
+                .any(|class| self.method(class, inplace).is_some())
+        {
+            return Err(unsupported(
+                node,
+                "an augmented assignment of a Protocol without the method of the assignment that a class has",
+            ));
+        }
+        let range = node.range();
+        self.protocol_op(
+            node,
+            &protocol,
+            (vec![left, right], at, ret),
+            BUILTIN_REFUSAL,
+            move |this, operands| {
+                let Ok([left, right]) = <[Expr; 2]>::try_from(operands) else {
+                    unreachable!("an operator has two operands");
+                };
+                let types = [left.rep(), right.rep()].map(|rep| this.builtin_type(rep));
+                if let [Some(x), Some(y)] = types {
+                    let site = this.site(range);
+                    if builtins_have(op, augmented, x, y) {
+                        // Two copies that the lowering does not take together,
+                        // as a list of `int` and a `str` for `+=`, stop the
+                        // program when it runs.
+                        return Ok(lower(this, left, right).unwrap_or_else(|_| {
+                            let text = "the operator has operands of types that the compiler does not take together";
+                            let raise = this.raise_stmt(Class::Limit, Some(Expr::Str(text.to_owned())), site);
+                            this.raising(raise, ret)
+                        }));
+                    }
+                    let text = this.type_error_text(range, (op, augmented), (x, y), [left, right])?;
+                    let raise = this.raise_stmt(Class::TypeError, Some(text), site);
+                    return Ok(this.raising(raise, ret));
+                }
+                let object = (types.iter().zip([left.rep(), right.rep()]))
+                    .any(|(t, rep)| t.is_none() && matches!(rep, Rep::Object(_)));
+                if !object {
+                    return lower(this, left, right);
+                }
+                // The lowering refuses some operands of an object of a class
+                // of the program that CPython takes, as an operand of another
+                // type than the one of the method, and the protocol of the
+                // prelude finds the methods when the program runs.
+                let mut stmts = Vec::new();
+                let held = [left, right].map(|value| this.hold_value(&mut stmts, value));
+                let value = match lower(this, read_held(held[0]), read_held(held[1])) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        let uniform = |held| {
+                            let value = this.coerce(read_held(held), Rep::Uniform);
+                            (value.expect("a uniform value holds any value"), None)
+                        };
+                        let function = if augmented { "inplace_op" } else { "binary_op" };
+                        let site = this.site(range);
+                        let value = this.operator_call(
+                            &range,
+                            (function, Op::Arith(op)),
+                            held.map(uniform),
+                            (Rep::Uniform, site),
+                        )?;
+                        // A reflected method may give a value of another
+                        // type than the one that the checker sees.
+                        match ret {
+                            Rep::Uniform => value,
+                            _ if this.holds(Rep::Uniform, ret) => Expr::Expect {
+                                value: Box::new(value),
+                                rep: ret,
+                                class: Class::Limit,
+                                text: "the method gives a value of another type".to_owned(),
+                                site,
+                            },
+                            _ => {
+                                return Err(unsupported(
+                                    &range,
+                                    "an operator with a result of this type",
+                                ));
+                            }
+                        }
+                    }
+                };
+                Ok(Expr::block(stmts, value))
+            },
+        )
+    }
+
+    /// `raise`, a statement that raises, as a value of `ret` that never
+    /// comes.
+    fn raising(&self, raise: Stmt, ret: Rep) -> Expr {
+        let none = (self.coerce(Expr::None, Rep::Uniform)).expect("a uniform value holds None");
+        Expr::block(vec![raise], self.as_rep(none, ret))
+    }
+
+    /// The text of the `TypeError` of CPython for the operator `op`, or
+    /// `op=` when `augmented` holds, on `operands` of the builtin types `x`
+    /// and `y`, which do not have it. A `str`, a list and a tuple give the
+    /// message of their concatenation and of their repetition, and the
+    /// `+=` of a list and the `|=` of a `dict` the one of `extend` and of
+    /// `update`.
+    fn type_error_text(
+        &self,
+        range: TextRange,
+        (op, augmented): (ast::Operator, bool),
+        (x, y): (BuiltinType, BuiltinType),
+        [left, right]: [Expr; 2],
+    ) -> Result<Expr, Error> {
+        let uniform = |value| {
+            self.coerce(value, Rep::Uniform)
+                .expect("a uniform value holds any value")
+        };
+        let call = |name: &str, args: Vec<Expr>| {
+            self.module_call_at("operators", &range, name, args, Site::NONE)
+        };
+        let iterable_left = matches!(
+            (op, x),
+            (ast::Operator::Add, BuiltinType::Copy(CopyKind::List))
+                | (ast::Operator::BitOr, BuiltinType::Copy(CopyKind::Dict))
+        );
+        if augmented && iterable_left {
+            return call("not_iterable", vec![uniform(right)]);
+        }
+        match op {
+            ast::Operator::Add if x.repeats() => {
+                call("cannot_concatenate", vec![uniform(left), uniform(right)])
+            }
+            // The `*=` of a type that is a sequence without a repetition,
+            // as a `dict`, does not try the other operand.
+            ast::Operator::Mult if x.repeats() => call("cannot_repeat", vec![uniform(right)]),
+            ast::Operator::Mult if y.repeats() && !(augmented && x.is_sequence()) => {
+                call("cannot_repeat", vec![uniform(left)])
+            }
+            _ => {
+                let symbol = Expr::Str(operator_symbol(op, augmented));
+                call("unsupported", vec![symbol, uniform(left), uniform(right)])
+            }
+        }
+    }
+
+    /// The builtin type of a value of `rep`, and `None` for an object of a
+    /// class of the program or a uniform value.
+    fn builtin_type(&self, rep: Rep) -> Option<BuiltinType> {
+        match rep {
+            Rep::Bool | Rep::Int => Some(BuiltinType::Integral),
+            Rep::Float => Some(BuiltinType::Float),
+            Rep::Str => Some(BuiltinType::Str),
+            Rep::Object(class) => self.copy_kind(class).map(BuiltinType::Copy),
+            _ => None,
+        }
     }
 
     /// The values of `nodes`, the operands of an operation on a value of a
@@ -578,7 +774,8 @@ impl CopyKind {
     }
 }
 
-/// The special methods that the compiler lowers on a value of a protocol.
+/// The special methods that the compiler lowers on a value of a protocol,
+/// other than the methods of the operators of two operands.
 const LOWERED_SPECIAL: [&str; 12] = [
     "__bool__",
     "__contains__",
@@ -593,6 +790,97 @@ const LOWERED_SPECIAL: [&str; 12] = [
     "__next__",
     "__setitem__",
 ];
+
+/// The builtin type of a value, for the operators of two operands.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BuiltinType {
+    /// A `bool` or an `int`.
+    Integral,
+    Float,
+    Str,
+    Copy(CopyKind),
+}
+
+impl BuiltinType {
+    /// Returns `true` if the type has a concatenation and a repetition, as
+    /// a `str`, a list and a tuple, `false` otherwise.
+    fn repeats(self) -> bool {
+        matches!(
+            self,
+            BuiltinType::Str | BuiltinType::Copy(CopyKind::List | CopyKind::Tuple)
+        )
+    }
+
+    /// Returns `true` if CPython gives the type the methods of a sequence,
+    /// as `in` and `len`, `false` otherwise.
+    fn is_sequence(self) -> bool {
+        match self {
+            BuiltinType::Str => true,
+            BuiltinType::Copy(kind) => !matches!(
+                kind,
+                CopyKind::Iterator | CopyKind::Type | CopyKind::Exception
+            ),
+            _ => false,
+        }
+    }
+}
+
+/// Returns `true` if CPython has the operator `op`, or `op=` when
+/// `augmented` holds, between a value of `left` and one of `right`, `false`
+/// otherwise. A type of the operator may raise an exception for some of
+/// its values, as the `|=` of a `dict` with items that are no pairs.
+fn builtins_have(
+    op: ast::Operator,
+    augmented: bool,
+    left: BuiltinType,
+    right: BuiltinType,
+) -> bool {
+    use BuiltinType::{Copy, Float, Integral, Str};
+    let number = |t| matches!(t, Integral | Float);
+    let numbers = number(left) && number(right);
+    let integers = left == Integral && right == Integral;
+    let sequence = |t| matches!(t, Str | Copy(CopyKind::List | CopyKind::Tuple));
+    let iterable = |t| match t {
+        Str => true,
+        Copy(kind) => !matches!(kind, CopyKind::Type | CopyKind::Exception),
+        _ => false,
+    };
+    let any_set = |t| matches!(t, Copy(CopyKind::Set | CopyKind::FrozenSet));
+    // A view of the keys or of the items of a `dict` takes any iterable on
+    // either side.
+    let view = |t| matches!(t, Copy(CopyKind::DictKeys | CopyKind::DictItems));
+    let sets = any_set(left) && any_set(right)
+        || view(left) && iterable(right)
+        || iterable(left) && view(right);
+    let same = |kind| left == Copy(kind) && right == Copy(kind);
+    match op {
+        ast::Operator::Add => {
+            numbers
+                || left == Str && right == Str
+                || same(CopyKind::List)
+                || same(CopyKind::Tuple)
+                || augmented && left == Copy(CopyKind::List) && iterable(right)
+        }
+        ast::Operator::Sub => numbers || sets,
+        ast::Operator::Mult => {
+            numbers || sequence(left) && right == Integral || left == Integral && sequence(right)
+        }
+        // The `%` of a `str` formats its right operand, whatever its type.
+        ast::Operator::Mod => numbers || left == Str,
+        ast::Operator::Div | ast::Operator::FloorDiv | ast::Operator::Pow => numbers,
+        ast::Operator::BitAnd | ast::Operator::BitXor => integers || sets,
+        // `int | str` of two classes is a union of types.
+        ast::Operator::BitOr => {
+            integers
+                || sets
+                || same(CopyKind::Dict)
+                || same(CopyKind::Type)
+                || augmented && left == Copy(CopyKind::Dict) && iterable(right)
+        }
+        ast::Operator::LShift | ast::Operator::RShift => integers,
+        ast::Operator::MatMult => false,
+    }
+}
 
 /// Returns `true` if `default` is a literal, `None` or `...`, whose
 /// value runs nothing, `false` otherwise.

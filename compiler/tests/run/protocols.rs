@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{same_as_cpython, unsupported_at};
+use super::{path, run, same_as_cpython, unsupported_at};
 
 /// The protocol of the tests, which the other classes satisfy.
 const WRITER: &str = indoc! {"
@@ -138,6 +138,22 @@ fn a_protocol_of_these_forms_is_unsupported() {
             "},
             "a call of a special method of a Protocol",
             "p.__len__()",
+        ),
+        (
+            indoc! {"
+                class P(Protocol):
+                    def __add__(self, other: int, /) -> int: ...
+                class A:
+                    def __add__(self, other: int) -> int:
+                        return other
+                    def __iadd__(self, other: int) -> 'A':
+                        return self
+                def f(p: P) -> None:
+                    p += 1
+                f(A())
+            "},
+            "an augmented assignment of a Protocol without the method of the assignment that a class has",
+            "p += 1",
         ),
         (
             indoc! {"
@@ -992,4 +1008,156 @@ fn a_protocol_takes_an_order() {
             ys.sort()
         "},
     );
+}
+
+/// An operator on values of a protocol, on either side, is the operator on
+/// the types of the values. Two builtin types without the operator raise the
+/// `TypeError` of CPython, with the message of a concatenation or of a
+/// repetition for a `str`, a list and a tuple.
+#[test]
+fn a_protocol_takes_the_operators() {
+    same_as_cpython(
+        "a_protocol_takes_the_operators",
+        indoc! {"
+            from typing import Protocol, Self
+
+
+            class Add(Protocol):
+                def __add__(self, other: Self, /) -> Self: ...
+
+
+            class Mul(Protocol):
+                def __mul__(self, other: int, /) -> object: ...
+
+
+            class Sub(Protocol):
+                def __sub__(self, other: Self, /) -> Self: ...
+
+
+            class Less(Protocol):
+                def __sub__(self, other: 'Money', /) -> 'Money': ...
+
+
+            class Money:
+                def __init__(self, cents: int) -> None:
+                    self.cents = cents
+
+                def __add__(self, other: 'Money') -> 'Money':
+                    return Money(self.cents + other.cents)
+
+                def __sub__(self, other: 'Money') -> 'Money':
+                    print('Money.sub')
+                    return Money(self.cents - other.cents)
+
+                def __rsub__(self, other: 'Money') -> 'Money':
+                    print('Money.rsub')
+                    return Money(other.cents - self.cents)
+
+                def __repr__(self) -> str:
+                    return f'Money({self.cents})'
+
+
+            class Tip(Money):
+                def __rsub__(self, other: Money) -> Money:
+                    print('Tip.rsub')
+                    return Money(0)
+
+
+            def plus(a: Add, b: Add) -> Add:
+                return a + b
+
+
+            def times(a: Mul, n: int) -> object:
+                return a * n
+
+
+            def minus(a: Sub, b: Sub) -> Sub:
+                return a - b
+
+
+            def less(a: Less, b: Money) -> Money:
+                return a - b
+
+
+            adds: list[tuple[Add, Add]] = [
+                (1, 2), ('a', 'b'), ([1], [2]), (Money(1), Money(2)),
+                (1, 'a'), ('a', 1), ([1], 'a'), ('a', [1]), ([1], 1), (1, [1]),
+            ]
+            for a, b in adds:
+                try:
+                    print(plus(a, b))
+                except TypeError as e:
+                    print('TypeError:', e)
+            muls: list[Mul] = [3, 'ab', [1], (1, 2), 1.5, True]
+            print([times(m, 2) for m in muls], times('x', True))
+            subs: list[tuple[Sub, Sub]] = [
+                (5, 3), ({1, 2}, {1}), (Money(5), Money(2)), ({1}, 1), (1, {1}),
+            ]
+            for a, b in subs:
+                try:
+                    print(minus(a, b))
+                except TypeError as e:
+                    print('TypeError:', e)
+            print(less(Money(5), Tip(2)), less(Tip(5), Money(2)))
+            def bump(a: Add, b: Add) -> Add:
+                a += b
+                return a
+
+
+            xs = [1]
+            print(bump(xs, [2]), xs, bump('x', 'y'), bump(Money(1), Money(2)), bump(3, 4))
+            bumps: list[tuple[Add, Add]] = [('x', 1), (3, 'a'), ([1], 2)]
+            for a, b in bumps:
+                try:
+                    print(bump(a, b))
+                except TypeError as e:
+                    print('TypeError:', e)
+        "},
+    );
+}
+
+/// A list of `int` does not hold a `str`, which `+=` of a protocol of
+/// `Self` may give it, so the program stops when it runs.
+#[test]
+fn an_operator_on_copies_that_the_compiler_does_not_hold_together_stops_the_program() {
+    let name = "an_operator_on_copies_that_the_compiler_does_not_hold_together_stops_the_program";
+    let output = run(
+        name,
+        indoc! {"
+            from typing import Protocol, Self
+
+
+            class Add(Protocol):
+                def __add__(self, other: Self, /) -> Self: ...
+
+
+            def bump(a: Add, b: Add) -> Add:
+                a += b
+                return a
+
+
+            print(bump([1], [2]))
+            print(bump([1], 'ab'))
+        "},
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "[1, 2]\n",
+        "stdout"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!(
+            "Traceback (most recent call last):\n  \
+             File \"{file}\", line 14, in <module>\n    \
+             print(bump([1], 'ab'))\n          \
+             ~~~~^^^^^^^^^^^\n  \
+             File \"{file}\", line 9, in bump\n    \
+             a += b\n\
+             spython: the operator has operands of types that the compiler does not take together\n",
+            file = path(name, "py").display()
+        ),
+        "stderr"
+    );
+    assert_eq!(output.status.code(), Some(1), "exit code");
 }

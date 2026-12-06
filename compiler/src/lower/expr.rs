@@ -1752,6 +1752,19 @@ impl<'a> Lowering<'a, '_> {
         left: Expr,
         right: Expr,
     ) -> Result<Expr, Error> {
+        if self.has_protocol_operand([(&left, &b.left), (&right, &b.right)]) {
+            let ret = self
+                .value_rep(expr_shape(self.model(), expr))
+                .ok_or_else(|| unsupported(expr, "a value of this type"))?;
+            let operands = [(left, &*b.left), (right, &*b.right)];
+            let owned = expr.clone();
+            return self.protocol_arith(expr, (b.op, false), operands, ret, move |this, l, r| {
+                let ast::Expr::BinOp(b) = &owned else {
+                    unreachable!("the node of a binary operator");
+                };
+                this.bin_op(&owned, b, l, r)
+            });
+        }
         if let (ast::Operator::Add, Some(xs), Some(ys)) = (
             b.op,
             self.list_class(left.rep()),

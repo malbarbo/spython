@@ -111,3 +111,27 @@ def unsupported[T, U](symbol: str, a: T, b: U) -> str:
         + type_name(b)
         + "'"
     )
+
+
+def cannot_concatenate[T, U](a: T, b: U) -> str:
+    """The message of the `TypeError` of `a + b` for a `str`, a list or a
+    tuple `a` that does not take `b`."""
+    return (
+        "can only concatenate "
+        + type_name(a)
+        + ' (not "'
+        + type_name(b)
+        + '") to '
+        + type_name(a)
+    )
+
+
+def cannot_repeat[T](n: T) -> str:
+    """The message of the `TypeError` of a sequence times `n`, which is no
+    `int`."""
+    return "can't multiply sequence by non-int of type '" + type_name(n) + "'"
+
+
+def not_iterable[T](x: T) -> str:
+    """The message of the `TypeError` of a value `x` that is not iterable."""
+    return "'" + type_name(x) + "' object is not iterable"

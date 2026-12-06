@@ -2,7 +2,7 @@
 //! the program.
 
 use ruff_python_ast as ast;
-use ruff_text_size::Ranged;
+use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, param, return_values, switch, try_switch, widen};
@@ -952,22 +952,11 @@ impl Lowering<'_, '_> {
         (left, left_node): (Expr, &ast::Expr),
         (right, right_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
-        // A `set` takes no view of a `dict` in `|=` and its siblings, and
-        // the target gets the new `set` of `left op right`.
+        let range = node.range();
         let plain = |left, right| {
             let operands = [(left, left_node), (right, right_node)];
             self.split_operands(left_node, operands, &|[left, right]| {
-                if self.is_view_operator(op, [left.rep(), right.rep()]) {
-                    let class = self.copy_of(left_node);
-                    return self.view_operator(
-                        node,
-                        op,
-                        class,
-                        (left, left_node),
-                        (right, right_node),
-                    );
-                }
-                self.binary(node, (op, true), (left, left_node), (right, right_node))
+                self.augmented_pair(range, op, (left, left_node), (right, right_node))
             })
         };
         let value = match bit_op(op) {
@@ -980,6 +969,34 @@ impl Lowering<'_, '_> {
             _ => plain(left, right),
         };
         self.at_node(node, value)
+    }
+
+    /// [`Self::augmented`] for operands that are no values of a union.
+    fn augmented_pair(
+        &self,
+        node: TextRange,
+        op: ast::Operator,
+        (left, left_node): (Expr, &ast::Expr),
+        (right, right_node): (Expr, &ast::Expr),
+    ) -> Result<Expr, Error> {
+        // The method of the assignment of the type of the value, as
+        // `__iadd__`, may give a value of another type than the method of
+        // the protocol, which the checker sees, and the target takes it.
+        if self.has_protocol_operand([(&left, left_node), (&right, right_node)]) {
+            let operands = [(left, left_node), (right, right_node)];
+            let nodes = (left_node.clone(), right_node.clone());
+            let ret = Rep::Uniform;
+            return self.protocol_arith(&node, (op, true), operands, ret, move |this, l, r| {
+                this.augmented_pair(node, op, (l, &nodes.0), (r, &nodes.1))
+            });
+        }
+        // A `set` takes no view of a `dict` in `|=` and its siblings, and
+        // the target gets the new `set` of `left op right`.
+        if self.is_view_operator(op, [left.rep(), right.rep()]) {
+            let class = self.copy_of(left_node);
+            return self.view_operator(&node, op, class, (left, left_node), (right, right_node));
+        }
+        self.binary(&node, (op, true), (left, left_node), (right, right_node))
     }
 
     /// `len(operand)` of `call`, an object, which calls `__len__` of its
@@ -1609,7 +1626,7 @@ pub(super) fn arith_methods(op: ast::Operator) -> (&'static str, &'static str) {
 
 /// The symbol of the operator `op` in the message of its `TypeError`, of
 /// the augmented assignment when `augmented` is true.
-fn operator_symbol(op: ast::Operator, augmented: bool) -> String {
+pub(super) fn operator_symbol(op: ast::Operator, augmented: bool) -> String {
     let symbol = match op {
         ast::Operator::Pow if !augmented => return "** or pow()".to_owned(),
         ast::Operator::Add => "+",
@@ -1632,6 +1649,23 @@ fn operator_symbol(op: ast::Operator, augmented: bool) -> String {
         symbol.to_owned()
     }
 }
+
+/// The operators of two operands other than the comparisons.
+pub(super) const OPERATORS: [ast::Operator; 13] = [
+    ast::Operator::Add,
+    ast::Operator::Sub,
+    ast::Operator::Mult,
+    ast::Operator::MatMult,
+    ast::Operator::Div,
+    ast::Operator::Mod,
+    ast::Operator::Pow,
+    ast::Operator::LShift,
+    ast::Operator::RShift,
+    ast::Operator::BitOr,
+    ast::Operator::BitXor,
+    ast::Operator::BitAnd,
+    ast::Operator::FloorDiv,
+];
 
 /// The method of the augmented assignment of `op`, as `__iadd__` for `+=`.
 pub(super) fn inplace_method(op: ast::Operator) -> &'static str {
@@ -1735,9 +1769,8 @@ fn order_cmp(op: Op, side: Side) -> Option<CmpOp> {
 
 #[cfg(test)]
 mod tests {
-    use ruff_python_ast as ast;
 
-    use super::{ARITH, COMPARE, Op, arith_methods, inplace_method, order_methods};
+    use super::{ARITH, COMPARE, OPERATORS, Op, arith_methods, inplace_method, order_methods};
     use crate::ir::CmpOp;
     use crate::lower::class::COMPILED_SPECIAL;
 
@@ -1760,21 +1793,7 @@ mod tests {
     /// of the class has every name of the tables of the operators.
     #[test]
     fn compiled_special_has_each_method_of_an_operator() {
-        let operators = [
-            ast::Operator::Add,
-            ast::Operator::Sub,
-            ast::Operator::Mult,
-            ast::Operator::MatMult,
-            ast::Operator::Div,
-            ast::Operator::Mod,
-            ast::Operator::Pow,
-            ast::Operator::LShift,
-            ast::Operator::RShift,
-            ast::Operator::BitOr,
-            ast::Operator::BitXor,
-            ast::Operator::BitAnd,
-            ast::Operator::FloorDiv,
-        ];
+        let operators = OPERATORS;
         let orders = [
             CmpOp::Eq,
             CmpOp::Ne,
