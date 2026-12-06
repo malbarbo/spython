@@ -5,19 +5,19 @@
 use std::cell::OnceCell;
 
 use ruff_python_ast as ast;
-use ruff_text_size::Ranged;
+use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::HasType;
 use ty_python_semantic::types::lowering::{
     Builtin, ClassId as CheckerClass, Shape, builtins_satisfying, class_info,
     class_object_satisfies, expr_shape, satisfies,
 };
 
-use super::class::{Method, MethodKind, param, try_switch};
+use super::class::{MethodKind, param, try_switch};
 use super::tuple::is_literal;
 use super::{HeldNode, Lowering, params_of, unsupported};
 use crate::Error;
 use crate::cpython::names;
-use crate::ir::{ClassId, Expr, Place, Rep, Stmt, VarId};
+use crate::ir::{ClassId, Expr, Place, Rep, Site, Stmt, VarId};
 
 /// A class of `Protocol` of the program.
 pub(super) struct Protocol<'a> {
@@ -234,18 +234,82 @@ impl<'a> Lowering<'a, '_> {
         let ret = self
             .value_rep(expr_shape(self.model(), call))
             .ok_or_else(|| unsupported(call, "a value of this type"))?;
-        let mut args = vec![self.as_arg(receiver)];
-        // An argument of `None` goes as a uniform value, and the method takes
-        // the `None` itself.
-        let mut held: Vec<HeldNode> = Vec::new();
-        for (i, node) in call.arguments.args.iter().enumerate() {
+        let nodes: Vec<&ast::Expr> = call.arguments.args.iter().collect();
+        let (mut args, held) = self.protocol_operands(&nodes, 1)?;
+        args.insert(0, receiver);
+        let (call, attr) = (call.clone(), attr.clone());
+        let refusal = "a call of this method of a Protocol on a value of a builtin type";
+        self.protocol_op(
+            &call.clone(),
+            protocol,
+            (args, 0, ret),
+            refusal,
+            move |this, mut operands| {
+                let object = operands.swap_remove(0);
+                let method = (object.rep().class())
+                    .and_then(|class| methods.iter().find(|(c, _)| *c == class));
+                if let Some(&(_, method)) = method {
+                    return this.substituting(&call, &held, || {
+                        this.call_positional(&call, object, method)
+                    });
+                }
+                this.substituting(&call, &held, || this.method_call_on(&call, &attr, object))
+            },
+        )
+    }
+
+    /// The values of `nodes`, the operands of an operation on a value of a
+    /// protocol that come at `first` and after it, each lowered, together
+    /// with the node of each operand for [`Self::substituting`] in an arm
+    /// of [`Self::protocol_op`]. A constant runs nothing and lowers again
+    /// in each arm, and `None` goes as `None`.
+    pub(super) fn protocol_operands(
+        &self,
+        nodes: &[&ast::Expr],
+        first: usize,
+    ) -> Result<(Vec<Expr>, Vec<HeldNode>), Error> {
+        let mut values = Vec::new();
+        let mut held = Vec::new();
+        for node in nodes.iter().filter(|node| !is_constant(node)) {
             let value = self.expr(node)?;
+            let at = first + values.len();
             let rep = (value.rep() != Rep::None).then(|| value.rep());
             held.push((
                 node.range(),
-                rep.map(|rep| (Place::Local(VarId::new(i + 1)), rep)),
+                rep.map(|rep| (Place::Local(VarId::new(at)), rep)),
             ));
-            args.push(self.as_arg(value));
+            values.push(value);
+        }
+        Ok((values, held))
+    }
+
+    /// The operation that `arm` gives for `args`, the lowered operands,
+    /// where the operand at `at` is a value of `protocol`, as a value of
+    /// `ret`. The operands run once, before the test of the type of the
+    /// value. The operation is a late function with an arm for each class
+    /// of the program, each copy of the prelude and each builtin type whose
+    /// values may be values of the protocol, since a copy that the lowering
+    /// makes later may be one. `arm` takes the operands with the value of
+    /// the arm at `at`, and an operand of `None` as `None`. An arm that does
+    /// not lower refuses the program at `node`, with `refusal` for a copy
+    /// or a builtin type.
+    pub(super) fn protocol_op(
+        &self,
+        node: &impl Ranged,
+        protocol: &CheckerClass,
+        (args, at, ret): (Vec<Expr>, usize, Rep),
+        refusal: &'static str,
+        arm: impl Fn(&Self, Vec<Expr>) -> Result<Expr, Error> + 'a,
+    ) -> Result<Expr, Error> {
+        let classes = self.satisfying(protocol);
+        if classes
+            .iter()
+            .any(|&class| self.is_int_enum(class) || self.is_str_enum(class))
+        {
+            return Err(unsupported(
+                node,
+                "an operation on a Protocol that an IntEnum or a StrEnum satisfies",
+            ));
         }
         let (builtins, names) =
             self.with_protocol(protocol, |p| (p.builtins.clone(), p.names.clone()));
@@ -256,57 +320,66 @@ impl<'a> Lowering<'a, '_> {
                 .collect::<Vec<_>>()
         };
         let found = self.reading_classes(|| copies(self));
-        let (call, attr) = (call.clone(), attr.clone());
-        let site = self.site(call.range());
+        let reps: Vec<Rep> = args.iter().map(Expr::rep).collect();
+        let site = self.site(node.range());
+        let range = node.range();
         self.late_call_in_scope(
-            &call.clone(),
+            node,
             (args, ret, site),
             found,
             copies,
             move |this, copies| {
-                let arms = (methods.as_slice(), builtins.as_slice(), copies);
-                this.protocol_body((&call, &attr), &held, arms, ret)
+                let arms = (classes.as_slice(), builtins.as_slice(), copies);
+                this.protocol_body((range, refusal), (&reps, at, ret), arms, &arm)
             },
         )
     }
 
-    /// The code of the function of [`Self::protocol_call`], with an arm for
-    /// each class of the program of `methods`, for each builtin type of
+    /// The code of the function of [`Self::protocol_op`], with an arm for
+    /// each class of the program of `classes`, for each builtin type of
     /// `builtins` and for each copy of `copies`.
     fn protocol_body(
         &self,
-        (call, attr): (&ast::ExprCall, &ast::ExprAttribute),
-        held: &[HeldNode],
-        (methods, builtins, copies): (&[(ClassId, Method<'a>)], &[Builtin], Vec<ClassId>),
-        ret: Rep,
+        (node, refusal): (TextRange, &str),
+        (reps, at, ret): (&[Rep], usize, Rep),
+        (classes, builtins, copies): (&[ClassId], &[Builtin], Vec<ClassId>),
+        arm: &impl Fn(&Self, Vec<Expr>) -> Result<Expr, Error>,
     ) -> Result<Vec<Stmt>, Error> {
-        let value = || param(0, Rep::Uniform);
-        let give = |value: Expr| {
-            let value = self
-                .coerce(value, ret)
-                .ok_or_else(|| unsupported(call, "results of two types"))?;
-            Ok::<_, Error>(vec![Stmt::Return(Some(value))])
-        };
-        let on_type = |object: Expr| {
+        let value = || param(at, Rep::Uniform);
+        let give = |object: Expr, program: bool| {
             // A tuple of a fixed length goes as a tuple of the copy of
             // `Tuple`, since the class of the tuple has no methods.
             let object = match object.rep().class() {
-                Some(class) if self.is_tuple(class) => {
-                    self.as_tuple_of(object).map(|(_, object)| object)
-                }
-                _ => Some(object),
+                Some(class) if !program && self.is_tuple(class) => self
+                    .as_tuple_of(object)
+                    .map(|(_, object)| object)
+                    .ok_or_else(|| unsupported(&node, refusal))?,
+                _ => object,
             };
-            let value = object
-                .ok_or_else(|| unsupported(call, "a tuple of this type"))
-                .and_then(|object| {
-                    self.substituting(call, held, || self.method_call_on(call, attr, object))
-                });
-            value.map_err(|_| {
-                unsupported(
-                    call,
-                    "a call of this method of a Protocol on a value of a builtin type",
-                )
-            })
+            let operands = (reps.iter().enumerate())
+                .map(|(i, rep)| match rep {
+                    _ if i == at => None,
+                    Rep::None => Some(Expr::None),
+                    rep => Some(param(i, *rep)),
+                })
+                .collect::<Vec<_>>();
+            let mut object = Some(object);
+            let operands = (operands.into_iter())
+                .map(|operand| {
+                    operand
+                        .or_else(|| object.take())
+                        .expect("one value at `at`")
+                })
+                .collect();
+            let value = match arm(self, operands) {
+                Ok(value) => value,
+                Err(error) if program => return Err(error),
+                Err(_) => return Err(unsupported(&node, refusal)),
+            };
+            let value = self
+                .convert(value, ret, Site::NONE)
+                .ok_or_else(|| unsupported(&node, "results of two types"))?;
+            Ok::<_, Error>(vec![Stmt::Return(Some(value))])
         };
         let mut body = Vec::new();
         // A test of an `int` finds a `bool` too, so the `bool` comes first.
@@ -318,8 +391,7 @@ impl<'a> Lowering<'a, '_> {
                 Builtin::Int => Rep::Int,
                 Builtin::Float => Rep::Float,
                 Builtin::Str => Rep::Str,
-                // `None` and a function have no method that is not special.
-                Builtin::None | Builtin::Function => continue,
+                Builtin::None | Builtin::Function => return Err(unsupported(&node, refusal)),
             };
             body.push(Stmt::If {
                 cond: Expr::IsInstance {
@@ -327,20 +399,14 @@ impl<'a> Lowering<'a, '_> {
                     rep: Some(rep),
                     check: None,
                 },
-                then: give(on_type(self.as_rep(value(), rep))?)?,
+                then: give(self.as_rep(value(), rep), false)?,
                 else_: Vec::new(),
             });
         }
-        let arms = (methods.iter())
-            .map(|&(class, method)| (class, Some(method)))
-            .chain(copies.into_iter().map(|class| (class, None)));
-        let mut switch = try_switch(value, arms, |method, object| match method {
-            Some(method) => {
-                give(self.substituting(call, held, || self.call_positional(call, object, method))?)
-            }
-            None => give(on_type(object)?),
-        })?;
-        // A value of the protocol is an object of a class of `methods` or of
+        let arms = (classes.iter().map(|&class| (class, true)))
+            .chain(copies.into_iter().map(|class| (class, false)));
+        let mut switch = try_switch(value, arms, |program, object| give(object, program))?;
+        // A value of the protocol is an object of a class of `classes` or of
         // `copies` when it is no builtin.
         if let Stmt::Switch { complete, .. } = &mut switch {
             *complete = true;
