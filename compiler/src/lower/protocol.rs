@@ -71,6 +71,10 @@ impl<'a> Lowering<'a, '_> {
     /// The protocol of the program whose values `expr` holds, as the
     /// checker sees them, and `None` when `expr` holds no such value.
     pub(super) fn protocol_of<T: HasType + ?Sized>(&self, expr: &T) -> Option<CheckerClass> {
+        // Most programs have no protocol, and the type is then never read.
+        if self.protocols.borrow().is_empty() {
+            return None;
+        }
         match expr_shape(self.model(), expr) {
             Some(Shape::Instance(class, _)) if self.is_protocol(&class) => Some(class),
             _ => None,
