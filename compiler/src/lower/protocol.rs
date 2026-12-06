@@ -378,16 +378,12 @@ impl<'a> Lowering<'a, '_> {
                 let value = match lower(this, read_held(held[0]), read_held(held[1])) {
                     Ok(value) => value,
                     Err(_) => {
-                        let uniform = |held| {
-                            let value = this.coerce(read_held(held), Rep::Uniform);
-                            (value.expect("a uniform value holds any value"), None)
-                        };
                         let function = if augmented { "inplace_op" } else { "binary_op" };
                         let site = this.site(range);
                         let value = this.operator_call(
                             &range,
                             (function, Op::Arith(op)),
-                            held.map(uniform),
+                            held.map(|held| (this.uniform(read_held(held)), None)),
                             (Rep::Uniform, site),
                         )?;
                         // A reflected method may give a value of another
@@ -418,8 +414,7 @@ impl<'a> Lowering<'a, '_> {
     /// `raise`, a statement that raises, as a value of `ret` that never
     /// comes.
     fn raising(&self, raise: Stmt, ret: Rep) -> Expr {
-        let none = (self.coerce(Expr::None, Rep::Uniform)).expect("a uniform value holds None");
-        Expr::block(vec![raise], self.as_rep(none, ret))
+        Expr::block(vec![raise], self.as_rep(self.uniform(Expr::None), ret))
     }
 
     /// The text of the `TypeError` of CPython for the operator `op`, or
@@ -435,10 +430,7 @@ impl<'a> Lowering<'a, '_> {
         (x, y): (BuiltinType, BuiltinType),
         [left, right]: [Expr; 2],
     ) -> Result<Expr, Error> {
-        let uniform = |value| {
-            self.coerce(value, Rep::Uniform)
-                .expect("a uniform value holds any value")
-        };
+        let uniform = |value| self.uniform(value);
         let call = |name: &str, args: Vec<Expr>| {
             self.module_call_at("operators", &range, name, args, Site::NONE)
         };
