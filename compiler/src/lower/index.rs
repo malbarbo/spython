@@ -12,6 +12,10 @@ use super::{Error, Lowering, read};
 use crate::cpython::constants::is_constant;
 use crate::ir::{Expr, Rep, Site, Stmt};
 
+/// The methods that give the `float` of an object, in the order that
+/// `PyFloat_AsDouble` tries them.
+const FLOAT_METHODS: [&str; 2] = ["__float__", "__index__"];
+
 impl Lowering<'_, '_> {
     /// Returns `true` if a value of `rep` is an object of a class with
     /// `__index__`, `false` otherwise.
@@ -32,8 +36,8 @@ impl Lowering<'_, '_> {
     /// `PyFloat_AsDouble` takes it. `None` when a class that the object may
     /// be has neither.
     pub(super) fn float_of(&self, value: Expr, operand: &impl Ranged) -> Option<Expr> {
-        let names = ["__float__", "__index__"];
-        self.number_of(value, &names, Rep::Float, self.conversion_site(operand))
+        let site = self.conversion_site(operand);
+        self.number_of(value, &FLOAT_METHODS, Rep::Float, site)
     }
 
     /// `value`, an object, as a number of `rep`, an `int` or a `float`, by
