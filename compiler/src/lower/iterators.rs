@@ -16,7 +16,7 @@ use super::structural::{Kind, Method, loop_item};
 use super::{Lowering, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{ClassId, CmpOp, Expr, FuncId, Rep, Site, Stmt};
+use crate::ir::{ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
 
 impl<'a> Lowering<'a, '_> {
     /// The module of the prelude, the name of the class and its type
@@ -487,6 +487,14 @@ impl<'a> Lowering<'a, '_> {
         }
     }
 
+    /// The item `i` of `step`, the tuple of a found flag and an item that
+    /// the method `next` of an iterator gives.
+    fn step_field(&self, step: (Place, Rep), i: usize) -> Expr {
+        let object = read(step);
+        let class = object.rep().class().expect("a tuple");
+        self.field_at(object, class, i)
+    }
+
     /// The call of the method `name` of `it`, an iterator, `next` or
     /// `__next__`, which finds the method of the exact class of the
     /// iterator when a class of the prelude extends the class of `it`.
@@ -560,11 +568,7 @@ impl<'a> Lowering<'a, '_> {
         let it = self.hold(&mut stmts, value);
         let default = self.hold_value(&mut stmts, self.expr(default)?);
         let step = self.hold(&mut stmts, self.iterator_call(read(it), "next", site));
-        let field = |i: usize| {
-            let object = read(step);
-            let class = object.rep().class().expect("a tuple");
-            self.field_at(object, class, i)
-        };
+        let field = |i| self.step_field(step, i);
         let as_ret = |value: Expr| {
             self.coerce(value, ret)
                 .map(Box::new)
@@ -660,11 +664,7 @@ impl<'a> Lowering<'a, '_> {
         let it = self.hold(&mut stmts, it);
         let mut next_stmts = Vec::new();
         let step = self.hold(&mut next_stmts, self.iterator_call(read(it), "next", site));
-        let field = |i: usize| {
-            let object = read(step);
-            let class = object.rep().class().expect("a tuple");
-            self.field_at(object, class, i)
-        };
+        let field = |i| self.step_field(step, i);
         let mut lowered = self.assign_to(target, self.loop_value(target, iter, field(1))?)?;
         lowered.extend(body()?);
         stmts.push(Stmt::While {
