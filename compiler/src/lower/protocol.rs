@@ -513,6 +513,25 @@ impl<'a> Lowering<'a, '_> {
         self.protocol_op_with(node, protocol, operands, (BUILTIN_REFUSAL, None), arm)
     }
 
+    /// [`Self::protocol_op`] of an operation of one operand, `value`, a
+    /// value of `protocol`, as a value of `ret`, where `arm` takes a copy
+    /// of `node` and the value of the arm.
+    pub(super) fn protocol_unary<N: Clone + Ranged + 'a>(
+        &self,
+        node: &N,
+        protocol: &CheckerClass,
+        (value, ret): (Expr, Rep),
+        arm: impl Fn(&Self, &N, Expr) -> Result<Expr, Error> + 'a,
+    ) -> Result<Expr, Error> {
+        let owned = node.clone();
+        self.protocol_op(
+            node,
+            protocol,
+            (vec![value], 0, ret),
+            move |this, mut ops| arm(this, &owned, ops.swap_remove(0)),
+        )
+    }
+
     /// [`Self::protocol_op`] of a call with `given` arguments, when it is
     /// `Some`, which has an arm for each type of function whose values the
     /// call takes. Without `given`, a protocol that a function satisfies

@@ -877,11 +877,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let operand = self.expr(arg)?;
         if let Some(protocol) = self.protocol_value(&operand, arg) {
-            let (owned, arg) = (call.clone(), arg.clone());
-            let args = (vec![operand], 0, Rep::Int);
-            return self.protocol_op(call, &protocol, args, move |this, mut ops| {
-                this.len_of(&owned, &arg, ops.swap_remove(0))
-            });
+            let arg = arg.clone();
+            return self.protocol_unary(
+                call,
+                &protocol,
+                (operand, Rep::Int),
+                move |this, call, v| this.len_of(call, &arg, v),
+            );
         }
         self.len_of(call, arg, operand)
     }

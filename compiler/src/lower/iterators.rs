@@ -197,10 +197,9 @@ impl<'a> Lowering<'a, '_> {
             .ok_or_else(|| unsupported(call, "an iterator of this type"))?;
         let value = self.expr(node)?;
         if let Some(protocol) = self.protocol_value(&value, node) {
-            let (owned, node) = (call.clone(), node.clone());
-            let args = (vec![value], 0, ret);
-            return self.protocol_op(call, &protocol, args, move |this, mut ops| {
-                this.iter_value(&owned, &node, ops.swap_remove(0), ret)
+            let node = node.clone();
+            return self.protocol_unary(call, &protocol, (value, ret), move |this, call, v| {
+                this.iter_value(call, &node, v, ret)
             });
         }
         self.iter_value(call, node, value, ret)
@@ -338,15 +337,15 @@ impl<'a> Lowering<'a, '_> {
         hinted: bool,
     ) -> Result<Expr, Error> {
         let ret = Rep::Object(self.prelude_class_named("iterators", "Iter"));
-        let owned = node.clone();
-        let args = (vec![value], 0, ret);
-        self.protocol_op(node, &protocol, args, move |this, mut ops| {
-            let object = ops.swap_remove(0);
-            match hinted {
-                true => this.iter_hinted(&owned, object, site),
-                false => this.iter_from(&owned, object, site),
-            }
-        })
+        self.protocol_unary(
+            node,
+            &protocol,
+            (value, ret),
+            move |this, node, object| match hinted {
+                true => this.iter_hinted(node, object, site),
+                false => this.iter_from(node, object, site),
+            },
+        )
     }
 
     /// The iterator of the prelude over `it`, what the `__iter__` of
@@ -524,10 +523,8 @@ impl<'a> Lowering<'a, '_> {
         if let Some(protocol) = self.protocol_value(&value, it) {
             let ret = rep_of(call.func.as_ref(), expr_shape(self.model(), call))?;
             let next = |value| {
-                let owned = call.clone();
-                let args = (vec![value], 0, ret);
-                self.protocol_op(call, &protocol, args, move |this, mut ops| {
-                    this.next_of(&owned, ops.swap_remove(0), ret)
+                self.protocol_unary(call, &protocol, (value, ret), move |this, call, v| {
+                    this.next_of(call, v, ret)
                 })
             };
             return match default {

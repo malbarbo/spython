@@ -2771,13 +2771,9 @@ impl<'a> Lowering<'a, '_> {
             let ret = self
                 .value_rep(expr_shape(self.model(), u))
                 .ok_or_else(|| unsupported(u, "a value of this type"))?;
-            let owned = u.clone();
-            return self.protocol_op(
-                u,
-                &protocol,
-                (vec![lowered], 0, ret),
-                move |this, mut operands| this.unary_on(&owned, operands.remove(0)),
-            );
+            return self.protocol_unary(u, &protocol, (lowered, ret), |this, u, operand| {
+                this.unary_on(u, operand)
+            });
         }
         match u.op {
             ast::UnaryOp::USub => {
