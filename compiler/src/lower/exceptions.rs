@@ -60,10 +60,11 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The copy of the class of `exceptions.py` that stands for `class`, a
-    /// class of the builtins, and `None` when `exceptions.py` has no class
-    /// of its name.
+    /// class of the builtins or a class that a module of the prelude imports
+    /// from `exceptions.py`, and `None` when `exceptions.py` has no class of
+    /// its name.
     pub(super) fn exception_copy(&self, class: &CheckerClass) -> Option<ClassId> {
-        if !is_builtins(self.model().db(), class.file) {
+        if !is_builtins(self.model().db(), class.file) && !self.is_exceptions_file(class.file) {
             return None;
         }
         self.exception_named(&class.name)
