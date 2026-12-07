@@ -13,7 +13,7 @@ use super::special::is_not_implemented;
 use super::{HeldNode, Lowering, Substitute, dict_part, func_params, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{ArithOp, ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
+use crate::ir::{ArithOp, Binding, ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
 
 /// The modules that a program may import. No import runs code in the
 /// compiled program.
@@ -1175,7 +1175,7 @@ impl<'a> Lowering<'a, '_> {
                 if let Some(class) = self.class_named(exc)
                     && self.is_program_exception(class) =>
             {
-                Raised::Class(self.class_check(exc, class)?, class)
+                Raised::Class(self.name_check(Binding::Class(class), exc)?, class)
             }
             // A class value, which a call may give too.
             _ if let Some(found) = self.class_value_of(exc)

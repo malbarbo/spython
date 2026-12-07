@@ -818,17 +818,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
-    /// `value`, which runs after `expr`, the read of the attribute `attr`
+    /// The statements that check `expr`, the read of the attribute `attr`
     /// of `module` in an annotation or in the value of a type.
-    pub(super) fn after_module_type(
+    pub(super) fn module_type_check(
         &self,
         expr: &ast::Expr,
         attr: &ast::ExprAttribute,
         module: ModuleId,
-        value: Expr,
-    ) -> Result<Expr, Error> {
+    ) -> Result<Vec<Stmt>, Error> {
         if let Some(class) = self.class_named(expr) {
-            return self.after(Binding::Class(class), expr, value);
+            return self.name_check(Binding::Class(class), expr);
         }
         let name = attr.attr.as_str();
         let Some(var) = self.type_form_of(&self.origin_of(self.module_unit(module), name)) else {
@@ -837,7 +836,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 "this attribute of a module in an annotation",
             ));
         };
-        self.after(Binding::Global(var), expr, value)
+        self.name_check(Binding::Global(var), expr)
     }
 
     /// The class or the function of `module` that `expr`, the read of

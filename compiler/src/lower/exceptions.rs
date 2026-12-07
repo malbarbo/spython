@@ -11,7 +11,9 @@ use super::class::{Method, generated_call, param, widen};
 use super::{HeldNode, Lowering, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{ClassId, Expr, FuncId, Link, LogicOp, Place, Raising, Rep, Site, Stmt, VarId};
+use crate::ir::{
+    Binding, ClassId, Expr, FuncId, Link, LogicOp, Place, Raising, Rep, Site, Stmt, VarId,
+};
 
 impl<'a> Lowering<'a, '_> {
     /// What the emitter needs of `exceptions.py` to raise an exception of
@@ -302,7 +304,7 @@ impl<'a> Lowering<'a, '_> {
                     let target = (self.class_named(class))
                         .filter(|target| self.is_program_exception(*target))
                         .ok_or_else(refused)?;
-                    reads.extend(self.class_check(class, target)?);
+                    reads.extend(self.name_check(Binding::Class(target), class)?);
                     target
                 }
             };

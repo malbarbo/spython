@@ -2796,8 +2796,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         {
             let id = (self.class_named(base))
                 .ok_or_else(|| unsupported(base, "a base with two `class` statements"))?;
-            let read = self.after(Binding::Class(id), base, Expr::None)?;
-            stmts.push(Stmt::Expr(read));
+            stmts.extend(self.name_check(Binding::Class(id), base)?);
         }
         if !body.is_empty() {
             let func = self.reserve(Vec::new(), Rep::None);
@@ -3179,15 +3178,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Stmt, Error> {
         let (var, rep) = self.own_attribute(attr, class)?;
         let value = self.coerced(attr, value, rep)?;
-        let value = match self.read_check(Binding::Class(class), &*attr.value)? {
+        let checks = self.name_check(Binding::Class(class), &*attr.value)?;
+        let value = if checks.is_empty() {
+            value
+        } else {
             // CPython reads the class after the value.
-            Some(_) => {
-                let mut stmts = Vec::new();
-                let held = self.hold(&mut stmts, value);
-                let value = self.after(Binding::Class(class), &*attr.value, read(held))?;
-                Expr::block(stmts, value)
-            }
-            None => value,
+            let mut stmts = Vec::new();
+            let held = self.hold(&mut stmts, value);
+            stmts.extend(checks);
+            Expr::block(stmts, read(held))
         };
         Ok(Stmt::Assign {
             targets: vec![Place::Global(var)],
@@ -6401,8 +6400,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 read => {
                     let attr = read.as_attribute_expr().expect("a read through a module");
                     let module = self.module_of(&attr.value).expect("a module");
-                    let read = self.after_module_type(read, attr, module, Expr::None)?;
-                    reads.push(Stmt::Expr(read));
+                    reads.extend(self.module_type_check(read, attr, module)?);
                     continue;
                 }
             };
@@ -6416,10 +6414,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 return Err(unsupported(name, "a module in an annotation"));
             }
             if let Some((binding, _)) = local {
-                let read = self.after(binding, name, Expr::None)?;
-                if !matches!(read, Expr::None) {
-                    reads.push(Stmt::Expr(read));
-                }
+                reads.extend(self.name_check(binding, name)?);
                 continue;
             }
             // `Self` in a protocol has the type of the protocol, but CPython
@@ -6449,10 +6444,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .map(Binding::Global),
             };
             match binding {
-                Some(binding) if in_function => {
-                    let read = self.after(binding, name, Expr::None)?;
-                    reads.push(Stmt::Expr(read));
-                }
+                Some(binding) if in_function => reads.extend(self.name_check(binding, name)?),
                 _ => return Err(unsupported(name, what)),
             }
         }

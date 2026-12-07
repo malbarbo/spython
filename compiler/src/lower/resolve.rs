@@ -173,10 +173,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(Some((binding, check)))
     }
 
-    /// The statements that check `read`, which gives `class`, and none when
-    /// the read always has a value.
-    pub(super) fn class_check(&self, read: &ast::Expr, class: ClassId) -> Result<Vec<Stmt>, Error> {
-        Ok(match self.after(Binding::Class(class), read, Expr::None)? {
+    /// The statements that check `read`, the name of what `binding` binds,
+    /// and none when the read always has a value.
+    pub(super) fn name_check<'e>(
+        &self,
+        binding: Binding,
+        read: impl Into<ast::ExprRef<'e>>,
+    ) -> Result<Vec<Stmt>, Error> {
+        Ok(match self.after(binding, read, Expr::None)? {
             Expr::None => Vec::new(),
             read => vec![Stmt::Expr(read)],
         })
@@ -199,13 +203,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if !self.is_alias(read) {
             return Ok(Vec::new());
         }
-        let value = match read {
-            ast::Expr::Name(name) if let Some(var) = self.type_form(name) => {
-                self.after(Binding::Global(var), name, Expr::None)?
-            }
-            _ => self.expr(read)?,
-        };
-        Ok(match value {
+        if let ast::Expr::Name(name) = read
+            && let Some(var) = self.type_form(name)
+        {
+            return self.name_check(Binding::Global(var), name);
+        }
+        Ok(match self.expr(read)? {
             Expr::None | Expr::Load { check: None, .. } => Vec::new(),
             read => vec![Stmt::Expr(read)],
         })
