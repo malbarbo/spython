@@ -1457,3 +1457,28 @@ fn a_call_of_a_function_with_star_args_goes_to_a_copy_for_its_shape() {
         "#},
     );
 }
+
+#[test]
+fn a_call_in_a_function_finds_a_function_with_args_after_its_def() {
+    same_as_cpython(
+        "a_call_in_a_function_finds_a_function_with_args_after_its_def",
+        indoc! {"
+            def g() -> None:
+                print(count(1, 'a'))
+
+
+            try:
+                g()
+            except NameError as e:
+                print(e)
+
+
+            def count(*xs: object) -> int:
+                return len(xs) if len(xs) < 3 else 1 + count(1, 'b')
+
+
+            g()
+            print(count(1, 2, 3))
+        "},
+    );
+}

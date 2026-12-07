@@ -619,8 +619,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let value = |_, arg: &ast::Expr| self.expr(arg);
         let (args, order, rest) = self.each_argument(call, sig, bindings, &value, false, true)?;
         let rest = rest.expect("a function with *args");
-        let value = self.call_with_rest(call, (&|| Ok(func), sig), (args, order), rest, check)?;
-        self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)))
+        let value = self.call_with_rest(call, (&|| Ok(func), sig), (args, order), rest)?;
+        let value = self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)))?;
+        // The `def` binds the function, and not the copy.
+        Ok(match check {
+            Some(check) => Expr::After {
+                binding: Binding::Func(func),
+                check,
+                value: Box::new(value),
+            },
+            None => value,
+        })
     }
 
     /// The call of the function of `sig`, which `func` gives, with `args`, where `order`
@@ -635,7 +644,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (func, sig): (&dyn Fn() -> Result<FuncId, Error>, &Sig<'a, 'db>),
         (args, order): (Vec<Expr>, Vec<u32>),
         (rest, range): (usize, Range<usize>),
-        check: Option<Check>,
     ) -> Result<Expr, Error> {
         // `None` has no value of the wasm for a parameter of its own.
         let args: Vec<Expr> = (args.into_iter().enumerate())
@@ -682,7 +690,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             order,
             rep: sig.ret,
             site: self.call_site(func, call),
-            check,
+            check: None,
         })
     }
 
@@ -780,7 +788,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let (args, order, rest) = self.each_argument(call, &sig, None, &value, false, true)?;
         let rest = rest.expect("print with *values");
-        self.call_with_rest(call, (&func, &sig), (args, order), rest, None)
+        self.call_with_rest(call, (&func, &sig), (args, order), rest)
     }
 
     /// `call` of `print` with a `*xs`, through `func`, the `print` of the
