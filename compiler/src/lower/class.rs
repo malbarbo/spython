@@ -44,8 +44,8 @@ use crate::cpython::dataclasses::{
 };
 use crate::cpython::{Class, names};
 use crate::ir::{
-    Binding, ClassId, CmpOp, Expr, Func, FuncId, Literal, LogicOp, Place, Rep, Site, Stmt,
-    UserClass, VarId,
+    Binding, ClassId, CmpOp, Expr, Func, FuncId, Literal, LogicOp, ModuleId, Place, Rep, Site,
+    Stmt, UserClass, VarId,
 };
 
 /// The classes of the module.
@@ -574,7 +574,7 @@ pub(super) struct Declared<'a, 'db> {
     /// The file of `statement`.
     pub unit: Option<&'a Unit<'a, 'db>>,
     /// `true` when the program asks which globals got a value first.
-    pub ordered: bool,
+    pub ordered: Option<ModuleId>,
     pub kind: Kind,
     /// The class that the class extends, of the program or of the prelude.
     pub base: Option<ClassId>,
@@ -683,7 +683,7 @@ impl Declared<'_, '_> {
         Declared {
             statement: None,
             unit: None,
-            ordered: false,
+            ordered: None,
             kind,
             base: None,
             init_escapes: false,

@@ -57,8 +57,8 @@ use ty_python_semantic::{Db, HasType, SemanticModel};
 use crate::cpython::traceback::{self, FileLines};
 use crate::ir::{
     ArrayId, ArrayType, Binding, Capture, ClassId, Expr, Func, FuncId, FuncType, FuncTypeId,
-    Identity, Import, ImportId, Place, Program, Raising, Rep, Site, SiteFrame, Stmt, ValueKind,
-    Var, VarId,
+    Identity, Import, ImportId, ModuleId, Place, Program, Raising, Rep, Site, SiteFrame, Stmt,
+    ValueKind, Var, VarId,
 };
 use crate::{Docstring, Error, Options, Unsupported};
 use capture::Captures;
@@ -664,6 +664,8 @@ struct Lowering<'a, 'db> {
 /// The names that the code of a module of the program binds.
 #[derive(Default)]
 struct Namespace {
+    /// The module that the names are in.
+    module: ModuleId,
     vars: HashMap<String, VarId>,
     /// The function that each name binds, the last one for a name with
     /// more than one `def`.
@@ -733,7 +735,7 @@ impl Vars {
         self.list.push(Var {
             rep,
             flagged: false,
-            ordered: false,
+            ordered: None,
             cell: false,
             hidden: true,
         });
@@ -830,9 +832,8 @@ struct FuncTypes {
 struct Funcs<'a, 'db> {
     ids: HashMap<DefId, FuncId>,
     sigs: Vec<Sig<'a, 'db>>,
-    /// Whether the program asks which globals got a value first, by the id
-    /// of the function.
-    ordered: Vec<bool>,
+    /// [`Func::ordered`] of each function, by its id.
+    ordered: Vec<Option<ModuleId>>,
     /// Whether a call of the function may raise, by the id of the function.
     raises: Vec<bool>,
 }
@@ -854,7 +855,7 @@ impl<'a, 'db> Funcs<'a, 'db> {
     fn add_generated(&mut self, sig: Sig<'a, 'db>, raises: bool) -> FuncId {
         let id = FuncId::new(self.sigs.len());
         self.sigs.push(sig);
-        self.ordered.push(false);
+        self.ordered.push(None);
         self.raises.push(raises);
         id
     }
@@ -1944,7 +1945,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             None => {
                 let mut imports = self.imports.borrow_mut();
                 let id = ImportId::new(imports.len());
-                imports.push(Import { ordered: false });
+                imports.push(Import { ordered: None });
                 names.imports.insert(name.to_owned(), (id, imported));
             }
         }
@@ -2595,7 +2596,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .map(|(rep, hidden)| Var {
                 rep: *rep,
                 flagged: false,
-                ordered: false,
+                ordered: None,
                 cell: false,
                 hidden,
             })

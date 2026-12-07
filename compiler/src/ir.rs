@@ -156,6 +156,10 @@ id! {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct VarId(u32);
 
+/// A module of the program.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct ModuleId(u32);
+
 /// A variable of the module or of the function that runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Place {
@@ -168,9 +172,10 @@ pub(crate) struct Var {
     /// `true` when the program asks whether the variable has a value, as in
     /// a read that may come before the first assignment.
     pub flagged: bool,
-    /// `true` when the program asks which globals got a value first. Only a
-    /// flagged variable of the module is ordered.
-    pub ordered: bool,
+    /// The module of the variable when the program asks which globals of
+    /// the module got a value first. Only a flagged variable of a module is
+    /// ordered.
+    pub ordered: Option<ModuleId>,
     /// `true` for a variable of a function that a function inside it
     /// captures, when the variable may change after the capture or may
     /// have no value at the capture. The variable lives in a cell that the
@@ -190,8 +195,8 @@ pub(crate) struct FuncId(u32);
 pub(crate) struct ImportId(u32);
 
 pub(crate) struct Import {
-    /// `true` when the program asks which globals got a value first.
-    pub ordered: bool,
+    /// As [`Var::ordered`].
+    pub ordered: Option<ModuleId>,
 }
 
 /// A class of the module.
@@ -199,8 +204,8 @@ pub(crate) struct Import {
 pub(crate) struct ClassId(u32);
 
 pub(crate) struct UserClass {
-    /// `true` when the program asks which globals got a value first.
-    pub ordered: bool,
+    /// As [`Var::ordered`].
+    pub ordered: Option<ModuleId>,
     /// The class that the class extends, whose id may be greater. The
     /// fields of the base are the first fields of the class.
     pub base: Option<ClassId>,
@@ -295,8 +300,8 @@ pub(crate) struct Func {
     /// parameter of the other one may be of a class that this one's
     /// descends from.
     pub alias: Option<FuncId>,
-    /// `true` when the program asks which globals got a value first.
-    pub ordered: bool,
+    /// As [`Var::ordered`].
+    pub ordered: Option<ModuleId>,
     /// `false` for a function of the prelude, which has no frame in a
     /// traceback, as a builtin of CPython has none. Its code has no site,
     /// and an exception that it raises has the site of the call.
@@ -355,7 +360,7 @@ impl Func {
             captures: Vec::new(),
             kind: ValueKind::Plain,
             alias: None,
-            ordered: false,
+            ordered: None,
             frame,
             params: u32::try_from(params).expect("fewer than 2^32 parameters"),
             vars,
@@ -1334,6 +1339,8 @@ pub(crate) struct Limit {
     pub max: u32,
     /// The candidates that the frame always has.
     pub always: u32,
+    /// The module of the frame, whose globals count.
+    pub module: ModuleId,
     /// How many times each global with a value counts. The frame of the
     /// module lists its globals twice.
     pub globals: u32,

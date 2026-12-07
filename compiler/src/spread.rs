@@ -304,7 +304,7 @@ fn tuple_vars(
     (vars.iter().enumerate())
         .map(|(i, var)| {
             let class = tuple_class(classes, var.rep)?;
-            let free = !var.flagged && !var.cell && !var.ordered && i >= params;
+            let free = !var.flagged && !var.cell && var.ordered.is_none() && i >= params;
             (free && keep(var)).then(|| Candidate {
                 reads: Reads::default(),
                 given: widest(classes, class),
@@ -414,7 +414,7 @@ fn split(
                 vars.push(Var {
                     rep,
                     flagged: false,
-                    ordered: false,
+                    ordered: None,
                     cell: false,
                     hidden: true,
                 });

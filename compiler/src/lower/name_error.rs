@@ -8,7 +8,7 @@ use ruff_python_ast as ast;
 use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::cpython::{names, suggest};
-use crate::ir::{Binding, ClassId, Expr, Group, Limit, NameError, Place, Rep, VarId};
+use crate::ir::{Binding, ClassId, Expr, Group, Limit, ModuleId, NameError, Place, Rep, VarId};
 
 impl<'a> Lowering<'a, '_> {
     /// The `NameError` of `name` in the frame that the lowering is in, with
@@ -126,6 +126,7 @@ impl<'a> Lowering<'a, '_> {
         let limit = (most >= suggest::MAX_CANDIDATE_ITEMS).then(|| Limit {
             max: count(suggest::MAX_CANDIDATE_ITEMS),
             always: count(params + factor * names::MODULE_GLOBALS.len() + names::BUILTINS.len()),
+            module: names.module,
             globals: count(factor),
             locals: locals.iter().skip(params).map(|(id, _)| *id).collect(),
         });
@@ -206,7 +207,7 @@ impl<'a> Lowering<'a, '_> {
             },
         };
 
-        let mut flag = |binding: Binding, ordered: bool| match binding {
+        let mut flag = |binding: Binding, ordered: Option<ModuleId>| match binding {
             Binding::Local(id) => {
                 if let Some(scope) = scope.as_mut() {
                     scope.vars.get_mut(id).flagged = true;
@@ -215,45 +216,44 @@ impl<'a> Lowering<'a, '_> {
             Binding::Global(id) => {
                 let var = vars.get_mut(id);
                 var.flagged = true;
-                var.ordered |= ordered;
+                var.ordered = var.ordered.or(ordered);
             }
             Binding::Func(id) => {
-                *funcs
-                    .ordered
-                    .get_mut(id.index())
-                    .expect("a function of the module") |= ordered;
+                let order = (funcs.ordered.get_mut(id.index())).expect("a function of the module");
+                *order = order.or(ordered);
             }
             Binding::Import(id) => {
-                imports
-                    .get_mut(id.index())
-                    .expect("an import of the program")
-                    .ordered |= ordered;
+                let import = (imports.get_mut(id.index())).expect("an import of the program");
+                import.ordered = import.ordered.or(ordered);
             }
-            Binding::Class(id) => classes.get_mut(id).ordered |= ordered,
+            Binding::Class(id) => {
+                let class = classes.get_mut(id);
+                class.ordered = class.ordered.or(ordered);
+            }
             // A cell tells whether its variable has a value.
             Binding::Capture(_) => {}
         };
-        // The number of globals with a value is the number of ordered
-        // globals with a value.
+        // The number of globals of the module with a value is the number of
+        // its ordered globals with a value.
         let all_ordered = limit.is_some();
         if all_ordered {
             for (binding, _) in &globals {
-                flag(*binding, true);
+                flag(*binding, Some(names.module));
             }
         }
         for local in limit.iter().flat_map(|limit| &limit.locals) {
-            flag(*local, false);
+            flag(*local, None);
         }
         for group in &groups {
             for (local, _) in &group.locals {
-                flag(*local, false);
+                flag(*local, None);
             }
             for (binding, _) in &group.globals {
-                flag(*binding, group.globals.len() > 1);
+                flag(*binding, (group.globals.len() > 1).then_some(names.module));
             }
         }
         if let Some(binding) = self_attr {
-            flag(binding, false);
+            flag(binding, None);
         }
         // An object of a subclass may have a field that the class of `self`
         // lacks, and a field without a value hides no attribute of the class.

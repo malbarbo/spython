@@ -6,15 +6,16 @@ pub(crate) mod module;
 mod repr;
 mod runtime;
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use wasm_encoder::{BlockType, ConstExpr, ValType};
 
 use crate::cpython::{Class, Message, RANGE_STEP_ZERO, RECURSION_ERROR};
 use crate::ir::{
     Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncTypeId, ImportId,
-    Link, LogicOp, MinMaxOp, NameError, Place, Program, Rep, Site, Spread, Stmt, Tolerance,
-    Undefined, ValueKind, VarId,
+    Link, LogicOp, MinMaxOp, ModuleId, NameError, Place, Program, Rep, Site, Spread, Stmt,
+    Tolerance, Undefined, ValueKind, VarId,
 };
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TypeIdx};
 use repr::{OpenTry, Reprs, Types};
@@ -187,14 +188,25 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
         .iter()
         .map(|_| m.global(ValType::I32, &ConstExpr::i32_const(0)))
         .collect();
-    let ordered = program.vars.iter().any(|var| var.ordered)
-        || program.funcs.iter().any(|func| func.ordered)
-        || program.imports.iter().any(|import| import.ordered)
-        || program.classes.iter().any(|class| class.ordered);
-    let order = ordered.then(|| m.global(ValType::I32, &ConstExpr::i32_const(0)));
-    // A global that loses its value leaves a count below the last place.
-    let count = (ordered && unbinds_ordered(program))
-        .then(|| m.global(ValType::I32, &ConstExpr::i32_const(0)));
+    let ordered: BTreeSet<ModuleId> = (program.vars.iter().map(|var| var.ordered))
+        .chain(program.funcs.iter().map(|func| func.ordered))
+        .chain(program.imports.iter().map(|import| import.ordered))
+        .chain(program.classes.iter().map(|class| class.ordered))
+        .flatten()
+        .collect();
+    let unbinds = if ordered.is_empty() {
+        BTreeSet::new()
+    } else {
+        unbinds_ordered(program)
+    };
+    let orders = (ordered.into_iter())
+        .map(|module| {
+            let mut counter = || m.global(ValType::I32, &ConstExpr::i32_const(0));
+            let last = counter();
+            let count = unbinds.contains(&module).then(counter);
+            (module, Order { last, count })
+        })
+        .collect();
     let mut f = FuncState::new(0);
     let site = f.local(ValType::I32);
     let mut e = Emitter {
@@ -206,8 +218,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
         funcs,
         imports,
         classes,
-        order,
-        count,
+        orders,
         values: HashMap::new(),
         closure_of,
         code: Code {
@@ -265,14 +276,8 @@ struct Emitter<'a> {
     /// The global that is not 0 once the `class` statement has run, for
     /// each class.
     classes: Vec<GlobalIdx>,
-    /// The number of bindings of an ordered global without a value, which
-    /// gives the place of each binding among the ordered globals, when the
-    /// program has an ordered global.
-    order: Option<GlobalIdx>,
-    /// The number of ordered globals with a value, when the program takes
-    /// the value of an ordered global. [`Self::order`] counts them
-    /// otherwise.
-    count: Option<GlobalIdx>,
+    /// The order of the globals of each module with an ordered global.
+    orders: BTreeMap<ModuleId, Order>,
     /// The global of the value of each function with
     /// [`Func::value`] that the program reads.
     values: HashMap<FuncId, GlobalIdx>,
@@ -280,6 +285,18 @@ struct Emitter<'a> {
     /// the id of the function.
     closure_of: Vec<Option<usize>>,
     code: Code,
+}
+
+/// The counters of the ordered globals of a module.
+#[derive(Clone, Copy)]
+struct Order {
+    /// The number of bindings of an ordered global without a value, which
+    /// gives the place of each binding among the ordered globals.
+    last: GlobalIdx,
+    /// The number of ordered globals with a value, when the program takes
+    /// the value of one, which leaves the number below the last place.
+    /// [`Self::last`] counts them otherwise.
+    count: Option<GlobalIdx>,
 }
 
 /// The state of the code that the emitter is in, the module or a function.
@@ -894,8 +911,8 @@ impl<'a> Emitter<'a> {
                 let Some(defined) = self.global_slots(var).defined else {
                     return;
                 };
-                if self.var(place).ordered {
-                    let count = self.count.expect("a count of the ordered globals");
+                if let Some(module) = self.var(place).ordered {
+                    let count = (self.order(module).count).expect("a count of the ordered globals");
                     f.ins().global_get(defined);
                     f.if_(BlockType::Empty);
                     f.ins()
@@ -1166,24 +1183,29 @@ impl<'a> Emitter<'a> {
         }
     }
 
+    /// The counters of `module`, which has an ordered global.
+    fn order(&self, module: ModuleId) -> Order {
+        *(self.orders.get(&module)).expect("an ordered global has an order")
+    }
+
     /// Sets the flag `defined` of a global that gets a value. The flag of
     /// an ordered global keeps the place of its first binding.
-    fn define_global(&mut self, f: &mut FuncState, defined: GlobalIdx, ordered: bool) {
-        if !ordered {
+    fn define_global(&mut self, f: &mut FuncState, defined: GlobalIdx, ordered: Option<ModuleId>) {
+        let Some(module) = ordered else {
             f.ins().i32_const(1).global_set(defined);
             return;
-        }
-        let order = self.order.expect("an ordered global has an order");
+        };
+        let Order { last, count } = self.order(module);
         f.ins().global_get(defined).i32_eqz();
         f.if_(BlockType::Empty);
         f.ins()
-            .global_get(order)
+            .global_get(last)
             .i32_const(1)
             .i32_add()
-            .global_set(order)
-            .global_get(order)
+            .global_set(last)
+            .global_get(last)
             .global_set(defined);
-        if let Some(count) = self.count {
+        if let Some(count) = count {
             f.ins()
                 .global_get(count)
                 .i32_const(1)
@@ -1339,9 +1361,9 @@ impl<'a> Emitter<'a> {
         }
         if let Some(limit) = &error.limit {
             f.ins().i32_const(count(limit.always));
-            if let Some(order) = self.count.or(self.order) {
+            if let Some(order) = self.orders.get(&limit.module) {
                 f.ins()
-                    .global_get(order)
+                    .global_get(order.count.unwrap_or(order.last))
                     .i32_const(count(limit.globals))
                     .i32_mul()
                     .i32_add();
@@ -2704,22 +2726,29 @@ impl<'a> Emitter<'a> {
     }
 }
 
-/// Returns `true` if the program takes the value of an ordered global,
-/// `false` otherwise.
-fn unbinds_ordered(program: &Program) -> bool {
-    let unbinds = |stmt: &Stmt| match stmt {
-        Stmt::Bound {
+/// The modules with an ordered global that loses its value in the program.
+fn unbinds_ordered(program: &Program) -> BTreeSet<ModuleId> {
+    let modules = RefCell::new(BTreeSet::new());
+    // The search has to see every statement, so no statement ends it.
+    let visit = |stmt: &Stmt| {
+        if let Stmt::Bound {
             place: Place::Global(var),
             ..
         }
-        | Stmt::Unbind(Place::Global(var)) => {
-            program.vars.get(var.index()).is_some_and(|var| var.ordered)
+        | Stmt::Unbind(Place::Global(var)) = stmt
+        {
+            let var = program.vars.get(var.index());
+            (modules.borrow_mut()).extend(var.and_then(|var| var.ordered));
         }
-        _ => false,
+        false
     };
-    any_stmt(&program.body, &unbinds)
-        || (program.tests.as_deref()).is_some_and(|tests| any_stmt(tests, &unbinds))
-        || (program.funcs.iter()).any(|func| any_stmt(&func.body, &unbinds))
+    let bodies = (program.funcs.iter().map(|func| &func.body))
+        .chain([&program.body])
+        .chain(&program.tests);
+    for body in bodies {
+        any_stmt(body, &visit);
+    }
+    modules.into_inner()
 }
 
 /// Returns `true` if `pred` accepts a statement of `body`, directly or in a
