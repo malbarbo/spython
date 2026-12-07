@@ -284,13 +284,33 @@ impl<'a> Lowering<'a, '_> {
     /// `type_`, the read of a class or a tuple of them. The reads run
     /// before the first test.
     fn except_test(&self, type_: &ast::Expr) -> Result<Expr, Error> {
-        let names = match type_ {
-            ast::Expr::Tuple(tuple) => tuple.elts.iter().collect(),
-            _ => vec![type_],
+        let (classes, reads) = self.except_classes(type_)?;
+        let test = (classes.into_iter())
+            .map(|class| self.instance_of_class(class))
+            .reduce(|any, test| Expr::logic(LogicOp::Or, any, test))
+            .expect("an except with a class");
+        if reads.is_empty() {
+            return Ok(test);
+        }
+        // A read that raises would take the place of an exception of a
+        // limit, which ends the program.
+        let reads = Stmt::If {
+            cond: self.instance_of_class(self.exception_class(Class::Limit)),
+            then: vec![Stmt::Reraise],
+            else_: reads,
         };
-        let mut tests = Vec::new();
+        Ok(Expr::block(vec![reads], test))
+    }
+
+    /// The classes of `type_`, the read of a class or a tuple of them, with
+    /// the statements that check the reads.
+    pub(super) fn except_classes(
+        &self,
+        type_: &ast::Expr,
+    ) -> Result<(Vec<ClassId>, Vec<Stmt>), Error> {
+        let mut classes = Vec::new();
         let mut reads = Vec::new();
-        for class in names {
+        for class in except_reads(type_) {
             let refused = || unsupported(class, "an except of this class");
             let Some(Shape::Class(id)) = expr_shape(self.model(), class) else {
                 return Err(refused());
@@ -308,22 +328,9 @@ impl<'a> Lowering<'a, '_> {
                     target
                 }
             };
-            tests.push(self.instance_of_class(target));
+            classes.push(target);
         }
-        let test = (tests.into_iter())
-            .reduce(|any, test| Expr::logic(LogicOp::Or, any, test))
-            .expect("an except with a class");
-        if reads.is_empty() {
-            return Ok(test);
-        }
-        // A read that raises would take the place of an exception of a
-        // limit, which ends the program.
-        let reads = Stmt::If {
-            cond: self.instance_of_class(self.exception_class(Class::Limit)),
-            then: vec![Stmt::Reraise],
-            else_: reads,
-        };
-        Ok(Expr::block(vec![reads], test))
+        Ok((classes, reads))
     }
 
     /// Whether the exception of the handler is an object of `class`.
@@ -917,4 +924,13 @@ pub(super) fn set_cause(stmts: &mut Vec<Stmt>, exception: (Place, Rep), value: E
             value: Expr::Bool(true),
         },
     ]);
+}
+
+/// The read of each class of `type_`, the read of a class or a tuple of
+/// them, as an `except` has.
+pub(super) fn except_reads(type_: &ast::Expr) -> &[ast::Expr] {
+    match type_ {
+        ast::Expr::Tuple(tuple) => &tuple.elts,
+        _ => std::slice::from_ref(type_),
+    }
 }
