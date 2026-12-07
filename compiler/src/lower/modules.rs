@@ -311,7 +311,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             if let Some((package, name)) = self.package_of(unit) {
                 let names = self.module_unit(package).names.borrow();
                 let (id, _) = names.imports.get(name).expect("a declared submodule");
-                body.push(Stmt::Import(vec![*id]));
+                body.push(Stmt::Import(*id));
             }
             let func = Func::new(true, 0, Vec::new(), Rep::None, body);
             self.lowered.borrow_mut().insert(load.func.index(), func);
@@ -357,7 +357,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             _ => {
                 let names = self.namespace().borrow();
                 let (id, _) = names.imports.get(name).expect("a declared import");
-                Stmt::Import(vec![*id])
+                Stmt::Import(*id)
             }
         }
     }

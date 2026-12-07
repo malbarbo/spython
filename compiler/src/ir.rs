@@ -421,8 +421,8 @@ pub(crate) enum Stmt {
     },
     /// The `def` of the function, from which on a call finds it.
     Def(FuncId),
-    /// The import of each name, from which on a read finds it.
-    Import(Vec<ImportId>),
+    /// The import of a name, from which on a read finds it.
+    Import(ImportId),
     /// Adds a number to the count of the frames that the limit of the
     /// recursion tests.
     AddDepth(i32),

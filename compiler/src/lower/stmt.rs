@@ -83,6 +83,7 @@ impl<'a> Lowering<'a, '_> {
                 {
                     lowered.extend(self.import_from(i, module)?);
                 }
+                ast::Stmt::ImportFrom(i) => lowered.extend(self.import_library(i)?),
                 // Each target of `a = b = value` may need its own conversion
                 // of the value, and so its own assignment.
                 ast::Stmt::Assign(a)
@@ -391,49 +392,6 @@ impl<'a> Lowering<'a, '_> {
                         self.site(a.test.range()),
                     )],
                 }))
-            }
-            ast::Stmt::ImportFrom(i) => {
-                let module = i.module.as_ref().map(|module| module.as_str());
-                let Some(module) = module.filter(|module| i.level == 0 && MODULES.contains(module))
-                else {
-                    return Err(unsupported(stmt, "an import from this module"));
-                };
-                if let Some(alias) = i.names.iter().find(|alias| alias.name.as_str() == "*") {
-                    return Err(unsupported(alias, "an import of every name"));
-                }
-                // The compiler reads `Enum`, `IntEnum`, `StrEnum`, `Flag`,
-                // `IntFlag`, `auto`, `unique`, `dataclass`, `field`, `KW_ONLY`, `InitVar` and
-                // `NamedTuple` in the form of a class alone, the other names
-                // of `typing` in an annotation or at their use, and every name
-                // of `math` at its use.
-                let known = |name: &str| match module {
-                    "enum" => [
-                        "Enum", "IntEnum", "StrEnum", "Flag", "IntFlag", "auto", "unique",
-                    ]
-                    .contains(&name),
-                    "dataclasses" => {
-                        ["dataclass", "field", "KW_ONLY", "InitVar", "replace"].contains(&name)
-                    }
-                    "typing" => {
-                        ANNOTATION_NAMES.contains(&name)
-                            || [
-                                "NamedTuple",
-                                "NewType",
-                                "Protocol",
-                                "TypedDict",
-                                "assert_never",
-                                "final",
-                                "overload",
-                                "override",
-                            ]
-                            .contains(&name)
-                    }
-                    _ => true,
-                };
-                if let Some(alias) = i.names.iter().find(|alias| !known(alias.name.as_str())) {
-                    return Err(unsupported(alias, "an import of this name"));
-                }
-                Ok(Some(self.import_names(&i.names)))
             }
             // CPython deletes each target in order, after the targets
             // before it.
@@ -1076,26 +1034,50 @@ impl<'a> Lowering<'a, '_> {
         Ok(lowered)
     }
 
-    /// The `from` import of the names of `aliases`, which the function or the
-    /// module declares.
-    fn import_names(&self, aliases: &[ast::Alias]) -> Stmt {
-        if self.scope.borrow().is_some() {
-            let binds = (aliases.iter())
-                .map(|alias| self.bind_import(imported_name(alias)))
-                .collect();
-            return Stmt::Expr(Expr::block(binds, Expr::None));
+    /// The statement `i`, a `from` import from a module of the library.
+    fn import_library(&self, i: &ast::StmtImportFrom) -> Result<Vec<Stmt>, Error> {
+        let module = i.module.as_ref().map(|module| module.as_str());
+        let Some(module) = module.filter(|module| i.level == 0 && MODULES.contains(module)) else {
+            return Err(unsupported(i, "an import from this module"));
+        };
+        if let Some(alias) = i.names.iter().find(|alias| alias.name.as_str() == "*") {
+            return Err(unsupported(alias, "an import of every name"));
         }
-        let names = self.namespace().borrow();
-        let ids = aliases
-            .iter()
-            .map(|alias| {
-                let (id, _) = (names.imports)
-                    .get(imported_name(alias))
-                    .expect("a declared import");
-                *id
-            })
-            .collect();
-        Stmt::Import(ids)
+        // The compiler reads `Enum`, `IntEnum`, `StrEnum`, `Flag`,
+        // `IntFlag`, `auto`, `unique`, `dataclass`, `field`, `KW_ONLY`,
+        // `InitVar` and `NamedTuple` in the form of a class alone, the other
+        // names of `typing` in an annotation or at their use, and every name
+        // of `math` at its use.
+        let known = |name: &str| match module {
+            "enum" => [
+                "Enum", "IntEnum", "StrEnum", "Flag", "IntFlag", "auto", "unique",
+            ]
+            .contains(&name),
+            "dataclasses" => {
+                ["dataclass", "field", "KW_ONLY", "InitVar", "replace"].contains(&name)
+            }
+            "typing" => {
+                ANNOTATION_NAMES.contains(&name)
+                    || [
+                        "NamedTuple",
+                        "NewType",
+                        "Protocol",
+                        "TypedDict",
+                        "assert_never",
+                        "final",
+                        "overload",
+                        "override",
+                    ]
+                    .contains(&name)
+            }
+            _ => true,
+        };
+        if let Some(alias) = i.names.iter().find(|alias| !known(alias.name.as_str())) {
+            return Err(unsupported(alias, "an import of this name"));
+        }
+        Ok((i.names.iter())
+            .map(|alias| self.bind_import(imported_name(alias)))
+            .collect())
     }
 
     /// `raise E`, `raise E(...)`, `raise c` and `raise e`, where `E` is a

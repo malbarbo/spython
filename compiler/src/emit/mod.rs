@@ -554,17 +554,15 @@ impl<'a> Emitter<'a> {
                 let ordered = self.program_func(*func).ordered;
                 self.define_global(f, defined, ordered);
             }
-            Stmt::Import(ids) => {
-                for id in ids {
-                    let defined = self.import_slot(*id);
-                    let ordered = self
-                        .program
-                        .imports
-                        .get(id.index())
-                        .expect("an import of the program")
-                        .ordered;
-                    self.define_global(f, defined, ordered);
-                }
+            Stmt::Import(id) => {
+                let defined = self.import_slot(*id);
+                let ordered = self
+                    .program
+                    .imports
+                    .get(id.index())
+                    .expect("an import of the program")
+                    .ordered;
+                self.define_global(f, defined, ordered);
             }
             Stmt::AddDepth(delta) => self.reprs.add_depth(f, *delta),
             Stmt::Class(id) => {
