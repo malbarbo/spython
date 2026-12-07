@@ -1357,7 +1357,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.declare_submodules();
         each(&mut |bindings| {
             for (name, alias, from) in &bindings.imports {
-                self.declare_import(name, alias, *from, &modules)?;
+                self.declare_import(name, alias, *from)?;
+            }
+            Ok(())
+        })?;
+        each(&mut |bindings| {
+            for (name, alias, from) in &bindings.imports {
+                self.follow_import(name, alias, *from)?;
             }
             Ok(())
         })?;
@@ -2149,29 +2155,45 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// Declares `name`, which `alias` imports in the module, in the
-    /// statement `from` for a `from` import. `modules` are the modules of
-    /// the program. The suggestion of a `NameError` would need the
-    /// attributes of a `self` that an import binds.
+    /// statement `from` for a `from` import. The first import of a name
+    /// tells what it stands for. The suggestion of a `NameError` would need
+    /// the attributes of a `self` that an import binds.
     fn declare_import(
         &self,
         name: &str,
         alias: &ast::Alias,
         from: Option<&ast::StmtImportFrom>,
-        modules: &[(&'a Unit<'a, 'db>, Bindings<'a>)],
     ) -> Result<(), Error> {
         if name == "self" {
             return Err(unsupported(alias, "an import that binds self"));
         }
-        let imported = self.imported(alias, from, modules)?;
+        let imported = self.imported(alias, from)?;
         let names = self.namespace();
-        let declared = match names.borrow().imports.get(name) {
-            Some((_, declared)) if *declared != imported => {
-                return Err(unsupported(alias, "a name of two imports"));
-            }
-            declared => declared.is_some(),
-        };
-        if !declared {
+        if !names.borrow().imports.contains_key(name) {
             self.add_import(names, name, imported);
+        }
+        Ok(())
+    }
+
+    /// Gives `name`, which `alias` imports, what it stands for in the module
+    /// that defines it, once each module has its imports. Every import of
+    /// the name has to give the same.
+    fn follow_import(
+        &self,
+        name: &str,
+        alias: &ast::Alias,
+        from: Option<&ast::StmtImportFrom>,
+    ) -> Result<(), Error> {
+        let names = self.namespace();
+        let declared = (names.borrow().imports.get(name))
+            .map(|(_, declared)| declared.clone())
+            .expect("a declared import");
+        let found = self.followed(alias, self.imported(alias, from)?)?;
+        if self.followed(alias, declared)? != found {
+            return Err(unsupported(alias, "a name of two imports"));
+        }
+        if let Some((_, declared)) = names.borrow_mut().imports.get_mut(name) {
+            *declared = found;
         }
         Ok(())
     }

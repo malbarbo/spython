@@ -396,21 +396,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         alias: &ast::Alias,
         from: Option<&ast::StmtImportFrom>,
     ) -> Result<Option<Imported>, Error> {
-        let imported = self.imported(alias, from, &[])?;
-        let Imported::Name { module, name } = &imported else {
-            return Ok(Some(imported));
-        };
-        let unit = self.module_unit(*module);
-        let imported = match unit.names.borrow().imports.get(name) {
-            Some((_, Imported::Library { .. })) => {
-                return Err(unsupported(
-                    alias,
-                    "an import of a name that a module imports",
-                ));
-            }
-            Some((_, imported)) => imported.clone(),
-            None => imported.clone(),
-        };
+        let imported = self.followed(alias, self.imported(alias, from)?)?;
         let Imported::Name { module, name } = &imported else {
             return Ok(Some(imported));
         };
@@ -422,78 +408,80 @@ impl<'a, 'db> Lowering<'a, 'db> {
         })
     }
 
-    /// What `alias` imports, in the statement `from` for a `from` import. A
-    /// name that a module of `modules` imports from another one is the name
-    /// of the module that defines it.
+    /// What `alias` imports, in the statement `from` for a `from` import.
+    /// The module that a name comes from may import it from another one,
+    /// which [`Self::followed`] finds.
     pub(super) fn imported(
         &self,
         alias: &ast::Alias,
         from: Option<&ast::StmtImportFrom>,
-        modules: &[(&'a Unit<'a, 'db>, Bindings<'a>)],
     ) -> Result<Imported, Error> {
-        let mut next = (self.unit.get(), alias, from);
-        let mut seen = Vec::new();
+        let name = alias.name.as_str();
+        let Some(from) = from else {
+            // `import a.b` binds `a`.
+            let name = match alias.asname {
+                Some(_) => name,
+                None => imported_name(alias),
+            };
+            return Ok(match self.program_module(name) {
+                Some(module) => Imported::Module(module),
+                None => Imported::Library {
+                    module: name.to_owned(),
+                    member: None,
+                },
+            });
+        };
+        let unit = self.unit.get();
+        let Some(module) = self.source_of(unit, from) else {
+            let module = from_module(unit.model, from)
+                .ok_or_else(|| unsupported(from, "an import from this module"))?;
+            return Ok(Imported::Library {
+                module: module.as_str().to_owned(),
+                member: Some(name.to_owned()),
+            });
+        };
+        if name == "*" {
+            return Err(unsupported(alias, "an import of every name"));
+        }
+        Ok(match self.submodule(module, name) {
+            Some(module) => Imported::Module(module),
+            None => Imported::Name {
+                module,
+                name: name.to_owned(),
+            },
+        })
+    }
+
+    /// `imported`, which `alias` imports, or what the module that defines it
+    /// has, when the module that it comes from imports it.
+    pub(super) fn followed(
+        &self,
+        alias: &ast::Alias,
+        imported: Imported,
+    ) -> Result<Imported, Error> {
+        let mut seen = vec![imported];
         loop {
-            let (unit, found, from) = next;
-            let name = found.name.as_str();
-            let Some(from) = from else {
-                // `import a.b` binds `a`.
-                let name = match found.asname {
-                    Some(_) => name,
-                    None => imported_name(found),
-                };
-                return match self.program_module(name) {
-                    Some(module) => Ok(Imported::Module(module)),
-                    None if seen.is_empty() => Ok(Imported::Library {
-                        module: name.to_owned(),
-                        member: None,
-                    }),
-                    None => Err(unsupported(
+            let last = seen.last().expect("an import");
+            let Imported::Name { module, name } = last else {
+                return Ok(last.clone());
+            };
+            let next = match self.module_unit(*module).names.borrow().imports.get(name) {
+                None => return Ok(last.clone()),
+                Some((_, Imported::Library { .. })) => {
+                    return Err(unsupported(
                         alias,
                         "an import of a name that a module imports",
-                    )),
-                };
+                    ));
+                }
+                Some((_, next)) => next.clone(),
             };
-            let Some(module) = self.source_of(unit, from) else {
-                return match from_module(unit.model, from) {
-                    Some(module) if seen.is_empty() => Ok(Imported::Library {
-                        module: module.as_str().to_owned(),
-                        member: Some(name.to_owned()),
-                    }),
-                    None if seen.is_empty() => Err(unsupported(from, "an import from this module")),
-                    _ => Err(unsupported(
-                        alias,
-                        "an import of a name that a module imports",
-                    )),
-                };
-            };
-            if name == "*" {
-                return Err(unsupported(alias, "an import of every name"));
-            }
-            if let Some(module) = self.submodule(module, name) {
-                return Ok(Imported::Module(module));
-            }
-            if seen.contains(&(module, name)) {
+            if seen.contains(&next) {
                 return Err(unsupported(
                     alias,
                     "an import of a name that no module defines",
                 ));
             }
-            seen.push((module, name));
-            let source = modules.get(module.index()).and_then(|(unit, bindings)| {
-                let mut imports = bindings.imports.iter();
-                let (_, alias, from) = imports.find(|(bound, ..)| *bound == name)?;
-                Some((*unit, *alias, *from))
-            });
-            match source {
-                Some(source) => next = source,
-                None => {
-                    return Ok(Imported::Name {
-                        module,
-                        name: name.to_owned(),
-                    });
-                }
-            }
+            seen.push(next);
         }
     }
 
