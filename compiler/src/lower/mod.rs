@@ -1632,16 +1632,23 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     targets.into_iter().map(|(_, shape)| shape).collect(),
                 )),
             },
-            None => match expr_shape(self.model(), iter)? {
-                // The iteration of a value of a flag gives members of its
-                // class.
-                Shape::Instance(class, _) | Shape::EnumMember(class, _)
-                    if self.flag_of(iter).is_some() =>
-                {
-                    Some(Shape::Instance(class, Vec::new()))
-                }
-                _ => self.item_shape(self.tuple_shape(iter)?),
-            },
+            None => self.iterated_shape(iter),
+        }
+    }
+
+    /// The type of the items that the iteration of `iter` gives.
+    fn iterated_shape(&self, iter: &ast::Expr) -> Option<Shape> {
+        match expr_shape(self.model(), iter)? {
+            // The iteration of a value of a flag gives members of its
+            // class.
+            Shape::Instance(class, _) | Shape::EnumMember(class, _)
+                if self.flag_of(iter).is_some() =>
+            {
+                Some(Shape::Instance(class, Vec::new()))
+            }
+            // Only the class of an `Enum` is an iterable, of its members.
+            Shape::Class(class) => Some(Shape::Instance(class, Vec::new())),
+            _ => self.item_shape(self.tuple_shape(iter)?),
         }
     }
 
