@@ -9067,3 +9067,44 @@ fn a_function_assigns_an_attribute_of_a_class_that_it_imports() {
         ],
     );
 }
+
+#[test]
+fn a_private_name_of_a_module_outside_the_classes() {
+    same_as_cpython_files(
+        "a_private_name_of_a_module_outside_the_classes",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import m
+
+
+                    class C:
+                        def __init__(self) -> None:
+                            self.__x = 4
+
+                        def get(self) -> int:
+                            return self.__x
+
+
+                    def f() -> int:
+                        import m as k
+                        return k.__x + m.__f()
+
+
+                    print(m.__x, f(), C().get())
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    __x = 3
+
+
+                    def __f() -> int:
+                        return 1
+                "},
+            ),
+        ],
+    );
+}

@@ -236,13 +236,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// Checks `attr`, a private attribute in the code of `class`, or in the
-    /// code outside the classes, where CPython finds no such attribute.
+    /// code outside the classes, where CPython keeps the name `__x`, which
+    /// only a module has.
     fn check_read(
         &self,
         class: Option<&ast::StmtClassDef>,
         attr: &ast::ExprAttribute,
     ) -> Result<(), Error> {
         let shape = expr_shape(self.model(), &*attr.value);
+        if class.is_none() && matches!(shape, Some(Shape::Module(_))) {
+            return Ok(());
+        }
         let reads_own = |def: &ast::StmtClassDef| {
             let object = match shape? {
                 Shape::Class(class) | Shape::SubclassOf(class) => {
