@@ -201,7 +201,7 @@ impl<'a> Lowering<'a, '_> {
                 rep,
                 check: None,
             };
-            return self.narrowed_name(name, load);
+            return self.narrowed(name, load);
         }
         if self.local_import(id).is_some() {
             self.refuse_type(name)?;
@@ -209,7 +209,7 @@ impl<'a> Lowering<'a, '_> {
             return Ok(value.expect("a name of an import"));
         }
         if let Some(capture) = self.captured(name)? {
-            return self.narrowed_name(name, capture);
+            return self.narrowed(name, capture);
         }
         // `cls` in the copy of a `classmethod` for a class is the class.
         if let Some(class) = self.class_of_cls(name) {
@@ -230,7 +230,7 @@ impl<'a> Lowering<'a, '_> {
                 rep,
                 check: self.local_check(name, var)?,
             };
-            return self.narrowed_name(name, load);
+            return self.narrowed(name, load);
         }
         // `module_names` refuses a module that assigns it, so it always has
         // the name of the module.
@@ -262,10 +262,7 @@ impl<'a> Lowering<'a, '_> {
             check,
         };
         if self.namespace().borrow().copied.contains(id) {
-            if !self.may_narrow(rep) {
-                return Ok(load);
-            }
-            return self.checked_variable(&ast::Expr::Name(name.clone()), load);
+            return self.checked_variable(name, load);
         }
         // A call between the test of the value and the read may assign a
         // global that a function declares.
@@ -275,7 +272,7 @@ impl<'a> Lowering<'a, '_> {
             if rep == Rep::Uniform {
                 return self.narrowed_place(name, load, "the global", name.range());
             }
-            let narrowed = self.narrowed_name(name, load)?;
+            let narrowed = self.narrowed(name, load)?;
             if narrowed.rep() != rep {
                 return Err(unsupported(
                     name,
@@ -284,7 +281,7 @@ impl<'a> Lowering<'a, '_> {
             }
             return Ok(narrowed);
         }
-        self.narrowed_name(name, load)
+        self.narrowed(name, load)
     }
 
     /// Refuses `name`, read as a value, when it gives a type other than a
@@ -346,15 +343,6 @@ impl<'a> Lowering<'a, '_> {
             site: self.site(name.range()),
             error,
         }))
-    }
-
-    /// [`Self::narrowed`] of the read `name`, which builds the node of the
-    /// read only for a union.
-    fn narrowed_name(&self, name: &ast::ExprName, load: Expr) -> Result<Expr, Error> {
-        if !self.may_narrow(load.rep()) {
-            return Ok(load);
-        }
-        self.narrowed(&ast::Expr::Name(name.clone()), load)
     }
 
     /// Returns `true` if the checker may give a narrower type to a value
