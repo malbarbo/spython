@@ -149,6 +149,7 @@ id! {
     VarId, "variables";
     FuncId, "functions";
     ImportId, "imports";
+    ModuleId, "modules";
     ClassId, "classes";
     ArrayId, "types of arrays";
     FuncTypeId, "types of functions";
@@ -159,7 +160,7 @@ id! {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct VarId(u32);
 
-/// A module of the program.
+/// A module of the program. The default is the main one.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct ModuleId(u32);
 
@@ -422,6 +423,9 @@ pub(crate) enum Stmt {
     Def(FuncId),
     /// The import of each name, from which on a read finds it.
     Import(Vec<ImportId>),
+    /// Adds a number to the count of the frames that the limit of the
+    /// recursion tests.
+    AddDepth(i32),
     /// The `class` statement, from which on a read finds the class.
     Class(ClassId),
     /// The value has the rep of the result of the function. A bare
@@ -2019,6 +2023,7 @@ impl Stmt {
             Stmt::Copy { .. }
             | Stmt::Def(_)
             | Stmt::Import(_)
+            | Stmt::AddDepth(_)
             | Stmt::Class(_)
             | Stmt::Break
             | Stmt::Continue

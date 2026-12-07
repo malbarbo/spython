@@ -21,9 +21,11 @@ use crate::ir::{ArithOp, ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
 /// compiled program.
 const MODULES: [&str; 4] = ["math", "enum", "dataclasses", "typing"];
 
-/// The modules of [`MODULES`] that a program imports with `from` alone,
-/// for a name that only an annotation reads.
-const FROM_ONLY: [&str; 1] = ["typing"];
+/// Returns `true` if `module` is a module of the library that a program may
+/// import, `false` otherwise.
+pub(super) fn is_library(module: &str) -> bool {
+    MODULES.contains(&module)
+}
 
 /// The names of `typing` that the program reads in an annotation alone.
 const ANNOTATION_NAMES: [&str; 23] = [
@@ -86,6 +88,7 @@ impl<'a> Lowering<'a, '_> {
             match stmt {
                 ast::Stmt::For(f) => lowered.extend(self.for_(f)?),
                 ast::Stmt::With(w) => lowered.extend(self.with_(w)?),
+                ast::Stmt::Import(i) => lowered.extend(self.import_modules(i)?),
                 // Each target of `a = b = value` may need its own conversion
                 // of the value, and so its own assignment.
                 ast::Stmt::Assign(a)
@@ -389,15 +392,6 @@ impl<'a> Lowering<'a, '_> {
                     )],
                 }))
             }
-            ast::Stmt::Import(i) => {
-                if let Some(alias) = i.names.iter().find(|alias| {
-                    let name = alias.name.as_str();
-                    !MODULES.contains(&name) || FROM_ONLY.contains(&name)
-                }) {
-                    return Err(unsupported(alias, "an import of this module"));
-                }
-                self.import(stmt, &i.names, false)
-            }
             ast::Stmt::ImportFrom(i) => {
                 let module = i.module.as_ref().map(|module| module.as_str());
                 let Some(module) = module.filter(|module| i.level == 0 && MODULES.contains(module))
@@ -439,7 +433,7 @@ impl<'a> Lowering<'a, '_> {
                 if let Some(alias) = i.names.iter().find(|alias| !known(alias.name.as_str())) {
                     return Err(unsupported(alias, "an import of this name"));
                 }
-                self.import(stmt, &i.names, true)
+                self.import_names(stmt, &i.names)
             }
             // CPython deletes each target in order, after the targets
             // before it.
@@ -1080,12 +1074,12 @@ impl<'a> Lowering<'a, '_> {
         Ok(lowered)
     }
 
-    /// The import of the names of `aliases`, which the module declares.
-    fn import(
+    /// The `from` import of the names of `aliases`, which the module
+    /// declares.
+    fn import_names(
         &self,
         stmt: &ast::Stmt,
         aliases: &[ast::Alias],
-        from: bool,
     ) -> Result<Option<Stmt>, Error> {
         if self.scope.borrow().is_some() {
             return Err(unsupported(stmt, "an import in a function"));
@@ -1095,7 +1089,7 @@ impl<'a> Lowering<'a, '_> {
             .iter()
             .map(|alias| {
                 let (id, _) = (names.imports)
-                    .get(imported_name(alias, from))
+                    .get(imported_name(alias, true))
                     .expect("a declared import");
                 *id
             })

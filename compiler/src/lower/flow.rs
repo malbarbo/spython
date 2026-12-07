@@ -684,3 +684,23 @@ impl<'a> Visitor<'a> for Uses<'a> {
         walk_pattern(self, pattern);
     }
 }
+
+/// Returns `true` if the code of `suite`, a module, annotates a name,
+/// `false` otherwise.
+pub(super) fn has_annotation(suite: &[ast::Stmt]) -> bool {
+    struct Annotation(bool);
+    impl<'a> Visitor<'a> for Annotation {
+        fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
+            match stmt {
+                ast::Stmt::AnnAssign(_) => self.0 = true,
+                ast::Stmt::FunctionDef(_) | ast::Stmt::ClassDef(_) => {}
+                stmt => walk_stmt(self, stmt),
+            }
+        }
+
+        fn visit_expr(&mut self, _: &'a ast::Expr) {}
+    }
+    let mut annotation = Annotation(false);
+    annotation.visit_body(suite);
+    annotation.0
+}

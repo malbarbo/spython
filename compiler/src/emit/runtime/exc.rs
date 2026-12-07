@@ -823,7 +823,8 @@ impl Exceptions {
         self.add_depth(f, -1);
     }
 
-    fn add_depth(&self, f: &mut FuncState, delta: i32) {
+    /// Adds `delta` to the number of the frames.
+    pub fn add_depth(&self, f: &mut FuncState, delta: i32) {
         f.ins()
             .global_get(self.depth)
             .i32_const(delta)

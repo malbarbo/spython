@@ -566,6 +566,7 @@ impl<'a> Emitter<'a> {
                     self.define_global(f, defined, ordered);
                 }
             }
+            Stmt::AddDepth(delta) => self.reprs.add_depth(f, *delta),
             Stmt::Class(id) => {
                 let defined = self.class_slot(*id);
                 let ordered = self

@@ -227,6 +227,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// object. The protocols of a module come before its classes.
     pub(super) fn check_class_object(&self, def: &ast::StmtClassDef) -> Result<(), Error> {
         let protocols = self.protocols.borrow();
+        // The checker compares a class and a protocol of one file.
+        if (protocols.iter()).any(|p| p.unit.file != self.unit.get().file) {
+            return Err(unsupported(def, "a class and a Protocol of two modules"));
+        }
         if let Some(protocol) =
             (protocols.iter()).find(|p| class_object_satisfies(self.model(), def, p.def))
         {

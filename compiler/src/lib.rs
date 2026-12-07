@@ -98,10 +98,20 @@ impl Default for Options {
     }
 }
 
-/// The module of the program in `file`, which the checker has accepted.
-/// A traceback names the file by `path`.
-pub fn compile(db: &dyn Db, file: File, path: &str, options: Options) -> Result<Module, Error> {
-    module(lower::lower(db, file, path, None, options)?)
+/// The main file of a program.
+#[derive(Debug, Clone, Copy)]
+pub struct MainFile<'a> {
+    pub file: File,
+    /// The path that a traceback shows for the file.
+    pub path: &'a str,
+    /// The directory of the file, absolute and without symbolic links,
+    /// where CPython looks for the modules of the program.
+    pub dir: &'a str,
+}
+
+/// The module of the program of `main`, which the checker has accepted.
+pub fn compile(db: &dyn Db, main: MainFile, options: Options) -> Result<Module, Error> {
+    module(lower::lower(db, main, None, options)?)
 }
 
 /// A docstring of a file that has doctests. The checker of spython writes
@@ -131,15 +141,13 @@ pub struct Example {
     pub exc_msg: Option<String>,
 }
 
-/// The module that runs the doctests of the program in `file`, as the
-/// `test` command of spython runs them. `file` has a function for each of
-/// `docstrings`, and a traceback names it by `path`. `copies` holds the
-/// variables of the module where `file` copies a name of the module for the
-/// examples. With `verbose`, the report has the examples that pass too.
+/// The module that runs the doctests of the program of `main`, as the
+/// `test` command of spython runs them. The file has a function for each of
+/// `docstrings`. `copies` holds the variables of the module where the file
+/// copies a name of the module for the examples. With `verbose`, the report has the examples that pass too.
 pub fn compile_tests(
     db: &dyn Db,
-    file: File,
-    path: &str,
+    main: MainFile,
     docstrings: &[Docstring],
     copies: &[String],
     verbose: bool,
@@ -147,8 +155,7 @@ pub fn compile_tests(
 ) -> Result<Module, Error> {
     module(lower::lower(
         db,
-        file,
-        path,
+        main,
         Some((docstrings, copies, verbose)),
         options,
     )?)

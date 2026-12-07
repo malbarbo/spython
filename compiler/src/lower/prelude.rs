@@ -2095,13 +2095,12 @@ mod tests {
         let Ok(checked) = check_source(source, Level::Full, false) else {
             panic!("the checker rejects the program");
         };
-        match crate::lower::lower(
-            &checked.db,
-            checked.file,
-            "test.py",
-            None,
-            crate::Options::default(),
-        ) {
+        let main = crate::MainFile {
+            file: checked.file,
+            path: "test.py",
+            dir: "",
+        };
+        match crate::lower::lower(&checked.db, main, None, crate::Options::default()) {
             Ok(program) => program,
             Err(error) => panic!("{error:?}"),
         }

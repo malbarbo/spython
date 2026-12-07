@@ -1,5 +1,5 @@
 //! The `NameError` and the `UnboundLocalError` of a name without a value,
-//! with the suggestion of CPython.
+//! and the `AttributeError` of a module, with the suggestion of CPython.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -10,7 +10,7 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::call::is_builtins;
 use super::class::param;
-use super::{Lowering, Scope, read, unsupported};
+use super::{Lowering, Scope, Unit, read, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names, suggest};
 use crate::ir::{
@@ -53,6 +53,7 @@ impl<'a> Lowering<'a, '_> {
         if self.in_doctest() {
             return Ok(name_error(base, None));
         }
+        let first_globals = self.unit.get().first_globals();
         let mut scope = self.scope.borrow_mut();
         let names = self.namespace().borrow();
         let mut vars = self.vars.borrow_mut();
@@ -96,42 +97,13 @@ impl<'a> Lowering<'a, '_> {
                 .chain(captures)
                 .collect()
         });
-        // The names that the checker adds for the doctests are not names of
-        // the program.
-        let globals: Vec<(Binding, String)> = names
-            .var_names()
-            .into_iter()
-            .map(|(id, global)| (Binding::Global(id), global.to_owned()))
-            .chain(names.funcs.iter().map(|(func, id)| {
-                // A name with more than one `def` has a value once its
-                // global has one.
-                let binding = match names.redefined.get(func) {
-                    Some((current, _)) => Binding::Global(*current),
-                    None => Binding::Func(*id),
-                };
-                (binding, func.clone())
-            }))
-            .filter(|(_, name)| !name.starts_with(RESERVED_PREFIX))
-            .chain(
-                names
-                    .imports
-                    .iter()
-                    .map(|(name, (id, _))| (Binding::Import(*id), name.clone())),
-            )
-            // The first `class` of a name runs before the others, since a
-            // class in an `if` or a `while` is unsupported, so the name has
-            // a value once the first one has.
-            .chain(names.classes.iter().filter_map(|(name, classes)| {
-                Some((Binding::Class(*classes.first()?), name.clone()))
-            }))
-            .collect();
+        let globals = names.globals();
 
         // CPython lists the locals, the globals and the builtins, and the
         // frame of the module lists its globals as its locals too.
         let factor = if scope.is_some() { 1 } else { 2 };
-        let most = locals.len()
-            + factor * (names::MODULE_GLOBALS.len() + globals.len())
-            + names::BUILTINS.len();
+        let most =
+            locals.len() + factor * (first_globals.len() + globals.len()) + names::BUILTINS.len();
         let limited = most >= suggest::MAX_CANDIDATE_ITEMS;
 
         let mut by_distance: BTreeMap<usize, Group> = BTreeMap::new();
@@ -141,7 +113,7 @@ impl<'a> Lowering<'a, '_> {
             }
         }
         // The globals of the module come before the globals of the program.
-        for global in names::MODULE_GLOBALS {
+        for global in &first_globals {
             if let Some(group) = group_of(&mut by_distance, name, global) {
                 group.always.get_or_insert_with(|| (*global).to_owned());
             }
@@ -285,7 +257,7 @@ impl<'a> Lowering<'a, '_> {
             (None, None) => {}
         }
         if limited && !found(&steps) {
-            let mut always = factor * names::MODULE_GLOBALS.len() + names::BUILTINS.len();
+            let mut always = factor * first_globals.len() + names::BUILTINS.len();
             let mut tests = Vec::new();
             for (binding, local) in &locals {
                 match frame.bound(*binding, local) {
@@ -298,8 +270,8 @@ impl<'a> Lowering<'a, '_> {
             let left = suggest::MAX_CANDIDATE_ITEMS.saturating_sub(always);
             steps.push(Step::Limit {
                 max: i32::try_from(left.div_ceil(factor)).expect("a small limit"),
-                module: names.module,
-                locals: tests,
+                module: Some(names.module),
+                tests,
             });
         }
         for group in groups {
@@ -344,6 +316,67 @@ impl<'a> Lowering<'a, '_> {
         };
         let hint = self.hint(suggestion, captured, captures);
         Ok(name_error(base, hint))
+    }
+
+    /// The `AttributeError` with `text` for the attribute `name` of the
+    /// module `unit`, with the suggestion of CPython among the names of the
+    /// module.
+    pub(super) fn attribute_error(&self, unit: &Unit, name: &str, text: Expr) -> Hinted {
+        let error = |hint| Hinted {
+            class: Class::AttributeError,
+            text,
+            hint,
+        };
+        if self.in_doctest() {
+            return error(None);
+        }
+        // CPython leaves out the names with `_` for a name without it.
+        let listed = |candidate: &str| name.starts_with('_') || !candidate.starts_with('_');
+        let always = (unit.first_globals().into_iter())
+            .map(|global| (Test::Always, global.to_owned()))
+            .filter(|(_, global)| listed(global));
+        let globals: Vec<_> = (unit.names.borrow().globals().into_iter())
+            .filter(|(_, global)| listed(global))
+            .collect();
+        for (binding, _) in &globals {
+            if let Binding::Global(id) = binding {
+                self.vars.borrow_mut().get_mut(*id).flagged = true;
+            }
+        }
+        let globals = (globals.into_iter()).map(|(binding, name)| (Test::Binding(binding), name));
+        let candidates: Vec<_> = always.chain(globals).collect();
+        let mut steps = Vec::new();
+        if candidates.len() >= suggest::MAX_CANDIDATE_ITEMS {
+            let bound = |test: &Test| match test {
+                Test::Binding(binding) => Some(Test::Binding(*binding)),
+                _ => None,
+            };
+            let tests: Vec<_> = (candidates.iter())
+                .filter_map(|(test, _)| bound(test))
+                .collect();
+            let always = candidates.len() - tests.len();
+            steps.push(Step::Limit {
+                max: i32::try_from(suggest::MAX_CANDIDATE_ITEMS - always).expect("a small limit"),
+                module: None,
+                tests,
+            });
+        }
+        let mut near: Vec<_> = (candidates.into_iter())
+            .filter_map(|(test, candidate)| Some((distance(name, &candidate)?, candidate, test)))
+            .collect();
+        near.sort_by(|(a, x, _), (b, y, _)| (a, x).cmp(&(b, y)));
+        for (_, candidate, test) in near {
+            if found(&steps) {
+                break;
+            }
+            steps.push(Step::first(test, candidate));
+        }
+        let suggestion = Suggestion {
+            steps,
+            suggested: "'?".to_owned(),
+            otherwise: String::new(),
+        };
+        error(self.hint(suggestion, Vec::new(), Vec::new()))
     }
 
     /// The value of [`Hinted::hint`] for `suggestion`, whose tests read
@@ -572,12 +605,12 @@ enum Step {
     First { test: Test, name: String },
     /// Suggests the global that got a value first.
     Oldest(Vec<(Binding, String)>),
-    /// Ends the search when the globals of `module` and the names of
-    /// `locals` with a value are `max` or more.
+    /// Ends the search when the globals of `module` with a value and the
+    /// tests of `tests` that pass are `max` or more.
     Limit {
         max: i32,
-        module: ModuleId,
-        locals: Vec<Test>,
+        module: Option<ModuleId>,
+        tests: Vec<Test>,
     },
 }
 
@@ -664,13 +697,9 @@ impl Suggestion {
                         .collect();
                     body.push(when(compare(load(), CmpOp::Ne, Expr::Int(0)), found));
                 }
-                Step::Limit {
-                    max,
-                    module,
-                    locals,
-                } => {
-                    body.push(set(Expr::BoundGlobals(*module)));
-                    for test in locals {
+                Step::Limit { max, module, tests } => {
+                    body.push(set(module.map_or(Expr::Int(0), Expr::BoundGlobals)));
+                    for test in tests {
                         let more = Expr::Arith {
                             op: ArithOp::Add,
                             left: Box::new(load()),
@@ -879,7 +908,7 @@ pub(super) fn free_variable(name: &str) -> String {
 
 /// The prefix of the names that spython keeps for itself, which the checker
 /// rejects in a program.
-const RESERVED_PREFIX: &str = "__spython_";
+pub(super) const RESERVED_PREFIX: &str = "__spython_";
 
 #[cfg(test)]
 mod tests {

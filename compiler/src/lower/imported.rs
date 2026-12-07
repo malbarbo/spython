@@ -3,7 +3,7 @@
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextSize};
 
-use super::{Lowering, params_of, unsupported};
+use super::{Imported, Lowering, params_of, unsupported};
 use crate::Error;
 use crate::ir::{Binding, Expr, Stmt};
 
@@ -40,14 +40,16 @@ impl Lowering<'_, '_> {
         Some((imported, module, member))
     }
 
-    /// The module of the import that binds `name`, and the name in the
+    /// The module of the library of the import that binds `name`, and the name in the
     /// module that `name` reads, or `name.attr` with `attr`. `None` when
     /// they read no name of a module.
     pub(super) fn import_member(&self, name: &str, attr: Option<&str>) -> Option<(String, String)> {
         let (module, member) = {
             let names = self.namespace().borrow();
-            let (_, imported) = names.imports.get(name)?;
-            (imported.module.clone(), imported.member.clone())
+            let (_, Imported::Library { module, member }) = names.imports.get(name)? else {
+                return None;
+            };
+            (module.clone(), member.clone())
         };
         if self.binds_locally(name) {
             return None;

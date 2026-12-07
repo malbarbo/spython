@@ -6354,6 +6354,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         annotations: impl Iterator<Item = &'e ast::Expr>,
     ) -> Result<(), Error> {
         for name in annotations.flat_map(names_in) {
+            let id = name.id.as_str();
+            if self.namespace().borrow().program_import(id).is_some() {
+                return Err(unsupported(name, "a module in an annotation"));
+            }
             // `Self` in a protocol has the type of the protocol, but CPython
             // reads the name `Self` of `typing`.
             let is_class = self

@@ -245,6 +245,9 @@ impl<'a> Lowering<'a, '_> {
             },
             ast::Expr::BooleanLiteral(b) => Ok(Expr::Bool(b.value)),
             ast::Expr::NoneLiteral(_) => Ok(Expr::None),
+            ast::Expr::Attribute(attr) if let Some(module) = self.module_of(&attr.value) => {
+                self.module_attribute(expr, attr, module)
+            }
             ast::Expr::Name(_) | ast::Expr::Attribute(_) => match self.imported_member(expr) {
                 Some((imported, module, member)) if module == "math" => {
                     self.math_constant(expr, imported, &member)

@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 use engine::check::{TypeErrors, check_file_keeping_db, check_source};
 use engine::{Level, SpythonError};
 use ruff_db::diagnostic::Severity;
+use ruff_db::files::File;
+use ty_python_semantic::Db;
 
 mod classes;
 mod closures;
@@ -68,13 +70,12 @@ mod with;
 fn compile(source: &str, path: &Path) -> Result<compiler::Module, compiler::Error> {
     let path = path.to_str().expect("a path in utf-8");
     match check_source(source, Level::Full, false) {
-        Ok(checked) => compiler::compile(
+        Ok(checked) => compile_main(
             &checked.db,
-            checked.file,
-            path,
+            (checked.file, path, ""),
             compiler::Options::default(),
         ),
-        Err(errors) => compile_ignored(&errors, path),
+        Err(errors) => compile_ignored(&errors, path, ""),
     }
 }
 
@@ -82,14 +83,14 @@ fn compile(source: &str, path: &Path) -> Result<compiler::Module, compiler::Erro
 /// modules beside the file.
 fn compile_file(file: &Path) -> Result<compiler::Module, compiler::Error> {
     let path = file.to_str().expect("a path in utf-8");
+    let dir = program_dir(file);
     match check_file_keeping_db(file, Level::Full) {
-        Ok(checked) => compiler::compile(
+        Ok(checked) => compile_main(
             &checked.db,
-            checked.file,
-            path,
+            (checked.file, path, &dir),
             compiler::Options::default(),
         ),
-        Err(SpythonError::TypeErrors(errors)) => compile_ignored(&errors, path),
+        Err(SpythonError::TypeErrors(errors)) => compile_ignored(&errors, path, &dir),
         Err(_) => panic!("the checker cannot read {path}"),
     }
 }
@@ -100,7 +101,11 @@ fn compile_file(file: &Path) -> Result<compiler::Module, compiler::Error> {
 /// A test may hide an error of the checker with an ignore comment, to reach
 /// an error that the program raises when it runs, as a `NameError`. The
 /// checker rejects the comment itself, and only that error is let through.
-fn compile_ignored(errors: &TypeErrors, path: &str) -> Result<compiler::Module, compiler::Error> {
+fn compile_ignored(
+    errors: &TypeErrors,
+    path: &str,
+    dir: &str,
+) -> Result<compiler::Module, compiler::Error> {
     assert!(
         errors
             .diagnostics
@@ -110,7 +115,28 @@ fn compile_ignored(errors: &TypeErrors, path: &str) -> Result<compiler::Module, 
         "the checker rejects the program: {:?}",
         errors.diagnostics
     );
-    compiler::compile(&errors.db, errors.file, path, compiler::Options::default())
+    compile_main(
+        &errors.db,
+        (errors.file, path, dir),
+        compiler::Options::default(),
+    )
+}
+
+/// The module of the program whose main file has `path`, with the modules
+/// of the directory `dir`.
+fn compile_main(
+    db: &dyn Db,
+    (file, path, dir): (File, &str, &str),
+    options: compiler::Options,
+) -> Result<compiler::Module, compiler::Error> {
+    compiler::compile(db, compiler::MainFile { file, path, dir }, options)
+}
+
+/// The directory of `file` without symbolic links.
+fn program_dir(file: &Path) -> String {
+    let file = file.canonicalize().expect("a file on disk");
+    let dir = file.parent().and_then(Path::to_str);
+    dir.expect("a directory in utf-8").to_owned()
 }
 
 /// The path of a file for the test `name`. Tests run at the same time, so

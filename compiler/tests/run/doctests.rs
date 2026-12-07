@@ -30,8 +30,11 @@ pub(super) fn compile_tests(
     let path = path.to_str().expect("a path in utf-8");
     compiler::compile_tests(
         &program.db,
-        program.file,
-        path,
+        compiler::MainFile {
+            file: program.file,
+            path,
+            dir: "",
+        },
         &docstrings,
         &program.copies,
         verbose,

@@ -398,6 +398,27 @@ fn ok_simple() {
     assert_eq!(out, "3\n");
 }
 
+#[test]
+fn the_wasmgc_backend_names_the_imported_file_of_what_it_does_not_support() {
+    let dir = new_dir_with(
+        "wasmgc_unsupported_module",
+        &[
+            ("main.py", "import m\n"),
+            ("m.py", "x = 1\nprint(x, print)\n"),
+        ],
+    );
+    let (_, err, success) = run_spython_native(&["--backend=wasmgc", "main.py"], dir.path());
+    assert!(!success);
+    let m = dir.path().join("m.py").canonicalize().expect("the module");
+    assert_eq!(
+        err,
+        format!(
+            "spython: {}:2:10: the wasmgc backend does not support this builtin as a value\n",
+            m.display()
+        )
+    );
+}
+
 /// A Ctrl-C, which Python raises as `KeyboardInterrupt`, says so in a word,
 /// as a Stop on the page does, after what the program printed.
 #[test]

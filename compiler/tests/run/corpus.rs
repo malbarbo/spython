@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use engine::Level;
 
 use super::doctests::{docstrings, runner};
-use super::{deno, masked, python, wasmtime};
+use super::{compile_main, deno, masked, program_dir, python, wasmtime};
 
 /// Each program of the corpus that the checker accepts at the level of its
 /// chapter and the compiler covers prints what CPython prints, and exits as
@@ -217,8 +217,11 @@ fn tests_from_corpus(file: &Path) -> Outcome {
     each_mode(|options, mode| {
         let module = match compiler::compile_tests(
             &program.db,
-            program.file,
-            path,
+            compiler::MainFile {
+                file: program.file,
+                path,
+                dir: &program_dir(file),
+            },
             &docstrings,
             &program.copies,
             false,
@@ -261,9 +264,10 @@ pub(super) fn run_at(file: &Path, level: Level) -> Outcome {
         return Outcome::Rejected;
     };
     let path = file.to_str().expect("a path in utf-8");
+    let dir = program_dir(file);
     let theirs = OnceCell::new();
     each_mode(|options, mode| {
-        let module = match compiler::compile(&checked.db, checked.file, path, options) {
+        let module = match compile_main(&checked.db, (checked.file, path, &dir), options) {
             Ok(module) => module,
             Err(compiler::Error::Unsupported(_)) => return Outcome::Unsupported,
             Err(err) => panic!("{path}: {err:?}"),

@@ -24,6 +24,7 @@ mod iterators;
 mod late;
 mod math;
 mod module_names;
+mod modules;
 mod name_error;
 mod percent;
 mod prelude;
@@ -56,39 +57,41 @@ use ty_python_semantic::types::lowering::{
 };
 use ty_python_semantic::{Db, HasType, SemanticModel};
 
+use crate::cpython::names;
 use crate::cpython::traceback::{self, FileLines};
 use crate::ir::{
     ArrayId, ArrayType, Binding, Capture, ClassId, Expr, Func, FuncId, FuncType, FuncTypeId,
     Identity, Import, ImportId, ModuleId, Place, Program, Raising, Rep, Site, SiteFrame, Stmt,
     ValueKind, Var, VarId,
 };
-use crate::{Docstring, Error, Options, Unsupported};
+use crate::{Docstring, Error, MainFile, Options, Unsupported};
 use capture::Captures;
 use class::{Classes, MethodKind};
 use doctest::{DoctestScope, Tests};
-use flow::{Assigned, Bindings, Declared, always_returns, global_names, is_pattern, pattern_elts};
+use flow::{
+    Assigned, Bindings, Declared, always_returns, global_names, has_annotation, is_pattern,
+    pattern_elts,
+};
 use generator::may_stop;
-use name_error::{Suggestion, unbound_local};
+use name_error::{RESERVED_PREFIX, Suggestion, unbound_local};
 use special::{Op, Side};
 
-/// The program of `file`. With `tests`, the docstrings of the file and
+/// The program of `main`. With `tests`, the docstrings of the file and
 /// whether the report shows every example, the program runs the doctests
 /// after the body of the file.
 pub(crate) fn lower(
     db: &dyn Db,
-    file: File,
-    path: &str,
+    main: MainFile,
     tests: Option<(&[Docstring], &[String], bool)>,
     options: Options,
 ) -> Result<Program, Error> {
-    lower_program(db, file, path, tests, options).map_err(|error| error.in_file(path))
+    lower_program(db, main, tests, options).map_err(|error| error.in_file(main.path))
 }
 
 /// [`lower`], where an error in the main file may have no path.
 fn lower_program(
     db: &dyn Db,
-    file: File,
-    path: &str,
+    MainFile { file, path, dir }: MainFile,
     tests: Option<(&[Docstring], &[String], bool)>,
     options: Options,
 ) -> Result<Program, Error> {
@@ -98,7 +101,18 @@ fn lower_program(
         Some(_) => TESTED,
         None => MAIN,
     };
-    let unit = Unit::new(&main, path, Module::Program(name));
+    let sources = modules::sources(db, &main, path, dir)?;
+    let mut units = vec![Unit::new(&main, path, Module::Program(name))];
+    units.extend((sources.iter()).map(|source| {
+        let module = Module::Program(&source.name);
+        Unit::new(&source.loaded, &source.path, module)
+    }));
+    for (i, unit) in units.iter().enumerate() {
+        let mut names = unit.names.borrow_mut();
+        names.module = ModuleId::new(i);
+        (names.assigned).extend(global_names(unit.suite).into_iter().map(str::to_owned));
+    }
+    let unit = units.first().expect("the main file");
     let prelude: Vec<Unit> = prelude
         .iter()
         .map(|(name, loaded)| Unit::new(loaded, name, Module::Prelude(name)))
@@ -113,9 +127,10 @@ fn lower_program(
         errors: vars.add_unnamed(Rep::Int),
         outcome: vars.add_unnamed(Rep::Int),
     });
-    let stop_iteration = may_stop(&main.module.syntax().body);
+    let stop_iteration = units.iter().any(|unit| may_stop(unit.suite));
     let lowering = Lowering {
-        unit: Cell::new(&unit),
+        unit: Cell::new(unit),
+        units: &units,
         stop_iteration,
         tests,
         options,
@@ -179,14 +194,11 @@ fn lower_program(
         reads_classes: Cell::new(false),
         program_node: Cell::new(None),
     };
-    let suite = main.module.suite().as_slice();
-    unit.names
-        .borrow_mut()
-        .assigned
-        .extend(global_names(suite).into_iter().map(str::to_owned));
-    lowering.declare_program(&[&unit])?;
+    lowering.declare_program()?;
+    lowering.declare_loads();
     let mut raising = lowering.emitted_exceptions()?;
-    let body = lowering.body(suite)?;
+    let body = lowering.body(unit.suite)?;
+    lowering.lower_modules()?;
     let tests = match &lowering.tests {
         Some(_) => Some(lowering.tests_driver()?),
         None => None,
@@ -433,6 +445,17 @@ impl<'a, 'db> Unit<'a, 'db> {
         name
     }
 
+    /// The globals that CPython gives the module before its own, in order.
+    fn first_globals(&self) -> Vec<&'static str> {
+        if self.names.borrow().module == ModuleId::default() {
+            return names::MODULE_GLOBALS.to_vec();
+        }
+        let annotations = has_annotation(self.suite).then_some("__annotations__");
+        (names::IMPORTED_GLOBALS.iter().copied())
+            .chain(annotations)
+            .collect()
+    }
+
     /// `name`, a name of the module, after the name of the module.
     fn qualified(&self, name: &str) -> String {
         format!("{}.{name}", self.name())
@@ -559,6 +582,8 @@ enum Substitute {
 struct Lowering<'a, 'db> {
     /// The file of the code that the lowering is in.
     unit: Cell<&'a Unit<'a, 'db>>,
+    /// The modules of the program by their [`ModuleId`], the main one first.
+    units: &'a [Unit<'a, 'db>],
     /// The doctests of a program that tests its file.
     tests: Option<Tests<'a>>,
     options: Options,
@@ -735,6 +760,8 @@ struct Lowering<'a, 'db> {
 struct Namespace {
     /// The module that the names are in.
     module: ModuleId,
+    /// How the program loads the module, and `None` for the main one.
+    load: Option<modules::Load>,
     vars: HashMap<String, VarId>,
     /// The function that each name binds, the last one for a name with
     /// more than one `def`.
@@ -760,6 +787,10 @@ struct Namespace {
     /// the global. The value is `true` for a `TypedDict`, whose call makes
     /// a `dict`.
     type_forms: HashMap<String, bool>,
+    /// The types that [`Lowering::note_type`] found for the values of each
+    /// variable, and `None` for one whose rep does not tell its values
+    /// apart.
+    types: HashMap<String, Option<Vec<Shape>>>,
 }
 
 impl Namespace {
@@ -772,6 +803,46 @@ impl Namespace {
             .collect();
         names.sort_by_key(|(id, _)| id.index());
         names
+    }
+
+    /// The globals that the code of the module binds, with their names.
+    fn globals(&self) -> Vec<(Binding, String)> {
+        // The names that the checker adds for the doctests are not names of
+        // the program.
+        self.var_names()
+            .into_iter()
+            .map(|(id, global)| (Binding::Global(id), global.to_owned()))
+            .chain(self.funcs.iter().map(|(func, id)| {
+                // A name with more than one `def` has a value once its
+                // global has one.
+                let binding = match self.redefined.get(func) {
+                    Some((current, _)) => Binding::Global(*current),
+                    None => Binding::Func(*id),
+                };
+                (binding, func.clone())
+            }))
+            .filter(|(_, name)| !name.starts_with(RESERVED_PREFIX))
+            .chain(
+                self.imports
+                    .iter()
+                    .map(|(name, (id, _))| (Binding::Import(*id), name.clone())),
+            )
+            // The first `class` of a name runs before the others, since a
+            // class in an `if` or a `while` is unsupported, so the name has
+            // a value once the first one has.
+            .chain(self.classes.iter().filter_map(|(name, classes)| {
+                Some((Binding::Class(*classes.first()?), name.clone()))
+            }))
+            .collect()
+    }
+
+    /// The import that binds `name` to a module of the program, with the
+    /// module.
+    fn program_import(&self, name: &str) -> Option<(ImportId, ModuleId)> {
+        match self.imports.get(name)? {
+            (id, Imported::Module(module)) => Some((*id, *module)),
+            _ => None,
+        }
     }
 }
 
@@ -930,12 +1001,17 @@ impl<'a, 'db> Funcs<'a, 'db> {
     }
 }
 
-/// A module, or a name in a module, that an import binds.
+/// What an import binds.
 #[derive(Clone, PartialEq, Eq)]
-struct Imported {
-    module: String,
-    /// The name in the module, and `None` for the module itself.
-    member: Option<String>,
+enum Imported {
+    /// A module of the program.
+    Module(ModuleId),
+    /// A module of the library, or a name in it.
+    Library {
+        module: String,
+        /// The name in the module, and `None` for the module itself.
+        member: Option<String>,
+    },
 }
 
 /// What a call needs to know of a function before its body is lowered.
@@ -1235,11 +1311,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.unit.get().source
     }
 
-    /// Declares the names of the modules of `units`. Each kind of name goes
-    /// through every module before the next kind, since a class may hold an
-    /// object of a class of another module, and the modules may import each
-    /// other.
-    fn declare_program(&self, units: &[&'a Unit<'a, 'db>]) -> Result<(), Error> {
+    /// Declares the names of the modules of the program. Each kind of name
+    /// goes through every module before the next kind, since a class may
+    /// hold an object of a class of another module, and the modules may
+    /// import each other.
+    fn declare_program(&self) -> Result<(), Error> {
+        let units: Vec<_> = self.units.iter().collect();
+        let units = units.as_slice();
         let modules: Vec<_> = (units.iter())
             .map(|unit| (*unit, Bindings::of(unit.suite)))
             .collect();
@@ -1354,8 +1432,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 nones.extend(self.declare_pattern(target, shape, &keep, target)?);
             } else if let ast::Expr::Name(name) = target
                 && keep(name.id.as_str())
-                && let Some(rep) = self.rep_of(shape)
+                && let Some(rep) = self.rep_of(shape.clone())
             {
+                self.note_type(name.id.as_str(), shape.as_ref());
                 self.declare_var(name.id.as_str(), rep, target)?;
             }
         }
@@ -1445,6 +1524,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     && keep(name.id.as_str())
                     && let Some(rep) = rep
                 {
+                    let shape = slot_shape(self.model(), target)
+                        .or_else(|| self.loop_item_shape(target, iter));
+                    self.note_type(name.id.as_str(), shape.as_ref());
                     self.declare_var(name.id.as_str(), rep, iter)?;
                 }
             }
@@ -1643,6 +1725,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Some(Shape::List(item)) if starred && *item == Shape::Any => unpacked,
                 checked => checked.or(unpacked),
             };
+            self.note_type(name.id.as_str(), shape.as_ref());
             match self.rep_of(shape.clone()) {
                 Some(rep) => self.declare_var(name.id.as_str(), rep, node)?,
                 None if shape == Some(Shape::None) => nones.push((name.id.as_str(), node)),
@@ -1709,7 +1792,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .and_then(|(_, from)| self.global_var(from))
                     .map(|(_, rep)| rep);
                 let none = shape == Some(Shape::None);
-                let rep = match (self.rep_of(shape), copied) {
+                let rep = match (self.rep_of(shape.clone()), copied) {
                     (Some(rep), Some(copied)) => Some(
                         self.join(rep, copied)
                             .ok_or_else(|| unsupported(value, "a value of two types"))?,
@@ -1722,6 +1805,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 if !keep(name.id.as_str()) {
                     continue;
                 }
+                self.note_type(name.id.as_str(), shape.as_ref());
                 match rep {
                     Some(rep) => self.declare_var(name.id.as_str(), rep, value)?,
                     None if none => nones.push((name.id.as_str(), *value)),
@@ -2008,13 +2092,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(alias, "an import that binds self"));
         }
         let imported = match from {
-            Some(module) => Imported {
+            Some(module) => Imported::Library {
                 module: module.to_owned(),
                 member: Some(alias.name.to_string()),
             },
-            None => Imported {
-                module: alias.name.to_string(),
-                member: None,
+            None => match self.program_module(alias.name.as_str()) {
+                Some(module) => Imported::Module(module),
+                None => Imported::Library {
+                    module: alias.name.to_string(),
+                    member: None,
+                },
             },
         };
         let mut names = self.namespace().borrow_mut();

@@ -1154,6 +1154,11 @@ impl Reprs {
         self.exc.enter(f);
     }
 
+    /// Adds `delta` to the number of the frames.
+    pub fn add_depth(&self, f: &mut FuncState, delta: i32) {
+        self.exc.add_depth(f, delta);
+    }
+
     /// Drops the frame of the function that returns.
     pub fn leave(&self, f: &mut FuncState) {
         self.exc.leave(f);

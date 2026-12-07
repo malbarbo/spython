@@ -16,7 +16,7 @@ use indoc::{formatdoc, indoc};
 
 use super::corpus::{corpus, level};
 use super::doctests::compile_tests;
-use super::{compile, deno_command, path, python_command};
+use super::{compile, compile_main, deno_command, path, program_dir, python_command};
 
 /// How many times the program calls the function that prints.
 const CALLS: usize = 10;
@@ -121,10 +121,9 @@ fn measure_level_0() {
         let time = (0..RUNS)
             .map(|_| {
                 let start = Instant::now();
-                let module = compiler::compile(
+                let module = compile_main(
                     &checked.db,
-                    checked.file,
-                    "level_0.py",
+                    (checked.file, "level_0.py", ""),
                     compiler::Options::default(),
                 )
                 .expect("the program to compile");
@@ -709,11 +708,11 @@ fn measure_corpus() {
             continue;
         };
         let path = file.to_str().expect("a path in utf-8");
+        let dir = program_dir(&file);
         let start = Instant::now();
-        let compiled = compiler::compile(
+        let compiled = compile_main(
             &checked.db,
-            checked.file,
-            path,
+            (checked.file, path, &dir),
             compiler::Options::default(),
         );
         let elapsed = start.elapsed();

@@ -1,10 +1,20 @@
 //! Names that CPython 3.13 knows, as python3.13 lists them.
 
-/// The globals that a module of CPython has before its code runs, in order.
+/// The globals that the main module of CPython has before its code runs,
+/// in order.
 #[rustfmt::skip]
 pub const MODULE_GLOBALS: &[&str] = &[
     "__name__", "__doc__", "__package__", "__loader__", "__spec__", "__annotations__",
     "__builtins__", "__file__", "__cached__",
+];
+
+/// The globals that an imported module of CPython has before its code runs,
+/// in order. One with an annotation in its code has `__annotations__` after
+/// them.
+#[rustfmt::skip]
+pub const IMPORTED_GLOBALS: &[&str] = &[
+    "__name__", "__doc__", "__package__", "__loader__", "__spec__", "__file__", "__cached__",
+    "__builtins__",
 ];
 
 /// The builtins of CPython 3.13 with the `site` module, in order.
@@ -342,4 +352,26 @@ pub const STDLIB_MODULES: &[&str] = &[
     "tracemalloc", "tty", "turtle", "turtledemo", "types", "typing", "unicodedata", "unittest",
     "urllib", "uuid", "venv", "warnings", "wave", "weakref", "webbrowser", "winreg", "winsound",
     "wsgiref", "xml", "xmlrpc", "zipapp", "zipfile", "zipimport", "zlib", "zoneinfo",
+];
+
+/// The modules that CPython has before it looks at the directory of the
+/// program, or that `traceback`, `dataclasses`, `enum` and `typing` import,
+/// sorted for a binary search. Some are builtin only in some installations.
+#[rustfmt::skip]
+pub const LOADED_MODULES: &[&str] = &[
+    "__future__", "__hello__", "__hello_alias__", "__hello_only__", "__main__", "__phello__",
+    "__phello_alias__", "_abc", "_ast", "_bisect", "_blake2", "_codecs", "_collections",
+    "_collections_abc", "_colorize", "_csv", "_datetime", "_elementtree", "_frozen_importlib",
+    "_frozen_importlib_external", "_functools", "_heapq", "_imp", "_io", "_json", "_locale", "_md5",
+    "_opcode", "_opcode_metadata", "_operator", "_pickle", "_posixsubprocess", "_random", "_sha1",
+    "_sha2", "_sha3", "_signal", "_sitebuiltins", "_socket", "_sre", "_stat", "_statistics",
+    "_string", "_struct", "_suggestions", "_symtable", "_sysconfig", "_thread", "_tokenize",
+    "_tracemalloc", "_typing", "_warnings", "_weakref", "_weakrefset", "abc", "array", "ast",
+    "atexit", "binascii", "builtins", "cmath", "codecs", "collections", "contextlib", "copy",
+    "copyreg", "dataclasses", "dis", "encodings", "enum", "errno", "faulthandler", "fcntl",
+    "functools", "gc", "genericpath", "grp", "importlib", "inspect", "io", "itertools", "keyword",
+    "linecache", "marshal", "math", "ntpath", "opcode", "operator", "os", "posix", "posixpath",
+    "pwd", "pyexpat", "re", "reprlib", "runpy", "select", "site", "sitecustomize", "stat", "sys",
+    "syslog", "textwrap", "time", "token", "tokenize", "traceback", "types", "typing",
+    "unicodedata", "usercustomize", "warnings", "weakref", "zipimport", "zlib",
 ];
