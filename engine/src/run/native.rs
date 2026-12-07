@@ -37,7 +37,7 @@ pub fn check_and_read(file: &Path, level: Level) -> Result<Script, SpythonError>
 /// The directory a file's imports resolve from, which is the one it sits in
 /// once its symlinks resolve. CPython puts that directory in `sys.path[0]`,
 /// and the checker looks there too.
-fn import_dir(file: &Path) -> Result<String, SpythonError> {
+pub fn import_dir(file: &Path) -> Result<String, SpythonError> {
     let path = dunce::canonicalize(file).map_err(|err| SpythonError::FileRead {
         path: file.to_path_buf(),
         err,

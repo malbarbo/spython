@@ -15,7 +15,7 @@ use crate::ffi::register_ffi_module;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{Script, check_and_read, run_main, run_test};
+pub use native::{Script, check_and_read, import_dir, run_main, run_test};
 
 /// The doctest runner Python source, which the `test` command and the REPL's
 /// own `run_doctests` both drive.

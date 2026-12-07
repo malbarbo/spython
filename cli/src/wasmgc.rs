@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use engine::check::check_file_keeping_db;
+use engine::run::import_dir;
 use engine::{Level, SpythonError, read_file};
 
 /// Checks `file` at `level`, compiles it, and runs the module.
@@ -15,7 +16,7 @@ pub fn run(file: &Path, level: Level) -> Result<(), SpythonError> {
     let main = compiler::MainFile {
         file: checked.file,
         path: &name,
-        dir: &program_dir(file)?,
+        dir: &import_dir(file)?,
     };
     let module = compiler::compile(&checked.db, main, compiler::Options::default())
         .map_err(|error| compile_error(&error))?;
@@ -68,7 +69,7 @@ pub fn test(files: &[PathBuf], level: Level, verbose: bool) -> Result<(), Spytho
             compiler::MainFile {
                 file: program.file,
                 path: &name,
-                dir: &program_dir(file)?,
+                dir: &import_dir(file)?,
             },
             &docstrings,
             &program.copies,
@@ -83,15 +84,6 @@ pub fn test(files: &[PathBuf], level: Level, verbose: bool) -> Result<(), Spytho
     } else {
         Err(SpythonError::TestsFailed)
     }
-}
-
-/// The directory of `file` without symbolic links, where CPython looks for
-/// the modules of the program.
-fn program_dir(file: &Path) -> Result<String, SpythonError> {
-    let file = std::fs::canonicalize(file)
-        .map_err(|err| other(format!("cannot find the directory of the file: {err}")))?;
-    let dir = file.parent().unwrap_or(&file);
-    Ok(dir.to_string_lossy().into_owned())
 }
 
 /// The error of a program that the compiler does not compile.
