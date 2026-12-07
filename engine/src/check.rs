@@ -644,18 +644,22 @@ fn is_library(module: &str) -> bool {
 fn importing_file<'db>(db: &'db ProjectDatabase, file: File) -> ImportingFile<'db> {
     ImportingFile::ResolverFile(db.program_file(file).resolver_file(db))
 }
+/// Collect the files of the module `name` and of its parent packages, which
+/// the interpreter runs before the module.
 fn visit_module(
     db: &ProjectDatabase,
     importing: File,
     name: &ModuleName,
     seen: &mut HashSet<File>,
 ) {
-    if let Some(module) = resolve_module(db, importing_file(db, importing), name)
-        && module.search_path(db).is_some_and(|sp| sp.is_first_party())
-        && let Some(mod_file) = module.file(db)
-        && seen.insert(mod_file)
-    {
-        collect_import_files(db, mod_file, seen);
+    for name in name.ancestors() {
+        if let Some(module) = resolve_module(db, importing_file(db, importing), &name)
+            && module.search_path(db).is_some_and(|sp| sp.is_first_party())
+            && let Some(mod_file) = module.file(db)
+            && seen.insert(mod_file)
+        {
+            collect_import_files(db, mod_file, seen);
+        }
     }
 }
 /// Print type errors to stderr. Pass `use_color = true` in WASM (ansi.ts renders

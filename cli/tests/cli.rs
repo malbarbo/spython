@@ -1166,6 +1166,60 @@ fn check_follows_an_import_that_only_a_doctest_makes() {
 }
 
 #[test]
+fn check_follows_the_parent_packages_of_an_import() {
+    let broken = "x: int = 'a'\n";
+    for import in ["import a.b.c", "from a.b.c import f", "from a.b import c"] {
+        for package in ["a/__init__.py", "a/b/__init__.py"] {
+            let dir = new_dir_with(
+                "parent_packages",
+                &[
+                    ("main.py", import),
+                    ("a/__init__.py", ""),
+                    ("a/b/__init__.py", ""),
+                    ("a/b/c.py", "def f() -> int:\n    return 1\n"),
+                ],
+            );
+            let (_, err, success) = run_spython_native(&["check", "main.py"], dir.path());
+            assert!(success, "check should have accepted {import:?}, got: {err}");
+
+            std::fs::write(dir.path().join(package), broken).expect("write the test file");
+            let (_, err, success) = run_spython_native(&["check", "main.py"], dir.path());
+            assert!(!success, "check should have refused {import:?}, got: {err}");
+            assert!(
+                err.contains(&format!("--> {package}:1:10")),
+                "expected the error in {package} with {import:?}, got: {err}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_doctest_reads_a_name_of_the_parent_package_of_an_import() {
+    let main = indoc! {r#"
+        import a.b
+
+
+        def f() -> int:
+            """
+            >>> f() + a.K
+            3
+            """
+            return a.b.g()
+    "#};
+    let dir = new_dir_with(
+        "parent_package_doctest",
+        &[
+            ("main.py", main),
+            ("a/__init__.py", "K: int = 2\n"),
+            ("a/b.py", "def g() -> int:\n    return 1\n"),
+        ],
+    );
+    let (_, err, success) = run_spython_native(&["test", "main.py"], dir.path());
+    assert!(success, "the doctest should have run, got: {err}");
+    assert!(err.contains("1 test, 1 success"), "got: {err}");
+}
+
+#[test]
 fn show_svg_writes_in_order_with_print() {
     let source =
         "from spython import show_svg\n\nprint(\"first\")\nshow_svg(\"<svg/>\")\nprint(\"last\")\n";
