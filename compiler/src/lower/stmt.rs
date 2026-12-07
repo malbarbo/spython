@@ -75,30 +75,7 @@ impl<'a> Lowering<'a, '_> {
             {
                 lowered.extend(self.class_body(def)?);
             }
-            match stmt {
-                ast::Stmt::For(f) => lowered.extend(self.for_(f)?),
-                ast::Stmt::With(w) => lowered.extend(self.with_(w)?),
-                ast::Stmt::Expr(e) if let ast::Expr::YieldFrom(y) = &*e.value => {
-                    lowered.extend(self.yield_from(y)?);
-                }
-                ast::Stmt::Import(i) => lowered.extend(self.import_modules(i)?),
-                ast::Stmt::ImportFrom(i)
-                    if let Some(module) = self.source_of(self.unit.get(), i) =>
-                {
-                    lowered.extend(self.import_from(i, module)?);
-                }
-                ast::Stmt::ImportFrom(i) => lowered.extend(self.import_library(i)?),
-                // Each target of `a = b = value` may need its own conversion
-                // of the value, and so its own assignment.
-                ast::Stmt::Assign(a)
-                    if a.targets.iter().any(is_pattern)
-                        || (a.targets.len() > 1
-                            && !self.holds_type(Declared::Targets, &a.value)) =>
-                {
-                    lowered.extend(self.assign_all(a)?);
-                }
-                _ => lowered.extend(self.stmt(stmt)?),
-            }
+            lowered.extend(self.stmts(stmt)?);
             if let ast::Stmt::FunctionDef(def) = stmt
                 && self.scope.borrow().is_none()
             {
@@ -112,6 +89,29 @@ impl<'a> Lowering<'a, '_> {
             }
         }
         Ok(lowered)
+    }
+
+    /// The code of `stmt`, without what a `def` or a `class` adds to it.
+    fn stmts(&self, stmt: &'a ast::Stmt) -> Result<Vec<Stmt>, Error> {
+        match stmt {
+            ast::Stmt::For(f) => self.for_(f),
+            ast::Stmt::With(w) => self.with_(w),
+            ast::Stmt::Expr(e) if let ast::Expr::YieldFrom(y) = &*e.value => self.yield_from(y),
+            ast::Stmt::Import(i) => self.import_modules(i),
+            ast::Stmt::ImportFrom(i) if let Some(module) = self.source_of(self.unit.get(), i) => {
+                self.import_from(i, module)
+            }
+            ast::Stmt::ImportFrom(i) => self.import_library(i),
+            // Each target of `a = b = value` may need its own conversion
+            // of the value, and so its own assignment.
+            ast::Stmt::Assign(a)
+                if a.targets.iter().any(is_pattern)
+                    || (a.targets.len() > 1 && !self.holds_type(Declared::Targets, &a.value)) =>
+            {
+                self.assign_all(a)
+            }
+            _ => Ok(self.stmt(stmt)?.into_iter().collect()),
+        }
     }
 
     /// The assignment of the place of `def` among the `def`s of its name to
