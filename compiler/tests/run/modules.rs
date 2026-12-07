@@ -9017,3 +9017,53 @@ fn round_calls_the_method_of_a_class_of_a_module() {
         ],
     );
 }
+
+#[test]
+fn a_function_assigns_an_attribute_of_a_class_that_it_imports() {
+    same_as_cpython_files(
+        "a_function_assigns_an_attribute_of_a_class_that_it_imports",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    class A:
+                        n: int = 5
+
+
+                    class B(A):
+                        pass
+
+
+                    def f() -> None:
+                        from m import B
+                        from m import B as C
+                        import m
+                        B.n = 2
+                        C.n += 1
+                        m.D.n = 4
+                        print(B.n, m.D.n, m.A.n)
+
+
+                    f()
+                    A.n = 7
+                    print(B.n, A.n)
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    class A:
+                        n: int = 0
+
+
+                    class B(A):
+                        pass
+
+
+                    class D(A):
+                        pass
+                "},
+            ),
+        ],
+    );
+}

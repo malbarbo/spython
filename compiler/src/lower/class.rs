@@ -1648,6 +1648,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(Rep::Object(class)) if !self.is_class_object(class) => Some(class),
             _ => None,
         };
+        // Only the checker knows the class that a function imports, since
+        // the function has no scope yet.
+        let class_object = |value: &ast::Expr| match expr_shape(self.model(), value) {
+            Some(Shape::Class(class)) => self.classes.borrow().ids.get(&class).copied(),
+            _ => self.class_named(value),
+        };
         for attr in written {
             let name = attr.attr.as_str();
             if let Some(class) = object_class(&attr.value) {
@@ -1658,7 +1664,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 } else if classes.deletable(class, name) {
                     classes.get_mut(class).unset.push(name.to_owned());
                 }
-            } else if !deletes && let Some(class) = self.class_named(&*attr.value) {
+            } else if !deletes && let Some(class) = class_object(&attr.value) {
                 class_stores.entry(class).or_default().push(name);
             }
         }
