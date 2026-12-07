@@ -15,8 +15,8 @@ use super::{Lowering, Scope, Unit, read, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names, suggest};
 use crate::ir::{
-    ArithOp, Binding, Capture, Captured, ClassId, CmpOp, Expr, Func, Hinted, LogicOp, ModuleId,
-    Place, Rep, Site, Stmt, VarId,
+    ArithOp, Binding, Capture, Captured, ClassId, CmpOp, Expr, Func, FuncId, FuncTypeId, Hinted,
+    LogicOp, ModuleId, Place, Rep, Site, Stmt, VarId,
 };
 
 impl<'a> Lowering<'a, '_> {
@@ -311,8 +311,8 @@ impl<'a> Lowering<'a, '_> {
             suggested: format!("'?{or_import}"),
             otherwise: import,
         };
-        let hint = self.hint(suggestion, captured, captures);
-        Ok(name_error(base, hint))
+        let hint = self.hint(suggestion, captures);
+        Ok(name_error(base, hint.map(|hint| hint.value(captured))))
     }
 
     /// The `AttributeError` with `text` for the attribute `name` of the
@@ -327,8 +327,7 @@ impl<'a> Lowering<'a, '_> {
         if self.in_doctest() {
             return error(None);
         }
-        let steps = self.module_steps(unit, name);
-        error(self.module_hint(steps))
+        error(self.module_hint(unit, name, Vec::new()))
     }
 
     /// The hint of the `ImportError` of `name`, which suggests a name of the
@@ -340,21 +339,29 @@ impl<'a> Lowering<'a, '_> {
         name: &str,
         failed: Vec<(VarId, i32)>,
     ) -> Option<Expr> {
-        let mut steps = self.module_steps(unit, name);
-        if !steps.is_empty() {
-            steps.splice(0..0, failed.into_iter().map(Step::Stop));
-        }
-        self.module_hint(steps)
+        self.module_hint(unit, name, failed)
     }
 
-    /// The hint that `steps` give for a name that a module lacks.
-    fn module_hint(&self, steps: Vec<Step>) -> Option<Expr> {
-        let suggestion = Suggestion {
-            steps,
-            suggested: "'?".to_owned(),
-            otherwise: String::new(),
-        };
-        self.hint(suggestion, Vec::new(), Vec::new())
+    /// The hint for `name`, which the module `unit` lacks, as
+    /// [`Self::import_hint`] gives it.
+    fn module_hint(&self, unit: &Unit, name: &str, failed: Vec<(VarId, i32)>) -> Option<Expr> {
+        let missing = (unit.names.borrow().module, name.to_owned(), failed);
+        let known = self.module_hints.borrow().get(&missing).cloned();
+        let hint = known.unwrap_or_else(|| {
+            let mut steps = self.module_steps(unit, name);
+            if !steps.is_empty() {
+                steps.splice(0..0, missing.2.iter().copied().map(Step::Stop));
+            }
+            let suggestion = Suggestion {
+                steps,
+                suggested: "'?".to_owned(),
+                otherwise: String::new(),
+            };
+            let hint = self.hint(suggestion, Vec::new());
+            (self.module_hints.borrow_mut()).insert(missing, hint.clone());
+            hint
+        });
+        hint.map(|hint| hint.value(Vec::new()))
     }
 
     /// The search of the name of the module `unit` that CPython suggests for
@@ -399,23 +406,17 @@ impl<'a> Lowering<'a, '_> {
         steps
     }
 
-    /// The value of [`Hinted::hint`] for `suggestion`, whose tests read
-    /// `captures`, which hold `captured`.
-    fn hint(
-        &self,
-        suggestion: Suggestion,
-        captured: Vec<Captured>,
-        captures: Vec<Capture>,
-    ) -> Option<Expr> {
+    /// The hint of `suggestion`, whose tests read `captures`.
+    fn hint(&self, suggestion: Suggestion, captures: Vec<Capture>) -> Option<Hint> {
         match suggestion.steps.as_slice() {
             [] if suggestion.otherwise.is_empty() => return None,
-            [] => return Some(Expr::Str(suggestion.otherwise)),
+            [] => return Some(Hint::Text(suggestion.otherwise)),
             [
                 Step::First {
                     test: Test::Always,
                     name,
                 },
-            ] => return Some(Expr::Str(suggestion.text(name))),
+            ] => return Some(Hint::Text(suggestion.text(name))),
             _ => {}
         }
         let ty = self.func_type(Vec::new(), Rep::Str);
@@ -446,12 +447,7 @@ impl<'a> Lowering<'a, '_> {
             }
             code
         });
-        Some(Expr::Closure {
-            func,
-            ty,
-            captures: (!shared).then_some(captured),
-            defaults: Vec::new(),
-        })
+        Some(Hint::Func(func, ty))
     }
 
     /// The code of `body`, the body of a function, after which the function
@@ -536,6 +532,34 @@ fn name_error(text: String, hint: Option<Expr>) -> Hinted {
         class: Class::NameError,
         text: Expr::Str(text),
         hint,
+    }
+}
+
+/// A name that a module lacks, with the globals that
+/// [`Lowering::import_hint`] tests.
+pub(super) type Missing = (ModuleId, String, Vec<(VarId, i32)>);
+
+/// What a traceback adds after the text of an error.
+#[derive(Clone)]
+pub(super) enum Hint {
+    Text(String),
+    /// The function that gives the text.
+    Func(FuncId, FuncTypeId),
+}
+
+impl Hint {
+    /// The value of [`Hinted::hint`], where `captured` is what the function
+    /// captures.
+    fn value(self, captured: Vec<Captured>) -> Expr {
+        match self {
+            Hint::Text(text) => Expr::Str(text),
+            Hint::Func(func, ty) => Expr::Closure {
+                func,
+                ty,
+                captures: (!captured.is_empty()).then_some(captured),
+                defaults: Vec::new(),
+            },
+        }
     }
 }
 

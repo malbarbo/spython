@@ -183,6 +183,7 @@ fn lower_program(
         context_written: Cell::new(false),
         hint_call: Cell::new(None),
         suggestions: RefCell::default(),
+        module_hints: RefCell::default(),
         identity: RefCell::new(Identity::Roots(Vec::new())),
         converting: Cell::new(None),
         converts: Cell::new(false),
@@ -356,6 +357,8 @@ struct Unit<'a, 'db> {
     attr_ranges: HashMap<TextRange, TextRange>,
     /// What [`private::attribute_names`] gives for the module.
     private: HashMap<TextRange, String>,
+    /// Whether the code of a module of the program annotates a name.
+    annotates: bool,
     /// The names of the module, which a module of the prelude does not
     /// declare.
     names: RefCell<Namespace>,
@@ -390,6 +393,8 @@ impl<'a, 'db> Unit<'a, 'db> {
                 private::attribute_names(loaded.module.suite()),
             ),
         };
+        let annotates =
+            matches!(module, Module::Program(_)) && has_annotation(loaded.module.suite());
         Unit {
             file: loaded.file,
             model: &loaded.model,
@@ -404,6 +409,7 @@ impl<'a, 'db> Unit<'a, 'db> {
             bound,
             attr_ranges,
             private,
+            annotates,
             names: RefCell::default(),
         }
     }
@@ -451,7 +457,7 @@ impl<'a, 'db> Unit<'a, 'db> {
         if self.names.borrow().module == ModuleId::default() {
             return names::MODULE_GLOBALS.to_vec();
         }
-        let annotations = has_annotation(self.suite).then_some("__annotations__");
+        let annotations = self.annotates.then_some("__annotations__");
         let package = self.path.ends_with(modules::PACKAGE_FILE);
         (names::IMPORTED_GLOBALS.iter().copied())
             .filter(|name| package || *name != "__path__")
@@ -715,6 +721,8 @@ struct Lowering<'a, 'db> {
     hint_call: Cell<Option<(FuncTypeId, FuncId)>>,
     /// The function of each hint that captures nothing.
     suggestions: RefCell<HashMap<Suggestion, FuncId>>,
+    /// What [`Lowering::module_hint`] gave so far.
+    module_hints: RefCell<HashMap<name_error::Missing, Option<name_error::Hint>>>,
     /// The objects whose identity the program asks for.
     identity: RefCell<Identity>,
     /// Whether a class of the program has `__index__` or `__float__`.
