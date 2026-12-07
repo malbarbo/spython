@@ -12,7 +12,7 @@ use ty_python_semantic::types::KnownClass;
 use ty_python_semantic::types::lowering::{Shape, expr_shape, function_info};
 use ty_python_semantic::{Db, SemanticModel};
 
-use super::class::generated_call;
+use super::class::{generated_call, load_global};
 use super::flow::{Bindings, imported_name};
 use super::resolve::Named;
 use super::stmt::is_library;
@@ -315,14 +315,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.program_module(from_module(from)?)
     }
 
-    /// Checks that `name`, which `alias` imports, stands for the same thing
-    /// from the first import that gives it to the end of the program, once
-    /// every name of the program is declared.
-    pub(super) fn check_import(&self, name: &str, alias: &ast::Alias) -> Result<(), Error> {
+    /// Declares what `name`, which `alias` imports, takes from another
+    /// module of the program, once the names of that module are declared. A
+    /// variable gives its value to a new variable. Anything else has to be
+    /// the same from the first import that gives it to the end of the
+    /// program.
+    pub(super) fn declare_member(&self, name: &str, alias: &ast::Alias) -> Result<(), Error> {
         let origin = self.origin_of(self.unit.get(), name);
         if origin.import.is_none() {
             return Ok(());
         }
+        let bound = name;
         let name = origin.name.as_str();
         let names = origin.unit.names.borrow();
         let refused = if names.redefined.contains_key(name) {
@@ -340,8 +343,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
             "an import of a name of two classes"
         } else if names.type_forms.contains_key(name) {
             return Ok(());
-        } else if names.vars.contains_key(name) {
-            "an import of a variable of a module"
+        } else if names.types.get(name) == Some(&None) {
+            TWO_TYPES
+        } else if let Some(var) = names.vars.get(name) {
+            let rep = self.vars.borrow().get(*var).rep;
+            let copy = self.vars.borrow_mut().add_named(rep);
+            let mut own = self.namespace().borrow_mut();
+            own.imports.remove(bound);
+            own.copied.insert(bound.to_owned());
+            own.vars.insert(bound.to_owned(), copy);
+            return Ok(());
         } else {
             "an import of this name of a module"
         };
@@ -365,11 +376,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 then: Vec::new(),
                 else_: self.import_error(from, module, &alias.name)?,
             });
+            let bound = imported_name(alias, true);
             let names = self.namespace().borrow();
-            let (id, _) = (names.imports)
-                .get(imported_name(alias, true))
-                .expect("a declared import");
-            stmts.push(Stmt::Import(vec![*id]));
+            stmts.push(match names.imports.get(bound) {
+                Some((id, _)) => Stmt::Import(vec![*id]),
+                None => {
+                    let to = *names.vars.get(bound).expect("a variable of an import");
+                    let source = self.module_unit(module).names.borrow();
+                    let from =
+                        *(source.vars.get(alias.name.as_str())).expect("a variable of the module");
+                    let rep = self.vars.borrow().get(from).rep;
+                    Stmt::Assign {
+                        targets: vec![Place::Global(to)],
+                        value: load_global(from, rep),
+                    }
+                }
+            });
         }
         Ok(stmts)
     }
@@ -525,7 +547,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let var = {
             let names = unit.names.borrow();
             let refused = if names.types.get(name) == Some(&None) {
-                Some("a variable of a module with values of two types")
+                Some(TWO_TYPES)
             } else if names.type_forms.contains_key(name) {
                 Some("a type of a module")
             } else if names.program_import(name).is_some() {
@@ -553,7 +575,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             check: Some(self.attribute_check(attr, module)),
         };
         let value = self.after_module(&attr.value, load)?;
-        self.checked_attribute(expr, value)
+        self.checked_variable(expr, value)
     }
 
     /// `call` of `attr`, an attribute of `module`.
@@ -634,7 +656,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Records that the variable `name` of the module takes a value of
     /// `shape`. Two types that the rep of the value tells apart are fine,
-    /// since [`Self::checked_attribute`] tests the rep. Any other types, as
+    /// since [`Self::checked_variable`] tests the rep. Any other types, as
     /// `list[int]` and `list[str]`, have to be the same for every value.
     pub(super) fn note_type(&self, name: &str, shape: Option<&Shape>) {
         if self.units.len() == 1 || self.scope.borrow().is_some() {
@@ -682,12 +704,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
-    /// `value`, the read `expr` of a variable of a module, as a value of the
-    /// type that the checker gives the read. The checker sees the value at
-    /// the end of the code of the module, and the program may read another
-    /// one in a cycle of imports, or after a function of the module assigns
-    /// the variable.
-    fn checked_attribute(&self, expr: &ast::Expr, value: Expr) -> Result<Expr, Error> {
+    /// `value`, the read `expr` of a variable of a module, or of a variable
+    /// that an import gives the value of one, as a value of the type that
+    /// the checker gives the read. The checker sees the value at the end of
+    /// the code of the module, and the program may read another one in a
+    /// cycle of imports, or after a function of the module assigns the
+    /// variable.
+    pub(super) fn checked_variable(&self, expr: &ast::Expr, value: Expr) -> Result<Expr, Error> {
         let text =
             "the variable of the module has a value of another type than the checker gives it";
         let site = self.site(expr.range());
@@ -746,6 +769,8 @@ fn shadows_library(name: &str) -> String {
 /// The end of the error of a missing name of a module whose code runs,
 /// after the path.
 const SHADOWS_INTENDED: &str = " if it has the same name as a library you intended to import)";
+
+const TWO_TYPES: &str = "a variable of a module with values of two types";
 
 /// The functions of `suite` with a `def` in a `for` or a `while`.
 fn defs_in_loops(suite: &[ast::Stmt]) -> HashSet<&str> {

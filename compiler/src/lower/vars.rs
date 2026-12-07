@@ -299,6 +299,12 @@ impl<'a> Lowering<'a, '_> {
             rep,
             check,
         };
+        if self.namespace().borrow().copied.contains(id) {
+            if !self.may_narrow(rep) {
+                return Ok(load);
+            }
+            return self.checked_variable(&ast::Expr::Name(name.clone()), load);
+        }
         // A call between the test of the value and the read may assign a
         // global that a function declares.
         if self.namespace().borrow().assigned.contains(id) {

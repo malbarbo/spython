@@ -277,9 +277,30 @@ fn the_wasmgc_backend_runs_the_doctests_of_a_file() {
             """
             return 'ana'
     "#};
-    let dir = new_dir_with("wasmgc_test", &[("main.py", main), ("other.py", other)]);
+    let imports = indoc! {r#"
+        from limites import maximo
+
+
+        def cabe(n: int) -> bool:
+            """
+            >>> maximo
+            10
+            >>> maximo = 3
+            >>> maximo, cabe(5)
+            (3, True)
+            """
+            return n <= maximo
+    "#};
+    let files = [
+        ("main.py", main),
+        ("other.py", other),
+        ("imports.py", imports),
+        ("limites.py", "maximo = 10\n"),
+    ];
+    let dir = new_dir_with("wasmgc_test", &files);
     for files in [
         ["main.py"].as_slice(),
+        ["imports.py"].as_slice(),
         ["other.py"].as_slice(),
         ["--verbose", "other.py", "main.py"].as_slice(),
     ] {

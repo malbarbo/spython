@@ -3210,14 +3210,17 @@ fn a_second_import_of_a_module_that_raised_stops_the_program() {
     );
 }
 
-/// The checker gives `a.x` its type at the end of `a`.
+/// The checker gives `x` of `a` its type at the end of `a`.
 #[test]
 fn a_read_in_a_cycle_of_a_value_of_another_type_stops_the_program() {
-    let b = "import a\nprint(a.x)\n";
     let text = "the variable of the module has a value of another type than the checker gives it";
-    for (name, a) in [
-        ("module_stale_none", "x = None\nimport b\nx = 5\n"),
-        ("module_stale_str", "x = 'a'\nimport b\nx = 5\n"),
+    let (none, str) = ("x = None\nimport b\nx = 5\n", "x = 'a'\nimport b\nx = 5\n");
+    let (attribute, variable) = ("import a\nprint(a.x)\n", "from a import x\nprint(x)\n");
+    for (name, a, b) in [
+        ("module_stale_none", none, attribute),
+        ("module_stale_str", str, attribute),
+        ("from_stale_none", none, variable),
+        ("from_stale_str", str, variable),
     ] {
         stops_with(
             name,
@@ -4660,8 +4663,139 @@ fn a_protocol_by_its_name_from_a_module() {
 fn an_import_from_a_module_outside_what_the_compiler_covers_is_refused() {
     let cases: &[(&[(&str, &str)], &str)] = &[
         (
-            &[("main.py", "from m import x\n"), ("m.py", "x = 1\n")],
-            "an import of a variable of a module",
+            &[
+                (
+                    "main.py",
+                    indoc! {"
+                    import m
+                    from m import x
+                    print(x)
+                "},
+                ),
+                (
+                    "m.py",
+                    indoc! {"
+                    x = [1]
+                    x = ['a']
+                "},
+                ),
+            ],
+            "a variable of a module with values of two types",
+        ),
+        (
+            &[
+                ("main.py", "import a\n"),
+                (
+                    "a.py",
+                    indoc! {"
+                    class B:
+                        pass
+
+
+                    class C:
+                        pass
+
+
+                    D = B
+                    import b
+                    D = C
+                "},
+                ),
+                (
+                    "b.py",
+                    indoc! {"
+                    from a import D
+                    print(D())
+                "},
+                ),
+            ],
+            "a variable of a module with values of two types",
+        ),
+        (
+            &[
+                (
+                    "main.py",
+                    indoc! {"
+                    from m import x
+                    x = 3
+                    print(x)
+                "},
+                ),
+                ("m.py", "x = 3\n"),
+            ],
+            "a name of an import and of a variable",
+        ),
+        (
+            &[
+                (
+                    "main.py",
+                    indoc! {"
+                    from m import x
+
+
+                    def f() -> None:
+                        global x
+                        x = 4
+
+
+                    f()
+                    print(x)
+                "},
+                ),
+                ("m.py", "x = 3\n"),
+            ],
+            "a name of an import and of a variable",
+        ),
+        (
+            &[
+                (
+                    "main.py",
+                    indoc! {"
+                    from m import x
+                    print(x)
+                "},
+                ),
+                ("m.py", "x = None\n"),
+            ],
+            "an import of this name of a module",
+        ),
+        (
+            &[
+                (
+                    "main.py",
+                    indoc! {"
+                    from s import ok
+                    if ok():
+                        from m import D
+
+
+                    def h(d: D) -> int:
+                        return d.x()
+
+
+                    print(1)
+                "},
+                ),
+                (
+                    "m.py",
+                    indoc! {"
+                    class C:
+                        def x(self) -> int:
+                            return 1
+
+
+                    D = C
+                "},
+                ),
+                (
+                    "s.py",
+                    indoc! {"
+                    def ok() -> bool:
+                        return False
+                "},
+                ),
+            ],
+            "a variable in an annotation before its assignment",
         ),
         (
             &[
@@ -4863,6 +4997,836 @@ fn an_annotation_in_a_function_names_an_imported_class() {
                 indoc! {"
                     class C:
                         x = 1
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_variable_from_a_module_keeps_the_value_of_the_import() {
+    same_as_cpython_files(
+        "from_var_forms",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    from m import n, f, s, b, o, xs, d, t, p, g, cor, un, K, _priv, __version__, muda, fs, nt, e, lam
+                    from m import n as n2, xs as ys
+                    import m
+
+
+                    def usa() -> int:
+                        xs.append(n)
+                        return n + len(xs)
+
+
+                    class A:
+                        z: int = n
+                        def w(self) -> int:
+                            return n * 2
+
+
+                    print(n, f, s, b, o, xs, d, t, p, g(2), cor, un, K, _priv, __version__, n2, nt, nt.a, repr(e), lam(3))
+                    muda()
+                    print(n, m.n, o, m.o, xs is m.xs, ys is xs, s, m.s)
+                    if o is None:
+                        print('none')
+                    if isinstance(un, int):
+                        print(un + 1)
+                    else:
+                        print(un.upper())
+                    print(usa(), A.z, A().w(), [n + i for i in range(n)], (lambda: n)(), f'{n:03d} {f:.2f}')
+                    for k in d:
+                        print(k, d[k])
+                    a, c = t
+                    print(a, c, fs[0](4))
+                    d['z'] = 9
+                    print(m.d, sorted(d), n if b else f)
+                    from m import n, o
+                    print(n, o)
+                    if o is not None:
+                        print(o + 1)
+                    try:
+                        raise e
+                    except ValueError as x:
+                        print(x)
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    from enum import Enum
+                    from typing import Callable, Final, NamedTuple
+                    from dataclasses import dataclass
+
+
+                    class Cor(Enum):
+                        AZUL = 1
+
+
+                    class NT(NamedTuple):
+                        a: int
+                        b: str
+
+
+                    @dataclass
+                    class P:
+                        x: int
+
+
+                    n = 3
+                    f = 1.5
+                    s = 'abc'
+                    b = True
+                    o: int | None = None
+                    xs = [1, 2]
+                    d = {'a': 1}
+                    t = (1, 'x')
+                    p = P(4)
+
+
+                    def dobra(x: int) -> int:
+                        return 2 * x
+
+
+                    g = dobra
+                    cor = Cor.AZUL
+                    un: int | str = 'u'
+                    K: Final = 10
+                    _priv = 5
+                    __version__ = '1.0'
+                    fs: list[Callable[[int], int]] = [dobra]
+                    nt = NT(1, 'b')
+                    e = ValueError('boom')
+                    lam: Callable[[int], int] = lambda x: x + 1
+
+
+                    def muda() -> None:
+                        global n, o, s
+                        n += 10
+                        o = 7
+                        s = s + '!'
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_variable_goes_through_a_module_that_imports_it() {
+    same_as_cpython_files(
+        "from_var_reexport",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import b
+                    from b import x, y
+                    from a import x as z
+                    from c import muda
+                    import a
+                    print(x, y, z, b.x, a.x)
+                    muda()
+                    from a import x as z
+                    print(x, z, b.x, b.y, a.x)
+                    from b import x
+                    print(x)
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    from a import x, x as y
+                    from c import muda
+                    muda()
+                    from a import x
+                "},
+            ),
+            (
+                "c.py",
+                indoc! {"
+                    import a
+
+
+                    def muda() -> None:
+                        a.inc()
+                "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+                    x = 1
+
+
+                    def inc() -> None:
+                        global x
+                        x += 1
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_variable_in_a_cycle_has_the_value_of_the_import() {
+    same_as_cpython_files(
+        "from_var_cycle",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import a
+                    print(a.x, a.fim())
+                "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+                    x: int | str = 1
+                    v = 10
+                    import b
+                    x = 'a'
+                    v = 20
+
+
+                    def fim() -> str:
+                        return f'{b.le()} {v}'
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    from a import x, v
+                    print(x, v)
+
+
+                    def le() -> str:
+                        return f'{x} {v}'
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_checker_sees_another_value_of_a_variable_in_a_cycle() {
+    same_as_cpython_files(
+        "from_var_bool",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import a
+                "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+                    from typing import Final
+                    debug = False
+                    import b
+                    debug = True
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    from a import debug
+                    if debug:
+                        print('sim')
+                    else:
+                        print('nao')
+                    print(debug, not debug, 'x' if debug else 'y')
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_checker_sees_another_member_of_a_variable_in_a_cycle() {
+    same_as_cpython_files(
+        "from_var_enum",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import a
+                "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+                    from enum import Enum
+
+
+                    class E(Enum):
+                        X = 1
+                        Y = 2
+
+
+                    cor = E.X
+                    t = (1, 2)
+                    import b
+                    cor = E.Y
+                    t = (3, 4)
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    from a import cor, t, E
+                    if cor is E.Y:
+                        print('Y')
+                    else:
+                        print('X')
+                    print(cor, cor == E.Y, t, cor.value, cor.name)
+                    match_ = {E.X: 1, E.Y: 2}[cor]
+                    print(match_)
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_variable_in_a_cycle_holds_an_object_of_a_base() {
+    same_as_cpython_files(
+        "from_var_sub",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import a
+                "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+                    class B:
+                        def n(self) -> str:
+                            return 'B'
+
+
+                    class C(B):
+                        def n(self) -> str:
+                            return 'C'
+
+                        def so(self) -> str:
+                            return 'so'
+
+
+                    x: B = B()
+                    import b
+                    x = C()
+                    print(b.le())
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    from a import x
+
+
+                    def le() -> str:
+                        return x.n()
+
+
+                    print(x.n())
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_class_and_a_default_read_a_variable_from_a_module() {
+    same_as_cpython_files(
+        "from_var_cls",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    from m import x, ok
+
+
+                    class A:
+                        y: int = x
+
+
+                    def g(a: int = x) -> int:
+                        def h() -> int:
+                            return a + x
+                        return h()
+
+
+                    print(A.y, g(), g(1))
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    x = 1
+                    ok = True
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_import_error_of_a_variable_without_a_value() {
+    same_as_cpython_files(
+        "from_var_sugg",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    try:
+                        from m import valo, valor
+                    except ImportError:
+                        print('ie')
+                        raise
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    import s
+                    valo = 1
+                    if s.ok():
+                        valor = 3
+                "},
+            ),
+            (
+                "s.py",
+                indoc! {"
+                    def ok() -> bool:
+                        return False
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_variables_before_the_one_that_fails_have_a_value() {
+    same_as_cpython_files(
+        "from_var_partial2",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    def f() -> int:
+                        return valor + valo
+
+
+                    try:
+                        from m import valo, valor
+                    except ImportError as e:
+                        print(e)
+                    print(f())
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    import s
+                    valo = 1
+                    if s.ok():
+                        valor = 3
+                "},
+            ),
+            (
+                "s.py",
+                indoc! {"
+                    def ok() -> bool:
+                        return False
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_read_of_a_variable_before_its_import_raises_name_error() {
+    same_as_cpython_files(
+        "from_var_unbound2",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    def f() -> int:
+                        return valo
+
+
+                    f()
+                    from m import valor, valo
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    valor = 1
+                    valo = 2
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_aliases_of_classes_and_functions_from_a_module() {
+    same_as_cpython_files(
+        "from_var_aliases",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    from m import V, D, I, C, sq
+                    import m
+
+
+                    class E(Exception):
+                        pass
+
+
+                    try:
+                        raise V('x')
+                    except V as e:
+                        print(repr(e), V)
+                    c = D(3)
+                    print(c.x, D is C, isinstance(c, D), D, I('3'), isinstance(3, I), sq(3))
+
+
+                    def h(d: D) -> int:
+                        return d.x
+
+
+                    print(h(c))
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    from typing import Callable
+
+                    V = ValueError
+
+
+                    class C:
+                        def __init__(self, x: int) -> None:
+                            self.x = x
+
+
+                    D = C
+                    I = int
+                    sq: Callable[[int], int] = lambda x: x * x
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn an_alias_from_a_module_is_a_base() {
+    same_as_cpython_files(
+        "from_var_aliasbase",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    from m import D
+
+
+                    class E(D):
+                        pass
+
+
+                    print(E().x())
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    class C:
+                        def x(self) -> int:
+                            return 1
+
+
+                    D = C
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn an_annotation_in_a_function_before_the_import_of_an_alias() {
+    same_as_cpython_files(
+        "from_var_before5",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    def f() -> None:
+                        def h(c: T) -> None:
+                            pass
+                        h(C())
+
+
+                    f()
+                    from m import T, C
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    class C:
+                        pass
+
+
+                    T = C
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_del_of_a_variable_from_a_module() {
+    same_as_cpython_files(
+        "from_var_delr",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    from m import x, y
+                    import b
+                    print(x)
+                    del x
+
+
+                    def f() -> int:
+                        return x
+
+
+                    try:
+                        f()
+                    except NameError as e:
+                        print(e)
+                    from m import x
+                    print(f(), b.z)
+                    try:
+                        b.z2()
+                    except NameError as e:
+                        print(e)
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    x = 3
+                    y = 4
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    from m import x as z, x as w
+                    del w
+
+
+                    def z2() -> int:
+                        return w
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn an_annotation_gives_a_wider_type_to_a_variable_from_a_module() {
+    same_as_cpython_files(
+        "from_var_declunion",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    x: int | str
+                    from m import x
+                    y: object
+                    from m import y
+                    xs: object
+                    from m import xs
+
+
+                    def f() -> int | str:
+                        z = x
+                        ys = [x, 'a']
+                        print(ys, z, {x: 1}, (x, y), y)
+                        if isinstance(x, str):
+                            return 'str'
+                        else:
+                            return x + 1
+
+
+                    def g(o: object) -> object:
+                        return [o, xs, y]
+
+
+                    print(f(), g(x), x == 3, y is None, xs)
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    x = 3
+                    y = 4
+                    xs = [1]
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_second_import_gives_a_variable_its_new_value() {
+    same_as_cpython_files(
+        "from_var_loopimp",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import m
+                    for i in range(3):
+                        from m import x
+                        if x is not None:
+                            print(x + 1)
+                        else:
+                            print('none')
+                        m.inc()
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    x: int | None = None
+
+
+                    def inc() -> None:
+                        global x
+                        x = 1 if x is None else x + 1
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_targets_of_a_module_are_variables_to_import() {
+    same_as_cpython_files(
+        "from_var_loopvar",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    from m import i, a, c, w, r
+                    print(i, a, c, w, r)
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    for i in range(3):
+                        pass
+                    a, *c = 1, 2, 3
+                    if (w := 5) > 2:
+                        r = w
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_tuples_and_functions_in_variables_from_a_module() {
+    same_as_cpython_files(
+        "from_var_tupfn2",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    from m import t, h, u, nested
+                    a, b = t
+                    print(a, b, h(1), h(), u, t == (1, 2.0), t + (3,), u[0], nested['a'][0])
+                    k = h
+                    print(k(2), k is h)
+                    for q in u:
+                        print(q)
+                    with_ = [*u, *t]
+                    print(with_)
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    t = (1, 2.0)
+
+
+                    def z(x: int = 5) -> int:
+                        return x
+
+
+                    h = z
+                    u = [1, 2]
+                    nested = {'a': [1, 2]}
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_protocol_holds_a_variable_from_a_module() {
+    same_as_cpython_files(
+        "from_var_iface",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    from m import P, v, usa
+
+
+                    class A:
+                        def n(self) -> int:
+                            return 2
+
+
+                    print(v.n(), usa(v), usa(A()))
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    from typing import Protocol
+
+
+                    class P(Protocol):
+                        def n(self) -> int: ...
+
+
+                    class Q:
+                        def n(self) -> int:
+                            return 1
+
+
+                    v: P = Q()
+
+
+                    def usa(p: P) -> int:
+                        return p.n()
                 "},
             ),
         ],

@@ -774,6 +774,9 @@ struct Namespace {
     classes: HashMap<String, Vec<ClassId>>,
     /// Each name that an import binds, with what it stands for.
     imports: HashMap<String, (ImportId, Imported)>,
+    /// The variables that an import gives the value of a variable of
+    /// another module of the program. `imports` does not have them.
+    copied: HashSet<String>,
     /// The globals that a function declares with `global`, which a call may
     /// assign between a test of the value and a read.
     assigned: HashSet<String>,
@@ -1355,7 +1358,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             Ok(())
         })?;
-        each(&mut |bindings| {
+        let variables = |bindings: &Bindings<'a>| {
             let mut nones = Vec::new();
             // The code of the module may read a global that a `def` assigns.
             for inner in bindings_within(&bindings.defs, &bindings.classes) {
@@ -1363,13 +1366,21 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             nones.extend(self.declare_bound(bindings, |_| true)?);
             self.declare_nones(nones)
-        })?;
+        };
+        let (main, others) = modules.split_first().expect("the main module");
+        for (unit, bindings) in others {
+            self.in_unit(unit, || variables(bindings))?;
+        }
         each(&mut |bindings| {
             for (name, alias, _) in &bindings.imports {
-                self.check_import(name, alias)?;
+                self.declare_member(name, alias)?;
             }
             Ok(())
-        })
+        })?;
+        // No module imports a name of the main one, whose variables for the
+        // doctests may copy a variable that it imports.
+        let (unit, bindings) = main;
+        self.in_unit(unit, || variables(bindings))
     }
 
     /// Declares the classes of `modules`, each one after the classes that it
@@ -1875,7 +1886,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 if names.funcs.contains_key(name) {
                     return Err(unsupported(value, "a name of a function and of a variable"));
                 }
-                if names.imports.contains_key(name) {
+                if names.imports.contains_key(name) || names.copied.contains(name) {
                     return Err(unsupported(value, "a name of an import and of a variable"));
                 }
                 if names.classes.contains_key(name) {
