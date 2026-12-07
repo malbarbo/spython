@@ -8,7 +8,7 @@ use ruff_text_size::Ranged;
 
 use super::class::{Key, Method, MethodKind, generated_call, param, widen};
 use super::{Error, Lowering, ParamKind, Sig, params_of, read, unsupported};
-use crate::ir::{Binding, Check, Expr, FuncId, Place, Rep, Site, Stmt, VarId};
+use crate::ir::{Expr, FuncId, Place, Rep, Site, Stmt, VarId};
 
 /// A parameter that `bind` of the prelude binds.
 pub(super) struct Bound {
@@ -34,14 +34,8 @@ pub(super) fn unpacks(call: &ast::ExprCall) -> bool {
 impl<'a> Lowering<'a, '_> {
     /// `call` of `func`, a function of the module, a `staticmethod` or a
     /// method through its class, with a `*xs` or a `**d`, whose binder
-    /// takes the arguments. `check` raises `NameError` before the `def`,
-    /// and before the arguments.
-    pub(super) fn run_time_call(
-        &self,
-        call: &ast::ExprCall,
-        func: FuncId,
-        check: Option<Check>,
-    ) -> Result<Expr, Error> {
+    /// takes the arguments.
+    pub(super) fn run_time_call(&self, call: &ast::ExprCall, func: FuncId) -> Result<Expr, Error> {
         let sig = self.funcs.borrow().get(func).clone();
         if sig.def.is_none() || sig.unit.prelude().is_some() {
             return Err(unsupported(call, "a call with these arguments"));
@@ -52,18 +46,10 @@ impl<'a> Lowering<'a, '_> {
         let (positional, kw) =
             self.run_time_arguments(call, &mut stmts, &|| Expr::Str(name.clone()), site)?;
         let args = vec![positional, read(kw)];
-        let value = Expr::block(
+        Ok(Expr::block(
             stmts,
             generated_call(self.binder(func, false), args, sig.ret, site),
-        );
-        Ok(match check {
-            Some(check) => Expr::After {
-                binding: Binding::Func(func),
-                check,
-                value: Box::new(value),
-            },
-            None => value,
-        })
+        ))
     }
 
     /// `call` of `method`, a method of the program, with `receiver` as

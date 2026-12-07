@@ -4661,7 +4661,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             if method.kind == MethodKind::Class {
                 return Err(unsupported(call, "a call with these arguments"));
             }
-            let value = self.run_time_call(call, func, None)?;
+            let value = self.run_time_call(call, func)?;
             return self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)));
         }
         let skip = usize::from(method.kind == MethodKind::Class);

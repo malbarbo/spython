@@ -220,14 +220,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         value: Expr,
     ) -> Result<Expr, Error> {
         let read = read.into();
-        let value = match self.read_check(binding, read)? {
-            Some((binding, check)) => Expr::After {
-                binding,
-                check,
-                value: Box::new(value),
-            },
-            None => value,
-        };
+        let value = Expr::checked(self.read_check(binding, read)?, value);
         match read {
             ast::ExprRef::Attribute(attr) => self.after_module(&attr.value, value),
             _ => Ok(value),

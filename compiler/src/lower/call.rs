@@ -154,37 +154,31 @@ impl<'a, 'db> Lowering<'a, 'db> {
         } else {
             self.read_check(Binding::Func(func), &*call.func)?
         };
+        let def = sig.def.map(|def| (sig.unit.model, def));
+        if unpacks(call) {
+            let value = self.run_time_call(call, func)?;
+            return Ok(Expr::checked(check, self.call_result(call, value, def)?));
+        }
+        // The `def` binds the function, and not the copy.
+        if self.copies_rest(&sig) {
+            let value = self.rest_copy_call(call, func, &sig, bindings.as_deref())?;
+            return Ok(Expr::checked(check, value));
+        }
         // A call tests the flag of its function alone.
         let (check, import) = match check {
             Some((Binding::Func(_), check)) => (Some(check), None),
             check => (None, check),
         };
-        let def = sig.def.map(|def| (sig.unit.model, def));
-        let value = if unpacks(call) {
-            let value = self.run_time_call(call, func, check)?;
-            self.call_result(call, value, def)?
-        } else if self.copies_rest(&sig) {
-            self.rest_copy_call(call, func, &sig, bindings.as_deref(), check)?
-        } else {
-            let (args, order) = self.arguments(call, &sig, bindings.as_deref())?;
-            let value = Expr::Call {
-                func,
-                args,
-                order,
-                rep: sig.ret,
-                site: self.call_site(func, call),
-                check,
-            };
-            self.call_result(call, value, def)?
+        let (args, order) = self.arguments(call, &sig, bindings.as_deref())?;
+        let value = Expr::Call {
+            func,
+            args,
+            order,
+            rep: sig.ret,
+            site: self.call_site(func, call),
+            check,
         };
-        Ok(match import {
-            Some((binding, check)) => Expr::After {
-                binding,
-                check,
-                value: Box::new(value),
-            },
-            None => value,
-        })
+        Ok(Expr::checked(import, self.call_result(call, value, def)?))
     }
 
     /// `call` of `name`, a `NewType` in the global `var`, which gives back
@@ -622,22 +616,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         func: FuncId,
         sig: &Sig<'a, 'db>,
         bindings: Option<&[ArgBinding]>,
-        check: Option<Check>,
     ) -> Result<Expr, Error> {
         let value = |_, arg: &ast::Expr| self.expr(arg);
         let (args, order, rest) = self.each_argument(call, sig, bindings, &value, false, true)?;
         let rest = rest.expect("a function with *args");
         let value = self.call_with_rest(call, (&|| Ok(func), sig), (args, order), rest)?;
-        let value = self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)))?;
-        // The `def` binds the function, and not the copy.
-        Ok(match check {
-            Some(check) => Expr::After {
-                binding: Binding::Func(func),
-                check,
-                value: Box::new(value),
-            },
-            None => value,
-        })
+        self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)))
     }
 
     /// The call of the function of `sig`, which `func` gives, with `args`, where `order`

@@ -1780,6 +1780,18 @@ impl Expr {
         }
     }
 
+    /// `value`, which runs after the check of the binding, if there is one.
+    pub fn checked(check: Option<(Binding, Check)>, value: Expr) -> Expr {
+        match check {
+            Some((binding, check)) => Expr::After {
+                binding,
+                check,
+                value: Box::new(value),
+            },
+            None => value,
+        }
+    }
+
     /// `left op right` on two `bool`s.
     pub fn logic(op: LogicOp, left: Expr, right: Expr) -> Expr {
         Expr::Logic {
