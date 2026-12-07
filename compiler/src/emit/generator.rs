@@ -7,7 +7,7 @@
 use wasm_encoder::{BlockType, StorageType, ValType};
 
 use super::module::{FuncState, Label, LocalIdx, TypeIdx};
-use super::{Code, Emitter, Slots};
+use super::{CAUGHT, Code, Emitter, Slots, any_stmt};
 use crate::ir::{Expr, Func, FuncId, GeneratorClass, Place, Rep, Stmt, VarId};
 
 /// The value of the field `state` while the body runs.
@@ -28,6 +28,9 @@ pub(super) struct Generator {
     fields: Vec<(ValType, LocalIdx)>,
     /// How many `yield`s the emitter wrote.
     yields: u32,
+    /// The local that holds the exception that the caller of the body
+    /// handles, when a `try` of the body has a `yield`.
+    outer: Option<LocalIdx>,
 }
 
 /// Returns `true` if `body` has a `yield`, `false` otherwise.
@@ -41,7 +44,7 @@ fn yields_in(body: &[Stmt]) -> u32 {
 }
 
 /// How many `yield`s `stmt` has. The program has no `yield` in the other
-/// statements with a body.
+/// statements with a body, such as a [`Stmt::Finally`].
 fn yields_of(stmt: &Stmt) -> u32 {
     match stmt {
         Stmt::Yield { .. } => 1,
@@ -52,6 +55,13 @@ fn yields_of(stmt: &Stmt) -> u32 {
         | Stmt::ForRange {
             body: then, else_, ..
         } => yields_in(then) + yields_in(else_),
+        Stmt::Try {
+            body,
+            handler,
+            else_,
+            ..
+        } => yields_in(body) + yields_in(handler) + yields_in(else_),
+        Stmt::Bound { body, .. } => yields_in(body),
         _ => 0,
     }
 }
@@ -88,6 +98,10 @@ impl Emitter<'_> {
                 defined: var.flagged.then(|| f.local(ValType::I32)),
             });
         }
+        let try_ = any_stmt(&func.body, &|stmt| {
+            matches!(stmt, Stmt::Try { .. }) && yields_of(stmt) > 0
+        });
+        let outer = try_.then(|| f.local(CAUGHT));
         self.code = Code {
             vars,
             env,
@@ -98,12 +112,17 @@ impl Emitter<'_> {
                 resume,
                 fields: Vec::new(),
                 yields: 0,
+                outer,
             }),
             ..Code::new(Some(id), Some(site))
         };
         self.check_recursion(&mut f);
         self.reprs.enter(&mut f);
         self.reprs.begin(&mut f);
+        if let Some(outer) = outer {
+            self.reprs.handled(&mut f);
+            f.ins().local_set(outer);
+        }
         let param = f.param(1);
         let (state, saved) = (
             self.generator_slot(class.state),
@@ -187,7 +206,9 @@ impl Emitter<'_> {
 
     /// Saves the locals, gives `value` and returns. The call that goes back
     /// to the `yield` starts after the return. No exit of a statement around
-    /// the `yield` runs, since the statement goes on in the next call.
+    /// the `yield` runs, since the statement goes on in the next call. While
+    /// the generator is stopped in a handler, the handled exception is the
+    /// one of the caller.
     pub(super) fn yield_(&mut self, f: &mut FuncState, value: &Expr, saved: &[VarId]) {
         let generator = (self.code.generator.as_mut()).expect("a yield in a generator");
         generator.yields += 1;
@@ -226,6 +247,11 @@ impl Emitter<'_> {
                 .local_get(*local)
                 .struct_set(frame_type, *field);
         }
+        let caught = self.code.caught.last().map(|(caught, _)| *caught);
+        if caught.is_some() {
+            f.ins().local_get(self.outer());
+            self.reprs.set_handled(f);
+        }
         f.ins()
             .local_get(object)
             .i32_const(number)
@@ -239,7 +265,64 @@ impl Emitter<'_> {
                 .struct_get(frame_type, *field)
                 .local_set(*local);
         }
+        if let Some(caught) = caught {
+            f.ins().local_get(caught);
+            self.reprs.set_handled(f);
+        }
         f.ins().i32_const(0).local_set(resume);
+    }
+
+    /// The local that holds the exception that the caller handles, in a body
+    /// with a `yield` in a `try`.
+    fn outer(&self) -> LocalIdx {
+        (self.generator().and_then(|generator| generator.outer)).expect("a try with a yield")
+    }
+
+    /// A [`Stmt::Try`] with a `yield` inside, as [`Emitter::try_`] does. The
+    /// code goes back to a `yield` of the body through the `try_table`, and
+    /// to one of the handler or of the `else` past it. The caller may handle
+    /// another exception when the handler ends than it did at the start of
+    /// the `try`. So the handled exception becomes the one of the handler
+    /// around the `try`, and the one of the caller outside every handler.
+    pub(super) fn resumable_try(
+        &mut self,
+        f: &mut FuncState,
+        (body, handler, else_): (&[Stmt], &[Stmt], &[Stmt]),
+        frame: bool,
+    ) {
+        let around = self.code.caught.last().map(|(caught, _)| *caught);
+        let around = around.unwrap_or_else(|| self.outer());
+        let generator = self.generator().expect("a yield in a generator");
+        let (resume, first) = (generator.resume, generator.yields + 1 + yields_in(body));
+        let after = f.block(BlockType::Empty);
+        let else_start = f.block(BlockType::Empty);
+        let handler_start = f.block(BlockType::Empty);
+        for (part, first, start) in [
+            (handler, first, handler_start),
+            (else_, first + yields_in(handler), else_start),
+        ] {
+            if has_yield(part) {
+                push_is_in(f, resume, first, yields_in(part));
+                f.br_if(start);
+            }
+        }
+        let open = self.reprs.begin_try(f, true);
+        self.body(f, body);
+        self.reprs.end_try_body(f);
+        f.br(else_start);
+        let caught = self.catch(f, &open, frame);
+        f.ins().local_get(caught);
+        self.reprs.set_handled(f);
+        f.br(handler_start);
+        f.end();
+        f.ins().unreachable();
+        f.end();
+        self.handler(f, handler, (caught, frame), around);
+        f.free(caught);
+        f.br(after);
+        f.end();
+        self.body(f, else_);
+        f.end();
     }
 
     /// The locals that hold the variables `saved`, with their types. A

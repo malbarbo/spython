@@ -9185,3 +9185,46 @@ fn a_program_takes_the_generators_of_a_module() {
         ],
     );
 }
+
+#[test]
+fn a_yield_in_a_try_with_an_except_of_a_module() {
+    same_as_cpython_files(
+        "a_yield_in_a_try_with_an_except_of_a_module",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    from typing import Iterator
+                    import m
+                    from m import E as Z
+                    def g() -> Iterator[int]:
+                        from m import E as L
+                        try:
+                            yield 1
+                            raise m.E('a')
+                        except Z as e:
+                            yield 2
+                            print(repr(e))
+                        try:
+                            yield 3
+                            raise m.E('b')
+                        except m.E as e:
+                            print(repr(e))
+                        try:
+                            yield 4
+                            raise m.E('c')
+                        except L as e:
+                            print(repr(e))
+                    print(list(g()))
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    class E(Exception):
+                        pass
+                "},
+            ),
+        ],
+    );
+}

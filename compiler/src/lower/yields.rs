@@ -8,20 +8,18 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::lowering::{Shape, function_info};
 
 use super::class::{param, widen};
-use super::{Lowering, Scope, unsupported};
+use super::exceptions::except_reads;
+use super::{Lowering, Scope, read, unsupported};
 use crate::Error;
-use crate::ir::{Captured, Expr, FuncId, GeneratorClass, Rep, Site, Stmt, Var};
+use crate::cpython::Class;
+use crate::ir::{Captured, Expr, FuncId, GeneratorClass, Place, Rep, Site, Stmt, Var};
 
 impl Lowering<'_, '_> {
     /// The rep of the items of `def` when it has a `yield`, and `None`
     /// otherwise.
     pub(super) fn yield_item(&self, def: &ast::StmtFunctionDef) -> Result<Option<Rep>, Error> {
-        let yields = Yields::of(def);
-        if !yields.found {
+        if !has_yield(def) {
             return Ok(None);
-        }
-        if let Some(range) = yields.refused {
-            return Err(unsupported(&range, "a yield in a try or in a with"));
         }
         let info = function_info(self.model(), def).ok_or_else(|| unsupported(def, "this def"))?;
         // The result is an `Iterator` or an `Iterable`, which hold a
@@ -99,10 +97,111 @@ impl Lowering<'_, '_> {
             _ => (self.coerce(value, item))
                 .ok_or_else(|| unsupported(node, "a yield of this type"))?,
         };
+        let value = widen(value, Rep::Uniform);
         Ok(Stmt::Yield {
-            value: widen(value, Rep::Uniform),
+            value: Expr::block(self.abandoned(node)?, value),
             saved: Vec::new(),
         })
+    }
+
+    /// CPython raises a `GeneratorExit` at the `yield` of a generator that
+    /// the program drops, and the compiled program never does. So the
+    /// lowering refuses `node` where the exception runs code of the program
+    /// or changes a variable that other code reads. The exception evaluates
+    /// the classes of each `except` around `node`, and the statements stop
+    /// the program when one of the classes has no value yet.
+    fn abandoned(&self, node: &ast::ExprYield) -> Result<Vec<Stmt>, Error> {
+        let mut checks = Vec::new();
+        let around = statements_around(self.unit.get().suite, node.range());
+        let def = (around.iter()).rposition(|stmt| stmt.is_function_def_stmt());
+        for stmt in around.into_iter().skip(def.map_or(0, |def| def + 1)) {
+            let t = match stmt {
+                ast::Stmt::With(_) => return Err(unsupported(node, "a yield in a with")),
+                ast::Stmt::Try(t) if !t.finalbody.is_empty() => {
+                    return Err(unsupported(node, "a yield in a try with a finally"));
+                }
+                ast::Stmt::Try(t) => t,
+                _ => continue,
+            };
+            let in_body = (t.body.iter()).any(|stmt| stmt.range().contains_range(node.range()));
+            for ast::ExceptHandler::ExceptHandler(handler) in &t.handlers {
+                if in_body {
+                    checks.extend(self.passes_generator_exit(node, handler.type_.as_deref())?);
+                } else if handler.range.contains_range(node.range())
+                    && let Some(name) = &handler.name
+                    && self.is_shared(name.as_str())
+                {
+                    let what = "a yield in an except with a name that other code reads";
+                    return Err(unsupported(node, what));
+                }
+            }
+        }
+        if checks.is_empty() {
+            return Ok(Vec::new());
+        }
+        // The `raise` comes after the handler, so the exception of the limit
+        // has no context.
+        let mut stmts = Vec::new();
+        let (passed, rep) = self.hold(&mut stmts, Expr::Bool(false));
+        checks.push(Stmt::Assign {
+            targets: vec![passed],
+            value: Expr::Bool(true),
+        });
+        stmts.push(Stmt::Try {
+            body: checks,
+            handler: Vec::new(),
+            else_: Vec::new(),
+            frame: false,
+        });
+        let text = "a yield in a try before the class of an except has a value";
+        stmts.push(Stmt::If {
+            cond: Expr::Not(Box::new(read((passed, rep)))),
+            then: vec![self.raise_stmt(
+                Class::Limit,
+                Some(Expr::Str(text.to_owned())),
+                self.site(node.range()),
+            )],
+            else_: Vec::new(),
+        });
+        Ok(stmts)
+    }
+
+    /// The statements that check the classes of `type_`, the classes of an
+    /// `except` whose `try` has the `yield` of `node` in its body. The
+    /// lowering refuses `node` when the `except` catches a `GeneratorExit`,
+    /// and when it reads a variable, which may have another value when
+    /// CPython raises the `GeneratorExit`.
+    fn passes_generator_exit(
+        &self,
+        node: &ast::ExprYield,
+        type_: Option<&ast::Expr>,
+    ) -> Result<Vec<Stmt>, Error> {
+        let catches = || unsupported(node, "a yield in a try that catches GeneratorExit");
+        let type_ = type_.ok_or_else(catches)?;
+        let (classes, reads) = self.except_classes(type_)?;
+        let exit = self.prelude_class_named("exceptions", "GeneratorExit");
+        if classes.iter().any(|class| self.descends(exit, *class)) {
+            return Err(catches());
+        }
+        let alias = (except_reads(type_).iter().zip(&classes))
+            .any(|(read, class)| self.is_exception_copy(*class) && self.is_alias(read));
+        if alias {
+            let what = "a yield in a try with a variable as the class of an except";
+            return Err(unsupported(node, what));
+        }
+        Ok(reads)
+    }
+
+    /// Returns `true` if code out of the function may read its variable
+    /// `name`, a global or a variable in a cell, `false` otherwise.
+    fn is_shared(&self, name: &str) -> bool {
+        match self.find_var(name) {
+            Some((Place::Local(var), _)) => (self.scope.borrow().as_ref())
+                .and_then(|scope| scope.vars.vars.list.get(var.index()))
+                .is_some_and(|var| var.cell),
+            Some((Place::Global(_), _)) => true,
+            None => false,
+        }
     }
 
     /// The class of the generators, when the program has a function with
@@ -132,92 +231,84 @@ pub(super) fn end_of_generator() -> Stmt {
     Stmt::Return(Some(Expr::Bool(false)))
 }
 
-/// The `yield`s of a function, without those of the functions inside it.
-#[derive(Default)]
-struct Yields {
-    found: bool,
-    /// The first `yield` in a `try` or in a `with`.
-    refused: Option<TextRange>,
-    /// How many statements `try` and `with` are around the node.
-    around: usize,
-}
-
-impl Yields {
-    fn of(def: &ast::StmtFunctionDef) -> Yields {
-        let mut yields = Yields::default();
-        yields.visit_body(&def.body);
-        yields
+/// Returns `true` if `def` has a `yield` outside the functions inside it,
+/// `false` otherwise.
+fn has_yield(def: &ast::StmtFunctionDef) -> bool {
+    #[derive(Default)]
+    struct Yields {
+        found: bool,
     }
+    impl<'a> Visitor<'a> for Yields {
+        fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
+            match stmt {
+                // The defaults and the decorators run in the function.
+                ast::Stmt::FunctionDef(def) => {
+                    for decorator in &def.decorator_list {
+                        self.visit_decorator(decorator);
+                    }
+                    self.visit_parameters(&def.parameters);
+                }
+                _ => walk_stmt(self, stmt),
+            }
+        }
+
+        fn visit_expr(&mut self, expr: &'a ast::Expr) {
+            match expr {
+                ast::Expr::Lambda(lambda) => {
+                    if let Some(parameters) = &lambda.parameters {
+                        self.visit_parameters(parameters);
+                    }
+                }
+                ast::Expr::Yield(_) | ast::Expr::YieldFrom(_) => self.found = true,
+                _ => walk_expr(self, expr),
+            }
+        }
+    }
+    let mut yields = Yields::default();
+    yields.visit_body(&def.body);
+    yields.found
 }
 
-impl<'a> Visitor<'a> for Yields {
-    fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
-        match stmt {
-            // The defaults and the decorators run in the function.
-            ast::Stmt::FunctionDef(def) => {
-                for decorator in &def.decorator_list {
-                    self.visit_decorator(decorator);
-                }
-                self.visit_parameters(&def.parameters);
-            }
-            ast::Stmt::Try(_) | ast::Stmt::With(_) => {
-                self.around += 1;
+/// The statements of `suite` around the node at `range`, from the outermost
+/// one.
+fn statements_around(suite: &[ast::Stmt], range: TextRange) -> Vec<&ast::Stmt> {
+    struct Around<'a> {
+        range: TextRange,
+        stmts: Vec<&'a ast::Stmt>,
+    }
+    impl<'a> Visitor<'a> for Around<'a> {
+        fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
+            if stmt.range().contains_range(self.range) && stmt.range() != self.range {
+                self.stmts.push(stmt);
                 walk_stmt(self, stmt);
-                self.around -= 1;
             }
-            _ => walk_stmt(self, stmt),
         }
-    }
 
-    fn visit_expr(&mut self, expr: &'a ast::Expr) {
-        match expr {
-            ast::Expr::Lambda(lambda) => {
-                if let Some(parameters) = &lambda.parameters {
-                    self.visit_parameters(parameters);
-                }
-                return;
-            }
-            ast::Expr::Yield(_) | ast::Expr::YieldFrom(_) => {
-                self.found = true;
-                if self.around > 0 && self.refused.is_none() {
-                    self.refused = Some(expr.range());
-                }
-            }
-            _ => {}
-        }
-        walk_expr(self, expr);
+        fn visit_expr(&mut self, _: &'a ast::Expr) {}
     }
+    let mut around = Around {
+        range,
+        stmts: Vec::new(),
+    };
+    around.visit_body(suite);
+    around.stmts
 }
 
 /// The `__qualname__` of `def`, a function of the file with `suite`.
 fn qualified_name(suite: &[ast::Stmt], def: &ast::StmtFunctionDef) -> String {
-    struct Around<'d> {
-        def: &'d ast::StmtFunctionDef,
-        name: String,
-    }
-    impl<'a> Visitor<'a> for Around<'_> {
-        fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
-            if !stmt.range().contains_range(self.def.range()) || stmt.range() == self.def.range() {
-                return;
+    let mut name = String::new();
+    for stmt in statements_around(suite, def.range()) {
+        match stmt {
+            ast::Stmt::FunctionDef(def) => {
+                name.push_str(def.name.as_str());
+                name.push_str(".<locals>.");
             }
-            match stmt {
-                ast::Stmt::FunctionDef(def) => {
-                    self.name.push_str(def.name.as_str());
-                    self.name.push_str(".<locals>.");
-                }
-                ast::Stmt::ClassDef(class) => {
-                    self.name.push_str(class.name.as_str());
-                    self.name.push('.');
-                }
-                _ => {}
+            ast::Stmt::ClassDef(class) => {
+                name.push_str(class.name.as_str());
+                name.push('.');
             }
-            walk_stmt(self, stmt);
+            _ => {}
         }
     }
-    let mut around = Around {
-        def,
-        name: String::new(),
-    };
-    around.visit_body(suite);
-    around.name + def.name.as_str()
+    name + def.name.as_str()
 }

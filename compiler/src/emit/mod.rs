@@ -980,6 +980,10 @@ impl<'a> Emitter<'a> {
         (body, handler, else_): (&[Stmt], &[Stmt], &[Stmt]),
         frame: bool,
     ) {
+        if [body, handler, else_].into_iter().any(has_yield) {
+            self.resumable_try(f, (body, handler, else_), frame);
+            return;
+        }
         let saved = f.temp(CAUGHT);
         self.reprs.handled(f);
         f.ins().local_set(saved);

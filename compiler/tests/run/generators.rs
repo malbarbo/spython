@@ -4,7 +4,7 @@ use std::fmt::Write;
 
 use indoc::{formatdoc, indoc};
 
-use super::{same_as_cpython, unsupported_at};
+use super::{path, run, same_as_cpython, unsupported_at};
 
 #[test]
 fn a_function_with_yield_gives_its_items() {
@@ -701,10 +701,10 @@ fn some_generators_are_unsupported() {
                 def g() -> Iterator[int]:
                     try:
                         yield 1
-                    except ValueError:
+                    finally:
                         pass
             "},
-            "a yield in a try or in a with",
+            "a yield in a try with a finally",
             "yield 1",
         ),
         (
@@ -716,7 +716,114 @@ fn some_generators_are_unsupported() {
                     finally:
                         yield 1
             "},
-            "a yield in a try or in a with",
+            "a yield in a try with a finally",
+            "yield 1",
+        ),
+        (
+            indoc! {"
+                from typing import Iterator
+                def g() -> Iterator[int]:
+                    try:
+                        yield 1
+                    except:
+                        pass
+            "},
+            "a yield in a try that catches GeneratorExit",
+            "yield 1",
+        ),
+        (
+            indoc! {"
+                from typing import Iterator
+                def g() -> Iterator[int]:
+                    try:
+                        yield 1
+                    except BaseException:
+                        pass
+            "},
+            "a yield in a try that catches GeneratorExit",
+            "yield 1",
+        ),
+        (
+            indoc! {"
+                from typing import Iterator
+                def g() -> Iterator[int]:
+                    try:
+                        yield 1
+                    except (ValueError, GeneratorExit):
+                        pass
+            "},
+            "a yield in a try that catches GeneratorExit",
+            "yield 1",
+        ),
+        (
+            indoc! {"
+                from typing import Iterator
+                def g() -> Iterator[int]:
+                    try:
+                        try:
+                            pass
+                        except ValueError:
+                            yield 1
+                    except BaseException:
+                        pass
+            "},
+            "a yield in a try that catches GeneratorExit",
+            "yield 1",
+        ),
+        (
+            indoc! {"
+                from typing import Iterator
+                V = ValueError
+                def g() -> Iterator[int]:
+                    try:
+                        yield 1
+                    except V:
+                        pass
+            "},
+            "a yield in a try with a variable as the class of an except",
+            "yield 1",
+        ),
+        (
+            indoc! {"
+                from typing import Iterator
+                def g() -> Iterator[int]:
+                    global e
+                    try:
+                        pass
+                    except ValueError as e:
+                        yield 1
+            "},
+            "a yield in an except with a name that other code reads",
+            "yield 1",
+        ),
+        (
+            indoc! {"
+                from typing import Iterator
+                def g() -> Iterator[int]:
+                    try:
+                        pass
+                    except ValueError as e:
+                        def f() -> None:
+                            print(e)
+                        f()
+                        yield 1
+            "},
+            "a yield in an except with a name that other code reads",
+            "yield 1",
+        ),
+        (
+            indoc! {"
+                from typing import Iterator
+                class M:
+                    def __enter__(self) -> None:
+                        pass
+                    def __exit__(self, a: object, b: object, c: object) -> None:
+                        pass
+                def g() -> Iterator[int]:
+                    with M():
+                        yield 1
+            "},
+            "a yield in a with",
             "yield 1",
         ),
         (
@@ -738,7 +845,7 @@ fn some_generators_are_unsupported() {
             "yield 1",
         ),
     ] {
-        assert_eq!(unsupported_at(source), (what.to_owned(), at));
+        assert_eq!(unsupported_at(source), (what.to_owned(), at), "{source}");
     }
 }
 
@@ -849,4 +956,429 @@ fn a_generator_starts_at_the_first_next() {
             list(f(0))
         "},
     );
+}
+
+#[test]
+fn a_yield_in_each_part_of_a_try_goes_on_after_it() {
+    same_as_cpython(
+        "a_yield_in_each_part_of_a_try_goes_on_after_it",
+        indoc! {"
+            from typing import Iterator
+            def f(n: int) -> Iterator[int]:
+                for i in range(3):
+                    try:
+                        yield i
+                        yield 10 // (i - n)
+                        print('body end', i)
+                    except ZeroDivisionError as e:
+                        print('zero', e)
+                        yield -1
+                        print('handler end')
+                    else:
+                        yield 100 + i
+                        print('else end')
+                yield 7
+            print(list(f(1)), list(f(9)))
+            def nest() -> Iterator[str]:
+                try:
+                    try:
+                        yield 'a'
+                        raise KeyError('k')
+                    except KeyError as e:
+                        yield 'b' + str(e)
+                        try:
+                            yield 'c'
+                            raise ValueError('v')
+                        except ValueError as e2:
+                            yield 'd' + str(e2)
+                            raise TypeError('t')
+                    yield 'never'
+                except TypeError as t:
+                    yield repr(t) + repr(t.__context__)
+                yield 'end'
+            print(list(nest()))
+        "},
+    );
+}
+
+#[test]
+fn a_jump_leaves_a_try_with_a_yield() {
+    same_as_cpython(
+        "a_jump_leaves_a_try_with_a_yield",
+        indoc! {"
+            from typing import Iterator
+            def g() -> Iterator[int]:
+                i = 0
+                while True:
+                    i += 1
+                    try:
+                        yield i
+                        if i == 2:
+                            continue
+                        if i == 5:
+                            break
+                        if i == 3:
+                            raise ValueError(i)
+                    except ValueError:
+                        yield 30
+                        continue
+                    else:
+                        yield i * 100
+                        if i == 4:
+                            continue
+                else:
+                    yield 1000
+                try:
+                    raise KeyError()
+                except KeyError:
+                    for j in range(3):
+                        yield -j
+                        if j == 1:
+                            return
+            print(list(g()))
+            try:
+                raise ValueError('x')
+            except ValueError:
+                it = g()
+                print(next(it), list(it))
+        "},
+    );
+}
+
+#[test]
+fn a_try_with_a_yield_ends_with_the_exception_of_the_caller() {
+    same_as_cpython(
+        "a_try_with_a_yield_ends_with_the_exception_of_the_caller",
+        indoc! {"
+            from typing import Iterator
+            def g() -> Iterator[int]:
+                try:
+                    yield 1
+                    raise KeyError('k')
+                except KeyError:
+                    pass
+                raise TypeError('t')
+            it = g()
+            try:
+                raise ValueError('v')
+            except ValueError:
+                next(it)
+            next(it)
+        "},
+    );
+}
+
+#[test]
+fn a_caller_does_not_see_the_exception_of_a_stopped_handler() {
+    same_as_cpython(
+        "a_caller_does_not_see_the_exception_of_a_stopped_handler",
+        indoc! {"
+            from typing import Iterator
+            def g() -> Iterator[int]:
+                try:
+                    raise KeyError('k')
+                except KeyError:
+                    yield 1
+                    yield 2
+                raise TypeError('t')
+            it = g()
+            next(it)
+            try:
+                raise ValueError('v')
+            except ValueError:
+                next(it)
+                try:
+                    raise OSError('inner')
+                except OSError as e:
+                    print(repr(e.__context__))
+                next(it)
+        "},
+    );
+}
+
+#[test]
+fn a_yield_in_a_handler_keeps_its_exception() {
+    same_as_cpython(
+        "a_yield_in_a_handler_keeps_its_exception",
+        indoc! {"
+            from typing import Iterator
+            def g() -> Iterator[int]:
+                try:
+                    raise KeyError('k')
+                except KeyError:
+                    yield 1
+                    try:
+                        yield 2
+                        raise IndexError('i')
+                    except IndexError:
+                        yield 3
+                    raise TypeError('t')
+            it = g()
+            next(it)
+            next(it)
+            try:
+                raise ValueError('v')
+            except ValueError:
+                next(it)
+            try:
+                raise OSError('o')
+            except OSError:
+                pass
+            next(it)
+        "},
+    );
+}
+
+#[test]
+fn a_raise_alone_after_a_yield_in_a_handler() {
+    same_as_cpython(
+        "a_raise_alone_after_a_yield_in_a_handler",
+        indoc! {"
+            from typing import Iterator
+            def again() -> None:
+                raise
+            def g() -> Iterator[int]:
+                try:
+                    yield 1
+                    [1][5]
+                except IndexError:
+                    yield 2
+                    raise
+            def h() -> Iterator[int]:
+                try:
+                    raise KeyError('q')
+                except KeyError:
+                    yield 2
+                    again()
+            for f in (g, h):
+                try:
+                    for x in f():
+                        print(x)
+                except (IndexError, KeyError) as e:
+                    print(repr(e))
+            it = g()
+            next(it)
+            next(it)
+            try:
+                raise ValueError('v')
+            except ValueError:
+                next(it)
+        "},
+    );
+}
+
+#[test]
+fn a_raise_alone_after_a_try_with_a_yield() {
+    same_as_cpython(
+        "a_raise_alone_after_a_try_with_a_yield",
+        indoc! {"
+            from typing import Iterator
+            def again() -> None:
+                raise
+            def h() -> Iterator[int]:
+                try:
+                    yield 0
+                    raise KeyError('q')
+                except KeyError:
+                    yield 2
+                again()
+            it = h()
+            next(it)
+            try:
+                raise ValueError('v')
+            except ValueError:
+                next(it)
+            try:
+                raise OSError('v')
+            except OSError:
+                next(it)
+        "},
+    );
+}
+
+#[test]
+fn a_generator_in_a_try_goes_on_in_a_repr() {
+    same_as_cpython(
+        "a_generator_in_a_try_goes_on_in_a_repr",
+        indoc! {"
+            from typing import Iterator
+            def g(ys: list[object]) -> Iterator[int]:
+                try:
+                    yield 1
+                    print(ys)
+                    yield 2
+                    raise ValueError
+                except ValueError:
+                    print(ys)
+                    yield 3
+                    print(ys)
+                yield 4
+            class A:
+                def __init__(self, it: Iterator[int]) -> None:
+                    self.it = it
+                def __repr__(self) -> str:
+                    return 'A' + str(next(self.it))
+            ys: list[object] = [5]
+            it = g(ys)
+            print([A(it), A(it)], ys)
+            print([A(it)], ys)
+            print(list(it), ys)
+        "},
+    );
+}
+
+#[test]
+fn a_yield_in_a_try_with_an_except_of_the_program() {
+    same_as_cpython(
+        "a_yield_in_a_try_with_an_except_of_the_program",
+        indoc! {"
+            from typing import Iterator
+            class E(Exception):
+                pass
+            class F(E):
+                pass
+            def g(n: int) -> Iterator[int]:
+                try:
+                    yield 1
+                    if n == 1:
+                        raise F('f')
+                    if n == 2:
+                        raise ValueError('v')
+                    yield 2
+                except (E, KeyError) as e:
+                    yield 3
+                    print(repr(e))
+                    del e
+                    yield 4
+                except ValueError as e:
+                    print(e)
+                    yield 5
+                    print(e)
+            print(list(g(0)), list(g(1)), list(g(2)))
+        "},
+    );
+}
+
+#[test]
+fn a_generator_waits_for_the_class_of_its_except() {
+    same_as_cpython(
+        "a_generator_waits_for_the_class_of_its_except",
+        indoc! {"
+            from typing import Iterator
+            def g() -> Iterator[int]:
+                print('start')
+                try:
+                    yield 1
+                except E:
+                    pass
+            it = g()
+            class E(Exception):
+                pass
+            print(list(it))
+            print(list(g()))
+        "},
+    );
+}
+
+#[test]
+fn a_try_around_a_generator_is_not_in_it() {
+    same_as_cpython(
+        "a_try_around_a_generator_is_not_in_it",
+        indoc! {"
+            from typing import Iterator, Callable
+            def out() -> Iterator[int]:
+                try:
+                    def g(k: int) -> Iterator[int]:
+                        yield k
+                        yield k + 1
+                    for x in g(5):
+                        print(x)
+                finally:
+                    print('fin')
+                return g(7)
+            print(list(out()))
+            def cap() -> Iterator[int]:
+                n = 1
+                def inc(k: int) -> int:
+                    return k + n
+                try:
+                    yield inc(1)
+                    n = 5
+                    yield inc(1)
+                    raise ValueError('z')
+                except ValueError as e:
+                    s = str(e)
+                    yield inc(len(s))
+                xs = [1, 2]
+                for a, b in zip(xs, xs):
+                    try:
+                        yield a // (b - 2)
+                    except ZeroDivisionError:
+                        yield 99
+            print(list(cap()))
+        "},
+    );
+}
+
+#[test]
+fn a_generator_catches_a_recursion_error_of_another() {
+    same_as_cpython(
+        "a_generator_catches_a_recursion_error_of_another",
+        indoc! {"
+            from typing import Iterator
+            def r(n: int) -> Iterator[int]:
+                try:
+                    if n:
+                        for x in r(n - 1):
+                            yield x
+                    yield n
+                except RecursionError:
+                    print('caught', n)
+                    yield -1
+            print(sum(r(50)))
+            n = 0
+            for x in r(2000):
+                n += x
+            print(n)
+        "},
+    );
+}
+
+/// CPython writes the `NameError` of the `except` when the program drops
+/// the generator, and goes on.
+#[test]
+fn a_yield_in_a_try_stops_before_the_class_of_the_except() {
+    let name = "a_yield_in_a_try_stops_before_the_class_of_the_except";
+    let output = run(
+        name,
+        indoc! {"
+            from typing import Iterator
+            def g() -> Iterator[int]:
+                try:
+                    yield 1
+                except E:
+                    pass
+            try:
+                next(g())
+            except NameError:
+                print('caught')
+            class E(Exception):
+                pass
+        "},
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "", "stdout");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        formatdoc! {"
+            Traceback (most recent call last):
+              File \"{0}\", line 8, in <module>
+                next(g())
+                ~~~~^^^^^
+              File \"{0}\", line 4, in g
+                yield 1
+            spython: a yield in a try before the class of an except has a value
+        ", path(name, "py").display()},
+        "stderr"
+    );
+    assert_eq!(output.status.code(), Some(1), "exit code");
 }
