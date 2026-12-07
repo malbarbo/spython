@@ -1604,19 +1604,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .collect()
     }
 
-    /// Gives each field of each class of `units` with fields that the
-    /// checker gives the rep of its values, once every class of the
-    /// program has an id.
-    pub(super) fn declare_fields(&self, units: &[&'a Unit<'a, 'db>]) -> Result<(), Error> {
+    /// Gives each field of each class of the program with fields that the
+    /// checker gives the rep of its values, once every class has an id.
+    pub(super) fn declare_fields(&self) -> Result<(), Error> {
         let mut class_stores = HashMap::new();
         // A store may give a field that a `del` then deletes, so the `del`s
         // come after the stores.
-        for unit in units {
+        for unit in self.units {
             self.in_context(unit, Vec::new(), Vec::new(), || {
                 self.declare_stores(&mut class_stores);
             });
         }
-        for unit in units {
+        for unit in self.units {
             self.in_context(unit, Vec::new(), Vec::new(), || {
                 self.declare_attribute_deletes();
             });

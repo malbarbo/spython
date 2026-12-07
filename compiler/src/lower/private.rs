@@ -10,7 +10,7 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::Kind;
-use super::{Lowering, Unit, unsupported};
+use super::{Lowering, unsupported};
 use crate::Error;
 use crate::ir::ClassId;
 
@@ -181,13 +181,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (self.unit.get().private.get(&attr.attr.range())).map_or(attr.attr.as_str(), String::as_str)
     }
 
-    /// Refuses the private attributes of `units` that are another attribute
+    /// Refuses the private attributes of the program that are another attribute
     /// in CPython than `__x` is for the checker. What stays is an attribute
     /// that one class of a hierarchy gives, and that the code of the class
     /// alone reads.
-    pub(super) fn check_private(&self, units: &[&'a Unit<'a, 'db>]) -> Result<(), Error> {
-        let code: Vec<_> = (units.iter())
-            .map(|unit| (*unit, Attributes::of(unit.suite)))
+    pub(super) fn check_private(&self) -> Result<(), Error> {
+        let code: Vec<_> = (self.units.iter())
+            .map(|unit| (unit, Attributes::of(unit.suite)))
             .collect();
         let mut changed = HashSet::new();
         let mut owned = OwnNames::new();

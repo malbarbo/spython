@@ -1341,10 +1341,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// hold an object of a class of another module, and the modules may
     /// import each other.
     fn declare_program(&self) -> Result<(), Error> {
-        let units: Vec<_> = self.units.iter().collect();
-        let units = units.as_slice();
-        let modules: Vec<_> = (units.iter())
-            .map(|unit| (*unit, Bindings::of(unit.suite)))
+        let modules: Vec<_> = (self.units.iter())
+            .map(|unit| (unit, Bindings::of(unit.suite)))
             .collect();
         let each = |declare: &mut dyn FnMut(&Bindings<'a>) -> Result<(), Error>| {
             (modules.iter())
@@ -1375,8 +1373,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Ok(())
         })?;
         self.declare_classes(&modules)?;
-        self.check_private(units)?;
-        self.declare_fields(units)?;
+        self.check_private()?;
+        self.declare_fields()?;
         self.declare_methods()?;
         each(&mut |bindings| {
             for def in self.implementations(&bindings.defs) {
