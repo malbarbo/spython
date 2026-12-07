@@ -16,7 +16,7 @@ use ty_python_semantic::types::lowering::{
 use super::class::{MethodKind, param, try_switch};
 use super::special::{OPERATORS, Op, arith_methods, inplace_method, operator_symbol};
 use super::tuple::is_literal;
-use super::{HeldNode, Lowering, Unit, params_of, read_held, unsupported};
+use super::{HeldNode, Lowering, Unit, annotations_of, params_of, read_held, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names};
 use crate::ir::{ClassId, Expr, FuncTypeId, Place, Rep, Site, Stmt, VarId};
@@ -189,11 +189,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn protocol_stmt(&self, def: &ast::StmtClassDef) -> Result<Stmt, Error> {
         let annotations = (def.body.iter())
             .filter_map(ast::Stmt::as_function_def_stmt)
-            .flat_map(|method| {
-                params_of(method)
-                    .filter_map(|param| param.annotation())
-                    .chain(method.returns.as_deref())
-            });
+            .flat_map(annotations_of);
         self.check_own_annotations(def, annotations)?;
         let (var, _) = (self.global_var(def.name.as_str())).expect("the global of a protocol");
         Ok(Stmt::Assign {

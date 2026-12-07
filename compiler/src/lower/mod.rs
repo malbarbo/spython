@@ -3366,6 +3366,14 @@ fn params_of<'a>(def: &'a ast::StmtFunctionDef) -> impl Iterator<Item = Param<'a
         .chain(parameters.kwarg.as_deref().map(variadic(ParamKind::Kwargs)))
 }
 
+/// The annotations of the parameters of `def`, and then the one of its
+/// result.
+fn annotations_of(def: &ast::StmtFunctionDef) -> impl Iterator<Item = &ast::Expr> {
+    params_of(def)
+        .filter_map(|param| param.annotation())
+        .chain(def.returns.as_deref())
+}
+
 /// The parameters of `def` that its function takes. The function of a
 /// `classmethod` has no parameter for `cls`.
 fn func_params(def: &ast::StmtFunctionDef, classmethod: bool) -> impl Iterator<Item = Param<'_>> {

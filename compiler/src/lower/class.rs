@@ -37,7 +37,8 @@ use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;
 use super::{
     Comprehension, Fill, HashSet, Held, Imported, Locals, Lowering, ParamKind, Scope, Sig, TypeArg,
-    Unit, bound_param, fill, func_params, params_of, private, read, read_held, unsupported,
+    Unit, annotations_of, bound_param, fill, func_params, params_of, private, read, read_held,
+    unsupported,
 };
 use crate::Error;
 use crate::cpython::dataclasses::{
@@ -6374,10 +6375,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The reads of the annotations of `def`, as [`Self::annotation_reads`]
     /// gives them.
     pub(super) fn def_annotations(&self, def: &ast::StmtFunctionDef) -> Result<Vec<Stmt>, Error> {
-        let annotations = params_of(def)
-            .filter_map(|param| param.annotation())
-            .chain(def.returns.as_deref());
-        self.annotation_reads(annotations)
+        self.annotation_reads(annotations_of(def))
     }
 
     /// The reads of `annotations` that may raise, in order. CPython 3.13
