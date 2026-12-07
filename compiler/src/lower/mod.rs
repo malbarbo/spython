@@ -1502,10 +1502,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 nones.extend(self.declare_pattern(target, shape, &keep, target)?);
             } else if let ast::Expr::Name(name) = target
                 && keep(name.id.as_str())
-                && let Some(rep) = self.rep_of(shape.clone())
             {
-                self.note_type(name.id.as_str(), shape.as_ref());
-                self.declare_var(name.id.as_str(), rep, target)?;
+                let rep = self.rep_of(shape.clone());
+                self.declare_typed(name.id.as_str(), shape.as_ref(), rep, target)?;
             }
         }
         Ok(nones)
@@ -1523,9 +1522,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 continue;
             }
             self.declare_unbound(name.as_str());
-            if let Some(rep) = self.rep_of(expr_shape(self.model(), handler)) {
-                self.declare_var(name.as_str(), rep, name)?;
-            }
+            let shape = expr_shape(self.model(), handler);
+            let rep = self.rep_of(shape.clone());
+            self.declare_typed(name.as_str(), shape.as_ref(), rep, name)?;
         }
         Ok(())
     }
@@ -1592,12 +1591,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     self.declare_pattern(target, shape, &keep, iter)?;
                 } else if let ast::Expr::Name(name) = target
                     && keep(name.id.as_str())
-                    && let Some(rep) = rep
                 {
                     let shape = slot_shape(self.model(), target)
                         .or_else(|| self.loop_item_shape(target, iter));
-                    self.note_type(name.id.as_str(), shape.as_ref());
-                    self.declare_var(name.id.as_str(), rep, iter)?;
+                    self.declare_typed(name.id.as_str(), shape.as_ref(), rep, iter)?;
                 }
             }
         }
@@ -1795,11 +1792,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Some(Shape::List(item)) if starred && *item == Shape::Any => unpacked,
                 checked => checked.or(unpacked),
             };
-            self.note_type(name.id.as_str(), shape.as_ref());
-            match self.rep_of(shape.clone()) {
-                Some(rep) => self.declare_var(name.id.as_str(), rep, node)?,
-                None if shape == Some(Shape::None) => nones.push((name.id.as_str(), node)),
-                None => {}
+            let rep = self.rep_of(shape.clone());
+            self.declare_typed(name.id.as_str(), shape.as_ref(), rep, node)?;
+            if rep.is_none() && shape == Some(Shape::None) {
+                nones.push((name.id.as_str(), node));
             }
         }
         Ok(nones)
@@ -1875,11 +1871,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 if !keep(name.id.as_str()) {
                     continue;
                 }
-                self.note_type(name.id.as_str(), shape.as_ref());
-                match rep {
-                    Some(rep) => self.declare_var(name.id.as_str(), rep, value)?,
-                    None if none => nones.push((name.id.as_str(), *value)),
-                    None => {}
+                self.declare_typed(name.id.as_str(), shape.as_ref(), rep, value)?;
+                if rep.is_none() && none {
+                    nones.push((name.id.as_str(), *value));
                 }
             }
         }
@@ -1899,6 +1893,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(Shape::TypeForm) => true,
             Some(Shape::Class(_)) => value.is_subscript_expr(),
             _ => false,
+        }
+    }
+
+    /// Declares the variable `name`, which takes a value of `shape`, with
+    /// `rep`, the rep of the value. `node` is where the value comes from.
+    fn declare_typed(
+        &self,
+        name: &str,
+        shape: Option<&Shape>,
+        rep: Option<Rep>,
+        node: &impl Ranged,
+    ) -> Result<(), Error> {
+        self.note_type(name, shape);
+        match rep {
+            Some(rep) => self.declare_var(name, rep, node),
+            None => Ok(()),
         }
     }
 
