@@ -78,11 +78,6 @@ against the tree on 2026-11-27, at the commit that edits this line.
   `dataclasses` or `enum` imports, as `textwrap.py` or `copy.py`, runs in
   CPython even when the program does not import it. The compiler ignores
   the file (the second review of the plan of items 51 to 54).
-- CPython looks for the suggestion of a `NameError` when it writes the
-  traceback, and the compiler when the read raises. A `finally` that
-  gives a value to `contado`, or takes it away, after a read of
-  `contador` raises changes the suggestion in CPython alone. Commit 9 of
-  the plan of items 51 to 54 needs the same for a module.
 - A string with an invalid escape, as `"\d"`, writes a `SyntaxWarning` in
   CPython, which the compiler does not write.
 - A traceback of the wasmgc backend names the main file by the path that

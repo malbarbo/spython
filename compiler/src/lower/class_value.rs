@@ -13,7 +13,7 @@ use super::call::is_builtins;
 use super::class::{Kind, Objects, generated_call, load_global, param, widen};
 use super::{Error, HeldNode, Lowering, Param, ParamKind, params_of, read, unsupported};
 use crate::cpython::Class;
-use crate::ir::{ClassId, Expr, FuncId, Literal, Place, Rep, Site, Stmt, VarId};
+use crate::ir::{Binding, ClassId, Expr, FuncId, Literal, Place, Rep, Site, Stmt, VarId};
 
 /// The attributes of a class that its object of `Type` holds.
 pub(super) const TYPE_FIELDS: [&str; 3] = ["__name__", "__qualname__", "__module__"];
@@ -742,7 +742,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             false,
             vec![
                 Stmt::If {
-                    cond: Expr::Defined(var),
+                    cond: Expr::Bound(Binding::Global(var)),
                     then: Vec::new(),
                     else_: vec![Stmt::Assign {
                         targets: vec![Place::Global(var)],

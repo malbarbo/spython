@@ -4,11 +4,19 @@
 use std::collections::{BTreeMap, HashSet};
 
 use ruff_python_ast as ast;
+use ruff_python_ast::visitor::{Visitor, walk_stmt};
+use ruff_text_size::{Ranged, TextRange};
+use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
-use super::{Lowering, read, unsupported};
+use super::call::is_builtins;
+use super::class::param;
+use super::{Lowering, Scope, read, unsupported};
 use crate::Error;
 use crate::cpython::{names, suggest};
-use crate::ir::{Binding, ClassId, Expr, Group, Limit, ModuleId, NameError, Place, Rep, VarId};
+use crate::ir::{
+    ArithOp, Binding, Capture, Captured, ClassId, CmpOp, Expr, Func, LogicOp, ModuleId, NameError,
+    Place, Rep, Site, Stmt, VarId,
+};
 
 impl<'a> Lowering<'a, '_> {
     /// The `NameError` of `name` in the frame that the lowering is in, with
@@ -40,6 +48,13 @@ impl<'a> Lowering<'a, '_> {
                 node,
                 "a name without a value that names a property of self",
             ));
+        }
+        // No traceback shows the hint of an exception of a doctest.
+        if self.in_doctest() {
+            return Ok(NameError {
+                text: base,
+                hint: None,
+            });
         }
         let mut scope = self.scope.borrow_mut();
         let names = self.namespace().borrow();
@@ -116,20 +131,11 @@ impl<'a> Lowering<'a, '_> {
 
         // CPython lists the locals, the globals and the builtins, and the
         // frame of the module lists its globals as its locals too.
-        let (factor, params) = match scope.as_ref() {
-            Some(scope) => (1, scope.params),
-            None => (2, 0),
-        };
+        let factor = if scope.is_some() { 1 } else { 2 };
         let most = locals.len()
             + factor * (names::MODULE_GLOBALS.len() + globals.len())
             + names::BUILTINS.len();
-        let limit = (most >= suggest::MAX_CANDIDATE_ITEMS).then(|| Limit {
-            max: count(suggest::MAX_CANDIDATE_ITEMS),
-            always: count(params + factor * names::MODULE_GLOBALS.len() + names::BUILTINS.len()),
-            module: names.module,
-            globals: count(factor),
-            locals: locals.iter().skip(params).map(|(id, _)| *id).collect(),
-        });
+        let limited = most >= suggest::MAX_CANDIDATE_ITEMS;
 
         let mut by_distance: BTreeMap<usize, Group> = BTreeMap::new();
         for (id, local) in &locals {
@@ -207,101 +213,124 @@ impl<'a> Lowering<'a, '_> {
             },
         };
 
-        let mut flag = |binding: Binding, ordered: Option<ModuleId>| match binding {
-            Binding::Local(id) => {
-                if let Some(scope) = scope.as_mut() {
-                    scope.vars.get_mut(id).flagged = true;
+        let mut flag = |binding: Binding, ordered: bool| {
+            let ordered = ordered.then_some(names.module);
+            match binding {
+                Binding::Global(id) => {
+                    let var = vars.get_mut(id);
+                    var.flagged = true;
+                    var.ordered = var.ordered.or(ordered);
                 }
+                Binding::Func(id) => {
+                    let order =
+                        (funcs.ordered.get_mut(id.index())).expect("a function of the module");
+                    *order = order.or(ordered);
+                }
+                Binding::Import(id) => {
+                    let import = (imports.get_mut(id.index())).expect("an import of the program");
+                    import.ordered = import.ordered.or(ordered);
+                }
+                Binding::Class(id) => {
+                    let class = classes.get_mut(id);
+                    class.ordered = class.ordered.or(ordered);
+                }
+                Binding::Local(_) | Binding::Capture(_) => unreachable!("a global"),
             }
-            Binding::Global(id) => {
-                let var = vars.get_mut(id);
-                var.flagged = true;
-                var.ordered = var.ordered.or(ordered);
-            }
-            Binding::Func(id) => {
-                let order = (funcs.ordered.get_mut(id.index())).expect("a function of the module");
-                *order = order.or(ordered);
-            }
-            Binding::Import(id) => {
-                let import = (imports.get_mut(id.index())).expect("an import of the program");
-                import.ordered = import.ordered.or(ordered);
-            }
-            Binding::Class(id) => {
-                let class = classes.get_mut(id);
-                class.ordered = class.ordered.or(ordered);
-            }
-            // A cell tells whether its variable has a value.
-            Binding::Capture(_) => {}
         };
         // The number of globals of the module with a value is the number of
         // its ordered globals with a value.
-        let all_ordered = limit.is_some();
-        if all_ordered {
+        if limited {
             for (binding, _) in &globals {
-                flag(*binding, Some(names.module));
+                flag(*binding, true);
             }
-        }
-        for local in limit.iter().flat_map(|limit| &limit.locals) {
-            flag(*local, None);
         }
         for group in &groups {
-            for (local, _) in &group.locals {
-                flag(*local, None);
-            }
             for (binding, _) in &group.globals {
-                flag(*binding, (group.globals.len() > 1).then_some(names.module));
+                flag(*binding, group.globals.len() > 1);
             }
         }
-        if let Some(binding) = self_attr {
-            flag(binding, None);
-        }
-        // An object of a subclass may have a field that the class of `self`
-        // lacks, and a field without a value hides no attribute of the class.
-        let self_has = self_objects.and_then(|(binding, class, count, objects)| {
-            if objects.len() == count
-                && (objects.iter()).all(|(_, field, globals)| field.is_none() && globals.is_empty())
-            {
-                return None;
+
+        let mut frame = Frame {
+            scope: scope.as_mut(),
+            range: node.range(),
+            captured: Vec::new(),
+            captures: Vec::new(),
+        };
+        let mut steps = Vec::new();
+        let self_attribute = format!("self.{name}");
+        match (self_attr, self_objects) {
+            (Some(binding @ (Binding::Local(_) | Binding::Capture(_))), None) => {
+                steps.push(Step::first(frame.bound(binding, "self"), self_attribute));
             }
-            let rep = Rep::Object(class);
-            let load = || match binding {
-                Binding::Local(var) => read((Place::Local(var), rep)),
-                Binding::Capture(index) => Expr::Capture {
-                    index,
-                    rep,
-                    check: None,
-                },
-                _ => unreachable!("a self of a class outside a function"),
-            };
-            let test = |else_, (object, field, globals): (ClassId, Option<u32>, Vec<VarId>)| {
-                let tests = (field.map(|field| Expr::HasValue {
-                    object: Box::new(Expr::AsExact {
-                        value: Box::new(load()),
-                        class: object,
-                    }),
-                    class: object,
-                    field,
-                }))
-                .into_iter()
-                .chain(globals.into_iter().map(Expr::Defined));
-                let then = (tests.rev())
-                    .reduce(|rest, test| Expr::IfElse {
-                        cond: Box::new(test),
-                        then: Box::new(Expr::Bool(true)),
-                        else_: Box::new(rest),
-                    })
-                    .unwrap_or(Expr::Bool(true));
-                Expr::IfElse {
-                    cond: Box::new(Expr::IsExact {
-                        value: Box::new(load()),
-                        class: object,
-                    }),
-                    then: Box::new(then),
-                    else_: Box::new(else_),
+            (Some(binding), None) => {
+                flag(binding, false);
+                steps.push(Step::first(Test::Binding(binding), self_attribute));
+            }
+            // An object of a subclass may have a field that the class of
+            // `self` lacks, and a field without a value hides no attribute
+            // of the class.
+            (_, Some((binding, class, count, objects))) => {
+                let every = objects.len() == count
+                    && (objects.iter())
+                        .all(|(_, field, globals)| field.is_none() && globals.is_empty());
+                if every {
+                    steps.push(Step::first(frame.bound(binding, "self"), self_attribute));
+                } else {
+                    let index = frame.self_value(binding, Rep::Object(class));
+                    let test = Test::Attribute {
+                        index,
+                        class,
+                        objects,
+                    };
+                    steps.push(Step::first(test, self_attribute));
                 }
-            };
-            Some((objects.into_iter().rev()).fold(Expr::Bool(false), test))
-        });
+            }
+            (None, None) => {}
+        }
+        if limited && !found(&steps) {
+            let mut always = factor * names::MODULE_GLOBALS.len() + names::BUILTINS.len();
+            let mut tests = Vec::new();
+            for (binding, local) in &locals {
+                match frame.bound(*binding, local) {
+                    Test::Always => always += 1,
+                    test => tests.push(test),
+                }
+            }
+            // Only the frame of the module counts a global twice, and it
+            // has no locals.
+            let left = suggest::MAX_CANDIDATE_ITEMS.saturating_sub(always);
+            steps.push(Step::Limit {
+                max: i32::try_from(left.div_ceil(factor)).expect("a small limit"),
+                module: names.module,
+                locals: tests,
+            });
+        }
+        for group in groups {
+            for (binding, local) in group.locals {
+                if found(&steps) {
+                    break;
+                }
+                steps.push(Step::first(frame.bound(binding, &local), local));
+            }
+            // What comes after a name that always has a value never runs.
+            if found(&steps) {
+                break;
+            }
+            match group.globals.len() {
+                0 => {}
+                1 => steps.extend(
+                    (group.globals.into_iter())
+                        .map(|(binding, global)| Step::first(Test::Binding(binding), global)),
+                ),
+                _ => steps.push(Step::Oldest(group.globals)),
+            }
+            if let Some(always) = group.always {
+                steps.push(Step::first(Test::Always, always));
+            }
+        }
+        let Frame {
+            captured, captures, ..
+        } = frame;
         let (import, or_import) = if names::STDLIB_MODULES.binary_search(&name).is_ok() {
             (
                 format!(". Did you forget to import '{name}'?"),
@@ -310,16 +339,467 @@ impl<'a> Lowering<'a, '_> {
         } else {
             (String::new(), String::new())
         };
-        Ok(NameError {
-            text: base,
-            hint: import,
+        drop((scope, names, vars, funcs, imports, classes));
+        let suggestion = Suggestion {
+            steps,
             suggested: format!("'?{or_import}"),
-            self_attr: self_attr.map(|binding| (binding, format!("self.{name}"))),
-            self_has,
-            limit,
-            groups,
+            otherwise: import,
+        };
+        let hint = self.hint(suggestion, captured, captures);
+        Ok(NameError { text: base, hint })
+    }
+
+    /// The value of [`NameError::hint`] for `suggestion`, whose tests read
+    /// `captures`, which hold `captured`.
+    fn hint(
+        &self,
+        suggestion: Suggestion,
+        captured: Vec<Captured>,
+        captures: Vec<Capture>,
+    ) -> Option<Expr> {
+        match suggestion.steps.as_slice() {
+            [] if suggestion.otherwise.is_empty() => return None,
+            [] => return Some(Expr::Str(suggestion.otherwise)),
+            [
+                Step::First {
+                    test: Test::Always,
+                    name,
+                },
+            ] => return Some(Expr::Str(suggestion.text(name))),
+            _ => {}
+        }
+        let ty = self.func_type(Vec::new(), Rep::Str);
+        if self.hint_call.get().is_none() {
+            let call = Expr::CallValue {
+                callee: Box::new(param(0, Rep::Func(ty))),
+                args: Vec::new(),
+                rep: Rep::Str,
+                site: Site::NONE,
+                limit: Site::NONE,
+            };
+            let body = vec![Stmt::Return(Some(call))];
+            let call = self.generated(vec![Rep::Func(ty)], Rep::Str, body);
+            self.hint_call.set(Some((ty, call)));
+        }
+        let shared = captures.is_empty();
+        let known = (shared.then(|| self.suggestions.borrow().get(&suggestion).copied())).flatten();
+        let func = known.unwrap_or_else(|| {
+            let code = self.reserve_quiet(Vec::new(), Rep::Str);
+            let func = Func {
+                value: Some(ty),
+                captures,
+                ..self.func_of_sig(code, false, &[Rep::Int], suggestion.body())
+            };
+            self.lowered.borrow_mut().insert(code.index(), func);
+            if shared {
+                self.suggestions.borrow_mut().insert(suggestion, code);
+            }
+            code
+        });
+        Some(Expr::Closure {
+            func,
+            ty,
+            captures: (!shared).then_some(captured),
+            defaults: Vec::new(),
         })
     }
+
+    /// The code of `body`, the body of a function, after which the function
+    /// may run more code of its own when the code raises a `NameError`: the
+    /// code around a `finally`, the body of a `try` that may catch the
+    /// exception or of a `with`, and a handler whose name loses its value
+    /// at its end.
+    pub(super) fn resuming(&self, body: &[ast::Stmt]) -> Vec<TextRange> {
+        struct Ranges<'l, 'a, 'db> {
+            lowering: &'l Lowering<'a, 'db>,
+            found: Vec<TextRange>,
+        }
+        impl Ranges<'_, '_, '_> {
+            fn add(&mut self, body: &[ast::Stmt]) {
+                if let (Some(first), Some(last)) = (body.first(), body.last()) {
+                    self.found.push(first.range().cover(last.range()));
+                }
+            }
+        }
+        impl<'s> Visitor<'s> for Ranges<'_, '_, '_> {
+            fn visit_stmt(&mut self, stmt: &'s ast::Stmt) {
+                match stmt {
+                    // Each one has a frame of its own.
+                    ast::Stmt::FunctionDef(_) | ast::Stmt::ClassDef(_) => return,
+                    ast::Stmt::Try(t) if !t.finalbody.is_empty() => self.found.push(t.range()),
+                    ast::Stmt::Try(t) => {
+                        for handler in &t.handlers {
+                            let ast::ExceptHandler::ExceptHandler(handler) = handler;
+                            if self.lowering.catches_name_error(handler.type_.as_deref()) {
+                                self.add(&t.body);
+                            }
+                            if handler.name.is_some() {
+                                self.add(&handler.body);
+                            }
+                        }
+                    }
+                    ast::Stmt::With(w) => {
+                        if let Some(first) = w.items.first() {
+                            self.found.push(TextRange::new(first.end(), w.end()));
+                        }
+                    }
+                    _ => {}
+                }
+                walk_stmt(self, stmt);
+            }
+
+            fn visit_expr(&mut self, _: &'s ast::Expr) {}
+        }
+        let mut ranges = Ranges {
+            lowering: self,
+            found: Vec::new(),
+        };
+        ranges.visit_body(body);
+        ranges.found
+    }
+
+    /// Returns `true` if an `except` of `type_` may catch a `NameError`,
+    /// `false` otherwise.
+    fn catches_name_error(&self, type_: Option<&ast::Expr>) -> bool {
+        match type_ {
+            None => true,
+            Some(ast::Expr::Tuple(tuple)) => {
+                (tuple.elts.iter()).any(|elt| self.catches_name_error(Some(elt)))
+            }
+            Some(class) => match expr_shape(self.model(), class) {
+                Some(Shape::Class(class)) => {
+                    is_builtins(self.model().db(), class.file)
+                        && matches!(
+                            class.name.as_str(),
+                            "NameError" | "Exception" | "BaseException"
+                        )
+                }
+                _ => true,
+            },
+        }
+    }
+}
+
+/// How the function of a hint finds whether a name has a value.
+#[derive(PartialEq, Eq, Hash)]
+enum Test {
+    /// The name has a value.
+    Always,
+    /// The capture at the index, a `bool`, tells it.
+    Flag(u32),
+    /// A global, or the cell of a capture of the function of the hint, has
+    /// a value.
+    Binding(Binding),
+    /// The `self` in the cell or in the value of the capture at `index`, of
+    /// `class`, is an object of one of `objects`, with the value that the
+    /// attribute needs.
+    Attribute {
+        index: u32,
+        class: ClassId,
+        objects: Vec<(ClassId, Option<u32>, Vec<VarId>)>,
+    },
+}
+
+impl Test {
+    fn cond(&self) -> Expr {
+        match self {
+            Test::Always => Expr::Bool(true),
+            Test::Flag(index) => Expr::Capture {
+                index: *index,
+                rep: Rep::Bool,
+                check: None,
+            },
+            Test::Binding(binding) => Expr::Bound(*binding),
+            Test::Attribute {
+                index,
+                class,
+                objects,
+            } => {
+                let load = || Expr::Capture {
+                    index: *index,
+                    rep: Rep::Object(*class),
+                    check: None,
+                };
+                let either = |test, rest| Expr::IfElse {
+                    cond: Box::new(test),
+                    then: Box::new(Expr::Bool(true)),
+                    else_: Box::new(rest),
+                };
+                let has = (objects.iter().rev()).fold(Expr::Bool(false), |else_, object| {
+                    let (object, field, globals) = object;
+                    let field = field.map(|field| Expr::HasValue {
+                        object: Box::new(Expr::AsExact {
+                            value: Box::new(load()),
+                            class: *object,
+                        }),
+                        class: *object,
+                        field,
+                    });
+                    let globals = (globals.iter()).map(|var| Expr::Bound(Binding::Global(*var)));
+                    let always = field.is_none() && globals.len() == 0;
+                    let then = (field.into_iter().chain(globals).rev())
+                        .fold(Expr::Bool(always), |rest, test| either(test, rest));
+                    Expr::IfElse {
+                        cond: Box::new(Expr::IsExact {
+                            value: Box::new(load()),
+                            class: *object,
+                        }),
+                        then: Box::new(then),
+                        else_: Box::new(else_),
+                    }
+                });
+                // A `self` without a value has no attribute.
+                Expr::IfElse {
+                    cond: Box::new(Expr::Bound(Binding::Capture(*index))),
+                    then: Box::new(has),
+                    else_: Box::new(Expr::Bool(false)),
+                }
+            }
+        }
+    }
+}
+
+/// A step of the search of a suggestion.
+#[derive(PartialEq, Eq, Hash)]
+enum Step {
+    /// Suggests `name` when `test` passes.
+    First { test: Test, name: String },
+    /// Suggests the global that got a value first.
+    Oldest(Vec<(Binding, String)>),
+    /// Ends the search when the globals of `module` and the names of
+    /// `locals` with a value are `max` or more.
+    Limit {
+        max: i32,
+        module: ModuleId,
+        locals: Vec<Test>,
+    },
+}
+
+impl Step {
+    fn first(test: Test, name: String) -> Step {
+        Step::First { test, name }
+    }
+}
+
+/// Returns `true` if the last step of `steps` always suggests its name,
+/// `false` otherwise.
+fn found(steps: &[Step]) -> bool {
+    matches!(
+        steps.last(),
+        Some(Step::First {
+            test: Test::Always,
+            ..
+        })
+    )
+}
+
+/// The search of the suggestion of a `NameError`.
+#[derive(PartialEq, Eq, Hash)]
+pub(super) struct Suggestion {
+    steps: Vec<Step>,
+    /// The text after the name in the hint with a suggestion.
+    suggested: String,
+    /// The hint without a suggestion.
+    otherwise: String,
+}
+
+impl Suggestion {
+    /// The hint that suggests `name`.
+    fn text(&self, name: &str) -> String {
+        format!(". Did you mean: '{name}{}", self.suggested)
+    }
+
+    /// The code of the function that gives the hint, whose one local holds
+    /// an `int`.
+    fn body(&self) -> Vec<Stmt> {
+        let local = Place::Local(VarId::new(0));
+        let load = || read((local, Rep::Int));
+        let set = |value| Stmt::Assign {
+            targets: vec![local],
+            value,
+        };
+        let when = |cond, then| Stmt::If {
+            cond,
+            then,
+            else_: Vec::new(),
+        };
+        let compare = |left, op, right| Expr::Compare(Box::new(left), vec![(op, right)]);
+        let give = |text| vec![Stmt::Return(Some(Expr::Str(text)))];
+        let mut body = Vec::new();
+        for step in &self.steps {
+            match step {
+                Step::First {
+                    test: Test::Always,
+                    name,
+                } => {
+                    body.extend(give(self.text(name)));
+                    return body;
+                }
+                Step::First { test, name } => body.push(when(test.cond(), give(self.text(name)))),
+                Step::Oldest(globals) => {
+                    body.push(set(Expr::Int(0)));
+                    for (global, _) in globals {
+                        let place = || Expr::BindingPlace(*global);
+                        let older = Expr::logic(
+                            LogicOp::Or,
+                            compare(load(), CmpOp::Eq, Expr::Int(0)),
+                            compare(place(), CmpOp::Lt, load()),
+                        );
+                        body.push(when(
+                            Expr::Bound(*global),
+                            vec![when(older, vec![set(place())])],
+                        ));
+                    }
+                    let found = (globals.iter())
+                        .map(|(global, name)| {
+                            let cond = compare(Expr::BindingPlace(*global), CmpOp::Eq, load());
+                            when(cond, give(self.text(name)))
+                        })
+                        .collect();
+                    body.push(when(compare(load(), CmpOp::Ne, Expr::Int(0)), found));
+                }
+                Step::Limit {
+                    max,
+                    module,
+                    locals,
+                } => {
+                    body.push(set(Expr::BoundGlobals(*module)));
+                    for test in locals {
+                        let more = Expr::Arith {
+                            op: ArithOp::Add,
+                            left: Box::new(load()),
+                            right: Box::new(Expr::Int(1)),
+                            site: Site::NONE,
+                        };
+                        body.push(when(test.cond(), vec![set(more)]));
+                    }
+                    let full = compare(load(), CmpOp::Ge, Expr::Int(*max));
+                    body.push(when(full, give(self.otherwise.clone())));
+                }
+            }
+        }
+        body.extend(give(self.otherwise.clone()));
+        body
+    }
+}
+
+/// The frame of a read that raises a `NameError`, whose hint runs after the
+/// frame ends.
+struct Frame<'s> {
+    scope: Option<&'s mut Scope>,
+    /// The range of the read.
+    range: TextRange,
+    /// What the function of the hint captures.
+    captured: Vec<Captured>,
+    captures: Vec<Capture>,
+}
+
+impl Frame<'_> {
+    fn capture(&mut self, captured: Captured, rep: Rep) -> u32 {
+        let cell = !matches!(captured, Captured::Value(_));
+        self.captured.push(captured);
+        self.captures.push(Capture { rep, cell });
+        u32::try_from(self.captures.len() - 1).expect("fewer than 2^32 captures")
+    }
+
+    /// The scope, where a local or a capture is.
+    fn scope(&mut self) -> &mut Scope {
+        self.scope.as_mut().expect("the scope of a local")
+    }
+
+    /// Returns `true` if the frame may run more of its code after the read
+    /// raises, `false` otherwise.
+    fn resumes(&mut self) -> bool {
+        let range = self.range;
+        (self.scope().resuming.iter()).any(|code| code.contains_range(range))
+    }
+
+    /// Returns `true` if `name` is a parameter that no statement takes the
+    /// value of, `false` otherwise.
+    fn is_param(&mut self, name: &str) -> bool {
+        let scope = self.scope();
+        (scope.order.iter().take(scope.params)).any(|param| param == name)
+            && !scope.unbound.contains(name)
+    }
+
+    /// The capture of the cell of `var`, which the local moves to.
+    fn cell(&mut self, var: VarId) -> u32 {
+        let local = self.scope().vars.get_mut(var);
+        local.cell = true;
+        let rep = local.rep;
+        self.capture(Captured::Cell(var), rep)
+    }
+
+    /// Whether `binding`, the local or the capture `name`, has a value when
+    /// the program writes the traceback.
+    fn bound(&mut self, binding: Binding, name: &str) -> Test {
+        match binding {
+            Binding::Local(_) if self.is_param(name) => Test::Always,
+            Binding::Local(var) => {
+                // A function inside may assign the variable in a cell later.
+                if self.scope().vars.get_mut(var).cell || self.resumes() {
+                    return Test::Binding(Binding::Capture(self.cell(var)));
+                }
+                self.scope().vars.get_mut(var).flagged = true;
+                let flag = Captured::Value(Expr::Bound(binding));
+                Test::Flag(self.capture(flag, Rep::Bool))
+            }
+            Binding::Capture(index) => match self.outer(index) {
+                (true, rep) => {
+                    let index = self.capture(Captured::Outer(index), rep);
+                    Test::Binding(Binding::Capture(index))
+                }
+                (false, _) => Test::Always,
+            },
+            _ => unreachable!("a local of the frame"),
+        }
+    }
+
+    /// Whether the capture at `index` of the function of the frame is a
+    /// cell, with its rep.
+    fn outer(&mut self, index: u32) -> (bool, Rep) {
+        let capture = (self.scope().captures.get(index as usize)).expect("a capture");
+        (capture.cell, capture.rep)
+    }
+
+    /// The capture of `binding`, the `self` of the frame, an object of
+    /// `rep`.
+    fn self_value(&mut self, binding: Binding, rep: Rep) -> u32 {
+        match binding {
+            Binding::Local(var) => {
+                let moves = self.scope().vars.get_mut(var).cell
+                    || !self.is_param("self")
+                    || (self.scope().assigns_self && self.resumes());
+                match moves {
+                    true => self.cell(var),
+                    false => self.capture(Captured::Value(read((Place::Local(var), rep))), rep),
+                }
+            }
+            Binding::Capture(index) => match self.outer(index) {
+                (true, _) => self.capture(Captured::Outer(index), rep),
+                (false, _) => {
+                    let value = Expr::Capture {
+                        index,
+                        rep,
+                        check: None,
+                    };
+                    self.capture(Captured::Value(value), rep)
+                }
+            },
+            _ => unreachable!("a self of a class outside a function"),
+        }
+    }
+}
+
+/// The candidates at one distance from the name.
+struct Group {
+    /// The first local with a value wins, in the order of the frame. A
+    /// local is a variable of the function or a capture.
+    locals: Vec<(Binding, String)>,
+    /// Otherwise the global that got a value first wins.
+    globals: Vec<(Binding, String)>,
+    /// Otherwise a name that the frame always has wins.
+    always: Option<String>,
 }
 
 /// Returns `true` if a value of `rep` has the attribute `name`, `false`
@@ -394,10 +874,6 @@ pub(super) fn free_variable(name: &str) -> String {
 /// The prefix of the names that spython keeps for itself, which the checker
 /// rejects in a program.
 const RESERVED_PREFIX: &str = "__spython_";
-
-fn count(n: usize) -> u32 {
-    u32::try_from(n).expect("fewer than 2^32 names")
-}
 
 #[cfg(test)]
 mod tests {

@@ -14,8 +14,8 @@ use wasm_encoder::{BlockType, ConstExpr, ValType};
 use crate::cpython::{Class, Message, RANGE_STEP_ZERO, RECURSION_ERROR};
 use crate::ir::{
     Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncTypeId, ImportId,
-    Link, LogicOp, MinMaxOp, ModuleId, NameError, Place, Program, Rep, Site, Spread, Stmt,
-    Tolerance, Undefined, ValueKind, VarId,
+    Link, LogicOp, MinMaxOp, ModuleId, Place, Program, Rep, Site, Spread, Stmt, Tolerance,
+    Undefined, ValueKind, VarId,
 };
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TypeIdx};
 use repr::{OpenTry, Reprs, Types};
@@ -1294,7 +1294,10 @@ impl<'a> Emitter<'a> {
             }
             Undefined::Global(error) => {
                 e.reprs.str_literal(&mut e.m, f, &error.text);
-                e.name_error_hint(f, error);
+                match &error.hint {
+                    Some(hint) => e.expr(f, hint),
+                    None => _ = f.ins().ref_null(STRUCT),
+                }
                 e.reprs.raise_name_error(&mut e.m, f);
             }
         });
@@ -1321,130 +1324,6 @@ impl<'a> Emitter<'a> {
         let start = f.position();
         emit(self, f);
         f.mark(start, site);
-    }
-
-    /// Pushes the hint of `error`, with the suggestion of CPython for what
-    /// the frame has now.
-    fn name_error_hint(&mut self, f: &mut FuncState, error: &NameError) {
-        let str_type = self.reprs.local_type(Rep::Str).expect("a str has a value");
-        let ValType::Ref(str_ref) = str_type else {
-            unreachable!("a str is a reference");
-        };
-        // A null hint stands for an empty one.
-        let hint = |this: &mut Self, f: &mut FuncState| match error.hint.as_str() {
-            "" => _ = f.ins().ref_null(str_ref.heap_type),
-            hint => this.reprs.str_literal(&mut this.m, f, hint),
-        };
-        if error.groups.is_empty() && error.self_attr.is_none() {
-            hint(self, f);
-            return;
-        }
-        let found = f.temp(str_type);
-        f.ins().ref_null(str_ref.heap_type).local_set(found);
-        let suggested = f.block(BlockType::Empty);
-        match (&error.self_attr, &error.self_has) {
-            (Some((binding, candidate)), None) => {
-                self.suggest_if_bound(f, *binding, candidate, found, suggested);
-            }
-            (Some((binding, candidate)), Some(has)) => {
-                self.bound(f, *binding);
-                f.if_(BlockType::Empty);
-                self.expr(f, has);
-                f.if_(BlockType::Empty);
-                self.reprs.str_literal(&mut self.m, f, candidate);
-                f.ins().local_set(found);
-                f.br(suggested);
-                f.end();
-                f.end();
-            }
-            (None, _) => {}
-        }
-        if let Some(limit) = &error.limit {
-            f.ins().i32_const(count(limit.always));
-            if let Some(order) = self.orders.get(&limit.module) {
-                f.ins()
-                    .global_get(order.count.unwrap_or(order.last))
-                    .i32_const(count(limit.globals))
-                    .i32_mul()
-                    .i32_add();
-            }
-            for local in &limit.locals {
-                self.bound(f, *local);
-                f.ins().i32_add();
-            }
-            f.ins().i32_const(count(limit.max)).i32_ge_u();
-            f.br_if(suggested);
-        }
-        for group in &error.groups {
-            for (local, candidate) in &group.locals {
-                self.suggest_if_bound(f, *local, candidate, found, suggested);
-            }
-            if let [(global, candidate)] = group.globals.as_slice() {
-                self.suggest_if_bound(f, *global, candidate, found, suggested);
-            } else if !group.globals.is_empty() {
-                // The global with the least place wins. A global without a
-                // value has 0, whose place less 1 is the greatest.
-                let best = f.temp(ValType::I32);
-                let place = f.temp(ValType::I32);
-                f.ins().i32_const(0).local_set(best);
-                for (global, candidate) in &group.globals {
-                    self.bound(f, *global);
-                    f.ins()
-                        .local_tee(place)
-                        .i32_const(1)
-                        .i32_sub()
-                        .local_get(best)
-                        .i32_const(1)
-                        .i32_sub()
-                        .i32_lt_u();
-                    f.if_(BlockType::Empty);
-                    f.ins().local_get(place).local_set(best);
-                    self.reprs.str_literal(&mut self.m, f, candidate);
-                    f.ins().local_set(found);
-                    f.end();
-                }
-                f.ins().local_get(best);
-                f.br_if(suggested);
-                f.free(best);
-                f.free(place);
-            }
-            if let Some(candidate) = &group.always {
-                self.reprs.str_literal(&mut self.m, f, candidate);
-                f.ins().local_set(found);
-                f.br(suggested);
-            }
-        }
-        f.end();
-
-        f.ins().local_get(found).ref_is_null();
-        f.if_(BlockType::Result(str_type));
-        hint(self, f);
-        f.else_();
-        self.reprs.str_literal(&mut self.m, f, ". Did you mean: '");
-        self.reprs.load(f, Rep::Str, found);
-        self.reprs.str_concat(f);
-        self.reprs.str_literal(&mut self.m, f, &error.suggested);
-        self.reprs.str_concat(f);
-        f.end();
-        f.free(found);
-    }
-
-    /// Sets `found` to `candidate` and leaves `suggested` when `binding`
-    /// has a value.
-    fn suggest_if_bound(
-        &mut self,
-        f: &mut FuncState,
-        binding: Binding,
-        candidate: &str,
-        found: LocalIdx,
-        suggested: Label,
-    ) {
-        self.bound(f, binding);
-        f.if_(BlockType::Empty);
-        self.reprs.str_literal(&mut self.m, f, candidate);
-        f.ins().local_set(found);
-        f.br(suggested);
-        f.end();
     }
 
     /// Stores the value of the local `value` in `cell`, a cell of a variable
@@ -1781,7 +1660,11 @@ impl<'a> Emitter<'a> {
             Expr::Int(value) => self.reprs.int_literal(f, *value),
             Expr::Float(value) => self.reprs.float_literal(f, *value),
             Expr::Bool(value) => self.reprs.bool_literal(f, *value),
-            Expr::Defined(var) => self.bound(f, Binding::Global(*var)),
+            Expr::Bound(binding) | Expr::BindingPlace(binding) => self.bound(f, *binding),
+            Expr::BoundGlobals(module) => match self.orders.get(module) {
+                Some(order) => _ = f.ins().global_get(order.count.unwrap_or(order.last)),
+                None => _ = f.ins().i32_const(0),
+            },
             Expr::None => {}
             Expr::NotImplemented => self.reprs.not_implemented(&mut self.m, f),
             Expr::Widen { value, rep } => {
@@ -2783,10 +2666,6 @@ fn binding(place: Place) -> Binding {
         Place::Global(var) => Binding::Global(var),
         Place::Local(var) => Binding::Local(var),
     }
-}
-
-fn count(n: u32) -> i32 {
-    i32::try_from(n).expect("fewer than 2^31 names")
 }
 
 fn site_index(site: Site) -> i32 {

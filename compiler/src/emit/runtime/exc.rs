@@ -124,7 +124,7 @@ pub(in crate::emit) struct Exceptions {
     /// The struct of `Raisable` and the place of the field of the hint,
     /// which [`Self::link`] gives.
     hint: Option<(TypeIdx, u32)>,
-    /// `(func (param (ref $Str) (ref null $Str)))`, the type of
+    /// `(func (param (ref $Str) (ref null eq)))`, the type of
     /// [`Self::name_error`].
     name_error_type: TypeIdx,
     /// The function that raises a `NameError` with the text and the hint,
@@ -172,6 +172,9 @@ pub(in crate::emit) struct Raisable {
     /// What the end of the program needs of `SystemExit`, when the program
     /// creates one.
     pub exit: Option<SystemExit>,
+    /// The struct of a function that gives a hint, and the function that
+    /// calls it, in a program that has one.
+    pub hint_call: Option<(TypeIdx, FuncIdx)>,
     /// The function `new_C(text: str | None) -> Raisable` of each class.
     pub news: BTreeMap<Class, FuncIdx>,
 }
@@ -251,7 +254,7 @@ impl Exceptions {
             tests,
             news: BTreeMap::new(),
             hint: None,
-            name_error_type: m.func_type(&[str_type.ref_to(false), str_type.ref_to(true)], &[]),
+            name_error_type: m.func_type(&[str_type.ref_to(false), UNIFORM], &[]),
             name_error: Cell::new(None),
         }
     }
@@ -281,6 +284,7 @@ impl Exceptions {
             limit,
             last_line,
             exit,
+            hint_call,
             news,
         } = raisable;
         self.news = news;
@@ -440,9 +444,22 @@ impl Exceptions {
         f.if_(BlockType::Result(str.val_type(false)));
         str.literal(m, &mut f, "");
         f.else_();
+        if let Some((ty, call)) = hint_call {
+            f.ins().local_get(hint_of).ref_test(ty.heap_type());
+            f.if_(BlockType::Result(str.val_type(false)));
+            f.ins()
+                .local_get(hint_of)
+                .ref_cast(ty.heap_type(), false)
+                .call(call)
+                .ref_as_non_null();
+            f.else_();
+        }
         f.ins()
             .local_get(hint_of)
             .ref_cast(str.type_index().heap_type(), false);
+        if hint_call.is_some() {
+            f.end();
+        }
         f.end();
         str.concat(&mut f);
         f.ins()
@@ -836,8 +853,8 @@ impl Exceptions {
         f.ins().call(raise).unreachable();
     }
 
-    /// Pops the text of a `NameError`, a `(ref $Str)`, and its hint, a
-    /// `(ref null $Str)` that is null when empty, and raises the `NameError`.
+    /// Pops the text of a `NameError`, a `(ref $Str)`, and its hint, as the
+    /// field of the hint holds it, and raises the `NameError`.
     pub fn raise_name_error(&self, m: &mut ModuleState, f: &mut FuncState) {
         let raise = self.name_error.get().unwrap_or_else(|| {
             let raise = m.reserve(self.name_error_type);

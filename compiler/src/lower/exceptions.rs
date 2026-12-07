@@ -33,6 +33,7 @@ impl<'a> Lowering<'a, '_> {
             chained: false,
             context_written: false,
             news,
+            hint: None,
         })
     }
 

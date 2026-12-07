@@ -345,7 +345,7 @@ impl Layout {
     /// The place of the field of the hint of an exception of `class`, after
     /// the context. The field holds a `(ref null eq)`, the `str` that
     /// the traceback adds after the text of the exception, as the
-    /// suggestion of a `NameError`.
+    /// suggestion of a `NameError`, or the function that gives it.
     pub fn hint(&self, class: ClassId) -> u32 {
         self.context(class) + 1
     }

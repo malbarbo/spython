@@ -66,7 +66,7 @@ use class::{Classes, MethodKind};
 use doctest::{DoctestScope, Tests};
 use flow::{Assigned, Bindings, Declared, always_returns, global_names, is_pattern, pattern_elts};
 use generator::may_stop;
-use name_error::unbound_local;
+use name_error::{Suggestion, unbound_local};
 use special::{Op, Side};
 
 /// The program of `file`. With `tests`, the docstrings of the file and
@@ -148,6 +148,8 @@ pub(crate) fn lower(
         uniform_repr: Cell::new(false),
         chained: Cell::new(false),
         context_written: Cell::new(false),
+        hint_call: Cell::new(None),
+        suggestions: RefCell::default(),
         identity: RefCell::new(Identity::Roots(Vec::new())),
         converting: Cell::new(None),
         converts: Cell::new(false),
@@ -258,6 +260,7 @@ pub(crate) fn lower(
         raising: Raising {
             chained: lowering.chained.get(),
             context_written: lowering.context_written.get(),
+            hint: lowering.hint_call.get(),
             ..raising
         },
     })
@@ -622,6 +625,10 @@ struct Lowering<'a, 'db> {
     /// Whether the program writes the context of an exception, which
     /// [`Raising::context_written`] tells the emitter.
     context_written: Cell<bool>,
+    /// What [`Raising::hint`] tells the emitter.
+    hint_call: Cell<Option<(FuncTypeId, FuncId)>>,
+    /// The function of each hint of a `NameError` that captures nothing.
+    suggestions: RefCell<HashMap<Suggestion, FuncId>>,
     /// The objects whose identity the program asks for.
     identity: RefCell<Identity>,
     /// Whether a class of the program has `__index__` or `__float__`.
@@ -1015,6 +1022,11 @@ struct Scope {
     /// The locals that a statement takes the value of, such as the name of
     /// an `except` when the handler ends and the name of a `del`.
     unbound: HashSet<String>,
+    /// The code of the function that may run more code of the function
+    /// after it raises a `NameError`, as [`Lowering::resuming`] gives it.
+    resuming: Vec<TextRange>,
+    /// Whether the function assigns `self`.
+    assigns_self: bool,
     /// The number of handlers of a `try` around the code.
     handlers: usize,
     /// Whether the function is the one of a `lambda` or of a generator
@@ -1109,6 +1121,8 @@ impl Scope {
             locals: order.iter().cloned().collect(),
             order,
             unbound: HashSet::new(),
+            resuming: Vec::new(),
+            assigns_self: false,
             handlers: 0,
             expression: false,
             vars,
@@ -2266,6 +2280,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         }
         scope.inner = inner;
+        scope.resuming = self.resuming(&def.body);
+        scope.assigns_self = Bindings::of(&def.body).assigned.contains("self");
         Ok(())
     }
 

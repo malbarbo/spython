@@ -632,3 +632,241 @@ fn the_suggestion_is_not_in_the_text_of_the_exception() {
         "},
     );
 }
+
+/// CPython looks for the suggestion when it writes the traceback.
+#[test]
+fn the_suggestion_comes_from_the_names_at_the_traceback() {
+    for (i, source) in [
+        // A global gets a value after the read.
+        indoc! {"
+            def f() -> None:
+                print(contador)
+
+            try:
+                f()
+            finally:
+                contado = 2
+            contador = 3
+        "},
+        // A global that comes first wins, among those at the end.
+        indoc! {"
+            def f() -> None:
+                print(contador)
+
+            try:
+                f()
+            finally:
+                contados = 2
+                contadox = 3
+                contado = 4
+            contador = 3
+        "},
+        // A global loses its value.
+        indoc! {"
+            contado = 1
+
+            def f() -> None:
+                print(contador)
+
+            try:
+                f()
+            finally:
+                del contado
+            contador = 3
+        "},
+        // A local loses its value, and another gets one.
+        indoc! {"
+            def f() -> None:
+                contado = 1
+                try:
+                    print(contador, contado)
+                finally:
+                    del contado
+
+            f()
+            contador = 3
+        "},
+        indoc! {"
+            def f() -> None:
+                try:
+                    print(contador)
+                finally:
+                    contado = 1
+                    print(contado)
+
+            f()
+            contador = 3
+        "},
+        // The local has no value, or gets one before the read.
+        indoc! {"
+            def f(n: int) -> None:
+                if n > 1:
+                    contado = 1
+                    print(contado)
+                print(contador)
+
+            f(1)
+            contador = 3
+        "},
+        indoc! {"
+            def f(n: int) -> None:
+                if n > 1:
+                    contado = 1
+                    print(contado)
+                print(contador)
+
+            f(2)
+            contador = 3
+        "},
+        // The name of a handler loses its value when the handler ends.
+        indoc! {"
+            def f() -> None:
+                try:
+                    print(int('x'))
+                except ValueError as contado:
+                    print(contador, contado)
+
+            f()
+            contador = 3
+        "},
+        // The function goes on after it catches the exception.
+        indoc! {"
+            def f() -> None:
+                saved: Exception | None = None
+                for i in range(2):
+                    try:
+                        if i == 0:
+                            print(contador)
+                    except Exception as e:
+                        saved = e
+                contado = 1
+                print(contado)
+                if saved is not None:
+                    raise saved
+
+            f()
+            contador = 3
+        "},
+        // A `with` runs code of other frames, and may keep the exception.
+        indoc! {"
+            class Keep:
+                def __init__(self) -> None:
+                    self.kept: list[BaseException] = []
+
+                def __enter__(self) -> None:
+                    pass
+
+                def __exit__(self, t: object, e: BaseException | None, tb: object) -> bool:
+                    if e is not None:
+                        self.kept.append(e)
+                    return True
+
+            def f() -> None:
+                keep = Keep()
+                with keep:
+                    print(contador)
+                contado = 1
+                print(contado)
+                raise keep.kept[0]
+
+            f()
+            contador = 3
+        "},
+        // The other handlers catch no `NameError`.
+        indoc! {"
+            def f() -> None:
+                try:
+                    contado = contador
+                    print(contado)
+                except (ValueError, KeyError):
+                    contado = 2
+
+            f()
+            contador = 3
+        "},
+        // A function inside reads the cell of a variable.
+        indoc! {"
+            def f() -> None:
+                def g() -> None:
+                    print(contador)
+                    print(contado)
+
+                try:
+                    g()
+                finally:
+                    contado = 1
+
+            f()
+            contador = 3
+        "},
+        // The locals of each type that move to a cell keep their values.
+        indoc! {"
+            nums = [1, 2, 3]
+            pares = [(1, 2.5), (3, 4.5)]
+            valores = [0.5, 1.5]
+
+            def f(n: int) -> None:
+                total = 0.0
+                try:
+                    for num in range(n):
+                        total += num + nums[num]
+                    for par in pares:
+                        a, b = par
+                        total += a * b
+                    for valor in valores:
+                        total += valor
+                    print(total, totais)
+                finally:
+                    print(total)
+
+            f(3)
+            totais = 1
+        "},
+        // A field of `self` gets a value after the read.
+        indoc! {"
+            class A:
+                def __init__(self, n: int) -> None:
+                    if n > 0:
+                        self.contador = n
+
+                def f(self) -> None:
+                    try:
+                        print(contador)
+                    finally:
+                        self.contador = 2
+
+            A(0).f()
+            contador = 3
+        "},
+        indoc! {"
+            class A:
+                def __init__(self, n: int) -> None:
+                    if n > 0:
+                        self.contador = n
+
+                def f(self) -> None:
+                    print(contador)
+
+            a = A(0)
+            a.f()
+            contador = 3
+        "},
+        // The exception that another one has as its context.
+        indoc! {"
+            def f() -> None:
+                print(contador)
+
+            try:
+                f()
+            except NameError:
+                contado = 2
+                raise ValueError('x')
+            contador = 3
+        "},
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        same_as_cpython(&format!("late_suggestion_{i}"), source);
+    }
+}

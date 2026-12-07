@@ -5333,10 +5333,12 @@ Um nome com `_` sai antes da conta quando o nome errado não começa com
 
 O CPython lê os candidatos quando monta o traceback, e um `finally` pode
 dar valor a um nome antes disso. O campo da dica de uma exceção passa a
-aceitar, além do texto, o número de uma sugestão, que uma função gerada
-calcula na hora de escrever. O texto da mensagem depende do estado do
-módulo, e por isso o lançamento recebe o objeto da exceção e a dica, e o
-`ImportError` não entra no `Class::ALL`, que todo programa emite.
+aceitar, além do texto, uma função gerada, que calcula a sugestão na hora
+de escrever. O `NameError` usa a mesma função, e um local que pode mudar
+depois da leitura vai para uma célula que a função captura. O texto da
+mensagem depende do estado do módulo, e por isso o lançamento recebe o
+objeto da exceção e a dica, e o `ImportError` não entra no `Class::ALL`,
+que todo programa emite.
 
 O `__import__` do `traceback.py` tem outro efeito. Quando o módulo do
 `ImportError`, ou o pacote de topo dele, falhou e saiu do `sys.modules`,
@@ -5445,7 +5447,7 @@ aceita. Entram:
 6. `compiler: declare the program in phases over its units`.
 7. `compiler: resolve a class or a function in one place`.
 8. `compiler: count the order of the globals per module`.
-9. `compiler: raise an object with a hint`, para as sugestões.
+9. `compiler: find the suggestion of a NameError at the traceback`.
 10. `compiler: name the file of an unsupported construct`, com o
     diretório no `compile`.
 11. `compiler: refuse a private name in a class`.
@@ -5470,7 +5472,7 @@ aceita. Entram:
 24. `compiler: lower an import in a function`.
 25. `docs: record what the implementation of items 51 to 54 changed`.
 
-Os commits 2 a 4 e 6 a 9 só mudam a estrutura. Cada forma continua
+Os commits 2 a 4 e 6 a 8 só mudam a estrutura. Cada forma continua
 recusada até o commit dela, e nenhum commit aceita um programa que um
 commit seguinte corrige.
 

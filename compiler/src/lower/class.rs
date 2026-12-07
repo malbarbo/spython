@@ -753,7 +753,7 @@ impl Inherited {
         let mut chain = self.chain.iter().rev();
         let last = chain.next().expect("a global in the chain");
         chain.fold(load_global(*last, self.rep), |value, var| Expr::IfElse {
-            cond: Box::new(Expr::Defined(*var)),
+            cond: Box::new(Expr::Bound(Binding::Global(*var))),
             then: Box::new(load_global(*var, self.rep)),
             else_: Box::new(value),
         })
@@ -772,7 +772,7 @@ impl Inherited {
         }
         (self.chain.iter().rev()).try_fold(missing()?, |else_, var| {
             Ok(vec![Stmt::If {
-                cond: Expr::Defined(*var),
+                cond: Expr::Bound(Binding::Global(*var)),
                 then: found(load_global(*var, self.rep))?,
                 else_,
             }])
@@ -2728,6 +2728,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             locals: HashSet::new(),
             order: Vec::new(),
             unbound: HashSet::new(),
+            resuming: Vec::new(),
+            assigns_self: false,
             handlers: 0,
             expression: false,
             vars: Locals::default(),

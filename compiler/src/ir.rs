@@ -66,6 +66,9 @@ pub(crate) struct Raising {
     /// emitter raises, by the class. It takes the text of the argument, or
     /// `None` for an exception without an argument.
     pub news: BTreeMap<Class, FuncId>,
+    /// The type of the functions that give a hint, together with the
+    /// function that calls one, when the program has one.
+    pub hint: Option<(FuncTypeId, FuncId)>,
 }
 
 /// A field of the header of an exception that the program reads or
@@ -153,11 +156,11 @@ id! {
 
 /// A variable of the module, or of a function, by its place in the list
 /// of the variables of its scope.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct VarId(u32);
 
 /// A module of the program.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct ModuleId(u32);
 
 /// A variable of the module or of the function that runs.
@@ -191,7 +194,7 @@ pub(crate) struct Var {
 pub(crate) struct FuncId(u32);
 
 /// A name of the module that an import binds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ImportId(u32);
 
 pub(crate) struct Import {
@@ -595,9 +598,15 @@ pub(crate) enum Expr {
     /// A uniform value, or the function that it calls when it is an
     /// adapter, as a uniform value.
     Unwrap(Box<Expr>),
-    /// Whether the global `var`, a flagged variable, has a value, as a
-    /// `bool`.
-    Defined(VarId),
+    /// Whether the binding, flagged when it is a variable, has a value. The
+    /// test of a global gives any number but 0 for `True`, so only a
+    /// condition takes it.
+    Bound(Binding),
+    /// The place of the binding, an ordered global, among the ordered
+    /// globals of its module, from 1, and 0 when it has no value.
+    BindingPlace(Binding),
+    /// The number of ordered globals of the module with a value.
+    BoundGlobals(ModuleId),
     /// Whether two objects, each of a class, of a type of array or `None`,
     /// are the same object, as a `bool`.
     Is(Box<Expr>, Box<Expr>),
@@ -1284,46 +1293,19 @@ pub(crate) enum Undefined {
     Global(Box<NameError>),
 }
 
-/// A `NameError`, whose traceback suggests a name that the frame has at
-/// the raise, as CPython does. The candidates are the locals of the frame,
-/// the globals in the order of their first binding, and the builtins.
+/// A `NameError`, whose traceback suggests a name that the frame has when
+/// the program writes the traceback, as CPython does.
 pub(crate) struct NameError {
     /// The text of the error.
     pub text: String,
-    /// The hint when no candidate has a value.
-    pub hint: String,
-    /// The text after the candidate in the hint with a candidate.
-    pub suggested: String,
-    /// A `self` whose value has an attribute of the name, which CPython
-    /// suggests before any candidate when it has a value, with the text of
-    /// that suggestion.
-    pub self_attr: Option<(Binding, String)>,
-    /// Whether the object of `self_attr` has the attribute, as a `bool`,
-    /// and `None` when every object of the class of `self` has it. CPython
-    /// suggests the attribute only when the object has it.
-    pub self_has: Option<Expr>,
-    /// The candidates with a value count against the limit of CPython, when
-    /// the frame may have that many.
-    pub limit: Option<Limit>,
-    /// The candidates that may be the suggestion, by their distance to the
-    /// name, from the least. The first group with a candidate that has a
-    /// value gives the suggestion.
-    pub groups: Vec<Group>,
-}
-
-/// The candidates at one distance from the name.
-pub(crate) struct Group {
-    /// The first local with a value wins, in the order of the frame. A
-    /// local is a variable of the function or a capture.
-    pub locals: Vec<(Binding, String)>,
-    /// Otherwise the global that got a value first wins.
-    pub globals: Vec<(Binding, String)>,
-    /// Otherwise a name that the frame always has wins.
-    pub always: Option<String>,
+    /// What the traceback adds after the text, a `str` or a function
+    /// without parameters that gives it, and `None` when it adds nothing.
+    /// No [`Visit`] goes to it.
+    pub hint: Option<Expr>,
 }
 
 /// A name that may have a value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Binding {
     Local(VarId),
     Global(VarId),
@@ -1332,20 +1314,6 @@ pub(crate) enum Binding {
     Class(ClassId),
     /// The capture at the index of the code that runs.
     Capture(u32),
-}
-
-pub(crate) struct Limit {
-    /// The number of candidates with a value at which CPython gives up.
-    pub max: u32,
-    /// The candidates that the frame always has.
-    pub always: u32,
-    /// The module of the frame, whose globals count.
-    pub module: ModuleId,
-    /// How many times each global with a value counts. The frame of the
-    /// module lists its globals twice.
-    pub globals: u32,
-    /// The locals of the frame that count when they have a value.
-    pub locals: Vec<Binding>,
 }
 
 /// A function of `math` of one `float` that has a builtin of the same name
@@ -1838,6 +1806,8 @@ impl Expr {
             | Expr::Index { .. }
             | Expr::FloatDigits { .. } => Rep::Str,
             Expr::Int(_)
+            | Expr::BindingPlace(_)
+            | Expr::BoundGlobals(_)
             | Expr::ClassId { .. }
             | Expr::ClassIdOf(_)
             | Expr::Identity { .. }
@@ -1890,7 +1860,7 @@ impl Expr {
             Expr::Bool(_)
             | Expr::IsNone(_)
             | Expr::IsBound(_)
-            | Expr::Defined(_)
+            | Expr::Bound(_)
             | Expr::Is(..)
             | Expr::IsExact { .. }
             | Expr::HasValue { .. }
@@ -2068,7 +2038,9 @@ impl Expr {
             | Expr::ClassId { .. }
             | Expr::Float(_)
             | Expr::Bool(_)
-            | Expr::Defined(_)
+            | Expr::Bound(_)
+            | Expr::BindingPlace(_)
+            | Expr::BoundGlobals(_)
             | Expr::None
             | Expr::NotImplemented
             | Expr::Load { .. }
