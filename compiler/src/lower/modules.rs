@@ -292,22 +292,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         for unit in self.units.iter().skip(1) {
             let load = self.module_load(unit.names.borrow().module);
             let code = self.in_unit(unit, || self.body(unit.suite))?;
-            let mut body = vec![
-                load.set(State::Loading),
-                Stmt::AddDepth(IMPORT_FRAMES),
-                Stmt::Try {
-                    body: code,
-                    handler: vec![
-                        load.set(State::Failed),
-                        Stmt::AddDepth(-IMPORT_FRAMES),
-                        Stmt::Reraise,
-                    ],
-                    else_: Vec::new(),
-                    frame: true,
-                },
-                load.set(State::Loaded),
-                Stmt::AddDepth(-IMPORT_FRAMES),
-            ];
+            let mut body = vec![load.set(State::Loading)];
+            let failed = vec![load.set(State::Failed)];
+            body.extend(counted(IMPORT_FRAMES, code, failed));
+            body.push(load.set(State::Loaded));
             if let Some((package, name)) = self.package_of(unit) {
                 let names = self.module_unit(package).names.borrow();
                 let (id, _) = names.imports.get(name).expect("a declared submodule");
@@ -554,7 +542,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         for alias in &from.names {
             if let Some(member) = self.submodule(module, &alias.name) {
                 let run = self.run_module(member, from.range());
-                stmts.push(self.when_unloaded(member, counted(MEMBER_FRAMES, vec![run])));
+                stmts.push(
+                    self.when_unloaded(member, counted(MEMBER_FRAMES, vec![run], Vec::new())),
+                );
                 stmts.push(self.refuse_failed(member, from.range()));
             }
         }
@@ -685,7 +675,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn load_module(&self, module: ModuleId, range: TextRange) -> Vec<Stmt> {
         let mut stmts = Vec::new();
         if let Some((package, _)) = self.package_of(self.module_unit(module)) {
-            let load = counted(PACKAGE_FRAMES, self.load_module(package, range));
+            let load = counted(PACKAGE_FRAMES, self.load_module(package, range), Vec::new());
             stmts.push(self.when_unloaded(module, load));
         }
         let run = self.run_module(module, range);
@@ -1027,13 +1017,14 @@ const SHADOWS_INTENDED: &str = " if it has the same name as a library you intend
 const CIRCULAR: &str = " (most likely due to a circular import)";
 
 /// `body`, which runs code of a module with `frames` more frames of
-/// `importlib`.
-fn counted(frames: i32, mut body: Vec<Stmt>) -> Vec<Stmt> {
+/// `importlib`, and then `failed` if the code raises.
+fn counted(frames: i32, mut body: Vec<Stmt>, mut failed: Vec<Stmt>) -> Vec<Stmt> {
     body.insert(0, Stmt::AddDepth(frames));
+    failed.extend([Stmt::AddDepth(-frames), Stmt::Reraise]);
     vec![
         Stmt::Try {
             body,
-            handler: vec![Stmt::AddDepth(-frames), Stmt::Reraise],
+            handler: failed,
             else_: Vec::new(),
             frame: true,
         },
