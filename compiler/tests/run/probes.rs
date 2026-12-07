@@ -68,7 +68,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("l2_match_split", Unsupported, "part 7e"),
     ("l2_match_tuple_subject", Unsupported, "part 7e"),
     ("lambda_default", Rejected, "the checker rejects it"),
-    ("main_guard", Unsupported, "part 7j"),
     ("maketrans", Unsupported, "part 7a"),
     ("match_dataclass", Unsupported, "part 7e"),
     ("match_enum", Unsupported, "part 7e"),

@@ -1007,6 +1007,8 @@ fn the_module_of_the_file_is_doctest() {
                 <class '__main__.Erro'>
                 >>> Erro.__module__
                 '__doctest__'
+                >>> __name__
+                '__doctest__'
                 >>> print(Dados, type(Cor.AZUL).__module__)
                 <class '__doctest__.Dados'> __doctest__
                 >>> repete({'n': 2})
@@ -1022,6 +1024,10 @@ fn the_module_of_the_file_is_doctest() {
 
             def repete(d: dict[str, int]) -> None:
                 vezes(**d, **d)
+
+
+            if __name__ == "__main__":
+                print("main")
         "#},
     );
 }

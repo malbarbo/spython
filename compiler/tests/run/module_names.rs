@@ -65,3 +65,36 @@ fn another_dunder_name_is_a_variable() {
         "},
     );
 }
+
+#[test]
+fn the_name_of_the_main_module_is_main() {
+    same_as_cpython(
+        "name_of_the_main_module",
+        indoc! {"
+            class C:
+                name: str = __name__
+
+                def f(self) -> str:
+                    return __name__
+
+
+            def f(n: str = __name__) -> str:
+                def g() -> str:
+                    return __name__ + n
+
+                return g()
+
+
+            def local() -> str:
+                __name__ = 'a'
+                print([__name__ for __name__ in ['b']])
+                return (lambda: __name__)()
+
+
+            print(__name__, [__name__ for _ in range(2)], f'{__name__!r}', len(__name__))
+            print(C.name, C().f(), f(), local(), C.__module__ == __name__)
+            if __name__ == '__main__':
+                print('main')
+        "},
+    );
+}

@@ -263,6 +263,11 @@ impl<'a> Lowering<'a, '_> {
             };
             return self.narrowed_name(name, load);
         }
+        // `module_names` refuses a module that assigns it, so it always has
+        // the name of the module.
+        if id == "__name__" && !self.in_prelude() {
+            return Ok(Expr::Str(self.unit.get().name().to_owned()));
+        }
         if self.type_form(name).is_some() && !self.is_typed_dict_name(id) {
             let what = match self.reads_protocol(name) {
                 true => "a Protocol as a value",
