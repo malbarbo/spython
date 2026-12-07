@@ -266,9 +266,10 @@ fn an_overload_apart_from_its_implementation_is_unsupported() {
 }
 
 #[test]
-fn an_overload_in_a_function_that_names_a_later_class_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
+fn an_overload_in_a_function_that_names_a_later_class_raises_name_error() {
+    same_as_cpython(
+        "overload_later_class",
+        indoc! {"
             from typing import overload
 
 
@@ -287,8 +288,7 @@ fn an_overload_in_a_function_that_names_a_later_class_is_unsupported() {
 
             class A:
                 pass
-        "}),
-        "a class in an annotation before its `class` statement"
+        "},
     );
 }
 
@@ -496,4 +496,145 @@ fn a_result_of_another_type_than_its_overload_stops_the_program() {
         "stderr"
     );
     assert_eq!(output.status.code(), Some(1), "exit code");
+}
+
+#[test]
+fn the_annotations_of_a_def_in_a_function_name_the_types_of_the_module() {
+    same_as_cpython(
+        "annotations_inner_def",
+        indoc! {"
+            from typing import Protocol, NewType
+
+
+            class C:
+                def __init__(self, x: int) -> None:
+                    self.x = x
+
+                def v(self) -> int:
+                    return self.x
+
+
+            class P(Protocol):
+                def v(self) -> int: ...
+
+
+            type T = int | str
+            N = NewType('N', int)
+            D = C
+            U = int | str
+
+
+            def f(n: int) -> int:
+                def h(c: C, p: P, cs: list[C]) -> C:
+                    return C(c.x + p.v() + len(cs))
+
+                def k(t: T, d: D, u: U, n: N) -> list[C]:
+                    print(t, u, n)
+                    return [d, C(1)]
+                a = C(n)
+                return h(a, a, [a]).x + len(k(1, a, 'x', N(3)))
+
+
+            class Q:
+                def m(self) -> int:
+                    def h(c: C) -> int:
+                        return c.x
+                    return h(C(3))
+
+
+            print(f(2), Q().m())
+        "},
+    );
+}
+
+#[test]
+fn an_annotation_in_a_function_before_its_class_raises_name_error() {
+    same_as_cpython(
+        "annotations_before_class",
+        indoc! {"
+            def f() -> None:
+                print('f')
+
+                def h(x: int, c: Coisa) -> None:
+                    print(x)
+                h(1, Coisa())
+
+
+            try:
+                f()
+            except NameError as e:
+                print(e)
+
+
+            class Coisa:
+                pass
+
+
+            f()
+        "},
+    );
+}
+
+#[test]
+fn an_annotation_in_a_function_before_its_alias_raises_name_error() {
+    same_as_cpython(
+        "annotations_before_alias",
+        indoc! {"
+            def f() -> None:
+                def h(
+                    x: int,
+                    c: list[D] = []
+                ) -> D:
+                    return C()
+                h(1)
+
+
+            class C:
+                pass
+
+
+            Dx = 1
+            f()
+            D = C
+        "},
+    );
+}
+
+#[test]
+fn an_annotation_in_a_function_before_its_type_raises_name_error() {
+    same_as_cpython(
+        "annotations_before_type",
+        indoc! {"
+            def f() -> None:
+                def h(c: T) -> None:
+                    pass
+                h(1)
+
+
+            f()
+            type T = int | str
+        "},
+    );
+}
+
+#[test]
+fn a_variable_in_an_annotation_before_its_assignment_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            import math
+
+
+            class C:
+                pass
+
+
+            if math.pi < 3:
+                D = C
+
+
+            def f(c: D) -> None:
+                pass
+        "}),
+        "a variable in an annotation before its assignment"
+    );
 }

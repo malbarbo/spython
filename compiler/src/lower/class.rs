@@ -6351,11 +6351,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.annotation_reads(annotations)
     }
 
-    /// The reads through a module of the program in `annotations`, in
-    /// order. An annotation that reads a class of its own file before the
-    /// `class` statement is refused. CPython 3.13 evaluates an annotation
-    /// without quotes when the statement that has it runs, and raises
-    /// `NameError` there, while CPython 3.14 does not evaluate it.
+    /// The reads of `annotations` that may raise, in order. CPython 3.13
+    /// evaluates an annotation without quotes when the statement that has
+    /// it runs, and raises `NameError` there, while CPython 3.14 does not
+    /// evaluate it. Outside a function, a name that may have no value yet
+    /// is refused.
     pub(super) fn annotation_reads<'e>(
         &self,
         annotations: impl Iterator<Item = &'e ast::Expr>,
@@ -6378,6 +6378,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             });
             Ok::<_, Error>(bound || self.global_check(name)?.is_none())
         };
+        let in_function = (self.scope.borrow().as_ref()).is_some_and(|scope| scope.class.is_none());
         let mut reads = Vec::new();
         let is_member = |expr: &ast::Expr| {
             (expr.as_attribute_expr()).is_some_and(|attr| self.module_of(&attr.value).is_some())
@@ -6399,29 +6400,36 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             // `Self` in a protocol has the type of the protocol, but CPython
             // reads the name `Self` of `typing`.
-            let is_class = self
-                .namespace()
-                .borrow()
-                .classes
-                .contains_key(name.id.as_str())
-                || (self.protocol_of(name)).is_some_and(|class| class.name == name.id.as_str());
-            if is_class && !has_value(name)? {
-                return Err(unsupported(
-                    name,
-                    "a class in an annotation before its `class` statement",
-                ));
+            let is_class = self.namespace().borrow().classes.contains_key(id)
+                || (self.protocol_of(name)).is_some_and(|class| class.name == id);
+            let what = if self.binds_locally(id) {
+                continue;
+            } else if is_class {
+                "a class in an annotation before its `class` statement"
+            } else if self.is_imported(name) {
+                "a name in an annotation before its import"
+            } else if self.type_form(name).is_some() {
+                "a type in an annotation before its assignment"
+            } else if self.global_var(id).is_some() {
+                "a variable in an annotation before its assignment"
+            } else {
+                continue;
+            };
+            if has_value(name)? {
+                continue;
             }
-            if self.is_imported(name) && !has_value(name)? {
-                return Err(unsupported(
-                    name,
-                    "a name in an annotation before its import",
-                ));
-            }
-            if self.type_form(name).is_some() && !has_value(name)? {
-                return Err(unsupported(
-                    name,
-                    "a type in an annotation before its assignment",
-                ));
+            let binding = match self.class_named(name) {
+                Some(class) => Some(Binding::Class(class)),
+                None => (self.type_form(name))
+                    .or_else(|| Some(self.global_var(id)?.0))
+                    .map(Binding::Global),
+            };
+            match binding {
+                Some(binding) if in_function => {
+                    let read = self.after(binding, name, Expr::None)?;
+                    reads.push(Stmt::Expr(read));
+                }
+                _ => return Err(unsupported(name, what)),
             }
         }
         Ok(reads)

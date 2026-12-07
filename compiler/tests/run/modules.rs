@@ -4807,29 +4807,6 @@ fn an_import_from_a_module_outside_what_the_compiler_covers_is_refused() {
             ],
             "a del of this target",
         ),
-        (
-            &[
-                (
-                    "main.py",
-                    indoc! {"
-                    import math
-                    def k() -> None:
-                        def h(x: C) -> None:
-                            pass
-                    if math.pi > 3:
-                        from m import C
-                "},
-                ),
-                (
-                    "m.py",
-                    indoc! {"
-                    class C:
-                        pass
-                "},
-                ),
-            ],
-            "a name in an annotation before its import",
-        ),
     ];
     for (i, (files, what)) in cases.iter().enumerate() {
         assert_eq!(
@@ -4857,4 +4834,37 @@ fn the_import_error_of_a_cycle_does_not_run_the_module_again() {
     let (ours, theirs) = (run_module(name, &module), cpython(&main));
     assert_eq!(ours.stderr, theirs.stderr);
     assert_eq!(String::from_utf8_lossy(&ours.stdout), "a\n");
+}
+
+#[test]
+fn an_annotation_in_a_function_names_an_imported_class() {
+    same_as_cpython_files(
+        "from_annotation_in_function",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    def f() -> int:
+                        def h(c: C) -> int:
+                            return c.x
+                        return h(C())
+
+
+                    try:
+                        f()
+                    except NameError as e:
+                        print(e)
+                    from m import C
+                    print(f())
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    class C:
+                        x = 1
+                "},
+            ),
+        ],
+    );
 }
