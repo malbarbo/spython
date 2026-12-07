@@ -1382,3 +1382,182 @@ fn a_yield_in_a_try_stops_before_the_class_of_the_except() {
     );
     assert_eq!(output.status.code(), Some(1), "exit code");
 }
+
+/// A statement with a place for other statements, where `{}` stands for
+/// them and `#` for a number that no other statement of the function has.
+const STATEMENTS: [&str; 14] = [
+    indoc! {"
+        if n % 2 == 0:
+            {}
+        else:
+            yield 'else'
+    "},
+    indoc! {"
+        if n % 2 == 0:
+            yield 'then'
+        else:
+            {}
+    "},
+    indoc! {"
+        w# = 0
+        while w# < 2:
+            w# += 1
+            {}
+            log('turn', w#)
+    "},
+    indoc! {"
+        w# = 0
+        while w# < 2:
+            w# += 1
+            if n == 3:
+                break
+            yield 'turn'
+        else:
+            {}
+    "},
+    indoc! {"
+        for i# in range(n, n + 2):
+            {}
+            log('i', i#)
+    "},
+    indoc! {"
+        for i# in range(5, n, -2):
+            if n == i#:
+                break
+            yield 'turn'
+        else:
+            {}
+    "},
+    indoc! {"
+        for s# in ['a', 'b', 'c']:
+            if s# == 'b':
+                continue
+            {}
+            log(s#, n)
+    "},
+    indoc! {"
+        for i#, s# in enumerate(letters(n)):
+            {}
+            log(s#, i#)
+    "},
+    indoc! {"
+        for s# in letters(2):
+            yield s#
+        else:
+            {}
+    "},
+    indoc! {"
+        try:
+            {}
+            log('div', 6 // (n - 1))
+        except ZeroDivisionError:
+            yield 'zero'
+    "},
+    indoc! {"
+        try:
+            log('div', 6 // (n - 1))
+            raise KeyError(n)
+        except ZeroDivisionError as e#:
+            {}
+            show(e#)
+        except KeyError:
+            {}
+            context()
+    "},
+    indoc! {"
+        try:
+            log('div', 6 // (n - 2))
+        except ZeroDivisionError:
+            yield 'zero'
+        else:
+            {}
+    "},
+    indoc! {"
+        try:
+            try:
+                {}
+                raise KeyError(n)
+            except KeyError as e#:
+                yield 'key'
+                raise ValueError(n) from None
+        except ValueError as f#:
+            show(f#)
+    "},
+    indoc! {"
+        for i# in range(3):
+            try:
+                if i# == n:
+                    raise ValueError(i#)
+            except ValueError:
+                {}
+                break
+            yield 'turn'
+    "},
+];
+
+/// `template`, a statement of [`STATEMENTS`], with `body` in its places and
+/// `number` in its names.
+fn with_body(template: &str, body: &str, number: usize) -> String {
+    let mut code = String::new();
+    for line in template.replace('#', &number.to_string()).lines() {
+        match line.strip_suffix("{}") {
+            Some(indent) => {
+                for line in body.lines() {
+                    writeln!(code, "{indent}{line}").expect("a write to a String");
+                }
+            }
+            None => writeln!(code, "{line}").expect("a write to a String"),
+        }
+    }
+    code
+}
+
+/// Each program has the functions of one outer statement, and a function
+/// has a `yield` before, inside and after each inner statement. The caller
+/// handles an exception in every second `next`.
+#[test]
+fn a_yield_goes_on_in_each_pair_of_statements() {
+    for (i, outer) in STATEMENTS.iter().enumerate() {
+        let mut funcs = String::new();
+        for (j, inner) in STATEMENTS.iter().enumerate() {
+            let leaf = "yield 'x'\nlog('x', n)\nyield 'y'";
+            let inner = format!("yield 'before'\n{}yield 'after'", with_body(inner, leaf, 1));
+            let body = with_body(outer, &inner, 2);
+            writeln!(funcs, "def f{j}(n: int) -> Iterator[str]:").expect("a write to a String");
+            funcs += &with_body("    {}", &body, 0);
+            writeln!(funcs, "    context()\n    yield 'end'").expect("a write to a String");
+            writeln!(funcs, "for n in range(4):\n    drive(f{j}(n))").expect("a write to a String");
+        }
+        let start = indoc! {"
+            from typing import Iterator
+            def log(name: str, n: int) -> None:
+                print(name, n)
+            def show(e: BaseException) -> None:
+                print(repr(e), repr(e.__context__))
+            def context() -> None:
+                try:
+                    raise TypeError
+                except TypeError as e:
+                    show(e)
+            def letters(n: int) -> Iterator[str]:
+                for c in 'xyz'[:n]:
+                    yield c
+            def drive(g: Iterator[str]) -> None:
+                try:
+                    while True:
+                        print(next(g))
+                        context()
+                        try:
+                            raise OSError
+                        except OSError:
+                            print(next(g))
+                            context()
+                except StopIteration:
+                    print('stop')
+        "};
+        same_as_cpython(
+            &format!("a_yield_goes_on_in_each_pair_of_statements_{i}"),
+            &(start.to_owned() + &funcs),
+        );
+    }
+}
