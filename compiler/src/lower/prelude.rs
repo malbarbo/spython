@@ -1365,16 +1365,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn at_node<T>(
         &self,
         node: &impl Ranged,
-        mut result: Result<T, Error>,
+        result: Result<T, Error>,
     ) -> Result<T, Error> {
-        if let Err(Error::Unsupported(error)) = &mut result
-            && error.in_prelude
-            && !self.in_prelude()
-        {
-            error.in_prelude = false;
-            error.range = node.range();
+        if self.in_prelude() {
+            return result;
         }
-        result
+        self.unit.get().at_range(node.range(), result)
     }
 
     /// The site of the call of `func` at `node`, and `None` when the call

@@ -79,6 +79,17 @@ pub(crate) fn lower(
     tests: Option<(&[Docstring], &[String], bool)>,
     options: Options,
 ) -> Result<Program, Error> {
+    lower_program(db, file, path, tests, options).map_err(|error| error.in_file(path))
+}
+
+/// [`lower`], where an error in the main file may have no path.
+fn lower_program(
+    db: &dyn Db,
+    file: File,
+    path: &str,
+    tests: Option<(&[Docstring], &[String], bool)>,
+    options: Options,
+) -> Result<Program, Error> {
     let main = Loaded::new(db, file);
     let prelude = prelude::load(db, file);
     let unit = Unit::new(&main, path, Module::Program("__main__"));
@@ -363,6 +374,29 @@ impl<'a, 'db> Unit<'a, 'db> {
             attr_ranges,
             names: RefCell::default(),
         }
+    }
+
+    /// `result`, the lowering of code of the file. An error without a path
+    /// takes the one of the file, and an error of the prelude waits for
+    /// [`Lowering::at_node`].
+    fn name_file<T>(&self, result: Result<T, Error>) -> Result<T, Error> {
+        match self.module {
+            Module::Program(_) => result.map_err(|error| error.in_file(self.path)),
+            Module::Prelude(_) => result,
+        }
+    }
+
+    /// `result`, the lowering of the node of the file at `range`, with an
+    /// error that [`Lowering::mark_prelude_error`] marked at the node.
+    fn at_range<T>(&self, range: TextRange, mut result: Result<T, Error>) -> Result<T, Error> {
+        if let Err(Error::Unsupported(error)) = &mut result
+            && error.in_prelude
+        {
+            error.in_prelude = false;
+            error.range = range;
+            self.path.clone_into(&mut error.path);
+        }
+        result
     }
 
     /// The name of the module of the prelude that the file is, and `None`
@@ -665,7 +699,7 @@ struct Lowering<'a, 'db> {
     reads_classes: Cell<bool>,
     /// The innermost expression of the program that the lowering is at,
     /// where an error of the prelude points.
-    program_node: Cell<Option<TextRange>>,
+    program_node: Cell<Option<(&'a Unit<'a, 'db>, TextRange)>>,
 }
 
 /// The names that the code of a module of the program binds.
@@ -1971,12 +2005,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn func(&self, id: FuncId) -> Result<Func, Error> {
         let sig = self.funcs.borrow().get(id).clone();
         let (types, ops) = (sig.types.clone(), sig.ops.clone());
-        self.in_context(sig.unit, types, ops, || self.func_of(&sig))
+        let func = self.in_context(sig.unit, types, ops, || self.func_of(&sig));
+        sig.unit.name_file(func)
     }
 
     /// Runs `f` in the file `unit`, a module of the program.
-    fn in_unit<T>(&self, unit: &'a Unit<'a, 'db>, f: impl FnOnce() -> T) -> T {
-        self.in_context(unit, Vec::new(), Vec::new(), f)
+    fn in_unit<T>(
+        &self,
+        unit: &'a Unit<'a, 'db>,
+        f: impl FnOnce() -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        unit.name_file(self.in_context(unit, Vec::new(), Vec::new(), f))
     }
 
     /// Runs `f` in the file `unit`, with the reps of the type variables
@@ -3359,6 +3398,7 @@ fn unsupported(node: &impl Ranged, what: &str) -> Error {
     Error::Unsupported(Unsupported {
         range: node.range(),
         what: what.to_owned(),
+        path: String::new(),
         in_prelude: false,
     })
 }

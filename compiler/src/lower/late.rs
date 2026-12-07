@@ -35,9 +35,9 @@ struct Asker<'a, 'db> {
     unit: &'a Unit<'a, 'db>,
     types: Vec<(String, TypeArg)>,
     ops: Vec<(String, Op)>,
-    /// The expression of the program that asked for the function, where an
-    /// error of a later round points.
-    origin: Option<TextRange>,
+    /// The expression of the program that asked for the function, with its
+    /// file, where an error of a later round points.
+    origin: Option<(&'a Unit<'a, 'db>, TextRange)>,
 }
 
 impl<'a, 'db> Lowering<'a, 'db> {
@@ -88,7 +88,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 origin: if self.in_prelude() {
                     self.program_node.get()
                 } else {
-                    Some(node.range())
+                    Some((self.unit.get(), node.range()))
                 },
             };
             self.push_late(func, false, Some(asker), Some(found), classes, body);
@@ -198,10 +198,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     // error of the prelude takes the expression that asked.
                     let code = match asker.unit.prelude() {
                         Some(_) => self.mark_prelude_error(code),
-                        None => code,
+                        None => asker.unit.name_file(code),
                     };
                     match asker.origin {
-                        Some(origin) => self.at_node(&origin, code),
+                        Some((unit, range)) => unit.at_range(range, code),
                         None => code,
                     }
                 }

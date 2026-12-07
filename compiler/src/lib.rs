@@ -50,9 +50,24 @@ pub enum Error {
     Invalid(BinaryReaderError),
 }
 
+impl Error {
+    /// The error, with `path` as the path of its file when it has none.
+    fn in_file(mut self, path: &str) -> Self {
+        if let Error::Unsupported(error) = &mut self
+            && error.path.is_empty()
+        {
+            path.clone_into(&mut error.path);
+        }
+        self
+    }
+}
+
 /// Something in the program that the compiler does not cover yet.
 #[derive(Debug)]
 pub struct Unsupported {
+    /// The path of the file of `range`, as a traceback names it. It is
+    /// empty until the error leaves the lowering of the file.
+    pub path: String,
     /// The code of the program that asks for it.
     pub range: TextRange,
     pub what: String,

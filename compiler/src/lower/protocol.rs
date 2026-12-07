@@ -230,10 +230,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(protocol) =
             (protocols.iter()).find(|p| class_object_satisfies(self.model(), def, p.def))
         {
-            return Err(unsupported(
-                protocol.def,
-                "a Protocol that a class object satisfies",
-            ));
+            return Err(
+                unsupported(protocol.def, "a Protocol that a class object satisfies")
+                    .in_file(protocol.unit.path),
+            );
         }
         Ok(())
     }

@@ -46,9 +46,12 @@ pub(super) struct SetterCall {
     pub after: Vec<String>,
 }
 
+/// A setter, with the path of its file.
+type Setter<'a> = (&'a str, &'a ast::StmtFunctionDef);
+
 /// The setter of the `property` of a name on `self`, and `None` for a name
 /// of no `property` with a setter.
-pub(super) type Setters<'s, 'a> = &'s dyn Fn(&str) -> Option<&'a ast::StmtFunctionDef>;
+pub(super) type Setters<'s, 'a> = &'s dyn Fn(&str) -> Option<Setter<'a>>;
 
 /// What `init` does with `fields`, as [`Init`] says. `self` escapes in an
 /// argument, in an assignment to another variable or field, in `super()`,
@@ -391,7 +394,7 @@ impl<'s, 'a> Check<'s, 'a> {
 
     /// The name of the `property` that `target` names on `self`, with its
     /// setter, when the code is the one of `__init__`.
-    fn setter_of(&self, target: &'a ast::Expr) -> Option<(&'a str, &'a ast::StmtFunctionDef)> {
+    fn setter_of(&self, target: &'a ast::Expr) -> Option<(&'a str, Setter<'a>)> {
         let name = self.self_attribute(target)?;
         let (_, setters) = self.init?;
         Some((name, setters(name)?))
@@ -401,11 +404,11 @@ impl<'s, 'a> Check<'s, 'a> {
     /// with the fields in `assigned`.
     fn setter(
         &self,
-        setter: &'a ast::StmtFunctionDef,
+        (path, setter): Setter<'a>,
         assigned: HashSet<&'a str>,
     ) -> Result<Assigned<'a>, Error> {
         let check = Check::new(setter, self.fields, None);
-        let after = check.setter_body(setter, assigned)?;
+        let after = (check.setter_body(setter, assigned)).map_err(|error| error.in_file(path))?;
         if check.escaped.get() {
             self.escaped.set(true);
         }

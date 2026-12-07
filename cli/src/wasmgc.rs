@@ -18,7 +18,7 @@ pub fn run(file: &Path, level: Level) -> Result<(), SpythonError> {
         &name,
         compiler::Options::default(),
     )
-    .map_err(|error| compile_error(file, &error))?;
+    .map_err(|error| compile_error(&error))?;
     if execute(&module)? {
         Ok(())
     } else {
@@ -72,7 +72,7 @@ pub fn test(files: &[PathBuf], level: Level, verbose: bool) -> Result<(), Spytho
             verbose,
             compiler::Options::default(),
         )
-        .map_err(|error| compile_error(file, &error))?;
+        .map_err(|error| compile_error(&error))?;
         passed &= execute(&module)?;
     }
     if passed {
@@ -82,22 +82,23 @@ pub fn test(files: &[PathBuf], level: Level, verbose: bool) -> Result<(), Spytho
     }
 }
 
-/// The error of a file that the compiler does not compile.
-fn compile_error(file: &Path, error: &compiler::Error) -> SpythonError {
-    let name = file.to_string_lossy();
+/// The error of a program that the compiler does not compile.
+fn compile_error(error: &compiler::Error) -> SpythonError {
     match error {
-        compiler::Error::Unsupported(compiler::Unsupported { range, what, .. }) => {
-            let place = read_file(file)
+        compiler::Error::Unsupported(compiler::Unsupported {
+            path, range, what, ..
+        }) => {
+            let place = read_file(Path::new(path))
                 .ok()
                 .and_then(|source| line_and_column(&source, usize::from(range.start())));
             match place {
                 Some((line, column)) => other(format!(
-                    "{name}:{line}:{column}: the wasmgc backend does not support {what}"
+                    "{path}:{line}:{column}: the wasmgc backend does not support {what}"
                 )),
                 // The code of a doctest comes after the file for the
                 // compiler.
                 None => other(format!(
-                    "{name}: the wasmgc backend does not support {what} in a doctest"
+                    "{path}: the wasmgc backend does not support {what} in a doctest"
                 )),
             }
         }

@@ -5448,8 +5448,7 @@ aceita. Entram:
 7. `compiler: resolve a class or a function in one place`.
 8. `compiler: count the order of the globals per module`.
 9. `compiler: find the suggestion of a NameError at the traceback`.
-10. `compiler: name the file of an unsupported construct`, com o
-    diretório no `compile`.
+10. `compiler: name the file of an unsupported construct`.
 11. `compiler: refuse a private name in a class`.
 12. `compiler: refuse an assignment to a global of every module`.
 13. `compiler: write the module of a class`, no lugar de todo
@@ -5457,8 +5456,8 @@ aceita. Entram:
 14. `compiler: name the main module __doctest__ in the tests`.
 15. `compiler: lower __name__`.
 16. `compiler: lower import m and the variables of m`, com o `as`, a
-    carga, as recusas do import e o `AttributeError`. Uma anotação `m.C`
-    fica recusada.
+    carga, o diretório no `compile`, as recusas do import e o
+    `AttributeError`. Uma anotação `m.C` fica recusada.
 17. `compiler: lower a call of a function of a module`.
 18. `compiler: lower a class of a module`, com a anotação `m.C`, a ordem
     das classes pela MRO e a mudança do `satisfies` no fork do ruff.

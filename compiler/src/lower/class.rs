@@ -599,7 +599,7 @@ pub(super) struct Declared<'a, 'db> {
     /// `self` without an annotation in the body of the class or of a base,
     /// and the fields that an assignment through an object gives to an
     /// attribute of the class.
-    pub implicit: Vec<Implicit>,
+    pub implicit: Vec<Implicit<'a>>,
     /// The fields, of the class or of a base, that the `__init__` of a
     /// class of [`Kind::Plain`] may leave without a value where a read may
     /// see them, that a `del` deletes on an object of the class, or that an
@@ -791,12 +791,15 @@ struct Found {
 
 /// A field that the body of no class annotates, or that an assignment
 /// through an object gives to an attribute of the class, with the type
-/// that the checker gives and the first assignment of the field.
+/// that the checker gives and the first assignment of the field, which
+/// may be in another file than the class.
 #[derive(Clone)]
-pub(super) struct Implicit {
+pub(super) struct Implicit<'a> {
     pub name: String,
     pub shape: Shape,
     pub range: TextRange,
+    /// The path of the file of `range`.
+    path: &'a str,
 }
 
 /// What a copy of a generic class of the prelude has, with the types of
@@ -815,7 +818,7 @@ struct PlainForm<'a> {
     /// The fields that the body annotates.
     checked: Checked,
     /// The fields that a method assigns on `self` without an annotation.
-    implicit: Vec<Implicit>,
+    implicit: Vec<Implicit<'a>>,
     methods: Vec<Method<'a>>,
     /// `true` when the `__init__` lets `self` escape.
     escapes: bool,
@@ -1569,7 +1572,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// Runs `f` in the file of `class`, a class of the program.
-    fn in_class<T>(&self, class: ClassId, f: impl FnOnce() -> T) -> T {
+    fn in_class<T>(
+        &self,
+        class: ClassId,
+        f: impl FnOnce() -> Result<T, Error>,
+    ) -> Result<T, Error> {
         let unit = self.classes.borrow().get(class).unit();
         self.in_unit(unit, f)
     }
@@ -1595,7 +1602,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // come after the stores.
         for deletes in [false, true] {
             for unit in units {
-                self.in_unit(unit, || self.declare_written(deletes, &mut class_stores));
+                self.in_context(unit, Vec::new(), Vec::new(), || {
+                    self.declare_written(deletes, &mut class_stores);
+                });
             }
         }
         let unset = self.classes.borrow().unset_fields();
@@ -1737,7 +1746,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
             }
         }
-        for Implicit { name, shape, range } in implicit {
+        for field in implicit {
+            let Implicit {
+                name,
+                shape,
+                range,
+                path,
+            } = field;
             // A base may hold the field for an assignment through an
             // object of the base.
             if fields.iter().any(|(field, _)| *field == name) {
@@ -1746,7 +1761,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let rep = self
                 .rep_of(Some(shape.clone()))
                 .filter(|rep| *rep != Rep::None)
-                .ok_or_else(|| unsupported(&range, "a field of this type"))?;
+                .ok_or_else(|| unsupported(&range, "a field of this type").in_file(path))?;
             fields.push((name, rep));
             defaults.push(None);
             field_options.push(FieldOptions::default());
@@ -1761,7 +1776,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let message = "a field with the name of a method";
             return Err(match find_annotation(def, name) {
                 Some(node) if owner != class => unsupported(node, message),
-                _ => unsupported(&method.def.name, message),
+                _ => {
+                    let path = self.classes.borrow().get(owner).unit().path;
+                    unsupported(&method.def.name, message).in_file(path)
+                }
             });
         }
         optional.extend(
@@ -1859,7 +1877,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.rep_of(declared_shape(unit.model, node))
             .filter(|rep| *rep != Rep::None)
             .map(Some)
-            .ok_or_else(|| unsupported(node, "an attribute of a class of this type"))
+            .ok_or_else(|| {
+                unsupported(node, "an attribute of a class of this type").in_file(unit.path)
+            })
     }
 
     /// Makes the attribute `attr` of an object of `class` a field without a
@@ -1888,6 +1908,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             name: name.to_owned(),
             shape,
             range: attr.range(),
+            path: self.unit.get().path,
         });
         declared.unset.push(name.to_owned());
     }
@@ -1953,17 +1974,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 "a field of a dataclass that the __init__ of a subclass may leave without a value",
             ));
         }
-        let range = field_declaration(declared.def(), name).unwrap_or_else(|| {
-            (declared.implicit.iter())
-                .find(|field| field.name == name)
-                .expect("a field of the class")
-                .range
-        });
         if classes.suggests_another(class, name) {
+            let (range, path) = match field_declaration(declared.def(), name) {
+                Some(range) => (range, declared.unit().path),
+                None => (declared.implicit.iter())
+                    .find(|field| field.name == name)
+                    .map(|field| (field.range, field.path))
+                    .expect("a field of the class"),
+            };
             return Err(unsupported(
                 &range,
                 "a field that may have no value, with a name close to another attribute",
-            ));
+            )
+            .in_file(path));
         }
         Ok(())
     }
@@ -1975,13 +1998,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn check_missing_attribute(&self, class: ClassId, name: &str) -> Result<(), Error> {
         let classes = self.classes.borrow();
         if classes.suggests_another(class, name) {
-            let node = (classes.chain(class))
-                .find_map(|class| find_annotation(classes.get(class).def(), name))
+            let (node, path) = (classes.chain(class))
+                .map(|class| classes.get(class))
+                .find_map(|class| Some((find_annotation(class.def(), name)?, class.unit().path)))
                 .expect("an annotation of the attribute");
             return Err(unsupported(
                 node,
                 "an attribute that may have no value, with a name close to another attribute",
-            ));
+            )
+            .in_file(path));
         }
         Ok(())
     }
@@ -4146,10 +4171,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let func = method.func();
         let sig = self.funcs.borrow().get(func).clone();
         if sig.params.len() != 1 || sig.ret != Rep::Str {
-            return Err(unsupported(
-                method.def,
-                "a conversion with these parameters",
-            ));
+            return Err(
+                unsupported(method.def, "a conversion with these parameters")
+                    .in_file(sig.unit.path),
+            );
         }
         Ok(Some(func))
     }
@@ -5507,16 +5532,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let def = self.classes.borrow().get(class).def();
         let refuse = |name: &str| {
-            let node = (self.ancestors(Some(class)).into_iter())
-                .find_map(|def| find_annotation(def, name))
-                .map_or(def.range(), Ranged::range);
+            let (node, path) = (self.ancestors(Some(class)).into_iter())
+                .find_map(|(unit, def)| Some((find_annotation(def, name)?.range(), unit.path)))
+                .unwrap_or((def.range(), self.unit.get().path));
             unsupported(
                 &node,
                 "a field with init=False and without a default that __post_init__ may leave \
                  without a value",
             )
+            .in_file(path)
         };
-        let Some(post_init) = self.method(class, "__post_init__") else {
+        let post_init = self.classes.borrow().find_method(class, "__post_init__");
+        let Some((owner, post_init)) = post_init else {
             return Err(refuse(first));
         };
         let fields: Vec<String> = {
@@ -5527,7 +5554,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let unset = check_post_init(post_init.def, &fields, &names)?;
+        let unit = self.classes.borrow().get(owner).unit();
+        let unset = unit.name_file(check_post_init(post_init.def, &fields, &names))?;
         match unset.first() {
             Some(name) => Err(refuse(name)),
             None => Ok(()),
@@ -6989,13 +7017,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The `class` statement of `base` and of each class that it descends
-    /// from, from the first one, and none without a base.
-    fn ancestors(&self, base: Option<ClassId>) -> Vec<&'a ast::StmtClassDef> {
+    /// from, with its file, from the first one, and none without a base.
+    fn ancestors(&self, base: Option<ClassId>) -> Vec<(&'a Unit<'a, 'db>, &'a ast::StmtClassDef)> {
         let classes = self.classes.borrow();
         let mut ancestors: Vec<_> = base
             .into_iter()
             .flat_map(|base| classes.chain(base))
-            .map(|class| classes.get(class).def())
+            .map(|class| classes.get(class))
+            .map(|class| (class.unit(), class.def()))
             .collect();
         ancestors.reverse();
         ancestors
@@ -7198,20 +7227,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 name: attribute.name.clone(),
                 shape: attribute.shape.clone(),
                 range,
+                path: self.unit.get().path,
             });
         }
         // The setter of the class, or of the nearest class in the chain
         // with a getter of the name.
         let setters = |name: &str| {
             let classes = self.classes.borrow();
-            let setter = match methods
+            let own = methods
                 .iter()
-                .find(|method| method.def.name.as_str() == name)
-            {
-                Some(method) => method.setter(),
-                None => base.and_then(|base| classes.setter(base, name)),
-            };
-            setter.map(|setter| setter.def)
+                .find(|method| method.def.name.as_str() == name);
+            if let Some(method) = own {
+                return Some((self.unit.get().path, method.setter()?.def));
+            }
+            let (owner, _) = classes.find_method(base?, name)?;
+            let setter = classes.own_setter(owner, name)?;
+            Some((classes.get(owner).unit().path, setter.def))
         };
         let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
         let init = methods

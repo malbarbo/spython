@@ -196,7 +196,10 @@ impl<'a> Lowering<'a, '_> {
     }
 
     pub(super) fn expr(&self, expr: &ast::Expr) -> Result<Expr, Error> {
-        let outer = (!self.in_prelude()).then(|| self.program_node.replace(Some(expr.range())));
+        let outer = (!self.in_prelude()).then(|| {
+            let node = (self.unit.get(), expr.range());
+            self.program_node.replace(Some(node))
+        });
         let lowered = self.lower_expr(expr);
         if let Some(outer) = outer {
             self.program_node.set(outer);
