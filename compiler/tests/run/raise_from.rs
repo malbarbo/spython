@@ -517,3 +517,42 @@ fn a_lambda_in_a_cause_checks_the_name_it_captures() {
         "},
     );
 }
+
+#[test]
+fn a_raise_of_a_class_without_a_value_raises_name_error() {
+    same_as_cpython(
+        "a_raise_of_a_class_without_a_value_raises_name_error",
+        indoc! {"
+            def g() -> ValueError:
+                print('g')
+                return ValueError('x')
+
+
+            def f(k: int) -> None:
+                if k == 0:
+                    raise A
+                elif k == 1:
+                    raise A from g()
+                raise g() from A
+
+
+            def each() -> None:
+                for k in range(3):
+                    try:
+                        f(k)
+                    except Exception as e:
+                        print(repr(e), repr(e.__cause__))
+
+
+            each()
+
+
+            class A(Exception):
+                pass
+
+
+            each()
+            f(1)
+        "},
+    );
+}

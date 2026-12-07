@@ -15,7 +15,7 @@ use super::{
 };
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{ArithOp, ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
+use crate::ir::{ArithOp, Binding, ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
 
 /// The modules that a program may import. No import runs code in the
 /// compiled program.
@@ -1142,7 +1142,10 @@ impl<'a> Lowering<'a, '_> {
         match raised {
             Raised::Object(value) => Raised::Object(read_held(self.hold_value(stmts, value))),
             Raised::Value(value, found) => Raised::Value(read(self.hold(stmts, value)), found),
-            Raised::Class(class) => Raised::Class(class),
+            Raised::Class(reads, class) => {
+                stmts.extend(reads);
+                Raised::Class(Vec::new(), class)
+            }
         }
     }
 
@@ -1183,11 +1186,15 @@ impl<'a> Lowering<'a, '_> {
             }
             // The name of a class of the program needs no class object.
             (Some(Shape::Class(_)), None)
-                if let ast::Expr::Name(_) = exc
-                    && let Some((class, true)) = self.class_value_of(exc)
+                if let Some(class) = self.class_named(exc)
                     && self.is_program_exception(class) =>
             {
-                Raised::Class(class)
+                let read = self.after(Binding::Class(class), exc, Expr::None)?;
+                let reads = match read {
+                    Expr::None => Vec::new(),
+                    read => vec![Stmt::Expr(read)],
+                };
+                Raised::Class(reads, class)
             }
             // A class value, which a call may give too.
             _ if let Some(found) = self.class_value_of(exc)
@@ -1225,7 +1232,9 @@ impl<'a> Lowering<'a, '_> {
     fn raised_value(&self, exc: &ast::Expr, raised: Raised) -> Result<Expr, Error> {
         Ok(match raised {
             Raised::Object(value) => value,
-            Raised::Class(class) => self.exception_without_args(exc, class)?,
+            Raised::Class(reads, class) => {
+                Expr::block(reads, self.exception_without_args(exc, class)?)
+            }
             // A raise of a class value raises an object made without
             // arguments.
             Raised::Value(value, (class, exact)) => {
@@ -1266,8 +1275,9 @@ impl<'a> Lowering<'a, '_> {
 enum Raised {
     /// An object of an exception.
     Object(Expr),
-    /// A class of the program, named in the `raise`.
-    Class(ClassId),
+    /// A class of the program that the `raise` names, with the statements
+    /// that check the name.
+    Class(Vec<Stmt>, ClassId),
     /// A class value of a class, or of a class that descends from it unless
     /// the flag is `true`.
     Value(Expr, (ClassId, bool)),
