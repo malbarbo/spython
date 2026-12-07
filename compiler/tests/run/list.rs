@@ -830,17 +830,6 @@ fn plus_of_two_lists_gives_a_new_list() {
 }
 
 #[test]
-fn plus_with_assignment_of_another_iterable_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
-            xs = ['a']
-            xs += 'bc'
-        "}),
-        "an operator with an operand of this type"
-    );
-}
-
-#[test]
 fn a_slice_of_a_list_is_a_new_list() {
     same_as_cpython(
         "a_slice_of_a_list_is_a_new_list",
@@ -1032,6 +1021,225 @@ fn an_operator_with_assignment_changes_a_list_in_place() {
             q = p.xs
             p.xs += [2]
             print(p, q)
+        "},
+    );
+}
+
+/// `+=` and `extend` take the items of any iterable. A list goes in at once,
+/// so a list takes its own items once.
+#[test]
+fn a_list_takes_the_items_of_any_iterable() {
+    same_as_cpython(
+        "a_list_takes_the_items_of_any_iterable",
+        indoc! {"
+            from enum import Enum, StrEnum
+            from typing import Iterable, NamedTuple
+
+
+            class P(NamedTuple):
+                x: int
+                y: int
+
+
+            class Cor(Enum):
+                A = 1
+                B = 2
+
+
+            class S(StrEnum):
+                A = 'xy'
+
+
+            def double(x: int) -> int:
+                return x * 2
+
+
+            def put(xs: list[int], ys: Iterable[int]) -> None:
+                xs += ys
+                xs.extend(ys)
+                print(xs)
+
+
+            def either(xs: list[int], ys: list[int] | range | set[int]) -> None:
+                xs += ys
+                xs.extend(ys)
+                print(xs)
+
+
+            def more(t: tuple[int, ...]) -> list[int]:
+                xs = [0]
+                xs += t
+                xs.extend(t)
+                return xs
+
+
+            xs = [9]
+            ys = xs
+            xs += range(3)
+            xs.extend(range(2))
+            xs += map(double, [3, 4])
+            xs += (5, 6)
+            xs.extend(())
+            xs += ()
+            xs += P(7, 8)
+            xs += {1}
+            xs.extend(frozenset([2]))
+            xs += reversed(xs)
+            list.extend(xs, range(2))
+            print(xs, ys is xs, more((4, 5)))
+            d = {'a': 1, 'b': 2}
+            names = ['z']
+            names += d
+            names += 'cd'
+            names.extend(d.keys())
+            names.extend(S.A)
+            print(names)
+            pairs = [('z', 0)]
+            pairs += d.items()
+            pairs.extend(zip('ab', [1, 2]))
+            print(pairs)
+            floats: list[float] = [0.5]
+            floats += range(2)
+            floats.extend((2, 3.5))
+            print(floats)
+            mixed: list[int | str] = []
+            mixed += (2, 'a')
+            print(mixed)
+            colors: list[Cor] = []
+            colors += Cor
+            print(colors)
+            m = [[1], [2]]
+            m[0] += range(2)
+            m[1][1:] += (5,)
+            print(m)
+            same = [1, 2]
+            put(same, same)
+            put([1], (2, 3))
+            put([1], iter([2]))
+            put([1], {3: 4})
+            either(same, same)
+            either([1], {3})
+            either([1], range(2))
+        "},
+    );
+}
+
+/// An iterator of the program sees each item in the list as it comes, and
+/// an exception leaves the items before it.
+#[test]
+fn a_list_takes_the_items_one_by_one() {
+    same_as_cpython(
+        "a_list_takes_the_items_one_by_one",
+        indoc! {"
+            from typing import Iterator
+
+            log: list[int] = []
+
+
+            class C:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __iter__(self) -> 'C':
+                    print('iter')
+                    return self
+
+                def __len__(self) -> int:
+                    print('len')
+                    return 3
+
+                def __next__(self) -> int:
+                    print('next', log)
+                    if self.n == 0:
+                        raise StopIteration
+                    self.n -= 1
+                    return self.n
+
+
+            log += C(2)
+            print(log)
+            log.extend(C(2))
+            print(log)
+
+
+            def inverse(x: int) -> int:
+                return 1 // x
+
+
+            xs = [9]
+            try:
+                xs += map(inverse, [1, 0, 2])
+            except ZeroDivisionError as e:
+                print(e, xs)
+            try:
+                xs.extend(map(inverse, [1, 0, 2]))
+            except ZeroDivisionError as e:
+                print(e, xs)
+            if xs:    xs += map(inverse, [0]); print(1)
+        "},
+    );
+}
+
+/// The `__radd__` of an object comes before the items of the object, which
+/// the list takes after a `NotImplemented`.
+#[test]
+fn radd_comes_before_the_items_of_an_iterable() {
+    same_as_cpython(
+        "radd_comes_before_the_items_of_an_iterable",
+        indoc! {"
+            from typing import Iterator, Iterable, Protocol
+
+
+            class C:
+                def __iter__(self) -> Iterator[int]:
+                    return iter([5, 6])
+
+                def __radd__(self, o: list[int]) -> list[int]:
+                    if len(o) > 1:
+                        return NotImplemented
+                    return [7]
+
+
+            def f(c: Iterable[int]) -> None:
+                xs = [9]
+                ys = xs
+                xs += c
+                print(xs, ys)
+                xs += [1]
+                ys = xs
+                xs += c
+                print(xs, ys)
+
+
+            f(C())
+            f([8])
+            f(range(2))
+
+
+            class D:
+                def __iter__(self) -> Iterator[int]:
+                    return iter([3])
+
+
+            class E(D):
+                def __radd__(self, o: object) -> list[int]:
+                    return [7]
+
+
+            class V(D):
+                def __radd__(self, o: float) -> float:
+                    return o
+
+
+            def g(d: D) -> None:
+                xs = [9]
+                xs += d
+                print(xs)
+
+
+            g(D())
+            g(E())
+            print(1 + V())
         "},
     );
 }

@@ -1169,39 +1169,109 @@ fn an_operator_on_copies_that_the_compiler_does_not_hold_together_stops_the_prog
             from typing import Protocol, Self
 
 
-            class Add(Protocol):
-                def __add__(self, other: Self, /) -> Self: ...
+            class Or(Protocol):
+                def __or__(self, other: Self, /) -> Self: ...
 
 
-            def bump(a: Add, b: Add) -> Add:
-                a += b
+            def bump(a: Or, b: Or) -> Or:
+                a |= b
                 return a
 
 
-            print(bump([1], [2]))
-            print(bump([1], 'ab'))
+            print(bump(1, 2))
+            print(bump({1: 2}, {3: 4}))
         "},
     );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
-        "[1, 2]\n",
-        "stdout"
-    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "3\n", "stdout");
     assert_eq!(
         String::from_utf8_lossy(&output.stderr),
         format!(
             "Traceback (most recent call last):\n  \
              File \"{file}\", line 14, in <module>\n    \
-             print(bump([1], 'ab'))\n          \
-             ~~~~^^^^^^^^^^^\n  \
+             print(bump({{1: 2}}, {{3: 4}}))\n          \
+             ~~~~^^^^^^^^^^^^^^^^\n  \
              File \"{file}\", line 9, in bump\n    \
-             a += b\n\
+             a |= b\n\
              spython: the operator has operands of types that the compiler does not take together\n",
             file = path(name, "py").display()
         ),
         "stderr"
     );
     assert_eq!(output.status.code(), Some(1), "exit code");
+}
+
+/// The `+=` of a list takes the items of a value of a protocol, after the
+/// `__radd__` of an object.
+#[test]
+fn a_list_in_a_protocol_takes_the_items_of_another_value() {
+    same_as_cpython(
+        "a_list_in_a_protocol_takes_the_items_of_another_value",
+        indoc! {"
+            from typing import Iterator, Protocol, Self
+
+
+            class Add(Protocol):
+                def __add__(self, other: Self, /) -> Self: ...
+
+
+            class Items(Protocol):
+                def __iter__(self) -> Iterator[int]: ...
+
+
+            class Plain:
+                def __add__(self, o: 'Plain') -> 'Plain':
+                    return self
+
+
+            class Never:
+                def __add__(self, o: 'Never') -> 'Never':
+                    return self
+
+                def __radd__(self, o: object) -> int:
+                    return NotImplemented
+
+
+            class Radd:
+                def __add__(self, o: 'Radd') -> 'Radd':
+                    return self
+
+                def __radd__(self, o: list[int]) -> list[int]:
+                    return [7]
+
+
+            class Both:
+                def __add__(self, o: 'Both') -> 'Both':
+                    return self
+
+                def __iter__(self) -> Iterator[int]:
+                    return iter([3])
+
+
+            def bump(a: Add, b: Add) -> None:
+                try:
+                    a += b
+                    print(a)
+                except TypeError as e:
+                    print('TypeError:', e)
+
+
+            def put(xs: list[int], ys: Items) -> None:
+                xs += ys
+                xs.extend(ys)
+                print(xs)
+
+
+            bump([1], 'ab')
+            bump([1], Plain())
+            bump([1], Never())
+            bump([1], Radd())
+            bump([1], Both())
+            xs = [1, 2]
+            put(xs, xs)
+            put([1], range(2))
+            put([1], Both())
+        "},
+    );
 }
 
 /// `-`, `+` and `~` on a value of a protocol call the method of the type of

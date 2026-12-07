@@ -360,9 +360,17 @@ impl<'a> Lowering<'a, '_> {
     /// gives, and `None` when the class has no such method or the checker
     /// gives it no type.
     fn method_ret_shape(&self, class: ClassId, name: &str) -> Option<Shape> {
+        Some(self.method_shapes(class, name)?.1)
+    }
+
+    /// The types of the parameters of the method `name` of `class`, with
+    /// `self`, and the type of its result, as [`Self::method_ret_shape`].
+    pub(super) fn method_shapes(&self, class: ClassId, name: &str) -> Option<(Vec<Shape>, Shape)> {
         let method = self.program_method(class, name)?;
         let model = self.funcs.borrow().get(method.func()).unit.model;
-        Some(function_info(model, method.def)?.ret)
+        let info = function_info(model, method.def)?;
+        let params = info.params.into_iter().map(|param| param.shape);
+        Some((params.collect(), info.ret))
     }
 
     /// The type of the items that a `for` takes from an object of `class`,

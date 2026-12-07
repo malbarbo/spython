@@ -23,10 +23,11 @@ use crate::Error;
 use crate::cpython::{Class, names};
 use crate::ir::{ArrayId, Binding, Case, ClassId, CodePointSet, Expr, FuncId, Rep, Site, Stmt};
 
-/// A method of a `dict`, a `set` or a view of a `dict` whose calls the
-/// compiler lowers itself.
+/// A method of a list, a `dict`, a `set` or a view of a `dict` whose calls
+/// the compiler lowers itself.
 #[derive(Clone, Copy)]
 enum Special {
+    ListExtend,
     DictUpdate,
     FromKeys,
     ViewIsDisjoint,
@@ -193,6 +194,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn special_method(&self, class: ClassId, name: &str) -> Option<Special> {
         let dict = self.is_copy(class, "dict", "Dict");
         match name {
+            "extend" if self.is_copy(class, "list", "List") => Some(Special::ListExtend),
             "update" if dict => Some(Special::DictUpdate),
             "fromkeys" if dict => Some(Special::FromKeys),
             "isdisjoint" if self.is_set_view(class) => Some(Special::ViewIsDisjoint),
@@ -211,6 +213,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         args: &[ast::Expr],
     ) -> Result<Expr, Error> {
         match special {
+            Special::ListExtend => self.list_extend(call, (node, receiver), args),
             Special::DictUpdate => self.dict_update(call, receiver, args),
             // `fromkeys` of a `dict` makes a new `dict` of the type of the
             // call.

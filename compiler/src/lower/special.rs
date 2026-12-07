@@ -979,6 +979,14 @@ impl Lowering<'_, '_> {
         (left, left_node): (Expr, &ast::Expr),
         (right, right_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
+        if op == ast::Operator::Add
+            && self.list_object(left.rep()).is_some()
+            && self.list_object(right.rep()).is_none()
+            && (self.protocol_value(&right, right_node))
+                .is_none_or(|protocol| self.declares(&protocol, "__iter__"))
+        {
+            return self.list_iadd(&node, (left, left_node), (right, right_node));
+        }
         // The method of the assignment of the type of the value, as
         // `__iadd__`, may give a value of another type than the method of
         // the protocol, which the checker sees, and the target takes it.

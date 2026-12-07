@@ -9,6 +9,7 @@ use super::class::{generated_call, widen};
 use super::class_value::TYPE_FIELDS;
 use super::generator::Consume;
 use super::set::Other;
+use super::special::{Op, Side};
 use super::structural::{Kind, Method, Structure};
 use super::{Lowering, Substitute, read, read_held, unsupported};
 use crate::Error;
@@ -737,42 +738,250 @@ impl<'a> Lowering<'a, '_> {
         if after.is_empty() {
             return Ok(list);
         }
-        let (append, extend, extend_iter) = (
-            self.method_func(class, "append").expect("List has append"),
-            self.method_func(class, "extend").expect("List has extend"),
-            self.method_func(class, "extend_iter")
-                .expect("List has extend_iter"),
-        );
+        let append = self.method_func(class, "append").expect("List has append");
         let put_item = |list, elt: &ast::Expr| {
             let value = self.literal_item(elt, item)?;
             Ok(self.call_own(append, read(list), vec![value], site))
         };
         let spread = |stmts: &mut Vec<Stmt>, list, (node, value): (&ast::Expr, Expr)| {
-            if value.rep() == Rep::Object(class) {
-                let put = self.call_own(extend, read(list), vec![value], site);
-                stmts.push(Stmt::Expr(put));
-            } else if let Some(tuple) = self.tuple_object(value.rep()) {
-                let held = self.hold(stmts, value);
-                for i in 0..self.field_count(tuple) {
-                    let field = self.field_at(read(held), tuple, i);
-                    let field = self
-                        .coerce_item(field, item)
-                        .ok_or_else(|| unsupported(node, "a starred item of this type"))?;
-                    let put = self.call_own(append, read(list), vec![field], site);
-                    stmts.push(Stmt::Expr(put));
-                }
-            } else {
-                let it = self.iter_hinted(node, value, self.site(node.range()))?;
-                stmts.push(Stmt::Expr(self.call_own(
-                    extend_iter,
-                    read(list),
-                    vec![it],
-                    site,
-                )));
-            }
-            Ok(())
+            self.put_items(stmts, list, (node, value), (self.site(node.range()), site))
         };
         self.put_rest(list, after, &put_item, &spread)
+    }
+
+    /// Puts the items of `value`, the value of `node`, at the end of `list`
+    /// by code at the end of `stmts`. A list puts its array in at once, and
+    /// a tuple of a fixed length puts its fields. An exception of the
+    /// `__iter__` of `value` has the site `iter_site`, and one of its items
+    /// has `site`.
+    fn put_items(
+        &self,
+        stmts: &mut Vec<Stmt>,
+        list: (Place, Rep),
+        (node, value): (&ast::Expr, Expr),
+        (iter_site, site): (Site, Site),
+    ) -> Result<(), Error> {
+        let class = list.1.class().expect("a list");
+        let item = self.list_item_of(list.1).expect("a list");
+        let put = |name, value| {
+            let method = self.method_func(class, name).expect("a method of List");
+            Stmt::Expr(self.call_own(method, read(list), vec![value], site))
+        };
+        if value.rep() == list.1 {
+            stmts.push(put("extend", value));
+        } else if let Some(tuple) = self.tuple_object(value.rep()) {
+            let held = self.hold(stmts, value);
+            for i in 0..self.field_count(tuple) {
+                let field = self.field_at(read(held), tuple, i);
+                let field = self
+                    .coerce_item(field, item)
+                    .ok_or_else(|| unsupported(node, "an item of this type"))?;
+                stmts.push(put("append", field));
+            }
+        } else {
+            let it = self.iter_hinted(node, value, iter_site)?;
+            stmts.push(put("extend_iter", it));
+        }
+        Ok(())
+    }
+
+    /// [`Self::put_items`] for `extend` and `+=` at `site`, where `value`
+    /// may be `list` itself. The items of a list go in at once, so an
+    /// `Iterable` that holds a list takes a test.
+    fn extend_list(
+        &self,
+        stmts: &mut Vec<Stmt>,
+        list: (Place, Rep),
+        (node, value): (&ast::Expr, Expr),
+        site: Site,
+    ) -> Result<(), Error> {
+        if value.rep() != Rep::Uniform {
+            return self.put_items(stmts, list, (node, value), (site, site));
+        }
+        let held = self.hold(stmts, value);
+        let (mut then, mut else_) = (Vec::new(), Vec::new());
+        let other = Expr::Narrow {
+            value: Box::new(read(held)),
+            rep: list.1,
+        };
+        self.put_items(&mut then, list, (node, other), (site, site))?;
+        self.put_items(&mut else_, list, (node, read(held)), (site, site))?;
+        stmts.push(Stmt::If {
+            cond: Expr::IsInstance {
+                value: Box::new(read(held)),
+                rep: Some(list.1),
+                check: None,
+            },
+            then,
+            else_,
+        });
+        Ok(())
+    }
+
+    /// `xs.extend(arg)` of `call`, where `receiver` is the list, the value
+    /// of `node`. An argument of a union takes each type apart.
+    pub(super) fn list_extend(
+        &self,
+        call: &ast::ExprCall,
+        (node, receiver): (&ast::Expr, Expr),
+        args: &[ast::Expr],
+    ) -> Result<Expr, Error> {
+        let ([arg], []) = (args, &*call.arguments.keywords) else {
+            return Err(unsupported(
+                call,
+                "a call of this method with these arguments",
+            ));
+        };
+        let receiver = match &*call.func {
+            ast::Expr::Attribute(attr) => {
+                let text = "'NoneType' object has no attribute 'extend'";
+                self.not_none(receiver, text.to_owned(), attr)
+            }
+            _ => receiver,
+        };
+        let value = self.expr(arg)?;
+        self.split_operands(call, [(receiver, node), (value, arg)], &|[list, value]| {
+            let mut stmts = Vec::new();
+            let list = self.hold(&mut stmts, list);
+            self.extend_list(&mut stmts, list, (arg, value), self.site(call.range()))?;
+            Ok(Expr::block(stmts, Expr::None))
+        })
+    }
+
+    /// `left += right` at `node`, where `left` is a list and `right` is not.
+    /// As in `PyNumber_InPlaceAdd`, the `__radd__` of an object comes first,
+    /// and the list takes the items when it gives `NotImplemented`.
+    pub(super) fn list_iadd(
+        &self,
+        node: &impl Ranged,
+        (left, left_node): (Expr, &ast::Expr),
+        (right, right_node): (Expr, &ast::Expr),
+    ) -> Result<Expr, Error> {
+        let site = self.site(node.range());
+        let mut stmts = Vec::new();
+        // A call may have put `None` in the field or the item since the test
+        // that narrowed its type.
+        let left = Expr::NotNone {
+            value: Box::new(left),
+            text: "'NoneType' object has no attribute 'extend'".to_owned(),
+            site,
+        };
+        let list = self.hold(&mut stmts, left);
+        // An `Iterable` may hold an object of any class with `__iter__`.
+        let classes = match right.rep() {
+            Rep::Object(class) => self.descendants(class),
+            Rep::Uniform => (self.all_classes())
+                .filter(|class| self.program_method(*class, "__iter__").is_some())
+                .collect(),
+            _ => Vec::new(),
+        };
+        let reflected = |class: &ClassId| self.program_method(*class, "__radd__").is_some();
+        if !classes.iter().any(reflected) {
+            self.iadd_items(&mut stmts, list, (right_node, right), site)?;
+            return Ok(Expr::block(stmts, read(list)));
+        }
+        // The checker looks at the `__iadd__` of the list alone, and the
+        // `__radd__` may take or give a value of another type. The target
+        // takes any value when it is a protocol.
+        let protocol = self.protocol_of(left_node).is_some();
+        let shape = expr_shape(self.model(), left_node);
+        let (fit, unfit): (Vec<_>, Vec<_>) = (classes.into_iter()).partition(|class| {
+            protocol || !reflected(class) || self.radd_fits(*class, shape.as_ref())
+        });
+        let text = "+= of a list and an object whose __radd__ has another type";
+        if let Rep::Object(class) = right.rep()
+            && unfit.contains(&class)
+        {
+            return Err(unsupported(node, text));
+        }
+        let right = self.hold(&mut stmts, right);
+        for class in &unfit {
+            stmts.push(Stmt::If {
+                cond: Expr::IsExact {
+                    value: Box::new(read(right)),
+                    class: *class,
+                },
+                then: vec![self.raise_stmt(Class::Limit, Some(Expr::Str(text.to_owned())), site)],
+                else_: Vec::new(),
+            });
+        }
+        let mut extend = Vec::new();
+        self.iadd_items(&mut extend, list, (right_node, read(right)), site)?;
+        if !fit.iter().any(reflected) {
+            stmts.extend(extend);
+            return Ok(Expr::block(stmts, read(list)));
+        }
+        // The call tests the class of a uniform value.
+        let object = match &*unfit {
+            [] => read(right),
+            _ => self.uniform(read(right)),
+        };
+        let value = match protocol {
+            true => self.uniform(read(list)),
+            false => read(list),
+        };
+        let target = self.hold(&mut stmts, value);
+        let lists = self.descendants(list.1.class().expect("a list"));
+        let added = self.special_of(
+            node,
+            (Op::Arith(ast::Operator::Add), Side::Reflected),
+            (object, fit),
+            (read(target), lists),
+        )?;
+        let added = self.hold(&mut stmts, added);
+        stmts.push(Stmt::If {
+            cond: Expr::Is(Box::new(read(added)), Box::new(Expr::NotImplemented)),
+            then: extend,
+            else_: vec![Stmt::Assign {
+                targets: vec![target.0],
+                value: self.as_rep(read(added), target.1),
+            }],
+        });
+        Ok(Expr::block(stmts, read(target)))
+    }
+
+    /// [`Self::extend_list`] for `+=`, whose `value` may be an object without
+    /// `__iter__` when the list is a value of a protocol.
+    fn iadd_items(
+        &self,
+        stmts: &mut Vec<Stmt>,
+        list: (Place, Rep),
+        (node, value): (&ast::Expr, Expr),
+        site: Site,
+    ) -> Result<(), Error> {
+        let has = |class, name| self.program_method(class, name).is_some();
+        let Rep::Object(class) = value.rep() else {
+            return self.extend_list(stmts, list, (node, value), site);
+        };
+        if self.copy_file(class).is_some() || self.is_tuple(class) || has(class, "__iter__") {
+            return self.extend_list(stmts, list, (node, value), site);
+        }
+        let mut classes = self.descendants(class).into_iter();
+        let (error, text) = if classes
+            .any(|class| has(class, "__iter__") || has(class, "__getitem__"))
+        {
+            let text = "+= of a list and an object of a type without __iter__";
+            stmts.push(Stmt::Expr(value));
+            (Class::Limit, Expr::Str(text.to_owned()))
+        } else {
+            let args = vec![self.uniform(value)];
+            let text = self.module_call_at("operators", node, "not_iterable", args, Site::NONE)?;
+            (Class::TypeError, text)
+        };
+        stmts.push(self.raise_stmt(error, Some(text), site));
+        Ok(())
+    }
+
+    /// Returns `true` if the `__radd__` of `class` takes a list of the type
+    /// `list` and gives one, `false` otherwise.
+    fn radd_fits(&self, class: ClassId, list: Option<&Shape>) -> bool {
+        let Some((params, ret)) = self.method_shapes(class, "__radd__") else {
+            return false;
+        };
+        let is_object =
+            |shape: &Shape| matches!(shape, Shape::Instance(class, _) if self.is_object(class));
+        Some(&ret) == list
+            && (params.get(1)).is_some_and(|param| Some(param) == list || is_object(param))
     }
 
     /// `built`, a list or a `set`, with the items of `elts` after it. Each
