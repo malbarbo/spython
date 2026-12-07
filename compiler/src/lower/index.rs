@@ -151,7 +151,8 @@ impl Lowering<'_, '_> {
         expr: &ast::Expr,
         lower: impl FnOnce() -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
-        if !self.converts.get() {
+        if !self.converts.get() || matches!(expr, ast::Expr::Call(call) if self.calls_program(call))
+        {
             return lower();
         }
         let operands = self.operands(expr);
@@ -177,6 +178,19 @@ impl Lowering<'_, '_> {
             stmts,
             value: Box::new(value),
         })
+    }
+
+    /// Returns `true` if `call` calls a value, or a function or a class of
+    /// the program, `false` otherwise. Such a call converts no argument,
+    /// and CPython reads what it calls before the arguments run.
+    fn calls_program(&self, call: &ast::ExprCall) -> bool {
+        let file = match expr_shape(self.model(), &*call.func) {
+            Some(Shape::Callable(..) | Shape::SubclassOf(_)) => return true,
+            Some(Shape::Function(def) | Shape::BoundMethod(_, def)) => def.file,
+            Some(Shape::Class(class) | Shape::Instance(class, _)) => class.file,
+            _ => return false,
+        };
+        self.units.iter().any(|unit| unit.file == file)
     }
 
     /// The operands of `expr`, a call or a subscript, in the order that

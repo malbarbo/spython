@@ -1512,6 +1512,64 @@ fn a_literal_and_a_class_beside_an_object_with_index() {
     );
 }
 
+#[test]
+fn a_call_reads_the_function_before_an_argument_with_index() {
+    same_as_cpython(
+        "a_call_reads_the_function_before_an_argument_with_index",
+        indoc! {"
+        from typing import Callable
+
+
+        class I:
+            def __index__(self) -> int:
+                return 1
+
+
+        def g() -> int:
+            print('g')
+            return 1
+
+
+        def h() -> int:
+            print('h')
+            return 0
+
+
+        def k(a: I, b: int) -> None:
+            print('k', b)
+
+
+        fs: list[Callable[[I, int], None]] = [k]
+        print(range(I(), g()))
+        fs[h()](I(), g())
+
+
+        def before_def() -> None:
+            late(I(), g())
+
+
+        def before_class() -> None:
+            Late(I(), g())
+
+
+        for f in [before_def, before_class]:
+            try:
+                f()
+            except NameError as e:
+                print(e)
+
+
+        def late(a: I, b: int) -> None:
+            pass
+
+
+        class Late:
+            def __init__(self, a: I, b: int) -> None:
+                pass
+    "},
+    );
+}
+
 /// An exception of `__index__` or `__float__` has the frame of the line
 /// with the whole call or subscript that converts the object, as CPython
 /// marks it.
