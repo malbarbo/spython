@@ -426,6 +426,15 @@ impl<'a, 'db> Unit<'a, 'db> {
     fn qualified(&self, name: &str) -> String {
         format!("{}.{name}", self.name())
     }
+
+    /// `name`, a class of the module, as the last line of a traceback
+    /// writes it.
+    fn traceback_name(&self, name: &str) -> String {
+        match self.module {
+            Module::Program("__main__") | Module::Prelude(_) => name.to_owned(),
+            Module::Program(_) => self.qualified(name),
+        }
+    }
 }
 
 /// The range that CPython gives to each attribute of `suite` that spans

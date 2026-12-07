@@ -51,7 +51,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let func = self.reserve(Vec::new(), rep);
         self.classes.borrow_mut().get_mut(class).value = Some(func);
-        let name = self.classes.borrow().get(class).name().to_owned();
+        let (name, module) = {
+            let classes = self.classes.borrow();
+            let declared = classes.get(class);
+            (
+                declared.name().to_owned(),
+                declared.unit().name().to_owned(),
+            )
+        };
         let member = |i: usize| {
             self.coerce(self.member_value(class, i), Rep::Uniform)
                 .expect("a member as a uniform value")
@@ -81,7 +88,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         ];
         let value = self.new_copy(
             self.enum_type(),
-            std::iter::once(Expr::Str(name))
+            [Expr::Str(name), Expr::Str(module)]
+                .into_iter()
                 .chain(lists)
                 .chain(flags)
                 .collect(),

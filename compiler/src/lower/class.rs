@@ -6976,7 +6976,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // `TypedDict` is no subclass of a class of the program.
         let args = [
             Expr::Str(name.to_owned()),
-            Expr::Str("__main__".to_owned()),
+            Expr::Str(self.unit.get().name().to_owned()),
             Expr::Int(-1),
             Expr::Int(-2),
         ];

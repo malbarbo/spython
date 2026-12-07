@@ -998,7 +998,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let found = self.reading_classes(|| classes(self));
         let ret = match leaf {
-            Leaf::Name => Rep::Str,
+            Leaf::Name | Leaf::Traceback => Rep::Str,
             Leaf::Object => Rep::Object(self.type_class()),
         };
         self.late_call(
@@ -1067,7 +1067,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// What `leaf` gives for the builtin class `name`.
     fn leaf_named(&self, leaf: Leaf, name: &str) -> Expr {
         match leaf {
-            Leaf::Name => Expr::Str(name.to_owned()),
+            Leaf::Name | Leaf::Traceback => Expr::Str(name.to_owned()),
             Leaf::Object => self.builtin_object(name),
         }
     }
@@ -1076,7 +1076,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `StrEnum` for a member.
     fn leaf_str(&self, leaf: Leaf, value: Expr) -> Expr {
         match leaf {
-            Leaf::Name => self.str_type_name(value),
+            Leaf::Name | Leaf::Traceback => self.str_type_name(value),
             Leaf::Object => self.str_type(value),
         }
     }
@@ -1085,6 +1085,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn leaf_class(&self, leaf: Leaf, class: ClassId, object: Expr) -> Expr {
         match leaf {
             Leaf::Name => self.type_name_of(class, object),
+            Leaf::Traceback => {
+                let name = {
+                    let classes = self.classes.borrow();
+                    let declared = classes.get(class);
+                    declared.unit().traceback_name(declared.name())
+                };
+                Expr::after(object, Expr::Str(name))
+            }
             Leaf::Object => self.class_of_object(class, object),
         }
     }
@@ -1461,6 +1469,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .expect("type_name has an argument");
                 let value = arg().expect("type_name has an argument");
                 return self.type_name(*value, node, Site::NONE);
+            }
+            "traceback_name" => {
+                let node = (call.arguments.args.first()).expect("an exception");
+                let value = arg().expect("an exception");
+                return self.class_test(Leaf::Traceback, *value, node, Site::NONE);
             }
             "kind_of" => arg().map(|value| self.kind_of(*value)),
             "special" | "reflected" | "inplace" | "reflected_first" | "object_eq"
@@ -2062,6 +2075,9 @@ enum Leaf {
     Name,
     /// The class as an object of `Type`, as `type(x)` gives it.
     Object,
+    /// The name of the class of an exception in the last line of a
+    /// traceback.
+    Traceback,
 }
 
 #[cfg(test)]

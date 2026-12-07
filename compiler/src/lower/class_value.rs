@@ -151,17 +151,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // argument by name that the call gives twice.
         let type_class = self.type_class();
         let name = || {
-            let (field, rep) = self.named_field(type_class, "__qualname__");
-            Expr::Concat {
-                left: Box::new(Expr::Str("__main__.".to_owned())),
-                right: Box::new(Expr::Field {
-                    object: Box::new(read(value)),
-                    class: type_class,
-                    field,
-                    rep,
-                }),
-                site,
-            }
+            let func = (self.method_func(type_class, "full_name")).expect("a method of Type");
+            self.call_own(func, read(value), Vec::new(), site)
         };
         let value = (!exact).then_some(value);
         self.run_time_construct(call, class, stmts, (&name, value))

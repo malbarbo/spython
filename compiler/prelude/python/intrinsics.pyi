@@ -73,6 +73,10 @@ def hash_set_end(h: Hash, length: int) -> Hash:
 def type_name[T](x: T) -> str:
     """The name of the class of `x`, as `type(x).__name__` gives it."""
 
+def traceback_name[T](x: T) -> str:
+    """The name of the class of `x` in the last line of a traceback, which has the module of a
+    class of a module that the program imports."""
+
 def kind_of[T](x: T) -> int:
     """1 when `x` is a `bool`, 2 when it is another `int`, 3 for a `float`, 4 for a `str` and 0
     for a value of any other type."""

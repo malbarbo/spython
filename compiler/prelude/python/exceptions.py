@@ -5,7 +5,7 @@ program with the usual traceback, `SyntaxError` and the classes that derive from
 the place of the error, and the three errors of Unicode take five arguments."""
 
 from __spython_prelude__.format import default_repr
-from __spython_prelude__.intrinsics import arg_str, identity, type_name
+from __spython_prelude__.intrinsics import arg_str, identity, traceback_name, type_name
 
 
 class Raisable:
@@ -313,7 +313,7 @@ def last_line(e: Raisable) -> str:
     """The last line of the traceback of `e`, which is the name of its class alone when its text
     is empty. A `str` that raises gives the text of `_safe_string` of CPython, and an exception
     of `spython`, which no `except` catches, goes on."""
-    name = type_name(e)
+    name = traceback_name(e)
     try:
         text = str(e)
     except:

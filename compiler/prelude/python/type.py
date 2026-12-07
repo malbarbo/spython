@@ -27,10 +27,14 @@ class Type:
         """The name of the class of the builtin, as `type(x).__name__` gives it."""
         return "type"
 
-    def __repr__(self) -> str:
+    def full_name(self) -> str:
+        """The name of the class after its module, which a builtin leaves out."""
         if self.__module__ == "builtins":
-            return "<class '" + self.__qualname__ + "'>"
-        return "<class '" + self.__module__ + "." + self.__qualname__ + "'>"
+            return self.__qualname__
+        return self.__module__ + "." + self.__qualname__
+
+    def __repr__(self) -> str:
+        return "<class '" + self.full_name() + "'>"
 
 
 class TypedDictType(Type):

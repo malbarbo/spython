@@ -47,6 +47,7 @@ class EnumType[M](Type):
     def __init__(
         self,
         name: str,
+        module: str,
         members: List[M],
         values: List[object],
         names: List[str],
@@ -58,7 +59,7 @@ class EnumType[M](Type):
     ) -> None:
         self.__name__ = name
         self.__qualname__ = name
-        self.__module__ = "__main__"
+        self.__module__ = module
         self.first = first
         self.last = last
         self.members = members
