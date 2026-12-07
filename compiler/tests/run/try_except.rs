@@ -3,7 +3,7 @@
 use indoc::{formatdoc, indoc};
 
 use super::doctests::same_as_the_runner;
-use super::{same_as_cpython, unsupported};
+use super::{run, same_as_cpython, unsupported};
 
 /// An `except` takes a class, a tuple of classes or nothing, with a name or
 /// without, and the first one that has the class of the exception runs.
@@ -1014,4 +1014,31 @@ fn an_except_reads_each_class_before_the_first_test() {
             f()
         "},
     );
+}
+
+/// The `except` reads a class without a value, whose `NameError` would take
+/// the place of the limit.
+#[test]
+fn a_limit_passes_an_except_whose_class_has_no_value() {
+    let output = run(
+        "a_limit_passes_an_except_whose_class_has_no_value",
+        indoc! {"
+            def f(n: int) -> None:
+                try:
+                    print(n * n)
+                except E:
+                    print('e')
+            try:
+                f(100000)
+            except NameError:
+                print('caught')
+            class E(Exception):
+                pass
+        "},
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "", "stdout");
+    assert!(stderr.contains("does not fit in an int"), "{stderr}");
+    assert!(!stderr.contains("NameError"), "{stderr}");
+    assert_eq!(output.status.code(), Some(1), "exit code");
 }

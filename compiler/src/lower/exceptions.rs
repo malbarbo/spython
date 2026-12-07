@@ -313,7 +313,17 @@ impl<'a> Lowering<'a, '_> {
         let test = (tests.into_iter())
             .reduce(|any, test| Expr::logic(LogicOp::Or, any, test))
             .expect("an except with a class");
-        Ok(Expr::block(reads, test))
+        if reads.is_empty() {
+            return Ok(test);
+        }
+        // A read that raises would take the place of an exception of a
+        // limit, which ends the program.
+        let reads = Stmt::If {
+            cond: self.instance_of_class(self.exception_class(Class::Limit)),
+            then: vec![Stmt::Reraise],
+            else_: reads,
+        };
+        Ok(Expr::block(vec![reads], test))
     }
 
     /// Whether the exception of the handler is an object of `class`.
