@@ -1,8 +1,11 @@
 //! The modules of the program that an import reaches, the code that loads
 //! each one, and the reads of their names through the module.
 
+use std::collections::HashSet;
+
 use ruff_db::files::File;
 use ruff_python_ast as ast;
+use ruff_python_ast::visitor::{Visitor, walk_stmt};
 use ruff_text_size::{Ranged, TextRange};
 use ty_module_resolver::{ImportingFile, ModuleName, resolve_module};
 use ty_python_semantic::types::KnownClass;
@@ -13,7 +16,7 @@ use super::class::generated_call;
 use super::flow::{Bindings, imported_name};
 use super::resolve::Named;
 use super::stmt::is_library;
-use super::{Loaded, Lowering, TESTED, Unit, read, unsupported};
+use super::{Imported, Loaded, Lowering, TESTED, Unit, read, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names};
 use crate::ir::{
@@ -90,13 +93,15 @@ pub(super) fn sources<'db>(
     let imports = |loaded: &Loaded, path: &str, found: &[Source]| {
         let mut sources: Vec<Source> = Vec::new();
         for (_, alias, from) in Bindings::of(loaded.module.suite()).imports {
-            let name = alias.name.as_str();
+            let Some(name) = from.map_or(Some(alias.name.as_str()), from_module) else {
+                continue;
+            };
             let known = || (found.iter().chain(&sources)).any(|source| source.name == name);
-            if from.is_some() || is_library(name) || known() {
+            if is_library(name) || known() {
                 continue;
             }
-            let file =
-                module_file(db, main, &loaded.model, alias).map_err(|error| error.in_file(path))?;
+            let file = module_file(db, main, &loaded.model, (name, alias))
+                .map_err(|error| error.in_file(path))?;
             if let Some(file) = file {
                 sources.push(Source {
                     name: name.to_owned(),
@@ -117,15 +122,20 @@ pub(super) fn sources<'db>(
     Ok(found)
 }
 
-/// The file of the module that `alias`, of an `import` in the file of
-/// `model`, names, and `None` when no file of the program has the module.
+/// The module that `from` names, and `None` for a relative import.
+fn from_module(from: &ast::StmtImportFrom) -> Option<&str> {
+    let module = from.module.as_ref()?;
+    (from.level == 0).then_some(module.as_str())
+}
+
+/// The file of the module `name`, which `alias`, of an import in the file
+/// of `model`, takes, and `None` when no file of the program has the module.
 fn module_file(
     db: &dyn Db,
     main: &Loaded,
     model: &SemanticModel,
-    alias: &ast::Alias,
+    (name, alias): (&str, &ast::Alias),
 ) -> Result<Option<File>, Error> {
-    let name = alias.name.as_str();
     let program_file = db.program_file(model.file());
     let importing = ImportingFile::ResolverFile(program_file.resolver_file(db));
     let resolved = ModuleName::new(name).and_then(|name| resolve_module(db, importing, &name));
@@ -234,6 +244,204 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .expect("a declared import");
             stmts.push(Stmt::Import(vec![*id]));
         }
+        Ok(stmts)
+    }
+
+    /// What `alias` imports, in the statement `from` for a `from` import. A
+    /// name that a module of `modules` imports from another one is the name
+    /// of the module that defines it.
+    pub(super) fn imported(
+        &self,
+        alias: &ast::Alias,
+        from: Option<&ast::StmtImportFrom>,
+        modules: &[(&'a Unit<'a, 'db>, Bindings<'a>)],
+    ) -> Result<Imported, Error> {
+        let mut next = (alias, from);
+        let mut seen = Vec::new();
+        loop {
+            let (found, from) = next;
+            let name = found.name.as_str();
+            let Some(from) = from else {
+                return match self.program_module(name) {
+                    Some(module) => Ok(Imported::Module(module)),
+                    None if seen.is_empty() => Ok(Imported::Library {
+                        module: name.to_owned(),
+                        member: None,
+                    }),
+                    None => Err(unsupported(
+                        alias,
+                        "an import of a name that a module imports",
+                    )),
+                };
+            };
+            let Some(module) = self.source_of(from) else {
+                return match from_module(from) {
+                    Some(module) if seen.is_empty() => Ok(Imported::Library {
+                        module: module.to_owned(),
+                        member: Some(name.to_owned()),
+                    }),
+                    None if seen.is_empty() => Err(unsupported(from, "an import from this module")),
+                    _ => Err(unsupported(
+                        alias,
+                        "an import of a name that a module imports",
+                    )),
+                };
+            };
+            if name == "*" {
+                return Err(unsupported(alias, "an import of every name"));
+            }
+            if seen.contains(&(module, name)) {
+                return Err(unsupported(
+                    alias,
+                    "an import of a name that no module defines",
+                ));
+            }
+            seen.push((module, name));
+            let (_, bindings) = modules.get(module.index()).expect("a module");
+            match bindings.imports.iter().find(|(bound, ..)| *bound == name) {
+                Some((_, alias, from)) => next = (alias, *from),
+                None => {
+                    return Ok(Imported::Name {
+                        module,
+                        name: name.to_owned(),
+                    });
+                }
+            }
+        }
+    }
+
+    /// The module of the program that `from` imports from.
+    pub(super) fn source_of(&self, from: &ast::StmtImportFrom) -> Option<ModuleId> {
+        self.program_module(from_module(from)?)
+    }
+
+    /// Checks that `name`, which `alias` imports, stands for the same thing
+    /// from the first import that gives it to the end of the program, once
+    /// every name of the program is declared.
+    pub(super) fn check_import(&self, name: &str, alias: &ast::Alias) -> Result<(), Error> {
+        let origin = self.origin_of(self.unit.get(), name);
+        if origin.import.is_none() {
+            return Ok(());
+        }
+        let name = origin.name.as_str();
+        let names = origin.unit.names.borrow();
+        let refused = if names.redefined.contains_key(name) {
+            "an import of a function with more than one def"
+        } else if names.funcs.contains_key(name) {
+            // Each run of the `def` makes a function with new defaults.
+            if !defs_in_loops(origin.unit.suite).contains(name) {
+                return Ok(());
+            }
+            "an import of a function with a def in a loop"
+        } else if let Some(classes) = names.classes.get(name) {
+            if classes.len() == 1 {
+                return Ok(());
+            }
+            "an import of a name of two classes"
+        } else if names.type_forms.contains_key(name) {
+            return Ok(());
+        } else if names.vars.contains_key(name) {
+            "an import of a variable of a module"
+        } else {
+            "an import of this name of a module"
+        };
+        Err(unsupported(alias, refused))
+    }
+
+    /// The statement `from`, an import from `module`, which loads the module
+    /// and then reads and binds each name in order.
+    pub(super) fn import_from(
+        &self,
+        from: &ast::StmtImportFrom,
+        module: ModuleId,
+    ) -> Result<Vec<Stmt>, Error> {
+        if self.scope.borrow().is_some() {
+            return Err(unsupported(from, "an import in a function"));
+        }
+        let mut stmts = vec![self.load_module(module, from.range())];
+        for alias in &from.names {
+            stmts.push(Stmt::If {
+                cond: Expr::Bound(self.member_binding(module, &alias.name)),
+                then: Vec::new(),
+                else_: self.import_error(from, module, &alias.name)?,
+            });
+            let names = self.namespace().borrow();
+            let (id, _) = (names.imports)
+                .get(imported_name(alias, true))
+                .expect("a declared import");
+            stmts.push(Stmt::Import(vec![*id]));
+        }
+        Ok(stmts)
+    }
+
+    /// The binding of the name `name` of `module`, which an import takes.
+    fn member_binding(&self, module: ModuleId, name: &str) -> Binding {
+        let names = self.module_unit(module).names.borrow();
+        if let Some((import, _)) = names.imports.get(name) {
+            return Binding::Import(*import);
+        }
+        if let Some(func) = names.funcs.get(name) {
+            return Binding::Func(*func);
+        }
+        if let Some(class) = names.classes.get(name).and_then(|classes| classes.first()) {
+            return Binding::Class(*class);
+        }
+        let var = *names.vars.get(name).expect("a name of the module");
+        self.vars.borrow_mut().get_mut(var).flagged = true;
+        Binding::Global(var)
+    }
+
+    /// Raises the `ImportError` of `from`, an import of `name` from
+    /// `module`, which has no value for it.
+    fn import_error(
+        &self,
+        from: &ast::StmtImportFrom,
+        module: ModuleId,
+        name: &str,
+    ) -> Result<Vec<Stmt>, Error> {
+        let unit = self.module_unit(module);
+        let (own, path) = (unit.name(), unit.path);
+        let load = self.module_load(module);
+        let site = self.site(from.range());
+        let missing = format!("cannot import name '{name}' from '{own}' (");
+        let renaming = |rest: String| {
+            let path = self.repr_at(Expr::Str(path.to_owned()), site, from.range())?;
+            Ok::<_, Error>(Expr::Join {
+                parts: vec![
+                    Expr::Str(format!("{missing}consider renaming ")),
+                    path,
+                    Expr::Str(rest),
+                ],
+                site,
+            })
+        };
+        let text = if names::STDLIB_MODULES.binary_search(&own).is_ok() {
+            renaming(shadows_library(own))?
+        } else {
+            let loading = renaming(SHADOWS_INTENDED.to_owned())?;
+            Expr::IfElse {
+                cond: Box::new(load.is(State::Loading)),
+                then: Box::new(loading),
+                else_: Box::new(Expr::Str(format!("{missing}{path})"))),
+            }
+        };
+        let class = self.prelude_class_named("exceptions", "ImportError");
+        let error = self.exception_object(class, Some(text), site);
+        let mut stmts = Vec::new();
+        let error = self.hold(&mut stmts, error);
+        // The traceback of CPython imports the module again to find the
+        // suggestion, which runs the code of a module that raised. The
+        // program does not run it, and suggests no name.
+        if let Some(hint) = self.import_hint(unit, name, (load.state, State::Failed as i32)) {
+            stmts.push(Stmt::SetHint {
+                exception: read(error),
+                hint,
+            });
+        }
+        stmts.push(Stmt::Raise {
+            value: read(error),
+            site,
+        });
         Ok(stmts)
     }
 
@@ -379,13 +587,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return self.after(Binding::Class(class), expr, value);
         }
         let name = attr.attr.as_str();
-        let var = {
-            let names = self.module_unit(module).names.borrow();
-            (names.type_forms.contains_key(name))
-                .then(|| names.vars.get(name).copied())
-                .flatten()
-        };
-        let Some(var) = var else {
+        let Some(var) = self.type_form_of(&self.origin_of(self.module_unit(module), name)) else {
             return Err(unsupported(
                 expr,
                 "this attribute of a module in an annotation",
@@ -514,15 +716,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let missing = format!("module '{own}' has no attribute '{name}'");
         let text = if names::STDLIB_MODULES.binary_search(&own).is_ok() {
             Expr::Str(format!(
-                "{missing} (consider renaming '{path}' since it has the same name as the \
-                 standard library module named '{own}' and prevents importing that standard \
-                 library module)"
+                "{missing} (consider renaming '{path}'{}",
+                shadows_library(own)
             ))
         } else {
-            let loading = format!(
-                "{missing} (consider renaming '{path}' if it has the same name as a library \
-                 you intended to import)"
-            );
+            let loading = format!("{missing} (consider renaming '{path}'{SHADOWS_INTENDED}");
             Expr::IfElse {
                 cond: Box::new(self.module_load(module).is(State::Loading)),
                 then: Box::new(Expr::Str(loading)),
@@ -534,6 +732,39 @@ impl<'a, 'db> Lowering<'a, 'db> {
             error: Undefined::Hinted(Box::new(self.attribute_error(unit, name, text))),
         }
     }
+}
+
+/// The end of the error of a missing name of a module of the program with
+/// the name `name` of a module of the standard library, after the path.
+fn shadows_library(name: &str) -> String {
+    format!(
+        " since it has the same name as the standard library module named '{name}' and prevents \
+         importing that standard library module)"
+    )
+}
+
+/// The end of the error of a missing name of a module whose code runs,
+/// after the path.
+const SHADOWS_INTENDED: &str = " if it has the same name as a library you intended to import)";
+
+/// The functions of `suite` with a `def` in a `for` or a `while`.
+fn defs_in_loops(suite: &[ast::Stmt]) -> HashSet<&str> {
+    struct Loops<'a>(HashSet<&'a str>);
+    impl<'a> Visitor<'a> for Loops<'a> {
+        fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
+            match stmt {
+                ast::Stmt::FunctionDef(_) | ast::Stmt::ClassDef(_) => {}
+                ast::Stmt::For(_) | ast::Stmt::While(_) => {
+                    let defs = Bindings::of(std::slice::from_ref(stmt)).defs;
+                    self.0.extend(defs.iter().map(|def| def.name.as_str()));
+                }
+                _ => walk_stmt(self, stmt),
+            }
+        }
+    }
+    let mut loops = Loops(HashSet::new());
+    loops.visit_body(suite);
+    loops.0
 }
 
 /// `shape` with the type of each literal and of each member of an `Enum`

@@ -1006,6 +1006,9 @@ impl<'a, 'db> Funcs<'a, 'db> {
 enum Imported {
     /// A module of the program.
     Module(ModuleId),
+    /// The name `name` that the code of `module`, a module of the program,
+    /// defines.
+    Name { module: ModuleId, name: String },
     /// A module of the library, or a name in it.
     Library {
         module: String,
@@ -1331,7 +1334,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         each(&mut |bindings| {
             for (name, alias, from) in &bindings.imports {
-                self.declare_import(name, alias, *from)?;
+                self.declare_import(name, alias, *from, &modules)?;
             }
             Ok(())
         })?;
@@ -1360,6 +1363,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             nones.extend(self.declare_bound(bindings, |_| true)?);
             self.declare_nones(nones)
+        })?;
+        each(&mut |bindings| {
+            for (name, alias, _) in &bindings.imports {
+                self.check_import(name, alias)?;
+            }
+            Ok(())
         })
     }
 
@@ -2103,31 +2112,21 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok((info.id, params, ret))
     }
 
-    /// Declares `name`, which `alias` imports in the module, from the
-    /// module `from` in a `from` import. The suggestion of a `NameError`
-    /// would need the attributes of a `self` that an import binds.
+    /// Declares `name`, which `alias` imports in the module, in the
+    /// statement `from` for a `from` import. `modules` are the modules of
+    /// the program. The suggestion of a `NameError` would need the
+    /// attributes of a `self` that an import binds.
     fn declare_import(
         &self,
         name: &str,
         alias: &ast::Alias,
-        from: Option<&str>,
+        from: Option<&ast::StmtImportFrom>,
+        modules: &[(&'a Unit<'a, 'db>, Bindings<'a>)],
     ) -> Result<(), Error> {
         if name == "self" {
             return Err(unsupported(alias, "an import that binds self"));
         }
-        let imported = match from {
-            Some(module) => Imported::Library {
-                module: module.to_owned(),
-                member: Some(alias.name.to_string()),
-            },
-            None => match self.program_module(alias.name.as_str()) {
-                Some(module) => Imported::Module(module),
-                None => Imported::Library {
-                    module: alias.name.to_string(),
-                    member: None,
-                },
-            },
-        };
+        let imported = self.imported(alias, from, modules)?;
         let mut names = self.namespace().borrow_mut();
         match names.imports.get(name) {
             Some((_, declared)) if *declared != imported => {

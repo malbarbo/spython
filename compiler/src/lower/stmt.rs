@@ -78,6 +78,9 @@ impl<'a> Lowering<'a, '_> {
                 ast::Stmt::For(f) => lowered.extend(self.for_(f)?),
                 ast::Stmt::With(w) => lowered.extend(self.with_(w)?),
                 ast::Stmt::Import(i) => lowered.extend(self.import_modules(i)?),
+                ast::Stmt::ImportFrom(i) if let Some(module) = self.source_of(i) => {
+                    lowered.extend(self.import_from(i, module)?);
+                }
                 // Each target of `a = b = value` may need its own conversion
                 // of the value, and so its own assignment.
                 ast::Stmt::Assign(a)

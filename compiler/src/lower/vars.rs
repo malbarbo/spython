@@ -7,12 +7,13 @@ use ty_python_semantic::types::lowering::{
     Shape, expr_shape, is_definitely_bound, is_implicit_global,
 };
 
+use super::class::load_global;
 use super::flow::named_target;
 use super::name_error::may_suggest;
 use super::private::mangled;
 use super::{Lowering, read, unbound_local, unsupported};
 use crate::Error;
-use crate::ir::{Check, Expr, Place, Rep, Stmt, Undefined, VarId};
+use crate::ir::{Binding, Check, Expr, Place, Rep, Stmt, Undefined, VarId};
 
 impl<'a> Lowering<'a, '_> {
     /// The variable that `target` names, with `value` as a value of its
@@ -175,14 +176,7 @@ impl<'a> Lowering<'a, '_> {
     /// The global that `name` reads when the global holds a type, as
     /// `A | B` or a `NewType`, and `None` otherwise.
     pub(super) fn type_form(&self, name: &ast::ExprName) -> Option<VarId> {
-        let id = name.id.as_str();
-        if self.binds_locally(id) {
-            return None;
-        }
-        if !self.namespace().borrow().type_forms.contains_key(id) {
-            return None;
-        }
-        self.global_var(id).map(|(var, _)| var)
+        self.type_form_of(&self.origin(name)?)
     }
 
     /// The value of the variable that `name` reads.
@@ -276,11 +270,15 @@ impl<'a> Lowering<'a, '_> {
             return Err(unsupported(name, what));
         }
         let Some((var, rep)) = self.global_var(id) else {
-            if self.namespace().borrow().imports.contains_key(id) {
-                return Err(unsupported(name, "a name of an import as a value"));
+            if let Some(var) = self.type_form(name) {
+                let rep = self.vars.borrow().get(var).rep;
+                return self.after(Binding::Global(var), name, load_global(var, rep));
             }
             if let Some(named) = self.resolve(name) {
                 return self.named_value(name.into(), named);
+            }
+            if self.namespace().borrow().imports.contains_key(id) {
+                return Err(unsupported(name, "a name of an import as a value"));
             }
             if let Some(Shape::Class(class)) = expr_shape(self.model(), name)
                 && self.is_builtin_class(&class)

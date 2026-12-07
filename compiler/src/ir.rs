@@ -524,6 +524,12 @@ pub(crate) enum Stmt {
         link: Link,
         value: Expr,
     },
+    /// Sets what the traceback of `exception` adds after its text to
+    /// `hint`, as [`Hinted::hint`] holds it.
+    SetHint {
+        exception: Expr,
+        hint: Expr,
+    },
     /// Raises `value`, an exception of `exceptions.py` of the prelude, at
     /// the site.
     Raise {
@@ -2016,6 +2022,10 @@ impl Stmt {
             Stmt::Raise { value, .. } | Stmt::RaiseHandled { missing: value, .. } => v.expr(value),
             Stmt::SetLink {
                 exception, value, ..
+            }
+            | Stmt::SetHint {
+                exception,
+                hint: value,
             } => {
                 v.expr(exception);
                 v.expr(value);

@@ -727,6 +727,14 @@ impl<'a> Emitter<'a> {
                 link,
                 value,
             } => self.set_link(f, exception, *link, value),
+            Stmt::SetHint { exception, hint } => {
+                let root = self.program.raising.root;
+                let layout = self.reprs.layout();
+                let (ty, field) = (layout.class(root), layout.hint(root));
+                self.expr(f, exception);
+                self.expr(f, hint);
+                f.ins().struct_set(ty, field);
+            }
             Stmt::Raise { value, site } => {
                 self.expr(f, value);
                 self.at(f, *site, |e, f| e.reprs.throw(f));

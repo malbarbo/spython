@@ -148,25 +148,38 @@ impl<'a, 'db> Lowering<'a, 'db> {
             None
         } else {
             self.read_check(Binding::Func(func), &*call.func)?
-                .map(|(_, check)| check)
         };
-        if unpacks(call) {
+        // A call tests the flag of its function alone.
+        let (check, import) = match check {
+            Some((Binding::Func(_), check)) => (Some(check), None),
+            check => (None, check),
+        };
+        let def = sig.def.map(|def| (sig.unit.model, def));
+        let value = if unpacks(call) {
             let value = self.run_time_call(call, func, check)?;
-            return self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)));
-        }
-        if self.copies_rest(&sig) {
-            return self.rest_copy_call(call, func, &sig, bindings.as_deref(), check);
-        }
-        let (args, order) = self.arguments(call, &sig, bindings.as_deref())?;
-        let value = Expr::Call {
-            func,
-            args,
-            order,
-            rep: sig.ret,
-            site: self.call_site(func, call),
-            check,
+            self.call_result(call, value, def)?
+        } else if self.copies_rest(&sig) {
+            self.rest_copy_call(call, func, &sig, bindings.as_deref(), check)?
+        } else {
+            let (args, order) = self.arguments(call, &sig, bindings.as_deref())?;
+            let value = Expr::Call {
+                func,
+                args,
+                order,
+                rep: sig.ret,
+                site: self.call_site(func, call),
+                check,
+            };
+            self.call_result(call, value, def)?
         };
-        self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)))
+        Ok(match import {
+            Some((binding, check)) => Expr::After {
+                binding,
+                check,
+                value: Box::new(value),
+            },
+            None => value,
+        })
     }
 
     /// `call` of `name`, a `NewType` in the global `var`, which gives back

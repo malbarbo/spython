@@ -2780,8 +2780,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (body, mutable) = body?;
         let mut stmts = Vec::new();
         // The name of a base in the file of `def` always has a value.
-        if let [base @ ast::Expr::Attribute(attr)] = def.bases()
-            && self.module_of(&attr.value).is_some()
+        if let [base] = def.bases()
+            && let Some(origin) = self.origin(base)
+            && (origin.import.is_some() || base.is_attribute_expr())
         {
             let id = (self.class_named(base))
                 .ok_or_else(|| unsupported(base, "a base with two `class` statements"))?;
@@ -6410,6 +6411,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     "a class in an annotation before its `class` statement",
                 ));
             }
+            if self.is_imported(name) && !has_value(name)? {
+                return Err(unsupported(
+                    name,
+                    "a name in an annotation before its import",
+                ));
+            }
             if self.type_form(name).is_some() && !has_value(name)? {
                 return Err(unsupported(
                     name,
@@ -6977,7 +6984,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Returns `true` if `name` is the global of a `TypedDict`, `false`
     /// otherwise.
     pub(super) fn is_typed_dict_name(&self, name: &str) -> bool {
-        self.namespace().borrow().type_forms.get(name) == Some(&true)
+        let origin = self.origin_of(self.unit.get(), name);
+        origin.unit.names.borrow().type_forms.get(&origin.name) == Some(&true)
     }
 
     /// Declares the global of `def`, a `TypedDict`, which is a type form.

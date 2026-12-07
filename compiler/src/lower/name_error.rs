@@ -1,5 +1,6 @@
 //! The `NameError` and the `UnboundLocalError` of a name without a value,
-//! and the `AttributeError` of a module, with the suggestion of CPython.
+//! and the errors of a name that a module lacks, with the suggestion of
+//! CPython.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -330,6 +331,39 @@ impl<'a> Lowering<'a, '_> {
         if self.in_doctest() {
             return error(None);
         }
+        let steps = self.module_steps(unit, name);
+        error(self.module_hint(steps))
+    }
+
+    /// The hint of the `ImportError` of `name`, which the module `unit`
+    /// lacks. It suggests nothing when the global of `failed` has the value
+    /// of `failed`.
+    pub(super) fn import_hint(
+        &self,
+        unit: &Unit,
+        name: &str,
+        failed: (VarId, i32),
+    ) -> Option<Expr> {
+        let mut steps = self.module_steps(unit, name);
+        if !steps.is_empty() {
+            steps.insert(0, Step::Stop(failed));
+        }
+        self.module_hint(steps)
+    }
+
+    /// The hint that `steps` give for a name that a module lacks.
+    fn module_hint(&self, steps: Vec<Step>) -> Option<Expr> {
+        let suggestion = Suggestion {
+            steps,
+            suggested: "'?".to_owned(),
+            otherwise: String::new(),
+        };
+        self.hint(suggestion, Vec::new(), Vec::new())
+    }
+
+    /// The search of the name of the module `unit` that CPython suggests for
+    /// `name`.
+    fn module_steps(&self, unit: &Unit, name: &str) -> Vec<Step> {
         // CPython leaves out the names with `_` for a name without it.
         let listed = |candidate: &str| name.starts_with('_') || !candidate.starts_with('_');
         let always = (unit.first_globals().into_iter())
@@ -371,12 +405,7 @@ impl<'a> Lowering<'a, '_> {
             }
             steps.push(Step::first(test, candidate));
         }
-        let suggestion = Suggestion {
-            steps,
-            suggested: "'?".to_owned(),
-            otherwise: String::new(),
-        };
-        error(self.hint(suggestion, Vec::new(), Vec::new()))
+        steps
     }
 
     /// The value of [`Hinted::hint`] for `suggestion`, whose tests read
@@ -603,6 +632,8 @@ impl Test {
 enum Step {
     /// Suggests `name` when `test` passes.
     First { test: Test, name: String },
+    /// Ends the search when the global, an `int`, has the value.
+    Stop((VarId, i32)),
     /// Suggests the global that got a value first.
     Oldest(Vec<(Binding, String)>),
     /// Ends the search when the globals of `module` with a value and the
@@ -675,6 +706,11 @@ impl Suggestion {
                     return body;
                 }
                 Step::First { test, name } => body.push(when(test.cond(), give(self.text(name)))),
+                Step::Stop((var, value)) => {
+                    let var = read((Place::Global(*var), Rep::Int));
+                    let stop = compare(var, CmpOp::Eq, Expr::Int(*value));
+                    body.push(when(stop, give(self.otherwise.clone())));
+                }
                 Step::Oldest(globals) => {
                     body.push(set(Expr::Int(0)));
                     for (global, _) in globals {

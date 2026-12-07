@@ -56,8 +56,8 @@ pub(super) struct Bindings<'a> {
     /// `while`s.
     pub classes: Vec<&'a ast::StmtClassDef>,
     /// Each name that an import binds, with the alias that binds it and
-    /// the module of a `from` import.
-    pub imports: Vec<(&'a str, &'a ast::Alias, Option<&'a str>)>,
+    /// the statement of a `from` import.
+    pub imports: Vec<(&'a str, &'a ast::Alias, Option<&'a ast::StmtImportFrom>)>,
     /// Each name that a `del` of the body takes the value of.
     pub deletes: Vec<&'a str>,
     /// The names of the `global` statements.
@@ -227,9 +227,8 @@ impl<'a> Bindings<'a> {
                     }
                 }
                 ast::Stmt::ImportFrom(i) => {
-                    let module = i.module.as_ref().map_or("", |module| module.as_str());
                     for alias in &i.names {
-                        self.import(alias, Some(module));
+                        self.import(alias, Some(i));
                     }
                 }
                 _ => {}
@@ -252,7 +251,7 @@ impl<'a> Bindings<'a> {
         }
     }
 
-    fn import(&mut self, alias: &'a ast::Alias, from: Option<&'a str>) {
+    fn import(&mut self, alias: &'a ast::Alias, from: Option<&'a ast::StmtImportFrom>) {
         let name = imported_name(alias, from.is_some());
         self.imports.push((name, alias, from));
         self.assigned.insert(name);

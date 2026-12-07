@@ -4,9 +4,9 @@
 use ruff_python_ast as ast;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
-use super::{Lowering, Namespace, unsupported};
+use super::{Imported, Lowering, Namespace, Unit, unsupported};
 use crate::Error;
-use crate::ir::{Binding, Check, ClassId, Expr, FuncId, Stmt, VarId};
+use crate::ir::{Binding, Check, ClassId, Expr, FuncId, ImportId, Stmt, VarId};
 
 /// What a name of a class or of a function of a module gives.
 pub(super) enum Named {
@@ -30,36 +30,79 @@ impl Namespace {
     }
 }
 
-impl Lowering<'_, '_> {
-    /// The class or the function of the module that `read` gives, and
-    /// `None` when it reads neither.
-    pub(super) fn resolve<'e>(&self, read: impl Into<ast::ExprRef<'e>>) -> Option<Named> {
-        let name = match read.into() {
-            ast::ExprRef::Name(name) => name,
+/// What a name of a module of the program stands for.
+pub(super) struct Origin<'a, 'db> {
+    /// The module that defines the name.
+    pub unit: &'a Unit<'a, 'db>,
+    /// The name in that module.
+    pub name: String,
+    /// The import that gives the name to the module that reads it, and
+    /// `None` when the module defines the name.
+    pub import: Option<ImportId>,
+}
+
+impl<'a, 'db> Lowering<'a, 'db> {
+    /// What the name `name` of `unit` stands for.
+    pub(super) fn origin_of(&self, unit: &'a Unit<'a, 'db>, name: &str) -> Origin<'a, 'db> {
+        match unit.names.borrow().imports.get(name) {
+            Some((import, Imported::Name { module, name })) => Origin {
+                unit: self.module_unit(*module),
+                name: name.clone(),
+                import: Some(*import),
+            },
+            _ => Origin {
+                unit,
+                name: name.to_owned(),
+                import: None,
+            },
+        }
+    }
+
+    /// What `read`, the name of a global or an attribute of a module of the
+    /// program, stands for, and `None` for another expression.
+    pub(super) fn origin<'e>(&self, read: impl Into<ast::ExprRef<'e>>) -> Option<Origin<'a, 'db>> {
+        match read.into() {
+            ast::ExprRef::Name(name) if !self.binds_locally(&name.id) => {
+                Some(self.origin_of(self.unit.get(), &name.id))
+            }
             ast::ExprRef::Attribute(attr) => {
                 let unit = self.module_unit(self.module_of(&attr.value)?);
-                let names = unit.names.borrow();
-                return names.function(&attr.attr).or_else(|| {
-                    Some(match names.classes.get(attr.attr.as_str())?.as_slice() {
-                        [class] => Named::Class(*class),
-                        // In a cycle of imports, the module may have either
-                        // class.
-                        _ => Named::Classes,
-                    })
-                });
+                Some(self.origin_of(unit, &attr.attr))
             }
-            _ => return None,
-        };
-        let id = name.id.as_str();
-        if self.binds_locally(id) {
-            return None;
+            _ => None,
         }
-        let names = self.namespace().borrow();
-        if let Some(function) = names.function(id) {
+    }
+
+    /// Returns `true` if `name` reads a name that the module imports from
+    /// another module of the program, `false` otherwise.
+    pub(super) fn is_imported(&self, name: &ast::ExprName) -> bool {
+        (self.origin(name)).is_some_and(|origin| origin.import.is_some())
+    }
+
+    /// The global of `origin` when it holds a type, as `A | B` or a
+    /// `NewType`, and `None` otherwise.
+    pub(super) fn type_form_of(&self, origin: &Origin) -> Option<VarId> {
+        let names = origin.unit.names.borrow();
+        names.type_forms.get(&origin.name)?;
+        names.vars.get(&origin.name).copied()
+    }
+
+    /// The class or the function of a module that `read` gives, and `None`
+    /// when it reads neither.
+    pub(super) fn resolve<'e>(&self, read: impl Into<ast::ExprRef<'e>>) -> Option<Named> {
+        let read = read.into();
+        let origin = self.origin(read)?;
+        let names = origin.unit.names.borrow();
+        if let Some(function) = names.function(&origin.name) {
             return Some(function);
         }
-        let classes = names.classes.get(id)?;
-        let class = match (expr_shape(self.model(), name), classes.as_slice()) {
+        let classes = names.classes.get(&origin.name)?;
+        // In a cycle of imports, another module may have either class.
+        let shape = match read {
+            ast::ExprRef::Name(name) if origin.import.is_none() => expr_shape(self.model(), name),
+            _ => None,
+        };
+        let class = match (shape, classes.as_slice()) {
             (Some(Shape::Class(class)), _) => self.classes.borrow().ids.get(&class).copied(),
             (_, [class]) => Some(*class),
             _ => None,
@@ -89,14 +132,16 @@ impl Lowering<'_, '_> {
 
     /// The site where `read`, the name of what `binding` binds, raises when
     /// the name has no value, with the binding that tells it, and `None`
-    /// when the name always has a value. A read through a module needs
+    /// when the name always has a value. A name that a module imports has a
+    /// value after the import. A read through a module needs
     /// [`Self::after_module`] too, which checks the name of the module.
     pub(super) fn read_check<'e>(
         &self,
         binding: Binding,
         read: impl Into<ast::ExprRef<'e>>,
     ) -> Result<Option<(Binding, Check)>, Error> {
-        let check = match read.into() {
+        let read = read.into();
+        let check = match read {
             ast::ExprRef::Name(name) => self.global_check(name)?,
             ast::ExprRef::Attribute(attr) if let Some(module) = self.module_of(&attr.value) => {
                 Some(self.attribute_check(attr, module))
@@ -106,6 +151,8 @@ impl Lowering<'_, '_> {
         let Some(check) = check else {
             return Ok(None);
         };
+        let import = self.origin(read).and_then(|origin| origin.import);
+        let binding = import.map_or(binding, Binding::Import);
         if let Binding::Global(var) = binding {
             self.vars.borrow_mut().get_mut(var).flagged = true;
         }
@@ -126,7 +173,7 @@ impl Lowering<'_, '_> {
     /// if it is the name of the builtin.
     pub(super) fn is_alias(&self, read: &ast::Expr) -> bool {
         match read {
-            ast::Expr::Name(name) => self.is_variable(name.id.as_str()),
+            ast::Expr::Name(name) => self.is_variable(name.id.as_str()) || self.is_imported(name),
             _ => true,
         }
     }
