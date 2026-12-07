@@ -83,22 +83,23 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// What `read`, the name of a global or an attribute of a module of the
-    /// program, stands for, and `None` for another expression.
+    /// program, stands for, and `None` for another expression, for the name
+    /// of a module and for a name of the library.
     pub(super) fn origin<'e>(&self, read: impl Into<ast::ExprRef<'e>>) -> Option<Origin<'a, 'db>> {
         match read.into() {
-            ast::ExprRef::Name(name) if let Some(local) = self.local_import(&name.id) => {
-                let (binding, Imported::Name { module, name }) = local else {
-                    return None;
-                };
-                Some(Origin {
+            ast::ExprRef::Name(name) => match self.import_of(&name.id) {
+                Some((binding, Imported::Name { module, name })) => Some(Origin {
                     unit: self.module_unit(module),
                     name,
                     import: Some(binding),
-                })
-            }
-            ast::ExprRef::Name(name) if !self.binds_locally(&name.id) => {
-                Some(self.origin_of(self.unit.get(), &name.id))
-            }
+                }),
+                Some(_) => None,
+                None => (!self.binds_locally(&name.id)).then(|| Origin {
+                    unit: self.unit.get(),
+                    name: name.id.to_string(),
+                    import: None,
+                }),
+            },
             ast::ExprRef::Attribute(attr) => {
                 let unit = self.module_unit(self.module_of(&attr.value)?);
                 Some(self.origin_of(unit, &attr.attr))
