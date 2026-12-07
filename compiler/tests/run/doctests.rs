@@ -975,3 +975,53 @@ fn a_doctest_leaves_the_suggestion_out_of_a_name_error() {
         "},
     );
 }
+
+#[test]
+fn the_module_of_the_file_is_doctest() {
+    same_as_the_runner(
+        "the_module_of_the_file_is_doctest",
+        indoc! {r#"
+            from enum import Enum
+            from typing import TypedDict
+
+
+            class Erro(Exception):
+                pass
+
+
+            class Cor(Enum):
+                AZUL = 1
+
+
+            class Dados(TypedDict):
+                x: int
+
+
+            def falha(n: int) -> None:
+                """
+                >>> falha(1)
+                Traceback (most recent call last):
+                Erro: x
+                >>> falha(2)
+                >>> Erro
+                <class '__main__.Erro'>
+                >>> Erro.__module__
+                '__doctest__'
+                >>> print(Dados, type(Cor.AZUL).__module__)
+                <class '__doctest__.Dados'> __doctest__
+                >>> repete({'n': 2})
+                Traceback (most recent call last):
+                TypeError: __doctest__.vezes() got multiple values for keyword argument 'n'
+                """
+                raise Erro("x")
+
+
+            def vezes(**kw: int) -> None:
+                print(kw)
+
+
+            def repete(d: dict[str, int]) -> None:
+                vezes(**d, **d)
+        "#},
+    );
+}

@@ -94,7 +94,11 @@ fn lower_program(
 ) -> Result<Program, Error> {
     let main = Loaded::new(db, file);
     let prelude = prelude::load(db, file);
-    let unit = Unit::new(&main, path, Module::Program("__main__"));
+    let name = match tests {
+        Some(_) => TESTED,
+        None => MAIN,
+    };
+    let unit = Unit::new(&main, path, Module::Program(name));
     let prelude: Vec<Unit> = prelude
         .iter()
         .map(|(name, loaded)| Unit::new(loaded, name, Module::Prelude(name)))
@@ -299,6 +303,13 @@ impl<'db> Loaded<'db> {
     }
 }
 
+/// The name of the main module of a program.
+const MAIN: &str = "__main__";
+
+/// The name that the runner of spython gives the main module in the `test`
+/// command, which leaves it out of the last line of a traceback too.
+const TESTED: &str = "__doctest__";
+
 /// The module that a file is, with its name.
 #[derive(Clone, Copy)]
 enum Module<'a> {
@@ -431,7 +442,7 @@ impl<'a, 'db> Unit<'a, 'db> {
     /// writes it.
     fn traceback_name(&self, name: &str) -> String {
         match self.module {
-            Module::Program("__main__") | Module::Prelude(_) => name.to_owned(),
+            Module::Program(MAIN | TESTED) | Module::Prelude(_) => name.to_owned(),
             Module::Program(_) => self.qualified(name),
         }
     }
