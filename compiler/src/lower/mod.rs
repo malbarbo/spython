@@ -138,6 +138,7 @@ fn lower_program(
         extended,
         intrinsics: prelude::intrinsics(db, file),
         sites: RefCell::new(Vec::new()),
+        known_sites: RefCell::default(),
         vars: RefCell::new(vars),
         funcs: RefCell::new(Funcs::default()),
         imports: RefCell::new(Vec::new()),
@@ -591,6 +592,9 @@ struct Lowering<'a, 'db> {
     /// the module.
     intrinsics: Option<File>,
     sites: RefCell<Vec<SiteFrame>>,
+    /// The site that [`Lowering::site`] gives each range of the code of a
+    /// function, by the file and the function, and the range.
+    known_sites: RefCell<HashMap<(String, TextRange), Site>>,
     /// The variables of the module.
     vars: RefCell<Vars>,
     funcs: RefCell<Funcs<'a, 'db>>,
@@ -3202,7 +3206,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.prelude_named("str", "repr_of")
     }
 
-    /// A new site for the instruction at `range`, in the code that the
+    /// The site of the instructions at `range`, in the code that the
     /// lowering is in.
     fn site(&self, range: TextRange) -> Site {
         if self.in_prelude() {
@@ -3234,8 +3238,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ),
             Some(scope) => (unit.path.to_owned(), scope.name.clone(), number),
         };
+        let key = (format!("{path}\n{name}"), range);
+        if let Some(site) = self.known_sites.borrow().get(&key) {
+            return *site;
+        }
         let text = traceback::frame(&path, &name, number, &unit.lines, range);
-        self.add_site(format!("{path}\n{name}"), number, text)
+        let site = self.add_site(key.0.clone(), number, text);
+        self.known_sites.borrow_mut().insert(key, site);
+        site
     }
 
     /// A new site for the instruction at `range` in the code of the module,
