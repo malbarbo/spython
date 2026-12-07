@@ -1,10 +1,10 @@
 //! The class or the function of a module that an expression reads by its
-//! name.
+//! name, or the function that it reads through the module.
 
 use ruff_python_ast as ast;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
-use super::{Lowering, unsupported};
+use super::{Lowering, Namespace, unsupported};
 use crate::Error;
 use crate::ir::{Binding, Check, ClassId, Expr, FuncId, VarId};
 
@@ -20,23 +20,35 @@ pub(super) enum Named {
     Redefined(VarId, Vec<FuncId>),
 }
 
+impl Namespace {
+    /// The function that the name `name` of the module gives.
+    fn function(&self, name: &str) -> Option<Named> {
+        if let Some((current, defs)) = self.redefined.get(name) {
+            return Some(Named::Redefined(*current, defs.clone()));
+        }
+        Some(Named::Func(*self.funcs.get(name)?))
+    }
+}
+
 impl Lowering<'_, '_> {
     /// The class or the function of the module that `read` gives, and
     /// `None` when it reads neither.
     pub(super) fn resolve<'e>(&self, read: impl Into<ast::ExprRef<'e>>) -> Option<Named> {
-        let ast::ExprRef::Name(name) = read.into() else {
-            return None;
+        let name = match read.into() {
+            ast::ExprRef::Name(name) => name,
+            ast::ExprRef::Attribute(attr) => {
+                let unit = self.module_unit(self.module_of(&attr.value)?);
+                return unit.names.borrow().function(&attr.attr);
+            }
+            _ => return None,
         };
         let id = name.id.as_str();
         if self.binds_locally(id) {
             return None;
         }
         let names = self.namespace().borrow();
-        if let Some((current, defs)) = names.redefined.get(id) {
-            return Some(Named::Redefined(*current, defs.clone()));
-        }
-        if let Some(func) = names.funcs.get(id) {
-            return Some(Named::Func(*func));
+        if let Some(function) = names.function(id) {
+            return Some(function);
         }
         let classes = names.classes.get(id)?;
         let class = match (expr_shape(self.model(), name), classes.as_slice()) {
@@ -68,13 +80,18 @@ impl Lowering<'_, '_> {
     }
 
     /// The site where `read`, the name of a class or of a function, raises
-    /// when the name has no value, and `None` when it always has one.
+    /// when the name has no value, and `None` when it always has one. A
+    /// read through a module needs [`Self::after_module`] too, which checks
+    /// the name of the module.
     pub(super) fn read_check<'e>(
         &self,
         read: impl Into<ast::ExprRef<'e>>,
     ) -> Result<Option<Check>, Error> {
         match read.into() {
             ast::ExprRef::Name(name) => self.global_check(name),
+            ast::ExprRef::Attribute(attr) if let Some(module) = self.module_of(&attr.value) => {
+                Ok(Some(self.attribute_check(attr, module)))
+            }
             read => Err(unsupported(&read, "a read of this form")),
         }
     }
@@ -87,13 +104,18 @@ impl Lowering<'_, '_> {
         read: impl Into<ast::ExprRef<'e>>,
         value: Expr,
     ) -> Result<Expr, Error> {
-        Ok(match self.read_check(read)? {
+        let read = read.into();
+        let value = match self.read_check(read)? {
             Some(check) => Expr::After {
                 binding,
                 check,
                 value: Box::new(value),
             },
             None => value,
-        })
+        };
+        match read {
+            ast::ExprRef::Attribute(attr) => self.after_module(&attr.value, value),
+            _ => Ok(value),
+        }
     }
 }

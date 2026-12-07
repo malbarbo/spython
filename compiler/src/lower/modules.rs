@@ -6,11 +6,12 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_module_resolver::{ImportingFile, ModuleName, resolve_module};
 use ty_python_semantic::types::KnownClass;
-use ty_python_semantic::types::lowering::{Shape, expr_shape};
+use ty_python_semantic::types::lowering::{Shape, expr_shape, function_info};
 use ty_python_semantic::{Db, SemanticModel};
 
 use super::class::generated_call;
 use super::flow::{Bindings, imported_name};
+use super::resolve::Named;
 use super::stmt::is_library;
 use super::{Loaded, Lowering, TESTED, Unit, read, unsupported};
 use crate::Error;
@@ -160,7 +161,7 @@ fn module_file(
 
 impl<'a, 'db> Lowering<'a, 'db> {
     /// The file of `module`.
-    fn module_unit(&self, module: ModuleId) -> &'a Unit<'a, 'db> {
+    pub(super) fn module_unit(&self, module: ModuleId) -> &'a Unit<'a, 'db> {
         self.units
             .get(module.index())
             .expect("a module of the program")
@@ -278,7 +279,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// `value`, which runs after the read `expr` of a module of the program.
-    fn after_module(&self, expr: &ast::Expr, value: Expr) -> Result<Expr, Error> {
+    pub(super) fn after_module(&self, expr: &ast::Expr, value: Expr) -> Result<Expr, Error> {
         match expr {
             ast::Expr::Name(name) => self.after_import(name, value),
             ast::Expr::Attribute(attr) => {
@@ -310,11 +311,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if name == "__name__" {
             return self.after_module(&attr.value, Expr::Str(unit.name().to_owned()));
         }
+        if let Some(named) = self.module_function(expr, attr, module)? {
+            return self.named_value(expr.into(), named);
+        }
         let var = {
             let names = unit.names.borrow();
-            let refused = if names.funcs.contains_key(name) {
-                Some("a function of a module")
-            } else if names.classes.contains_key(name) {
+            let refused = if names.classes.contains_key(name) {
                 Some("a class of a module")
             } else if names.types.get(name) == Some(&None) {
                 Some("a variable of a module with values of two types")
@@ -346,6 +348,56 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let value = self.after_module(&attr.value, load)?;
         self.checked_attribute(expr, value)
+    }
+
+    /// `call` of `attr`, an attribute of `module`.
+    pub(super) fn attribute_call(
+        &self,
+        call: &ast::ExprCall,
+        attr: &ast::ExprAttribute,
+        module: ModuleId,
+    ) -> Result<Expr, Error> {
+        if self.module_function(&call.func, attr, module)?.is_none() {
+            return self.call_value(call);
+        }
+        let value = self.named_call(call)?;
+        self.after_module(&attr.value, value)
+    }
+
+    /// The function of `module` that `expr`, the read of `attr`, gives. The
+    /// checker gives `expr` the last `def` of the name, and in a cycle of
+    /// imports another one may have run last, so each `def` has to have the
+    /// same types.
+    fn module_function(
+        &self,
+        expr: &ast::Expr,
+        attr: &ast::ExprAttribute,
+        module: ModuleId,
+    ) -> Result<Option<Named>, Error> {
+        let named = self.resolve(expr);
+        let Some(Named::Redefined(_, defs)) = &named else {
+            return Ok(named);
+        };
+        let unit = self.module_unit(module);
+        let types = |func: &FuncId| {
+            let def = self.funcs.borrow().get(*func).def?;
+            let info = function_info(unit.model, def)?;
+            let params = info.params.into_iter().map(|param| param.shape);
+            Some((params.collect::<Vec<_>>(), info.ret))
+        };
+        let mut all = defs.iter().map(types);
+        let first = all.next().flatten();
+        let overloaded = (Bindings::of(unit.suite).defs.iter())
+            .filter(|def| def.name == attr.attr)
+            .count()
+            > defs.len();
+        if overloaded || first.is_none() || all.any(|types| types != first) {
+            return Err(unsupported(
+                expr,
+                "a function of a module with defs of two types",
+            ));
+        }
+        Ok(named)
     }
 
     /// Records that the variable `name` of the module takes a value of
@@ -425,7 +477,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The check that `module` has a value for `attr`.
-    fn attribute_check(&self, attr: &ast::ExprAttribute, module: ModuleId) -> Check {
+    pub(super) fn attribute_check(&self, attr: &ast::ExprAttribute, module: ModuleId) -> Check {
         let name = attr.attr.as_str();
         let unit = self.module_unit(module);
         let (own, path) = (unit.name(), unit.path);

@@ -29,6 +29,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// A call of a function of the module, with positional arguments.
     pub(super) fn call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         if let ast::Expr::Attribute(attr) = &*call.func {
+            if let Some(module) = self.module_of(&attr.value) {
+                return self.attribute_call(call, attr, module);
+            }
             return self.method_call(call, attr);
         }
         if let Some(class) = self.enum_class_of(&call.func) {
@@ -59,8 +62,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.named_call(call)
     }
 
-    /// `call` of a class or a function by its name.
-    fn named_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+    /// `call` of a class or a function by its name, or of a function
+    /// through its module.
+    pub(super) fn named_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         // The checker sees no function, and binds no argument, in a name
         // that the `def` has yet to bind.
         let target = call_target(self.model(), call);
@@ -92,7 +96,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let named = self.resolve(&*call.func);
         if let Some(Named::Redefined(current, defs)) = &named {
             let known = match &target {
-                Some(CallTarget::Function(def)) if self.scope.borrow().is_none() => {
+                Some(CallTarget::Function(def))
+                    if call.func.is_name_expr() && self.scope.borrow().is_none() =>
+                {
                     self.funcs.borrow().ids.get(def).copied()
                 }
                 _ => None,
@@ -257,7 +263,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// `call` of a value of a type of function, with an argument for each
     /// parameter, in order, or of an object whose class has `__call__`.
-    fn call_value(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
+    pub(super) fn call_value(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         if let Some((class, exact)) = self.class_value_of(&call.func) {
             return self.class_value_call(call, class, exact);
         }

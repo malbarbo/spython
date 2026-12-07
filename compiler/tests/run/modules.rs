@@ -875,6 +875,805 @@ fn an_annotation_that_cpython_does_not_read_names_a_class_of_a_module() {
     );
 }
 
+#[test]
+fn a_call_of_a_function_of_a_module() {
+    same_as_cpython_files(
+        "a_call_of_a_function_of_a_module",
+        &[
+            (
+                "main.py",
+                indoc! {"
+        import m
+        import n
+
+
+        def main() -> None:
+            print(m.f(1), m.f(1, c='z'), m.f(b=3, a=2), m.rest(1, 2, 'a'), m.kw(x=1, y=2), m.kwonly(k=2))
+            t = [4, 5]
+            u: list[int] = [1]
+            print(m.kwonly(**{'k': 1}), m.neg(*u), m.rest(*t))
+            print(n.m.f(7), list(map(m.sq, t)), sorted(t, key=m.neg), m.apply(m.sq, 3), m.apply(lambda x: x + 1, 3))
+            m.inc()
+            m.inc()
+            print(m.count, m.get(), m.xs, n.use())
+
+
+        main()
+        print(m.f(1), m.sq(m.sq(2)), [m.sq(x) for x in range(3)], sum(m.sq(x) for x in range(3)))
+        h = m.sq
+        print(h(3), h is m.sq, m.sq == n.m.sq, h == m.neg)
+        print(m.lam(2), m.alias(3), m.fs[0](4), m.maybe(1), m.maybe(0), m.pair()[1])
+        r = m.maybe(1)
+        if r is not None:
+            print(r + 1)
+        print(m.swap(1) + 1, m.swap('a') + 'b', m.kinds(m.xs))
+        print(m.prt('a'))
+    "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+        from typing import Callable, overload
+
+
+        def f(a: int, b: int = 2, c: str = 'x') -> str:
+            return f'{a} {b} {c}'
+
+
+        def rest(*a: object) -> int:
+            return len(a)
+
+
+        def kw(**a: int) -> list[str]:
+            return list(a)
+
+
+        def kwonly(*, k: int) -> int:
+            return k
+
+
+        def sq(x: int) -> int:
+            return x * x
+
+
+        def neg(x: int) -> int:
+            return -x
+
+
+        def apply(g: Callable[[int], int], x: int) -> int:
+            return g(x)
+
+
+        count = 0
+        xs: list[int] = []
+
+
+        def inc() -> None:
+            global count
+            count += 1
+            xs.append(count)
+
+
+        def get() -> int:
+            return count
+
+
+        def maybe(x: int) -> int | None:
+            return x if x else None
+
+
+        def pair() -> tuple[int, str]:
+            return 1, 'a'
+
+
+        def kinds(x: list[int]) -> str:
+            return 'k' + str(len(x))
+
+
+        @overload
+        def swap(x: int) -> int: ...
+        @overload
+        def swap(x: str) -> str: ...
+        def swap(x: int | str) -> int | str:
+            return x
+
+
+        def prt(x: object) -> None:
+            print('prt', x)
+
+
+        lam: Callable[[int], int] = lambda x: x + 1
+        alias = sq
+        fs = [sq]
+    "},
+            ),
+            (
+                "n.py",
+                indoc! {"
+        import m
+
+
+        def use() -> int:
+            return m.sq(m.count)
+    "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_function_of_a_module_is_an_operand_in_each_place_of_a_program() {
+    same_as_cpython_files(
+        "a_function_of_a_module_is_an_operand_in_each_place_of_a_program",
+        &[
+            (
+                "main.py",
+                indoc! {"
+        from typing import ClassVar
+        import m
+
+
+        def outer(k: int) -> int:
+            def inner(x: int) -> int:
+                return m.add(x, k)
+            return m.apply(inner, 2)
+
+
+        class A:
+            v: ClassVar[int] = m.add(1, 2)
+
+            def __init__(self) -> None:
+                self.x = m.add(3, 4)
+
+
+        def dflt(x: int = m.add(5, 5)) -> int:
+            return x
+
+
+        print(outer(3), A.v, A().x, dflt())
+        f = m.mk(4)
+        print(f(1), m.mk(4)(2))
+        m.add(1, 2)
+        x, y = m.two()
+        print(x, y, *m.two())
+    "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+        from typing import Callable
+
+
+        def add(a: int, b: int) -> int:
+            return a + b
+
+
+        def apply(f: Callable[[int], int], x: int) -> int:
+            return f(x)
+
+
+        def mk(k: int) -> Callable[[int], int]:
+            def g(x: int) -> int:
+                return x + k
+            return g
+
+
+        def two() -> tuple[int, int]:
+            return 1, 2
+    "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_function_of_a_module_gives_objects_of_its_classes() {
+    same_as_cpython_files(
+        "a_function_of_a_module_gives_objects_of_its_classes",
+        &[
+            (
+                "main.py",
+                indoc! {"
+        import m
+
+
+        class D:
+            pass
+
+
+        p = m.make(3)
+        print(p.x, p, m.make(2) == m.make(2), type(p), m.name(p))
+        m.move(p)
+        print(p.x)
+        print(m.area(m.circle(2.0)), m.azul(), m.azul().name, m.show(D) if False else '')
+        with m.ctx() as c:
+            print(c)
+        try:
+            m.err()
+        except Exception as e:
+            print(type(e), repr(e))
+        raise m.mk()
+    "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+        from dataclasses import dataclass
+        from enum import Enum, auto
+
+
+        @dataclass
+        class P:
+            x: int
+
+
+        @dataclass
+        class Circle:
+            r: float
+
+
+        @dataclass
+        class Sq:
+            r: float
+
+
+        class Cor(Enum):
+            AZUL = auto()
+
+
+        class Ctx:
+            def __enter__(self) -> int:
+                return 4
+
+            def __exit__(self, a: object, b: object, c: object) -> None:
+                print('exit')
+
+
+        class Er(Exception):
+            pass
+
+
+        def make(x: int) -> P:
+            return P(x)
+
+
+        def move(p: P) -> None:
+            p.x += 1
+
+
+        def name(p: object) -> str:
+            return repr(p)
+
+
+        def circle(r: float) -> Circle | Sq:
+            return Circle(r) if r > 1 else Sq(r)
+
+
+        def area(s: Circle | Sq) -> float:
+            if isinstance(s, Circle):
+                return 3 * s.r
+            return s.r
+
+
+        def azul() -> Cor:
+            return Cor.AZUL
+
+
+        def ctx() -> Ctx:
+            return Ctx()
+
+
+        def err() -> None:
+            raise Er('a')
+
+
+        def mk() -> Er:
+            return Er('mk')
+
+
+        def show(x: object) -> str:
+            return 'a'
+    "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_call_of_a_variable_of_a_module() {
+    same_as_cpython_files(
+        "a_call_of_a_variable_of_a_module",
+        &[
+            (
+                "main.py",
+                indoc! {"
+        import m
+        import n
+        c = m.get()
+        print(c(3).x, m.o(2), m.kl(5).x)
+        print(n.o(1))
+    "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+        class P:
+            def __init__(self, x: int) -> None:
+                self.x = x
+            def __call__(self, y: int) -> int:
+                return self.x + y
+        def get() -> type[P]:
+            return P
+        def k2(y: int) -> int:
+            return y
+        o = P(1)
+        kl: type[P] = P
+    "},
+            ),
+            (
+                "n.py",
+                indoc! {"
+        import m
+        o = m.k2
+    "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_traceback_of_a_call_of_a_function_of_a_module() {
+    same_as_cpython_files(
+        "the_traceback_of_a_call_of_a_function_of_a_module",
+        &[
+            (
+                "main.py",
+                indoc! {"
+        import m
+
+
+        def g(x: int) -> int:
+            return m.f(
+                x
+            )
+
+
+        print(g(0) + m.f(1))
+    "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+        def f(x: int) -> int:
+            return 1 // x
+    "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_traceback_of_a_call_through_two_modules() {
+    same_as_cpython_files(
+        "the_traceback_of_a_call_through_two_modules",
+        &[
+            (
+                "main.py",
+                indoc! {"
+        import a
+        print((a
+          .b
+          .f(0)))
+    "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+        import b
+    "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+        def f(x: int) -> int:
+            return 1 // x
+    "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_type_error_of_a_function_of_a_module_names_the_function() {
+    same_as_cpython_files(
+        "the_type_error_of_a_function_of_a_module_names_the_function",
+        &[
+            (
+                "main.py",
+                indoc! {"
+        import m
+        d = {'a': 1}
+        try:
+            m.f(1, **d)
+        except TypeError as e:
+            print(e)
+        xs: list[int] = [1, 2, 3]
+        m.f(*xs[:0])
+    "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+        def f(a: int, b: int = 1) -> None:
+            pass
+    "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_call_of_a_function_without_a_value_raises_before_the_arguments() {
+    same_as_cpython_files(
+        "a_call_of_a_function_without_a_value_raises_before_the_arguments",
+        &[
+            (
+                "main.py",
+                indoc! {"
+        import oa
+    "},
+            ),
+            (
+                "oa.py",
+                indoc! {"
+        import ob
+
+
+        def f(x: int) -> int:
+            return x
+    "},
+            ),
+            (
+                "ob.py",
+                indoc! {"
+        import oa
+
+
+        def g() -> int:
+            print('g')
+            return 1
+
+
+        try:
+            oa.f(g())
+        except AttributeError as e:
+            print(e)
+        try:
+            k = oa.f
+        except AttributeError as e:
+            print(e)
+        try:
+            oa.f(*[g()])
+        except AttributeError as e:
+            print(e)
+        oa.f(g())
+    "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_call_of_a_function_without_a_value_raises_before_an_argument_with_index() {
+    same_as_cpython_files(
+        "a_call_of_a_function_without_a_value_raises_before_an_argument_with_index",
+        &[
+            (
+                "main.py",
+                indoc! {"
+        import a
+    "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+        import b
+        def f(x: 'b.I', y: int) -> int:
+            return y
+    "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+        import a
+        class I:
+            def __index__(self) -> int:
+                return 1
+        def g() -> int:
+            print('g')
+            return 1
+        print(range(I(), g()))
+        a.f(I(), g())
+    "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_call_through_a_module_before_its_import_raises_name_error() {
+    same_as_cpython_files(
+        "a_call_through_a_module_before_its_import_raises_name_error",
+        &[
+            (
+                "main.py",
+                indoc! {"
+        def g() -> int:
+            print('g')
+            return 1
+
+
+        def h() -> int:
+            return m.f(g())
+
+
+        h()
+        import m
+    "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+        def f(x: int) -> int:
+            return x
+    "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_call_in_a_cycle_takes_the_last_def_that_ran() {
+    same_as_cpython_files(
+        "a_call_in_a_cycle_takes_the_last_def_that_ran",
+        &[
+            (
+                "main.py",
+                indoc! {"
+        import a
+        print(a.f(1))
+
+
+        def g() -> int:
+            return a.f(2)
+
+
+        print(g(), list(map(a.f, [1])))
+    "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+        def f(x: int) -> int:
+            return x + 1
+
+
+        import b
+
+
+        def f(x: int) -> int:
+            return x + 2
+    "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+        import a
+
+
+        def h() -> int:
+            print('h')
+            return 1
+
+
+        print(a.f(h()), a.f(x=5), list(map(a.f, [1])))
+    "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_call_in_a_cycle_before_every_def_raises_attribute_error() {
+    same_as_cpython_files(
+        "a_call_in_a_cycle_before_every_def_raises_attribute_error",
+        &[
+            (
+                "main.py",
+                indoc! {"
+        import a
+    "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+        import b
+
+
+        def f(x: int) -> int:
+            return x + 1
+
+
+        def f(x: int) -> int:
+            return x + 2
+    "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+        import a
+
+
+        def h() -> int:
+            print('h')
+            return 1
+
+
+        print(a.f(h()))
+    "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_function_may_end_in_a_call_of_a_function_of_never_of_a_module() {
+    same_as_cpython_files(
+        "a_function_may_end_in_a_call_of_a_function_of_never_of_a_module",
+        &[
+            (
+                "main.py",
+                indoc! {"
+        import m
+
+
+        def f(x: int) -> int:
+            if x > 0:
+                return 1
+            m.fail('a')
+
+
+        print(f(1))
+        print(f(0))
+    "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+        from typing import Never
+
+
+        class E(Exception):
+            pass
+
+
+        def fail(s: str) -> Never:
+            raise E(s)
+    "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_recursion_through_two_modules_raises_recursion_error() {
+    same_as_cpython_files(
+        "a_recursion_through_two_modules_raises_recursion_error",
+        &[
+            (
+                "main.py",
+                indoc! {"
+        import m
+
+
+        def f(n: int) -> int:
+            return m.g(f, n)
+
+
+        try:
+            f(0)
+        except RecursionError as e:
+            print(e, m.top[0])
+    "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+        from typing import Callable
+
+        top = [0]
+
+
+        def g(f: Callable[[int], int], n: int) -> int:
+            top[0] = n
+            return f(n + 1)
+    "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_local_hides_the_name_of_a_module() {
+    same_as_cpython_files(
+        "a_local_hides_the_name_of_a_module",
+        &[
+            (
+                "main.py",
+                indoc! {"
+        import m
+        def f(m: list[int]) -> None:
+            m.append(1)
+            print(m)
+        f([])
+        print([m.upper() for m in ['a']], m.upper())
+    "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+        def upper() -> int:
+            return 1
+    "},
+            ),
+        ],
+    );
+}
+
+/// The checker gives `a.f` the type of the last `def`.
+#[test]
+fn a_function_of_a_module_with_defs_of_two_types_is_refused() {
+    let overloads = indoc! {"
+        from typing import overload
+        import b
+
+
+        @overload
+        def f(x: int) -> int: ...
+        @overload
+        def f(x: str) -> str: ...
+        def f(x: int | str) -> int | str:
+            return x
+
+
+        @overload
+        def f(x: int) -> int: ...
+        @overload
+        def f(x: str) -> list[str]: ...
+        def f(x: int | str) -> int | list[str]:
+            return x if isinstance(x, int) else [x]
+    "};
+    let results = indoc! {"
+        def f(x: int) -> list[int]:
+            return [x]
+
+
+        import b
+
+
+        def f(x: int) -> list[str]:
+            return [str(x)]
+    "};
+    for (name, a) in [("module_defs", results), ("module_overloads", overloads)] {
+        let b = "import a\nprint(a.f(1))\n";
+        let files = [("main.py", "import a\n"), ("a.py", a), ("b.py", b)];
+        assert_eq!(
+            unsupported_files(name, &files),
+            "a function of a module with defs of two types"
+        );
+    }
+}
+
 /// The limit of 750 names counts the names that the module has.
 #[test]
 fn the_attribute_error_of_a_large_module_has_no_suggestion() {
@@ -1067,7 +1866,7 @@ fn a_use_of_a_module_outside_what_the_compiler_covers_has_its_own_message() {
     "};
     for (i, (code, what)) in [
         ("print(m)", "a name of an import as a value"),
-        ("print(m.f)", "a function of a module"),
+        ("print(m.f)", "print of a function"),
         ("print(m.C())", "a class of a module"),
         ("print(m.Cor.AZUL)", "a class of a module"),
         ("print(isinstance(m.c, m.C))", "a class of a module"),
