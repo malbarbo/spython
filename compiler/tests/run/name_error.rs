@@ -1006,3 +1006,23 @@ fn an_except_of_an_alias_without_a_value_raises_name_error() {
         "},
     );
 }
+
+#[test]
+fn the_suggestion_in_a_function_with_args_skips_a_local_without_a_value() {
+    same_as_cpython(
+        "the_suggestion_in_a_function_with_args_skips_a_local_without_a_value",
+        indoc! {"
+            def f(*args: int) -> None:
+                for a in args:
+                    print(a)
+                if len(args) > 5:
+                    valuf = 1
+                    print(valuf)
+                print(value)
+
+
+            f(1, 2, 3)
+            value = 1
+        "},
+    );
+}

@@ -1152,7 +1152,7 @@ impl Fill {
 }
 
 struct Scope {
-    /// The number of parameters of the function.
+    /// The number of names of the function that are parameters.
     params: usize,
     /// The docstring whose examples are the body of the function.
     doctest: Option<DoctestScope>,
@@ -2363,6 +2363,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             locals.insert(name.to_owned());
             order.push(name);
         }
+        // A copy may have many parameters for the one name of `*args`.
+        let named = order.len();
         let bindings = Bindings::of(&def.body);
         locals.extend(bindings.assigned.iter().map(|name| (*name).to_owned()));
         locals.retain(|name| !bindings.globals.contains(name.as_str()));
@@ -2375,14 +2377,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .collect();
         let scope = Scope {
             locals,
-            ..Scope::function(
-                def.name.to_string(),
-                params.len(),
-                ret,
-                vars,
-                order,
-                captures,
-            )
+            ..Scope::function(def.name.to_string(), named, ret, vars, order, captures)
         };
         (scope, bindings)
     }
