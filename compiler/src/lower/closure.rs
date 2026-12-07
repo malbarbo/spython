@@ -246,6 +246,7 @@ impl<'a> Lowering<'a, '_> {
                     rep,
                     cell,
                     unbound,
+                    import: scope.imports.get(name).cloned(),
                 };
                 (value, capture)
             } else if let Some((index, outer)) = scope
@@ -286,19 +287,27 @@ impl<'a> Lowering<'a, '_> {
         let Some((index, capture)) = found else {
             return Ok(None);
         };
-        let check = if capture.unbound {
-            let error = self.name_error_with(name, free_variable(id))?;
-            Some(Check {
-                site: self.site(name.range()),
-                error: Undefined::Hinted(Box::new(error)),
-            })
-        } else {
-            None
-        };
         Ok(Some(Expr::Capture {
             index: u32::try_from(index).expect("fewer than 2^32 captures"),
             rep: capture.rep,
-            check,
+            check: self.capture_check(name, &capture)?,
+        }))
+    }
+
+    /// The site where `name`, the read of `capture`, raises `NameError`, and
+    /// `None` when the read always finds a value.
+    pub(super) fn capture_check(
+        &self,
+        name: &ast::ExprName,
+        capture: &ScopeCapture,
+    ) -> Result<Option<Check>, Error> {
+        if !capture.unbound {
+            return Ok(None);
+        }
+        let error = self.name_error_with(name, free_variable(name.id.as_str()))?;
+        Ok(Some(Check {
+            site: self.site(name.range()),
+            error: Undefined::Hinted(Box::new(error)),
         }))
     }
 

@@ -53,7 +53,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("generic_func_pep695", Unsupported, "part 7f"),
     ("generic_func_typevar", Unsupported, "part 7f"),
     ("genexpr_value", Unsupported, "part 7d"),
-    ("import_in_func", Unsupported, "part 7j"),
     (
         "import_star",
         Unsupported,

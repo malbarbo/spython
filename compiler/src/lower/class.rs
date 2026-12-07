@@ -35,8 +35,8 @@ use super::name_error::may_suggest;
 use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;
 use super::{
-    Comprehension, Fill, HashSet, Held, Locals, Lowering, ParamKind, Scope, Sig, TypeArg, Unit,
-    bound_param, fill, func_params, params_of, private, read, read_held, unsupported,
+    Comprehension, Fill, HashSet, Held, Imported, Locals, Lowering, ParamKind, Scope, Sig, TypeArg,
+    Unit, bound_param, fill, func_params, params_of, private, read, read_held, unsupported,
 };
 use crate::Error;
 use crate::cpython::dataclasses::{
@@ -2766,6 +2766,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             expression: false,
             vars: Locals::default(),
             namespace,
+            imports: HashMap::new(),
             class: Some(def.start()),
             inner: Default::default(),
             captures: Vec::new(),
@@ -6395,8 +6396,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
             };
             let id = name.id.as_str();
-            if self.namespace().borrow().program_import(id).is_some() {
+            let local = self.local_import(id);
+            let module = match &local {
+                Some((_, imported)) => matches!(imported, Imported::Module(_)),
+                None => self.namespace().borrow().program_import(id).is_some(),
+            };
+            if module {
                 return Err(unsupported(name, "a module in an annotation"));
+            }
+            if let Some((binding, _)) = local {
+                let read = self.after(binding, name, Expr::None)?;
+                if !matches!(read, Expr::None) {
+                    reads.push(Stmt::Expr(read));
+                }
+                continue;
             }
             // `Self` in a protocol has the type of the protocol, but CPython
             // reads the name `Self` of `typing`.
@@ -6987,6 +7000,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         .as_name_expr()
                         .is_some_and(|name| self.is_typed_dict_name(name.id.as_str()))
             })
+    }
+
+    /// Returns `true` if `name` reads a `TypedDict`, `false` otherwise.
+    pub(super) fn reads_typed_dict(&self, name: &ast::ExprName) -> bool {
+        self.origin(name).is_some_and(|origin| {
+            origin.unit.names.borrow().type_forms.get(&origin.name) == Some(&true)
+        })
     }
 
     /// Returns `true` if `name` is the global of a `TypedDict`, `false`

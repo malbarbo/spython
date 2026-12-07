@@ -433,7 +433,7 @@ impl<'a> Lowering<'a, '_> {
                 if let Some(alias) = i.names.iter().find(|alias| !known(alias.name.as_str())) {
                     return Err(unsupported(alias, "an import of this name"));
                 }
-                self.import_names(stmt, &i.names)
+                Ok(Some(self.import_names(&i.names)))
             }
             // CPython deletes each target in order, after the targets
             // before it.
@@ -1076,15 +1076,14 @@ impl<'a> Lowering<'a, '_> {
         Ok(lowered)
     }
 
-    /// The `from` import of the names of `aliases`, which the module
-    /// declares.
-    fn import_names(
-        &self,
-        stmt: &ast::Stmt,
-        aliases: &[ast::Alias],
-    ) -> Result<Option<Stmt>, Error> {
+    /// The `from` import of the names of `aliases`, which the function or the
+    /// module declares.
+    fn import_names(&self, aliases: &[ast::Alias]) -> Stmt {
         if self.scope.borrow().is_some() {
-            return Err(unsupported(stmt, "an import in a function"));
+            let binds = (aliases.iter())
+                .map(|alias| self.bind_import(imported_name(alias, true)))
+                .collect();
+            return Stmt::Expr(Expr::block(binds, Expr::None));
         }
         let names = self.namespace().borrow();
         let ids = aliases
@@ -1096,7 +1095,7 @@ impl<'a> Lowering<'a, '_> {
                 *id
             })
             .collect();
-        Ok(Some(Stmt::Import(ids)))
+        Stmt::Import(ids)
     }
 
     /// `raise E`, `raise E(...)`, `raise c` and `raise e`, where `E` is a

@@ -1182,6 +1182,11 @@ struct Scope {
     /// The names that the namespace of the class has, in the body of a
     /// class, where the scope has no variables.
     namespace: Vec<String>,
+    /// What each name that an import of the function binds stands for. The
+    /// name has a variable of `bool` whose value no code reads, which tells
+    /// whether the import ran. A name that takes the value of a variable of
+    /// a module is a variable as any other, and is not here.
+    imports: HashMap<String, Imported>,
     /// Where the `class` statement starts, in the body of a class.
     class: Option<TextSize>,
     /// The variables of the function that live in a cell, and what each
@@ -1246,6 +1251,9 @@ struct ScopeCapture {
     cell: bool,
     /// Whether the function may read the variable before it has a value.
     unbound: bool,
+    /// What the name stands for, when an import binds it, as
+    /// [`Scope::imports`] gives it.
+    import: Option<Imported>,
 }
 
 impl Scope {
@@ -1273,6 +1281,7 @@ impl Scope {
             expression: false,
             vars,
             namespace: Vec::new(),
+            imports: HashMap::new(),
             class: None,
             inner: Captures::default(),
             captures,
@@ -1884,7 +1893,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut names = self.namespace().borrow_mut();
         let mut module = self.vars.borrow_mut();
         let (ids, vars) = match scope.as_mut() {
-            Some(scope) => (&mut scope.vars.ids, &mut scope.vars.vars),
+            Some(scope) => {
+                if scope.imports.contains_key(name) {
+                    return Err(unsupported(value, "a name of an import and of a variable"));
+                }
+                (&mut scope.vars.ids, &mut scope.vars.vars)
+            }
             None => {
                 if names.funcs.contains_key(name) {
                     return Err(unsupported(value, "a name of a function and of a variable"));
@@ -2392,6 +2406,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         ret: Rep,
         doctest: Option<&'a Docstring>,
     ) -> Result<Vec<Stmt>, Error> {
+        self.declare_local_imports(bindings)?;
         self.declare_vars(bindings)?;
         self.declare_cells(def)?;
         let body = match doctest {

@@ -10,14 +10,14 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_module_resolver::{ImportingFile, ModuleName, resolve_module};
 use ty_python_semantic::types::KnownClass;
 use ty_python_semantic::types::lowering::{Shape, expr_shape, function_info};
-use ty_python_semantic::{Db, SemanticModel};
+use ty_python_semantic::{Db, HasType, SemanticModel};
 
 use super::class::{generated_call, load_global};
 use super::flow::{Bindings, imported_name};
 use super::module_names::is_reserved;
 use super::resolve::Named;
 use super::stmt::is_library;
-use super::{Imported, Loaded, Lowering, TESTED, Unit, read, unsupported};
+use super::{Imported, Loaded, Lowering, Scope, TESTED, Unit, read, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names};
 use crate::ir::{
@@ -104,7 +104,7 @@ pub(super) fn sources<'db>(
     let mut found: Vec<Source> = Vec::new();
     let imports = |loaded: &Loaded, path: &str, found: &[Source]| {
         let mut sources: Vec<Source> = Vec::new();
-        for (_, alias, from) in Bindings::of(loaded.module.suite()).imports {
+        for (alias, from) in imports_in(loaded.module.suite()) {
             for name in imported_modules(&loaded.model, alias, from) {
                 let known = |source: &Source| source.name == name.as_str();
                 if found.iter().chain(&sources).any(known) {
@@ -321,9 +321,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The statement `import`, which loads and binds each module in order.
     pub(super) fn import_modules(&self, import: &ast::StmtImport) -> Result<Vec<Stmt>, Error> {
-        if self.scope.borrow().is_some() {
-            return Err(unsupported(import, "an import in a function"));
-        }
         let mut stmts = Vec::new();
         for alias in &import.names {
             let name = alias.name.as_str();
@@ -344,13 +341,97 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 None if is_library(name) && name != "typing" => {}
                 None => return Err(unsupported(alias, "an import of this module")),
             }
-            let names = self.namespace().borrow();
-            let (id, _) = (names.imports)
-                .get(imported_name(alias, false))
-                .expect("a declared import");
-            stmts.push(Stmt::Import(vec![*id]));
+            stmts.push(self.bind_import(imported_name(alias, false)));
         }
         Ok(stmts)
+    }
+
+    /// Records that the import of `name`, which takes no value, ran in the
+    /// function or in the module that the lowering is in.
+    pub(super) fn bind_import(&self, name: &str) -> Stmt {
+        match self.local_import(name) {
+            Some((Binding::Local(var), _)) => Stmt::Assign {
+                targets: vec![Place::Local(var)],
+                value: Expr::Bool(true),
+            },
+            _ => {
+                let names = self.namespace().borrow();
+                let (id, _) = names.imports.get(name).expect("a declared import");
+                Stmt::Import(vec![*id])
+            }
+        }
+    }
+
+    /// Declares each name that an import of the function binds, before the
+    /// variables of the function.
+    pub(super) fn declare_local_imports(&self, bindings: &Bindings<'a>) -> Result<(), Error> {
+        for &(name, alias, from) in &bindings.imports {
+            if bindings.globals.contains(name) {
+                return Err(unsupported(alias, "an import of a global in a function"));
+            }
+            if name == "self" {
+                return Err(unsupported(alias, "an import that binds self"));
+            }
+            let is_param = |scope: &Scope| {
+                (scope.order.iter().take(scope.params)).any(|param| param == name)
+                    || scope.cls.as_ref().is_some_and(|(cls, _)| cls == name)
+            };
+            if self.scope.borrow().as_ref().is_some_and(is_param) {
+                return Err(unsupported(alias, "an import that binds a parameter"));
+            }
+            let Some(imported) = self.local_imported(alias, from)? else {
+                let rep = (self.rep_of(expr_shape(self.model(), alias)))
+                    .ok_or_else(|| unsupported(alias, "an import of this name of a module"))?;
+                self.declare_var(name, rep, alias)?;
+                continue;
+            };
+            let mut scope = self.scope.borrow_mut();
+            let scope = scope.as_mut().expect("the scope of the function");
+            match scope.imports.get(name) {
+                Some(known) if *known == imported => continue,
+                Some(_) => return Err(unsupported(alias, "a name of two imports")),
+                None if scope.vars.find(name).is_some() => {
+                    return Err(unsupported(alias, "a name of an import and of a variable"));
+                }
+                None => {}
+            }
+            scope.vars.add(name, Rep::Bool);
+            scope.imports.insert(name.to_owned(), imported);
+        }
+        Ok(())
+    }
+
+    /// [`Self::imported`] for an import of a function, after the names of
+    /// every module are declared, and `None` for the value of a variable.
+    fn local_imported(
+        &self,
+        alias: &ast::Alias,
+        from: Option<&ast::StmtImportFrom>,
+    ) -> Result<Option<Imported>, Error> {
+        let imported = self.imported(alias, from, &[])?;
+        let Imported::Name { module, name } = &imported else {
+            return Ok(Some(imported));
+        };
+        let unit = self.module_unit(*module);
+        let imported = match unit.names.borrow().imports.get(name) {
+            Some((_, Imported::Library { .. })) => {
+                return Err(unsupported(
+                    alias,
+                    "an import of a name that a module imports",
+                ));
+            }
+            Some((_, imported)) => imported.clone(),
+            None => imported.clone(),
+        };
+        let Imported::Name { module, name } = &imported else {
+            return Ok(Some(imported));
+        };
+        let variable = member_variable(self.module_unit(*module), name)
+            .map_err(|what| unsupported(alias, what))?;
+        Ok(match variable {
+            Some(_) => None,
+            None => Some(imported),
+        })
     }
 
     /// What `alias` imports, in the statement `from` for a `from` import. A
@@ -411,9 +492,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ));
             }
             seen.push((module, name));
-            let (unit, bindings) = modules.get(module.index()).expect("a module");
-            match bindings.imports.iter().find(|(bound, ..)| *bound == name) {
-                Some((_, alias, from)) => next = (*unit, alias, *from),
+            let source = modules.get(module.index()).and_then(|(unit, bindings)| {
+                let mut imports = bindings.imports.iter();
+                let (_, alias, from) = imports.find(|(bound, ..)| *bound == name)?;
+                Some((*unit, *alias, *from))
+            });
+            match source {
+                Some(source) => next = source,
                 None => {
                     return Ok(Imported::Name {
                         module,
@@ -444,38 +529,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if origin.import.is_none() {
             return Ok(());
         }
-        let bound = name;
-        let name = origin.name.as_str();
-        let names = origin.unit.names.borrow();
-        let refused = if names.redefined.contains_key(name) {
-            "an import of a function with more than one def"
-        } else if names.funcs.contains_key(name) {
-            // Each run of the `def` makes a function with new defaults.
-            if !defs_in_loops(origin.unit.suite).contains(name) {
-                return Ok(());
-            }
-            "an import of a function with a def in a loop"
-        } else if let Some(classes) = names.classes.get(name) {
-            if classes.len() == 1 {
-                return Ok(());
-            }
-            "an import of a name of two classes"
-        } else if names.type_forms.contains_key(name) {
-            return Ok(());
-        } else if names.types.get(name) == Some(&None) {
-            TWO_TYPES
-        } else if let Some(var) = names.vars.get(name) {
-            let rep = self.vars.borrow().get(*var).rep;
+        let variable =
+            member_variable(origin.unit, &origin.name).map_err(|what| unsupported(alias, what))?;
+        if let Some(var) = variable {
+            let rep = self.vars.borrow().get(var).rep;
             let copy = self.vars.borrow_mut().add_named(rep);
             let mut own = self.namespace().borrow_mut();
-            own.imports.remove(bound);
-            own.copied.insert(bound.to_owned());
-            own.vars.insert(bound.to_owned(), copy);
-            return Ok(());
-        } else {
-            "an import of this name of a module"
-        };
-        Err(unsupported(alias, refused))
+            own.imports.remove(name);
+            own.copied.insert(name.to_owned());
+            own.vars.insert(name.to_owned(), copy);
+        }
+        Ok(())
     }
 
     /// The statement `from`, an import from `module`, which loads the module
@@ -486,9 +550,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         from: &ast::StmtImportFrom,
         module: ModuleId,
     ) -> Result<Vec<Stmt>, Error> {
-        if self.scope.borrow().is_some() {
-            return Err(unsupported(from, "an import in a function"));
-        }
         let mut stmts = self.load_module(module, from.range());
         for alias in &from.names {
             if let Some(member) = self.submodule(module, &alias.name) {
@@ -508,20 +569,29 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 });
             }
             let bound = imported_name(alias, true);
-            let names = self.namespace().borrow();
-            stmts.push(match names.imports.get(bound) {
-                Some((id, _)) => Stmt::Import(vec![*id]),
-                None => {
-                    let to = *names.vars.get(bound).expect("a variable of an import");
-                    let source = self.module_unit(module).names.borrow();
-                    let from =
-                        *(source.vars.get(alias.name.as_str())).expect("a variable of the module");
-                    let rep = self.vars.borrow().get(from).rep;
-                    Stmt::Assign {
-                        targets: vec![Place::Global(to)],
-                        value: load_global(from, rep),
-                    }
+            if self.import_of(bound).is_some() {
+                stmts.push(self.bind_import(bound));
+                continue;
+            }
+            let (to, rep) = self.find_var(bound).expect("a variable of an import");
+            let value = {
+                let source = self.module_unit(module).names.borrow();
+                let from =
+                    *(source.vars.get(alias.name.as_str())).expect("a variable of the module");
+                load_global(from, self.vars.borrow().get(from).rep)
+            };
+            // A read of a global checks the type of the value.
+            let value = match to {
+                Place::Global(_) => value,
+                Place::Local(_) => {
+                    let value = self.checked_variable(alias, value)?;
+                    (self.convert(value, rep, self.site(alias.range())))
+                        .ok_or_else(|| unsupported(alias, "an import of this name of a module"))?
                 }
+            };
+            stmts.push(Stmt::Assign {
+                targets: vec![to],
+                value,
             });
         }
         Ok(stmts)
@@ -657,11 +727,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `import m`, and `a.b` after an `import b` in the module `a`.
     pub(super) fn module_of(&self, expr: &ast::Expr) -> Option<ModuleId> {
         match expr {
-            ast::Expr::Name(name) => {
-                let id = name.id.as_str();
-                let module = self.namespace().borrow().program_import(id)?.1;
-                (!self.binds_locally(id)).then_some(module)
-            }
+            ast::Expr::Name(name) => match self.import_of(&name.id)? {
+                (_, Imported::Module(module)) => Some(module),
+                _ => None,
+            },
             ast::Expr::Attribute(attr) => {
                 let names = &self.module_unit(self.module_of(&attr.value)?).names;
                 let (_, module) = names.borrow().program_import(attr.attr.as_str())?;
@@ -868,12 +937,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// `value`, the read `expr` of a variable of a module, or of a variable
-    /// that an import gives the value of one, as a value of the type that
-    /// the checker gives the read. The checker sees the value at the end of
+    /// that an import gives the value of one, or the import itself, as a
+    /// value of the type that the checker gives `expr`. The checker sees the value at the end of
     /// the code of the module, and the program may read another one in a
     /// cycle of imports, or after a function of the module assigns the
     /// variable.
-    pub(super) fn checked_variable(&self, expr: &ast::Expr, value: Expr) -> Result<Expr, Error> {
+    pub(super) fn checked_variable<N: HasType + Ranged>(
+        &self,
+        expr: &N,
+        value: Expr,
+    ) -> Result<Expr, Error> {
         let text =
             "the variable of the module has a value of another type than the checker gives it";
         let site = self.site(expr.range());
@@ -969,6 +1042,58 @@ fn counted(frames: i32, mut body: Vec<Stmt>) -> Vec<Stmt> {
 }
 
 const TWO_TYPES: &str = "a variable of a module with values of two types";
+
+/// The variable `name` of `unit` when an import of the name takes its value,
+/// `None` when the name is a function, a class or a type, and what the
+/// compiler refuses in the import otherwise.
+fn member_variable(unit: &Unit, name: &str) -> Result<Option<VarId>, &'static str> {
+    let names = unit.names.borrow();
+    if names.redefined.contains_key(name) {
+        return Err("an import of a function with more than one def");
+    }
+    if names.funcs.contains_key(name) {
+        // Each run of the `def` makes a function with new defaults.
+        if defs_in_loops(unit.suite).contains(name) {
+            return Err("an import of a function with a def in a loop");
+        }
+        return Ok(None);
+    }
+    if let Some(classes) = names.classes.get(name) {
+        if classes.len() > 1 {
+            return Err("an import of a name of two classes");
+        }
+        return Ok(None);
+    }
+    if names.type_forms.contains_key(name) {
+        return Ok(None);
+    }
+    if names.types.get(name) == Some(&None) {
+        return Err(TWO_TYPES);
+    }
+    let var = names.vars.get(name).copied();
+    var.map(Some).ok_or("an import of this name of a module")
+}
+
+/// Each alias of each import in `suite`, with the statement of a `from`
+/// import, in the functions and the classes too.
+fn imports_in(suite: &[ast::Stmt]) -> Vec<(&ast::Alias, Option<&ast::StmtImportFrom>)> {
+    struct Imports<'a>(Vec<(&'a ast::Alias, Option<&'a ast::StmtImportFrom>)>);
+    impl<'a> Visitor<'a> for Imports<'a> {
+        fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
+            match stmt {
+                ast::Stmt::Import(i) => self.0.extend(i.names.iter().map(|alias| (alias, None))),
+                ast::Stmt::ImportFrom(i) => {
+                    self.0.extend(i.names.iter().map(|alias| (alias, Some(i))));
+                }
+                _ => walk_stmt(self, stmt),
+            }
+        }
+        fn visit_expr(&mut self, _: &'a ast::Expr) {}
+    }
+    let mut imports = Imports(Vec::new());
+    imports.visit_body(suite);
+    imports.0
+}
 
 /// The functions of `suite` with a `def` in a `for` or a `while`.
 fn defs_in_loops(suite: &[ast::Stmt]) -> HashSet<&str> {

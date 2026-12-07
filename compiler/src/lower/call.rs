@@ -42,7 +42,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let callee = name.id.as_str();
         if let Some(var) = self.type_form(name) {
-            if self.is_typed_dict_name(callee) {
+            if self.reads_typed_dict(name) {
                 return self.typed_dict_call(call, name, var);
             }
             // The alias of a class makes an object of the class, as

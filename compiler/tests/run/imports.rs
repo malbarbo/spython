@@ -113,13 +113,6 @@ fn an_import_outside_what_the_compiler_covers_has_its_own_message() {
     );
     assert_eq!(
         unsupported(indoc! {"
-            def f() -> None:
-                import math
-        "}),
-        "an import in a function"
-    );
-    assert_eq!(
-        unsupported(indoc! {"
             import math as self
         "}),
         "an import that binds self"

@@ -6,7 +6,7 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::{Imported, Lowering, Namespace, Unit, unsupported};
 use crate::Error;
-use crate::ir::{Binding, Check, ClassId, Expr, FuncId, ImportId, Stmt, VarId};
+use crate::ir::{Binding, Check, ClassId, Expr, FuncId, Stmt, VarId};
 
 /// What a name of a class or of a function of a module gives.
 pub(super) enum Named {
@@ -36,9 +36,9 @@ pub(super) struct Origin<'a, 'db> {
     pub unit: &'a Unit<'a, 'db>,
     /// The name in that module.
     pub name: String,
-    /// The import that gives the name to the module that reads it, and
-    /// `None` when the module defines the name.
-    pub import: Option<ImportId>,
+    /// The name that an import binds where the code reads it, and `None`
+    /// when the module that reads the name defines it.
+    pub import: Option<Binding>,
 }
 
 impl<'a, 'db> Lowering<'a, 'db> {
@@ -48,7 +48,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some((import, Imported::Name { module, name })) => Origin {
                 unit: self.module_unit(*module),
                 name: name.clone(),
-                import: Some(*import),
+                import: Some(Binding::Import(*import)),
             },
             _ => Origin {
                 unit,
@@ -62,6 +62,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// program, stands for, and `None` for another expression.
     pub(super) fn origin<'e>(&self, read: impl Into<ast::ExprRef<'e>>) -> Option<Origin<'a, 'db>> {
         match read.into() {
+            ast::ExprRef::Name(name) if let Some(local) = self.local_import(&name.id) => {
+                let (binding, Imported::Name { module, name }) = local else {
+                    return None;
+                };
+                Some(Origin {
+                    unit: self.module_unit(module),
+                    name,
+                    import: Some(binding),
+                })
+            }
             ast::ExprRef::Name(name) if !self.binds_locally(&name.id) => {
                 Some(self.origin_of(self.unit.get(), &name.id))
             }
@@ -73,8 +83,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
-    /// Returns `true` if `name` reads a name that the module imports from
-    /// another module of the program, `false` otherwise.
+    /// Returns `true` if `name` reads a name that the module or the function
+    /// imports from another module of the program, `false` otherwise.
     pub(super) fn is_imported(&self, name: &ast::ExprName) -> bool {
         (self.origin(name)).is_some_and(|origin| origin.import.is_some())
     }
@@ -142,6 +152,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Option<(Binding, Check)>, Error> {
         let read = read.into();
         let check = match read {
+            ast::ExprRef::Name(name) if let Some((local, _)) = self.local_import(&name.id) => {
+                let check = self.local_import_check(name, local)?;
+                return Ok(check.map(|check| (local, check)));
+            }
             ast::ExprRef::Name(name) => self.global_check(name)?,
             ast::ExprRef::Attribute(attr) if let Some(module) = self.module_of(&attr.value) => {
                 Some(self.attribute_check(attr, module))
@@ -152,7 +166,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Ok(None);
         };
         let import = self.origin(read).and_then(|origin| origin.import);
-        let binding = import.map_or(binding, Binding::Import);
+        let binding = import.unwrap_or(binding);
         if let Binding::Global(var) = binding {
             self.vars.borrow_mut().get_mut(var).flagged = true;
         }

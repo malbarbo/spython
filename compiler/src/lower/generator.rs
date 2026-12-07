@@ -167,6 +167,7 @@ impl Lowering<'_, '_> {
                 rep,
                 cell: false,
                 unbound: false,
+                import: None,
             });
             substitutes.push((
                 node,
@@ -389,6 +390,7 @@ impl Lowering<'_, '_> {
                 rep,
                 cell: false,
                 unbound: false,
+                import: None,
             });
         }
         Ok((captured, captures))

@@ -1034,3 +1034,24 @@ fn the_module_of_the_file_is_doctest() {
         "#},
     );
 }
+
+#[test]
+fn an_import_in_an_example_binds_a_name_for_the_next_ones() {
+    same_as_the_runner(
+        "an_import_in_an_example_binds_a_name_for_the_next_ones",
+        indoc! {r#"
+            def f(n: float) -> float:
+                """
+                >>> import math
+                >>> f(math.pi) > 6
+                True
+                >>> from math import sqrt
+                >>> f(sqrt(4))
+                4.0
+                >>> [sqrt(i) for i in [4, 9]]
+                [2.0, 3.0]
+                """
+                return n * 2
+        "#},
+    );
+}

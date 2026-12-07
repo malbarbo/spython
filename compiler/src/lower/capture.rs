@@ -7,7 +7,9 @@ use ruff_python_ast as ast;
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_text_size::{Ranged, TextRange};
 
-use super::flow::{Bindings, is_pattern, named_in, named_target, names_in, pattern_elts};
+use super::flow::{
+    Bindings, imported_name, is_pattern, named_in, named_target, names_in, pattern_elts,
+};
 
 /// The captures of the functions inside a body.
 #[derive(Default)]
@@ -177,6 +179,14 @@ impl<'a> Walk<'a, '_> {
                 self.capture(def.range(), names, Some(def.name.as_str()), assigned);
                 self.bind(def.name.as_str());
                 assigned.insert(def.name.as_str());
+            }
+            ast::Stmt::Import(ast::StmtImport { names, .. })
+            | ast::Stmt::ImportFrom(ast::StmtImportFrom { names, .. }) => {
+                for alias in names {
+                    let name = imported_name(alias, stmt.is_import_from_stmt());
+                    self.bind(name);
+                    assigned.insert(name);
+                }
             }
             ast::Stmt::Expr(e) => self.exprs(&e.value, assigned),
             ast::Stmt::Return(r) => {

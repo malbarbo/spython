@@ -5,9 +5,63 @@ use ruff_text_size::{Ranged, TextSize};
 
 use super::{Imported, Lowering, params_of, unsupported};
 use crate::Error;
-use crate::ir::{Binding, Expr, Stmt};
+use crate::ir::{Binding, Check, Expr, Stmt};
 
 impl Lowering<'_, '_> {
+    /// What `name` stands for where the lowering is, when an import of the
+    /// function or of the module binds it, with the binding that tells
+    /// whether the import ran.
+    pub(super) fn import_of(&self, name: &str) -> Option<(Binding, Imported)> {
+        if let Some(local) = self.local_import(name) {
+            return Some(local);
+        }
+        if self.binds_locally(name) {
+            return None;
+        }
+        let names = self.namespace().borrow();
+        let (import, imported) = names.imports.get(name)?;
+        Some((Binding::Import(*import), imported.clone()))
+    }
+
+    /// [`Self::import_of`] for an import of the function that the lowering
+    /// is in, or of a function around it.
+    pub(super) fn local_import(&self, name: &str) -> Option<(Binding, Imported)> {
+        if self.comprehension_var(name).is_some() {
+            return None;
+        }
+        let scope = self.scope.borrow();
+        let scope = scope.as_ref()?;
+        if let Some((index, capture)) =
+            (scope.captures.iter().enumerate()).find(|(_, capture)| capture.name == name)
+        {
+            let index = u32::try_from(index).expect("fewer than 2^32 captures");
+            return Some((Binding::Capture(index), capture.import.clone()?));
+        }
+        let imported = scope.imports.get(name)?;
+        let (var, _) = scope.vars.find(name).expect("the variable of an import");
+        Some((Binding::Local(var), imported.clone()))
+    }
+
+    /// The site where the read `name` of `binding`, a name that
+    /// [`Self::local_import`] gives, raises, and `None` when the import
+    /// always ran before.
+    pub(super) fn local_import_check(
+        &self,
+        name: &ast::ExprName,
+        binding: Binding,
+    ) -> Result<Option<Check>, Error> {
+        match binding {
+            Binding::Local(var) => self.local_check(name, var),
+            Binding::Capture(index) => {
+                let capture = (self.scope.borrow().as_ref())
+                    .and_then(|scope| scope.captures.get(index as usize).cloned())
+                    .expect("a capture of the function");
+                self.capture_check(name, &capture)
+            }
+            _ => unreachable!("an import of a function"),
+        }
+    }
+
     /// The name of the import in `expr` and the name in `module` that
     /// `expr` reads, as `math.pi` reads `pi` through the module and `pi`
     /// reads it after `from math import pi`. `None` when `expr` reads no
@@ -44,16 +98,9 @@ impl Lowering<'_, '_> {
     /// module that `name` reads, or `name.attr` with `attr`. `None` when
     /// they read no name of a module.
     pub(super) fn import_member(&self, name: &str, attr: Option<&str>) -> Option<(String, String)> {
-        let (module, member) = {
-            let names = self.namespace().borrow();
-            let (_, Imported::Library { module, member }) = names.imports.get(name)? else {
-                return None;
-            };
-            (module.clone(), member.clone())
-        };
-        if self.binds_locally(name) {
+        let (_, Imported::Library { module, member }) = self.import_of(name)? else {
             return None;
-        }
+        };
         match (member, attr) {
             (Some(member), None) => Some((module, member)),
             (None, Some(attr)) => Some((module, attr.to_owned())),
@@ -62,7 +109,7 @@ impl Lowering<'_, '_> {
     }
 
     /// The name in `module` that `expr` reads, through a name that an
-    /// import binds before `start`.
+    /// import of the module binds before `start`.
     pub(super) fn member_before(
         &self,
         module: &str,
@@ -70,8 +117,8 @@ impl Lowering<'_, '_> {
         start: TextSize,
     ) -> Option<String> {
         let (imported, member) = self.member_of(module, expr)?;
-        self.imported_before(imported.id.as_str(), start)
-            .then_some(member)
+        let name = imported.id.as_str();
+        (self.local_import(name).is_none() && self.imported_before(name, start)).then_some(member)
     }
 
     /// `value`, which reads a name of a module through `imported`. A read
@@ -81,10 +128,8 @@ impl Lowering<'_, '_> {
         imported: &ast::ExprName,
         value: Expr,
     ) -> Result<Expr, Error> {
-        let (import, _) = *(self.namespace().borrow().imports)
-            .get(imported.id.as_str())
-            .expect("a declared import");
-        self.after(Binding::Import(import), imported, value)
+        let (binding, _) = (self.import_of(&imported.id)).expect("a declared import");
+        self.after(binding, imported, value)
     }
 
     /// The member of `typing` that `decorator` reads, if an import binds it

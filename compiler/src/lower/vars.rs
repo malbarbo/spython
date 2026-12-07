@@ -151,7 +151,8 @@ impl<'a> Lowering<'a, '_> {
     /// Returns `true` if `name` reads a variable, `false` if it reads a
     /// function or a class. The sources are the ones of `load`.
     pub(super) fn is_variable(&self, name: &str) -> bool {
-        self.binds_locally(name) || self.global_var(name).is_some()
+        self.local_import(name).is_none()
+            && (self.binds_locally(name) || self.global_var(name).is_some())
     }
 
     /// The global named `name` of the module that the lowering is in, with
@@ -208,6 +209,11 @@ impl<'a> Lowering<'a, '_> {
             };
             return self.narrowed_name(name, load);
         }
+        if self.local_import(id).is_some() {
+            self.refuse_type(name)?;
+            let value = self.imported_value(name)?;
+            return Ok(value.expect("a name of an import"));
+        }
         if let Some(capture) = self.captured(name)? {
             return self.narrowed_name(name, capture);
         }
@@ -225,35 +231,10 @@ impl<'a> Lowering<'a, '_> {
             _ => None,
         };
         if let Some((var, rep)) = local {
-            // An example of a docstring that raises leaves the names that it
-            // would assign without a value, and they are names of a module
-            // for the examples after it.
-            let doctest = self.in_doctest();
-            // The checker sees no exit of a handler but its end, where the
-            // name of the `except` loses its value, and the lowering reads
-            // the names of a `del` the same way.
-            let unbound =
-                (self.scope.borrow().as_ref()).is_some_and(|scope| scope.unbound.contains(id));
-            let check = if !doctest && !unbound && is_definitely_bound(self.model(), name) {
-                None
-            } else {
-                if let Some(scope) = self.scope.borrow_mut().as_mut() {
-                    scope.vars.get_mut(var).flagged = true;
-                }
-                let error = if doctest {
-                    Undefined::Hinted(Box::new(self.name_error(name)?))
-                } else {
-                    Undefined::Local(unbound_local(id))
-                };
-                Some(Check {
-                    site: self.site(name.range()),
-                    error,
-                })
-            };
             let load = Expr::Load {
                 place: Place::Local(var),
                 rep,
-                check,
+                check: self.local_check(name, var)?,
             };
             return self.narrowed_name(name, load);
         }
@@ -262,23 +243,10 @@ impl<'a> Lowering<'a, '_> {
         if id == "__name__" && !self.in_prelude() {
             return Ok(Expr::Str(self.unit.get().name().to_owned()));
         }
-        if self.type_form(name).is_some() && !self.is_typed_dict_name(id) {
-            let what = match self.reads_protocol(name) {
-                true => "a Protocol as a value",
-                false => "a type as a value",
-            };
-            return Err(unsupported(name, what));
-        }
+        self.refuse_type(name)?;
         let Some((var, rep)) = self.global_var(id) else {
-            if let Some(var) = self.type_form(name) {
-                let rep = self.vars.borrow().get(var).rep;
-                return self.after(Binding::Global(var), name, load_global(var, rep));
-            }
-            if let Some(named) = self.resolve(name) {
-                return self.named_value(name.into(), named);
-            }
-            if self.namespace().borrow().imports.contains_key(id) {
-                return Err(unsupported(name, "a name of an import as a value"));
+            if let Some(value) = self.imported_value(name)? {
+                return Ok(value);
             }
             if let Some(Shape::Class(class)) = expr_shape(self.model(), name)
                 && self.is_builtin_class(&class)
@@ -323,6 +291,70 @@ impl<'a> Lowering<'a, '_> {
             return Ok(narrowed);
         }
         self.narrowed_name(name, load)
+    }
+
+    /// Refuses `name`, read as a value, when it gives a type other than a
+    /// class.
+    fn refuse_type(&self, name: &ast::ExprName) -> Result<(), Error> {
+        if self.type_form(name).is_none() || self.reads_typed_dict(name) {
+            return Ok(());
+        }
+        let what = match self.reads_protocol(name) {
+            true => "a Protocol as a value",
+            false => "a type as a value",
+        };
+        Err(unsupported(name, what))
+    }
+
+    /// The value of `name`, which reads no variable, when it gives a class or
+    /// a function of the program, or when an import binds it.
+    fn imported_value(&self, name: &ast::ExprName) -> Result<Option<Expr>, Error> {
+        if let Some(var) = self.type_form(name) {
+            let rep = self.vars.borrow().get(var).rep;
+            let value = self.after(Binding::Global(var), name, load_global(var, rep))?;
+            return Ok(Some(value));
+        }
+        if let Some(named) = self.resolve(name) {
+            return self.named_value(name.into(), named).map(Some);
+        }
+        if self.import_of(&name.id).is_some() {
+            return Err(unsupported(name, "a name of an import as a value"));
+        }
+        Ok(None)
+    }
+
+    /// The site where `name`, the read of the local `var`, raises
+    /// `UnboundLocalError`, and `None` when the read always finds a value.
+    pub(super) fn local_check(
+        &self,
+        name: &ast::ExprName,
+        var: VarId,
+    ) -> Result<Option<Check>, Error> {
+        let id = name.id.as_str();
+        // An example of a docstring that raises leaves the names that it
+        // would assign without a value, and they are names of a module for
+        // the examples after it.
+        let doctest = self.in_doctest();
+        // The checker sees no exit of a handler but its end, where the name
+        // of the `except` loses its value, and the lowering reads the names
+        // of a `del` the same way.
+        let unbound =
+            (self.scope.borrow().as_ref()).is_some_and(|scope| scope.unbound.contains(id));
+        if !doctest && !unbound && is_definitely_bound(self.model(), name) {
+            return Ok(None);
+        }
+        if let Some(scope) = self.scope.borrow_mut().as_mut() {
+            scope.vars.get_mut(var).flagged = true;
+        }
+        let error = if doctest {
+            Undefined::Hinted(Box::new(self.name_error(name)?))
+        } else {
+            Undefined::Local(unbound_local(id))
+        };
+        Ok(Some(Check {
+            site: self.site(name.range()),
+            error,
+        }))
     }
 
     /// [`Self::narrowed`] of the read `name`, which builds the node of the
