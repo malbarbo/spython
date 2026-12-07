@@ -5540,9 +5540,12 @@ classe ou um tipo e que outro statement também liga. O `m = None` num
 `except ImportError` é um caso. Um exemplo de doctest não importa um nome
 que o módulo testado já tem.
 
-O programa para com um `Limit` em dois casos, no segundo import de um
-módulo cujo corpo lançou e na variável de um ciclo com outra
-representação. A divergência do corpo que o CPython roda de novo, no
+O programa para com um `Limit` em dois casos. Um é o segundo import de um
+módulo cujo corpo lançou. O outro é a leitura de uma variável de um
+módulo com um valor de outro tipo que o do checker. Isso acontece num
+ciclo de imports e, sem ciclo, quando uma função muda a variável depois
+do teste, como em `if m.g is not None: m.reset(); m.g.upper()`. Num
+arquivo só, a leitura de um global assim é recusada. A divergência do corpo que o CPython roda de novo, no
 traceback de um `ImportError`, tem um teste próprio.
 
 Vários problemas antigos apareceram no caminho e ganharam commits
