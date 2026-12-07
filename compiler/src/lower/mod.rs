@@ -26,6 +26,7 @@ mod math;
 mod name_error;
 mod percent;
 mod prelude;
+mod private;
 mod protocol;
 mod resolve;
 mod set;
@@ -1219,6 +1220,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             (modules.iter())
                 .try_for_each(|(unit, bindings)| self.in_unit(unit, || declare(bindings)))
         };
+        for (unit, _) in &modules {
+            unit.name_file(private::check_names(unit.suite))?;
+        }
         each(&mut |bindings| {
             for (name, alias, from) in &bindings.imports {
                 self.declare_import(name, alias, *from)?;
