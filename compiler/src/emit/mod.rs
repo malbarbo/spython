@@ -2640,7 +2640,10 @@ fn any_stmt(body: &[Stmt], pred: &impl Fn(&Stmt) -> bool) -> bool {
     body.iter().any(|stmt| {
         pred(stmt)
             || match stmt {
-                Stmt::Bound { body, .. } | Stmt::Example(body) => any_stmt(body, pred),
+                // The lowering gives a `del` as a block.
+                Stmt::Bound { body, .. }
+                | Stmt::Example(body)
+                | Stmt::Expr(Expr::Block { stmts: body, .. }) => any_stmt(body, pred),
                 Stmt::Try {
                     body,
                     handler,

@@ -870,3 +870,30 @@ fn the_suggestion_comes_from_the_names_at_the_traceback() {
         same_as_cpython(&format!("late_suggestion_{i}"), source);
     }
 }
+
+/// The deleted global leaves the order of the globals that got a value.
+#[test]
+fn the_name_error_suggests_no_name_that_a_del_took() {
+    same_as_cpython(
+        "the_name_error_suggests_no_name_that_a_del_took",
+        indoc! {"
+            xyaz = 1
+            xyab = 2
+            xyac = 2
+
+
+            def drop() -> None:
+                global xyaz
+                del xyaz
+
+
+            def f() -> int:
+                return xyad
+
+
+            drop()
+            print(f())
+            xyad = 1
+        "},
+    );
+}
