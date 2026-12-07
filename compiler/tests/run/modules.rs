@@ -3029,6 +3029,62 @@ fn the_type_error_of_a_class_of_a_module() {
 }
 
 #[test]
+fn an_alias_of_a_builtin_in_a_cycle_raises_attribute_error() {
+    same_as_cpython_files(
+        "module_alias",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import a
+                "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+                    import b
+                    V = ValueError
+                    L = list
+                    I = int
+                    b.todos()
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    import a
+
+
+                    def f(k: int) -> None:
+                        if k == 0:
+                            print(isinstance(KeyError(), a.V))
+                        elif k == 1:
+                            raise a.V('x')
+                        elif k == 2:
+                            raise a.V
+                        else:
+                            try:
+                                raise ValueError('q')
+                            except (ValueError, a.V) as e:
+                                print('caught', e)
+
+
+                    def todos() -> None:
+                        for k in range(4):
+                            try:
+                                f(k)
+                            except (AttributeError, ValueError) as e:
+                                print(k, type(e), e)
+
+
+                    todos()
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
 fn a_function_of_a_module_with_defs_of_two_types_is_refused() {
     let overloads = indoc! {"
         from typing import overload
@@ -3257,7 +3313,6 @@ fn a_use_of_a_module_outside_what_the_compiler_covers_has_its_own_message() {
             return 1
 
 
-        V = ValueError
         c = C()
         x: int = 1
         xs = [1]
@@ -3272,10 +3327,6 @@ fn a_use_of_a_module_outside_what_the_compiler_covers_has_its_own_message() {
         (
             "class D(m.Dois):\n    pass",
             "a base with two `class` statements",
-        ),
-        (
-            "try:\n    pass\nexcept m.V:\n    pass",
-            "an except of this class",
         ),
         ("print(m.Id)", "a type of a module"),
         ("print(m.math)", "a name that a module imports"),

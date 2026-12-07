@@ -897,3 +897,112 @@ fn the_name_error_suggests_no_name_that_a_del_took() {
         "},
     );
 }
+
+#[test]
+fn an_alias_of_a_builtin_without_a_value_raises_name_error() {
+    same_as_cpython(
+        "an_alias_of_a_builtin_without_a_value_raises_name_error",
+        indoc! {"
+            def f(k: int) -> None:
+                if k == 0:
+                    print(V('a'))
+                elif k == 1:
+                    raise V
+                elif k == 2:
+                    raise V('x')
+                elif k == 3:
+                    raise V('x', 2)
+                elif k == 4:
+                    raise KeyError from V
+                elif k == 5:
+                    print(isinstance(KeyError(), V))
+                elif k == 6:
+                    print(L([1]))
+                elif k == 7:
+                    print(I('2'))
+                elif k == 8:
+                    raise V('x') from KeyError
+                elif k == 9:
+                    print(F.fromhex('0x1p3'))
+                elif k == 10:
+                    for i in R(3):
+                        print(i)
+                elif k == 11:
+                    print([i for i in R(3)], sum(R(2)))
+                elif k == 12:
+                    print(list(map(I, ['1', '2'])))
+                elif k == 13:
+                    print(list(map(T.upper, ['a', 'b'])))
+                elif k == 14:
+                    print(T.upper('a'), I is int)
+                elif k == 15:
+                    print(D.fromkeys([1, 2], 3))
+                elif k == 16:
+                    print(I.__name__)
+                elif k == 17:
+                    print(sorted([3, 1], key=T))
+                elif k == 18:
+                    print(isinstance(k, (int, V)), isinstance('a', I))
+                elif k == 20:
+                    print(N([1]))
+                elif k == 19:
+                    print(B([1]))
+
+
+            def todos() -> None:
+                for k in range(21):
+                    try:
+                        f(k)
+                    except (NameError, ValueError, KeyError) as e:
+                        print(k, type(e), repr(e))
+
+
+            todos()
+            V = ValueError
+            L = list
+            I = int
+            F = float
+            R = range
+            T = str
+            D = dict
+            B = bool
+            N = list[int]
+            todos()
+            f(1)
+        "},
+    );
+}
+
+#[test]
+fn an_except_of_an_alias_without_a_value_raises_name_error() {
+    same_as_cpython(
+        "an_except_of_an_alias_without_a_value_raises_name_error",
+        indoc! {"
+            def g(k: int) -> None:
+                try:
+                    raise ValueError(k)
+                except (KeyError, V) as e:
+                    print('caught', e)
+
+
+            def h(k: int) -> None:
+                try:
+                    raise ValueError(k)
+                except V:
+                    print('caught')
+
+
+            try:
+                g(1)
+            except NameError as e:
+                print(e)
+            try:
+                h(1)
+            except NameError as e:
+                print(e)
+            V = ValueError
+            g(2)
+            h(2)
+        "},
+    );
+}

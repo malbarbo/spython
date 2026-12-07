@@ -11,9 +11,7 @@ use super::class::{Method, generated_call, param, widen};
 use super::{HeldNode, Lowering, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{
-    Binding, ClassId, Expr, FuncId, Link, LogicOp, Place, Raising, Rep, Site, Stmt, VarId,
-};
+use crate::ir::{ClassId, Expr, FuncId, Link, LogicOp, Place, Raising, Rep, Site, Stmt, VarId};
 
 impl<'a> Lowering<'a, '_> {
     /// What the emitter needs of `exceptions.py` to raise an exception of
@@ -296,13 +294,15 @@ impl<'a> Lowering<'a, '_> {
                 return Err(refused());
             };
             let target = match self.exception_copy(&id) {
-                Some(copy) if class.is_name_expr() => copy,
-                Some(_) => return Err(refused()),
+                Some(copy) => {
+                    reads.extend(self.alias_check(class)?);
+                    copy
+                }
                 None => {
                     let target = (self.class_named(class))
                         .filter(|target| self.is_program_exception(*target))
                         .ok_or_else(refused)?;
-                    reads.push((class, target));
+                    reads.extend(self.class_check(class, target)?);
                     target
                 }
             };
@@ -311,9 +311,7 @@ impl<'a> Lowering<'a, '_> {
         let test = (tests.into_iter())
             .reduce(|any, test| Expr::logic(LogicOp::Or, any, test))
             .expect("an except with a class");
-        (reads.into_iter().rev()).try_fold(test, |test, (class, target)| {
-            self.after(Binding::Class(target), class, test)
-        })
+        Ok(Expr::block(reads, test))
     }
 
     /// Whether the exception of the handler is an object of `class`.

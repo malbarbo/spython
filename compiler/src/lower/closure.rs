@@ -643,7 +643,9 @@ impl<'a> Lowering<'a, '_> {
             && self.is_builtin_class(&class)
             && let Some(module) = builtin_module(&class.name, attr.attr.as_str())
         {
-            return self.method_value(attr, (&class.name, module), item);
+            let reads = self.alias_check(&attr.value)?;
+            let value = self.method_value(attr, (&class.name, module), item)?;
+            return Ok(Expr::block(reads, value));
         }
         let Some(builtin) = self.builtin_name(node) else {
             return self.expr(node);
@@ -661,7 +663,7 @@ impl<'a> Lowering<'a, '_> {
                 if let Some((func, _)) =
                     self.prelude_for(node, unit, &name, &[rep], &[param(0, rep)])?
                 {
-                    return Ok(self.value_of(func));
+                    return Ok(Expr::block(self.alias_check(node)?, self.value_of(func)));
                 }
             }
         }

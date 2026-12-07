@@ -6,7 +6,7 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::{Lowering, Namespace, unsupported};
 use crate::Error;
-use crate::ir::{Binding, Check, ClassId, Expr, FuncId, VarId};
+use crate::ir::{Binding, Check, ClassId, Expr, FuncId, Stmt, VarId};
 
 /// What a name of a class or of a function of a module gives.
 pub(super) enum Named {
@@ -102,6 +102,44 @@ impl Lowering<'_, '_> {
             }
             read => Err(unsupported(&read, "a read of this form")),
         }
+    }
+
+    /// The statements that check `read`, which gives `class`, and none when
+    /// the read always has a value.
+    pub(super) fn class_check(&self, read: &ast::Expr, class: ClassId) -> Result<Vec<Stmt>, Error> {
+        Ok(match self.after(Binding::Class(class), read, Expr::None)? {
+            Expr::None => Vec::new(),
+            read => vec![Stmt::Expr(read)],
+        })
+    }
+
+    /// Returns `true` if `read`, which gives a builtin, reads a variable or
+    /// an attribute that holds it, as `V` after `V = ValueError`, `false`
+    /// if it is the name of the builtin.
+    pub(super) fn is_alias(&self, read: &ast::Expr) -> bool {
+        match read {
+            ast::Expr::Name(name) => self.is_variable(name.id.as_str()),
+            _ => true,
+        }
+    }
+
+    /// The statements that check `read`, which gives a builtin that the
+    /// lowering uses without its value. Only an alias that may have no
+    /// value needs them.
+    pub(super) fn alias_check(&self, read: &ast::Expr) -> Result<Vec<Stmt>, Error> {
+        if !self.is_alias(read) {
+            return Ok(Vec::new());
+        }
+        let value = match read {
+            ast::Expr::Name(name) if let Some(var) = self.type_form(name) => {
+                self.after_type_form(var, self.global_check(name)?, Expr::None)
+            }
+            _ => self.expr(read)?,
+        };
+        Ok(match value {
+            Expr::None | Expr::Load { check: None, .. } => Vec::new(),
+            read => vec![Stmt::Expr(read)],
+        })
     }
 
     /// `value`, which needs the value that `binding` gives to `read`. A

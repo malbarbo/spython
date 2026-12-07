@@ -416,7 +416,20 @@ impl<'a> Lowering<'a, '_> {
                     })
                 })
             }),
-            ast::Expr::Call(call) => self.after_operands(expr, || self.split_call(expr, call)),
+            ast::Expr::Call(call) => {
+                // A method through its type, as `F.fromhex(s)`, reads the
+                // type.
+                let read = match &*call.func {
+                    ast::Expr::Attribute(attr) => &*attr.value,
+                    func => func,
+                };
+                let reads = match self.builtin_name(read) {
+                    Some(_) => self.alias_check(read)?,
+                    None => Vec::new(),
+                };
+                let value = self.after_operands(expr, || self.split_call(expr, call))?;
+                Ok(Expr::block(reads, value))
+            }
             _ => Err(unsupported(expr, "this expression")),
         }
     }

@@ -209,7 +209,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// `value`, which runs after `check` of the global `var` of a type
     /// form, or `value` alone when the global has a value there.
-    fn after_type_form(&self, var: VarId, check: Option<Check>, value: Expr) -> Expr {
+    pub(super) fn after_type_form(&self, var: VarId, check: Option<Check>, value: Expr) -> Expr {
         match check {
             Some(check) => {
                 self.vars.borrow_mut().get_mut(var).flagged = true;
@@ -1285,10 +1285,23 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let test = self.instance_test_of(call, value, read_held(held), class)?;
             return Ok(Expr::block(stmts, self.after_module(&attr.value, test)?));
         }
+        if let Some(Shape::Class(id)) = expr_shape(self.model(), class)
+            && is_builtins(self.model().db(), id.file)
+        {
+            let reads = self.alias_check(class)?;
+            if !reads.is_empty() {
+                let mut stmts = Vec::new();
+                let held = self.hold_value(&mut stmts, lowered);
+                stmts.extend(reads);
+                let test = self.instance_test_of(call, value, read_held(held), class)?;
+                return Ok(Expr::block(stmts, test));
+            }
+        }
         self.instance_test_of(call, value, lowered, class)
     }
 
-    /// [`Self::instance_test`] without the read of the module of `class`.
+    /// [`Self::instance_test`] without the read of the module of `class` or
+    /// of the alias of a builtin.
     fn instance_test_of(
         &self,
         call: &ast::ExprCall,

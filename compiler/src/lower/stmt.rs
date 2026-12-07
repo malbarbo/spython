@@ -13,7 +13,7 @@ use super::special::is_not_implemented;
 use super::{HeldNode, Lowering, Substitute, dict_part, func_params, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{ArithOp, Binding, ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
+use crate::ir::{ArithOp, ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
 
 /// The modules that a program may import. No import runs code in the
 /// compiled program.
@@ -1014,12 +1014,14 @@ impl<'a> Lowering<'a, '_> {
         }
     }
 
-    /// The call of `range` that `iter` is, which only a `for` takes.
+    /// The call of `range` by its own name that `iter` is, which only a
+    /// `for` takes.
     pub(super) fn range_call<'e>(&self, iter: &'e ast::Expr) -> Option<&'e ast::ExprCall> {
         let ast::Expr::Call(call) = iter else {
             return None;
         };
-        (self.builtin_name(&call.func).as_deref() == Some("range")).then_some(call)
+        (self.builtin_name(&call.func).as_deref() == Some("range") && !self.is_alias(&call.func))
+            .then_some(call)
     }
 
     /// `for target in range(...)`.
@@ -1159,7 +1161,7 @@ impl<'a> Lowering<'a, '_> {
         let class = call.map_or(exc, |call| &*call.func);
         Ok(match (expr_shape(self.model(), class), call) {
             (Some(Shape::Class(id)), _)
-                if !class.is_attribute_expr()
+                if !self.is_alias(class)
                     && let Some(class) = self.exception_copy(&id) =>
             {
                 let args = call.map_or(&[][..], |call| &call.arguments.args);
@@ -1187,12 +1189,7 @@ impl<'a> Lowering<'a, '_> {
                 if let Some(class) = self.class_named(exc)
                     && self.is_program_exception(class) =>
             {
-                let read = self.after(Binding::Class(class), exc, Expr::None)?;
-                let reads = match read {
-                    Expr::None => Vec::new(),
-                    read => vec![Stmt::Expr(read)],
-                };
-                Raised::Class(reads, class)
+                Raised::Class(self.class_check(exc, class)?, class)
             }
             // A class value, which a call may give too.
             _ if let Some(found) = self.class_value_of(exc)
