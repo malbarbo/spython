@@ -153,10 +153,6 @@ const LEFT_OUT: &[(&str, &str)] = &[
         "ok_forward_reference.py",
         "an annotation that raises NameError in CPython 3.13",
     ),
-    (
-        "ok_package_imports.py",
-        "an import of a module of the program",
-    ),
     ("ok_point_float.py", "spython.image, in slice 7"),
     ("ok_sequence_arguments.py", "spython.image, in slice 7"),
 ];

@@ -105,7 +105,7 @@ pub(super) fn sources<'db>(
     let imports = |loaded: &Loaded, path: &str, found: &[Source]| {
         let mut sources: Vec<Source> = Vec::new();
         for (_, alias, from) in Bindings::of(loaded.module.suite()).imports {
-            for name in imported_modules(alias, from) {
+            for name in imported_modules(&loaded.model, alias, from) {
                 let known = |source: &Source| source.name == name.as_str();
                 if found.iter().chain(&sources).any(known) {
                     continue;
@@ -134,18 +134,31 @@ pub(super) fn sources<'db>(
     Ok(found)
 }
 
-/// The module that `from` names, and `None` for a relative import.
-fn from_module(from: &ast::StmtImportFrom) -> Option<&str> {
-    let module = from.module.as_ref()?;
-    (from.level == 0).then_some(module.as_str())
+/// The file of `model`, as the file of an import.
+fn importing_file<'db>(model: &SemanticModel<'db>) -> ImportingFile<'db> {
+    let db = model.db();
+    ImportingFile::ResolverFile(db.program_file(model.file()).resolver_file(db))
 }
 
-/// The modules that `alias` may load, in the statement `from` for a `from`
-/// import, each one after the package that it is in. None of them is a
-/// module of the library.
-fn imported_modules(alias: &ast::Alias, from: Option<&ast::StmtImportFrom>) -> Vec<ModuleName> {
-    let module = from.map_or(Some(alias.name.as_str()), from_module);
-    let Some(module) = module.and_then(ModuleName::new) else {
+/// The full name of the module that `from`, in the file of `model`, imports
+/// from. `None` for a relative import with no package to start from.
+fn from_module(model: &SemanticModel, from: &ast::StmtImportFrom) -> Option<ModuleName> {
+    ModuleName::from_import_statement(model.db(), importing_file(model), from).ok()
+}
+
+/// The modules that `alias`, in the file of `model`, may load, in the
+/// statement `from` for a `from` import, each one after the package that it
+/// is in. None of them is a module of the library.
+fn imported_modules(
+    model: &SemanticModel,
+    alias: &ast::Alias,
+    from: Option<&ast::StmtImportFrom>,
+) -> Vec<ModuleName> {
+    let module = match from {
+        Some(from) => from_module(model, from),
+        None => ModuleName::new(&alias.name),
+    };
+    let Some(module) = module else {
         return Vec::new();
     };
     if is_library(&module) {
@@ -172,9 +185,7 @@ fn module_source(
     model: &SemanticModel,
     (name, alias): (&ModuleName, &ast::Alias),
 ) -> Result<Option<(File, String)>, Error> {
-    let program_file = db.program_file(model.file());
-    let importing = ImportingFile::ResolverFile(program_file.resolver_file(db));
-    let Some(module) = resolve_module(db, importing, name) else {
+    let Some(module) = resolve_module(db, importing_file(model), name) else {
         return Ok(None);
     };
     // Only a namespace package has no search path.
@@ -351,10 +362,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         from: Option<&ast::StmtImportFrom>,
         modules: &[(&'a Unit<'a, 'db>, Bindings<'a>)],
     ) -> Result<Imported, Error> {
-        let mut next = (alias, from);
+        let mut next = (self.unit.get(), alias, from);
         let mut seen = Vec::new();
         loop {
-            let (found, from) = next;
+            let (unit, found, from) = next;
             let name = found.name.as_str();
             let Some(from) = from else {
                 // `import a.b` binds `a`.
@@ -374,10 +385,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     )),
                 };
             };
-            let Some(module) = self.source_of(from) else {
-                return match from_module(from) {
+            let Some(module) = self.source_of(unit, from) else {
+                return match from_module(unit.model, from) {
                     Some(module) if seen.is_empty() => Ok(Imported::Library {
-                        module: module.to_owned(),
+                        module: module.as_str().to_owned(),
                         member: Some(name.to_owned()),
                     }),
                     None if seen.is_empty() => Err(unsupported(from, "an import from this module")),
@@ -400,9 +411,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ));
             }
             seen.push((module, name));
-            let (_, bindings) = modules.get(module.index()).expect("a module");
+            let (unit, bindings) = modules.get(module.index()).expect("a module");
             match bindings.imports.iter().find(|(bound, ..)| *bound == name) {
-                Some((_, alias, from)) => next = (alias, *from),
+                Some((_, alias, from)) => next = (*unit, alias, *from),
                 None => {
                     return Ok(Imported::Name {
                         module,
@@ -413,9 +424,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
-    /// The module of the program that `from` imports from.
-    pub(super) fn source_of(&self, from: &ast::StmtImportFrom) -> Option<ModuleId> {
-        self.program_module(from_module(from)?)
+    /// The module of the program that `from`, in the file `unit`, imports
+    /// from.
+    pub(super) fn source_of(
+        &self,
+        unit: &Unit<'a, 'db>,
+        from: &ast::StmtImportFrom,
+    ) -> Option<ModuleId> {
+        self.program_module(&from_module(unit.model, from)?)
     }
 
     /// Declares what `name`, which `alias` imports, takes from another
