@@ -5574,6 +5574,341 @@ O `/simplify` da rodada passou as linhas ASCII do traceback para um byte
 por caractere e juntou as posições iguais do código. O nível 0 ficou com
 31825, 32984 e 15526 bytes, e o corpus com 1722170.
 
+### As funções com `yield`
+
+O item compila a função com `yield`, o `yield from`, o `return` num
+gerador e a expressão geradora como valor. O desenho parte da seção
+"Geradores, para o fim" e troca a máquina de estados plana por uma
+reentrada estruturada.
+
+O pygments 2.20 tem 195 funções geradoras, com 502 `yield` e 77 `yield
+from`. Todos são comandos, e nenhum usa o valor. Nenhum está num `with`
+nem num `try` com `finally`. São 15 no corpo de um `try`, 2 num `except`
+e 1 no `else` de um `try`. Os 19 `return` não têm valor. Nenhum gerador recebe
+`send`, `throw` ou `close`, e o `lines.send` de `sql.py` é o método de
+uma classe de lá.
+
+#### O objeto
+
+O módulo `iterators.py` ganha uma classe só, `Generator[T](Iter[T])`,
+para todas as funções geradoras. Uma classe por função daria 195 braços
+ao despacho do `next()` no pygments. Os campos são estes:
+
+- `resume`, a função que roda o corpo até o próximo `yield`, um
+  `Callable[[Iter[T]], bool]`, cujo corpo converte o parâmetro para
+  `Generator`. Um campo com o tipo da própria classe num `Callable` faz o
+  `prelude_class_of` chamar a si mesmo sem fim;
+- `state`, que é 0 antes do começo, `k` no `yield` de número `k`, -1 no
+  fim e -2 enquanto o corpo roda;
+- `item`, o valor do último `yield`, que o `next()` tira do objeto;
+- `result`, o valor do `return`, como um valor uniforme;
+- `frame`, a struct dos locais, um `object` que só o emissor lê;
+- `delegated`, que um `yield from` liga, como diz a seção dele;
+- `name`, o nome qualificado, para `<generator object o.<locals>.i at
+  0x...>`. O `type_name` é `generator`, também na expressão geradora.
+
+O `Program` guarda o id da classe e os campos que o emissor usa, como o
+`raising` faz com as exceções.
+
+O `next()` trata os três casos. Com `state` -1 ele dá `False`, e com -2
+ele lança `ValueError: generator already executing`. Nos outros ele
+chama `resume` dentro de um `try`. Uma exceção põe `state` em -1 e
+segue, e um `StopIteration` vira o `RuntimeError: generator raised
+StopIteration`, com ele como causa. O `try` fica fora do quadro do
+gerador, e assim o traceback do `RuntimeError` não tem esse quadro, como
+no CPython. O `__next__` lança `StopIteration(result)` no primeiro fim e
+`StopIteration()` nos seguintes. Quem vê o fim tira o `result` do
+objeto, e depois de um `list(a)` o `next(a)` lança `StopIteration()`. Um
+`result` que é uma tupla é um argumento só, e `None` não é argumento.
+
+#### A função
+
+A função geradora vira duas. A primeira tem os parâmetros e o tipo do
+`def`, e só cria o objeto. As chamadas, os métodos, os defaults, os
+decoradores aceitos e a função como valor continuam iguais, porque para
+eles ela é uma função comum que devolve um `Iterator[T]`. A segunda é o
+corpo, o código de uma closure que captura o valor de cada parâmetro e
+as células de fora. O corpo começa por copiar os parâmetros capturados
+para as variáveis dele, e um parâmetro numa célula ganha a célula ali.
+
+O local 0 do corpo é o gerador, e os parâmetros copiados vêm depois
+dele. A cópia de uma função com `*args` lê cada item pelo número do
+parâmetro, em `items`, em `rest_tuple` e no `for_items`, e essas
+leituras passam por uma tabela do `Scope`. O corpo devolve `bool`, e o
+`def_body` não exige dele um `return` no fim. A AST decide se a função é
+um gerador, porque `return; yield` e `if False: yield` também fazem um.
+
+O corpo tem o quadro com o nome do `def` no traceback e conta na
+profundidade a cada retomada. No CPython, `r(998)` é o limite do `yield
+from` recursivo, do `for` recursivo e da chamada comum. O
+`RecursionError` da criação termina na linha de quem chama, sem o quadro
+do gerador. O da retomada sai antes da descida, e assim um `except
+RecursionError` em volta do `yield` não roda, e o gerador termina.
+
+#### A reentrada
+
+A IR ganha o `Stmt::Yield(Expr)`. O emissor numera os `yield` do corpo e
+sabe quais números estão dentro de cada comando. Na retomada, o estado
+vai para um local `resume`, e cada sequência de comandos pula para o
+comando que contém o número:
+
+- uma lista de comandos abre um bloco por comando com `yield` e escolhe
+  o bloco com um `br_table`;
+- o `If` e o `Switch` escolhem o braço pelo número, sem avaliar o teste;
+- o `While` e o `ForRange` entram pelo começo do laço e pulam o teste. O
+  `ForRange` pula também o `start`, o `stop`, o `step` e o teste do zero.
+  Um `yield` no `else` do laço pula o laço;
+- o `Try` e o `Bound` abrem o `try_table` de novo e descem no corpo. Um
+  `yield` no handler pula o corpo e entra num bloco que começa depois do
+  `catch`, com a exceção no local salvo. Um no `else` sai do
+  `try_table` antes.
+
+Os locais voltam da struct no ponto do `yield`, que é quem sabe a lista,
+e a entrada num handler não toca no global da exceção tratada antes
+disso. No `yield`, `resume` volta a 0 e o corpo segue como numa função
+comum. Um comando sem `yield` dentro não muda. O `break`, o `continue`,
+o `return` e os `Exit` ficam como estão, porque os blocos do wasm são os
+mesmos. A máquina plana do regenerator teria de refazer o `try`, o
+`Bound` e as saídas sobre estados.
+
+O `yield` não é uma saída. Ele guarda o item e os locais, põe o número
+em `state`, devolve a profundidade e retorna `True`, sem rodar os
+`Exit`. Um `yield` é sempre um comando, e assim a pilha de operandos do
+wasm está vazia nele.
+
+#### Os locais
+
+Os locais que um `yield` guarda saem do `FuncState`, que é quem os cria:
+todos os `local` criados até ali e os `temp` em uso. Um `temp` livre não
+tem valor vivo. Isso cobre as variáveis da IR, as flags, as células, o
+contador do `ForRange` e as exceções dos handlers, sem uma análise.
+Ficam de fora:
+
+- o local do site e o do objeto;
+- o `value` de uma variável numa célula, que só o começo da função lê.
+  As células nascem só no estado 0;
+- o `top` do `OpenTry`, a pilha dos `repr` que rodam. Cada reentrada a lê
+  de novo do global. Um gerador que entra num `try` durante um
+  `__repr__`, e lança depois dele, poria a pilha velha de volta, e o
+  `print` seguinte escreveria `[...]` para uma lista comum.
+
+Todo `hold` da lowering cria uma variável da IR, e uma função grande
+pode passar de 100 locais. O commit 5 mede o `get_tokens_unprocessed` do
+`RegexLexer` do pygments, adaptado aos tipos. Se ele ficar mais lento
+que o CPython, sai da struct a variável escondida que só um comando sem
+`yield` usa.
+
+A struct dos locais é um tipo por função, com todo campo mutável e toda
+referência aceitando null. O `ModuleState` passa a guardar os tipos numa
+lista, que o `finish` escreve, e assim reserva o índice do tipo antes do
+corpo e o define no fim. Um tipo fora de um grupo `rec` só pode citar
+tipos anteriores, e um assert confere isso. O primeiro `yield` cria a
+struct, e os seguintes a reusam. O fim do gerador solta a struct, e os
+objetos que ela aponta.
+
+#### A exceção tratada
+
+No CPython, um gerador fora de um `except` vê a exceção que quem o
+retomou trata, e dentro de um `except` vê a dele. O CPython 3.13 dá este
+resultado a um `try` que começou sob um `ValueError` de fora e terminou
+sem ele:
+
+```python
+def g():
+    try:
+        yield 1
+        raise KeyError("k")
+    except KeyError:
+        pass
+    print(sys.exception())    # None, e não o ValueError do primeiro next
+```
+
+O `try_` do emissor guarda a exceção tratada no começo do `try` e a
+restaura na saída, o que daria o `ValueError`. Num `Stmt::Try` com um
+`yield` dentro, a saída restaura outra coisa, que a posição do `try`
+decide. Um `Try` ou um `Finally` sem `yield` dentro não para no meio e
+continua com o valor do começo dele, o que cobre um `try` na limpeza de
+um `finally`. Dentro de um handler é a exceção desse handler, e fora é o
+local `outer`. Cada retomada lê o global da exceção tratada para `outer`
+e, com o `yield` dentro de um handler, põe nele a exceção do handler.
+Cada `yield` põe `outer` de volta no global.
+
+#### O `yield from` e o `return`
+
+O `yield from e` como comando vira o laço que o `for` sobre `e` faz, com
+um `yield` de cada item e com o site do `yield from`. As duas formas
+diferem quando o gerador de fora é abandonado, porque o CPython fecha o
+iterador de dentro:
+
+```python
+def wrap(it: Iterator[int]) -> Iterator[int]:
+    yield from it
+
+g = src()                  # dá 1, 2 e 3
+for x in wrap(g):
+    break
+print(list(g))             # [], e [2, 3] com um for no lugar do yield from
+```
+
+O compilador não sabe se o gerador de fora morreu. Por isso o `yield
+from` liga o `delegated` do gerador de dentro e o avança por um método
+próprio. O `next()` de qualquer outro sobre um gerador com `delegated`
+ligado e ainda não terminado para o programa com o erro de limite, e um
+segundo `yield from` sobre ele também. Uma recusa estática perderia os
+`yield from tokens` do pygments.
+
+O CPython também chama o `close` de um iterador do programa. O
+compilador recusa o `yield from` quando o iterador pode ser de uma
+classe do programa com `__next__` e com um atributo `close` ou um
+`__getattr__`. Um operando de tipo `Iterator`, `Iterable` ou `Protocol`
+pode ser de qualquer uma delas.
+
+O `x = yield from g()` tira o `result` do gerador no fim. O checker
+aceita o valor quando o tipo de `g()` é `Generator[Y, S, R]`. Um gerador
+que já tinha terminado dá `None`, e com um `R` sem `None` o programa
+para com o erro de limite. Um `StopIteration` de outro iterador também
+pode trazer um valor, e por isso o compilador só aceita o valor sobre um
+`Generator`.
+
+O `Generator[Y, S, R]` do `typing` vira um `Kind` novo dos tipos
+estruturais, que só a classe `Generator[T]` satisfaz. Ele passa onde um
+`Iterator` ou um `Iterable` passa.
+
+#### A expressão geradora
+
+A expressão geradora como valor usa a mesma classe. O corpo é uma função
+`<genexpr>` que captura em `.0` o iterador do primeiro iterável, que o
+código em volta cria na hora, como o `GET_ITER` do CPython 3.13. Um nome
+de uma função em volta vai pela célula, como num `lambda`.
+
+Um nome de uma compreensão em volta não tem célula hoje. Um
+`Stmt::NewCell` dá uma célula nova à variável no começo de cada
+compreensão, e a expressão geradora e o `lambda` passam a capturá-la. No
+topo do módulo essa variável é um global escondido, que também ganha a
+célula, e o `Captured` ganha uma forma para ela. Sem isso, `[sum(x * y
+for y in ys) for x in xs]` no topo deixaria de compilar.
+
+O consumidor que recebe a expressão geradora na hora passa a receber o
+gerador, e o `Consume`, a cópia dos nomes, as partes do primeiro
+iterável na tabela `substitutes`, que tem outros usos e fica, e as
+recusas de `set.rs`, de `math.rs` e do `any` de objetos saem. O commit
+mede o `sum`, o `any` e o `join` sobre 10^7 itens, e um milhão de `sum`
+de três itens, no V8 e no CPython. Se um deles ficar mais lento que o
+CPython, o caminho de hoje fica para os tipos que ele já aceita, e só as
+recusas passam ao gerador.
+
+#### O que fica recusado
+
+O CPython lança um `GeneratorExit` no `yield` parado quando libera um
+gerador abandonado, e o WasmGC não avisa quando um objeto morre. O
+compilador recusa o `yield` e o `yield from` onde isso rodaria código do
+programa:
+
+- em qualquer parte de um `try` com `finally`, e dentro de um `with`;
+- no corpo de um `try` com `except:`, `except BaseException` ou `except
+  GeneratorExit`;
+- no corpo de um `try` com um `except` cuja classe não seja um builtin
+  ou uma classe do programa cujo nome só o `class` ou o `import` liga. A
+  busca do handler avalia a expressão, e um nome sem valor escreve
+  `Exception ignored in`. O `yield` testa a flag da classe do programa e
+  para com o erro de limite quando ela não tem valor;
+- no handler de um `except E as e` com `e` global, `nonlocal` ou capturado
+  por outra função, porque o CPython apaga o `e`.
+
+As regras olham cada classe de uma tupla de classes. O `else` e os
+handlers de um `try` estão fora do corpo dele, e o `yield` ali só olha
+os `try` de fora.
+
+Ficam fora do item, com um diagnóstico:
+
+- `send`, `throw` e `close`, e o `yield` como valor, que sem o `send`
+  sempre dá `None`;
+- os atributos `gi_*`, e o `isinstance` com `Generator`;
+- `async`, e o `yield` num `lambda`;
+- o `contextlib`, que o checker não deixa importar.
+
+#### As medidas
+
+A sondagem tem um gerador com dois laços, escrito em WAT na forma deste
+plano, e um laço que soma os itens, no V8 15.0. O CPython 3.13 leva 26,7
+ns por item.
+
+| Locais a mais | sem `try` no `next` | com `try` no `next` |
+|---|---|---|
+| 0 | 3,2 ns | 4,3 ns |
+| 10 | 6,4 ns | 7,5 ns |
+| 40 | 15,6 ns | 16,0 ns |
+
+O `try` no `next` custa cerca de 1 ns. Guardar todos os locais fica
+abaixo do CPython até nos 40, e o item não faz análise de vida. O commit
+5 repete a medida com o código do compilador. O portão de tamanho é o de
+sempre, sobre 31825, 32984 e 15526 bytes no nível 0 e 1722170 no corpus.
+
+#### Os testes
+
+Os testes vão em `compiler/tests/run/generators.rs`, contra o CPython:
+
+- um `yield` em cada comando composto, no `else` do laço e do `try`, e em
+  dois níveis de cada par de comandos, por um gerador de programas que
+  compara a saída com o CPython;
+- `break`, `continue` e `return` depois de uma retomada, em laços
+  aninhados e dentro de um `try`;
+- um parâmetro reatribuído, um numa célula, uma variável com flag, um
+  `del`, um `def` interno e um `nonlocal` dentro do gerador;
+- um item `int`, `float`, `bool`, `None`, tupla, união e objeto;
+- dois objetos da mesma função ao mesmo tempo, e um gerador recursivo no
+  limite de 998 e além;
+- a exceção tratada nos três casos da sondagem, com o contexto impresso;
+- um gerador que lança, um terminado, um que chama `next` em si mesmo, e
+  a PEP 479, com os tracebacks;
+- `return` com valor, com tupla e com `None`, no primeiro fim e no
+  segundo;
+- um método gerador, um `__iter__` gerador, um override, um gerador num
+  `Protocol` e num módulo importado;
+- `zip`, `enumerate`, `map`, `in`, `*xs`, o desempacotamento e o `join`
+  sobre geradores, e um `for` com `break` que continua depois;
+- um `yield` que nunca roda, e o `result` depois de um `list`;
+- o gerador de dentro de um `yield from` abandonado, que para, e depois de
+  um `yield from` que terminou;
+- um `try` na limpeza de um `finally` depois de um `yield`, com o contexto
+  impresso, e um `try` aberto durante um `__repr__`;
+- `xs += g()` e `xs.extend(g())` com um gerador que lê `len(xs)`;
+- a expressão geradora guardada, com um nome que muda depois, e numa
+  compreensão;
+- cada recusa.
+
+#### Os commits
+
+1. `compiler: extend a list by += with any iterable`. Hoje `xs +=
+   range(3)` e `xs += map(f, ys)` lançam um `TypeError` que o CPython não
+   lança. O `extend` ganha os mesmos tipos, item por item.
+2. `compiler: reserve the index of a type of the module`.
+3. `compiler: lower a function with yield`, com o `Stmt::Yield`, a
+   `Generator[T]`, as listas de comandos, o `If`, o `Switch` e os laços. O
+   `yield` em qualquer parte de um `try` ou de um `with`, o `yield from` e
+   o `return` com valor continuam recusados.
+4. `compiler: lower yield in a try`, com `outer`, o `top` do `OpenTry` e
+   as recusas do `GeneratorExit`.
+5. `compiler: test yield in every pair of statements`, com as medidas.
+6. `compiler: lower yield from`, com o `delegated` e a recusa do `close`.
+7. `compiler: lower a return with a value in a generator`, com o `Kind`
+   do `Generator` e o `x = yield from g()`.
+8. `compiler: give a comprehension variable a new cell`.
+9. `compiler: lower a generator expression as a value`.
+10. `compiler: give the consumers the generator`, conforme a medida.
+11. `docs: record what the implementation of yield changed`.
+
+#### O que a revisão mudou
+
+Dois revisores leram a primeira versão, um contra o CPython e um contra
+o código. Da semântica vieram o `delegated`, a recusa do `close`, a do
+`e` que outro código vê, o teste da flag da classe do `except`, o
+`result` que sai com o fim, o `yield` que nunca roda e o `xs +=
+range(3)`, que já diverge hoje. Do código vieram o tipo do `resume`, o
+`top` do `OpenTry`, a célula de um global escondido, os números dos
+parâmetros no corpo, o que a struct não guarda e o que o commit 3
+recusa. Os dois acharam que a regra do `outer` só vale para um `try` com
+`yield` dentro.
 ## Testes
 
 - Cada parte traz os testes do que compila, em `compiler/tests/run/`, com
@@ -5651,6 +5986,9 @@ por caractere e juntou as posições iguais do código. O nível 0 ficou com
   parentes que as sondas não acharam, e cada um pede uma mudança no fork.
 
 ## Geradores, para o fim
+
+O plano do item está na seção "As funções com `yield`", que substitui o
+desenho desta. Esta fica como registro da primeira análise.
 
 O usuário deixou a função com `yield` para o fim do plano do backend, em
 13/nov/2026. A fatia 7 não a compila, e a parte 7k dá o diagnóstico. A

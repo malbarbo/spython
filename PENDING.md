@@ -7,11 +7,10 @@ against the tree on 2026-11-27, at the commit that edits this line.
 
 ## Next
 
-- **Slice 7j, the modules of the program**
-  (`docs/pt-br/plano-fatia-7-linguagem.md`, "Os itens 51 a 54"): items 51
-  to 54 come next, in the order of the pygments of "O que a fatia
-  entrega". The functions with `yield` and the rest of the slice come
-  after them.
+- **The functions with `yield`** (`docs/pt-br/plano-fatia-7-linguagem.md`,
+  "As funções com `yield`"): the plan is reviewed and has 11 commits. The
+  rest of slice 7 comes after them, in the order of "O que a fatia
+  entrega".
 - **Slice 7b, tuples**: items 14 to 18 are done. The probe S2 of the plan
   still has to measure a tuple of a fixed length against a
   `tuple[T, ...]`. A union of tuples, as `t: tuple[int, str] |
