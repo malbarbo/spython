@@ -35,6 +35,7 @@ mod loops;
 mod math;
 mod measure;
 mod memory;
+mod module_names;
 mod modules;
 mod name_error;
 mod named_tuple;

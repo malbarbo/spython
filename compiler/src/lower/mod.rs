@@ -23,6 +23,7 @@ mod init;
 mod iterators;
 mod late;
 mod math;
+mod module_names;
 mod name_error;
 mod percent;
 mod prelude;
@@ -1228,6 +1229,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         for (unit, _) in &modules {
             unit.name_file(private::check_names(unit.suite))?;
+            unit.name_file(module_names::check(unit.suite))?;
         }
         each(&mut |bindings| {
             for (name, alias, from) in &bindings.imports {
