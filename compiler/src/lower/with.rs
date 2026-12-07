@@ -126,7 +126,7 @@ impl<'a> Lowering<'a, '_> {
         // `except BaseException` leaves out an exception of the limits of
         // spython.
         let handler = vec![Stmt::If {
-            cond: self.instance_of_class(base, None),
+            cond: self.instance_of_class(base),
             then: handler,
             else_: vec![Stmt::Reraise],
         }];

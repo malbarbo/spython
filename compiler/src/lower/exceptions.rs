@@ -12,7 +12,7 @@ use super::{HeldNode, Lowering, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{
-    Binding, Check, ClassId, Expr, FuncId, Link, LogicOp, Place, Raising, Rep, Site, Stmt, VarId,
+    Binding, ClassId, Expr, FuncId, Link, LogicOp, Place, Raising, Rep, Site, Stmt, VarId,
 };
 
 impl<'a> Lowering<'a, '_> {
@@ -220,10 +220,9 @@ impl<'a> Lowering<'a, '_> {
             let ast::ExceptHandler::ExceptHandler(handler) = handler;
             let test = match handler.type_.as_deref() {
                 Some(type_) => self.except_test(type_)?,
-                None => self.instance_of_class(
-                    self.prelude_class_named("exceptions", "BaseException"),
-                    None,
-                ),
+                None => {
+                    self.instance_of_class(self.prelude_class_named("exceptions", "BaseException"))
+                }
             };
             let body = self.handler_body(&handler.body)?;
             let then = match &handler.name {
@@ -282,54 +281,47 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// Whether the exception of the handler is an object of a class of
-    /// `type_`, a name of a class or a tuple of them.
+    /// `type_`, the read of a class or a tuple of them. The reads run
+    /// before the first test.
     fn except_test(&self, type_: &ast::Expr) -> Result<Expr, Error> {
         let names = match type_ {
             ast::Expr::Tuple(tuple) => tuple.elts.iter().collect(),
             _ => vec![type_],
         };
         let mut tests = Vec::new();
+        let mut reads = Vec::new();
         for class in names {
             let refused = || unsupported(class, "an except of this class");
-            let ast::Expr::Name(name) = class else {
-                return Err(refused());
-            };
             let Some(Shape::Class(id)) = expr_shape(self.model(), class) else {
                 return Err(refused());
             };
-            let (target, check) = match self.exception_copy(&id) {
-                Some(copy) => (copy, None),
+            let target = match self.exception_copy(&id) {
+                Some(copy) if class.is_name_expr() => copy,
+                Some(_) => return Err(refused()),
                 None => {
-                    let target = self
-                        .class_named(name)
+                    let target = (self.class_named(class))
                         .filter(|target| self.is_program_exception(*target))
                         .ok_or_else(refused)?;
-                    let check = self
-                        .global_check(name)?
-                        .map(|check| (Binding::Class(target), check));
-                    (target, check)
+                    reads.push((class, target));
+                    target
                 }
             };
-            tests.push(self.instance_of_class(target, check));
+            tests.push(self.instance_of_class(target));
         }
-        Ok(tests
-            .into_iter()
+        let test = (tests.into_iter())
             .reduce(|any, test| Expr::logic(LogicOp::Or, any, test))
-            .expect("an except with a class"))
+            .expect("an except with a class");
+        (reads.into_iter().rev()).try_fold(test, |test, (class, target)| {
+            self.after(Binding::Class(target), class, test)
+        })
     }
 
-    /// Whether the exception of the handler is an object of `class`. A read
-    /// of the class before its `class` statement raises the error of
-    /// `check`.
-    pub(super) fn instance_of_class(
-        &self,
-        class: ClassId,
-        check: Option<(Binding, Check)>,
-    ) -> Expr {
+    /// Whether the exception of the handler is an object of `class`.
+    pub(super) fn instance_of_class(&self, class: ClassId) -> Expr {
         Expr::IsInstance {
             value: Box::new(Expr::Caught(self.raisable())),
             rep: Some(Rep::Object(class)),
-            check,
+            check: None,
         }
     }
 

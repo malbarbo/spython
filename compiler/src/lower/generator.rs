@@ -240,7 +240,7 @@ impl Lowering<'_, '_> {
             site,
         });
         let handler = vec![Stmt::If {
-            cond: self.instance_of_class(stop, None),
+            cond: self.instance_of_class(stop),
             then: raise,
             else_: vec![Stmt::Reraise],
         }];

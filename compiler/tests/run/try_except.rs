@@ -988,3 +988,30 @@ fn a_doctest_of_a_bare_raise_compares_the_last_line() {
         "},
     );
 }
+
+#[test]
+fn an_except_reads_each_class_before_the_first_test() {
+    same_as_cpython(
+        "an_except_reads_each_class_before_the_first_test",
+        indoc! {"
+            def f() -> None:
+                try:
+                    raise ValueError('q')
+                except (ValueError, A) as e:
+                    print('caught', e)
+
+
+            try:
+                f()
+            except NameError as e:
+                print(e)
+
+
+            class A(Exception):
+                pass
+
+
+            f()
+        "},
+    );
+}
