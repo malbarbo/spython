@@ -12,6 +12,7 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 use super::class::Kind;
 use super::{Lowering, Unit, unsupported};
 use crate::Error;
+use crate::ir::ClassId;
 
 /// Refuses a private name in the code of a class of `suite`, as a variable,
 /// a parameter, an import or the name of a keyword argument. The name of an
@@ -83,6 +84,9 @@ fn own_names(def: &ast::StmtClassDef) -> Vec<(&str, TextRange)> {
     names
 }
 
+/// The private names of the attributes of each class that has one.
+type OwnNames<'a> = HashMap<ClassId, Vec<(&'a str, TextRange)>>;
+
 /// The targets of `stmt`, an assignment, and none for another statement.
 fn targets(stmt: &ast::Stmt) -> &[ast::Expr] {
     match stmt {
@@ -90,6 +94,26 @@ fn targets(stmt: &ast::Stmt) -> &[ast::Expr] {
         ast::Stmt::AnnAssign(node) => std::slice::from_ref(&*node.target),
         _ => &[],
     }
+}
+
+/// Visits the decorators, the name and the bases of `def`, which belong to
+/// the code around the class.
+fn visit_head<'a>(visitor: &mut impl SourceOrderVisitor<'a>, def: &'a ast::StmtClassDef) {
+    for decorator in &def.decorator_list {
+        visitor.visit_decorator(decorator);
+    }
+    visitor.visit_identifier(&def.name);
+    if let Some(arguments) = &def.arguments {
+        visitor.visit_arguments(arguments);
+    }
+}
+
+/// Visits the type parameters and the body of `def`.
+fn visit_inside<'a>(visitor: &mut impl SourceOrderVisitor<'a>, def: &'a ast::StmtClassDef) {
+    if let Some(params) = &def.type_params {
+        visitor.visit_type_params(params);
+    }
+    visitor.visit_body(&def.body);
 }
 
 /// The private attributes of some code.
@@ -126,15 +150,9 @@ impl<'a> SourceOrderVisitor<'a> for Attributes<'a> {
             return;
         };
         self.classes.push(def);
-        for decorator in &def.decorator_list {
-            self.visit_decorator(decorator);
-        }
-        self.visit_identifier(&def.name);
-        if let Some(arguments) = &def.arguments {
-            self.visit_arguments(arguments);
-        }
+        visit_head(self, def);
         let outer = self.class.replace(def);
-        self.visit_body(&def.body);
+        visit_inside(self, def);
         self.class = outer;
     }
 
@@ -172,15 +190,30 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .map(|unit| (*unit, Attributes::of(unit.suite)))
             .collect();
         let mut changed = HashSet::new();
+        let mut owned = OwnNames::new();
+        let mut classes = Vec::new();
         for (unit, attributes) in &code {
             for def in &attributes.classes {
                 let names = own_names(def);
+                let Some((_, first)) = names.first() else {
+                    continue;
+                };
                 changed.extend(names.iter().map(|(name, _)| mangled(&def.name, name)));
-                unit.name_file(self.check_own(def, &names))?;
+                // A `Protocol` and a `TypedDict` have no class of their own.
+                let class = (self.class_of(def)).map_err(|_| {
+                    unsupported(first, "a private name in this class").in_file(unit.path)
+                })?;
+                owned.insert(class, names);
+                classes.push((*unit, *def, class));
             }
+        }
+        for (unit, def, class) in classes {
+            unit.name_file(self.check_own(def, class, &owned))?;
+        }
+        for (unit, attributes) in &code {
             self.in_unit(unit, || {
                 (attributes.reads.iter())
-                    .try_for_each(|(class, attr)| self.check_read(*class, attr))
+                    .try_for_each(|(class, attr)| self.check_read(*class, attr, &owned))
             })?;
         }
         for (unit, attributes) in &code {
@@ -194,19 +227,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(())
     }
 
-    /// Checks `names`, the private names of the attributes of `def`.
-    fn check_own(&self, def: &ast::StmtClassDef, names: &[(&str, TextRange)]) -> Result<(), Error> {
-        let Some((_, first)) = names.first() else {
-            return Ok(());
-        };
+    /// Checks the private names of the attributes of `class`, the class of
+    /// `def`, where `owned` has the names of every class.
+    fn check_own(
+        &self,
+        def: &ast::StmtClassDef,
+        class: ClassId,
+        owned: &OwnNames,
+    ) -> Result<(), Error> {
         let classes = self.classes.borrow();
-        let class = (self.all_classes()).find(|class| {
-            (classes.get(*class).statement).is_some_and(|own| std::ptr::eq(own, def))
-        });
-        // A `Protocol` and a `TypedDict` have no class of their own.
-        let Some(class) = class else {
-            return Err(unsupported(first, "a private name in this class"));
-        };
         // The name of a field or of a member is in the `repr` and in the
         // call of the class.
         let shown = (def.body.iter())
@@ -220,13 +249,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(target) = shown {
             return Err(unsupported(target, "a private name of a field or a member"));
         }
-        let mut inherited = HashSet::new();
-        for base in classes.chain(class).skip(1) {
-            if let Some(base) = classes.get(base).statement {
-                inherited.extend(own_names(base).into_iter().map(|(name, _)| name));
-            }
-        }
-        match names.iter().find(|(name, _)| inherited.contains(name)) {
+        let inherited: HashSet<_> = (classes.chain(class).skip(1))
+            .filter_map(|base| owned.get(&base))
+            .flatten()
+            .map(|(name, _)| name)
+            .collect();
+        let mut names = owned.get(&class).into_iter().flatten();
+        match names.find(|(name, _)| inherited.contains(name)) {
             Some((_, range)) => Err(unsupported(
                 range,
                 "a private name that a base of the class has too",
@@ -237,36 +266,32 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Checks `attr`, a private attribute in the code of `class`, or in the
     /// code outside the classes, where CPython keeps the name `__x`, which
-    /// only a module has.
+    /// only a module has. `owned` has the private names of every class.
     fn check_read(
         &self,
         class: Option<&ast::StmtClassDef>,
         attr: &ast::ExprAttribute,
+        owned: &OwnNames,
     ) -> Result<(), Error> {
         let shape = expr_shape(self.model(), &*attr.value);
         if class.is_none() && matches!(shape, Some(Shape::Module(_))) {
             return Ok(());
         }
-        let reads_own = |def: &ast::StmtClassDef| {
-            let object = match shape? {
-                Shape::Class(class) | Shape::SubclassOf(class) => {
-                    self.classes.borrow().ids.get(&class).copied()
-                }
-                shape => self.class_of_shape(&shape),
-            }?;
-            let classes = self.classes.borrow();
-            let owns = classes.chain(object).any(|class| {
-                (classes.get(class).statement).is_some_and(|own| std::ptr::eq(own, def))
-            });
-            (owns
-                && own_names(def)
-                    .iter()
-                    .any(|(name, _)| *name == attr.attr.as_str()))
-            .then_some(())
-        };
-        match class.and_then(reads_own) {
-            Some(()) => Ok(()),
-            None => Err(unsupported(attr, "a private attribute of another class")),
+        let object = shape.and_then(|shape| match shape {
+            Shape::Class(class) | Shape::SubclassOf(class) => {
+                self.classes.borrow().ids.get(&class).copied()
+            }
+            shape => self.class_of_shape(&shape),
+        });
+        let class = class.and_then(|def| self.class_of(def).ok());
+        let reads_own = object.zip(class).is_some_and(|(object, class)| {
+            self.descends(object, class)
+                && (owned.get(&class).into_iter().flatten())
+                    .any(|(name, _)| *name == attr.attr.as_str())
+        });
+        match reads_own {
+            true => Ok(()),
+            false => Err(unsupported(attr, "a private attribute of another class")),
         }
     }
 }
@@ -306,23 +331,12 @@ impl<'a> SourceOrderVisitor<'a> for Names {
             source_order::walk_stmt(self, stmt);
             return;
         };
-        // The decorators, the name and the bases belong to the code around
-        // the class.
-        for decorator in &def.decorator_list {
-            self.visit_decorator(decorator);
-        }
-        self.visit_identifier(&def.name);
-        if let Some(arguments) = &def.arguments {
-            self.visit_arguments(arguments);
-        }
+        visit_head(self, def);
         let outer = std::mem::replace(&mut self.in_class, true);
-        if let Some(params) = &def.type_params {
-            self.visit_type_params(params);
-        }
         for stmt in &def.body {
             self.add_members(stmt);
         }
-        self.visit_body(&def.body);
+        visit_inside(self, def);
         self.in_class = outer;
     }
 
