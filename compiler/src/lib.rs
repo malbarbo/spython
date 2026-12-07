@@ -144,7 +144,8 @@ pub struct Example {
 /// The module that runs the doctests of the program of `main`, as the
 /// `test` command of spython runs them. The file has a function for each of
 /// `docstrings`. `copies` holds the variables of the module where the file
-/// copies a name of the module for the examples. With `verbose`, the report has the examples that pass too.
+/// copies a name of the module for the examples. With `verbose`, the report
+/// has the examples that pass too.
 pub fn compile_tests(
     db: &dyn Db,
     main: MainFile,

@@ -91,9 +91,9 @@ impl Lowering<'_, '_> {
         Some((imported, module, member))
     }
 
-    /// The module of the library of the import that binds `name`, and the name in the
-    /// module that `name` reads, or `name.attr` with `attr`. `None` when
-    /// they read no name of a module.
+    /// The module of the library of the import that binds `name`, and the
+    /// name in the module that `name` reads, or `name.attr` with `attr`.
+    /// `None` when they read no name of a module.
     pub(super) fn import_member(&self, name: &str, attr: Option<&str>) -> Option<(String, String)> {
         let (_, Imported::Library { module, member }) = self.import_of(name)? else {
             return None;

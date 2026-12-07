@@ -243,8 +243,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The module of the program named `name`, which an import loads.
     pub(super) fn program_module(&self, name: &str) -> Option<ModuleId> {
-        let units = self.units.iter().skip(1);
-        let unit = units.into_iter().find(|unit| unit.name() == name)?;
+        let unit = (self.units.iter().skip(1)).find(|unit| unit.name() == name)?;
         Some(unit.names.borrow().module)
     }
 
@@ -901,10 +900,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// `value`, the read `expr` of a variable of a module, or of a variable
     /// that an import gives the value of one, or the import itself, as a
-    /// value of the type that the checker gives `expr`. The checker sees the value at the end of
-    /// the code of the module, and the program may read another one in a
-    /// cycle of imports, or after a function of the module assigns the
-    /// variable.
+    /// value of the type that the checker gives `expr`. The checker sees the
+    /// value at the end of the code of the module, and the program may read
+    /// another one in a cycle of imports, or after a function of the module
+    /// assigns the variable.
     pub(super) fn checked_variable<N: HasType + Ranged>(
         &self,
         expr: &N,

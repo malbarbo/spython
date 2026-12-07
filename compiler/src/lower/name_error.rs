@@ -654,7 +654,7 @@ fn found(steps: &[Step]) -> bool {
     )
 }
 
-/// The search of the suggestion of a `NameError`.
+/// The search of the suggestion for a name without a value.
 #[derive(PartialEq, Eq, Hash)]
 pub(super) struct Suggestion {
     steps: Vec<Step>,

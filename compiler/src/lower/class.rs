@@ -582,7 +582,7 @@ pub(super) struct Declared<'a, 'db> {
     pub statement: Option<&'a ast::StmtClassDef>,
     /// The file of `statement`.
     pub unit: Option<&'a Unit<'a, 'db>>,
-    /// `true` when the program asks which globals got a value first.
+    /// As [`crate::ir::Var::ordered`].
     pub ordered: Option<ModuleId>,
     pub kind: Kind,
     /// The class that the class extends, of the program or of the prelude.

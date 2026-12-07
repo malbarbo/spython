@@ -709,7 +709,7 @@ struct Lowering<'a, 'db> {
     context_written: Cell<bool>,
     /// What [`Raising::hint`] tells the emitter.
     hint_call: Cell<Option<(FuncTypeId, FuncId)>>,
-    /// The function of each hint of a `NameError` that captures nothing.
+    /// The function of each hint that captures nothing.
     suggestions: RefCell<HashMap<Suggestion, FuncId>>,
     /// The objects whose identity the program asks for.
     identity: RefCell<Identity>,
@@ -779,11 +779,11 @@ struct Namespace {
     /// an `except` when the handler ends and the name of a `del`.
     unbound: HashSet<String>,
     /// The globals that hold a type, as `A | B`, a `NewType`, a protocol or
-    /// the alias of a `type` statement, which the program reads in an annotation and
-    /// in a call of a `NewType` alone. Each one is a variable of `bool`
-    /// whose value no code reads, which tells whether the module assigned
-    /// the global. The value is `true` for a `TypedDict`, whose call makes
-    /// a `dict`.
+    /// the alias of a `type` statement, with `true` for a `TypedDict`. The
+    /// global of a `TypedDict` holds its class as a value. The global of
+    /// another type is a `bool` that no code reads, which tells whether the
+    /// module assigned it, and the program reads the type in an annotation
+    /// and in a call of a `NewType` alone.
     type_forms: HashMap<String, bool>,
     /// The types that [`Lowering::note_type`] found for the values of each
     /// variable, and `None` for one whose rep does not tell its values

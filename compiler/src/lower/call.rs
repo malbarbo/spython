@@ -624,12 +624,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.call_result(call, value, sig.def.map(|def| (sig.unit.model, def)))
     }
 
-    /// The call of the function of `sig`, which `func` gives, with `args`, where `order`
-    /// gives the place of the argument of each parameter, and the
-    /// arguments of `range` go to `*args`, the parameter `rest`. The call
-    /// goes to the copy of the function for the reps of the arguments of
-    /// `*args`, or to the function itself with the tuple of them when the
-    /// option is off or each of them is uniform.
+    /// The call of the function of `sig`, which `func` gives, with `args`,
+    /// where `order` gives the place of the argument of each parameter, and
+    /// the arguments of `range` go to `*args`, the parameter `rest`. The
+    /// call goes to the copy of the function for the reps of the arguments
+    /// of `*args`, or to the function itself with the tuple of them when
+    /// the option is off or each of them is uniform.
     fn call_with_rest(
         &self,
         call: &ast::ExprCall,
