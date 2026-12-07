@@ -9108,3 +9108,33 @@ fn a_private_name_of_a_module_outside_the_classes() {
         ],
     );
 }
+
+#[test]
+fn a_variable_of_a_module_that_changes_after_a_test_stops_the_program() {
+    stops_with(
+        "variable_after_test",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import m
+                    if m.g is not None:
+                        m.reset()
+                        print(m.g.upper())
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    g: str | None = 'a'
+
+
+                    def reset() -> None:
+                        global g
+                        g = None
+                "},
+            ),
+        ],
+        "the variable of the module has a value of another type than the checker gives it",
+    );
+}
