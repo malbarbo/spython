@@ -221,20 +221,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
         orders,
         values: HashMap::new(),
         closure_of,
-        code: Code {
-            func: None,
-            site: Some(site),
-            loops: Vec::new(),
-            caught: Vec::new(),
-            exits: Vec::new(),
-            cleanups: Vec::new(),
-            returned: None,
-            vars: Vec::new(),
-            target: None,
-            chain: None,
-            logic: None,
-            env: None,
-        },
+        code: Code::new(None, Some(site)),
     };
     let start_ty = e.m.func_type(&[], &[]);
     let start = e.m.reserve(start_ty);
@@ -340,6 +327,26 @@ struct Code {
     env: Option<(LocalIdx, TypeIdx, u32)>,
 }
 
+impl Code {
+    /// The state at the start of the code of `func`, without variables.
+    fn new(func: Option<FuncId>, site: Option<LocalIdx>) -> Code {
+        Code {
+            func,
+            site,
+            loops: Vec::new(),
+            vars: Vec::new(),
+            caught: Vec::new(),
+            exits: Vec::new(),
+            cleanups: Vec::new(),
+            returned: None,
+            target: None,
+            chain: None,
+            logic: None,
+            env: None,
+        }
+    }
+}
+
 /// What the emitter does at an exit of a [`Stmt::Bound`], of a handler, or
 /// of the body or the cleanup of a [`Stmt::Finally`].
 #[derive(Clone, Copy)]
@@ -441,30 +448,11 @@ impl<'a> Emitter<'a> {
             }
         }
         // The captures follow the code and the defaults of the value.
-        let env = self.closure_of(id).map(|closure| {
-            let ty = self.reprs.closure_type(closure);
-            let env = f.local(ty.ref_to(true));
-            let value = f.param(0);
-            f.ins()
-                .local_get(value)
-                .ref_cast(ty.heap_type(), false)
-                .local_set(env);
-            let value_ty = func.value.expect("the code of a value captures");
-            (env, ty, self.reprs.first_capture(value_ty))
-        });
+        let env = self.env(&mut f, id, func);
         self.code = Code {
-            func: Some(id),
-            site,
-            loops: Vec::new(),
-            caught: Vec::new(),
-            exits: Vec::new(),
-            cleanups: Vec::new(),
-            returned: None,
             vars,
-            target: None,
-            chain: None,
-            logic: None,
             env,
+            ..Code::new(Some(id), site)
         };
         let index = self.func_slots(id).index;
         let Some(site) = site else {
@@ -489,6 +477,25 @@ impl<'a> Emitter<'a> {
         }
         self.reprs.end_function(&mut f, site);
         self.m.define_frame(index, f, &[]);
+    }
+
+    /// Puts the value of `func`, the function `id`, as its own struct, in a
+    /// new local, as [`Code::env`] says.
+    fn env(
+        &mut self,
+        f: &mut FuncState,
+        id: FuncId,
+        func: &Func,
+    ) -> Option<(LocalIdx, TypeIdx, u32)> {
+        let ty = self.reprs.closure_type(self.closure_of(id)?);
+        let env = f.local(ty.ref_to(true));
+        let value = f.param(0);
+        f.ins()
+            .local_get(value)
+            .ref_cast(ty.heap_type(), false)
+            .local_set(env);
+        let value_ty = func.value.expect("the code of a value captures");
+        Some((env, ty, self.reprs.first_capture(value_ty)))
     }
 
     fn stmt(&mut self, f: &mut FuncState, stmt: &Stmt) {
