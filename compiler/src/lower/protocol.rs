@@ -224,15 +224,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Refuses `def`, a class of the program, when its class object
     /// satisfies a protocol of the program. A call through the protocol
     /// switches on the classes of the objects, which leave out a class
-    /// object. The protocols of a module come before its classes.
+    /// object. The protocols of every module come before the classes.
     pub(super) fn check_class_object(&self, def: &ast::StmtClassDef) -> Result<(), Error> {
         let protocols = self.protocols.borrow();
-        // The checker compares a class and a protocol of one file.
-        if (protocols.iter()).any(|p| p.unit.file != self.unit.get().file) {
-            return Err(unsupported(def, "a class and a Protocol of two modules"));
-        }
+        let class = (self.model(), def);
         if let Some(protocol) =
-            (protocols.iter()).find(|p| class_object_satisfies(self.model(), def, p.def))
+            (protocols.iter()).find(|p| class_object_satisfies(class, (p.unit.model, p.def)))
         {
             return Err(
                 unsupported(protocol.def, "a Protocol that a class object satisfies")
@@ -819,10 +816,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let classes = protocol.satisfying.get_or_init(|| {
                 self.all_classes()
                     .filter(|class| {
-                        let statement = self.classes.borrow().get(*class).statement;
+                        let classes = self.classes.borrow();
+                        let declared = classes.get(*class);
                         self.copy_file(*class).is_none()
-                            && statement.is_some_and(|def| {
-                                satisfies(protocol.unit.model, def, protocol.def)
+                            && (declared.statement.zip(declared.unit)).is_some_and(|(def, unit)| {
+                                satisfies((unit.model, def), (protocol.unit.model, protocol.def))
                             })
                     })
                     .collect()

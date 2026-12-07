@@ -3356,38 +3356,207 @@ fn a_use_of_a_module_outside_what_the_compiler_covers_has_its_own_message() {
 }
 
 #[test]
-fn a_class_and_a_protocol_of_two_modules_are_refused() {
-    let files = &[
-        (
-            "main.py",
-            indoc! {"
-        import m
+fn a_protocol_takes_the_classes_of_every_module() {
+    same_as_cpython_files(
+        "module_protocol_two",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import forma
+                    import formas
 
 
-        class C:
-            def f(self) -> int:
-                return 1
+                    class Meu:
+                        def area(self) -> float:
+                            return 9.0
+
+                        def soma(self, o: forma.Forma) -> forma.Ponto:
+                            return forma.Ponto(int(self.area() + o.area()))
+
+                        def __len__(self) -> int:
+                            return 7
 
 
-        m.xs.append(C())
-    "},
-        ),
-        (
-            "m.py",
-            indoc! {"
-        from typing import Protocol
+                    class Nada:
+                        def area(self) -> str:
+                            return 'x'
 
 
-        class P(Protocol):
-            def f(self) -> int: ...
+                    def mostra(f: forma.Forma, k: object) -> None:
+                        print(f.area(), f.soma(f).x, len(f), isinstance(k, Nada))
 
 
-        xs: list[P] = []
-    "},
-        ),
-    ];
-    assert_eq!(
-        unsupported_files("module_protocol", files),
-        "a class and a Protocol of two modules"
+                    fs: list[forma.Forma] = [Meu(), formas.Quadrado(3), forma.Base()]
+                    for f in fs:
+                        mostra(f, f)
+                        print(forma.total([f, f]), type(f))
+                    forma.xs.append(Meu())
+                    print(forma.todas(), formas.junta(Meu(), formas.Quadrado(2)))
+                "},
+            ),
+            (
+                "forma.py",
+                indoc! {"
+                    from typing import Protocol
+
+
+                    class Ponto:
+                        def __init__(self, x: int) -> None:
+                            self.x = x
+
+
+                    class Forma(Protocol):
+                        def area(self) -> float: ...
+
+                        def soma(self, o: 'Forma', /) -> Ponto: ...
+
+                        def __len__(self) -> int: ...
+
+
+                    class Base:
+                        def area(self) -> float:
+                            return 1.5
+
+                        def soma(self, o: Forma) -> Ponto:
+                            return Ponto(len(o))
+
+                        def __len__(self) -> int:
+                            return 2
+
+
+                    def total(fs: list[Forma]) -> float:
+                        t = 0.0
+                        for f in fs:
+                            t += f.area()
+                        return t
+
+
+                    xs: list[Forma] = []
+
+
+                    def todas() -> list[float]:
+                        return [x.area() for x in xs]
+                "},
+            ),
+            (
+                "formas.py",
+                indoc! {"
+                    import forma
+
+
+                    class Quadrado(forma.Base):
+                        def __init__(self, n: int) -> None:
+                            self.n = n
+
+                        def area(self) -> float:
+                            return float(self.n * self.n)
+
+
+                    def junta(a: forma.Forma, b: forma.Forma) -> int:
+                        return a.soma(b).x
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_special_methods_of_a_protocol_of_a_module() {
+    same_as_cpython_files(
+        "module_protocol_ops",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import p
+
+
+                    class V:
+                        def __init__(self, n: int) -> None:
+                            self.n = n
+
+                        def __add__(self, o: int) -> int:
+                            return self.n + o
+
+                        def __lt__(self, o: object) -> bool:
+                            return True
+
+                        def __call__(self, x: int) -> str:
+                            return 'v' * x
+
+
+                    def dobra(x: int) -> str:
+                        return str(2 * x)
+
+
+                    print(p.mais(V(2)), p.mais(3), p.chama(V(1)), p.chama(dobra))
+                    print(p.q(V(5)))
+                "},
+            ),
+            (
+                "p.py",
+                indoc! {"
+                    from typing import Protocol
+
+
+                    class Mais(Protocol):
+                        def __add__(self, o: int, /) -> int: ...
+
+
+                    class Chama(Protocol):
+                        def __call__(self, x: int, /) -> str: ...
+
+
+                    def mais(m: Mais) -> int:
+                        return m + 1
+
+
+                    def chama(c: Chama) -> str:
+                        return c(3)
+
+
+                    def q(m: Mais) -> int:
+                        return m + 10
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_traceback_of_a_call_through_a_protocol_of_a_module() {
+    same_as_cpython_files(
+        "module_protocol_tb",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import p
+
+
+                    class A:
+                        def f(self) -> int:
+                            return 1 // len([0][1:])
+
+
+                    p.g(A())
+                "},
+            ),
+            (
+                "p.py",
+                indoc! {"
+                    from typing import Protocol
+
+
+                    class Q(Protocol):
+                        def f(self) -> int: ...
+
+
+                    def g(q: Q) -> None:
+                        print(q.f())
+                "},
+            ),
+        ],
     );
 }
