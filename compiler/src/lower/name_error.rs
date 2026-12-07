@@ -165,15 +165,11 @@ impl<'a> Lowering<'a, '_> {
         });
         let self_objects = self_objects.filter(|(_, _, _, objects)| !objects.is_empty());
         let self_attr = match scope.as_ref() {
-            Some(scope) => match (scope.self_var(), &self_objects) {
-                (_, Some((binding, ..))) => Some(*binding),
-                (Some((binding, rep)), None)
-                    if !matches!(rep, Rep::Object(_)) && has_attribute(Some(rep), name) =>
-                {
-                    Some(binding)
-                }
-                _ => None,
-            },
+            Some(scope) => (scope.self_var())
+                .filter(|(_, rep)| {
+                    !matches!(rep, Rep::Object(_)) && has_attribute(Some(*rep), name)
+                })
+                .map(|(binding, _)| binding),
             None => match (names.vars.get("self"), names.funcs.get("self")) {
                 (Some(id), _) if has_attribute(Some(vars.get(*id).rep), name) => {
                     Some(Binding::Global(*id))
@@ -366,9 +362,9 @@ impl<'a> Lowering<'a, '_> {
     fn module_steps(&self, unit: &Unit, name: &str) -> Vec<Step> {
         // CPython leaves out the names with `_` for a name without it.
         let listed = |candidate: &str| name.starts_with('_') || !candidate.starts_with('_');
-        let always = (unit.first_globals().into_iter())
-            .map(|global| (Test::Always, global.to_owned()))
-            .filter(|(_, global)| listed(global));
+        let always: Vec<_> = (unit.first_globals().into_iter())
+            .filter(|global| listed(global))
+            .collect();
         let globals: Vec<_> = (unit.names.borrow().globals().into_iter())
             .filter(|(_, global)| listed(global))
             .collect();
@@ -377,25 +373,20 @@ impl<'a> Lowering<'a, '_> {
                 self.vars.borrow_mut().get_mut(*id).flagged = true;
             }
         }
-        let globals = (globals.into_iter()).map(|(binding, name)| (Test::Binding(binding), name));
-        let candidates: Vec<_> = always.chain(globals).collect();
         let mut steps = Vec::new();
-        if candidates.len() >= suggest::MAX_CANDIDATE_ITEMS {
-            let bound = |test: &Test| match test {
-                Test::Binding(binding) => Some(Test::Binding(*binding)),
-                _ => None,
-            };
-            let tests: Vec<_> = (candidates.iter())
-                .filter_map(|(test, _)| bound(test))
-                .collect();
-            let always = candidates.len() - tests.len();
+        if always.len() + globals.len() >= suggest::MAX_CANDIDATE_ITEMS {
+            let max = suggest::MAX_CANDIDATE_ITEMS - always.len();
             steps.push(Step::Limit {
-                max: i32::try_from(suggest::MAX_CANDIDATE_ITEMS - always).expect("a small limit"),
+                max: i32::try_from(max).expect("a small limit"),
                 module: None,
-                tests,
+                tests: (globals.iter())
+                    .map(|(binding, _)| Test::Binding(*binding))
+                    .collect(),
             });
         }
-        let mut near: Vec<_> = (candidates.into_iter())
+        let always = (always.into_iter()).map(|global| (Test::Always, global.to_owned()));
+        let globals = (globals.into_iter()).map(|(binding, name)| (Test::Binding(binding), name));
+        let mut near: Vec<_> = (always.chain(globals))
             .filter_map(|(test, candidate)| Some((distance(name, &candidate)?, candidate, test)))
             .collect();
         near.sort_by(|(a, x, _), (b, y, _)| (a, x).cmp(&(b, y)));
