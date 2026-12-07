@@ -2022,3 +2022,49 @@ fn the_name_error_suggests_a_protocol_after_its_class() {
         same_as_cpython(name, &source);
     }
 }
+
+#[test]
+fn a_protocol_and_a_typed_dict_name_a_class_above_them() {
+    same_as_cpython(
+        "a_protocol_and_a_typed_dict_name_a_class_above_them",
+        indoc! {"
+            from typing import Protocol, TypedDict
+
+
+            class Ponto:
+                x = 2
+
+
+            U = int | Ponto
+
+
+            class Forma(Protocol):
+                def soma(self, p: Ponto, /) -> Ponto: ...
+
+                def u(self) -> U: ...
+
+
+            class D(TypedDict):
+                p: Ponto
+                u: U
+                f: Forma
+
+
+            class K:
+                def soma(self, p: Ponto) -> Ponto:
+                    return p
+
+                def u(self) -> U:
+                    return 3
+
+
+            def g(f: Forma) -> None:
+                print(f.soma(Ponto()).x, f.u())
+
+
+            d: D = {'p': Ponto(), 'u': 1, 'f': K()}
+            g(d['f'])
+            print(d['p'].x, d['u'])
+        "},
+    );
+}

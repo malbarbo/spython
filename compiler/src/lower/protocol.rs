@@ -194,7 +194,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .filter_map(|param| param.annotation())
                     .chain(method.returns.as_deref())
             });
-        self.check_own_annotations(annotations)?;
+        self.check_own_annotations(def, annotations)?;
         let (var, _) = (self.global_var(def.name.as_str())).expect("the global of a protocol");
         Ok(Stmt::Assign {
             targets: vec![Place::Global(var)],

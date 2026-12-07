@@ -6359,6 +6359,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
         &self,
         annotations: impl Iterator<Item = &'e ast::Expr>,
     ) -> Result<Vec<Stmt>, Error> {
+        self.annotation_reads_in(annotations, None)
+    }
+
+    /// [`Self::annotation_reads`], where `class` is the `class` statement
+    /// with the annotations when its body has no scope in the lowering.
+    fn annotation_reads_in<'e>(
+        &self,
+        annotations: impl Iterator<Item = &'e ast::Expr>,
+        class: Option<&ast::StmtClassDef>,
+    ) -> Result<Vec<Stmt>, Error> {
+        let has_value = |name: &ast::ExprName| {
+            let id = name.id.as_str();
+            let bound = class.is_some_and(|class| {
+                !self.namespace().borrow().unbound.contains(id)
+                    && self.bound_before(id, class.start())
+            });
+            Ok::<_, Error>(bound || self.global_check(name)?.is_none())
+        };
         let mut reads = Vec::new();
         let is_member = |expr: &ast::Expr| {
             (expr.as_attribute_expr()).is_some_and(|attr| self.module_of(&attr.value).is_some())
@@ -6386,13 +6404,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 .classes
                 .contains_key(name.id.as_str())
                 || (self.protocol_of(name)).is_some_and(|class| class.name == name.id.as_str());
-            if is_class && self.global_check(name)?.is_some() {
+            if is_class && !has_value(name)? {
                 return Err(unsupported(
                     name,
                     "a class in an annotation before its `class` statement",
                 ));
             }
-            if self.type_form(name).is_some() && self.global_check(name)?.is_some() {
+            if self.type_form(name).is_some() && !has_value(name)? {
                 return Err(unsupported(
                     name,
                     "a type in an annotation before its assignment",
@@ -6402,16 +6420,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(reads)
     }
 
-    /// [`Self::annotation_reads`] for the body of a `Protocol` or of a
+    /// [`Self::annotation_reads`] for the body of `def`, a `Protocol` or a
     /// `TypedDict`. A read through a module may raise in the frame of the
     /// body, which the compiler does not have there, so it is refused.
     pub(super) fn check_own_annotations<'e>(
         &self,
+        def: &ast::StmtClassDef,
         annotations: impl Iterator<Item = &'e ast::Expr>,
     ) -> Result<(), Error> {
         for annotation in annotations {
             if !self
-                .annotation_reads(std::iter::once(annotation))?
+                .annotation_reads_in(std::iter::once(annotation), Some(def))?
                 .is_empty()
             {
                 return Err(unsupported(
@@ -7010,7 +7029,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ast::Stmt::AnnAssign(ann) => Some(&*ann.annotation),
             _ => None,
         });
-        self.check_own_annotations(annotations)?;
+        self.check_own_annotations(def, annotations)?;
         let name = def.name.as_str();
         let type_rep = Rep::Object(self.type_class());
         let place = match self.find_var(name) {
