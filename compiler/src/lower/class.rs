@@ -7425,13 +7425,10 @@ impl Lowering<'_, '_> {
     /// `if` or `while`, binds `name` before `start`, `false` otherwise. A
     /// `class` statement or a decorator reads the name when it runs, and
     /// the read raises `NameError` before the import. No other statement
-    /// binds a name of an import.
+    /// binds a name of an import. An import of a function hides the name.
     pub(super) fn imported_before(&self, name: &str, start: TextSize) -> bool {
-        self.unit
-            .get()
-            .imported
-            .get(name)
-            .is_some_and(|end| *end <= start)
+        self.local_import(name).is_none()
+            && (self.unit.get().imported.get(name)).is_some_and(|end| *end <= start)
     }
 
     /// Returns `true` if a statement of the code of the module, out of any

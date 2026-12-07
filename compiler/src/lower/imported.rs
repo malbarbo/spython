@@ -115,7 +115,7 @@ impl Lowering<'_, '_> {
     ) -> Option<String> {
         let (imported, member) = self.member_of(module, expr)?;
         let name = imported.id.as_str();
-        (self.local_import(name).is_none() && self.imported_before(name, start)).then_some(member)
+        self.imported_before(name, start).then_some(member)
     }
 
     /// `value`, which reads a name of a module through `imported`. A read
