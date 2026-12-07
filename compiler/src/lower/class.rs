@@ -1153,6 +1153,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if self.namespace().borrow().imports.contains_key(name) {
             return Err(unsupported(&def.name, "a name of an import and of a class"));
         }
+        if self.namespace().borrow().type_forms.contains_key(name) {
+            return Err(unsupported(&def.name, "a name of a class and of a type"));
+        }
         // A decorator other than `dataclass` may make the class something
         // else, which the checker does not describe.
         let options = self.dataclass_decorator(def)?;

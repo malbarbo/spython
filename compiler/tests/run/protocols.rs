@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{path, run, same_as_cpython, unsupported_at};
+use super::{path, run, same_as_cpython, unsupported, unsupported_at};
 
 /// The protocol of the tests, which the other classes satisfy.
 const WRITER: &str = indoc! {"
@@ -2066,5 +2066,27 @@ fn a_protocol_and_a_typed_dict_name_a_class_above_them() {
             g(d['f'])
             print(d['p'].x, d['u'])
         "},
+    );
+}
+
+#[test]
+fn a_name_of_a_class_and_of_a_protocol_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            from typing import Protocol
+
+
+            class P(Protocol):
+                def f(self) -> int: ...
+
+
+            class P:
+                def g(self) -> int:
+                    return 3
+
+
+            print(P().g())
+        "}),
+        "a name of a class and of a type"
     );
 }
