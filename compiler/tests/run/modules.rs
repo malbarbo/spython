@@ -8974,3 +8974,46 @@ fn an_import_in_a_function_that_the_compiler_refuses() {
         assert_eq!(unsupported_files(&name, files), *what);
     }
 }
+
+#[test]
+fn round_calls_the_method_of_a_class_of_a_module() {
+    same_as_cpython_files(
+        "round_calls_the_method_of_a_class_of_a_module",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    from m import R, T, U
+
+
+                    def f(r: R) -> int:
+                        return round(r)
+
+
+                    t: T = U()
+                    print(round(t), round(t, 2), round(T()), f(t), f(T()))
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    from typing import Protocol
+
+
+                    class R(Protocol):
+                        def __round__(self, n: int = 0) -> int: ...
+
+
+                    class T:
+                        def __round__(self, n: int = 0) -> int:
+                            return 7 + n
+
+
+                    class U(T):
+                        def __round__(self, n: int = 0) -> int:
+                            return -7 - n
+                "},
+            ),
+        ],
+    );
+}

@@ -1138,8 +1138,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             args.push(value);
         }
-        let func = self.method_slot(class, method);
-        let model = self.funcs.borrow().get(func).unit.model;
+        let model = self.funcs.borrow().get(method.func()).unit.model;
         let params: Vec<usize> = (0..args.len()).collect();
         let value = self.call_special(call, "__round__", args, (&params, &[]))?;
         self.call_result(call, value, Some((model, method.def)))
