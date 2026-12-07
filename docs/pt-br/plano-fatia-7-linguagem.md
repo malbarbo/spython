@@ -5566,8 +5566,13 @@ próprios:
 
 O nível 0 continua com 32626, 33695 e 15955 bytes. O corpus passou de
 2151191 para 2246762 bytes, e a diferença é o `ok_package_imports.py`,
-que entrou com 95571. O mesmo programa num arquivo só tem 77335, e a
-causa dos 18 KB a mais não foi medida.
+que entrou com 95571. O mesmo programa num arquivo só tem 77335. Dos
+18 KB a mais, cerca de 8,6 são os textos dos erros de import, 6,3 as
+linhas do traceback e 2,4 o código, e com gzip a diferença é de 1,3 KB.
+
+O `/simplify` da rodada passou as linhas ASCII do traceback para um byte
+por caractere e juntou as posições iguais do código. O nível 0 ficou com
+31825, 32984 e 15526 bytes, e o corpus com 1722170.
 
 ## Testes
 
