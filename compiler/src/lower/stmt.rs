@@ -10,9 +10,7 @@ use super::exceptions::set_cause;
 use super::expr::index_nodes;
 use super::flow::{Declared, imported_name, is_pattern};
 use super::special::is_not_implemented;
-use super::{
-    HeldNode, Lowering, Substitute, dict_part, func_params, params_of, read, read_held, unsupported,
-};
+use super::{HeldNode, Lowering, Substitute, dict_part, func_params, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ArithOp, Binding, ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
@@ -68,16 +66,7 @@ impl<'a> Lowering<'a, '_> {
                 && self.scope.borrow().is_none()
             {
                 lowered.extend(self.defaults(def)?);
-                let annotations = params_of(def)
-                    .filter_map(|param| param.annotation())
-                    .chain(def.returns.as_deref());
-                self.check_annotations(annotations)?;
-            }
-            // A function does not evaluate the annotation of an assignment.
-            if let ast::Stmt::AnnAssign(a) = stmt
-                && self.scope.borrow().is_none()
-            {
-                self.check_annotations(std::iter::once(&*a.annotation))?;
+                lowered.extend(self.def_annotations(def)?);
             }
             if let ast::Stmt::ClassDef(def) = stmt
                 && !self.is_typed_dict(def)
@@ -104,6 +93,12 @@ impl<'a> Lowering<'a, '_> {
                 && self.scope.borrow().is_none()
             {
                 lowered.extend(self.bind_current(def));
+            }
+            // A function does not evaluate the annotation of an assignment.
+            if let ast::Stmt::AnnAssign(a) = stmt
+                && self.scope.borrow().is_none()
+            {
+                lowered.extend(self.annotation_reads(std::iter::once(&*a.annotation))?);
             }
         }
         Ok(lowered)
@@ -541,14 +536,14 @@ impl<'a> Lowering<'a, '_> {
         targets: &[ast::Expr],
         value: Option<&ast::Expr>,
     ) -> Result<Option<Stmt>, Error> {
-        self.check_annotations(value.into_iter())?;
+        let reads = self.annotation_reads(value.into_iter())?;
         let targets = targets
             .iter()
             .map(|target| Ok(self.place(target, Rep::Bool)?.0))
             .collect::<Result<_, Error>>()?;
         Ok(Some(Stmt::Assign {
             targets,
-            value: Expr::Bool(true),
+            value: Expr::block(reads, Expr::Bool(true)),
         }))
     }
 
@@ -1163,7 +1158,10 @@ impl<'a> Lowering<'a, '_> {
         };
         let class = call.map_or(exc, |call| &*call.func);
         Ok(match (expr_shape(self.model(), class), call) {
-            (Some(Shape::Class(id)), _) if let Some(class) = self.exception_copy(&id) => {
+            (Some(Shape::Class(id)), _)
+                if !class.is_attribute_expr()
+                    && let Some(class) = self.exception_copy(&id) =>
+            {
                 let args = call.map_or(&[][..], |call| &call.arguments.args);
                 let keywords = call.is_some_and(|call| !call.arguments.keywords.is_empty());
                 Raised::Object(match args {

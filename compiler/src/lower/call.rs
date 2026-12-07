@@ -1276,6 +1276,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
         lowered: Expr,
         class: &ast::Expr,
     ) -> Result<Expr, Error> {
+        if let ast::Expr::Attribute(attr) = class
+            && self.class_named(class).is_some()
+        {
+            // The read of the module runs after the value.
+            let mut stmts = Vec::new();
+            let held = self.hold_value(&mut stmts, lowered);
+            let test = self.instance_test_of(call, value, read_held(held), class)?;
+            return Ok(Expr::block(stmts, self.after_module(&attr.value, test)?));
+        }
+        self.instance_test_of(call, value, lowered, class)
+    }
+
+    /// [`Self::instance_test`] without the read of the module of `class`.
+    fn instance_test_of(
+        &self,
+        call: &ast::ExprCall,
+        value: &ast::Expr,
+        lowered: Expr,
+        class: &ast::Expr,
+    ) -> Result<Expr, Error> {
         let from = lowered.rep();
         // A name of a class tests its class without its value, as a
         // builtin class does.
@@ -1318,15 +1338,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         } else if let Some(unit) = self.generic_unit(&id) {
             (self.copy_instance_rep(from, unit, &id.name), None)
         } else {
-            let ast::Expr::Name(name) = class else {
+            let target = match class {
+                ast::Expr::Name(_) => self.classes.borrow().ids.get(&id).copied(),
+                _ => self.class_named(class),
+            };
+            let Some(target) = target else {
                 return Err(unsupported(class, "isinstance with this class"));
             };
-            let Some(target) = self.classes.borrow().ids.get(&id).copied() else {
-                return Err(unsupported(class, "isinstance with this class"));
-            };
-            let check = self
-                .global_check(name)?
-                .map(|check| (Binding::Class(target), check));
+            let check = (self.read_check(class)?).map(|check| (Binding::Class(target), check));
             if self.is_str_enum(target) {
                 let site = self.site(call.range());
                 return Ok(self.str_member_test(lowered, target, check, site));

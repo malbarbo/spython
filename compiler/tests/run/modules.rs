@@ -1632,6 +1632,1403 @@ fn a_local_hides_the_name_of_a_module() {
 
 /// The checker gives `a.f` the type of the last `def`.
 #[test]
+fn the_classes_of_a_module_in_each_place_of_a_program() {
+    same_as_cpython_files(
+        "module_class_forms",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    from dataclasses import dataclass
+                    import m
+
+
+                    class C:
+                        n = 9
+
+
+                    class E(m.Base):
+                        z: int
+
+                        def __init__(self, x: int) -> None:
+                            super().__init__(x)
+                            self.z = x + 1
+
+                        def nome(self) -> str:
+                            return 'E' + super().nome() + m.Base.nome(self)
+
+
+                    @dataclass
+                    class Q(m.P):
+                        c: m.Cor = m.Cor.VERDE
+
+
+                    def mostra(b: m.Base, c: m.Cor | None = None) -> m.Base:
+                        print(b.nome(), b.x, c)
+                        return b
+
+
+                    b = m.Base(3)
+                    e = E(4)
+                    mostra(b)
+                    mostra(e, m.Cor.AZUL)
+                    m.mostra(e)
+                    print(C.n, m.C.n, m.C().n, m.C.__name__, m.C.__module__, m.C.__qualname__)
+                    m.C.n = 5
+                    m.C.n += 2
+                    print(C.n, m.C.n, m.le())
+                    print(isinstance(b, m.Base), isinstance(e, m.Base), isinstance(b, E), isinstance(e, (C, m.C, m.Base)))
+                    print(issubclass(E, m.Base), issubclass(m.Base, E), issubclass(m.C, m.C))
+                    print(m.P(1, 2), Q(1, 2), m.P(1, 2) == m.P(1, 2), Q(1, 2) == m.P(1, 2))
+                    print(m.Cor.AZUL, repr(m.Cor.AZUL), m.Cor.AZUL.value, m.Cor(2), m.Cor['AZUL'], len(m.Cor))
+                    print([c.name for c in m.Cor])
+                    print(m.Base.cria(8).x, m.Base.soma(1, 2))
+                    print(m.N(1, 'a'), m.N(1, 'a').b)
+                    t: type[m.Base] = m.Base
+                    print(t(5).nome(), t)
+                    t = E
+                    print(t(5).nome(), t)
+                    print(m.C, E, type(b), type(b) is m.Base)
+                    print(m.Peso.KG, m.Peso.KG + 1, m.Nome.A, m.Nome.A + 'x', m.Perm.R | m.Perm.W)
+                    print(isinstance(m.Nome.A, m.Nome), isinstance(m.Peso.KG, m.Peso))
+                    xs: list[m.P] = [m.P(i, i) for i in range(3)]
+                    d: dict[m.Cor, m.P] = {m.Cor.AZUL: xs[1]}
+                    print(xs, d)
+                    u: 'm.P | None' = None
+                    print(u)
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    from dataclasses import dataclass
+                    from enum import Enum, IntEnum, StrEnum, Flag, auto
+                    from typing import NamedTuple
+
+
+                    class C:
+                        n = 1
+
+
+                    def le() -> int:
+                        return C.n
+
+
+                    class Base:
+                        def __init__(self, x: int) -> None:
+                            self.x = x
+
+                        def nome(self) -> str:
+                            return 'Base'
+
+                        @classmethod
+                        def cria(cls, x: int) -> 'Base':
+                            return cls(x)
+
+                        @staticmethod
+                        def soma(a: int, b: int) -> int:
+                            return a + b
+
+
+                    @dataclass
+                    class P:
+                        x: int
+                        y: int
+
+
+                    class N(NamedTuple):
+                        a: int
+                        b: str
+
+
+                    class Cor(Enum):
+                        AZUL = auto()
+                        VERDE = auto()
+
+
+                    class Peso(IntEnum):
+                        KG = 1
+
+
+                    class Nome(StrEnum):
+                        A = 'a'
+
+
+                    class Perm(Flag):
+                        R = auto()
+                        W = auto()
+
+
+                    def mostra(b: Base) -> None:
+                        print('m', b.nome(), isinstance(b, Base))
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_attributes_and_the_special_methods_of_a_class_of_a_module() {
+    same_as_cpython_files(
+        "module_class_attrs",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import m
+
+
+                    class D(m.C):
+                        def h(self) -> int:
+                            self._v += 1
+                            return self._v + self.n
+
+
+                    d = D()
+                    print(d.h(), d.total, d)
+                    d.total = 8
+                    print(d.total, d._v, D.n, m.C.n)
+                    m.C.n = 3
+                    print(D.n, m.C().n)
+                    print(m.conta())
+                    c = m.Pilha()
+                    c.push(1)
+                    c.push(2)
+                    print(len(c), c[0], [x for x in c], c == c, c + c, 2 in c)
+                    with m.Ctx() as k:
+                        print(k)
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    class C:
+                        n = 1
+                        _v: int
+
+                        def __init__(self) -> None:
+                            self._v = 0
+
+                        @property
+                        def total(self) -> int:
+                            return self._v * 2
+
+                        @total.setter
+                        def total(self, v: int) -> None:
+                            self._v = v
+
+                        def __str__(self) -> str:
+                            return f'<{self._v}>'
+
+
+                    def conta() -> int:
+                        return C.n
+
+
+                    class Pilha:
+                        def __init__(self) -> None:
+                            self.xs: list[int] = []
+                            self.i = 0
+
+                        def push(self, x: int) -> None:
+                            self.xs.append(x)
+
+                        def __len__(self) -> int:
+                            return len(self.xs)
+
+                        def __getitem__(self, i: int) -> int:
+                            return self.xs[i]
+
+                        def __iter__(self) -> 'Pilha':
+                            self.i = 0
+                            return self
+
+                        def __next__(self) -> int:
+                            if self.i == len(self.xs):
+                                raise StopIteration
+                            self.i += 1
+                            return self.xs[self.i - 1]
+
+                        def __contains__(self, x: int) -> bool:
+                            return x in self.xs
+
+                        def __add__(self, o: 'Pilha') -> int:
+                            return len(self) + len(o)
+
+
+                    class Ctx:
+                        def __enter__(self) -> int:
+                            print('in')
+                            return 4
+
+                        def __exit__(self, a: object, b: object, c: object) -> None:
+                            print('out')
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn an_exception_of_a_module() {
+    same_as_cpython_files(
+        "module_class_exc",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import m
+
+
+                    class F(m.Erro):
+                        pass
+
+
+                    def f(n: int) -> None:
+                        if n == 0:
+                            raise m.Erro
+                        if n == 1:
+                            raise m.Erro('x')
+                        if n == 2:
+                            raise m.Outro(3) from m.Erro
+                        if n == 3:
+                            raise F('f')
+                        if n == 4:
+                            raise ValueError('v')
+
+
+                    for i in range(6):
+                        try:
+                            f(i)
+                        except (m.Outro, KeyError) as e:
+                            print('outro', e)
+                        except m.Erro as e:
+                            print('erro', repr(e), e)
+                        except ValueError as e:
+                            print('valor', e)
+                    raise m.Outro(7)
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    class Erro(Exception):
+                        pass
+
+
+                    class Outro(Exception):
+                        def __init__(self, n: int) -> None:
+                            super().__init__(f'n={n}')
+                            self.n = n
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_traceback_of_an_exception_of_a_module() {
+    same_as_cpython_files(
+        "module_class_exc2",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import m
+
+
+                    class F(m.Erro):
+                        pass
+
+
+                    try:
+                        raise F('f')
+                    except m.Erro:
+                        raise m.Erro
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    class Erro(Exception):
+                        pass
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn an_alias_of_a_builtin_exception_of_a_module() {
+    same_as_cpython_files(
+        "module_class_aliasexc",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import m
+
+
+                    for i in range(3):
+                        try:
+                            if i == 0:
+                                raise m.V('x')
+                            elif i == 1:
+                                raise m.V
+                            raise m.W(3)
+                        except m.W as e:
+                            print('w', e)
+                        except ValueError as e:
+                            print(e)
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    class W(Exception):
+                        pass
+
+
+                    V = ValueError
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_base_without_a_value_in_a_cycle_raises_attribute_error() {
+    same_as_cpython_files(
+        "module_class_cyclebase",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import a
+                "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+                    import b
+
+
+                    class A:
+                        def f(self) -> int:
+                            return 1
+
+
+                    print(b.g())
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    import a
+
+
+                    def g() -> int:
+                        return 1
+
+
+                    class B(a.A):
+                        pass
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_class_of_a_module_in_a_cycle_of_imports() {
+    same_as_cpython_files(
+        "module_class_cycleok",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import a
+                    print(a.D().f(), a.D().g())
+                "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+                    class A:
+                        def f(self) -> int:
+                            return 1
+
+
+                    import b
+
+
+                    class D(b.B):
+                        def g(self) -> int:
+                            return super().g() + 1
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    import a
+
+
+                    class B(a.A):
+                        def g(self) -> int:
+                            return self.f() + 10
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_bases_of_a_class_come_from_two_modules() {
+    same_as_cpython_files(
+        "module_class_diamond",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import x
+                    import y
+                    import base
+                    ks: list[base.B] = [x.X(), y.Y(), base.B()]
+                    for k in ks:
+                        print(k.nome(), type(k).__name__, k.__class__.__module__)
+                    print(base.todos([x.X(), y.Y()]))
+                "},
+            ),
+            (
+                "x.py",
+                indoc! {"
+                    import base
+
+
+                    class X(base.B):
+                        def nome(self) -> str:
+                            return 'X'
+                "},
+            ),
+            (
+                "y.py",
+                indoc! {"
+                    import base
+
+
+                    class Y(base.B):
+                        def nome(self) -> str:
+                            return 'Y' + super().nome()
+                "},
+            ),
+            (
+                "base.py",
+                indoc! {"
+                    class B:
+                        def nome(self) -> str:
+                            return 'B'
+
+
+                    def todos(bs: list[B]) -> list[str]:
+                        return [b.nome() for b in bs]
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_annotations_of_a_def_read_a_class_of_a_module() {
+    same_as_cpython_files(
+        "module_class_anndef",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import a
+                "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+                    import b
+
+
+                    class A:
+                        pass
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    import a
+
+
+                    def d(s: str) -> int:
+                        print(s)
+                        return 1
+
+
+                    def g(x: int = d('x'), y: 'a.A | None' = None, z: a.A | None = None) -> None:
+                        pass
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_annotation_of_a_variable_reads_after_the_value() {
+    same_as_cpython_files(
+        "module_class_annvar",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import a
+                "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+                    import b
+
+
+                    class A:
+                        pass
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    import a
+
+
+                    def d(s: str) -> None:
+                        print(s)
+
+
+                    def s() -> None:
+                        print(x)
+
+
+                    try:
+                        x: a.A | None = d('val')
+                    except AttributeError as e:
+                        print(e)
+                        s()
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_annotation_of_a_field_reads_a_class_of_a_module() {
+    same_as_cpython_files(
+        "module_class_annfield",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import a
+                "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+                    import b
+
+
+                    class A:
+                        pass
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    from dataclasses import dataclass
+                    import a
+
+
+                    def d(s: str) -> None:
+                        print(s)
+
+
+                    @dataclass
+                    class K:
+                        y: int = 1
+                        x: a.A | None = d('val')
+                        z: int = 2
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_annotations_of_a_method_read_a_class_of_a_module() {
+    same_as_cpython_files(
+        "module_class_annmethod",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import a
+                "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+                    import b
+
+
+                    class A:
+                        pass
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    import a
+
+
+                    class K:
+                        def f(self, x: 'a.A') -> None:
+                            pass
+
+                        def g(
+                            self,
+                            x: list[a.A]
+                        ) -> None:
+                            pass
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_annotations_of_an_inner_def_read_after_the_defaults() {
+    same_as_cpython_files(
+        "module_class_anninner",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import a
+                "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+                    import b
+
+
+                    class A:
+                        pass
+
+
+                    print(b.f())
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    import a
+
+
+                    def d(s: int) -> int:
+                        print(s)
+                        return s
+
+
+                    def f() -> int:
+                        z: a.A | None = None
+
+                        def g(x: int = d(1), y: int = d(2), w: a.A | None = None) -> int:
+                            return x + y
+                        return g()
+
+
+                    try:
+                        f()
+                    except AttributeError as e:
+                        print(e)
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn an_alias_reads_the_classes_of_a_module() {
+    same_as_cpython_files(
+        "module_class_anntype",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import a
+                    import b
+                    print(b.k(None))
+                "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+                    import b
+
+
+                    class A:
+                        pass
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    import a
+
+                    type T = a.A
+
+
+                    def k(x: T | None) -> str:
+                        return 'k' if x is None else 'a'
+
+
+                    try:
+                        X = a.A | None
+                    except AttributeError as e:
+                        print(e)
+                    try:
+                        Y = list[a.A]
+                    except AttributeError as e:
+                        print(e)
+                    L = a.A
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_types_of_a_module_in_annotations() {
+    same_as_cpython_files(
+        "module_class_typeforms",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import m
+
+
+                    def f(x: m.Id, y: m.U, t: m.TD, p: m.T) -> m.Id:
+                        print(x, y, t, p)
+                        return x
+
+
+                    f(m.mk(1), 's', {'a': 1}, 3)
+                    m.use(m.K())
+
+
+                    def g(p: m.P) -> int:
+                        return p.f()
+
+
+                    print(g(m.K()))
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    from typing import NewType, Protocol, TypedDict
+
+                    Id = NewType('Id', int)
+                    U = int | str
+                    type T = int
+
+
+                    class TD(TypedDict):
+                        a: int
+
+
+                    class P(Protocol):
+                        def f(self) -> int: ...
+
+
+                    class K:
+                        def f(self) -> int:
+                            return 3
+
+
+                    def mk(x: int) -> Id:
+                        return Id(x)
+
+
+                    def use(p: P) -> None:
+                        print(p.f())
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_fields_of_a_named_tuple_read_a_class_of_a_module() {
+    same_as_cpython_files(
+        "module_class_nt",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import a
+                "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+                    import b
+
+
+                    class A:
+                        pass
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    from typing import NamedTuple
+                    import a
+
+
+                    class N(NamedTuple):
+                        y: int
+                        x: a.A
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_named_tuple_with_a_class_of_a_module() {
+    same_as_cpython_files(
+        "module_class_nt2",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    from typing import NamedTuple, ClassVar, Final
+                    import m
+
+
+                    class N(NamedTuple):
+                        y: int
+                        x: m.A
+
+
+                    class Z:
+                        k: ClassVar[m.A] = m.A()
+                        w: ClassVar[m.A]
+
+
+                    F: Final[m.A] = m.A()
+                    print(N(1, m.A()).x.v, Z.k.v, F.v)
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    class A:
+                        v = 1
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_literal_of_a_member_of_an_enum_of_a_module() {
+    same_as_cpython_files(
+        "module_class_literal",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    from typing import Literal
+                    import m
+
+
+                    def f(c: Literal[m.Cor.X]) -> None:
+                        print(c)
+
+
+                    f(m.Cor.X)
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    from enum import Enum
+
+
+                    class Cor(Enum):
+                        X = 1
+                        Y = 2
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn isinstance_reads_the_module_after_the_value() {
+    same_as_cpython_files(
+        "module_class_isorder",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import a
+                "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+                    import b
+
+
+                    class A:
+                        pass
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    import a
+
+
+                    def v() -> object:
+                        print('v')
+                        return 'x'
+
+
+                    for k in range(2):
+                        try:
+                            if k == 0:
+                                print(isinstance(v(), a.A))
+                            else:
+                                print(isinstance(v(), (str, a.A)))
+                        except AttributeError as e:
+                            print(e)
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn an_except_reads_each_class_of_a_module_before_the_tests() {
+    same_as_cpython_files(
+        "module_class_excorder",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import a
+                "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+                    import b
+
+
+                    class A(Exception):
+                        pass
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    import a
+
+
+                    try:
+                        raise ValueError('q')
+                    except (ValueError, a.A) as e:
+                        print(e)
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_raise_reads_the_class_of_a_module_before_the_cause() {
+    same_as_cpython_files(
+        "module_class_raisem",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import a
+                "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+                    import b
+
+
+                    class A(Exception):
+                        pass
+
+
+                    b.f()
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    import a
+
+
+                    def g() -> ValueError:
+                        print('g')
+                        return ValueError('x')
+
+
+                    def f() -> None:
+                        raise a.A from g()
+
+
+                    try:
+                        f()
+                    except AttributeError as e:
+                        print(e)
+                    try:
+                        raise a.A('x') from g()
+                    except AttributeError as e:
+                        print(e)
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn an_enum_of_a_module_in_a_cycle_of_imports() {
+    same_as_cpython_files(
+        "module_class_enumcycle",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import a
+                "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+                    import b
+                    from enum import Enum
+
+
+                    class Cor(Enum):
+                        X = 1
+
+
+                    b.f()
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    import a
+
+
+                    def p() -> int:
+                        print('p')
+                        return 1
+
+
+                    def f() -> None:
+                        for k in range(6):
+                            try:
+                                if k == 0:
+                                    print(a.Cor(p()))
+                                elif k == 1:
+                                    print(a.Cor.X)
+                                elif k == 2:
+                                    print([c for c in a.Cor])
+                                elif k == 3:
+                                    print(a.Cor['X'], len(a.Cor))
+                                elif k == 4:
+                                    print(a.Cor.X in a.Cor)
+                                else:
+                                    print(a.Cor, a.Cor.__name__)
+                            except AttributeError as e:
+                                print('err', e)
+
+
+                    f()
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_store_in_a_class_of_a_module_in_a_cycle_of_imports() {
+    same_as_cpython_files(
+        "module_class_storecycle",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import a
+                "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+                    import b
+
+
+                    class C:
+                        n = 1
+
+                        @staticmethod
+                        def s(x: int) -> int:
+                            return x
+
+                        @classmethod
+                        def c(cls, x: int) -> int:
+                            return x
+
+                        def i(self) -> int:
+                            return 5
+
+
+                    b.f()
+                    print(C.n)
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    import a
+
+
+                    def p(x: int) -> int:
+                        print('p', x)
+                        return x
+
+
+                    def f() -> None:
+                        for k in range(6):
+                            try:
+                                if k == 0:
+                                    a.C.n = p(3)
+                                elif k == 1:
+                                    a.C.n += p(4)
+                                elif k == 2:
+                                    print(a.C.s(p(5)))
+                                elif k == 3:
+                                    print(a.C.c(p(6)))
+                                elif k == 4:
+                                    print(a.C().i(), a.C.i(a.C()))
+                                else:
+                                    print(issubclass(a.C, a.C))
+                            except AttributeError as e:
+                                print(e)
+
+
+                    f()
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_class_through_a_module_before_its_import_raises_name_error() {
+    same_as_cpython_files(
+        "module_class_before",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    def f() -> None:
+                        print(m.C())
+
+
+                    def g() -> None:
+                        try:
+                            raise ValueError('x')
+                        except m.E:
+                            pass
+
+
+                    def h(x: object) -> bool:
+                        return isinstance(x, m.C)
+
+
+                    for k in range(3):
+                        try:
+                            if k == 0:
+                                f()
+                            elif k == 1:
+                                g()
+                            else:
+                                h(1)
+                        except NameError as e:
+                            print(e)
+                    import m
+                    print(h(m.C()))
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    class C:
+                        pass
+
+
+                    class E(Exception):
+                        pass
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_class_without_a_value_raises_before_an_argument_with_index() {
+    same_as_cpython_files(
+        "module_class_idx2",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import a
+                "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+                    import b
+
+
+                    class C:
+                        n = 1
+                "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+                    import a
+
+
+                    class I:
+                        def __index__(self) -> int:
+                            print('index')
+                            return 1
+
+
+                    try:
+                        print([1, 2, 3].index(1, I(), a.C.n))
+                    except AttributeError as e:
+                        print(e)
+
+
+                    def f(n: int, c: object) -> int:
+                        return 1
+
+
+                    try:
+                        print('abc'.center(I(), str(a.C)))
+                    except AttributeError as e:
+                        print(e)
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_traceback_of_a_method_of_a_class_of_a_module() {
+    same_as_cpython_files(
+        "module_class_tbclass",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import m
+
+
+                    class D(m.C):
+                        def f(self) -> int:
+                            return super().f() // self.z()
+
+                        def z(self) -> int:
+                            return 0
+
+
+                    print(D().g())
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    class C:
+                        def f(self) -> int:
+                            return 1
+
+                        def g(self) -> int:
+                            return self.f()
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_type_error_of_a_class_of_a_module() {
+    same_as_cpython_files(
+        "module_class_missing",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import m
+                    c = m.C(1)
+                    try:
+                        print(c.y)
+                    except AttributeError as e:
+                        print(e)
+                    d = {'x': 1}
+                    print(m.C(**d).x)
+                    e = {'z': 1}
+                    print(m.C(**e).x)
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    class C:
+                        def __init__(self, x: int) -> None:
+                            self.x = x
+                            if x > 1:
+                                self.y = 1
+                "},
+            ),
+        ],
+    );
+}
+
+#[test]
 fn a_function_of_a_module_with_defs_of_two_types_is_refused() {
     let overloads = indoc! {"
         from typing import overload
@@ -1840,7 +3237,6 @@ fn an_import_outside_what_the_compiler_covers_has_its_own_message() {
 #[test]
 fn a_use_of_a_module_outside_what_the_compiler_covers_has_its_own_message() {
     let m = indoc! {"
-        from enum import Enum, auto
         from typing import NewType
         import math
 
@@ -1849,14 +3245,19 @@ fn a_use_of_a_module_outside_what_the_compiler_covers_has_its_own_message() {
             n = 1
 
 
-        class Cor(Enum):
-            AZUL = auto()
+        class Dois:
+            n = 1
+
+
+        class Dois:
+            n = 2
 
 
         def f() -> int:
             return 1
 
 
+        V = ValueError
         c = C()
         x: int = 1
         xs = [1]
@@ -1867,9 +3268,15 @@ fn a_use_of_a_module_outside_what_the_compiler_covers_has_its_own_message() {
     for (i, (code, what)) in [
         ("print(m)", "a name of an import as a value"),
         ("print(m.f)", "print of a function"),
-        ("print(m.C())", "a class of a module"),
-        ("print(m.Cor.AZUL)", "a class of a module"),
-        ("print(isinstance(m.c, m.C))", "a class of a module"),
+        ("print(m.Dois())", "a class as a value"),
+        (
+            "class D(m.Dois):\n    pass",
+            "a base with two `class` statements",
+        ),
+        (
+            "try:\n    pass\nexcept m.V:\n    pass",
+            "an except of this class",
+        ),
         ("print(m.Id)", "a type of a module"),
         ("print(m.math)", "a name that a module imports"),
         (
@@ -1880,11 +3287,9 @@ fn a_use_of_a_module_outside_what_the_compiler_covers_has_its_own_message() {
         ("m.x = 2", "this target"),
         ("del m.x", "a del of this target"),
         (
-            "def g(c: m.C) -> None:\n    pass",
-            "a module in an annotation",
+            "from typing import TypedDict\nclass T(TypedDict):\n    c: m.C",
+            "a module in an annotation of a Protocol or a TypedDict",
         ),
-        ("c: m.C = m.c", "a module in an annotation"),
-        ("T = m.C | None", "a module in an annotation"),
     ]
     .into_iter()
     .enumerate()

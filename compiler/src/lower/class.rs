@@ -27,7 +27,7 @@ use super::class_value::{TYPE_FIELDS, object_literals};
 use super::closure::return_body;
 use super::enums::{NAME, StrTest, VALUE};
 use super::expr::int_literal;
-use super::flow::{imported_name, names_in};
+use super::flow::{imported_name, reads_in};
 use super::init::{
     Base, Init, SetterCall, check_enum_init, check_init, check_post_init, may_override,
 };
@@ -2779,6 +2779,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let scope = self.scope.take().expect("the scope of the class");
         let (body, mutable) = body?;
         let mut stmts = Vec::new();
+        // The name of a base in the file of `def` always has a value.
+        if let [base @ ast::Expr::Attribute(attr)] = def.bases()
+            && self.module_of(&attr.value).is_some()
+        {
+            let id = (self.class_named(base))
+                .ok_or_else(|| unsupported(base, "a base with two `class` statements"))?;
+            let read = self.after(Binding::Class(id), base, Expr::None)?;
+            stmts.push(Stmt::Expr(read));
+        }
         if !body.is_empty() {
             let func = self.reserve(Vec::new(), Rep::None);
             // The variables of the body are the hidden ones that hold a
@@ -2876,7 +2885,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         attribute.var,
                         None,
                     )?);
-                    self.check_annotations(std::iter::once(&*node.annotation))?;
+                    body.extend(self.annotation_reads(std::iter::once(&*node.annotation))?);
                 }
                 // A `ClassVar` without a value gives the class neither a
                 // field nor a value, and neither does `KW_ONLY`.
@@ -2889,7 +2898,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                                 .is_some_and(|target| target.id == name.as_str())
                         }) =>
                 {
-                    self.check_annotations(std::iter::once(&*node.annotation))?;
+                    body.extend(self.annotation_reads(std::iter::once(&*node.annotation))?);
                 }
                 ast::Stmt::AnnAssign(node)
                     if self.is_dataclass(class) && self.is_init_var(node) =>
@@ -2903,7 +2912,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         // The decorator takes any default of an `InitVar`.
                         body.push(self.class_default(def, value, &name, rep, var, None)?);
                     }
-                    self.check_annotations(std::iter::once(&*node.annotation))?;
+                    body.extend(self.annotation_reads(std::iter::once(&*node.annotation))?);
                 }
                 ast::Stmt::AnnAssign(node) => {
                     let target = node.target.as_name_expr().expect("a name").id.as_str();
@@ -2928,7 +2937,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                             Some(&mut mutable),
                         )?);
                     }
-                    self.check_annotations(std::iter::once(&*node.annotation))?;
+                    body.extend(self.annotation_reads(std::iter::once(&*node.annotation))?);
                 }
                 ast::Stmt::FunctionDef(method) => {
                     let func = self
@@ -2936,10 +2945,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         .expect("a method of the class")
                         .func();
                     body.extend(self.default_values(method, func)?);
-                    let annotations = params_of(method)
-                        .filter_map(|param| param.annotation())
-                        .chain(method.returns.as_deref());
-                    self.check_annotations(annotations)?;
+                    body.extend(self.def_annotations(method)?);
                     self.scope
                         .borrow_mut()
                         .as_mut()
@@ -3163,22 +3169,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (var, rep) = self.own_attribute(attr, class)?;
         let value = self.coerced(attr, value, rep)?;
         let value = match self.read_check(&*attr.value)? {
-            // CPython reads the name of the class after the value.
-            Some(check) => {
+            // CPython reads the class after the value.
+            Some(_) => {
                 let mut stmts = Vec::new();
-                let (held, rep) = self.hold(&mut stmts, value);
-                Expr::Block {
-                    stmts,
-                    value: Box::new(Expr::After {
-                        binding: Binding::Class(class),
-                        check,
-                        value: Box::new(Expr::Load {
-                            place: held,
-                            rep,
-                            check: None,
-                        }),
-                    }),
-                }
+                let held = self.hold(&mut stmts, value);
+                let value = self.after(Binding::Class(class), &*attr.value, read(held))?;
+                Expr::block(stmts, value)
             }
             None => value,
         };
@@ -6345,15 +6341,39 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (cls == id).then_some(*class)
     }
 
-    /// Refuses an annotation of `annotations` that reads a class before its
-    /// `class` statement. CPython 3.13 evaluates an annotation without
-    /// quotes when the statement that has it runs, and raises `NameError`
-    /// there, while CPython 3.14 does not evaluate it.
-    pub(super) fn check_annotations<'e>(
+    /// The reads of the annotations of `def`, as [`Self::annotation_reads`]
+    /// gives them.
+    pub(super) fn def_annotations(&self, def: &ast::StmtFunctionDef) -> Result<Vec<Stmt>, Error> {
+        let annotations = params_of(def)
+            .filter_map(|param| param.annotation())
+            .chain(def.returns.as_deref());
+        self.annotation_reads(annotations)
+    }
+
+    /// The reads through a module of the program in `annotations`, in
+    /// order. An annotation that reads a class of its own file before the
+    /// `class` statement is refused. CPython 3.13 evaluates an annotation
+    /// without quotes when the statement that has it runs, and raises
+    /// `NameError` there, while CPython 3.14 does not evaluate it.
+    pub(super) fn annotation_reads<'e>(
         &self,
         annotations: impl Iterator<Item = &'e ast::Expr>,
-    ) -> Result<(), Error> {
-        for name in annotations.flat_map(names_in) {
+    ) -> Result<Vec<Stmt>, Error> {
+        let mut reads = Vec::new();
+        let is_member = |expr: &ast::Expr| {
+            (expr.as_attribute_expr()).is_some_and(|attr| self.module_of(&attr.value).is_some())
+        };
+        for read in annotations.flat_map(|annotation| reads_in(annotation, &is_member)) {
+            let name = match read {
+                ast::Expr::Name(name) => name,
+                read => {
+                    let attr = read.as_attribute_expr().expect("a read through a module");
+                    let module = self.module_of(&attr.value).expect("a module");
+                    let read = self.after_module_type(read, attr, module, Expr::None)?;
+                    reads.push(Stmt::Expr(read));
+                    continue;
+                }
+            };
             let id = name.id.as_str();
             if self.namespace().borrow().program_import(id).is_some() {
                 return Err(unsupported(name, "a module in an annotation"));
@@ -6376,6 +6396,27 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 return Err(unsupported(
                     name,
                     "a type in an annotation before its assignment",
+                ));
+            }
+        }
+        Ok(reads)
+    }
+
+    /// [`Self::annotation_reads`] for the body of a `Protocol` or of a
+    /// `TypedDict`. A read through a module may raise in the frame of the
+    /// body, which the compiler does not have there, so it is refused.
+    pub(super) fn check_own_annotations<'e>(
+        &self,
+        annotations: impl Iterator<Item = &'e ast::Expr>,
+    ) -> Result<(), Error> {
+        for annotation in annotations {
+            if !self
+                .annotation_reads(std::iter::once(annotation))?
+                .is_empty()
+            {
+                return Err(unsupported(
+                    annotation,
+                    "a module in an annotation of a Protocol or a TypedDict",
                 ));
             }
         }
@@ -6969,7 +7010,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ast::Stmt::AnnAssign(ann) => Some(&*ann.annotation),
             _ => None,
         });
-        self.check_annotations(annotations)?;
+        self.check_own_annotations(annotations)?;
         let name = def.name.as_str();
         let type_rep = Rep::Object(self.type_class());
         let place = match self.find_var(name) {
@@ -7051,13 +7092,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         ancestors
     }
 
-    /// The class of the program that `def` extends, when its one base is a
-    /// name of such a class, and `None` otherwise. `info` is what the
-    /// checker gives for the class, and `options` are the options of a
-    /// dataclass, and `None` stands for a class without a decorator. A
-    /// dataclass extends a dataclass, frozen as it is, or a class without a
-    /// decorator and without fields. A class without a decorator extends
-    /// another one, or a dataclass that is not frozen.
+    /// The class of the program that `def` extends, when its one base reads
+    /// such a class, by its name or through its module, and `None`
+    /// otherwise. `info` is what the checker gives for the class, and
+    /// `options` are the options of a dataclass, and `None` stands for a
+    /// class without a decorator. A dataclass extends a dataclass, frozen as
+    /// it is, or a class without a decorator and without fields. A class
+    /// without a decorator extends another one, or a dataclass that is not
+    /// frozen.
     fn program_base(
         &self,
         def: &ast::StmtClassDef,
@@ -7068,9 +7110,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let Some(arguments) = def.arguments.as_deref() else {
             return Ok(None);
         };
-        let ([ast::Expr::Name(name)], []) = (&*arguments.args, &*arguments.keywords) else {
+        let ([name], []) = (&*arguments.args, &*arguments.keywords) else {
             return Ok(None);
         };
+        if !name.is_name_expr() && self.class_named(name).is_none() {
+            return Ok(None);
+        }
         // A class of `exceptions.py` is a base through its copy. The
         // `__init__` of a dataclass would not fill `args` as CPython does.
         if let Some(copy) = info.mro.get(1).and_then(|class| self.exception_copy(class)) {

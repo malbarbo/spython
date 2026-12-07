@@ -141,14 +141,11 @@ impl Lowering<'_, '_> {
         {
             return Err(unsupported(decorator, "this decorator of an overload"));
         }
-        let defaults = params_of(def)
+        let mut stmts = params_of(def)
             .filter_map(|param| param.default())
             .map(|default| Ok(Stmt::Expr(self.expr(default)?)))
-            .collect::<Result<_, Error>>()?;
-        let annotations = params_of(def)
-            .filter_map(|param| param.annotation())
-            .chain(def.returns.as_deref());
-        self.check_annotations(annotations)?;
-        Ok(defaults)
+            .collect::<Result<Vec<_>, Error>>()?;
+        stmts.extend(self.def_annotations(def)?);
+        Ok(stmts)
     }
 }

@@ -1342,17 +1342,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             Ok(())
         })?;
-        each(&mut |bindings| {
-            for class in (bindings.classes.iter()).filter(|class| !self.is_declared_protocol(class))
-            {
-                if self.is_typed_dict(class) {
-                    self.declare_typed_dict(class)?;
-                } else {
-                    self.declare_class(class)?;
-                }
-            }
-            Ok(())
-        })?;
+        self.declare_classes(&modules)?;
         self.check_private(units)?;
         self.declare_fields(units)?;
         self.declare_methods()?;
@@ -1371,6 +1361,40 @@ impl<'a, 'db> Lowering<'a, 'db> {
             nones.extend(self.declare_bound(bindings, |_| true)?);
             self.declare_nones(nones)
         })
+    }
+
+    /// Declares the classes of `modules`, each one after the classes that it
+    /// descends from, which may be in a module that comes later.
+    fn declare_classes(&self, modules: &[(&'a Unit<'a, 'db>, Bindings<'a>)]) -> Result<(), Error> {
+        let mut order = Vec::new();
+        let mut pending = HashMap::new();
+        for (unit, bindings) in modules {
+            for &class in &bindings.classes {
+                if self.is_declared_protocol(class) {
+                    continue;
+                }
+                // A decorator may make the class something else, which
+                // `declare_class` refuses.
+                let Some(info) = class_info(unit.model, class) else {
+                    self.in_unit(unit, || self.declare_class(class))?;
+                    continue;
+                };
+                pending.insert(info.id, (*unit, class));
+                order.push(info.mro);
+            }
+        }
+        for mro in order {
+            for class in mro.iter().rev() {
+                let Some((unit, class)) = pending.remove(class) else {
+                    continue;
+                };
+                self.in_unit(unit, || match self.is_typed_dict(class) {
+                    true => self.declare_typed_dict(class),
+                    false => self.declare_class(class),
+                })?;
+            }
+        }
+        Ok(())
     }
 
     /// Gives each variable that the code of a function assigns the rep of

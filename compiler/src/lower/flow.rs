@@ -344,11 +344,28 @@ pub(super) fn target_names(target: &ast::Expr) -> Vec<&ast::Expr> {
 /// `lambda`s and generator expressions. The defaults of a `lambda` and the
 /// first iterable of a generator expression run in the frame of `expr`.
 pub(super) fn names_in(expr: &ast::Expr) -> Vec<&ast::ExprName> {
-    struct Names<'a>(Vec<&'a ast::ExprName>);
-    impl<'a> Visitor<'a> for Names<'a> {
+    (reads_in(expr, &|_| false).into_iter())
+        .filter_map(ast::Expr::as_name_expr)
+        .collect()
+}
+
+/// [`names_in`] with each expression that `whole` accepts in place of the
+/// names in it.
+pub(super) fn reads_in<'a>(
+    expr: &'a ast::Expr,
+    whole: &dyn Fn(&ast::Expr) -> bool,
+) -> Vec<&'a ast::Expr> {
+    struct Reads<'a, 'f> {
+        found: Vec<&'a ast::Expr>,
+        whole: &'f dyn Fn(&ast::Expr) -> bool,
+    }
+    impl<'a> Visitor<'a> for Reads<'a, '_> {
         fn visit_expr(&mut self, expr: &'a ast::Expr) {
+            if expr.is_name_expr() || (self.whole)(expr) {
+                self.found.push(expr);
+                return;
+            }
             match expr {
-                ast::Expr::Name(name) => self.0.push(name),
                 ast::Expr::Lambda(lambda) => {
                     let params = lambda
                         .parameters
@@ -370,9 +387,12 @@ pub(super) fn names_in(expr: &ast::Expr) -> Vec<&ast::ExprName> {
             walk_expr(self, expr);
         }
     }
-    let mut names = Names(Vec::new());
-    names.visit_expr(expr);
-    names.0
+    let mut reads = Reads {
+        found: Vec::new(),
+        whole,
+    };
+    reads.visit_expr(expr);
+    reads.found
 }
 
 /// The names of each `global` statement in a function, a method or a class

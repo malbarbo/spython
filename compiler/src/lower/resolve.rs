@@ -1,5 +1,5 @@
 //! The class or the function of a module that an expression reads by its
-//! name, or the function that it reads through the module.
+//! name or through the module.
 
 use ruff_python_ast as ast;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
@@ -11,8 +11,8 @@ use crate::ir::{Binding, Check, ClassId, Expr, FuncId, VarId};
 /// What a name of a class or of a function of a module gives.
 pub(super) enum Named {
     Class(ClassId),
-    /// The checker sees more than one class in the name, as it does in a
-    /// function that reads a name with two `class` statements.
+    /// A name with two `class` statements where the checker does not tell
+    /// the class, as in a function or through a module.
     Classes,
     Func(FuncId),
     /// A name with more than one `def`, with the global that holds the
@@ -38,7 +38,15 @@ impl Lowering<'_, '_> {
             ast::ExprRef::Name(name) => name,
             ast::ExprRef::Attribute(attr) => {
                 let unit = self.module_unit(self.module_of(&attr.value)?);
-                return unit.names.borrow().function(&attr.attr);
+                let names = unit.names.borrow();
+                return names.function(&attr.attr).or_else(|| {
+                    Some(match names.classes.get(attr.attr.as_str())?.as_slice() {
+                        [class] => Named::Class(*class),
+                        // In a cycle of imports, the module may have either
+                        // class.
+                        _ => Named::Classes,
+                    })
+                });
             }
             _ => return None,
         };
@@ -68,7 +76,7 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// The class that `read` gives, which is the name of a class, as
+    /// The class that `read` gives, which reads a class, as
     /// [`Self::class_named`] tells, or the `cls` of the copy of a
     /// `classmethod` that the lowering is in.
     pub(super) fn class_read<'e>(&self, read: impl Into<ast::ExprRef<'e>>) -> Option<ClassId> {

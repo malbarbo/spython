@@ -194,7 +194,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .filter_map(|param| param.annotation())
                     .chain(method.returns.as_deref())
             });
-        self.check_annotations(annotations)?;
+        self.check_own_annotations(annotations)?;
         let (var, _) = (self.global_var(def.name.as_str())).expect("the global of a protocol");
         Ok(Stmt::Assign {
             targets: vec![Place::Global(var)],
@@ -821,8 +821,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .filter(|class| {
                         let statement = self.classes.borrow().get(*class).statement;
                         self.copy_file(*class).is_none()
-                            && statement
-                                .is_some_and(|def| satisfies(self.model(), def, protocol.def))
+                            && statement.is_some_and(|def| {
+                                satisfies(protocol.unit.model, def, protocol.def)
+                            })
                     })
                     .collect()
             });

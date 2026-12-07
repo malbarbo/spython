@@ -311,14 +311,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if name == "__name__" {
             return self.after_module(&attr.value, Expr::Str(unit.name().to_owned()));
         }
-        if let Some(named) = self.module_function(expr, attr, module)? {
+        if let Some(named) = self.module_member(expr, attr, module)? {
             return self.named_value(expr.into(), named);
         }
         let var = {
             let names = unit.names.borrow();
-            let refused = if names.classes.contains_key(name) {
-                Some("a class of a module")
-            } else if names.types.get(name) == Some(&None) {
+            let refused = if names.types.get(name) == Some(&None) {
                 Some("a variable of a module with values of two types")
             } else if names.type_forms.contains_key(name) {
                 Some("a type of a module")
@@ -357,18 +355,51 @@ impl<'a, 'db> Lowering<'a, 'db> {
         attr: &ast::ExprAttribute,
         module: ModuleId,
     ) -> Result<Expr, Error> {
-        if self.module_function(&call.func, attr, module)?.is_none() {
-            return self.call_value(call);
+        match self.module_member(&call.func, attr, module)? {
+            Some(Named::Class(class)) if self.is_enum(class) => self.enum_call(call, class),
+            Some(Named::Class(class)) => self.construct(call, class),
+            Some(Named::Func(_) | Named::Redefined(..)) => {
+                let value = self.named_call(call)?;
+                self.after_module(&attr.value, value)
+            }
+            Some(Named::Classes) | None => self.call_value(call),
         }
-        let value = self.named_call(call)?;
-        self.after_module(&attr.value, value)
     }
 
-    /// The function of `module` that `expr`, the read of `attr`, gives. The
-    /// checker gives `expr` the last `def` of the name, and in a cycle of
-    /// imports another one may have run last, so each `def` has to have the
-    /// same types.
-    fn module_function(
+    /// `value`, which runs after `expr`, the read of the attribute `attr`
+    /// of `module` in an annotation or in the value of a type.
+    pub(super) fn after_module_type(
+        &self,
+        expr: &ast::Expr,
+        attr: &ast::ExprAttribute,
+        module: ModuleId,
+        value: Expr,
+    ) -> Result<Expr, Error> {
+        if let Some(class) = self.class_named(expr) {
+            return self.after(Binding::Class(class), expr, value);
+        }
+        let name = attr.attr.as_str();
+        let var = {
+            let names = self.module_unit(module).names.borrow();
+            (names.type_forms.contains_key(name))
+                .then(|| names.vars.get(name).copied())
+                .flatten()
+        };
+        let Some(var) = var else {
+            return Err(unsupported(
+                expr,
+                "this attribute of a module in an annotation",
+            ));
+        };
+        self.vars.borrow_mut().get_mut(var).flagged = true;
+        self.after(Binding::Global(var), expr, value)
+    }
+
+    /// The class or the function of `module` that `expr`, the read of
+    /// `attr`, gives. The checker gives `expr` the last `def` of the name,
+    /// and in a cycle of imports another one may have run last, so each
+    /// `def` has to have the same types.
+    fn module_member(
         &self,
         expr: &ast::Expr,
         attr: &ast::ExprAttribute,

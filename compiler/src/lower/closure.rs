@@ -116,11 +116,6 @@ impl<'a> Lowering<'a, '_> {
         if self.in_doctest() {
             return Err(unsupported(def, "a def in a doctest"));
         }
-        // A `def` inside a function evaluates its annotations.
-        let annotations = params_of(def)
-            .filter_map(|param| param.annotation())
-            .chain(def.returns.as_deref());
-        self.check_annotations(annotations)?;
         let (var, rep) = self
             .scope
             .borrow()
@@ -135,7 +130,15 @@ impl<'a> Lowering<'a, '_> {
         let defaults = (params_of(def).zip(&params))
             .filter_map(|(param, rep)| Some((param.default()?, *rep)))
             .collect::<Vec<_>>();
-        let defaults = self.closure_defaults(&mut stmts, &defaults)?;
+        let mut defaults = self.closure_defaults(&mut stmts, &defaults)?;
+        // A `def` inside a function evaluates its annotations.
+        let reads = self.def_annotations(def)?;
+        if !reads.is_empty() {
+            defaults = (defaults.into_iter())
+                .map(|default| self.kept(&mut stmts, default))
+                .collect();
+            stmts.extend(reads);
+        }
         let (captured, captures) =
             self.closure_captures(def, def.range(), free_names_of_def(def))?;
         let (scope, bindings) = self.def_scope(def, false, (&params, None), ret, captures);
