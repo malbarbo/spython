@@ -5499,6 +5499,73 @@ builtin, e a lista maior de nomes de módulo recusados. A função
 redefinida e o nome de duas origens, que a versão anterior aceitava,
 passaram a ser recusados no `from`.
 
+#### O que a implementação mudou
+
+O `m.f()` de uma função com mais de um `def` usa o último que rodou,
+desde que todos tenham os mesmos tipos, e é recusado quando os tipos são
+diferentes. O checker só vê o último `def` do arquivo, e num ciclo a
+chamada pode achar outro. Uma variável de `m` com valores de duas
+representações, como `xs = [1]` e depois `xs = ['a']`, também é recusada
+em `m.xs` e no `from m import xs`. A anotação `m.C` de um campo de um
+`NamedTuple`, que o plano recusava, é aceita. Ela continua recusada num
+`Protocol` e num `TypedDict`.
+
+A mudança do `satisfies` no fork do ruff ficou num commit depois do 18,
+`compiler: accept a class and a Protocol of two modules`. Antes do commit
+19, o `read_check` passou a devolver também o `Binding` do nome, e assim
+um import dá a flag dele num lugar só.
+
+O `from m import x` de uma variável no topo de um módulo copia o valor, e
+o teste da representação num ciclo fica na leitura. Dentro de uma função,
+o nome é um local comum e o teste fica no import. Por isso o
+`from m import x` num `try`, com `x = 7` no `except ImportError`, vale
+numa função, e no topo do módulo é recusado.
+
+O nome completo de um import relativo vem do
+`ModuleName::from_import_statement` do checker, e não do
+`from_identifier_parts`. São recusados `from .m import *` e, em
+`p/__init__.py`, o `from .circle import circle`, que liga o nome do
+submódulo à função dele. O checker rejeita antes um import relativo fora
+de um pacote ou com pontos demais.
+
+A captura de um módulo ou de um apelido local por uma função interna, por
+um `lambda` ou por um gerador, que o plano recusava, é aceita. A função
+interna captura a flag, e a captura guarda o que o nome significa. O
+`attr_ranges` não mudou, porque o CPython só olha os imports do módulo
+para escolher o intervalo de uma chamada.
+
+Numa função, o compilador recusa também um import que liga um parâmetro
+ou `self`, e um nome que um import liga a um módulo, uma função, uma
+classe ou um tipo e que outro statement também liga. O `m = None` num
+`except ImportError` é um caso. Um exemplo de doctest não importa um nome
+que o módulo testado já tem.
+
+O programa para com um `Limit` em dois casos, no segundo import de um
+módulo cujo corpo lançou e na variável de um ciclo com outra
+representação. A divergência do corpo que o CPython roda de novo, no
+traceback de um `ImportError`, tem um teste próprio.
+
+Vários problemas antigos apareceram no caminho e ganharam commits
+próprios:
+
+- uma variável de compreensão não escondia uma classe de mesmo nome;
+- o `del` de um global que um `NameError` sugere parava o compilador com
+  um pânico;
+- um argumento com `__index__` rodava antes da leitura da função chamada;
+- a chamada, dentro de uma função, de uma função com `*args` lançava
+  `NameError` mesmo depois do `def`;
+- o `except (ValueError, A)`, o `raise A` e um apelido de um builtin não
+  lançavam o `NameError` de um nome sem valor;
+- uma anotação num `Protocol` não podia citar uma classe acima dele;
+- as anotações de um `def` interno não liam os nomes;
+- a sugestão de um `NameError` numa função com `*args` tomava um local
+  por um parâmetro.
+
+O nível 0 continua com 32626, 33695 e 15955 bytes. O corpus passou de
+2151191 para 2246762 bytes, e a diferença é o `ok_package_imports.py`,
+que entrou com 95571. O mesmo programa num arquivo só tem 77335, e a
+causa dos 18 KB a mais não foi medida.
+
 ## Testes
 
 - Cada parte traz os testes do que compila, em `compiler/tests/run/`, com
