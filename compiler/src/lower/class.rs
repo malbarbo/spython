@@ -1611,12 +1611,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut class_stores = HashMap::new();
         // A store may give a field that a `del` then deletes, so the `del`s
         // come after the stores.
-        for deletes in [false, true] {
-            for unit in units {
-                self.in_context(unit, Vec::new(), Vec::new(), || {
-                    self.declare_written(deletes, &mut class_stores);
-                });
-            }
+        for unit in units {
+            self.in_context(unit, Vec::new(), Vec::new(), || {
+                self.declare_stores(&mut class_stores);
+            });
+        }
+        for unit in units {
+            self.in_context(unit, Vec::new(), Vec::new(), || {
+                self.declare_attribute_deletes();
+            });
         }
         let unset = self.classes.borrow().unset_fields();
         let classes = self.program_classes();
@@ -1640,37 +1643,52 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// Declares what each assignment to an attribute in the file gives an
-    /// object, and adds the ones through a class to `class_stores`. With
-    /// `deletes`, declares what each `del` of an attribute takes from an
+    /// object, and adds the ones through a class to `class_stores`.
+    fn declare_stores(&self, class_stores: &mut HashMap<ClassId, Vec<&'a str>>) {
+        for attr in written_attributes(self.unit.get().suite) {
+            if attr.ctx.is_del() {
+                continue;
+            }
+            if let Some(class) = self.object_in_scan(&attr.value) {
+                self.declare_object_attribute(class, attr);
+            } else if let Some(class) = self.class_in_scan(&attr.value) {
+                class_stores.entry(class).or_default().push(&attr.attr);
+            }
+        }
+    }
+
+    /// Declares what each `del` of an attribute in the file takes from an
     /// object.
-    fn declare_written(&self, deletes: bool, class_stores: &mut HashMap<ClassId, Vec<&'a str>>) {
-        let written = (written_attributes(self.unit.get().suite).into_iter())
-            .filter(|attr| attr.ctx.is_del() == deletes);
-        // A class as a value is an object of `Type`, which has no attribute
-        // that the program assigns.
-        let object_class = |value: &ast::Expr| match self.rep_of(expr_shape(self.model(), value)) {
+    fn declare_attribute_deletes(&self) {
+        for attr in written_attributes(self.unit.get().suite) {
+            if !attr.ctx.is_del() {
+                continue;
+            }
+            let Some(class) = self.object_in_scan(&attr.value) else {
+                continue;
+            };
+            let mut classes = self.classes.borrow_mut();
+            if classes.deletable(class, &attr.attr) {
+                classes.get_mut(class).unset.push(attr.attr.to_string());
+            }
+        }
+    }
+
+    /// The class of the object that `value` gives. A class as a value is an
+    /// object of `Type`, which has no attribute that the program assigns.
+    fn object_in_scan(&self, value: &ast::Expr) -> Option<ClassId> {
+        match self.rep_of(expr_shape(self.model(), value)) {
             Some(Rep::Object(class)) if !self.is_class_object(class) => Some(class),
             _ => None,
-        };
-        // Only the checker knows the class that a function imports, since
-        // the function has no scope yet.
-        let class_object = |value: &ast::Expr| match expr_shape(self.model(), value) {
+        }
+    }
+
+    /// [`Self::class_named`] for code that has no scope yet, where only the
+    /// checker knows the class that a function imports.
+    fn class_in_scan(&self, value: &ast::Expr) -> Option<ClassId> {
+        match expr_shape(self.model(), value) {
             Some(Shape::Class(class)) => self.classes.borrow().ids.get(&class).copied(),
             _ => self.class_named(value),
-        };
-        for attr in written {
-            let name = attr.attr.as_str();
-            if let Some(class) = object_class(&attr.value) {
-                let mut classes = self.classes.borrow_mut();
-                if !deletes {
-                    drop(classes);
-                    self.declare_object_attribute(class, attr);
-                } else if classes.deletable(class, name) {
-                    classes.get_mut(class).unset.push(name.to_owned());
-                }
-            } else if !deletes && let Some(class) = class_object(&attr.value) {
-                class_stores.entry(class).or_default().push(name);
-            }
         }
     }
 
