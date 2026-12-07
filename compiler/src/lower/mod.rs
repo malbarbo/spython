@@ -572,6 +572,14 @@ struct ValueGetter {
     ty: FuncTypeId,
 }
 
+/// The reps of a function with `yield`.
+#[derive(Clone, Copy)]
+struct Yields {
+    item: Rep,
+    /// The rep of the value of a `return`.
+    result: Rep,
+}
+
 /// The value that the lowering gives for a node in place of its lowering.
 enum Substitute {
     /// A value for one read of the node, such as a part of the first
@@ -1223,8 +1231,8 @@ struct Scope {
     /// in a method of an operator that may give it.
     not_implemented: bool,
     items: Option<Items>,
-    /// The rep of the items of a function with `yield`.
-    yields: Option<Rep>,
+    /// The reps of a function with `yield`.
+    yields: Option<Yields>,
 }
 
 /// The file and the range of the `def` of a function with `*args`, with the
@@ -2319,7 +2327,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let scope = self.scope.take().expect("the scope of the function");
         let frame = !self.in_prelude() || scope.frame.is_some();
         let (vars, body) = match scope.yields {
-            Some(_) => self.generator_maker(def, (scope, body), &sig.params),
+            Some(yields) => self.generator_maker(def, (scope, body), (&sig.params, yields)),
             None => (scope.vars.vars.list, body),
         };
         Ok(Func::new(frame, sig.params.len(), vars, sig.ret, body))
@@ -2474,7 +2482,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Vec<Stmt>, Error> {
         let yields = match doctest {
             Some(_) => None,
-            None => self.yield_item(def)?,
+            None => self.yields_of(def)?,
         };
         if let Some(scope) = self.scope.borrow_mut().as_mut() {
             scope.yields = yields;

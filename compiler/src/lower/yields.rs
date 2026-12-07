@@ -5,47 +5,94 @@
 use ruff_python_ast as ast;
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_text_size::{Ranged, TextRange};
-use ty_python_semantic::types::lowering::{Shape, function_info};
+use ty_python_semantic::types::lowering::{Builtin, Shape, expr_shape, function_info};
 
 use super::class::{param, widen};
 use super::exceptions::except_reads;
-use super::{Lowering, Scope, read, unsupported};
+use super::{Held, Lowering, Scope, Substitute, Yields, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{Captured, Expr, FuncId, GeneratorClass, Place, Rep, Site, Stmt, Var};
+use crate::ir::{Captured, ClassId, Expr, FuncId, GeneratorClass, Place, Rep, Site, Stmt, Var};
 
 impl Lowering<'_, '_> {
-    /// The rep of the items of `def` when it has a `yield`, and `None`
-    /// otherwise.
-    pub(super) fn yield_item(&self, def: &ast::StmtFunctionDef) -> Result<Option<Rep>, Error> {
+    /// The reps of `def` when it has a `yield`, and `None` otherwise.
+    pub(super) fn yields_of(&self, def: &ast::StmtFunctionDef) -> Result<Option<Yields>, Error> {
         if !has_yield(def) {
             return Ok(None);
         }
         let info = function_info(self.model(), def).ok_or_else(|| unsupported(def, "this def"))?;
-        // The result is an `Iterator` or an `Iterable`, which hold a
-        // generator as a uniform value.
-        let item = match info.ret {
+        // The result is an `Iterator`, an `Iterable` or a `Generator`, which
+        // hold a generator as a uniform value.
+        let (item, result) = match info.ret {
             Shape::Instance(class, args) if self.is_structural(&class) => {
-                self.item_shape(Shape::Instance(class, args))
+                let ret = Shape::Instance(class, args);
+                let result = result_shape(&ret).unwrap_or(Shape::None);
+                (self.item_shape(ret), Some(result))
             }
-            _ => None,
+            _ => (None, None),
         };
-        (self.value_rep(item))
-            .map(Some)
+        (self.value_rep(item).zip(self.value_rep(result)))
+            .map(|(item, result)| Some(Yields { item, result }))
             .ok_or_else(|| unsupported(&def.name, "a generator of this type"))
+    }
+
+    /// The class of the generators of a function with the reps `yields`.
+    fn class_of_generator(&self, yields: Yields) -> ClassId {
+        let name = match yields.result {
+            Rep::None => "Generator",
+            _ => "ResultGenerator",
+        };
+        self.prelude_class_named("iterators", name)
+    }
+
+    /// The end of the body of a function with `yield`, which gives `value`,
+    /// a value of the rep of the result, to the generator. A `return` whose
+    /// `finally` leaves by a `break` does not end the body, so the end
+    /// without a value gives a `None`.
+    fn end_of_generator(&self, yields: Yields, value: Expr) -> Stmt {
+        let set = if yields.result == Rep::None {
+            match value {
+                Expr::None => return Stmt::Return(Some(Expr::Bool(false))),
+                value => Stmt::Expr(value),
+            }
+        } else {
+            let class = self.class_of_generator(yields);
+            let (field, rep) = self.named_field(class, "result");
+            Stmt::SetField {
+                object: Expr::Generator(class),
+                class,
+                field,
+                value: widen(value, rep),
+            }
+        };
+        Stmt::Return(Some(Expr::block(vec![set], Expr::Bool(false))))
+    }
+
+    /// `r` in a function with `yield`.
+    pub(super) fn return_of_generator(
+        &self,
+        r: &ast::StmtReturn,
+        yields: Yields,
+    ) -> Result<Stmt, Error> {
+        let value = match r.value.as_deref() {
+            None => Expr::None,
+            Some(value) => (self.coerce(self.expr(value)?, yields.result))
+                .ok_or_else(|| unsupported(value, "a return of this type"))?,
+        };
+        Ok(self.end_of_generator(yields, value))
     }
 
     /// The body of the function of `def`, which has a `yield`, with the
     /// variables of its parameters. `scope` is the scope of the body of
-    /// `def`, after the lowering gave its code `body`, and `params` has the
-    /// rep of each parameter.
+    /// `def`, after the lowering gave its code `body`, `params` has the rep
+    /// of each parameter, and `yields` the reps of `def`.
     pub(super) fn generator_maker(
         &self,
         def: &ast::StmtFunctionDef,
         (scope, mut body): (Scope, Vec<Stmt>),
-        params: &[Rep],
+        (params, yields): (&[Rep], Yields),
     ) -> (Vec<Var>, Vec<Stmt>) {
-        body.push(end_of_generator());
+        body.push(self.end_of_generator(yields, Expr::None));
         let iter = self.prelude_class_named("iterators", "Iter");
         let ty = self.func_type(vec![Rep::Object(iter)], Rep::Bool);
         // The function that makes the generator has the same captures.
@@ -68,7 +115,7 @@ impl Lowering<'_, '_> {
             captures: (!captured.is_empty()).then_some(captured),
             defaults: Vec::new(),
         };
-        let class = self.prelude_class_named("iterators", "Generator");
+        let class = self.class_of_generator(yields);
         let name = Expr::Str(qualified_name(self.unit.get().suite, def));
         let object = self.new_copy(class, vec![resume, name], Site::NONE);
         let vars = (params.iter())
@@ -96,6 +143,7 @@ impl Lowering<'_, '_> {
     fn yield_value(&self, node: &impl Ranged, value: Expr) -> Result<Stmt, Error> {
         let item = (self.scope.borrow().as_ref())
             .and_then(|scope| scope.yields)
+            .map(|yields| yields.item)
             .ok_or_else(|| unsupported(node, "a yield here"))?;
         let value =
             (self.coerce(value, item)).ok_or_else(|| unsupported(node, "a yield of this type"))?;
@@ -107,8 +155,9 @@ impl Lowering<'_, '_> {
     }
 
     /// `yield from iterable` as a statement, a loop with a `yield` of each
-    /// item. Every exception of the iteration has the site of `node`.
-    pub(super) fn yield_from(&self, node: &ast::ExprYieldFrom) -> Result<Vec<Stmt>, Error> {
+    /// item, with the variable of the iterator, which `()` does not have.
+    /// Every exception of the iteration has the site of `node`.
+    pub(super) fn yield_from(&self, node: &ast::ExprYieldFrom) -> Result<(Vec<Stmt>, Held), Error> {
         let iterable = &*node.value;
         let site = self.site(node.range());
         let value = self.expr(iterable)?;
@@ -116,7 +165,7 @@ impl Lowering<'_, '_> {
         if let Some(class) = self.tuple_object(value.rep())
             && self.is_empty_tuple(class)
         {
-            return Ok(vec![Stmt::Expr(value)]);
+            return Ok((vec![Stmt::Expr(value)], None));
         }
         if self.may_close(&value) {
             let what = "a yield from over an iterator with a close";
@@ -151,7 +200,72 @@ impl Lowering<'_, '_> {
             ],
             else_: Vec::new(),
         });
+        Ok((stmts, Some(it)))
+    }
+
+    /// The code that `lower` gives for a statement with the value of `node`,
+    /// after the loop of `node`. Every read of `node` reads a variable with
+    /// the value that the generator of `node` returned.
+    pub(super) fn with_yield_from(
+        &self,
+        node: &ast::ExprYieldFrom,
+        lower: impl FnOnce() -> Result<Vec<Stmt>, Error>,
+    ) -> Result<Vec<Stmt>, Error> {
+        let what = "the value of a yield from over this type";
+        // The `StopIteration` of another iterator may have a value too.
+        let shape = expr_shape(self.model(), &*node.value)
+            .filter(|shape| self.structure_of(shape.clone()).is_some())
+            .and_then(|shape| result_shape(&shape))
+            .ok_or_else(|| unsupported(node, what))?;
+        let (mut stmts, it) = self.yield_from(node)?;
+        let site = self.site(node.range());
+        let iter = Rep::Object(self.prelude_class_named("iterators", "Iter"));
+        let value = if matches!(shape, Shape::None) {
+            Substitute::Once(Expr::None)
+        } else {
+            let args = vec![widen(read(it.expect("a generator")), iter)];
+            let result = self.module_call_at("iterators", node, "result_of", args, site)?;
+            let result = self.hold(&mut stmts, result);
+            // A generator that ended before the `yield from` gives `None`.
+            if !self.takes_none(&shape) {
+                let text = "the value of a yield from over a generator that ended before it";
+                stmts.push(Stmt::If {
+                    cond: Expr::IsNone(Box::new(read(result))),
+                    then: vec![self.raise_stmt(
+                        Class::Limit,
+                        Some(Expr::Str(text.to_owned())),
+                        site,
+                    )],
+                    else_: Vec::new(),
+                });
+            }
+            let value = (self.rep_of(Some(shape)))
+                .and_then(|rep| self.convert(read(result), rep, site))
+                .ok_or_else(|| unsupported(node, what))?;
+            match self.hold(&mut stmts, value) {
+                (Place::Local(var), rep) => Substitute::Local(var, rep),
+                (Place::Global(_), _) => unreachable!("a yield from outside a function"),
+            }
+        };
+        self.substitutes.borrow_mut().push((node.range(), value));
+        let lowered = lower();
+        (self.substitutes.borrow_mut()).retain(|(range, _)| *range != node.range());
+        stmts.extend(lowered?);
         Ok(stmts)
+    }
+
+    /// Returns `true` if `None` is a value of `shape`, `false` otherwise.
+    fn takes_none(&self, shape: &Shape) -> bool {
+        match shape {
+            Shape::None => true,
+            Shape::Union(shapes) => shapes.iter().any(|shape| self.takes_none(shape)),
+            Shape::Instance(class, _) if self.is_structural(class) => false,
+            Shape::Instance(class, _) if self.is_protocol(class) => {
+                self.protocol_builtins(class).contains(&Builtin::None)
+            }
+            Shape::Instance(class, _) => self.is_object(class),
+            _ => false,
+        }
     }
 
     /// Returns `true` if the iterator over `value` may be an object of the
@@ -300,9 +414,25 @@ impl Lowering<'_, '_> {
     }
 }
 
-/// The end of the body of a function with `yield`.
-pub(super) fn end_of_generator() -> Stmt {
-    Stmt::Return(Some(Expr::Bool(false)))
+/// The type of the value that a generator of `shape` returns, when `shape`
+/// is a `Generator` of `typing`, and `None` for another structural type.
+fn result_shape(shape: &Shape) -> Option<Shape> {
+    match shape {
+        Shape::Instance(class, args) if class.name == "Generator" => args.get(2).cloned(),
+        _ => None,
+    }
+}
+
+/// The `yield from` whose value `stmt`, an assignment or a `return`, takes
+/// before it runs other code, and `None` for another statement.
+pub(super) fn yield_from_value(stmt: &ast::Stmt) -> Option<&ast::ExprYieldFrom> {
+    let value = match stmt {
+        ast::Stmt::Assign(a) => Some(&a.value),
+        ast::Stmt::AnnAssign(a) => a.value.as_ref(),
+        ast::Stmt::Return(r) => r.value.as_ref(),
+        _ => None,
+    };
+    value?.as_yield_from_expr()
 }
 
 /// Returns `true` if `def` has a `yield` outside the functions inside it,

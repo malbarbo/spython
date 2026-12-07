@@ -2170,3 +2170,582 @@ fn a_yield_from_over_an_iterator_with_a_close_is_unsupported() {
         );
     }
 }
+
+#[test]
+fn the_value_of_a_return_is_in_the_stop_iteration() {
+    same_as_cpython(
+        "the_value_of_a_return_is_in_the_stop_iteration",
+        indoc! {"
+            from typing import Generator, Iterator
+            def g(n: int) -> Generator[int, None, tuple[int, str]]:
+                yield n
+                return n, 'a'
+            def k() -> Generator[int, None, int]:
+                yield 1
+                return 7
+            def z() -> Generator[int, None, int]:
+                if False:
+                    yield 1
+                return 0
+            def s() -> Generator[int, None, str]:
+                yield 1
+                return 'x'
+            def e() -> Generator[int, None, ValueError]:
+                yield 1
+                return ValueError('v')
+            def show(it: Iterator[object]) -> None:
+                for _ in range(4):
+                    try:
+                        print(next(it))
+                    except StopIteration as e:
+                        print(repr(e), str(e))
+            show(g(1))
+            show(k())
+            show(z())
+            show(s())
+            show(e())
+            show(zip(k(), [1, 2]))
+            show(zip([1, 2], k()))
+            show(zip(k(), strict=True))
+            show(map(str, k()))
+            show(enumerate(k()))
+            show(filter(None, k()))
+            a = k()
+            print(list(a))
+            show(a)
+            b = k()
+            print(next(b), next(b, 9), next(b, 8))
+            show(b)
+            for x in k():
+                print(x)
+            print(sum(k()), max(k()))
+            next(z())
+        "},
+    );
+}
+
+#[test]
+fn a_finally_changes_the_value_of_a_return_in_a_generator() {
+    same_as_cpython(
+        "a_finally_changes_the_value_of_a_return_in_a_generator",
+        indoc! {"
+            from typing import Generator
+            def fin(n: int) -> Generator[int, None, int]:
+                yield 1
+                for i in range(3):
+                    try:
+                        if n == 0:
+                            return 10
+                        if n == 1:
+                            return 11
+                    finally:
+                        if n == 0:
+                            break
+                        if n == 1:
+                            print('f')
+                    if n == 2:
+                        return i
+                yield 2
+                if n == 3:
+                    return 33
+                return -1
+            def opt(n: int) -> Generator[int, None, int | None]:
+                yield 1
+                for i in range(3):
+                    try:
+                        return 10
+                    finally:
+                        if n == 0:
+                            break
+                print('end')
+                return
+            def opt2(n: int) -> Generator[int, None, int | None]:
+                for i in range(3):
+                    try:
+                        return 10
+                    finally:
+                        if n == 0:
+                            break
+                if n == 5:
+                    yield 1
+                print('fall')
+            def exc() -> Generator[int, None, int]:
+                try:
+                    return 5
+                finally:
+                    print(1 // int('0'))
+                yield 1
+            def all_() -> Generator[int]:
+                for i in range(5):
+                    x = yield from fin(i)
+                    print(i, x)
+                for i in range(2):
+                    y = yield from opt(i)
+                    print(i, y)
+                for i in range(2):
+                    y = yield from opt2(i)
+                    print(i, y)
+                e = exc()
+                try:
+                    x = yield from e
+                except ZeroDivisionError as err:
+                    print(err)
+                for i in range(2):
+                    try:
+                        next(e)
+                    except StopIteration as s:
+                        print(repr(s))
+            print(list(all_()))
+        "},
+    );
+}
+
+#[test]
+fn a_generator_returns_none() {
+    same_as_cpython(
+        "a_generator_returns_none",
+        indoc! {"
+            from typing import Generator, Iterator
+            def p() -> None:
+                print('p')
+            def g() -> Generator[int, None, None]:
+                yield 1
+                return p()
+            def h() -> Generator[int, None, None]:
+                return (yield from g())
+            def k() -> Iterator[int]:
+                return (yield from h())
+            def m() -> Generator[int, None, None]:
+                yield from h()
+            print(list(h()), list(k()), list(m()))
+        "},
+    );
+}
+
+#[test]
+fn each_target_takes_the_value_of_a_yield_from() {
+    same_as_cpython(
+        "each_target_takes_the_value_of_a_yield_from",
+        indoc! {"
+            from typing import Generator
+            from dataclasses import dataclass
+            @dataclass
+            class P:
+                x: int
+                f: float
+            def g(n: int) -> Generator[int, None, int]:
+                yield n
+                return n * 2
+            def t() -> Generator[int, None, tuple[int, str]]:
+                yield 0
+                return 4, 'q'
+            def f() -> Generator[int, None, float]:
+                yield 0
+                return 4.5
+            def l() -> Generator[int, None, list[int]]:
+                yield 0
+                return [1, 2, 3]
+            glob = 0
+            def idx() -> int:
+                print('idx')
+                return 1
+            def every() -> Generator[int]:
+                global glob
+                xs = [0, 0]
+                xs[idx()] = yield from g(3)
+                p = P(1, 1.0)
+                p.x = yield from g(5)
+                p.f = yield from f()
+                a, b = yield from t()
+                c, *d = yield from l()
+                i = j = yield from g(6)
+                k: int = yield from g(7)
+                glob = yield from g(8)
+                u: float = yield from g(9)
+                v: int | str = yield from g(9)
+                w: object = yield from t()
+                z = yield from f()
+                show = lambda: z
+                z = yield from f()
+                print(xs, p, a, b, c, d, i, j, k, glob, u, v, w, z, show())
+                del k
+                for q in range(2):
+                    k = yield from g(q)
+                    if k:
+                        return
+                    print(k)
+            print(list(every()))
+        "},
+    );
+}
+
+#[test]
+fn a_yield_from_over_a_generator_that_ended_gives_none() {
+    same_as_cpython(
+        "a_yield_from_over_a_generator_that_ended_gives_none",
+        indoc! {"
+            from typing import Generator
+            def g() -> Generator[int, None, int | None]:
+                yield 1
+                return 5
+            def h() -> Generator[int]:
+                a = g()
+                print(list(a))
+                x = yield from a
+                print(x)
+            print(list(h()))
+            def o() -> Generator[int, None, object]:
+                yield 1
+                return 5
+            def h2() -> Generator[int]:
+                a = o()
+                print(list(a))
+                x = yield from a
+                print(x)
+            print(list(h2()))
+        "},
+    );
+}
+
+#[test]
+fn an_object_of_the_program_is_a_generator() {
+    same_as_cpython(
+        "an_object_of_the_program_is_a_generator",
+        indoc! {"
+            from typing import Generator
+            class G:
+                n = 0
+                def __iter__(self) -> 'G':
+                    return self
+                def __next__(self) -> int:
+                    self.n += 1
+                    if self.n > 2:
+                        raise StopIteration(9)
+                    return self.n
+                def send(self, value: object, /) -> int:
+                    return 1
+                def throw(self, typ: object, val: object = None, tb: object = None, /) -> int:
+                    return 1
+                def close(self) -> None:
+                    print('closed')
+            def f(x: Generator[int, None, int | None]) -> None:
+                print(next(x))
+                print(list(x))
+            f(G())
+        "},
+    );
+}
+
+#[test]
+fn a_method_is_a_generator_with_a_result() {
+    same_as_cpython(
+        "a_method_is_a_generator_with_a_result",
+        indoc! {"
+            from typing import Generator, Iterable
+            class T:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+                def __iter__(self) -> Generator[int, None, int]:
+                    yield self.n
+                    return 1
+                def walk(self) -> Generator[int, None, int]:
+                    t = 0
+                    if self.n > 0:
+                        t = yield from T(self.n - 1).walk()
+                    yield self.n
+                    return t + self.n
+            def total() -> Generator[int, None, int]:
+                r = yield from T(4).walk()
+                print(r)
+                return r
+            print(list(T(3)), [*T(2)], list(total()))
+            for a in T(4):
+                print(a)
+            def it(x: Iterable[int]) -> None:
+                print(sum(x))
+            it(T(4))
+            def w() -> Generator[int]:
+                yield from T(3)
+            print(list(w()))
+        "},
+    );
+}
+
+#[test]
+fn a_recursive_generator_returns_a_value() {
+    same_as_cpython(
+        "a_recursive_generator_returns_a_value",
+        indoc! {"
+            from typing import Generator
+            def g(n: int) -> Generator[int, None, int]:
+                if n == 0:
+                    yield 0
+                    return 0
+                r = yield from g(n - 1)
+                return r + n
+            def m() -> Generator[int]:
+                x = yield from g(500)
+                print(x)
+            print(list(m()))
+        "},
+    );
+}
+
+#[test]
+fn a_generator_returns_a_value_of_a_protocol() {
+    same_as_cpython(
+        "a_generator_returns_a_value_of_a_protocol",
+        indoc! {"
+            from typing import Generator, Protocol
+            class S(Protocol):
+                def __bool__(self) -> bool: ...
+            class A:
+                def __bool__(self) -> bool:
+                    return False
+            def g() -> Generator[int, None, S]:
+                yield 1
+                return A()
+            def h() -> Generator[int]:
+                x = yield from g()
+                print(bool(x))
+            print(list(h()))
+        "},
+    );
+}
+
+#[test]
+fn the_value_of_a_yield_from_in_a_try() {
+    same_as_cpython(
+        "the_value_of_a_yield_from_in_a_try",
+        indoc! {"
+            from typing import Generator
+            def g(n: int) -> Generator[int, None, int]:
+                yield n
+                if n == 2:
+                    raise KeyError(n)
+                return n
+            def h() -> Generator[int, None, int]:
+                t = 0
+                for i in range(4):
+                    try:
+                        t += 1
+                        x = yield from g(i)
+                        t += x
+                    except KeyError as e:
+                        print('k', e)
+                        y = yield from g(9)
+                        t += y
+                    else:
+                        t += 100
+                return t
+            h1 = h()
+            while True:
+                print(next(h1))
+        "},
+    );
+}
+
+#[test]
+fn the_value_of_a_return_raises_in_a_generator() {
+    same_as_cpython(
+        "the_value_of_a_return_raises_in_a_generator",
+        indoc! {"
+            from typing import Generator
+            def g() -> Generator[int, None, int]:
+                yield 1
+                return 1 // int('0')
+            def h() -> Generator[int, None, int]:
+                x = yield from g()
+                return x
+            print(list(h()))
+        "},
+    );
+}
+
+#[test]
+fn a_generator_returns_a_value_of_each_type() {
+    same_as_cpython(
+        "a_generator_returns_a_value_of_each_type",
+        indoc! {"
+            from typing import Generator, Callable
+            def g(n: int) -> Generator[int, None, Callable[[], int]]:
+                yield n
+                def f() -> int:
+                    return n
+                n += 1
+                return f
+            def big() -> Generator[int, None, dict[str, list[int]]]:
+                yield 1
+                return {'a': [1]}
+            def h() -> Generator[int]:
+                f = yield from g(1)
+                print(f())
+                d = yield from big()
+                d['a'].append(2)
+                print(d)
+            def args(*xs: int) -> Generator[int, None, int]:
+                t = 0
+                for x in xs:
+                    t = yield from sub(x)
+                    yield t
+                return t
+            def sub(x: int) -> Generator[int, None, int]:
+                yield x
+                return x * 10
+            print(list(h()), list(args(1, 2, 3)))
+            def outer() -> Generator[int]:
+                def inner() -> Generator[int, None, bool]:
+                    yield 5
+                    return True
+                r: int = yield from inner()
+                q = yield from inner()
+                print(r, q)
+            print(list(outer()))
+            def fl() -> Generator[int, None, float]:
+                yield 5
+                return 1
+            def conv() -> Generator[int]:
+                a = yield from fl()
+                b: Generator[int, None, float] = sub(3)
+                c = yield from b
+                print(a, c, a / 2, c / 2)
+            print(list(conv()))
+        "},
+    );
+}
+
+#[test]
+fn the_value_of_a_yield_from_converts_its_tuple() {
+    same_as_cpython(
+        "the_value_of_a_yield_from_converts_its_tuple",
+        indoc! {"
+            from typing import Generator
+            def g() -> Generator[int, None, tuple[int, int]]:
+                yield 1
+                return 1, 2
+            def h() -> Generator[int]:
+                b: Generator[int, None, tuple[object, object]] = g()
+                c = yield from b
+                print(c)
+            print(list(h()))
+        "},
+    );
+}
+
+#[test]
+fn a_generator_with_a_result_is_an_iterator() {
+    same_as_cpython(
+        "a_generator_with_a_result_is_an_iterator",
+        indoc! {"
+            from typing import Generator, Iterator
+            def g() -> Generator[str, None, int]:
+                yield 'a'
+                return 1
+            def f(x: Iterator[str], y: Generator[str, None, object]) -> None:
+                print(list(x), next(y), ''.join(y))
+                print(list(zip(g(), g())))
+            f(g(), g())
+            print(repr(g())[:25])
+            xs: list[Generator[str, None, int]] = [g(), g()]
+            for x in xs:
+                for y in x:
+                    print(y)
+        "},
+    );
+}
+
+#[test]
+fn a_generator_stops_where_its_value_is_unknown() {
+    let source = indoc! {"
+        from typing import Generator, Iterator, Protocol
+        class Closes(Protocol):
+            def close(self) -> object: ...
+        class K:
+            def close(self) -> int:
+                return 3
+        def close(x: Closes) -> None:
+            x.close()
+        close(K())
+        def number() -> Generator[int, None, int]:
+            yield 1
+            return 5
+        def iterator() -> Generator[int, None, Iterator[int]]:
+            yield 1
+            return iter([1])
+        def wrap() -> Generator[int]:
+            g = MAKE
+            list(g)
+            x = yield from g
+            print(x)
+        def delegates(g: Generator[int, None, int]) -> Generator[int]:
+            x = yield from g
+            print(x)
+        g = number()
+        USE
+    "};
+    let ended = "the value of a yield from over a generator that ended before it";
+    for (i, (make, line, message)) in [
+        ("number()", "list(wrap())", ended),
+        ("iterator()", "list(wrap())", ended),
+        (
+            "number()",
+            "print(next(delegates(g)), next(g))",
+            "next over a generator that a yield from runs",
+        ),
+        (
+            "number()",
+            "close(g)",
+            "the compiler does not take this operation of a Protocol on a value of this builtin type",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let name = format!("a_generator_stops_where_its_value_is_unknown_{i}");
+        let output = run(&name, &source.replace("MAKE", make).replace("USE", line));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "", "stdout");
+        assert!(stderr.ends_with(&format!("\nspython: {message}\n")), "{stderr}");
+        assert_eq!(output.status.code(), Some(1), "exit code");
+    }
+}
+
+#[test]
+fn some_uses_of_the_value_of_a_generator_are_unsupported() {
+    let source = indoc! {"
+        from typing import Generator
+        def g() -> Generator[int, None, int]:
+            yield 1
+            return 5
+        def s() -> Generator[int, None, str]:
+            yield 1
+            return 'a'
+        class T:
+            def __iter__(self) -> Generator[int, None, int]:
+                yield 3
+                return 1
+        def h(b: bool) -> Generator[int]:
+            x = 1
+            USE
+            yield x
+    "};
+    let value = "the value of a yield from over this type";
+    for (line, what, node) in [
+        (
+            "print((yield from g()))",
+            "this expression",
+            "yield from g()",
+        ),
+        ("x += yield from g()", "this expression", "yield from g()"),
+        ("x = yield from T()", value, "yield from T()"),
+        (
+            "y = yield from (g() if b else s())",
+            value,
+            "yield from (g() if b else s())",
+        ),
+        ("g().send(None)", "a call of this method", "g().send(None)"),
+    ] {
+        let source = source.replace("USE", line);
+        assert_eq!(unsupported_at(&source), (what.to_owned(), node), "{source}");
+    }
+}

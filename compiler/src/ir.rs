@@ -1300,6 +1300,8 @@ pub(crate) enum Expr {
     },
     /// The object of the [`Stmt::UpdateField`] that encloses the expression.
     Target(ClassId),
+    /// The generator whose body runs, an object of the class.
+    Generator(ClassId),
     /// A chain of comparisons, as `a < b < c`. Each link runs its operand
     /// and then its test, a `bool` that reads the value before the operand
     /// with [`Expr::ChainLeft`] and the operand with [`Expr::ChainRight`].
@@ -1943,7 +1945,8 @@ impl Expr {
             | Expr::Empty(class)
             | Expr::Caught(class)
             | Expr::AsExact { class, .. }
-            | Expr::Target(class) => Rep::Object(*class),
+            | Expr::Target(class)
+            | Expr::Generator(class) => Rep::Object(*class),
             Expr::Array { array, .. } | Expr::ArrayNew { array, .. } => Rep::Array(*array),
             Expr::Closure { ty, .. } => Rep::Func(*ty),
             Expr::ChainLeft(rep) | Expr::ChainRight(rep) | Expr::LogicLeft(rep) => *rep,
@@ -2110,6 +2113,7 @@ impl Expr {
             | Expr::Unset(_)
             | Expr::LogicLeft(_)
             | Expr::Target(_)
+            | Expr::Generator(_)
             | Expr::ChainLeft(_)
             | Expr::ChainRight(_)
             | Expr::Flush(_) => {}

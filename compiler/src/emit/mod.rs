@@ -2112,6 +2112,7 @@ impl<'a> Emitter<'a> {
                 let target = self.code.target.expect("a target in an update of a field");
                 f.ins().local_get(target);
             }
+            Expr::Generator(class) => self.push_generator(f, *class),
             Expr::Stop { text, site } => {
                 self.expr(f, text);
                 self.at(f, *site, |e, f| {

@@ -145,9 +145,9 @@ impl<'a> Lowering<'a, '_> {
         let (scope, body) = self.in_scope(scope, || self.def_body(def, &bindings, ret, None));
         let body = body?;
         let code = match scope.yields {
-            Some(_) => {
+            Some(yields) => {
                 let captures = scope.captures.clone();
-                let (vars, body) = self.generator_maker(def, (scope, body), &params);
+                let (vars, body) = self.generator_maker(def, (scope, body), (&params, yields));
                 self.define_code_with(ty, (vars, params.len()), &captures, body)
             }
             None => self.define_code(ty, scope, body),

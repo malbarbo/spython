@@ -10,7 +10,7 @@ use super::exceptions::set_cause;
 use super::expr::index_nodes;
 use super::flow::{Declared, imported_name, is_pattern};
 use super::special::is_not_implemented;
-use super::yields::end_of_generator;
+use super::yields::yield_from_value;
 use super::{HeldNode, Lowering, Substitute, dict_part, func_params, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -27,11 +27,12 @@ pub(super) fn is_library(module: &str) -> bool {
 }
 
 /// The names of `typing` that the program reads in an annotation alone.
-const ANNOTATION_NAMES: [&str; 23] = [
+const ANNOTATION_NAMES: [&str; 24] = [
     "Callable",
     "ClassVar",
     "Dict",
     "Final",
+    "Generator",
     "Iterable",
     "ItemsView",
     "Iterator",
@@ -75,7 +76,10 @@ impl<'a> Lowering<'a, '_> {
             {
                 lowered.extend(self.class_body(def)?);
             }
-            lowered.extend(self.stmts(stmt)?);
+            lowered.extend(match yield_from_value(stmt) {
+                Some(y) => self.with_yield_from(y, || self.stmts(stmt))?,
+                None => self.stmts(stmt)?,
+            });
             if let ast::Stmt::FunctionDef(def) = stmt
                 && self.scope.borrow().is_none()
             {
@@ -96,7 +100,9 @@ impl<'a> Lowering<'a, '_> {
         match stmt {
             ast::Stmt::For(f) => self.for_(f),
             ast::Stmt::With(w) => self.with_(w),
-            ast::Stmt::Expr(e) if let ast::Expr::YieldFrom(y) = &*e.value => self.yield_from(y),
+            ast::Stmt::Expr(e) if let ast::Expr::YieldFrom(y) = &*e.value => {
+                self.yield_from(y).map(|(stmts, _)| stmts)
+            }
             ast::Stmt::Import(i) => self.import_modules(i),
             ast::Stmt::ImportFrom(i) if let Some(module) = self.source_of(self.unit.get(), i) => {
                 self.import_from(i, module)
@@ -1236,12 +1242,9 @@ impl<'a> Lowering<'a, '_> {
     }
 
     fn return_(&self, r: &ast::StmtReturn) -> Result<Stmt, Error> {
-        let yields = (self.scope.borrow().as_ref()).is_some_and(|scope| scope.yields.is_some());
-        if yields {
-            return match r.value.as_deref() {
-                None | Some(ast::Expr::NoneLiteral(_)) => Ok(end_of_generator()),
-                Some(value) => Err(unsupported(value, "a return with a value in a generator")),
-            };
+        let yields = (self.scope.borrow().as_ref()).and_then(|scope| scope.yields);
+        if let Some(yields) = yields {
+            return self.return_of_generator(r, yields);
         }
         let (ret, not_implemented) = match self.scope.borrow().as_ref() {
             Some(scope) if scope.doctest.is_none() => (scope.ret, scope.not_implemented),

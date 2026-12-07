@@ -8,7 +8,7 @@ use wasm_encoder::{BlockType, StorageType, ValType};
 
 use super::module::{FuncState, Label, LocalIdx, TypeIdx};
 use super::{CAUGHT, Code, Emitter, Slots, any_stmt};
-use crate::ir::{Expr, Func, FuncId, GeneratorClass, Place, Rep, Stmt, VarId};
+use crate::ir::{ClassId, Expr, Func, FuncId, GeneratorClass, Place, Rep, Stmt, VarId};
 
 /// The value of the field `state` while the body runs.
 const RUNNING: i32 = -2;
@@ -189,6 +189,15 @@ impl Emitter<'_> {
                 self.set_cell(f, cell, var.rep, value);
             }
         }
+    }
+
+    /// Pushes the generator whose body runs, an object of `class`.
+    pub(super) fn push_generator(&self, f: &mut FuncState, class: ClassId) {
+        let generator = self.generator().expect("the body of a generator");
+        let ty = self.reprs.layout().class(class);
+        f.ins()
+            .local_get(generator.object)
+            .ref_cast(ty.heap_type(), false);
     }
 
     /// The field of the struct of a generator that holds `field` of its

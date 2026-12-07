@@ -828,7 +828,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
 /// The copies of the prelude that [`Lowering::copy_kind`] finds by their
 /// module and class.
-const COPY_KINDS: [(&str, &str, CopyKind); 9] = [
+const COPY_KINDS: [(&str, &str, CopyKind); 10] = [
     ("list", "List", CopyKind::List),
     ("dict", "Dict", CopyKind::Dict),
     ("dict", "DictKeys", CopyKind::DictKeys),
@@ -838,6 +838,7 @@ const COPY_KINDS: [(&str, &str, CopyKind); 9] = [
     ("set", "FrozenSet", CopyKind::FrozenSet),
     ("range", "Range", CopyKind::Range),
     ("iterators", "Generator", CopyKind::Generator),
+    ("iterators", "ResultGenerator", CopyKind::Generator),
 ];
 
 /// The builtin type of CPython of a copy of the prelude.

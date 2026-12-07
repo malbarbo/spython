@@ -691,6 +691,7 @@ class Generator[T](Iter[T]):
         if self.state < 0:
             if self.state == -2:
                 raise ValueError("generator already executing")
+            self.forget()
             return False, unset()
         if self.delegated:
             raise spython("next over a generator that a yield from runs")
@@ -714,11 +715,48 @@ class Generator[T](Iter[T]):
         self.state = -1
         self.frame = None
 
+    def forget(self) -> None:
+        """Drops the value of the `return`, which only the first `next` past the last item sees."""
+
+
+class ResultGenerator[T](Generator[T]):
+    """The object of a function with `yield` whose `return` has a value. The end of the body sets
+    `result`."""
+
+    result: object
+
+    def __init__(self, resume: Callable[[Iter[T]], bool], name: str) -> None:
+        self.resume = resume
+        self.name = name
+        self.state = 0
+        self.item = unset()
+        self.frame = None
+        self.delegated = False
+        self.result = None
+
+    def forget(self) -> None:
+        self.result = None
+
+    def __next__(self) -> T:
+        found, x = self.next()
+        if not found:
+            if self.result is not None:
+                raise StopIteration(self.result)
+            raise StopIteration()
+        return x
+
 
 def delegate[T](it: Iter[T], delegated: bool) -> None:
     """Sets `delegated` of `it` when it is a generator."""
     if isinstance(it, Generator):
         it.delegated = delegated
+
+
+def result_of[T](it: Iter[T]) -> object:
+    """The value that `it`, an iterator that just ended, returned."""
+    if isinstance(it, ResultGenerator):
+        return it.result
+    return None
 
 
 class NextIter[T](Iter[T]):

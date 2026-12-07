@@ -52,7 +52,8 @@ impl Kind {
     fn named(name: &str) -> Option<Kind> {
         Some(match name {
             "Iterable" => Kind::Iterable,
-            "Iterator" => Kind::Iterator,
+            // A value of `Generator` has the operations of an `Iterator`.
+            "Iterator" | "Generator" => Kind::Iterator,
             "Sequence" => Kind::Sequence,
             "Mapping" => Kind::Mapping,
             "KeysView" => Kind::KeysView,
@@ -183,7 +184,13 @@ impl Lowering<'_, '_> {
         };
         let kind = self.structural_kind(&class)?;
         let item = self.type_arg(loop_item(kind, args.clone())?)?;
-        let args = (args.into_iter())
+        // Only a `yield from` reads the other types of a `Generator`.
+        let count = if kind == Kind::Iterator {
+            1
+        } else {
+            args.len()
+        };
+        let args = (args.into_iter().take(count))
             .map(|arg| self.type_arg(arg))
             .collect::<Option<_>>()?;
         Some(Structure { kind, args, item })
