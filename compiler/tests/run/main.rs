@@ -177,6 +177,9 @@ fn exit_status_1() -> ExitStatus {
 }
 
 /// The command that runs `module` in wasmtime, as [`wasmtime`] says.
+/// The `copying` collector, the default of wasmtime 48, makes some programs
+/// give a wrong result. Cranelift takes many seconds to optimize a large
+/// function with the code of `drc`.
 fn wasmtime_command(name: &str, module: &compiler::Module, heap: Option<u32>) -> Command {
     let path = path(name, "wasm");
     std::fs::write(&path, &module.bytes).expect("the module written to disk");
@@ -187,6 +190,10 @@ fn wasmtime_command(name: &str, module: &compiler::Module, heap: Option<u32>) ->
             "run",
             "-W",
             "gc=y,function-references=y,exceptions=y,max-wasm-stack=8388608",
+            "-C",
+            "collector=drc",
+            "-O",
+            "opt-level=0",
             "-D",
             "max-backtrace=2000",
         ])
@@ -516,7 +523,7 @@ fn stops_at_the_named_tuple_limit(name: &str, source: &str, stdout: &str, frames
     assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
-/// Asserts that the compiled `source`, with a GC heap of 64 MiB, stops
+/// Asserts that the compiled `source`, with a GC heap of 32 MiB, stops
 /// with a `MemoryError` whose traceback has `frames`, where `{file}` stands
 /// for the path of the program. CPython writes the same traceback when it
 /// runs out of memory at the same place, as a run under `ulimit -v` showed
@@ -524,7 +531,7 @@ fn stops_at_the_named_tuple_limit(name: &str, source: &str, stdout: &str, frames
 /// buffers of the module, so the standard output loses it.
 fn runs_out_of_memory(name: &str, source: &str, frames: &str) {
     let module = compile(source, &path(name, "py")).expect("the program to compile");
-    let output = wasmtime(name, &module, Some(64 << 20));
+    let output = wasmtime(name, &module, Some(32 << 20));
     assert_eq!(String::from_utf8_lossy(&output.stdout), "", "stdout");
     let file = path(name, "py");
     assert_eq!(

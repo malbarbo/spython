@@ -453,13 +453,17 @@ No navegador e no deno, o módulo roda pelo `wasm_instantiate` e pelo
 `wasm_call` do `ENGINE.md`. O V8 compila de forma preguiçosa, e o custo de
 compilação some. Lá o que importa é o tamanho do download.
 
-Na CLI, o wasmtime 48 roda hoje como processo externo, com
-`-W gc=y,function-references=y,exceptions=y,max-wasm-stack=8388608`. Quando for embutido, ele
-roda com as features `runtime`, `std`, `cranelift`,
-`gc`, `gc-drc` e `parallel-compilation`, e o `cranelift_opt_level` fica em
-Speed. Compilar um prelude do tamanho do da sondagem levou 0,2 s em 28
-núcleos e 1,9 s num núcleo só. Quando o runtime virar um módulo separado,
-ele vai ser compilado na primeira execução e guardado como `.cwasm` em
+Na CLI, o wasmtime 48 roda hoje como processo externo, com `-W
+gc=y,function-references=y,exceptions=y,max-wasm-stack=8388608`. O coletor
+é o `drc`, porque o `copying`, que é o padrão, dá um resultado errado em
+alguns programas. O nível de otimização é 0, porque o Cranelift leva 16 s
+para otimizar com o `drc` um módulo com 749 nomes, e 0,2 s sem otimizar.
+Quando for embutido, ele roda com as features `runtime`, `std`,
+`cranelift`, `gc`, `gc-drc` e `parallel-compilation`, e o
+`cranelift_opt_level` fica em None enquanto o coletor for o `drc`.
+Compilar um prelude do tamanho do da sondagem levou 0,2 s em 28 núcleos e
+1,9 s num núcleo só. Quando o runtime virar um módulo separado, ele vai
+ser compilado na primeira execução e guardado como `.cwasm` em
 `config_dir()/spython/`, com a chave de
 `Engine::precompile_compatibility_hash`.
 

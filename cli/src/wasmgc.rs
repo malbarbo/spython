@@ -127,11 +127,18 @@ fn execute(module: &compiler::Module) -> Result<bool, SpythonError> {
     // limit of CPython, and a backtrace of 2000 frames holds them too. The
     // standard error waits for the end, because the error of a program that
     // wasmtime stopped becomes a traceback.
+    // The `copying` collector, the default of wasmtime 48, makes some
+    // programs give a wrong result. Cranelift takes many seconds to optimize
+    // a large function with the code of `drc`, for little gain.
     let output = Command::new("wasmtime")
         .args([
             "run",
             "-W",
             "gc=y,function-references=y,exceptions=y,max-wasm-stack=8388608",
+            "-C",
+            "collector=drc",
+            "-O",
+            "opt-level=0",
             "-D",
             "max-backtrace=2000",
             "--invoke",

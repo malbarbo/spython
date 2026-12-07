@@ -96,7 +96,7 @@ fn a_memory_error_in_a_recursion_writes_how_many_frames_it_leaves_out() {
         "},
         &format!(
             "  File \"{{file}}\", line 5, in <module>\n    print(grow('a'))\n          \
-             ~~~~^^^^^\n{frame}{frame}{frame}  [Previous line repeated 20 more times]\n"
+             ~~~~^^^^^\n{frame}{frame}{frame}  [Previous line repeated 19 more times]\n"
         ),
     );
 }
