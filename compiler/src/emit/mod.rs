@@ -990,15 +990,28 @@ impl<'a> Emitter<'a> {
         let caught = self.catch(f, &open, frame);
         f.ins().local_get(caught);
         self.reprs.set_handled(f);
-        self.code.caught.push((caught, frame));
-        (self.code.exits).push((Exit::Handled(saved), self.code.loops.len()));
-        self.body(f, handler);
-        self.code.exits.pop();
-        self.code.caught.pop();
-        self.exit(f, Exit::Handled(saved));
+        self.handler(f, handler, (caught, frame), saved);
         f.end();
         f.free(caught);
         f.free(saved);
+    }
+
+    /// The handler of a [`Stmt::Try`] with `frame`, whose exception is in
+    /// `caught`. Each exit makes the exception in `around` the handled
+    /// exception.
+    fn handler(
+        &mut self,
+        f: &mut FuncState,
+        handler: &[Stmt],
+        (caught, frame): (LocalIdx, bool),
+        around: LocalIdx,
+    ) {
+        self.code.caught.push((caught, frame));
+        (self.code.exits).push((Exit::Handled(around), self.code.loops.len()));
+        self.body(f, handler);
+        self.code.exits.pop();
+        self.code.caught.pop();
+        self.exit(f, Exit::Handled(around));
     }
 
     /// The `try_table` of the body catches its exception, which the cleanup
