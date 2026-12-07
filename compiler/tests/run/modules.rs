@@ -9127,3 +9127,20 @@ fn a_variable_of_a_module_that_changes_after_a_test_stops_the_program() {
         "the variable of the module has a value of another type than the checker gives it",
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn the_import_error_has_the_repr_of_the_path() {
+    let dirs = ["it's", "it's \"x\"", "a\\b\tc\u{1}\u{7f}", "ação\u{a0}'"];
+    for (i, dir) in dirs.into_iter().enumerate() {
+        let file = |name: &str| format!("{dir}/{name}.py");
+        same_as_cpython_files(
+            &format!("import_error_repr_{i}"),
+            &[
+                (&file("main"), "import a\n"),
+                (&file("a"), "import b\n\nx = 1\n"),
+                (&file("b"), "from a import x\n\nprint(x)\n"),
+            ],
+        );
+    }
+}

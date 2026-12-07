@@ -597,19 +597,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let load = self.module_load(module);
         let site = self.site(from.range());
         let missing = format!("cannot import name '{name}' from '{own}' (");
-        let renaming = |rest: String| {
+        let renaming = |rest: &str| {
+            // The `repr` of the program brings the tables of Unicode.
+            if let Some(path) = ascii_repr(path) {
+                return Ok(Expr::Str(format!(
+                    "{missing}consider renaming {path}{rest}"
+                )));
+            }
             let path = self.repr_at(Expr::Str(path.to_owned()), site, from.range())?;
             Ok::<_, Error>(Expr::Join {
                 parts: vec![
                     Expr::Str(format!("{missing}consider renaming ")),
                     path,
-                    Expr::Str(rest),
+                    Expr::Str(rest.to_owned()),
                 ],
                 site,
             })
         };
         let text = if names::STDLIB_MODULES.binary_search(&own).is_ok() {
-            renaming(shadows_library(own))?
+            renaming(&shadows_library(own))?
         } else {
             let loading = if own.contains('.') {
                 Expr::Str(format!(
@@ -617,7 +623,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                      '{own}'{CIRCULAR} ({path})"
                 ))
             } else {
-                renaming(SHADOWS_INTENDED.to_owned())?
+                renaming(SHADOWS_INTENDED)?
             };
             Expr::IfElse {
                 cond: Box::new(load.is(State::Loading)),
@@ -987,6 +993,31 @@ const SHADOWS_INTENDED: &str = " if it has the same name as a library you intend
 /// The end of the error of a name that a module lacks in a cycle of
 /// imports.
 const CIRCULAR: &str = " (most likely due to a circular import)";
+
+/// The `repr` of `text`, and `None` when it has a character out of ASCII.
+fn ascii_repr(text: &str) -> Option<String> {
+    if !text.is_ascii() {
+        return None;
+    }
+    let quote = match text.contains('\'') && !text.contains('"') {
+        true => '"',
+        false => '\'',
+    };
+    let mut repr = String::from(quote);
+    for c in text.chars() {
+        match c {
+            '\\' => repr.push_str("\\\\"),
+            '\n' => repr.push_str("\\n"),
+            '\r' => repr.push_str("\\r"),
+            '\t' => repr.push_str("\\t"),
+            c if c == quote => repr.extend(['\\', c]),
+            c if c.is_ascii_control() => repr.push_str(&format!("\\x{:02x}", u32::from(c))),
+            c => repr.push(c),
+        }
+    }
+    repr.push(quote);
+    Some(repr)
+}
 
 /// `body`, which runs code of a module with `frames` more frames of
 /// `importlib`, and then `failed` if the code raises.
