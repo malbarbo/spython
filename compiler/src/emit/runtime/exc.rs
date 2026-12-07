@@ -969,25 +969,31 @@ impl Exceptions {
 
     /// Fills the array of the sites, and defines [`Self::text`]. The
     /// texts stay as bytes until a traceback writes them, and two sites
-    /// with the same text share its bytes.
+    /// with the same text share its bytes. An ASCII text has a byte for
+    /// each character, and the length of another text is negative.
     pub fn finish(&self, m: &mut ModuleState, str: &StrRepr, sites: &[SiteFrame]) {
-        let mut texts = Vec::new();
+        let (mut ascii, mut wide) = (Vec::new(), Vec::new());
         let mut places: HashMap<&str, [i32; 2]> = HashMap::new();
         let mut numbers = Vec::new();
         for site in sites {
             let [start, len] = *places.entry(&site.text).or_insert_with(|| {
+                let (texts, bytes, sign) = match site.text.is_ascii() {
+                    true => (&mut ascii, site.text.clone().into_bytes(), 1),
+                    false => (&mut wide, str.encode(&site.text), -1),
+                };
                 let start = i32::try_from(texts.len()).expect("texts shorter than 2^31 bytes");
-                texts.extend(str.encode(&site.text));
                 let len =
                     i32::try_from(site.text.chars().count()).expect("a text shorter than 2^31");
-                [start, len]
+                texts.extend(bytes);
+                [start, sign * len]
             });
             let line = i32::try_from(site.line).expect("fewer than 2^31 lines");
             for number in [line, start, len] {
                 numbers.extend(number.to_le_bytes());
             }
         }
-        let texts = m.passive_data(texts);
+        let ascii = m.passive_data(ascii);
+        let wide = (!wide.is_empty()).then(|| m.passive_data(wide));
         let numbers_len = i32::try_from(numbers.len() / 4).expect("fewer than 2^31 sites");
         let numbers = m.passive_data(numbers);
         m.init_value()
@@ -997,9 +1003,9 @@ impl Exceptions {
             .global_set(self.sites_global)
             .data_drop(numbers);
         let mut f = FuncState::new(1);
-
         let site = f.param(0);
-        for field in [1, 2] {
+        let (start, len) = (f.local(ValType::I32), f.local(ValType::I32));
+        for (field, local) in [(1, start), (2, len)] {
             f.ins()
                 .global_get(self.sites_global)
                 .local_get(site)
@@ -1007,9 +1013,26 @@ impl Exceptions {
                 .i32_mul()
                 .i32_const(field)
                 .i32_add()
-                .array_get(self.sites);
+                .array_get(self.sites)
+                .local_set(local);
         }
-        str.new_data(&mut f, texts);
+        if let Some(wide) = wide {
+            f.ins().local_get(len).i32_const(0).i32_lt_s();
+            f.if_(BlockType::Empty);
+            f.ins()
+                .local_get(start)
+                .i32_const(0)
+                .local_get(len)
+                .i32_sub();
+            str.new_data(&mut f, wide);
+            f.ins().return_();
+            f.end();
+        }
+        f.ins()
+            .local_get(start)
+            .local_get(len)
+            .array_new_data(str.bytes_type(), ascii);
+        str.ascii(&mut f);
         m.define(self.text, f.finish());
         for (class, raise) in self.raises.borrow().iter() {
             let new = *self
