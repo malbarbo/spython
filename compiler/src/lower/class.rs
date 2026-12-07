@@ -1642,10 +1642,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 } else if classes.deletable(class, name) {
                     classes.get_mut(class).unset.push(name.to_owned());
                 }
-            } else if !deletes
-                && let Some(value) = attr.value.as_name_expr()
-                && let Some(class) = self.class_named(value)
-            {
+            } else if !deletes && let Some(class) = self.class_named(&*attr.value) {
                 class_stores.entry(class).or_default().push(name);
             }
         }
@@ -2949,7 +2946,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 // the class itself fixes that class.
                 let exact = value
                     .as_call_expr()
-                    .and_then(|call| self.class_named(call.func.as_name_expr()?))
+                    .and_then(|call| self.class_named(&*call.func))
                     == Some(class);
                 let classes = if exact {
                     vec![class]
@@ -3054,11 +3051,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn class_attribute(
         &self,
         attr: &ast::ExprAttribute,
-        name: &ast::ExprName,
         class: ClassId,
     ) -> Result<Expr, Error> {
         let value = self.class_attribute_value(attr, class)?;
-        self.after(Binding::Class(class), name, value)
+        self.after(Binding::Class(class), &*attr.value, value)
     }
 
     /// [`Self::class_attribute`] without the test that the name of the
@@ -3123,18 +3119,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The assignment of `value` to `attr`, an attribute that the body of
-    /// `class` assigns, which `name` reads. The class has to have a value
-    /// once `value` runs.
+    /// `class` assigns. The class has to have a value once `value` runs.
     pub(super) fn assign_class_attribute(
         &self,
         attr: &ast::ExprAttribute,
-        name: &ast::ExprName,
         class: ClassId,
         value: Expr,
     ) -> Result<Stmt, Error> {
         let (var, rep) = self.own_attribute(attr, class)?;
         let value = self.coerced(attr, value, rep)?;
-        let value = match self.global_check(name)? {
+        let value = match self.read_check(&*attr.value)? {
             // CPython reads the name of the class after the value.
             Some(check) => {
                 let mut stmts = Vec::new();
@@ -3474,10 +3468,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         attr: &ast::ExprAttribute,
         value: Expr,
     ) -> Result<Stmt, Error> {
-        if let ast::Expr::Name(name) = &*attr.value
-            && let Some(class) = self.class_named(name)
-        {
-            return self.assign_class_attribute(attr, name, class, value);
+        if let Some(class) = self.class_named(&*attr.value) {
+            return self.assign_class_attribute(attr, class, value);
         }
         if let Some(types) = self.attribute_union(&attr.value, &attr.attr) {
             return self.assign_union_field(attr, value, types);
@@ -4498,14 +4490,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The object of `class` that `call` makes. The checker rejects a
     /// missing argument, an extra one and one that two names give, and an
     /// argument of a class without `__init__`.
-    pub(super) fn construct(
-        &self,
-        call: &ast::ExprCall,
-        name: &ast::ExprName,
-        class: ClassId,
-    ) -> Result<Expr, Error> {
+    pub(super) fn construct(&self, call: &ast::ExprCall, class: ClassId) -> Result<Expr, Error> {
         let value = self.construct_object(call, class, true)?;
-        self.after(Binding::Class(class), name, value)
+        self.after(Binding::Class(class), &*call.func, value)
     }
 
     /// [`Self::construct`] without the test that the name of the class has
@@ -6297,31 +6284,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let func = self.generated(vec![or_none, or_none], Rep::Bool, body);
         self.classes.borrow_mut().get_mut(class).eq_or_none = Some(func);
         Ok(func)
-    }
-
-    /// The class that `name` reads, and `None` when it reads no class of
-    /// the module or when the checker sees more than one class in it.
-    pub(super) fn class_named(&self, name: &ast::ExprName) -> Option<ClassId> {
-        let id = name.id.as_str();
-        if self.binds_locally(id) {
-            return None;
-        }
-        let names = self.namespace().borrow();
-        let named = names.classes.get(id)?;
-        match (expr_shape(self.model(), name), named.as_slice()) {
-            (Some(Shape::Class(class)), _) => self.classes.borrow().ids.get(&class).copied(),
-            (_, [class]) => Some(*class),
-            // The checker sees each class of a name with two classes in a
-            // function.
-            _ => None,
-        }
-    }
-
-    /// The class that `name` reads, which is the name of a class, as
-    /// [`Self::class_named`] tells, or the `cls` of the copy of a
-    /// `classmethod` that the lowering is in.
-    pub(super) fn class_read(&self, name: &ast::ExprName) -> Option<ClassId> {
-        self.class_named(name).or_else(|| self.class_of_cls(name))
     }
 
     /// The class that `name` stands for when it is the `cls` of the copy

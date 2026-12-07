@@ -27,6 +27,7 @@ mod name_error;
 mod percent;
 mod prelude;
 mod protocol;
+mod resolve;
 mod set;
 mod special;
 mod stmt;

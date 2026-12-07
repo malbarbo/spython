@@ -267,8 +267,8 @@ impl<'a> Lowering<'a, '_> {
                         {
                             self.stored_attribute(attr, self.expr(value)?, self.type_class())
                         }
-                        ast::Expr::Name(name) if let Some(class) = self.class_read(name) => {
-                            self.class_attribute(attr, name, class)
+                        value if let Some(class) = self.class_read(value) => {
+                            self.class_attribute(attr, class)
                         }
                         value if let Some(link) = self.link_of(value, &attr.attr) => {
                             self.link_read(value, link)

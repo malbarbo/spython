@@ -11,7 +11,7 @@ use super::flow::named_target;
 use super::name_error::may_suggest;
 use super::{Lowering, read, unbound_local, unsupported};
 use crate::Error;
-use crate::ir::{Binding, Check, Expr, Place, Rep, Stmt, Undefined, VarId};
+use crate::ir::{Check, Expr, Place, Rep, Stmt, Undefined, VarId};
 
 impl<'a> Lowering<'a, '_> {
     /// The variable that `target` names, with `value` as a value of its
@@ -273,18 +273,8 @@ impl<'a> Lowering<'a, '_> {
             if self.namespace().borrow().imports.contains_key(id) {
                 return Err(unsupported(name, "a name of an import as a value"));
             }
-            if self.namespace().borrow().funcs.contains_key(id) {
-                return self.func_value(name);
-            }
-            if let Some(class) = self.class_named(name) {
-                if !self.has_value(class) {
-                    return Err(unsupported(name, "a class as a value"));
-                }
-                let value = self.value_of_class(class, self.site(name.range()));
-                return self.after(Binding::Class(class), name, value);
-            }
-            if self.namespace().borrow().classes.contains_key(id) {
-                return Err(unsupported(name, "a class as a value"));
+            if let Some(named) = self.resolve(name) {
+                return self.named_value(name.into(), named);
             }
             if let Some(Shape::Class(class)) = expr_shape(self.model(), name)
                 && self.is_builtin_class(&class)
@@ -365,24 +355,6 @@ impl<'a> Lowering<'a, '_> {
             load
         } else {
             self.narrow(load, narrowed, self.site(node.range()))
-        })
-    }
-
-    /// `value`, which reads the global `name` that `binding` gives. A read
-    /// before the binding raises `NameError`.
-    pub(super) fn after(
-        &self,
-        binding: Binding,
-        name: &ast::ExprName,
-        value: Expr,
-    ) -> Result<Expr, Error> {
-        Ok(match self.global_check(name)? {
-            Some(check) => Expr::After {
-                binding,
-                check,
-                value: Box::new(value),
-            },
-            None => value,
         })
     }
 

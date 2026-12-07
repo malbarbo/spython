@@ -16,6 +16,7 @@ use super::binding::unpacks;
 use super::class::{generated_call, param};
 use super::expr::float_value;
 use super::iterators::builtin_collection;
+use super::resolve::Named;
 use super::structural::Method;
 use super::{Fill, Lowering, Sig, Unit, bound_param, params_of, read, read_held, unsupported};
 use crate::Error;
@@ -50,18 +51,23 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return self.new_type_call(call, name, var);
         }
         if let Some(class) = self.class_of_cls(name) {
-            return self.construct(call, name, class);
+            return self.construct(call, class);
         }
         if self.is_variable(callee) {
             return self.call_value(call);
         }
+        self.named_call(call)
+    }
+
+    /// `call` of a class or a function by its name.
+    fn named_call(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         // The checker sees no function, and binds no argument, in a name
         // that the `def` has yet to bind.
         let target = call_target(self.model(), call);
         if let Some(CallTarget::Constructor(checker)) = &target {
             let class = self.classes.borrow().ids.get(checker).copied();
             if let Some(class) = class {
-                return self.construct(call, name, class);
+                return self.construct(call, class);
             }
             if let Some(copy) = self.exception_copy(checker) {
                 return self.new_exception(call, copy);
@@ -83,8 +89,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         // A name with more than one `def` has the function of the last `def`
         // that ran, which the checker knows only in the code of the module.
-        let redefined = self.namespace().borrow().redefined.get(callee).cloned();
-        if let Some((current, defs)) = redefined {
+        let named = self.resolve(&*call.func);
+        if let Some(Named::Redefined(current, defs)) = &named {
             let known = match &target {
                 Some(CallTarget::Function(def)) if self.scope.borrow().is_none() => {
                     self.funcs.borrow().ids.get(def).copied()
@@ -92,7 +98,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 _ => None,
             };
             if known.is_none() {
-                return self.redefined_call(call, name, current, &defs);
+                return self.redefined_call(call, *current, defs);
             }
         }
         let (func, bindings) = match target {
@@ -112,12 +118,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 };
                 (func, call_bindings(self.model(), call))
             }
-            _ => (self.namespace().borrow().funcs.get(callee).copied(), None),
+            _ => match named {
+                Some(Named::Func(func)) => (Some(func), None),
+                _ => (None, None),
+            },
         };
         let Some(func) = func else {
             // The checker sees each class of a name with two classes in a
             // function, which may run when the name has either one.
-            if self.namespace().borrow().classes.contains_key(callee) {
+            if let Some(Named::Class(_) | Named::Classes) = named {
                 return Err(unsupported(call, "a call of a name of two classes"));
             }
             return Err(unsupported(
@@ -132,7 +141,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let check = if self.in_prelude() {
             None
         } else {
-            self.global_check(name)?
+            self.read_check(&*call.func)?
         };
         if unpacks(call) {
             let value = self.run_time_call(call, func, check)?;
@@ -364,14 +373,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.call_result(call, Expr::block(stmts, value), None)
     }
 
-    /// `call` of `name`, a name with the functions `defs`, which calls the
-    /// one at the place that the global `current` holds. The arguments run
-    /// once, and a generated function takes them with the place and calls
-    /// the function there, which binds them by its own parameters.
+    /// `call` of a name with the functions `defs`, which calls the one at
+    /// the place that the global `current` holds. The arguments run once,
+    /// and a generated function takes them with the place and calls the
+    /// function there, which binds them by its own parameters.
     fn redefined_call(
         &self,
         call: &ast::ExprCall,
-        name: &ast::ExprName,
         current: VarId,
         defs: &[FuncId],
     ) -> Result<Expr, Error> {
@@ -432,7 +440,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let current = Expr::Load {
             place: Place::Global(current),
             rep: Rep::Int,
-            check: self.global_check(name)?,
+            check: self.read_check(&*call.func)?,
         };
         let args = std::iter::once(current).chain(values).collect();
         Ok(generated_call(func, args, rep, self.site(call.range())))
@@ -1196,13 +1204,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(call, "this call of issubclass"));
         };
         // Two names of classes give the answer without their values.
-        if let (ast::Expr::Name(b_name), ast::Expr::Name(a_name)) = (b, a)
-            && let (Some(b_class), Some(a_class)) =
-                (self.class_named(b_name), self.class_named(a_name))
-        {
+        if let (Some(b_class), Some(a_class)) = (self.class_named(b), self.class_named(a)) {
             let value = Expr::Bool(self.descends(b_class, a_class));
-            let value = self.after(Binding::Class(a_class), a_name, value)?;
-            return self.after(Binding::Class(b_class), b_name, value);
+            let value = self.after(Binding::Class(a_class), a, value)?;
+            return self.after(Binding::Class(b_class), b, value);
         }
         let b_value = self.expr(b)?;
         let Rep::Object(b_class) = b_value.rep() else {
@@ -1262,8 +1267,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // builtin class does.
         let builtin = matches!(expr_shape(self.model(), class),
             Some(Shape::Class(id)) if is_builtins(self.model().db(), id.file));
-        let named =
-            builtin || matches!(class, ast::Expr::Name(name) if self.class_named(name).is_some());
+        let named = builtin || self.class_named(class).is_some();
         if !named && self.class_value_of(class).is_some() {
             let x = (self.coerce(lowered, Rep::Uniform))
                 .ok_or_else(|| unsupported(value, "isinstance of this type"))?;

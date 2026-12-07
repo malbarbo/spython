@@ -9,6 +9,7 @@ use super::capture::{free_names_of_def, free_names_of_lambda};
 use super::class::{Method, MethodKind, generated_call, is_special, param};
 use super::name_error::free_variable;
 use super::prelude::builtin_module;
+use super::resolve::Named;
 use super::{
     Locals, Lowering, ParamKind, Scope, ScopeCapture, ValueGetter, check_self, params_of,
     unsupported,
@@ -320,40 +321,38 @@ impl<'a> Lowering<'a, '_> {
         (inner, result)
     }
 
-    /// The value of the function of the module that `name` reads. A name
-    /// with more than one `def` has the function of the last `def` that
-    /// ran.
-    pub(super) fn func_value(&self, name: &ast::ExprName) -> Result<Expr, Error> {
-        let id = name.id.as_str();
-        let redefined = self.namespace().borrow().redefined.get(id).cloned();
-        let funcs = match &redefined {
-            Some((_, defs)) => defs.clone(),
-            None => vec![
-                *self
-                    .namespace()
-                    .borrow()
-                    .funcs
-                    .get(id)
-                    .expect("a function of the module"),
-            ],
+    /// The value of `named`, the class or the function that `read` gives.
+    /// A name with more than one `def` has the function of the last `def`
+    /// that ran.
+    pub(super) fn named_value(&self, read: ast::ExprRef, named: Named) -> Result<Expr, Error> {
+        let (current, defs) = match named {
+            Named::Class(class) if self.has_value(class) => {
+                let value = self.value_of_class(class, self.site(read.range()));
+                return self.after(Binding::Class(class), read, value);
+            }
+            Named::Class(_) | Named::Classes => {
+                return Err(unsupported(&read, "a class as a value"));
+            }
+            Named::Func(func) => (None, vec![func]),
+            Named::Redefined(current, defs) => (Some(current), defs),
         };
         // The type of a function value has no `*args` and no `**kwargs`.
         let gathers = |func: &FuncId| self.funcs.borrow().get(*func).gathers();
-        if funcs.iter().any(gathers) {
+        if defs.iter().any(gathers) {
             return Err(unsupported(
-                name,
+                &read,
                 "a function with *args or **kwargs as a value",
             ));
         }
-        let Some((current, defs)) = redefined else {
-            let func = *funcs.first().expect("a function of the module");
+        let Some(current) = current else {
+            let func = *defs.first().expect("a function of the module");
             let value = self.value_of(func);
-            return self.after(Binding::Func(func), name, value);
+            return self.after(Binding::Func(func), read, value);
         };
         let values: Vec<Expr> = defs.iter().map(|func| self.value_of(*func)).collect();
         let rep = values.first().expect("a name with defs").rep();
         if values.iter().any(|value| value.rep() != rep) {
-            return Err(unsupported(name, "a name whose functions have two types"));
+            return Err(unsupported(&read, "a name whose functions have two types"));
         }
         // The read of the global raises `NameError` before any `def` of the
         // name runs.
@@ -375,15 +374,7 @@ impl<'a> Lowering<'a, '_> {
             then: Box::new(value),
             else_: Box::new(else_),
         });
-        let check = self.global_check(name)?;
-        Ok(match check {
-            Some(check) => Expr::After {
-                binding: Binding::Global(current),
-                check,
-                value: Box::new(value),
-            },
-            None => value,
-        })
+        self.after(Binding::Global(current), read, value)
     }
 
     /// `value`, a function of the type `from`, as a function of the type

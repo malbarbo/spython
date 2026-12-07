@@ -1,0 +1,99 @@
+//! The class or the function of a module that an expression reads by its
+//! name.
+
+use ruff_python_ast as ast;
+use ty_python_semantic::types::lowering::{Shape, expr_shape};
+
+use super::{Lowering, unsupported};
+use crate::Error;
+use crate::ir::{Binding, Check, ClassId, Expr, FuncId, VarId};
+
+/// What a name of a class or of a function of a module gives.
+pub(super) enum Named {
+    Class(ClassId),
+    /// The checker sees more than one class in the name, as it does in a
+    /// function that reads a name with two `class` statements.
+    Classes,
+    Func(FuncId),
+    /// A name with more than one `def`, with the global that holds the
+    /// place of the last `def` that ran.
+    Redefined(VarId, Vec<FuncId>),
+}
+
+impl Lowering<'_, '_> {
+    /// The class or the function of the module that `read` gives, and
+    /// `None` when it reads neither.
+    pub(super) fn resolve<'e>(&self, read: impl Into<ast::ExprRef<'e>>) -> Option<Named> {
+        let ast::ExprRef::Name(name) = read.into() else {
+            return None;
+        };
+        let id = name.id.as_str();
+        if self.binds_locally(id) {
+            return None;
+        }
+        let names = self.namespace().borrow();
+        if let Some((current, defs)) = names.redefined.get(id) {
+            return Some(Named::Redefined(*current, defs.clone()));
+        }
+        if let Some(func) = names.funcs.get(id) {
+            return Some(Named::Func(*func));
+        }
+        let classes = names.classes.get(id)?;
+        let class = match (expr_shape(self.model(), name), classes.as_slice()) {
+            (Some(Shape::Class(class)), _) => self.classes.borrow().ids.get(&class).copied(),
+            (_, [class]) => Some(*class),
+            _ => None,
+        };
+        Some(class.map_or(Named::Classes, Named::Class))
+    }
+
+    /// The class that `read` gives, and `None` when it reads no class of
+    /// the module or when the checker sees more than one class in it.
+    pub(super) fn class_named<'e>(&self, read: impl Into<ast::ExprRef<'e>>) -> Option<ClassId> {
+        match self.resolve(read)? {
+            Named::Class(class) => Some(class),
+            _ => None,
+        }
+    }
+
+    /// The class that `read` gives, which is the name of a class, as
+    /// [`Self::class_named`] tells, or the `cls` of the copy of a
+    /// `classmethod` that the lowering is in.
+    pub(super) fn class_read<'e>(&self, read: impl Into<ast::ExprRef<'e>>) -> Option<ClassId> {
+        let read = read.into();
+        self.class_named(read).or_else(|| match read {
+            ast::ExprRef::Name(name) => self.class_of_cls(name),
+            _ => None,
+        })
+    }
+
+    /// The site where `read`, the name of a class or of a function, raises
+    /// when the name has no value, and `None` when it always has one.
+    pub(super) fn read_check<'e>(
+        &self,
+        read: impl Into<ast::ExprRef<'e>>,
+    ) -> Result<Option<Check>, Error> {
+        match read.into() {
+            ast::ExprRef::Name(name) => self.global_check(name),
+            read => Err(unsupported(&read, "a read of this form")),
+        }
+    }
+
+    /// `value`, which needs the value that `binding` gives to `read`. A
+    /// read before the binding raises, as [`Self::read_check`] tells.
+    pub(super) fn after<'e>(
+        &self,
+        binding: Binding,
+        read: impl Into<ast::ExprRef<'e>>,
+        value: Expr,
+    ) -> Result<Expr, Error> {
+        Ok(match self.read_check(read)? {
+            Some(check) => Expr::After {
+                binding,
+                check,
+                value: Box::new(value),
+            },
+            None => value,
+        })
+    }
+}
