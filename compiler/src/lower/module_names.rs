@@ -5,6 +5,7 @@ use ruff_python_ast as ast;
 use ruff_python_ast::visitor::source_order::{self, SourceOrderVisitor};
 use ruff_text_size::Ranged;
 
+use super::flow::imported_name;
 use super::unsupported;
 use crate::Error;
 use crate::cpython::names;
@@ -107,9 +108,8 @@ impl<'a> SourceOrderVisitor<'a> for Bound {
     }
 
     fn visit_alias(&mut self, alias: &'a ast::Alias) {
-        let name = alias.asname.as_ref().unwrap_or(&alias.name);
-        // `import a.b` binds `a`.
-        self.bind(name.split('.').next().unwrap_or(name), name);
+        let node = alias.asname.as_ref().unwrap_or(&alias.name);
+        self.bind(imported_name(alias), node);
     }
 
     fn visit_except_handler(&mut self, handler: &'a ast::ExceptHandler) {

@@ -183,7 +183,7 @@ impl<'a> Walk<'a, '_> {
             ast::Stmt::Import(ast::StmtImport { names, .. })
             | ast::Stmt::ImportFrom(ast::StmtImportFrom { names, .. }) => {
                 for alias in names {
-                    let name = imported_name(alias, stmt.is_import_from_stmt());
+                    let name = imported_name(alias);
                     self.bind(name);
                     assigned.insert(name);
                 }

@@ -8,12 +8,10 @@ use ruff_python_ast as ast;
 use ruff_python_ast::visitor::{Visitor, walk_except_handler, walk_expr, walk_pattern, walk_stmt};
 use ruff_text_size::{Ranged, TextRange};
 
-/// The name that `alias` binds, in a `from` import or not. `import a.b`
-/// binds `a`.
-pub(super) fn imported_name(alias: &ast::Alias, from: bool) -> &str {
+/// The name that `alias` binds. `import a.b` binds `a`.
+pub(super) fn imported_name(alias: &ast::Alias) -> &str {
     match &alias.asname {
         Some(asname) => asname.as_str(),
-        None if from => alias.name.as_str(),
         None => alias.name.split('.').next().unwrap_or_default(),
     }
 }
@@ -252,7 +250,7 @@ impl<'a> Bindings<'a> {
     }
 
     fn import(&mut self, alias: &'a ast::Alias, from: Option<&'a ast::StmtImportFrom>) {
-        let name = imported_name(alias, from.is_some());
+        let name = imported_name(alias);
         self.imports.push((name, alias, from));
         self.assigned.insert(name);
         self.order.push(name);

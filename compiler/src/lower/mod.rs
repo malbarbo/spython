@@ -483,16 +483,9 @@ fn attr_ranges(suite: &[ast::Stmt], lines: &FileLines) -> HashMap<TextRange, Tex
     impl<'a> Visitor<'a> for Imports<'a> {
         fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
             match stmt {
-                ast::Stmt::Import(i) => {
-                    let names = i
-                        .names
-                        .iter()
-                        .map(|alias| flow::imported_name(alias, false));
-                    self.0.extend(names);
-                }
-                ast::Stmt::ImportFrom(i) => {
-                    let names = i.names.iter().map(|alias| flow::imported_name(alias, true));
-                    self.0.extend(names);
+                ast::Stmt::Import(ast::StmtImport { names, .. })
+                | ast::Stmt::ImportFrom(ast::StmtImportFrom { names, .. }) => {
+                    self.0.extend(names.iter().map(flow::imported_name));
                 }
                 ast::Stmt::FunctionDef(_) | ast::Stmt::ClassDef(_) => {}
                 stmt => walk_stmt(self, stmt),

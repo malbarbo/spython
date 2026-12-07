@@ -341,7 +341,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 None if is_library(name) && name != "typing" => {}
                 None => return Err(unsupported(alias, "an import of this module")),
             }
-            stmts.push(self.bind_import(imported_name(alias, false)));
+            stmts.push(self.bind_import(imported_name(alias)));
         }
         Ok(stmts)
     }
@@ -452,7 +452,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 // `import a.b` binds `a`.
                 let name = match found.asname {
                     Some(_) => name,
-                    None => imported_name(found, false),
+                    None => imported_name(found),
                 };
                 return match self.program_module(name) {
                     Some(module) => Ok(Imported::Module(module)),
@@ -568,7 +568,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     else_: self.import_error(from, module, &alias.name)?,
                 });
             }
-            let bound = imported_name(alias, true);
+            let bound = imported_name(alias);
             if self.import_of(bound).is_some() {
                 stmts.push(self.bind_import(bound));
                 continue;

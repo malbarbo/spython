@@ -7526,11 +7526,9 @@ pub(super) fn first_bindings(
             ast::Stmt::Assign(a) => names.extend(a.targets.iter().filter_map(name_of)),
             ast::Stmt::AnnAssign(a) if a.value.is_some() => names.extend(name_of(&a.target)),
             ast::Stmt::AugAssign(a) => names.extend(name_of(&a.target)),
-            ast::Stmt::Import(i) => {
-                names.extend(i.names.iter().map(|alias| imported_name(alias, false)));
-            }
-            ast::Stmt::ImportFrom(i) => {
-                names.extend(i.names.iter().map(|alias| imported_name(alias, true)));
+            ast::Stmt::Import(ast::StmtImport { names: aliases, .. })
+            | ast::Stmt::ImportFrom(ast::StmtImportFrom { names: aliases, .. }) => {
+                names.extend(aliases.iter().map(imported_name));
             }
             _ => {}
         }

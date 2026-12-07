@@ -1081,7 +1081,7 @@ impl<'a> Lowering<'a, '_> {
     fn import_names(&self, aliases: &[ast::Alias]) -> Stmt {
         if self.scope.borrow().is_some() {
             let binds = (aliases.iter())
-                .map(|alias| self.bind_import(imported_name(alias, true)))
+                .map(|alias| self.bind_import(imported_name(alias)))
                 .collect();
             return Stmt::Expr(Expr::block(binds, Expr::None));
         }
@@ -1090,7 +1090,7 @@ impl<'a> Lowering<'a, '_> {
             .iter()
             .map(|alias| {
                 let (id, _) = (names.imports)
-                    .get(imported_name(alias, true))
+                    .get(imported_name(alias))
                     .expect("a declared import");
                 *id
             })
