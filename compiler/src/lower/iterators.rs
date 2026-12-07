@@ -473,7 +473,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// The item `i` of `step`, the tuple of a found flag and an item that
     /// the method `next` of an iterator gives.
-    fn step_field(&self, step: (Place, Rep), i: usize) -> Expr {
+    pub(super) fn step_field(&self, step: (Place, Rep), i: usize) -> Expr {
         let object = read(step);
         let class = object.rep().class().expect("a tuple");
         self.field_at(object, class, i)
@@ -482,7 +482,7 @@ impl<'a> Lowering<'a, '_> {
     /// The call of the method `name` of `it`, an iterator, `next` or
     /// `__next__`, which finds the method of the exact class of the
     /// iterator when a class of the prelude extends the class of `it`.
-    fn iterator_call(&self, it: Expr, name: &str, site: Site) -> Expr {
+    pub(super) fn iterator_call(&self, it: Expr, name: &str, site: Site) -> Expr {
         let class = it.rep().class().expect("an iterator");
         let method = self.method(class, name).expect("a method of Iter");
         self.call_own(self.dispatched(class, method), it, Vec::new(), site)

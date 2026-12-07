@@ -830,9 +830,12 @@ fn some_generators_are_unsupported() {
             indoc! {"
                 from typing import Iterator
                 def g() -> Iterator[int]:
-                    yield from [1]
+                    try:
+                        yield from [1]
+                    finally:
+                        print()
             "},
-            "this expression",
+            "a yield in a try with a finally",
             "yield from [1]",
         ),
         (
@@ -1558,6 +1561,612 @@ fn a_yield_goes_on_in_each_pair_of_statements() {
         same_as_cpython(
             &format!("a_yield_goes_on_in_each_pair_of_statements_{i}"),
             &(start.to_owned() + &funcs),
+        );
+    }
+}
+
+#[test]
+fn a_yield_from_takes_each_iterable() {
+    same_as_cpython(
+        "a_yield_from_takes_each_iterable",
+        indoc! {"
+            from typing import Iterator, Iterable, Callable
+            def g(n: int) -> Iterator[int]:
+                for i in range(n):
+                    yield i
+            def every() -> Iterator[object]:
+                yield from [1, 2]
+                yield from (3, 'x')
+                yield from (4,)
+                yield from ()
+                yield from 'añb'
+                yield from {'k': 1}
+                yield from {'k': 1}.items()
+                yield from {'k': 1}.values()
+                yield from {9, 3, 100, 5}
+                yield from range(3)
+                yield from enumerate('ab')
+                yield from zip([1], 'z')
+                yield from map(str, [1, 2])
+                yield from filter(None, [0, 1])
+                yield from reversed([1, 2])
+                yield from g(2)
+            print(list(every()))
+            def ints(xs: Iterable[int]) -> Iterator[int]:
+                yield from xs
+            print(list(ints([1])), list(ints((1, 2))), list(ints({3})), list(ints(g(3))), list(ints(ints(range(2)))))
+            def fl(xs: list[int]) -> Iterator[float]:
+                yield from xs
+                yield 0.5
+            print(list(fl([1, 2])))
+            def pairs(xs: list[str]) -> Iterator[tuple[int, str]]:
+                yield from enumerate(xs)
+                yield from zip([1, 2], xs)
+                yield from [(7, 'q')]
+                yield from {5: 'w'}.items()
+            for a, b in pairs(['a', 'b']):
+                print(a + 1, b + '!')
+            def un(x: list[int] | set[int] | None) -> Iterator[int]:
+                if x is not None:
+                    yield from x
+            print(list(un([1])), list(un({2, 3})), list(un(None)))
+            def un2(x: list[int] | str) -> Iterator[int | str]:
+                yield from x
+            print(list(un2([1])), list(un2('ab')))
+            def fs() -> Iterator[Callable[[int], int]]:
+                def add(x: int) -> int:
+                    return x + 1
+                yield from [add, add]
+            print([f(1) for f in fs()])
+            def bl(xs: list[bool]) -> Iterator[int]:
+                yield from xs
+                yield from {True: 1}
+            print(list(bl([True])))
+            t = (1, 'a')
+            ls = [[1]]
+            def same() -> Iterator[list[int]]:
+                yield from ls
+            print([x is ls[0] for x in same()])
+            def gi() -> Iterator[Iterator[int]]:
+                yield from [g(1), g(2)]
+            print([list(x) for x in gi()])
+            def args(*xs: int) -> Iterator[int]:
+                yield from xs
+            print(list(args(1, 2)), list(args()))
+        "},
+    );
+}
+
+#[test]
+fn a_yield_from_takes_an_enum() {
+    same_as_cpython(
+        "a_yield_from_takes_an_enum",
+        indoc! {"
+            from enum import Enum, Flag
+            from typing import Iterator
+            class Cor(Enum):
+                A = 1
+                B = 2
+            def g() -> Iterator[Cor]:
+                yield from Cor
+            print(list(g()))
+        "},
+    );
+}
+
+#[test]
+fn a_yield_from_takes_a_flag() {
+    same_as_cpython(
+        "a_yield_from_takes_a_flag",
+        indoc! {"
+            from enum import Enum, Flag
+            from typing import Iterator
+            class F(Flag):
+                A = 1
+                B = 2
+            def g(f: F) -> Iterator[F]:
+                yield from f
+            print(list(g(F.A | F.B)))
+        "},
+    );
+}
+
+#[test]
+fn a_yield_from_takes_a_named_tuple() {
+    same_as_cpython(
+        "a_yield_from_takes_a_named_tuple",
+        indoc! {"
+            from typing import Iterator, NamedTuple
+            class P(NamedTuple):
+                x: int
+                y: int
+            def g(p: P) -> Iterator[int]:
+                yield from p
+            def h(ps: list[P]) -> Iterator[tuple[int, int]]:
+                yield from ps
+            print(list(g(P(1, 2))), list(h([P(3, 4)])))
+        "},
+    );
+}
+
+#[test]
+fn a_yield_from_converts_its_tuples() {
+    same_as_cpython(
+        "a_yield_from_converts_its_tuples",
+        indoc! {"
+            from typing import Iterator
+            def h(ps: list[tuple[bool, int]]) -> Iterator[tuple[int, float]]:
+                yield from ps
+                yield from enumerate([1, 2])
+                yield from [(1, 2.5)]
+            print(list(h([(True, 4)])))
+            for a, b in h([(True, 4)]): print(a + 1, b / 2)
+        "},
+    );
+}
+
+#[test]
+fn a_yield_from_takes_args_and_kwargs() {
+    same_as_cpython(
+        "a_yield_from_takes_args_and_kwargs",
+        indoc! {"
+            from typing import Iterator
+            def h(*a: object) -> Iterator[object]:
+                yield from a
+                for x in a: yield x
+                yield len(a)
+            def k(**a: int) -> Iterator[object]:
+                yield from a
+                yield from a.items()
+            print(list(h(1, 'a', None)), list(h()), list(h(2)), list(k(x=1)))
+        "},
+    );
+}
+
+#[test]
+fn a_yield_from_takes_a_union() {
+    same_as_cpython(
+        "a_yield_from_takes_a_union",
+        indoc! {"
+            from typing import Iterator, Iterable
+            def w(b: Iterable[int] | None, c: list[int] | None, t: dict[str, int] | set[str]) -> Iterator[object]:
+                if b is not None:
+                    yield from b
+                yield from c or [5]
+                yield from t
+            print(list(w([1], None, {'a'})), list(w(None, [3], {'a': 2})))
+        "},
+    );
+}
+
+#[test]
+fn a_yield_from_calls_its_own_method() {
+    same_as_cpython(
+        "a_yield_from_calls_its_own_method",
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import Iterator
+            @dataclass
+            class No:
+                v: int
+                e: 'No | None' = None
+                d: 'No | None' = None
+                def __iter__(self) -> Iterator[int]:
+                    if self.e:
+                        yield from self.e
+                    yield self.v
+                    if self.d is not None:
+                        yield from self.d
+            t = No(4, No(2, No(1), No(3)), No(6, None, No(7)))
+            print(list(t), sum(t), 3 in list(t))
+            def cont() -> Iterator[int]:
+                yield from cont2()
+                yield from range(5, 7)
+            def cont2() -> Iterator[int]:
+                yield 1
+                yield from t
+            for x in cont():
+                if x == 3: continue
+                print(x)
+        "},
+    );
+}
+
+#[test]
+fn a_yield_from_takes_an_object_of_the_program() {
+    same_as_cpython(
+        "a_yield_from_takes_an_object_of_the_program",
+        indoc! {"
+            from typing import Iterator
+            class It:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+                def __iter__(self) -> 'It':
+                    print('iter')
+                    return self
+                def __next__(self) -> int:
+                    if self.n == 0:
+                        raise StopIteration
+                    self.n -= 1
+                    return self.n
+            def g(x: It) -> Iterator[int]:
+                yield from x
+                print('end')
+            i = It(5)
+            for x in g(i):
+                if x == 3: break
+            print(list(i))
+            print(list(g(It(2))))
+        "},
+    );
+}
+
+#[test]
+fn a_yield_from_with_a_close_of_another_class() {
+    same_as_cpython(
+        "a_yield_from_with_a_close_of_another_class",
+        indoc! {"
+            from typing import Iterator
+            class C:
+                def __next__(self) -> int:
+                    raise StopIteration
+                def __iter__(self) -> 'C':
+                    return self
+                def close(self) -> None: print('close')
+            class D:
+                def __next__(self) -> int:
+                    raise StopIteration
+                def __iter__(self) -> 'D':
+                    return self
+            class F:
+                def __iter__(self) -> Iterator[int]:
+                    return iter([1])
+                def close(self) -> None: print('close')
+            def b(c: D) -> Iterator[int]:
+                yield from c
+                yield from [1]
+                yield from zip1()
+            def zip1() -> list[int]: return [2]
+            print(list(b(D())))
+        "},
+    );
+}
+
+#[test]
+fn a_generator_goes_on_after_a_yield_from_over_it() {
+    same_as_cpython(
+        "a_generator_goes_on_after_a_yield_from_over_it",
+        indoc! {"
+            from typing import Iterator
+            def src() -> Iterator[int]:
+                yield 1
+                yield 2
+                yield 3
+            def wrap(it: Iterator[int]) -> Iterator[int]:
+                yield from it
+            g = src()
+            for x in wrap(g):
+                print(x)
+            print(list(g), list(wrap(g)))
+            g = src()
+            w = wrap(g)
+            print(next(g), next(w), next(w), next(w, 9), next(g, 8))
+            def both(it: Iterator[int]) -> Iterator[int]:
+                yield from it
+                yield from it
+                yield 10
+            print(list(both(src())))
+        "},
+    );
+}
+
+#[test]
+fn a_zip_in_a_dropped_yield_from_leaves_its_generator() {
+    same_as_cpython(
+        "a_zip_in_a_dropped_yield_from_leaves_its_generator",
+        indoc! {"
+            from typing import Iterator
+            def src() -> Iterator[int]:
+                yield 1
+                yield 2
+                yield 3
+            def wrap(it: Iterator[int]) -> Iterator[tuple[int, str]]:
+                yield from zip(it, 'abc')
+            g = src()
+            for x in wrap(g):
+                break
+            print(list(g))
+        "},
+    );
+}
+
+#[test]
+fn a_yield_from_over_the_generator_itself_raises() {
+    same_as_cpython(
+        "a_yield_from_over_the_generator_itself_raises",
+        indoc! {"
+            from typing import Iterator
+            me: list[Iterator[int]] = []
+            def s() -> Iterator[int]:
+                try:
+                    yield from me[0]
+                except ValueError as e:
+                    print(e)
+                yield 5
+                yield 6
+            me.append(s())
+            print(next(me[0]), next(me[0]), next(me[0], 0))
+            def t() -> Iterator[int]:
+                yield 1
+                yield from me[1]
+            me.append(t())
+            next(me[1])
+            next(me[1])
+        "},
+    );
+}
+
+#[test]
+fn a_yield_from_in_each_part_of_a_try() {
+    same_as_cpython(
+        "a_yield_from_in_each_part_of_a_try",
+        indoc! {"
+            from typing import Iterator
+            def bad() -> Iterator[int]:
+                yield 1
+                raise ValueError('a')
+            def h() -> Iterator[int]:
+                for i in range(2):
+                    try:
+                        yield from bad()
+                    except ValueError as e:
+                        print('got', e)
+                        yield from [7, 8]
+                        print(repr(e))
+                    else:
+                        print('no')
+                        yield from [0]
+                try:
+                    yield from [4]
+                except E:
+                    pass
+                else:
+                    yield from [5, 6]
+            class E(Exception): pass
+            for x in h(): print(x)
+        "},
+    );
+}
+
+#[test]
+fn an_exception_goes_through_a_yield_from() {
+    same_as_cpython(
+        "an_exception_goes_through_a_yield_from",
+        indoc! {"
+            from typing import Iterator
+            def a(n: int) -> Iterator[int]:
+                yield 10 // n
+            def b(n: int) -> Iterator[int]:
+                yield 1
+                yield from a(
+                    n)
+            def c() -> Iterator[int]:
+                try:
+                    yield from b(0)
+                except ZeroDivisionError as e:
+                    yield -1
+                    raise KeyError('k')
+            print(list(b(2)))
+            for x in c():
+                print(x)
+        "},
+    );
+}
+
+#[test]
+fn a_dict_changes_in_a_yield_from() {
+    same_as_cpython(
+        "a_dict_changes_in_a_yield_from",
+        indoc! {"
+            from typing import Iterator
+            def b(d: dict[int, int]) -> Iterator[int]:
+                yield from d
+            d = {1: 2, 3: 4}
+            for x in b(d):
+                d[x + 10] = 1
+        "},
+    );
+}
+
+#[test]
+fn an_iter_raises_in_a_yield_from() {
+    same_as_cpython(
+        "an_iter_raises_in_a_yield_from",
+        indoc! {"
+            from typing import Iterator
+            class C:
+                def __iter__(self) -> Iterator[int]:
+                    raise TypeError('boo')
+            def b(c: C) -> Iterator[int]:
+                yield from c
+            list(b(C()))
+        "},
+    );
+}
+
+#[test]
+fn a_next_raises_in_a_yield_from() {
+    same_as_cpython(
+        "a_next_raises_in_a_yield_from",
+        indoc! {"
+            from typing import Iterator
+            class C:
+                def __iter__(self) -> 'C':
+                    return self
+                def __next__(self) -> int:
+                    raise OSError('boo')
+            def b(c: C) -> Iterator[int]:
+                yield from c
+            list(b(C()))
+        "},
+    );
+}
+
+#[test]
+fn a_stop_iteration_goes_through_a_yield_from() {
+    same_as_cpython(
+        "a_stop_iteration_goes_through_a_yield_from",
+        indoc! {"
+            from typing import Iterator
+            def b() -> Iterator[int]:
+                yield from zip1
+            def st() -> int:
+                raise StopIteration(3)
+            def c() -> Iterator[int]:
+                yield st()
+            zip1 = [1]
+            print(list(b()))
+            def d() -> Iterator[int]:
+                yield from c()
+            list(d())
+        "},
+    );
+}
+
+#[test]
+fn a_map_raises_in_a_yield_from() {
+    same_as_cpython(
+        "a_map_raises_in_a_yield_from",
+        indoc! {"
+            from typing import Iterator
+            def b() -> Iterator[int]:
+                yield from zz
+                yield 1
+            g = b()
+            try:
+                next(g)
+            except NameError as e:
+                print(e)
+            print(list(g))
+            zz = [1]
+            def f(x: int) -> int:
+                return 1 // x
+            def m() -> Iterator[int]:
+                yield from map(f, [1, 0])
+            for x in m(): print(x)
+        "},
+    );
+}
+
+#[test]
+fn a_yield_from_counts_in_the_depth_of_the_recursion() {
+    same_as_cpython(
+        "a_yield_from_counts_in_the_depth_of_the_recursion",
+        indoc! {"
+            from typing import Iterator
+            def r(n: int) -> Iterator[int]:
+                if n > 0:
+                    yield from r(n - 1)
+                yield n
+            print(sum(r(900)))
+            print(sum(r(997)))
+            try:
+                print(sum(r(998)))
+            except RecursionError as e:
+                print(e)
+            print(sum(r(3000)))
+        "},
+    );
+}
+
+/// CPython closes `g` when the program drops the generator of `wrap`.
+#[test]
+fn a_generator_of_a_stopped_yield_from_gives_nothing_else() {
+    let name = "a_generator_of_a_stopped_yield_from_gives_nothing_else";
+    let source = indoc! {"
+        from typing import Iterator
+        def src() -> Iterator[int]:
+            yield 1
+            yield 2
+        def wrap(it: Iterator[int]) -> Iterator[int]:
+            yield from it
+        g = src()
+        for x in wrap(g):
+            break
+        try:
+            USE
+        except BaseException:
+            print('caught')
+    "};
+    for (i, (line, frames)) in [
+        (
+            "print(next(g, 3))",
+            "    print(next(g, 3))\n          ~~~~^^^^^^\n",
+        ),
+        ("for y in g: pass", "    for y in g: pass\n             ^\n"),
+        (
+            "list(wrap(g))",
+            "    list(wrap(g))\n    ~~~~^^^^^^^^^\n  File \"{file}\", line 6, in wrap\n    yield from it\n",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let name = format!("{name}_{i}");
+        let output = run(&name, &source.replace("USE", line));
+        let file = path(&name, "py").display().to_string();
+        let frames = frames.replace("{file}", &file);
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "", "stdout");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            format!(
+                "Traceback (most recent call last):\n  File \"{file}\", line 11, in <module>\n\
+                 {frames}spython: next over a generator that a yield from runs\n"
+            ),
+            "stderr"
+        );
+        assert_eq!(output.status.code(), Some(1), "exit code");
+    }
+}
+
+#[test]
+fn a_yield_from_over_an_iterator_with_a_close_is_unsupported() {
+    let source = indoc! {"
+        from typing import Iterator, Protocol
+        class It:
+            def __iter__(self) -> 'It':
+                return self
+            def __next__(self) -> int:
+                raise StopIteration
+        class Closed(It):
+            CLOSE
+        class Has:
+            def __iter__(self) -> It:
+                return It()
+        class P(Protocol):
+            def __iter__(self) -> Iterator[int]: ...
+        def g(x: TYPE) -> Iterator[int]:
+            yield from x
+    "};
+    let method = "def close(self) -> None: pass";
+    for (close, type_) in [
+        (method, "Closed"),
+        (method, "It"),
+        (method, "Has"),
+        (method, "P"),
+        (method, "Iterator[int]"),
+        (method, "It | list[int]"),
+        ("close: int = 1", "It"),
+        ("def __init__(self) -> None: self.close = 1", "It"),
+    ] {
+        let source = source.replace("CLOSE", close).replace("TYPE", type_);
+        assert_eq!(
+            unsupported_at(&source),
+            (
+                "a yield from over an iterator with a close".to_owned(),
+                "yield from x"
+            ),
+            "{source}"
         );
     }
 }

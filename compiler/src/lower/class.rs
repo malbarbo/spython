@@ -231,6 +231,15 @@ impl<'a, 'db> Classes<'a, 'db> {
                     || declared.members.iter().any(|member| member.is_named(name))))
     }
 
+    /// Returns `true` if an object of `class` may have the attribute `name`
+    /// from the code of the class or of a base, `false` otherwise.
+    pub fn may_have_attribute(&self, class: ClassId, name: &str) -> bool {
+        self.field_index(class, name).is_some()
+            || self.find_method(class, name).is_some()
+            || (self.chain(class))
+                .any(|class| self.get(class).attributes.iter().any(|a| a.name == name))
+    }
+
     /// Returns `true` if the body of `class` or of a base gives the class
     /// the attribute `name`, `false` otherwise. An attribute that only an
     /// assignment through the class gives may have no value, and does not

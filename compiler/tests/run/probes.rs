@@ -162,9 +162,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ("typing_defaultdict", Rejected, "the checker rejects it"),
     ("typing_deque", Rejected, "the checker rejects it"),
     ("unannot_list_attr", Rejected, "the checker rejects it"),
-    ("yield_from", Unsupported, "slice 11"),
-    ("yield_from_gen", Unsupported, "slice 11"),
-    ("yield_from_list", Unsupported, "slice 11"),
     ("zero_div", Rejected, "the checker rejects it"),
 ];
 

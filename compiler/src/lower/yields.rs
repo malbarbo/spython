@@ -85,22 +85,96 @@ impl Lowering<'_, '_> {
 
     /// `yield value` as a statement.
     pub(super) fn yield_(&self, node: &ast::ExprYield) -> Result<Stmt, Error> {
-        let item = (self.scope.borrow().as_ref())
-            .and_then(|scope| scope.yields)
-            .ok_or_else(|| unsupported(node, "a yield here"))?;
         let value = match node.value.as_deref() {
             Some(value) => self.expr(value)?,
             None => Expr::None,
         };
-        let value = match value.rep() {
-            rep if rep == item => value,
-            _ => (self.coerce(value, item))
-                .ok_or_else(|| unsupported(node, "a yield of this type"))?,
-        };
+        self.yield_value(node, value)
+    }
+
+    /// The `yield` of `value` at `node`, a `yield` or a `yield from`.
+    fn yield_value(&self, node: &impl Ranged, value: Expr) -> Result<Stmt, Error> {
+        let item = (self.scope.borrow().as_ref())
+            .and_then(|scope| scope.yields)
+            .ok_or_else(|| unsupported(node, "a yield here"))?;
+        let value =
+            (self.coerce(value, item)).ok_or_else(|| unsupported(node, "a yield of this type"))?;
         let value = widen(value, Rep::Uniform);
         Ok(Stmt::Yield {
             value: Expr::block(self.abandoned(node)?, value),
             saved: Vec::new(),
+        })
+    }
+
+    /// `yield from iterable` as a statement, a loop with a `yield` of each
+    /// item. Every exception of the iteration has the site of `node`.
+    pub(super) fn yield_from(&self, node: &ast::ExprYieldFrom) -> Result<Vec<Stmt>, Error> {
+        let iterable = &*node.value;
+        let site = self.site(node.range());
+        let value = self.expr(iterable)?;
+        // The checker gives the items of `()` no type.
+        if let Some(class) = self.tuple_object(value.rep())
+            && self.is_empty_tuple(class)
+        {
+            return Ok(vec![Stmt::Expr(value)]);
+        }
+        if self.may_close(&value) {
+            let what = "a yield from over an iterator with a close";
+            return Err(unsupported(node, what));
+        }
+        let iter = Rep::Object(self.prelude_class_named("iterators", "Iter"));
+        let as_iter = |value| {
+            (self.coerce(self.iter_from(iterable, value, site)?, iter))
+                .ok_or_else(|| unsupported(iterable, "an iterable of this type"))
+        };
+        let it = match self.union_reps(&value, iterable)? {
+            Some(reps) => self.by_reps([(value, reps)], &|[value]| as_iter(value))?,
+            None => self.iter_from(iterable, value, site)?,
+        };
+        let mut stmts = Vec::new();
+        let it = self.hold(&mut stmts, it);
+        let mut next = Vec::new();
+        let step = self.hold(&mut next, self.iterator_call(read(it), "next", site));
+        let item = (self.rep_of(self.iterated_shape(iterable)))
+            .and_then(|rep| self.convert(self.step_field(step, 1), rep, site))
+            .ok_or_else(|| unsupported(iterable, "items of this type"))?;
+        let delegate = |on| {
+            let args = vec![widen(read(it), iter), Expr::Bool(on)];
+            (self.module_call_at("iterators", node, "delegate", args, site)).map(Stmt::Expr)
+        };
+        stmts.push(Stmt::While {
+            cond: Expr::block(next, self.step_field(step, 0)),
+            body: vec![
+                delegate(true)?,
+                self.yield_value(node, item)?,
+                delegate(false)?,
+            ],
+            else_: Vec::new(),
+        });
+        Ok(stmts)
+    }
+
+    /// Returns `true` if the iterator over `value` may be an object of the
+    /// program with an attribute `close`, `false` otherwise. CPython calls
+    /// it when the program drops a generator that is stopped at a `yield
+    /// from` over the iterator.
+    fn may_close(&self, value: &Expr) -> bool {
+        let mut iterator = value.rep();
+        if let Rep::Object(class) = iterator
+            && let Some(iter) = self.program_method(class, "__iter__")
+        {
+            iterator = self.funcs.borrow().get(iter.func()).ret;
+        }
+        let classes = self.classes.borrow();
+        let found = match iterator {
+            Rep::Object(class) => classes.descendants(class),
+            Rep::Uniform | Rep::ObjectOrNone(_) => self.all_classes().collect(),
+            _ => Vec::new(),
+        };
+        (found.into_iter()).any(|class| {
+            classes.get(class).copy.is_none()
+                && classes.find_method(class, "__next__").is_some()
+                && classes.may_have_attribute(class, "close")
         })
     }
 
@@ -110,7 +184,7 @@ impl Lowering<'_, '_> {
     /// or changes a variable that other code reads. The exception evaluates
     /// the classes of each `except` around `node`, and the statements stop
     /// the program when one of the classes has no value yet.
-    fn abandoned(&self, node: &ast::ExprYield) -> Result<Vec<Stmt>, Error> {
+    fn abandoned(&self, node: &impl Ranged) -> Result<Vec<Stmt>, Error> {
         let mut checks = Vec::new();
         let around = statements_around(self.unit.get().suite, node.range());
         let def = (around.iter()).rposition(|stmt| stmt.is_function_def_stmt());
@@ -173,7 +247,7 @@ impl Lowering<'_, '_> {
     /// CPython raises the `GeneratorExit`.
     fn passes_generator_exit(
         &self,
-        node: &ast::ExprYield,
+        node: &impl Ranged,
         type_: Option<&ast::Expr>,
     ) -> Result<Vec<Stmt>, Error> {
         let catches = || unsupported(node, "a yield in a try that catches GeneratorExit");

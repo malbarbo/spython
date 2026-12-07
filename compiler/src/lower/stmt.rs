@@ -78,6 +78,9 @@ impl<'a> Lowering<'a, '_> {
             match stmt {
                 ast::Stmt::For(f) => lowered.extend(self.for_(f)?),
                 ast::Stmt::With(w) => lowered.extend(self.with_(w)?),
+                ast::Stmt::Expr(e) if let ast::Expr::YieldFrom(y) = &*e.value => {
+                    lowered.extend(self.yield_from(y)?);
+                }
                 ast::Stmt::Import(i) => lowered.extend(self.import_modules(i)?),
                 ast::Stmt::ImportFrom(i)
                     if let Some(module) = self.source_of(self.unit.get(), i) =>

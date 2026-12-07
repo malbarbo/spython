@@ -5,6 +5,7 @@ default calls `__next__`, which raises `StopIteration` past the last item."""
 # The checker of spython takes `Callable` from `typing` alone.
 from typing import Callable  # noqa: UP035
 
+from __spython_prelude__.exceptions import spython
 from __spython_prelude__.format import default_repr
 from __spython_prelude__.intrinsics import identity, same, unset
 
@@ -661,13 +662,16 @@ class Generator[T](Iter[T]):
     returns `True`, or runs it to the end and returns `False`. The code of the body sets `state` to
     the number of the `yield` where it stopped, from 1, and to -2 while it runs. `state` is 0 before
     the start and -1 after the end. `frame` holds the locals of the body, which only the compiler
-    reads."""
+    reads. `delegated` is `True` while a generator is stopped at a `yield from` over this one. When
+    the program drops that generator, CPython closes this one, and the compiled program cannot
+    tell, so nothing else takes an item."""
 
     resume: Callable[[Iter[T]], bool]
     name: str
     state: int
     item: T
     frame: object
+    delegated: bool
 
     def __init__(self, resume: Callable[[Iter[T]], bool], name: str) -> None:
         self.resume = resume
@@ -675,6 +679,7 @@ class Generator[T](Iter[T]):
         self.state = 0
         self.item = unset()
         self.frame = None
+        self.delegated = False
 
     def type_name(self) -> str:
         return "generator"
@@ -687,6 +692,8 @@ class Generator[T](Iter[T]):
             if self.state == -2:
                 raise ValueError("generator already executing")
             return False, unset()
+        if self.delegated:
+            raise spython("next over a generator that a yield from runs")
         resume = self.resume
         try:
             found = resume(self)
@@ -706,6 +713,12 @@ class Generator[T](Iter[T]):
     def end(self) -> None:
         self.state = -1
         self.frame = None
+
+
+def delegate[T](it: Iter[T], delegated: bool) -> None:
+    """Sets `delegated` of `it` when it is a generator."""
+    if isinstance(it, Generator):
+        it.delegated = delegated
 
 
 class NextIter[T](Iter[T]):
