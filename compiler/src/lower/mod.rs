@@ -803,34 +803,39 @@ impl Namespace {
         names
     }
 
+    /// The binding that tells whether `name`, a name of the module, has a
+    /// value.
+    fn binding(&self, name: &str) -> Option<Binding> {
+        if let Some((import, _)) = self.imports.get(name) {
+            return Some(Binding::Import(*import));
+        }
+        // A name with more than one `def` has a value once its global has
+        // one.
+        if let Some((current, _)) = self.redefined.get(name) {
+            return Some(Binding::Global(*current));
+        }
+        if let Some(func) = self.funcs.get(name) {
+            return Some(Binding::Func(*func));
+        }
+        // The first `class` of a name runs before the others, since a class
+        // in an `if` or a `while` is unsupported, so the name has a value
+        // once the first one has.
+        if let Some(classes) = self.classes.get(name) {
+            return classes.first().copied().map(Binding::Class);
+        }
+        self.vars.get(name).copied().map(Binding::Global)
+    }
+
     /// The globals that the code of the module binds, with their names.
     fn globals(&self) -> Vec<(Binding, String)> {
-        // The names that the checker adds for the doctests are not names of
-        // the program.
-        self.var_names()
-            .into_iter()
-            .map(|(id, global)| (Binding::Global(id), global.to_owned()))
-            .chain(self.funcs.iter().map(|(func, id)| {
-                // A name with more than one `def` has a value once its
-                // global has one.
-                let binding = match self.redefined.get(func) {
-                    Some((current, _)) => Binding::Global(*current),
-                    None => Binding::Func(*id),
-                };
-                (binding, func.clone())
-            }))
-            .filter(|(_, name)| !name.starts_with(RESERVED_PREFIX))
-            .chain(
-                self.imports
-                    .iter()
-                    .map(|(name, (id, _))| (Binding::Import(*id), name.clone())),
-            )
-            // The first `class` of a name runs before the others, since a
-            // class in an `if` or a `while` is unsupported, so the name has
-            // a value once the first one has.
-            .chain(self.classes.iter().filter_map(|(name, classes)| {
-                Some((Binding::Class(*classes.first()?), name.clone()))
-            }))
+        let vars = self.var_names().into_iter().map(|(_, name)| name);
+        vars.chain(self.funcs.keys().map(String::as_str))
+            // The names that the checker adds for the doctests are not names
+            // of the program.
+            .filter(|name| !name.starts_with(RESERVED_PREFIX))
+            .chain(self.imports.keys().map(String::as_str))
+            .chain(self.classes.keys().map(String::as_str))
+            .filter_map(|name| Some((self.binding(name)?, name.to_owned())))
             .collect()
     }
 

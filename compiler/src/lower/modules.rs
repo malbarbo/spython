@@ -590,18 +590,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The binding of the name `name` of `module`, which an import takes.
     fn member_binding(&self, module: ModuleId, name: &str) -> Binding {
         let names = self.module_unit(module).names.borrow();
-        if let Some((import, _)) = names.imports.get(name) {
-            return Binding::Import(*import);
+        let binding = names.binding(name).expect("a name of the module");
+        if let Binding::Global(var) = binding {
+            self.vars.borrow_mut().get_mut(var).flagged = true;
         }
-        if let Some(func) = names.funcs.get(name) {
-            return Binding::Func(*func);
-        }
-        if let Some(class) = names.classes.get(name).and_then(|classes| classes.first()) {
-            return Binding::Class(*class);
-        }
-        let var = *names.vars.get(name).expect("a name of the module");
-        self.vars.borrow_mut().get_mut(var).flagged = true;
-        Binding::Global(var)
+        binding
     }
 
     /// Raises the `ImportError` of `from`, an import of `name` from
