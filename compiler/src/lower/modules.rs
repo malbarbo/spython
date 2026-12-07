@@ -756,15 +756,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if name == "__name__" {
             return self.after_module(&attr.value, Expr::Str(unit.name().to_owned()));
         }
-        if let Some(named) = self.module_member(expr, attr, module)? {
-            return self.named_value(expr.into(), named);
+        match self.module_member(expr, attr, module)? {
+            Some(Named::Type { .. }) => return Err(unsupported(expr, "a type of a module")),
+            Some(named) => return self.named_value(expr.into(), named),
+            None => {}
         }
         let var = {
             let names = unit.names.borrow();
             let refused = if names.types.get(name) == Some(&None) {
                 Some(TWO_TYPES)
-            } else if names.type_forms.contains_key(name) {
-                Some("a type of a module")
             } else if names.program_import(name).is_some() {
                 Some("a name of an import as a value")
             } else if names.imports.contains_key(name) {
@@ -807,33 +807,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let value = self.named_call(call)?;
                 self.after_module(&attr.value, value)
             }
-            Some(Named::Classes) | None => self.call_value(call),
+            Some(Named::Classes | Named::Type { .. }) | None => self.call_value(call),
         }
     }
 
-    /// The statements that check `expr`, the read of the attribute `attr`
-    /// of `module` in an annotation or in the value of a type.
-    pub(super) fn module_type_check(
-        &self,
-        expr: &ast::Expr,
-        attr: &ast::ExprAttribute,
-        module: ModuleId,
-    ) -> Result<Vec<Stmt>, Error> {
-        if let Some(class) = self.class_named(expr) {
-            return self.name_check(Binding::Class(class), expr);
-        }
-        let name = attr.attr.as_str();
-        let Some(var) = self.type_form_of(&self.origin_of(self.module_unit(module), name)) else {
-            return Err(unsupported(
+    /// The statements that check `expr`, the read of an attribute of a
+    /// module in an annotation or in the value of a type.
+    pub(super) fn module_type_check(&self, expr: &ast::Expr) -> Result<Vec<Stmt>, Error> {
+        match self.resolve(expr) {
+            Some(named @ (Named::Class(_) | Named::Type { .. })) => {
+                self.name_check(named.binding().expect("a class or a type"), expr)
+            }
+            _ => Err(unsupported(
                 expr,
                 "this attribute of a module in an annotation",
-            ));
-        };
-        self.name_check(Binding::Global(var), expr)
+            )),
+        }
     }
 
-    /// The class or the function of `module` that `expr`, the read of
-    /// `attr`, gives. The checker gives `expr` the last `def` of the name,
+    /// The class, the function or the type of `module` that `expr`, the
+    /// read of `attr`, gives. The checker gives `expr` the last `def` of the name,
     /// and in a cycle of imports another one may have run last, so each
     /// `def` has to have the same types.
     fn module_member(

@@ -41,8 +41,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return self.call_value(call);
         };
         let callee = name.id.as_str();
-        if let Some(var) = self.type_form(name) {
-            if self.reads_typed_dict(name) {
+        if let Some(Named::Type { var, typed_dict }) = self.resolve(name) {
+            if typed_dict {
                 return self.typed_dict_call(call, name, var);
             }
             // The alias of a class makes an object of the class, as

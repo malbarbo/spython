@@ -1,5 +1,5 @@
-//! The class or the function of a module that an expression reads by its
-//! name or through the module.
+//! The class, the function or the type of a module that an expression reads
+//! by its name or through the module.
 
 use ruff_python_ast as ast;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
@@ -8,7 +8,7 @@ use super::{Imported, Lowering, Namespace, Unit, unsupported};
 use crate::Error;
 use crate::ir::{Binding, Check, ClassId, Expr, FuncId, Stmt, VarId};
 
-/// What a name of a class or of a function of a module gives.
+/// What a name of a class, of a function or of a type of a module gives.
 pub(super) enum Named {
     Class(ClassId),
     /// A name with two `class` statements where the checker does not tell
@@ -18,15 +18,39 @@ pub(super) enum Named {
     /// A name with more than one `def`, with the global that holds the
     /// place of the last `def` that ran.
     Redefined(VarId, Vec<FuncId>),
+    /// A type other than a class, as `A | B` or a `NewType`, with its
+    /// global.
+    Type {
+        var: VarId,
+        typed_dict: bool,
+    },
+}
+
+impl Named {
+    /// The binding that tells whether the name has a value.
+    pub(super) fn binding(&self) -> Option<Binding> {
+        match self {
+            Named::Class(class) => Some(Binding::Class(*class)),
+            Named::Classes => None,
+            Named::Func(func) => Some(Binding::Func(*func)),
+            Named::Redefined(var, _) | Named::Type { var, .. } => Some(Binding::Global(*var)),
+        }
+    }
 }
 
 impl Namespace {
-    /// The function that the name `name` of the module gives.
-    fn function(&self, name: &str) -> Option<Named> {
+    /// The function or the type that the name `name` of the module gives.
+    fn named(&self, name: &str) -> Option<Named> {
         if let Some((current, defs)) = self.redefined.get(name) {
             return Some(Named::Redefined(*current, defs.clone()));
         }
-        Some(Named::Func(*self.funcs.get(name)?))
+        if let Some(func) = self.funcs.get(name) {
+            return Some(Named::Func(*func));
+        }
+        Some(Named::Type {
+            typed_dict: *self.type_forms.get(name)?,
+            var: *self.vars.get(name)?,
+        })
     }
 }
 
@@ -89,22 +113,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (self.origin(name)).is_some_and(|origin| origin.import.is_some())
     }
 
-    /// The global of `origin` when it holds a type, as `A | B` or a
-    /// `NewType`, and `None` otherwise.
-    pub(super) fn type_form_of(&self, origin: &Origin) -> Option<VarId> {
-        let names = origin.unit.names.borrow();
-        names.type_forms.get(&origin.name)?;
-        names.vars.get(&origin.name).copied()
-    }
-
-    /// The class or the function of a module that `read` gives, and `None`
-    /// when it reads neither.
+    /// The class, the function or the type of a module that `read` gives,
+    /// and `None` when it reads none of them.
     pub(super) fn resolve<'e>(&self, read: impl Into<ast::ExprRef<'e>>) -> Option<Named> {
         let read = read.into();
         let origin = self.origin(read)?;
         let names = origin.unit.names.borrow();
-        if let Some(function) = names.function(&origin.name) {
-            return Some(function);
+        if let Some(named) = names.named(&origin.name) {
+            return Some(named);
         }
         let classes = names.classes.get(&origin.name)?;
         // In a cycle of imports, another module may have either class.
@@ -204,7 +220,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Ok(Vec::new());
         }
         if let ast::Expr::Name(name) = read
-            && let Some(var) = self.type_form(name)
+            && let Some(Named::Type { var, .. }) = self.resolve(name)
         {
             return self.name_check(Binding::Global(var), name);
         }

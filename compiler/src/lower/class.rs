@@ -32,6 +32,7 @@ use super::init::{
     Base, Init, SetterCall, check_enum_init, check_init, check_post_init, may_override,
 };
 use super::name_error::may_suggest;
+use super::resolve::Named;
 use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;
 use super::{
@@ -6398,9 +6399,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let name = match read {
                 ast::Expr::Name(name) => name,
                 read => {
-                    let attr = read.as_attribute_expr().expect("a read through a module");
-                    let module = self.module_of(&attr.value).expect("a module");
-                    reads.extend(self.module_type_check(read, attr, module)?);
+                    reads.extend(self.module_type_check(read)?);
                     continue;
                 }
             };
@@ -6421,13 +6420,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // reads the name `Self` of `typing`.
             let is_class = self.namespace().borrow().classes.contains_key(id)
                 || (self.protocol_of(name)).is_some_and(|class| class.name == id);
+            let named = self.resolve(name);
             let what = if self.binds_locally(id) {
                 continue;
             } else if is_class {
                 "a class in an annotation before its `class` statement"
             } else if self.is_imported(name) {
                 "a name in an annotation before its import"
-            } else if self.type_form(name).is_some() {
+            } else if matches!(named, Some(Named::Type { .. })) {
                 "a type in an annotation before its assignment"
             } else if self.global_var(id).is_some() {
                 "a variable in an annotation before its assignment"
@@ -6437,12 +6437,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             if has_value(name)? {
                 continue;
             }
-            let binding = match self.class_named(name) {
-                Some(class) => Some(Binding::Class(class)),
-                None => (self.type_form(name))
-                    .or_else(|| Some(self.global_var(id)?.0))
-                    .map(Binding::Global),
-            };
+            let binding = (named.as_ref())
+                .and_then(Named::binding)
+                .or_else(|| Some(Binding::Global(self.global_var(id)?.0)));
             match binding {
                 Some(binding) if in_function => reads.extend(self.name_check(binding, name)?),
                 _ => return Err(unsupported(name, what)),
@@ -7005,13 +7002,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             })
     }
 
-    /// Returns `true` if `name` reads a `TypedDict`, `false` otherwise.
-    pub(super) fn reads_typed_dict(&self, name: &ast::ExprName) -> bool {
-        self.origin(name).is_some_and(|origin| {
-            origin.unit.names.borrow().type_forms.get(&origin.name) == Some(&true)
-        })
-    }
-
     /// Returns `true` if `name` is the global of a `TypedDict`, `false`
     /// otherwise.
     pub(super) fn is_typed_dict_name(&self, name: &str) -> bool {
@@ -7057,7 +7047,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(def, "a class in a function"));
         }
         for base in def.bases().iter().filter_map(ast::Expr::as_name_expr) {
-            if self.type_form(base).is_some() && self.global_check(base)?.is_some() {
+            if matches!(self.resolve(base), Some(Named::Type { .. }))
+                && self.global_check(base)?.is_some()
+            {
                 return Err(unsupported(
                     base,
                     "a TypedDict before its `class` statement",

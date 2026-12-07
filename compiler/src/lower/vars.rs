@@ -7,13 +7,13 @@ use ty_python_semantic::types::lowering::{
     Shape, expr_shape, is_definitely_bound, is_implicit_global,
 };
 
-use super::class::load_global;
 use super::flow::named_target;
 use super::name_error::may_suggest;
 use super::private::mangled;
+use super::resolve::Named;
 use super::{Lowering, read, unbound_local, unsupported};
 use crate::Error;
-use crate::ir::{Binding, Check, Expr, Place, Rep, Stmt, Undefined, VarId};
+use crate::ir::{Check, Expr, Place, Rep, Stmt, Undefined, VarId};
 
 impl<'a> Lowering<'a, '_> {
     /// The variable that `target` names, with `value` as a value of its
@@ -174,12 +174,6 @@ impl<'a> Lowering<'a, '_> {
                 .is_some_and(|scope| scope.is_local(name))
     }
 
-    /// The global that `name` reads when the global holds a type, as
-    /// `A | B` or a `NewType`, and `None` otherwise.
-    pub(super) fn type_form(&self, name: &ast::ExprName) -> Option<VarId> {
-        self.type_form_of(&self.origin(name)?)
-    }
-
     /// The value of the variable that `name` reads.
     pub(super) fn load(&self, name: &ast::ExprName) -> Result<Expr, Error> {
         let id = name.id.as_str();
@@ -296,24 +290,21 @@ impl<'a> Lowering<'a, '_> {
     /// Refuses `name`, read as a value, when it gives a type other than a
     /// class.
     fn refuse_type(&self, name: &ast::ExprName) -> Result<(), Error> {
-        if self.type_form(name).is_none() || self.reads_typed_dict(name) {
-            return Ok(());
-        }
-        let what = match self.reads_protocol(name) {
-            true => "a Protocol as a value",
-            false => "a type as a value",
+        let what = match self.resolve(name) {
+            Some(Named::Type {
+                typed_dict: false, ..
+            }) if self.reads_protocol(name) => "a Protocol as a value",
+            Some(Named::Type {
+                typed_dict: false, ..
+            }) => "a type as a value",
+            _ => return Ok(()),
         };
         Err(unsupported(name, what))
     }
 
-    /// The value of `name`, which reads no variable, when it gives a class or
-    /// a function of the program, or when an import binds it.
+    /// The value of `name`, which reads no variable, when it gives a class,
+    /// a function or a type of the program, or when an import binds it.
     fn imported_value(&self, name: &ast::ExprName) -> Result<Option<Expr>, Error> {
-        if let Some(var) = self.type_form(name) {
-            let rep = self.vars.borrow().get(var).rep;
-            let value = self.after(Binding::Global(var), name, load_global(var, rep))?;
-            return Ok(Some(value));
-        }
         if let Some(named) = self.resolve(name) {
             return self.named_value(name.into(), named).map(Some);
         }

@@ -6,7 +6,7 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::capture::{free_names_of_def, free_names_of_lambda};
-use super::class::{Method, MethodKind, generated_call, is_special, param};
+use super::class::{Method, MethodKind, generated_call, is_special, load_global, param};
 use super::name_error::free_variable;
 use super::prelude::builtin_module;
 use super::resolve::Named;
@@ -344,6 +344,10 @@ impl<'a> Lowering<'a, '_> {
             }
             Named::Class(_) | Named::Classes => {
                 return Err(unsupported(&read, "a class as a value"));
+            }
+            Named::Type { var, .. } => {
+                let rep = self.vars.borrow().get(var).rep;
+                return self.after(Binding::Global(var), read, load_global(var, rep));
             }
             Named::Func(func) => (None, vec![func]),
             Named::Redefined(current, defs) => (Some(current), defs),
