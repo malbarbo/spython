@@ -48,6 +48,8 @@ against the tree on 2026-11-27, at the commit that edits this line.
 - The checker keeps the narrowing of a field, as `self.ch == 46`, past a
   call of a method that assigns the field, so a later test of the field
   looks like one that never passes; `Percent.next_ch` gives the value.
+- `c.xs += [1]` after a call that puts `None` in the narrowed field `c.xs`
+  raises the `AttributeError` of `extend`, and CPython raises `TypeError`.
 - A type variable of the prelude takes no `None`, and a function takes no
   parameter of the type `None`; `percent.py` has `step_none` and
   `percent_none` for it.
@@ -122,10 +124,6 @@ against the tree on 2026-11-27, at the commit that edits this line.
   `NotImplemented` that the prelude has now. `first` and `operator_arm`
   in `lower/special.rs` then lose their rules for a container and for a
   tuple of a fixed length (the /simplify of 7b and 7c, S18, S20 and S21).
-- `list.extend` and `+=` on a list take only a list of the same type,
-  while a starred item of a display takes any iterable. A
-  `list_extend_with`, as `set_update_with` is for a `set`, would serve
-  the display, `extend` and `+=` (the /simplify of item 26, finding 12).
 - An empty tuple has no type of item, so `iter_from` refuses it. A
   display and a `for` skip a starred or iterated `()` by hand, but
   `s.update(())` and the other consumers still refuse it. The general fix
