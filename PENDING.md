@@ -159,6 +159,31 @@ against the tree on 2026-11-27, at the commit that edits this line.
   code, as those of `length_hint`, in the module. Each arm clones the
   node that it lowers again, where some need only its range (the
   /simplify of items 27 and 50, findings 25 to 31).
+- A module of the program costs text and code that could be shared. A
+  literal of ASCII could be bytes in the module, as a frame of a
+  traceback is, which needs a measure of the start of the program in V8.
+  The check of an import that cannot fail could go, when the imports have
+  no cycle and the module binds the name outside any `if`, with care for
+  a submodule and for a module that raised. Each import of `a.b.c` writes
+  the loads of `a` and of `a.b`, where one function for each module would
+  serve, and each read of `m.x` writes the text of its `AttributeError`,
+  where one function for each name would. A module with 750 names or more
+  counts its names in the hint of each missing name, where one function
+  would count them (the /simplify of items 51 to 54).
+- `Namespace` has a map for each kind of name, and a rule for each pair of
+  them that may conflict. One map from the name to what it binds would
+  have one rule, and one lookup would then follow the order of the scopes,
+  which `load`, `is_variable`, `import_of` and `binds_locally` each know a
+  part of (the /simplify of items 51 to 54).
+- A global that may change between a test and its read has two rules. A
+  module refuses the read of its own global, and tests the value of a
+  variable of another module. One rule would change which programs
+  compile, so it is a decision of the user (the /simplify of items 51 to
+  54).
+- `without_literals` in `lower/modules.rs` and `plain` in `lower/set.rs`
+  both take the literals out of a type, and differ in the types that they
+  enter. One function would change what the compiler accepts, also in
+  `same_items` (the /simplify of items 51 to 54).
 - `~` on a `bool` writes a `DeprecationWarning` in CPython 3.12 and
   later, which the compiler does not write (the plan of finding 26 of
   the /simplify of items 27 and 50).
