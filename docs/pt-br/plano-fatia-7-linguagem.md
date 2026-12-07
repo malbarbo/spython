@@ -5202,7 +5202,9 @@ candidatos do `NameError` usa, passa a ser um por módulo. O
 
 Duas recusas novas valem também para um programa de um arquivo. Um nome
 `__x` dentro de uma classe, que o CPython troca por `_C__x`, é recusado
-quando é um nome, um import ou um atributo de módulo. Um módulo não liga,
+quando é um nome, um import ou um atributo de módulo. Um atributo `__x` de
+um objeto vale quando uma só classe da hierarquia o define e só o código
+dela o usa, e as mensagens escrevem `_C__x`. Um módulo não liga,
 por nenhuma forma, um nome que todo módulo tem ou que muda a busca, como
 `__name__`, `__doc__`, `__spec__`, `__path__`, `__dir__` e `__getattr__`.
 O `__all__` e o `__version__` são variáveis comuns. De fora, `m.__d__` só
@@ -5449,7 +5451,9 @@ aceita. Entram:
 8. `compiler: count the order of the globals per module`.
 9. `compiler: find the suggestion of a NameError at the traceback`.
 10. `compiler: name the file of an unsupported construct`.
-11. `compiler: refuse a private name in a class`.
+11. `compiler: refuse a private name in a class`, e depois `compiler:
+    refuse a private attribute that CPython renames`, que a implementação
+    do 11 mostrou.
 12. `compiler: refuse an assignment to a global of every module`.
 13. `compiler: write the module of a class`, no lugar de todo
     `"__main__"` fixo e na última linha do traceback.

@@ -329,6 +329,8 @@ struct Unit<'a, 'db> {
     /// The range that CPython gives to each attribute and method call that
     /// spans lines, by the range of the node.
     attr_ranges: HashMap<TextRange, TextRange>,
+    /// What [`private::attribute_names`] gives for the module.
+    private: HashMap<TextRange, String>,
     /// The names of the module, which a module of the prelude does not
     /// declare.
     names: RefCell<Namespace>,
@@ -356,9 +358,12 @@ impl<'a, 'db> Unit<'a, 'db> {
             .collect();
         let (imported, bound) = class::first_bindings(loaded.module.suite());
         let lines = FileLines::new(loaded.source.as_str());
-        let attr_ranges = match module {
-            Module::Prelude(_) => HashMap::new(),
-            Module::Program(_) => attr_ranges(loaded.module.suite(), &lines),
+        let (attr_ranges, private) = match module {
+            Module::Prelude(_) => (HashMap::new(), HashMap::new()),
+            Module::Program(_) => (
+                attr_ranges(loaded.module.suite(), &lines),
+                private::attribute_names(loaded.module.suite()),
+            ),
         };
         Unit {
             file: loaded.file,
@@ -373,6 +378,7 @@ impl<'a, 'db> Unit<'a, 'db> {
             imported,
             bound,
             attr_ranges,
+            private,
             names: RefCell::default(),
         }
     }
@@ -1247,6 +1253,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             Ok(())
         })?;
+        self.check_private(units)?;
         self.declare_fields(units)?;
         self.declare_methods()?;
         each(&mut |bindings| {

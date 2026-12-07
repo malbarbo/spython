@@ -36,7 +36,7 @@ use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;
 use super::{
     Comprehension, Fill, HashSet, Held, Locals, Lowering, ParamKind, Scope, Sig, TypeArg, Unit,
-    bound_param, fill, func_params, params_of, read, read_held, unsupported,
+    bound_param, fill, func_params, params_of, private, read, read_held, unsupported,
 };
 use crate::Error;
 use crate::cpython::dataclasses::{
@@ -273,6 +273,13 @@ impl<'a, 'db> Classes<'a, 'db> {
     /// attribute of the name that always has a value raises no such error.
     pub fn suggests_another(&self, class: ClassId, name: &str) -> bool {
         self.descendants(class).into_iter().any(|object| {
+            // One class of the chain gives a private name.
+            let in_cpython = |name: &str| {
+                let defs = self
+                    .chain(object)
+                    .filter_map(|class| self.get(class).statement);
+                private::in_cpython(defs, name)
+            };
             if self.has_class_attribute(object, name) {
                 return false;
             }
@@ -293,7 +300,7 @@ impl<'a, 'db> Classes<'a, 'db> {
                 .chain(names::OBJECT_ATTRIBUTES.iter().copied())
                 .chain(dataclass.iter().copied())
                 .chain(["__annotations__"])
-                .any(|candidate| may_suggest(name, candidate))
+                .any(|candidate| may_suggest(&in_cpython(name), &in_cpython(candidate)))
         })
     }
 
@@ -3129,7 +3136,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                                 Class::AttributeError,
                                 Some(Expr::Str(format!(
                                     "type object '{class_name}' has no attribute '{}'",
-                                    attr.attr
+                                    self.attr_name(attr)
                                 ))),
                                 site,
                             )])
@@ -3245,7 +3252,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 None => return Err(error),
             },
         };
-        let text = format!("'NoneType' object has no attribute '{name}'");
+        let text = format!(
+            "'NoneType' object has no attribute '{}'",
+            self.attr_name(attr)
+        );
         let object = self.not_none(object, text, attr);
         if let Some(field) = own
             && !self.classes.borrow().is_optional(class, field)
@@ -3349,7 +3359,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         class: ClassId,
         method: Method<'a>,
     ) -> Expr {
-        let text = format!("'NoneType' object has no attribute '{}'", attr.attr);
+        let text = format!(
+            "'NoneType' object has no attribute '{}'",
+            self.attr_name(attr)
+        );
         let object = self.not_none(object, text, attr);
         self.direct_call(self.method_slot(class, method), vec![object], attr)
     }
@@ -3437,7 +3450,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }),
             right: Box::new(Expr::Str(format!(
                 "' object has no attribute '{}'",
-                attr.attr
+                self.attr_name(attr)
             ))),
             site,
         };
@@ -3570,7 +3583,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .expect("a setter takes a value");
         let value = self.coerced(attr, value, rep)?;
         let text = format!(
-            "'NoneType' object has no attribute '{name}' and no __dict__ for setting new attributes"
+            "'NoneType' object has no attribute '{}' and no __dict__ for setting new attributes",
+            self.attr_name(attr)
         );
         let params = vec![Rep::Object(class), rep];
         let func = self.slot(
@@ -3618,7 +3632,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .ok_or_else(|| unsupported(attr, "a field with values of two types"))?;
         let text = format!(
             "'NoneType' object has no attribute '{}' and no __dict__ for setting new attributes",
-            attr.attr
+            self.attr_name(attr)
         );
         Ok(Stmt::SetField {
             object: self.not_none(object, text, attr),
@@ -4588,7 +4602,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if method.kind == MethodKind::Property {
             return Err(unsupported(call, "a call of a property"));
         }
-        let text = format!("'NoneType' object has no attribute '{}'", attr.attr);
+        let text = format!(
+            "'NoneType' object has no attribute '{}'",
+            self.attr_name(attr)
+        );
         let class = receiver.rep().class().expect("an object");
         if method.kind == MethodKind::Class {
             let key = Key::Method(attr.attr.to_string());

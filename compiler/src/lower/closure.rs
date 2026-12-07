@@ -531,7 +531,10 @@ impl<'a> Lowering<'a, '_> {
         method: Method<'a>,
     ) -> Result<Expr, Error> {
         self.check_bound(attr, class, method)?;
-        let text = format!("'NoneType' object has no attribute '{}'", attr.attr);
+        let text = format!(
+            "'NoneType' object has no attribute '{}'",
+            self.attr_name(attr)
+        );
         let object = match self.not_none(object, text, attr) {
             object if let Rep::ObjectOrNone(class) = object.rep() => Expr::Narrow {
                 value: Box::new(object),

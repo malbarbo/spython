@@ -9,6 +9,7 @@ use ty_python_semantic::types::lowering::{
 
 use super::flow::named_target;
 use super::name_error::may_suggest;
+use super::private::mangled;
 use super::{Lowering, read, unbound_local, unsupported};
 use crate::Error;
 use crate::ir::{Check, Expr, Place, Rep, Stmt, Undefined, VarId};
@@ -405,7 +406,7 @@ impl<'a> Lowering<'a, '_> {
             && scope
                 .namespace
                 .iter()
-                .any(|bound| may_suggest(name.id.as_str(), bound))
+                .any(|bound| may_suggest(name.id.as_str(), &mangled(&scope.name, bound)))
         {
             return Err(unsupported(name, "a name near a name of the class"));
         }
