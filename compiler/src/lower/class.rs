@@ -3168,7 +3168,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Stmt, Error> {
         let (var, rep) = self.own_attribute(attr, class)?;
         let value = self.coerced(attr, value, rep)?;
-        let value = match self.read_check(&*attr.value)? {
+        let value = match self.read_check(Binding::Class(class), &*attr.value)? {
             // CPython reads the class after the value.
             Some(_) => {
                 let mut stmts = Vec::new();

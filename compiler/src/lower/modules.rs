@@ -391,7 +391,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 "this attribute of a module in an annotation",
             ));
         };
-        self.vars.borrow_mut().get_mut(var).flagged = true;
         self.after(Binding::Global(var), expr, value)
     }
 

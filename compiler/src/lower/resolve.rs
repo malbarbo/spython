@@ -87,21 +87,29 @@ impl Lowering<'_, '_> {
         })
     }
 
-    /// The site where `read`, the name of a class or of a function, raises
-    /// when the name has no value, and `None` when it always has one. A
-    /// read through a module needs [`Self::after_module`] too, which checks
-    /// the name of the module.
+    /// The site where `read`, the name of what `binding` binds, raises when
+    /// the name has no value, with the binding that tells it, and `None`
+    /// when the name always has a value. A read through a module needs
+    /// [`Self::after_module`] too, which checks the name of the module.
     pub(super) fn read_check<'e>(
         &self,
+        binding: Binding,
         read: impl Into<ast::ExprRef<'e>>,
-    ) -> Result<Option<Check>, Error> {
-        match read.into() {
-            ast::ExprRef::Name(name) => self.global_check(name),
+    ) -> Result<Option<(Binding, Check)>, Error> {
+        let check = match read.into() {
+            ast::ExprRef::Name(name) => self.global_check(name)?,
             ast::ExprRef::Attribute(attr) if let Some(module) = self.module_of(&attr.value) => {
-                Ok(Some(self.attribute_check(attr, module)))
+                Some(self.attribute_check(attr, module))
             }
-            read => Err(unsupported(&read, "a read of this form")),
+            read => return Err(unsupported(&read, "a read of this form")),
+        };
+        let Some(check) = check else {
+            return Ok(None);
+        };
+        if let Binding::Global(var) = binding {
+            self.vars.borrow_mut().get_mut(var).flagged = true;
         }
+        Ok(Some((binding, check)))
     }
 
     /// The statements that check `read`, which gives `class`, and none when
@@ -132,7 +140,7 @@ impl Lowering<'_, '_> {
         }
         let value = match read {
             ast::Expr::Name(name) if let Some(var) = self.type_form(name) => {
-                self.after_type_form(var, self.global_check(name)?, Expr::None)
+                self.after(Binding::Global(var), name, Expr::None)?
             }
             _ => self.expr(read)?,
         };
@@ -151,8 +159,8 @@ impl Lowering<'_, '_> {
         value: Expr,
     ) -> Result<Expr, Error> {
         let read = read.into();
-        let value = match self.read_check(read)? {
-            Some(check) => Expr::After {
+        let value = match self.read_check(binding, read)? {
+            Some((binding, check)) => Expr::After {
                 binding,
                 check,
                 value: Box::new(value),

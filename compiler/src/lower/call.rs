@@ -147,7 +147,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let check = if self.in_prelude() {
             None
         } else {
-            self.read_check(&*call.func)?
+            self.read_check(Binding::Func(func), &*call.func)?
+                .map(|(_, check)| check)
         };
         if unpacks(call) {
             let value = self.run_time_call(call, func, check)?;
@@ -182,7 +183,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if arg.is_starred_expr() {
             return Err(unsupported(call, what));
         }
-        let check = self.global_check(name)?;
         let value = self.expr(arg)?;
         let rep = self
             .rep_of(expr_shape(self.model(), call))
@@ -190,7 +190,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let value = self
             .coerce(value, rep)
             .ok_or_else(|| unsupported(arg, "an argument of this type"))?;
-        Ok(self.after_type_form(var, check, value))
+        self.after(Binding::Global(var), name, value)
     }
 
     /// `call` of `name`, a `TypedDict` in the global `var`, which makes a
@@ -202,25 +202,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         name: &ast::ExprName,
         var: VarId,
     ) -> Result<Expr, Error> {
-        let check = self.global_check(name)?;
         let value = self.dict_call(call)?;
-        Ok(self.after_type_form(var, check, value))
-    }
-
-    /// `value`, which runs after `check` of the global `var` of a type
-    /// form, or `value` alone when the global has a value there.
-    pub(super) fn after_type_form(&self, var: VarId, check: Option<Check>, value: Expr) -> Expr {
-        match check {
-            Some(check) => {
-                self.vars.borrow_mut().get_mut(var).flagged = true;
-                Expr::After {
-                    binding: Binding::Global(var),
-                    check,
-                    value: Box::new(value),
-                }
-            }
-            None => value,
-        }
+        self.after(Binding::Global(var), name, value)
     }
 
     /// `value`, the result of `call`, as a value of the type that the
@@ -446,7 +429,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let current = Expr::Load {
             place: Place::Global(current),
             rep: Rep::Int,
-            check: self.read_check(&*call.func)?,
+            check: (self.read_check(Binding::Global(current), &*call.func)?)
+                .map(|(_, check)| check),
         };
         let args = std::iter::once(current).chain(values).collect();
         Ok(generated_call(func, args, rep, self.site(call.range())))
@@ -1358,7 +1342,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let Some(target) = target else {
                 return Err(unsupported(class, "isinstance with this class"));
             };
-            let check = (self.read_check(class)?).map(|check| (Binding::Class(target), check));
+            let check = self.read_check(Binding::Class(target), class)?;
             if self.is_str_enum(target) {
                 let site = self.site(call.range());
                 return Ok(self.str_member_test(lowered, target, check, site));
