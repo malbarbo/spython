@@ -2431,6 +2431,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .collect();
         let scope = Scope {
             locals,
+            assigns_self: bindings.assigned.contains("self"),
             ..Scope::function(def.name.to_string(), named, ret, vars, order, captures)
         };
         (scope, bindings)
@@ -2533,7 +2534,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         scope.inner = inner;
         scope.resuming = self.resuming(&def.body);
-        scope.assigns_self = Bindings::of(&def.body).assigned.contains("self");
         Ok(())
     }
 
