@@ -574,6 +574,8 @@ pub(crate) struct FuncState {
     locals: Vec<ValType>,
     /// The temporaries that no code uses now.
     free: Vec<(ValType, LocalIdx)>,
+    /// The temporaries that the code uses now.
+    used: Vec<(ValType, LocalIdx)>,
     /// The label of each block that the code is in, the innermost last.
     blocks: Vec<Label>,
     labels: u32,
@@ -587,6 +589,7 @@ impl FuncState {
             params,
             locals: Vec::new(),
             free: Vec::new(),
+            used: Vec::new(),
             blocks: Vec::new(),
             labels: 0,
             code: Vec::new(),
@@ -623,10 +626,17 @@ impl FuncState {
     /// back with `free`. Its value is whatever the last user left, so the
     /// code sets it before it reads it.
     pub fn temp(&mut self, ty: ValType) -> LocalIdx {
-        match self.free.iter().position(|&(free, _)| free == ty) {
+        let temp = match self.free.iter().position(|&(free, _)| free == ty) {
             Some(i) => self.free.swap_remove(i).1,
             None => self.local(ty),
-        }
+        };
+        self.used.push((ty, temp));
+        temp
+    }
+
+    /// The temporaries that the code uses now, with their types.
+    pub fn used_temps(&self) -> &[(ValType, LocalIdx)] {
+        &self.used
     }
 
     pub fn free(&mut self, local: LocalIdx) {
@@ -636,6 +646,7 @@ impl FuncState {
             .and_then(|i| self.locals.get(usize::try_from(i).ok()?))
             .expect("a temporary is a local of the function");
         self.free.push((*ty, local));
+        self.used.retain(|(_, used)| *used != local);
     }
 
     /// The sink for the instructions other than those of blocks and

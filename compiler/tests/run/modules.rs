@@ -9144,3 +9144,44 @@ fn the_import_error_has_the_repr_of_the_path() {
         );
     }
 }
+
+#[test]
+fn a_program_takes_the_generators_of_a_module() {
+    same_as_cpython_files(
+        "a_program_takes_the_generators_of_a_module",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import m
+                    from m import K, g
+
+                    for x in g(2):
+                        print(x)
+                    print(list(m.g(3)), list(K()))
+                    list(m.bad())
+                "},
+            ),
+            (
+                "m.py",
+                indoc! {"
+                    from typing import Iterator
+
+
+                    def g(n: int) -> Iterator[int]:
+                        for i in range(n):
+                            yield i
+
+
+                    class K:
+                        def __iter__(self) -> Iterator[str]:
+                            yield 'k'
+
+
+                    def bad() -> Iterator[int]:
+                        yield [1][3]
+                "},
+            ),
+        ],
+    );
+}

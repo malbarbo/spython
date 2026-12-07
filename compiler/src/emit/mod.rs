@@ -1,6 +1,7 @@
 //! From the IR to the bytes of the module.
 
 mod dispatch;
+mod generator;
 mod layout;
 pub(crate) mod module;
 mod repr;
@@ -17,6 +18,7 @@ use crate::ir::{
     Link, LogicOp, MinMaxOp, ModuleId, Place, Program, Rep, Site, Spread, Stmt, Tolerance,
     Undefined, ValueKind, VarId,
 };
+use generator::{Generator, end_fresh, has_yield};
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TypeIdx};
 use repr::{OpenTry, Reprs, Types};
 use runtime::exc::{CAUGHT, STRUCT};
@@ -325,6 +327,8 @@ struct Code {
     /// for the code of a value that captures variables, with the field of
     /// its first capture.
     env: Option<(LocalIdx, TypeIdx, u32)>,
+    /// The state of the body of a function with `yield`.
+    generator: Option<Generator>,
 }
 
 impl Code {
@@ -343,6 +347,7 @@ impl Code {
             chain: None,
             logic: None,
             env: None,
+            generator: None,
         }
     }
 }
@@ -411,6 +416,10 @@ struct FuncSlots {
 
 impl<'a> Emitter<'a> {
     fn func(&mut self, id: FuncId, func: &Func) {
+        if func.generator {
+            self.generator_body(id, func);
+            return;
+        }
         // The code of a value takes the value before the parameters.
         let first = u32::from(func.value.is_some());
         let mut f = FuncState::new(first + func.params);
@@ -604,8 +613,9 @@ impl<'a> Emitter<'a> {
                 arms,
                 complete,
             } => self.switch(f, value, arms, *complete),
+            Stmt::Yield { value, saved } => self.yield_(f, value, saved),
             Stmt::If { cond, then, else_ } => {
-                self.expr(f, cond);
+                self.resumed_cond(f, cond, then, else_);
                 f.if_(BlockType::Empty);
                 self.body(f, then);
                 if !else_.is_empty() {
@@ -761,7 +771,12 @@ impl<'a> Emitter<'a> {
     }
 
     fn body(&mut self, f: &mut FuncState, body: &[Stmt]) {
-        for stmt in body {
+        let targets = self.resume_targets(f, body);
+        for (i, stmt) in body.iter().enumerate() {
+            // The end of the block of the jump to the statement.
+            if targets.contains(&i) {
+                f.end();
+            }
             self.stmt(f, stmt);
         }
     }
@@ -1069,10 +1084,13 @@ impl<'a> Emitter<'a> {
     fn while_(&mut self, f: &mut FuncState, cond: &Expr, body: &[Stmt], else_: &[Stmt]) {
         let break_ = f.block(BlockType::Empty);
         let done = f.block(BlockType::Empty);
+        self.resume_else(f, body, else_, done);
         let continue_ = f.loop_(BlockType::Empty);
+        let fresh = self.begin_fresh(f, has_yield(body));
         self.expr(f, cond);
         f.ins().i32_eqz();
         f.br_if(done);
+        end_fresh(f, fresh);
         self.code.loops.push(Loop { break_, continue_ });
         self.body(f, body);
         self.code.loops.pop();
@@ -1096,6 +1114,7 @@ impl<'a> Emitter<'a> {
         let counter = f.temp(ValType::I32);
         let end = f.temp(ValType::I32);
         let by = f.temp(ValType::I32);
+        let fresh = self.begin_fresh(f, has_yield(body) || has_yield(else_));
         self.expr(f, start);
         f.ins().local_set(counter);
         self.expr(f, stop);
@@ -1111,9 +1130,12 @@ impl<'a> Emitter<'a> {
             f.ins().local_get(by);
             self.at(f, site, |e, f| e.raise_if_zero(f, &RANGE_STEP_ZERO));
         }
+        end_fresh(f, fresh);
         let break_ = f.block(BlockType::Empty);
         let done = f.block(BlockType::Empty);
+        self.resume_else(f, body, else_, done);
         let top = f.loop_(BlockType::Empty);
+        let fresh = self.begin_fresh(f, has_yield(body));
         f.ins().local_get(counter).local_get(end);
         match sign {
             Some(true) => {
@@ -1142,6 +1164,7 @@ impl<'a> Emitter<'a> {
             self.reprs.widen(&mut self.m, f, Rep::Int, rep);
         }
         self.store(f, var);
+        end_fresh(f, fresh);
         let continue_ = f.block(BlockType::Empty);
         self.code.loops.push(Loop { break_, continue_ });
         self.body(f, body);

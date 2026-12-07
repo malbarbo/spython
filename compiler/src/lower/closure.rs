@@ -17,7 +17,7 @@ use super::{
 use crate::Error;
 use crate::ir::{
     Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncType, FuncTypeId,
-    Place, Rep, Site, Stmt, Undefined, ValueKind, VarId,
+    Place, Rep, Site, Stmt, Undefined, ValueKind, Var, VarId,
 };
 
 impl<'a> Lowering<'a, '_> {
@@ -143,7 +143,15 @@ impl<'a> Lowering<'a, '_> {
             self.closure_captures(def, def.range(), free_names_of_def(def))?;
         let (scope, bindings) = self.def_scope(def, false, (&params, None), ret, captures);
         let (scope, body) = self.in_scope(scope, || self.def_body(def, &bindings, ret, None));
-        let code = self.define_code(ty, scope, body?);
+        let body = body?;
+        let code = match scope.yields {
+            Some(_) => {
+                let captures = scope.captures.clone();
+                let (vars, body) = self.generator_maker(def, (scope, body), &params);
+                self.define_code_with(ty, (vars, params.len()), &captures, body)
+            }
+            None => self.define_code(ty, scope, body),
+        };
         let value = Expr::Closure {
             func: code,
             ty,
@@ -182,19 +190,57 @@ impl<'a> Lowering<'a, '_> {
     /// The code of a value of the type of function `ty`, whose body is
     /// `body`, in `scope`, with a frame in a traceback.
     pub(super) fn define_code(&self, ty: FuncTypeId, scope: Scope, body: Vec<Stmt>) -> FuncId {
-        let FuncType { params, ret, .. } = self.func_type_of(ty);
-        let code = self.reserve(params, ret);
+        let vars = (scope.vars.vars.list, scope.params);
+        self.define_code_with(ty, vars, &scope.captures, body)
+    }
+
+    /// [`Self::define_code`] with the variables `vars`, of which the first
+    /// `params` are the parameters, and the captures `captures`.
+    fn define_code_with(
+        &self,
+        ty: FuncTypeId,
+        (vars, params): (Vec<Var>, usize),
+        captures: &[ScopeCapture],
+        body: Vec<Stmt>,
+    ) -> FuncId {
+        let FuncType {
+            params: reps, ret, ..
+        } = self.func_type_of(ty);
+        let code = self.reserve(reps, ret);
         let func = Func {
             value: Some(ty),
-            captures: scope
-                .captures
-                .iter()
-                .map(|capture| Capture {
-                    rep: capture.rep,
-                    cell: capture.cell,
-                })
-                .collect(),
-            ..Func::new(true, scope.params, scope.vars.vars.list, ret, body)
+            captures: captures_of(captures),
+            ..Func::new(true, params, vars, ret, body)
+        };
+        self.lowered.borrow_mut().insert(code.index(), func);
+        code
+    }
+
+    /// The code of the field `resume` of a generator, of the type `ty`,
+    /// which runs `body`, the body of a function with `yield` and with
+    /// parameters of `params`, in `scope`.
+    pub(super) fn define_generator(
+        &self,
+        ty: FuncTypeId,
+        scope: Scope,
+        params: &[Rep],
+        body: Vec<Stmt>,
+    ) -> FuncId {
+        self.generators.set(true);
+        let FuncType {
+            params: reps, ret, ..
+        } = self.func_type_of(ty);
+        let code = self.reserve(reps, ret);
+        let mut captures = captures_of(&scope.captures);
+        captures.extend(params.iter().map(|rep| Capture {
+            rep: *rep,
+            cell: false,
+        }));
+        let func = Func {
+            value: Some(ty),
+            captures,
+            generator: true,
+            ..Func::new(true, params.len(), scope.vars.vars.list, ret, body)
         };
         self.lowered.borrow_mut().insert(code.index(), func);
         code
@@ -852,6 +898,16 @@ impl<'a> Lowering<'a, '_> {
         });
         generated_call(refresher, Vec::new(), Rep::None, Site::NONE)
     }
+}
+
+/// The captures of the code of a scope with `captures`.
+fn captures_of(captures: &[ScopeCapture]) -> Vec<Capture> {
+    (captures.iter())
+        .map(|capture| Capture {
+            rep: capture.rep,
+            cell: capture.cell,
+        })
+        .collect()
 }
 
 /// The name of the type of `item` in the names of the functions of the

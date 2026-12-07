@@ -10,6 +10,7 @@ use super::exceptions::set_cause;
 use super::expr::index_nodes;
 use super::flow::{Declared, imported_name, is_pattern};
 use super::special::is_not_implemented;
+use super::yields::end_of_generator;
 use super::{HeldNode, Lowering, Substitute, dict_part, func_params, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -178,6 +179,7 @@ impl<'a> Lowering<'a, '_> {
             {
                 Ok(None)
             }
+            ast::Stmt::Expr(e) if let ast::Expr::Yield(y) = &*e.value => self.yield_(y).map(Some),
             ast::Stmt::Expr(e) => {
                 let value = self.expr(&e.value)?;
                 // An example of a docstring writes the `repr` of the value
@@ -1231,6 +1233,13 @@ impl<'a> Lowering<'a, '_> {
     }
 
     fn return_(&self, r: &ast::StmtReturn) -> Result<Stmt, Error> {
+        let yields = (self.scope.borrow().as_ref()).is_some_and(|scope| scope.yields.is_some());
+        if yields {
+            return match r.value.as_deref() {
+                None | Some(ast::Expr::NoneLiteral(_)) => Ok(end_of_generator()),
+                Some(value) => Err(unsupported(value, "a return with a value in a generator")),
+            };
+        }
         let (ret, not_implemented) = match self.scope.borrow().as_ref() {
             Some(scope) if scope.doctest.is_none() => (scope.ret, scope.not_implemented),
             _ => return Err(unsupported(r, "a return outside a function")),

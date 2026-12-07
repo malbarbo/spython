@@ -656,6 +656,58 @@ class FilterTrue[T](Filter[T]):
                 return x
 
 
+class Generator[T](Iter[T]):
+    """The object of a function with `yield`. `resume` runs the body up to the next `yield` and
+    returns `True`, or runs it to the end and returns `False`. The code of the body sets `state` to
+    the number of the `yield` where it stopped, from 1, and to -2 while it runs. `state` is 0 before
+    the start and -1 after the end. `frame` holds the locals of the body, which only the compiler
+    reads."""
+
+    resume: Callable[[Iter[T]], bool]
+    name: str
+    state: int
+    item: T
+    frame: object
+
+    def __init__(self, resume: Callable[[Iter[T]], bool], name: str) -> None:
+        self.resume = resume
+        self.name = name
+        self.state = 0
+        self.item = unset()
+        self.frame = None
+
+    def type_name(self) -> str:
+        return "generator"
+
+    def __repr__(self) -> str:
+        return "<generator object " + self.name + " at " + hex(identity(self)) + "0>"
+
+    def next(self) -> tuple[bool, T]:
+        if self.state < 0:
+            if self.state == -2:
+                raise ValueError("generator already executing")
+            return False, unset()
+        resume = self.resume
+        try:
+            found = resume(self)
+        except StopIteration as e:
+            self.end()
+            raise RuntimeError("generator raised StopIteration") from e
+        except BaseException:
+            self.end()
+            raise
+        if not found:
+            self.end()
+            return False, unset()
+        item = self.item
+        self.item = unset()
+        return True, item
+
+    def end(self) -> None:
+        self.state = -1
+        self.frame = None
+
+
 class NextIter[T](Iter[T]):
     """The iterator of a `for` and of a builtin over an object of the program, which gives what
     `f`, the `__next__` of the object, gives. The program never sees it. The `__next__` of the

@@ -39,6 +39,19 @@ pub(crate) struct Program {
     /// The classes and the functions of `exceptions.py` that the emitter
     /// uses.
     pub raising: Raising,
+    /// The class of the generators, when the program has a function with
+    /// `yield`.
+    pub generator: Option<GeneratorClass>,
+}
+
+/// The class `Generator` of `iterators.py`, with the indices of the fields
+/// that the emitter uses.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct GeneratorClass {
+    pub class: ClassId,
+    pub state: u32,
+    pub item: u32,
+    pub frame: u32,
 }
 
 /// What the emitter needs of `exceptions.py` to raise an exception and to
@@ -310,6 +323,11 @@ pub(crate) struct Func {
     /// traceback, as a builtin of CPython has none. Its code has no site,
     /// and an exception that it raises has the site of the call.
     pub frame: bool,
+    /// `true` for the body of a function with `yield`, the code of a value
+    /// that takes a generator and returns a `bool`, as the field `resume`
+    /// of `Generator` says. The last captures give the parameters their
+    /// values when the body starts.
+    pub generator: bool,
     /// The first variables are the parameters, in order.
     pub params: u32,
     pub vars: Vec<Var>,
@@ -366,6 +384,7 @@ impl Func {
             alias: None,
             ordered: None,
             frame,
+            generator: false,
             params: u32::try_from(params).expect("fewer than 2^32 parameters"),
             vars,
             ret,
@@ -431,6 +450,13 @@ pub(crate) enum Stmt {
     /// The value has the rep of the result of the function. A bare
     /// `return` and `return None` have no value.
     Return(Option<Expr>),
+    /// Gives the uniform value as the next item of the generator whose body
+    /// runs, and stops until the next call of the body. `saved` has the
+    /// variables that keep their values, which [`crate::live`] finds.
+    Yield {
+        value: Expr,
+        saved: Vec<VarId>,
+    },
     /// Runs the arm of the exact class of `value`, and goes on after the
     /// switch when no arm has the class or the arm ends. `value` is a read.
     /// The switch reads it once to find the arm, and an arm reads the object
@@ -1964,6 +1990,7 @@ impl Stmt {
     pub fn walk<V: Visit + ?Sized>(&mut self, v: &mut V) {
         match self {
             Stmt::Expr(value)
+            | Stmt::Yield { value, .. }
             | Stmt::Exit(value)
             | Stmt::Assign { value, .. }
             | Stmt::Spread { value, .. } => v.expr(value),

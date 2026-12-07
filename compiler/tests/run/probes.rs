@@ -48,7 +48,6 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
     ),
     ("future_ann", Rejected, "part 7f"),
     ("generator_ann", Unsupported, "slice 11"),
-    ("generator_func", Unsupported, "slice 11"),
     ("generic_class", Unsupported, "part 7f"),
     ("generic_func_pep695", Unsupported, "part 7f"),
     ("generic_func_typevar", Unsupported, "part 7f"),

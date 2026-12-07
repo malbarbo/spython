@@ -40,6 +40,7 @@ mod typing;
 mod unpack;
 mod vars;
 mod with;
+mod yields;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -195,6 +196,7 @@ fn lower_program(
         late_seen: Cell::new((0, 0, 0, false)),
         reads_classes: Cell::new(false),
         program_node: Cell::new(None),
+        generators: Cell::new(false),
     };
     lowering.declare_program()?;
     lowering.declare_loads();
@@ -263,6 +265,7 @@ fn lower_program(
         "a function without code"
     );
     let str_repr = str_repr.flatten();
+    let generator = lowering.generator_class();
     let int_member = lowering.classes.borrow().int_member;
     // The lowering of a later function may order an earlier one.
     for (func, ordered) in funcs.iter_mut().zip(&lowering.funcs.borrow().ordered) {
@@ -294,6 +297,7 @@ fn lower_program(
             hint: lowering.hint_call.get(),
             ..raising
         },
+        generator,
     })
 }
 
@@ -760,6 +764,8 @@ struct Lowering<'a, 'db> {
     /// The innermost expression of the program that the lowering is at,
     /// where an error of the prelude points.
     program_node: Cell<Option<(&'a Unit<'a, 'db>, TextRange)>>,
+    /// Whether the program has a function with `yield`.
+    generators: Cell<bool>,
 }
 
 /// The names that the code of a module of the program binds.
@@ -1217,6 +1223,8 @@ struct Scope {
     /// in a method of an operator that may give it.
     not_implemented: bool,
     items: Option<Items>,
+    /// The rep of the items of a function with `yield`.
+    yields: Option<Rep>,
 }
 
 /// The file and the range of the `def` of a function with `*args`, with the
@@ -1300,6 +1308,7 @@ impl Scope {
             frame: None,
             not_implemented: false,
             items: None,
+            yields: None,
         }
     }
 
@@ -2301,13 +2310,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let rest = self.rest_tuple(sig);
         let body = rest.into_iter().chain(body).collect();
         let scope = self.scope.take().expect("the scope of the function");
-        Ok(Func::new(
-            !self.in_prelude() || scope.frame.is_some(),
-            sig.params.len(),
-            scope.vars.vars.list,
-            sig.ret,
-            body,
-        ))
+        let frame = !self.in_prelude() || scope.frame.is_some();
+        let (vars, body) = match scope.yields {
+            Some(_) => self.generator_maker(def, (scope, body), &sig.params),
+            None => (scope.vars.vars.list, body),
+        };
+        Ok(Func::new(frame, sig.params.len(), vars, sig.ret, body))
     }
 
     /// The items of `*args` of `def`, in a copy with the parameters
@@ -2457,6 +2465,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         ret: Rep,
         doctest: Option<&'a Docstring>,
     ) -> Result<Vec<Stmt>, Error> {
+        let yields = match doctest {
+            Some(_) => None,
+            None => self.yield_item(def)?,
+        };
+        if let Some(scope) = self.scope.borrow_mut().as_mut() {
+            scope.yields = yields;
+        }
         self.declare_local_imports(bindings)?;
         self.declare_vars(bindings)?;
         self.declare_cells(def)?;
@@ -2513,7 +2528,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     })
             })
         };
-        if ret != Rep::None && !always_returns(&def.body, &never, &suppresses) {
+        if ret != Rep::None && yields.is_none() && !always_returns(&def.body, &never, &suppresses) {
             return Err(unsupported(
                 &def.name,
                 "a function that may end without a return",
