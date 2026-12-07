@@ -4528,7 +4528,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The object of `class` that `call` makes. The checker rejects a
     /// missing argument, an extra one and one that two names give, and an
-    /// argument of a class without `__init__`.
+    /// argument of a class without `__init__`, except in code that it finds
+    /// unreachable.
     pub(super) fn construct(&self, call: &ast::ExprCall, class: ClassId) -> Result<Expr, Error> {
         let value = self.construct_object(call, class, true)?;
         self.after(Binding::Class(class), &*call.func, value)
@@ -4561,7 +4562,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let Some((def, init)) = self.plain_init(class) else {
                     return match self.writer(class, "__init__") {
                         Some(owner) => self.inherited_init(call, (class, owner), checker),
-                        None => Ok(Expr::Empty(class)),
+                        None if call.arguments.is_empty() => Ok(Expr::Empty(class)),
+                        None => Err(unsupported(call, "a call with these arguments")),
                     };
                 };
                 (init, self.param_bindings(call, (def, 1), checker)?)

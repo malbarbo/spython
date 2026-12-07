@@ -132,8 +132,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let Some(func) = func else {
             // The checker sees each class of a name with two classes in a
             // function, which may run when the name has either one.
-            if let Some(Named::Class(_) | Named::Classes) = named {
+            if let Some(Named::Classes) = named {
                 return Err(unsupported(call, "a call of a name of two classes"));
+            }
+            // The checker gives no target to a call that it finds
+            // unreachable, which an example after a `raise` still runs.
+            if let Some(Named::Class(class)) = named {
+                return self.construct(call, class);
             }
             return Err(unsupported(
                 call,

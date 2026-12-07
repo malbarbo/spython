@@ -4583,3 +4583,24 @@ fn two_sibling_classes_take_an_attribute_their_base_lacks() {
         "},
     );
 }
+
+#[test]
+fn a_call_of_a_class_that_the_checker_finds_unreachable() {
+    same_as_cpython(
+        "a_call_of_a_class_that_the_checker_finds_unreachable",
+        indoc! {"
+            class A:
+                def f(self) -> int:
+                    return 1
+
+
+            def g() -> None:
+                return
+                print(A().f())
+
+
+            g()
+            print(A().f())
+        "},
+    );
+}

@@ -1055,3 +1055,61 @@ fn an_import_in_an_example_binds_a_name_for_the_next_ones() {
         "#},
     );
 }
+
+#[test]
+fn an_example_after_a_raise_makes_an_object() {
+    same_as_the_runner(
+        "an_example_after_a_raise_makes_an_object",
+        indoc! {r#"
+            from dataclasses import dataclass
+
+
+            class E(Exception):
+                pass
+
+
+            @dataclass
+            class D:
+                x: int
+                y: float = 1.0
+
+
+            def f() -> None:
+                """
+                >>> raise E('a')
+                Traceback (most recent call last):
+                E: a
+                >>> E('a')
+                E('a')
+                >>> D(3)
+                D(x=3, y=1.0)
+                >>> D(y=2.0, x=3)
+                D(x=3, y=2.0)
+                """
+        "#},
+    );
+}
+
+/// The checker does not check the arguments of such a call.
+#[test]
+fn an_example_after_a_raise_with_an_extra_argument_is_unsupported() {
+    let source = indoc! {r#"
+        class A:
+            pass
+
+
+        def f() -> None:
+            """
+            >>> raise ValueError('a')
+            Traceback (most recent call last):
+            ValueError: a
+            >>> A(1)
+            """
+    "#};
+    match compile_tests(source, Path::new("unsupported.py"), false) {
+        Err(compiler::Error::Unsupported(compiler::Unsupported { what, .. })) => {
+            assert_eq!(what, "a call with these arguments");
+        }
+        _ => panic!("the program compiled"),
+    }
+}
