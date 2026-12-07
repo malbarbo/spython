@@ -912,10 +912,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Expr, Error> {
         let text =
             "the variable of the module has a value of another type than the checker gives it";
-        let site = self.site(expr.range());
         if value.rep() == Rep::Uniform
             && let Some(numbers) = self.number_reps(expr_shape(self.model(), expr))
         {
+            let site = self.site(expr.range());
             return Ok(self.expect_numbers(value, numbers, (Class::Limit, text.to_owned()), site));
         }
         Ok(match self.narrowed(expr, value)? {
@@ -924,7 +924,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 rep,
                 class: Class::Limit,
                 text: text.to_owned(),
-                site,
+                site: self.site(expr.range()),
             },
             value => value,
         })
