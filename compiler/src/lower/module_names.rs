@@ -20,6 +20,11 @@ const LOOKUP: [&str; 5] = [
     "__path__",
 ];
 
+/// Returns `true` if `name` is one of the names, `false` otherwise.
+pub(super) fn is_reserved(name: &str) -> bool {
+    names::MODULE_GLOBALS.contains(&name) || LOOKUP.contains(&name)
+}
+
 /// Refuses a statement or an expression of the module of `suite` that binds
 /// or deletes one of the names, and a `global` of one in any function.
 pub(super) fn check(suite: &[ast::Stmt]) -> Result<(), Error> {
@@ -44,8 +49,7 @@ impl Bound {
     }
 
     fn refuse(&mut self, name: &str, node: &impl Ranged) {
-        if self.error.is_none() && (names::MODULE_GLOBALS.contains(&name) || LOOKUP.contains(&name))
-        {
+        if self.error.is_none() && is_reserved(name) {
             self.error = Some(unsupported(node, "an assignment to this name of a module"));
         }
     }

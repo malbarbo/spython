@@ -451,7 +451,9 @@ impl<'a, 'db> Unit<'a, 'db> {
             return names::MODULE_GLOBALS.to_vec();
         }
         let annotations = has_annotation(self.suite).then_some("__annotations__");
+        let package = self.path.ends_with(modules::PACKAGE_FILE);
         (names::IMPORTED_GLOBALS.iter().copied())
+            .filter(|name| package || *name != "__path__")
             .chain(annotations)
             .collect()
     }
@@ -1335,6 +1337,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             unit.name_file(private::check_names(unit.suite))?;
             unit.name_file(module_names::check(unit.suite))?;
         }
+        self.declare_submodules();
         each(&mut |bindings| {
             for (name, alias, from) in &bindings.imports {
                 self.declare_import(name, alias, *from, &modules)?;
@@ -2138,20 +2141,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(alias, "an import that binds self"));
         }
         let imported = self.imported(alias, from, modules)?;
-        let mut names = self.namespace().borrow_mut();
-        match names.imports.get(name) {
+        let names = self.namespace();
+        let declared = match names.borrow().imports.get(name) {
             Some((_, declared)) if *declared != imported => {
                 return Err(unsupported(alias, "a name of two imports"));
             }
-            Some(_) => {}
-            None => {
-                let mut imports = self.imports.borrow_mut();
-                let id = ImportId::new(imports.len());
-                imports.push(Import { ordered: None });
-                names.imports.insert(name.to_owned(), (id, imported));
-            }
+            declared => declared.is_some(),
+        };
+        if !declared {
+            self.add_import(names, name, imported);
         }
         Ok(())
+    }
+
+    /// Declares that an import binds the name `name` of `names`, which
+    /// stands for `imported`.
+    fn add_import(&self, names: &RefCell<Namespace>, name: &str, imported: Imported) {
+        let mut imports = self.imports.borrow_mut();
+        let id = ImportId::new(imports.len());
+        imports.push(Import { ordered: None });
+        (names.borrow_mut().imports).insert(name.to_owned(), (id, imported));
     }
 
     /// The body of the function, lowered in its own scope and in its file,

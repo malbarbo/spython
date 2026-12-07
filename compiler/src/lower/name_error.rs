@@ -335,18 +335,18 @@ impl<'a> Lowering<'a, '_> {
         error(self.module_hint(steps))
     }
 
-    /// The hint of the `ImportError` of `name`, which the module `unit`
-    /// lacks. It suggests nothing when the global of `failed` has the value
-    /// of `failed`.
+    /// The hint of the `ImportError` of `name`, which suggests a name of the
+    /// module `unit`. It suggests nothing when a global of `failed` has the
+    /// value that comes with it.
     pub(super) fn import_hint(
         &self,
         unit: &Unit,
         name: &str,
-        failed: (VarId, i32),
+        failed: Vec<(VarId, i32)>,
     ) -> Option<Expr> {
         let mut steps = self.module_steps(unit, name);
         if !steps.is_empty() {
-            steps.insert(0, Step::Stop(failed));
+            steps.splice(0..0, failed.into_iter().map(Step::Stop));
         }
         self.module_hint(steps)
     }

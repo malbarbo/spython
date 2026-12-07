@@ -14,6 +14,7 @@ use ty_python_semantic::{Db, SemanticModel};
 
 use super::class::{generated_call, load_global};
 use super::flow::{Bindings, imported_name};
+use super::module_names::is_reserved;
 use super::resolve::Named;
 use super::stmt::is_library;
 use super::{Imported, Loaded, Lowering, TESTED, Unit, read, unsupported};
@@ -26,6 +27,17 @@ use crate::ir::{
 /// The number of frames of `importlib` between an import and the code of
 /// the module, which count for the limit of the recursion.
 const IMPORT_FRAMES: i32 = 5;
+
+/// The number of frames of `importlib` between the import of a module and
+/// the import of its package.
+const PACKAGE_FRAMES: i32 = 3;
+
+/// The number of frames of `importlib` between a `from` import and the
+/// import of a module that it names.
+const MEMBER_FRAMES: i32 = 2;
+
+/// What follows the name of a package in the path of its file.
+pub(super) const PACKAGE_FILE: &str = "/__init__.py";
 
 /// What the state of a module holds. It starts at 0, before the first
 /// import.
@@ -93,19 +105,19 @@ pub(super) fn sources<'db>(
     let imports = |loaded: &Loaded, path: &str, found: &[Source]| {
         let mut sources: Vec<Source> = Vec::new();
         for (_, alias, from) in Bindings::of(loaded.module.suite()).imports {
-            let Some(name) = from.map_or(Some(alias.name.as_str()), from_module) else {
-                continue;
-            };
-            let known = || (found.iter().chain(&sources)).any(|source| source.name == name);
-            if is_library(name) || known() {
-                continue;
-            }
-            let file = module_file(db, main, &loaded.model, (name, alias))
-                .map_err(|error| error.in_file(path))?;
-            if let Some(file) = file {
+            for name in imported_modules(alias, from) {
+                let known = |source: &Source| source.name == name.as_str();
+                if found.iter().chain(&sources).any(known) {
+                    continue;
+                }
+                let source = module_source(db, main, &loaded.model, (&name, alias))
+                    .map_err(|error| error.in_file(path))?;
+                let Some((file, relative)) = source else {
+                    continue;
+                };
                 sources.push(Source {
-                    name: name.to_owned(),
-                    path: format!("{}/{name}.py", dir.trim_end_matches('/')),
+                    name: name.as_str().to_owned(),
+                    path: format!("{}/{relative}", dir.trim_end_matches('/')),
                     loaded: Loaded::new(db, file),
                 });
             }
@@ -128,18 +140,41 @@ fn from_module(from: &ast::StmtImportFrom) -> Option<&str> {
     (from.level == 0).then_some(module.as_str())
 }
 
+/// The modules that `alias` may load, in the statement `from` for a `from`
+/// import, each one after the package that it is in. None of them is a
+/// module of the library.
+fn imported_modules(alias: &ast::Alias, from: Option<&ast::StmtImportFrom>) -> Vec<ModuleName> {
+    let module = from.map_or(Some(alias.name.as_str()), from_module);
+    let Some(module) = module.and_then(ModuleName::new) else {
+        return Vec::new();
+    };
+    if is_library(&module) {
+        return Vec::new();
+    }
+    // CPython looks for a module when the package lacks the name.
+    let member = from.and_then(|_| ModuleName::new(&alias.name));
+    let member = member.map(|member| {
+        let mut name = module.clone();
+        name.extend(&member);
+        name
+    });
+    let mut names: Vec<_> = member.into_iter().chain(module.ancestors()).collect();
+    names.reverse();
+    names
+}
+
 /// The file of the module `name`, which `alias`, of an import in the file
-/// of `model`, takes, and `None` when no file of the program has the module.
-fn module_file(
+/// of `model`, takes, with its path from the directory of the program.
+/// `None` when no file of the program has the module.
+fn module_source(
     db: &dyn Db,
     main: &Loaded,
     model: &SemanticModel,
-    (name, alias): (&str, &ast::Alias),
-) -> Result<Option<File>, Error> {
+    (name, alias): (&ModuleName, &ast::Alias),
+) -> Result<Option<(File, String)>, Error> {
     let program_file = db.program_file(model.file());
     let importing = ImportingFile::ResolverFile(program_file.resolver_file(db));
-    let resolved = ModuleName::new(name).and_then(|name| resolve_module(db, importing, &name));
-    let Some(module) = resolved else {
+    let Some(module) = resolve_module(db, importing, name) else {
         return Ok(None);
     };
     // Only a namespace package has no search path.
@@ -149,24 +184,37 @@ fn module_file(
     let Some(file) = module.file(db).filter(|_| search_path.is_first_party()) else {
         return Ok(None);
     };
+    let last = name.components().next_back().unwrap_or_default();
     let refused = if file == main.file {
         // CPython runs the file again, as a module with another name.
         Some("an import of the main file")
-    } else if name.contains('.') || module.kind(db).is_package() {
-        Some("an import of a package")
+    } else if last == "__init__" {
+        // CPython runs the file of the package again.
+        Some("an import of __init__")
     } else if file.is_stub(db) {
         // CPython runs the `.py`, which may be another program.
         Some("an import of a module with a stub")
-    } else if name == TESTED || names::LOADED_MODULES.binary_search(&name).is_ok() {
+    } else if name.parent().is_some() {
+        // The load of the module binds its name in the package, where the
+        // name of a builtin would hide it from then on.
+        let hides = names::BUILTINS.contains(&last) || is_reserved(last) || last == "self";
+        hides.then_some("an import of a submodule with this name")
+    } else if last == TESTED || names::LOADED_MODULES.binary_search(&last).is_ok() {
         // CPython gives its own module, or its traceback uses the file.
         Some("an import of a file with the name of a module of CPython")
     } else {
         None
     };
-    match refused {
-        Some(what) => Err(unsupported(alias, what)),
-        None => Ok(Some(file)),
+    if let Some(what) = refused {
+        return Err(unsupported(alias, what));
     }
+    let end = if module.kind(db).is_package() {
+        PACKAGE_FILE
+    } else {
+        ".py"
+    };
+    let relative = format!("{}{end}", name.as_str().replace('.', "/"));
+    Ok(Some((file, relative)))
 }
 
 impl<'a, 'db> Lowering<'a, 'db> {
@@ -189,6 +237,36 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Some(unit.names.borrow().module)
     }
 
+    /// The module of the program named `name` in the package `package`.
+    fn submodule(&self, package: ModuleId, name: &str) -> Option<ModuleId> {
+        self.program_module(&self.module_unit(package).qualified(name))
+    }
+
+    /// The package that the module `unit` is in, with the name of the module
+    /// in the package.
+    fn package_of(&self, unit: &Unit<'a, 'db>) -> Option<(ModuleId, &'a str)> {
+        let (package, name) = unit.name().rsplit_once('.')?;
+        Some((self.program_module(package)?, name))
+    }
+
+    /// The packages that `module` is in, each one before the package that
+    /// it is in.
+    fn packages_of(&self, module: ModuleId) -> Vec<ModuleId> {
+        let package = |module: &ModuleId| Some(self.package_of(self.module_unit(*module))?.0);
+        std::iter::successors(package(&module), package).collect()
+    }
+
+    /// Declares the name that each module of a package has in the package.
+    /// The load of the module binds it.
+    pub(super) fn declare_submodules(&self) {
+        for unit in self.units.iter().skip(1) {
+            if let Some((package, name)) = self.package_of(unit) {
+                let module = Imported::Module(unit.names.borrow().module);
+                self.add_import(&self.module_unit(package).names, name, module);
+            }
+        }
+    }
+
     /// Reserves the function that loads each module that an import reaches.
     pub(super) fn declare_loads(&self) {
         for unit in self.units.iter().skip(1) {
@@ -203,7 +281,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         for unit in self.units.iter().skip(1) {
             let load = self.module_load(unit.names.borrow().module);
             let code = self.in_unit(unit, || self.body(unit.suite))?;
-            let body = vec![
+            let mut body = vec![
                 load.set(State::Loading),
                 Stmt::AddDepth(IMPORT_FRAMES),
                 Stmt::Try {
@@ -219,6 +297,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 load.set(State::Loaded),
                 Stmt::AddDepth(-IMPORT_FRAMES),
             ];
+            if let Some((package, name)) = self.package_of(unit) {
+                let names = self.module_unit(package).names.borrow();
+                let (id, _) = names.imports.get(name).expect("a declared submodule");
+                body.push(Stmt::Import(vec![*id]));
+            }
             let func = Func::new(true, 0, Vec::new(), Rep::None, body);
             self.lowered.borrow_mut().insert(load.func.index(), func);
         }
@@ -234,7 +317,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
         for alias in &import.names {
             let name = alias.name.as_str();
             match self.program_module(name) {
-                Some(module) => stmts.push(self.load_module(module, import.range())),
+                Some(module) => {
+                    stmts.extend(self.load_module(module, import.range()));
+                    // A package may have raised after it loaded the module.
+                    // The import reads the top package, and with `as` it
+                    // reads the module through every package.
+                    let packages = self.packages_of(module);
+                    let read = match alias.asname {
+                        Some(_) => packages.len(),
+                        None => 1,
+                    };
+                    let read = packages.iter().rev().take(read);
+                    stmts.extend(read.map(|id| self.refuse_failed(*id, import.range())));
+                }
                 None if is_library(name) && name != "typing" => {}
                 None => return Err(unsupported(alias, "an import of this module")),
             }
@@ -262,6 +357,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let (found, from) = next;
             let name = found.name.as_str();
             let Some(from) = from else {
+                // `import a.b` binds `a`.
+                let name = match found.asname {
+                    Some(_) => name,
+                    None => imported_name(found, false),
+                };
                 return match self.program_module(name) {
                     Some(module) => Ok(Imported::Module(module)),
                     None if seen.is_empty() => Ok(Imported::Library {
@@ -289,6 +389,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             };
             if name == "*" {
                 return Err(unsupported(alias, "an import of every name"));
+            }
+            if let Some(module) = self.submodule(module, name) {
+                return Ok(Imported::Module(module));
             }
             if seen.contains(&(module, name)) {
                 return Err(unsupported(
@@ -360,7 +463,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The statement `from`, an import from `module`, which loads the module
-    /// and then reads and binds each name in order.
+    /// and each module that it names, and then reads and binds each name in
+    /// order.
     pub(super) fn import_from(
         &self,
         from: &ast::StmtImportFrom,
@@ -369,13 +473,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if self.scope.borrow().is_some() {
             return Err(unsupported(from, "an import in a function"));
         }
-        let mut stmts = vec![self.load_module(module, from.range())];
+        let mut stmts = self.load_module(module, from.range());
         for alias in &from.names {
-            stmts.push(Stmt::If {
-                cond: Expr::Bound(self.member_binding(module, &alias.name)),
-                then: Vec::new(),
-                else_: self.import_error(from, module, &alias.name)?,
-            });
+            if let Some(member) = self.submodule(module, &alias.name) {
+                let run = self.run_module(member, from.range());
+                stmts.push(self.when_unloaded(member, counted(MEMBER_FRAMES, vec![run])));
+                stmts.push(self.refuse_failed(member, from.range()));
+            }
+        }
+        for alias in &from.names {
+            // The import takes a module whose code still runs, before the
+            // package has its name.
+            if self.submodule(module, &alias.name).is_none() {
+                stmts.push(Stmt::If {
+                    cond: Expr::Bound(self.member_binding(module, &alias.name)),
+                    then: Vec::new(),
+                    else_: self.import_error(from, module, &alias.name)?,
+                });
+            }
             let bound = imported_name(alias, true);
             let names = self.namespace().borrow();
             stmts.push(match names.imports.get(bound) {
@@ -440,7 +555,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let text = if names::STDLIB_MODULES.binary_search(&own).is_ok() {
             renaming(shadows_library(own))?
         } else {
-            let loading = renaming(SHADOWS_INTENDED.to_owned())?;
+            let loading = if own.contains('.') {
+                Expr::Str(format!(
+                    "cannot import name '{name}' from partially initialized module \
+                     '{own}'{CIRCULAR} ({path})"
+                ))
+            } else {
+                renaming(SHADOWS_INTENDED.to_owned())?
+            };
             Expr::IfElse {
                 cond: Box::new(load.is(State::Loading)),
                 then: Box::new(loading),
@@ -452,9 +574,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut stmts = Vec::new();
         let error = self.hold(&mut stmts, error);
         // The traceback of CPython imports the module again to find the
-        // suggestion, which runs the code of a module that raised. The
-        // program does not run it, and suggests no name.
-        if let Some(hint) = self.import_hint(unit, name, (load.state, State::Failed as i32)) {
+        // suggestion in its top package, which runs the code of a module
+        // that raised. The program does not run it, and suggests no name.
+        let top = self.packages_of(module).last().copied();
+        let failed = (std::iter::once(module).chain(top))
+            .map(|module| (self.module_load(module).state, State::Failed as i32))
+            .collect();
+        let searched = self.module_unit(top.unwrap_or(module));
+        if let Some(hint) = self.import_hint(searched, name, failed) {
             stmts.push(Stmt::SetHint {
                 exception: read(error),
                 hint,
@@ -467,26 +594,46 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(stmts)
     }
 
-    /// Runs the code of `module` in the first import of it that runs, at
-    /// `range`. CPython runs the code again after it raises, in a new
-    /// module, while the program has one copy of each global.
-    fn load_module(&self, module: ModuleId, range: TextRange) -> Stmt {
-        let load = self.module_load(module);
-        let site = self.site(range);
-        let text = "the program imports again a module whose code raised an exception";
+    /// Loads the packages that `module` is in and then `module`, in an
+    /// import at `range`. The code of a package may load the module.
+    fn load_module(&self, module: ModuleId, range: TextRange) -> Vec<Stmt> {
+        let mut stmts = Vec::new();
+        if let Some((package, _)) = self.package_of(self.module_unit(module)) {
+            let load = counted(PACKAGE_FRAMES, self.load_module(package, range));
+            stmts.push(self.when_unloaded(module, load));
+        }
+        let run = self.run_module(module, range);
+        stmts.push(self.when_unloaded(module, vec![run]));
+        stmts.push(self.refuse_failed(module, range));
+        stmts
+    }
+
+    /// Runs `then` when no import loaded `module`.
+    fn when_unloaded(&self, module: ModuleId, then: Vec<Stmt>) -> Stmt {
         Stmt::If {
-            cond: load.is(State::Unloaded),
-            then: vec![Stmt::Expr(generated_call(
-                load.func,
-                Vec::new(),
-                Rep::None,
-                site,
-            ))],
-            else_: vec![Stmt::If {
-                cond: load.is(State::Failed),
-                then: vec![self.raise_stmt(Class::Limit, Some(Expr::Str(text.to_owned())), site)],
-                else_: Vec::new(),
-            }],
+            cond: self.module_load(module).is(State::Unloaded),
+            then,
+            else_: Vec::new(),
+        }
+    }
+
+    /// Runs the code of `module`, which an import at `range` loads.
+    fn run_module(&self, module: ModuleId, range: TextRange) -> Stmt {
+        let func = self.module_load(module).func;
+        let call = generated_call(func, Vec::new(), Rep::None, self.site(range));
+        Stmt::Expr(call)
+    }
+
+    /// Stops the program at `range`, an import of `module`, when the code of
+    /// the module raised before. CPython runs the code again, in a new
+    /// module, while the program has one copy of each global.
+    fn refuse_failed(&self, module: ModuleId, range: TextRange) -> Stmt {
+        let text = "the program imports again a module whose code raised an exception";
+        let text = Some(Expr::Str(text.to_owned()));
+        Stmt::If {
+            cond: self.module_load(module).is(State::Failed),
+            then: vec![self.raise_stmt(Class::Limit, text, self.site(range))],
+            else_: Vec::new(),
         }
     }
 
@@ -737,18 +884,34 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let unit = self.module_unit(module);
         let (own, path) = (unit.name(), unit.path);
         let missing = format!("module '{own}' has no attribute '{name}'");
+        let when = |module: ModuleId, state, then, else_| Expr::IfElse {
+            cond: Box::new(self.module_load(module).is(state)),
+            then: Box::new(Expr::Str(then)),
+            else_: Box::new(else_),
+        };
         let text = if names::STDLIB_MODULES.binary_search(&own).is_ok() {
             Expr::Str(format!(
                 "{missing} (consider renaming '{path}'{}",
                 shadows_library(own)
             ))
         } else {
-            let loading = format!("{missing} (consider renaming '{path}'{SHADOWS_INTENDED}");
-            Expr::IfElse {
-                cond: Box::new(self.module_load(module).is(State::Loading)),
-                then: Box::new(Expr::Str(loading)),
-                else_: Box::new(Expr::Str(missing)),
-            }
+            let loading = if own.contains('.') {
+                format!(
+                    "partially initialized module '{own}' from '{path}' has no attribute \
+                     '{name}'{CIRCULAR}"
+                )
+            } else {
+                format!("{missing} (consider renaming '{path}'{SHADOWS_INTENDED}")
+            };
+            let loaded = match self.submodule(module, name) {
+                Some(submodule) => {
+                    let text = format!("cannot access submodule '{name}' of module '{own}'");
+                    let text = format!("{text}{CIRCULAR}");
+                    when(submodule, State::Loading, text, Expr::Str(missing))
+                }
+                None => Expr::Str(missing),
+            };
+            when(module, State::Loading, loading, loaded)
         };
         Check {
             site: self.site(attr.range()),
@@ -769,6 +932,25 @@ fn shadows_library(name: &str) -> String {
 /// The end of the error of a missing name of a module whose code runs,
 /// after the path.
 const SHADOWS_INTENDED: &str = " if it has the same name as a library you intended to import)";
+
+/// The end of the error of a name that a module lacks in a cycle of
+/// imports.
+const CIRCULAR: &str = " (most likely due to a circular import)";
+
+/// `body`, which runs code of a module with `frames` more frames of
+/// `importlib`.
+fn counted(frames: i32, mut body: Vec<Stmt>) -> Vec<Stmt> {
+    body.insert(0, Stmt::AddDepth(frames));
+    vec![
+        Stmt::Try {
+            body,
+            handler: vec![Stmt::AddDepth(-frames), Stmt::Reraise],
+            else_: Vec::new(),
+            frame: true,
+        },
+        Stmt::AddDepth(-frames),
+    ]
+}
 
 const TWO_TYPES: &str = "a variable of a module with values of two types";
 

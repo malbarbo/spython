@@ -9,12 +9,12 @@ pub const MODULE_GLOBALS: &[&str] = &[
 ];
 
 /// The globals that an imported module of CPython has before its code runs,
-/// in order. One with an annotation in its code has `__annotations__` after
-/// them.
+/// in order. Only a package has `__path__`, and a module with an annotation
+/// in its code has `__annotations__` after them.
 #[rustfmt::skip]
 pub const IMPORTED_GLOBALS: &[&str] = &[
-    "__name__", "__doc__", "__package__", "__loader__", "__spec__", "__file__", "__cached__",
-    "__builtins__",
+    "__name__", "__doc__", "__package__", "__loader__", "__spec__", "__path__", "__file__",
+    "__cached__", "__builtins__",
 ];
 
 /// The builtins of CPython 3.13 with the `site` module, in order.
