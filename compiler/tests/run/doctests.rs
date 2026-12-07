@@ -8,7 +8,7 @@ use engine::Level;
 use engine::check::check_source;
 use indoc::indoc;
 
-use super::{cpython_command, deno, output_within_limit, path, wasmtime};
+use super::{cpython_command, deno, output_within_limit, path, refused, wasmtime};
 
 /// The runner of the `test` command of spython.
 const RUNNER: &str = include_str!("../../../engine/src/doctest_runner.py");
@@ -787,6 +787,11 @@ fn a_limit_in_the_str_of_the_exception_of_an_example_stops_the_program() {
     assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
+/// What the compiler refuses in the doctests of `source`.
+fn unsupported(source: &str) -> String {
+    refused(compile_tests(source, Path::new("unsupported.py"), false)).what
+}
+
 #[test]
 fn a_return_in_an_example_is_unsupported() {
     let source = indoc! {r#"
@@ -795,12 +800,7 @@ fn a_return_in_an_example_is_unsupported() {
             >>> return
             """
     "#};
-    match compile_tests(source, Path::new("unsupported.py"), false) {
-        Err(compiler::Error::Unsupported(compiler::Unsupported { what, .. })) => {
-            assert_eq!(what, "a return outside a function");
-        }
-        _ => panic!("the program compiled"),
-    }
+    assert_eq!(unsupported(source), "a return outside a function");
 }
 
 #[test]
@@ -812,12 +812,7 @@ fn an_example_whose_value_may_be_none_is_unsupported() {
             """
             return s
     "#};
-    match compile_tests(source, Path::new("unsupported.py"), false) {
-        Err(compiler::Error::Unsupported(compiler::Unsupported { what, .. })) => {
-            assert_eq!(what, "an example whose value may be None");
-        }
-        _ => panic!("the program compiled"),
-    }
+    assert_eq!(unsupported(source), "an example whose value may be None");
 }
 
 #[test]
@@ -839,12 +834,7 @@ fn an_example_whose_value_may_be_an_object_or_none_is_unsupported() {
                 return None
             return pontos[0]
     "#};
-    match compile_tests(source, Path::new("unsupported.py"), false) {
-        Err(compiler::Error::Unsupported(compiler::Unsupported { what, .. })) => {
-            assert_eq!(what, "an example whose value may be None");
-        }
-        _ => panic!("the program compiled"),
-    }
+    assert_eq!(unsupported(source), "an example whose value may be None");
 }
 
 #[test]
@@ -1106,10 +1096,5 @@ fn an_example_after_a_raise_with_an_extra_argument_is_unsupported() {
             >>> A(1)
             """
     "#};
-    match compile_tests(source, Path::new("unsupported.py"), false) {
-        Err(compiler::Error::Unsupported(compiler::Unsupported { what, .. })) => {
-            assert_eq!(what, "a call with these arguments");
-        }
-        _ => panic!("the program compiled"),
-    }
+    assert_eq!(unsupported(source), "a call with these arguments");
 }

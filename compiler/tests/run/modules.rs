@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use indoc::{formatdoc, indoc};
 
-use crate::{assert_same, compile_file, cpython_command, output_within_limit, path, run_module};
+use crate::{assert_same, compile_file, path, python, refused, run_module};
 
 /// Writes `files`, each a path and its text, to an empty directory of the
 /// test `name`, and returns the path of the first one, the main file.
@@ -28,24 +28,13 @@ fn write_files(name: &str, files: &[(&str, &str)]) -> PathBuf {
 fn same_as_cpython_files(name: &str, files: &[(&str, &str)]) {
     let main = write_files(name, files);
     let module = compile_file(&main).expect("the program to compile");
-    assert_same(&run_module(name, &module), &cpython(&main));
-}
-
-/// Runs the program in `main` in CPython, which writes no `.pyc` beside it.
-fn cpython(main: &Path) -> std::process::Output {
-    let mut command = cpython_command();
-    command.arg("-B").arg(main);
-    output_within_limit(command)
+    assert_same(&run_module(name, &module), &python(&main));
 }
 
 /// What the compiler refuses in the program of `files`, whose first file is
 /// the main one.
 fn unsupported_files(name: &str, files: &[(&str, &str)]) -> String {
-    match compile_file(&write_files(name, files)) {
-        Err(compiler::Error::Unsupported(error)) => error.what,
-        Err(error) => panic!("an invalid module: {error:?}"),
-        Ok(_) => panic!("the program compiled"),
-    }
+    refused(compile_file(&write_files(name, files))).what
 }
 
 #[test]
@@ -3171,7 +3160,7 @@ fn a_main_file_behind_a_link_imports_from_its_own_directory() {
     let link = dir.join("other/link.py");
     std::os::unix::fs::symlink(&main, &link).expect("the link made");
     let module = compile_file(&link).expect("the program to compile");
-    assert_same(&run_module(name, &module), &cpython(&link));
+    assert_same(&run_module(name, &module), &python(&link));
 }
 
 /// Asserts that the program of `files` stops with the text `limit`.
@@ -4967,7 +4956,7 @@ fn the_import_error_of_a_cycle_does_not_run_the_module_again() {
     let name = "from_cycle";
     let main = write_files(name, &files);
     let module = compile_file(&main).expect("the program to compile");
-    let (ours, theirs) = (run_module(name, &module), cpython(&main));
+    let (ours, theirs) = (run_module(name, &module), python(&main));
     assert_eq!(ours.stderr, theirs.stderr);
     assert_eq!(String::from_utf8_lossy(&ours.stdout), "a\n");
 }

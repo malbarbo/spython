@@ -230,10 +230,10 @@ fn python_command(file: &Path) -> Command {
 
 /// A command that runs [`python_program`] with the key of `hash` fixed, so
 /// the order of a `set` of `str` is the same in each run and in the
-/// compiled program.
+/// compiled program. CPython writes no `.pyc` beside the files.
 fn cpython_command() -> Command {
     let mut command = Command::new(python_program());
-    command.env("PYTHONHASHSEED", "0");
+    command.env("PYTHONHASHSEED", "0").arg("-B");
     command
 }
 
@@ -544,10 +544,14 @@ fn unsupported(source: &str) -> String {
 /// What the compiler refuses in `source`, and the code that the error
 /// points at.
 fn unsupported_at(source: &str) -> (String, &str) {
-    match compile(source, Path::new("unsupported.py")) {
-        Err(compiler::Error::Unsupported(compiler::Unsupported { range, what, .. })) => {
-            (what, &source[range])
-        }
+    let error = refused(compile(source, Path::new("unsupported.py")));
+    (error.what, &source[error.range])
+}
+
+/// The error of a program that the compiler refuses.
+fn refused(compiled: Result<compiler::Module, compiler::Error>) -> compiler::Unsupported {
+    match compiled {
+        Err(compiler::Error::Unsupported(error)) => error,
         Err(error) => panic!("an invalid module: {error:?}"),
         Ok(_) => panic!("the program compiled"),
     }
