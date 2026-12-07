@@ -828,7 +828,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
 /// The copies of the prelude that [`Lowering::copy_kind`] finds by their
 /// module and class.
-const COPY_KINDS: [(&str, &str, CopyKind); 8] = [
+const COPY_KINDS: [(&str, &str, CopyKind); 9] = [
     ("list", "List", CopyKind::List),
     ("dict", "Dict", CopyKind::Dict),
     ("dict", "DictKeys", CopyKind::DictKeys),
@@ -837,6 +837,7 @@ const COPY_KINDS: [(&str, &str, CopyKind); 8] = [
     ("set", "Set", CopyKind::Set),
     ("set", "FrozenSet", CopyKind::FrozenSet),
     ("range", "Range", CopyKind::Range),
+    ("iterators", "Generator", CopyKind::Generator),
 ];
 
 /// The builtin type of CPython of a copy of the prelude.
@@ -852,12 +853,13 @@ enum CopyKind {
     FrozenSet,
     Range,
     Iterator,
+    Generator,
     Type,
     Exception,
 }
 
 impl CopyKind {
-    const ALL: [CopyKind; 12] = [
+    const ALL: [CopyKind; 13] = [
         CopyKind::Tuple,
         CopyKind::List,
         CopyKind::Dict,
@@ -868,6 +870,7 @@ impl CopyKind {
         CopyKind::FrozenSet,
         CopyKind::Range,
         CopyKind::Iterator,
+        CopyKind::Generator,
         CopyKind::Type,
         CopyKind::Exception,
     ];
@@ -894,6 +897,7 @@ impl CopyKind {
             CopyKind::FrozenSet => names::FROZENSET_ATTRIBUTES,
             CopyKind::Range => names::RANGE_ATTRIBUTES,
             CopyKind::Iterator => names::ITERATOR_ATTRIBUTES,
+            CopyKind::Generator => names::GENERATOR_ATTRIBUTES,
             CopyKind::Type => names::TYPE_ATTRIBUTES,
             CopyKind::Exception => names::EXCEPTION_ATTRIBUTES,
         }
@@ -956,7 +960,7 @@ impl BuiltinType {
             BuiltinType::Str => true,
             BuiltinType::Copy(kind) => !matches!(
                 kind,
-                CopyKind::Iterator | CopyKind::Type | CopyKind::Exception
+                CopyKind::Iterator | CopyKind::Generator | CopyKind::Type | CopyKind::Exception
             ),
             _ => false,
         }

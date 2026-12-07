@@ -243,6 +243,17 @@ pub const ITERATOR_ATTRIBUTES: &[&str] = &[
     "__sizeof__", "__str__", "__subclasshook__",
 ];
 
+/// The attributes of a generator, sorted for a binary search.
+#[rustfmt::skip]
+pub const GENERATOR_ATTRIBUTES: &[&str] = &[
+    "__class__", "__class_getitem__", "__del__", "__delattr__", "__dir__", "__doc__", "__eq__",
+    "__format__", "__ge__", "__getattribute__", "__getstate__", "__gt__", "__hash__", "__init__",
+    "__init_subclass__", "__iter__", "__le__", "__lt__", "__name__", "__ne__", "__new__",
+    "__next__", "__qualname__", "__reduce__", "__reduce_ex__", "__repr__", "__setattr__",
+    "__sizeof__", "__str__", "__subclasshook__", "close", "gi_code", "gi_frame", "gi_running",
+    "gi_suspended", "gi_yieldfrom", "send", "throw",
+];
+
 /// The attributes of an exception of the builtins, of any of its types,
 /// sorted for a binary search.
 #[rustfmt::skip]
