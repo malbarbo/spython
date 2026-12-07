@@ -87,8 +87,12 @@ pub(crate) struct LocalIdx(u32);
 const PER_INIT: usize = 64;
 
 pub(crate) struct ModuleState {
-    types: TypeSection,
-    type_count: u32,
+    /// The types in the order of their indices. A reserved type has no
+    /// definition yet.
+    types: Vec<Option<SubType>>,
+    /// The number of types in each rec group, in the order of `types`. A
+    /// type outside a group counts as a group of one type.
+    type_groups: Vec<usize>,
     func_types: HashMap<(Vec<ValType>, Vec<ValType>), TypeIdx>,
     array_types: HashMap<(StorageType, bool), TypeIdx>,
     imports: ImportSection,
@@ -138,8 +142,8 @@ pub(crate) struct CodeMap {
 impl ModuleState {
     pub fn new() -> Self {
         ModuleState {
-            types: TypeSection::new(),
-            type_count: 0,
+            types: Vec::new(),
+            type_groups: Vec::new(),
             func_types: HashMap::new(),
             array_types: HashMap::new(),
             imports: ImportSection::new(),
@@ -166,10 +170,8 @@ impl ModuleState {
         if let Some(&index) = self.func_types.get(&key) {
             return index;
         }
-        self.types
-            .ty()
-            .function(params.iter().copied(), results.iter().copied());
-        let index = self.next_type();
+        let func = Composite::Func(key.0.clone(), key.1.clone());
+        let index = self.add_type(sub_type(&func, None, true));
         self.func_types.insert(key, index);
         index
     }
@@ -178,8 +180,7 @@ impl ModuleState {
         if let Some(&index) = self.array_types.get(&(element, mutable)) {
             return index;
         }
-        self.types.ty().array(&element, mutable);
-        let index = self.next_type();
+        let index = self.array_subtype(element, mutable, None, true);
         self.array_types.insert((element, mutable), index);
         index
     }
@@ -205,32 +206,59 @@ impl ModuleState {
         base: Option<TypeIdx>,
         is_final: bool,
     ) -> TypeIdx {
-        self.types.ty().subtype(&SubType {
+        self.add_type(sub_type(
+            &Composite::Array(element, mutable),
+            base,
             is_final,
-            supertype_idxs: base.map(TypeIdx::index).into_iter().collect(),
-            composite_type: CompositeType {
-                inner: CompositeInnerType::Array(ArrayType(FieldType {
-                    element_type: element,
-                    mutable,
-                })),
-                shared: false,
-                descriptor: None,
-                describes: None,
-            },
-        });
-        self.next_type()
+        ))
     }
 
     /// A struct type with the fields, each with its type and whether it is
-    /// mutable. A field can refer to the struct by [`Self::next_type_index`].
+    /// mutable.
     pub fn struct_type(&mut self, fields: &[(StorageType, bool)]) -> TypeIdx {
-        self.types
-            .ty()
-            .struct_(fields.iter().map(|&(element_type, mutable)| FieldType {
-                element_type,
-                mutable,
-            }));
-        self.next_type()
+        let index = self.reserve_struct();
+        self.define_struct(index, fields);
+        index
+    }
+
+    /// The index of a new struct type, whose fields
+    /// [`Self::define_struct`] gives later.
+    pub fn reserve_struct(&mut self) -> TypeIdx {
+        let index = self.next_type_index();
+        self.types.push(None);
+        self.type_groups.push(1);
+        index
+    }
+
+    /// Gives the fields of a reserved struct type. A field can refer to the
+    /// struct and to the types before it.
+    pub fn define_struct(&mut self, index: TypeIdx, fields: &[(StorageType, bool)]) {
+        for (field, _) in fields {
+            if let StorageType::Val(ValType::Ref(RefType {
+                heap_type: HeapType::Concrete(target),
+                ..
+            })) = field
+            {
+                assert!(
+                    *target <= index.0,
+                    "a field of type {} refers to the later type {target}",
+                    index.0
+                );
+            }
+        }
+        let slot = self
+            .types
+            .get_mut(index.0 as usize)
+            .expect("a reserved type");
+        assert!(slot.is_none(), "type {} defined twice", index.0);
+        *slot = Some(sub_type(&Composite::Struct(fields.to_vec()), None, true));
+    }
+
+    fn add_type(&mut self, ty: SubType) -> TypeIdx {
+        let index = self.next_type_index();
+        self.types.push(Some(ty));
+        self.type_groups.push(1);
+        index
     }
 
     /// The types of `types`, in one rec group, so no two of them are the
@@ -242,44 +270,19 @@ impl ModuleState {
         if types.is_empty() {
             return Vec::new();
         }
-        let field = |&(element_type, mutable): &(StorageType, bool)| FieldType {
-            element_type,
-            mutable,
-        };
-        self.types
-            .ty()
-            .rec(types.iter().map(|&(composite, base, is_final)| {
-                let inner = match composite {
-                    Composite::Struct(fields) => CompositeInnerType::Struct(StructType {
-                        fields: fields.iter().map(field).collect(),
-                    }),
-                    Composite::Array(element_type, mutable) => {
-                        CompositeInnerType::Array(ArrayType(field(&(*element_type, *mutable))))
-                    }
-                    Composite::Func(params, results) => {
-                        CompositeInnerType::Func(wasm_encoder::FuncType::new(
-                            params.iter().copied(),
-                            results.iter().copied(),
-                        ))
-                    }
-                };
-                SubType {
-                    is_final,
-                    supertype_idxs: base.map(TypeIdx::index).into_iter().collect(),
-                    composite_type: CompositeType {
-                        inner,
-                        shared: false,
-                        descriptor: None,
-                        describes: None,
-                    },
-                }
-            }));
-        types.iter().map(|_| self.next_type()).collect()
+        let first = self.next_type_index();
+        self.types.extend(
+            types
+                .iter()
+                .map(|&(composite, base, is_final)| Some(sub_type(composite, base, is_final))),
+        );
+        self.type_groups.push(types.len());
+        (0..types.len()).map(|i| first.plus(i)).collect()
     }
 
     /// The index the next type will have.
     pub fn next_type_index(&self) -> TypeIdx {
-        TypeIdx(self.type_count)
+        TypeIdx(u32::try_from(self.types.len()).expect("fewer than 2^32 types"))
     }
 
     /// An exception tag whose payload is the parameters of `func_type`.
@@ -290,11 +293,6 @@ impl ModuleState {
         });
         self.tag_count += 1;
         TagIdx(self.tag_count - 1)
-    }
-
-    fn next_type(&mut self) -> TypeIdx {
-        self.type_count += 1;
-        TypeIdx(self.type_count - 1)
     }
 
     /// Imports a function. The imports have to come before every function
@@ -438,6 +436,7 @@ impl ModuleState {
     /// frames. The function `module_frame` runs the frame of the module.
     pub fn finish(mut self, module_frame: FuncIdx) -> (Vec<u8>, CodeMap) {
         self.link_builtins();
+        let types = type_section(self.types, &self.type_groups);
         let mut functions = FunctionSection::new();
         let mut code = CodeSection::new();
         for (index, (ty, body)) in self.funcs.iter().enumerate() {
@@ -449,7 +448,7 @@ impl ModuleState {
         }
         let mut module = Module::new();
         module
-            .section(&self.types)
+            .section(&types)
             .section(&self.imports)
             .section(&functions)
             .section(&self.memories)
@@ -475,6 +474,55 @@ impl ModuleState {
         );
         (bytes, map)
     }
+}
+
+/// The type of `composite`, with `base` as its supertype, which is final
+/// when `is_final` is `true`.
+fn sub_type(composite: &Composite, base: Option<TypeIdx>, is_final: bool) -> SubType {
+    let field = |&(element_type, mutable): &(StorageType, bool)| FieldType {
+        element_type,
+        mutable,
+    };
+    let inner = match composite {
+        Composite::Struct(fields) => CompositeInnerType::Struct(StructType {
+            fields: fields.iter().map(field).collect(),
+        }),
+        Composite::Array(element_type, mutable) => {
+            CompositeInnerType::Array(ArrayType(field(&(*element_type, *mutable))))
+        }
+        Composite::Func(params, results) => CompositeInnerType::Func(wasm_encoder::FuncType::new(
+            params.iter().copied(),
+            results.iter().copied(),
+        )),
+    };
+    SubType {
+        is_final,
+        supertype_idxs: base.map(TypeIdx::index).into_iter().collect(),
+        composite_type: CompositeType {
+            inner,
+            shared: false,
+            descriptor: None,
+            describes: None,
+        },
+    }
+}
+
+/// The section of `types`, where each number of `groups` is the number of
+/// types in the next rec group.
+fn type_section(types: Vec<Option<SubType>>, groups: &[usize]) -> TypeSection {
+    let mut section = TypeSection::new();
+    let mut types = types
+        .into_iter()
+        .enumerate()
+        .map(|(index, ty)| ty.unwrap_or_else(|| panic!("type {index} reserved and never defined")));
+    for &len in groups {
+        let group: Vec<SubType> = types.by_ref().take(len).collect();
+        match group.as_slice() {
+            [ty] => section.ty().subtype(ty),
+            _ => section.ty().rec(group),
+        }
+    }
+    section
 }
 
 /// The offsets in `bytes` of the code of `frames`, whose ranges count from

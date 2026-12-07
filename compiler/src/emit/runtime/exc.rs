@@ -197,19 +197,25 @@ impl Exceptions {
     /// `true`.
     pub fn new(m: &mut ModuleState, host: &Host, str: &mut StrRepr, tests: bool) -> Self {
         let str_type = str.type_index();
-        let frame = m.next_type_index();
-        m.struct_type(&[
-            (StorageType::Val(ValType::I32), false),
-            (StorageType::Val(frame.ref_to(true)), false),
-        ]);
+        let frame = m.reserve_struct();
+        m.define_struct(
+            frame,
+            &[
+                (StorageType::Val(ValType::I32), false),
+                (StorageType::Val(frame.ref_to(true)), false),
+            ],
+        );
         let tag_type = m.func_type(&[PAYLOAD], &[]);
         let tag = m.tag(tag_type);
-        let chain = m.next_type_index();
-        m.struct_type(&[
-            (StorageType::Val(PAYLOAD), false),
-            (StorageType::Val(str_type.ref_to(false)), false),
-            (StorageType::Val(chain.ref_to(true)), false),
-        ]);
+        let chain = m.reserve_struct();
+        m.define_struct(
+            chain,
+            &[
+                (StorageType::Val(PAYLOAD), false),
+                (StorageType::Val(str_type.ref_to(false)), false),
+                (StorageType::Val(chain.ref_to(true)), false),
+            ],
+        );
         let handled = m.global(CAUGHT, &ConstExpr::ref_null(STRUCT));
         let sites = m.array_type(StorageType::Val(ValType::I32), true);
         let sites_global = m.global(sites.ref_to(true), &ConstExpr::ref_null(sites.heap_type()));
