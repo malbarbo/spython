@@ -287,7 +287,7 @@ impl<'a> Lowering<'a, '_> {
             let error = self.name_error_with(name, free_variable(id))?;
             Some(Check {
                 site: self.site(name.range()),
-                error: Undefined::Global(Box::new(error)),
+                error: Undefined::Hinted(Box::new(error)),
             })
         } else {
             None

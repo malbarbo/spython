@@ -1,6 +1,6 @@
 //! The exceptions, and the traceback of an exception that nothing catches.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 
 use wasm_encoder::{
@@ -125,11 +125,12 @@ pub(in crate::emit) struct Exceptions {
     /// which [`Self::link`] gives.
     hint: Option<(TypeIdx, u32)>,
     /// `(func (param (ref $Str) (ref null eq)))`, the type of
-    /// [`Self::name_error`].
-    name_error_type: TypeIdx,
-    /// The function that raises a `NameError` with the text and the hint,
-    /// once the program raises one. [`Self::finish`] defines it.
-    name_error: Cell<Option<FuncIdx>>,
+    /// the functions of [`Self::hinted`].
+    hinted_type: TypeIdx,
+    /// The function of each class that raises an exception of the class
+    /// with the text and the hint, once the program raises one.
+    /// [`Self::finish`] defines each one.
+    hinted: RefCell<BTreeMap<Class, FuncIdx>>,
 }
 
 #[derive(Clone, Copy)]
@@ -254,8 +255,8 @@ impl Exceptions {
             tests,
             news: BTreeMap::new(),
             hint: None,
-            name_error_type: m.func_type(&[str_type.ref_to(false), UNIFORM], &[]),
-            name_error: Cell::new(None),
+            hinted_type: m.func_type(&[str_type.ref_to(false), UNIFORM], &[]),
+            hinted: RefCell::default(),
         }
     }
 
@@ -853,14 +854,10 @@ impl Exceptions {
         f.ins().call(raise).unreachable();
     }
 
-    /// Pops the text of a `NameError`, a `(ref $Str)`, and its hint, as the
-    /// field of the hint holds it, and raises the `NameError`.
-    pub fn raise_name_error(&self, m: &mut ModuleState, f: &mut FuncState) {
-        let raise = self.name_error.get().unwrap_or_else(|| {
-            let raise = m.reserve(self.name_error_type);
-            self.name_error.set(Some(raise));
-            raise
-        });
+    /// Pops the text of an exception of `class`, a `(ref $Str)`, and its
+    /// hint, as the field of the hint holds it, and raises the exception.
+    pub fn raise_hinted(&self, m: &mut ModuleState, f: &mut FuncState, class: Class) {
+        let raise = reserve_raise(m, (&self.hinted, self.hinted_type), class);
         f.ins().call(raise).unreachable();
     }
 
@@ -1027,8 +1024,11 @@ impl Exceptions {
                 .call(self.raise);
             m.define(*raise, f.finish());
         }
-        if let Some(raise) = self.name_error.get() {
-            let new = *(self.news.get(&Class::NameError)).expect("new_C of NameError");
+        for (class, raise) in self.hinted.borrow().iter() {
+            let new = *self
+                .news
+                .get(class)
+                .expect("the function that creates an exception of the class");
             let (ty, hint) = self.hint.expect("the struct of Raisable");
             let mut f = FuncState::new(2);
             let (text, suggestion) = (f.param(0), f.param(1));
@@ -1042,12 +1042,12 @@ impl Exceptions {
                 .struct_set(ty, hint)
                 .local_get(object)
                 .call(self.raise);
-            m.define(raise, f.finish());
+            m.define(*raise, f.finish());
         }
     }
 }
 
-/// The function `raise_C` of `class`, among `raises`, which the first call
+/// The function that raises an exception of `class`, among `raises`, which the first call
 /// reserves with the type `raise_type`.
 fn reserve_raise(
     m: &mut ModuleState,

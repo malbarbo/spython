@@ -1292,13 +1292,13 @@ impl<'a> Emitter<'a> {
                 let message = Message::new(Class::UnboundLocalError, text);
                 e.reprs.raise(&mut e.m, f, &message);
             }
-            Undefined::Global(error) => {
-                e.reprs.str_literal(&mut e.m, f, &error.text);
+            Undefined::Hinted(error) => {
+                e.expr(f, &error.text);
                 match &error.hint {
                     Some(hint) => e.expr(f, hint),
                     None => _ = f.ins().ref_null(STRUCT),
                 }
-                e.reprs.raise_name_error(&mut e.m, f);
+                e.reprs.raise_hinted(&mut e.m, f, error.class);
             }
         });
         f.end();

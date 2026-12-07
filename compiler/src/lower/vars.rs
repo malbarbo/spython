@@ -247,7 +247,7 @@ impl<'a> Lowering<'a, '_> {
                     scope.vars.get_mut(var).flagged = true;
                 }
                 let error = if doctest {
-                    Undefined::Global(Box::new(self.name_error(name)?))
+                    Undefined::Hinted(Box::new(self.name_error(name)?))
                 } else {
                     Undefined::Local(unbound_local(id))
                 };
@@ -441,7 +441,7 @@ impl<'a> Lowering<'a, '_> {
         }
         Ok(Some(Check {
             site: self.site(name.range()),
-            error: Undefined::Global(Box::new(self.name_error(name)?)),
+            error: Undefined::Hinted(Box::new(self.name_error(name)?)),
         }))
     }
 }

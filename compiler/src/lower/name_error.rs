@@ -12,9 +12,9 @@ use super::call::is_builtins;
 use super::class::param;
 use super::{Lowering, Scope, read, unsupported};
 use crate::Error;
-use crate::cpython::{names, suggest};
+use crate::cpython::{Class, names, suggest};
 use crate::ir::{
-    ArithOp, Binding, Capture, Captured, ClassId, CmpOp, Expr, Func, LogicOp, ModuleId, NameError,
+    ArithOp, Binding, Capture, Captured, ClassId, CmpOp, Expr, Func, Hinted, LogicOp, ModuleId,
     Place, Rep, Site, Stmt, VarId,
 };
 
@@ -22,7 +22,7 @@ impl<'a> Lowering<'a, '_> {
     /// The `NameError` of `name` in the frame that the lowering is in, with
     /// the candidates of the suggestion of CPython. Each candidate that the
     /// program asks about gets a flag.
-    pub(super) fn name_error(&self, name: &ast::ExprName) -> Result<NameError, Error> {
+    pub(super) fn name_error(&self, name: &ast::ExprName) -> Result<Hinted, Error> {
         let id = name.id.as_str();
         self.name_error_with(name, format!("name '{id}' is not defined"))
     }
@@ -32,7 +32,7 @@ impl<'a> Lowering<'a, '_> {
         &self,
         node: &ast::ExprName,
         base: String,
-    ) -> Result<NameError, Error> {
+    ) -> Result<Hinted, Error> {
         let name = node.id.as_str();
         // CPython suggests `self.x` when `hasattr(self, "x")`, which runs
         // the getter of a `property` as it prints the traceback.
@@ -51,10 +51,7 @@ impl<'a> Lowering<'a, '_> {
         }
         // No traceback shows the hint of an exception of a doctest.
         if self.in_doctest() {
-            return Ok(NameError {
-                text: base,
-                hint: None,
-            });
+            return Ok(name_error(base, None));
         }
         let mut scope = self.scope.borrow_mut();
         let names = self.namespace().borrow();
@@ -346,10 +343,10 @@ impl<'a> Lowering<'a, '_> {
             otherwise: import,
         };
         let hint = self.hint(suggestion, captured, captures);
-        Ok(NameError { text: base, hint })
+        Ok(name_error(base, hint))
     }
 
-    /// The value of [`NameError::hint`] for `suggestion`, whose tests read
+    /// The value of [`Hinted::hint`] for `suggestion`, whose tests read
     /// `captures`, which hold `captured`.
     fn hint(
         &self,
@@ -477,6 +474,15 @@ impl<'a> Lowering<'a, '_> {
                 _ => true,
             },
         }
+    }
+}
+
+/// The `NameError` with `text` and `hint`.
+fn name_error(text: String, hint: Option<Expr>) -> Hinted {
+    Hinted {
+        class: Class::NameError,
+        text: Expr::Str(text),
+        hint,
     }
 }
 

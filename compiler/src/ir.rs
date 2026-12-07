@@ -1290,14 +1290,15 @@ pub(crate) struct Check {
 pub(crate) enum Undefined {
     /// The text of the `UnboundLocalError`.
     Local(String),
-    Global(Box<NameError>),
+    Hinted(Box<Hinted>),
 }
 
-/// A `NameError`, whose traceback suggests a name that the frame has when
-/// the program writes the traceback, as CPython does.
-pub(crate) struct NameError {
-    /// The text of the error.
-    pub text: String,
+/// An exception whose traceback suggests a name that has a value when the
+/// program writes the traceback, as CPython does.
+pub(crate) struct Hinted {
+    pub class: Class,
+    /// The text of the error, a `str`. No [`Visit`] goes to it.
+    pub text: Expr,
     /// What the traceback adds after the text, a `str` or a function
     /// without parameters that gives it, and `None` when it adds nothing.
     /// No [`Visit`] goes to it.

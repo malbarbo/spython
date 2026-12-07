@@ -1800,10 +1800,11 @@ impl Reprs {
         self.exc.raise_text(m, f, class);
     }
 
-    /// Pops the text of a `NameError` and its hint, a `str`, a function that
-    /// gives one, or null when empty, and raises the `NameError`.
-    pub fn raise_name_error(&self, m: &mut ModuleState, f: &mut FuncState) {
-        self.exc.raise_name_error(m, f);
+    /// Pops the text of an exception of `class` and its hint, a `str`, a
+    /// function that gives one, or null when empty, and raises the
+    /// exception.
+    pub fn raise_hinted(&self, m: &mut ModuleState, f: &mut FuncState, class: Class) {
+        self.exc.raise_hinted(m, f, class);
     }
 
     /// Pushes the `str` with the text `s`.
