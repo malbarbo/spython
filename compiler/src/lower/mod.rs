@@ -1304,11 +1304,21 @@ impl Scope {
             .filter(|_| self.is_local("self"))
             .map(|(id, rep)| (Binding::Local(id), rep));
         local.or_else(|| {
-            let mut captures = self.captures.iter().enumerate();
-            let (i, capture) = captures.find(|(_, capture)| capture.name == "self")?;
-            let index = u32::try_from(i).expect("fewer than 2^32 captures");
+            let (index, capture) = self.capture("self")?;
             Some((Binding::Capture(index), capture.rep))
         })
+    }
+
+    /// The capture of the variable `name`, with its index.
+    fn capture(&self, name: &str) -> Option<(u32, &ScopeCapture)> {
+        let index = (self.captures.iter()).position(|capture| capture.name == name)?;
+        let index = u32::try_from(index).expect("fewer than 2^32 captures");
+        Some((index, self.capture_at(index)))
+    }
+
+    /// The capture at `index`.
+    fn capture_at(&self, index: u32) -> &ScopeCapture {
+        (self.captures.get(index as usize)).expect("a capture of the function")
     }
 }
 

@@ -249,13 +249,7 @@ impl<'a> Lowering<'a, '_> {
                     import: scope.imports.get(name).cloned(),
                 };
                 (value, capture)
-            } else if let Some((index, outer)) = scope
-                .captures
-                .iter()
-                .enumerate()
-                .find(|(_, capture)| capture.name == name)
-            {
-                let index = u32::try_from(index).expect("fewer than 2^32 captures");
+            } else if let Some((index, outer)) = scope.capture(name) {
                 let value = if outer.cell {
                     Captured::Outer(index)
                 } else {
@@ -280,15 +274,14 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn captured(&self, name: &ast::ExprName) -> Result<Option<Expr>, Error> {
         let id = name.id.as_str();
         let found = (self.scope.borrow().as_ref()).and_then(|scope| {
-            let (index, capture) =
-                (scope.captures.iter().enumerate()).find(|(_, capture)| capture.name == id)?;
+            let (index, capture) = scope.capture(id)?;
             Some((index, capture.clone()))
         });
         let Some((index, capture)) = found else {
             return Ok(None);
         };
         Ok(Some(Expr::Capture {
-            index: u32::try_from(index).expect("fewer than 2^32 captures"),
+            index,
             rep: capture.rep,
             check: self.capture_check(name, &capture)?,
         }))
@@ -317,7 +310,7 @@ impl<'a> Lowering<'a, '_> {
         self.scope
             .borrow()
             .as_ref()
-            .is_some_and(|scope| scope.captures.iter().any(|capture| capture.name == name))
+            .is_some_and(|scope| scope.capture(name).is_some())
     }
 
     /// What `lower` gives in `scope`, and the scope after it, with the

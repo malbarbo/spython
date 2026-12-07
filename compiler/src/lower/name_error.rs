@@ -829,7 +829,7 @@ impl Frame<'_> {
     /// Whether the capture at `index` of the function of the frame is a
     /// cell, with its rep.
     fn outer(&mut self, index: u32) -> (bool, Rep) {
-        let capture = (self.scope().captures.get(index as usize)).expect("a capture");
+        let capture = self.scope().capture_at(index);
         (capture.cell, capture.rep)
     }
 

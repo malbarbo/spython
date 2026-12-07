@@ -31,10 +31,7 @@ impl Lowering<'_, '_> {
         }
         let scope = self.scope.borrow();
         let scope = scope.as_ref()?;
-        if let Some((index, capture)) =
-            (scope.captures.iter().enumerate()).find(|(_, capture)| capture.name == name)
-        {
-            let index = u32::try_from(index).expect("fewer than 2^32 captures");
+        if let Some((index, capture)) = scope.capture(name) {
             return Some((Binding::Capture(index), capture.import.clone()?));
         }
         let imported = scope.imports.get(name)?;
@@ -54,8 +51,8 @@ impl Lowering<'_, '_> {
             Binding::Local(var) => self.local_check(name, var),
             Binding::Capture(index) => {
                 let capture = (self.scope.borrow().as_ref())
-                    .and_then(|scope| scope.captures.get(index as usize).cloned())
-                    .expect("a capture of the function");
+                    .map(|scope| scope.capture_at(index).clone())
+                    .expect("the scope of the function");
                 self.capture_check(name, &capture)
             }
             _ => unreachable!("an import of a function"),
