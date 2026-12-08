@@ -2837,3 +2837,57 @@ fn a_generator_reads_a_global_that_changes() {
         "},
     );
 }
+
+/// No `except` takes the limit, since CPython goes on with the new value.
+#[test]
+fn a_generator_stops_when_a_place_changes_its_type() {
+    for (i, (place, what)) in [
+        ("c.x", "the field 'x'"),
+        ("d['k']", "the item"),
+        ("xs[0]", "the item"),
+        ("C.y", "the attribute"),
+        ("z", "the global"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let output = run(
+            &format!("a_generator_stops_when_a_place_changes_its_type_{i}"),
+            &formatdoc! {"
+                from typing import Iterator
+
+                class C:
+                    y: int | str = 1
+
+                    def __init__(self) -> None:
+                        self.x: int | str = 1
+
+                c = C()
+                d: dict[str, int | str] = {{'k': 1}}
+                xs: list[int | str] = [1]
+                z: int | str = 1
+
+                def change() -> None:
+                    global z
+                    c.x = d['k'] = xs[0] = C.y = z = 'a'
+
+                def g() -> Iterator[int | str]:
+                    if isinstance({place}, int):
+                        yield {place}
+                        yield {place} * 2
+
+                it = g()
+                print(next(it))
+                change()
+                try:
+                    print(next(it))
+                except Exception:
+                    print('caught')
+            "},
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let end = format!("\nspython: {what} changed after the test that narrowed its type\n");
+        assert!(stderr.ends_with(&end), "{stderr}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "1\n");
+    }
+}

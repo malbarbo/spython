@@ -2525,12 +2525,12 @@ fn two_methods_of_the_same_name_are_unsupported() {
 }
 
 /// A getter that gives another type after the test that narrowed the
-/// property makes the read raise `TypeError`, where CPython goes on with
+/// property makes the read stop the program, where CPython goes on with
 /// the value.
 #[test]
-fn a_property_that_changes_after_the_test_raises() {
+fn a_property_that_changes_after_the_test_stops() {
     let output = run(
-        "a_property_that_changes_after_the_test_raises",
+        "a_property_that_changes_after_the_test_stops",
         indoc! {"
             class A:
                 def __init__(self) -> None:
@@ -2553,7 +2553,7 @@ fn a_property_that_changes_after_the_test_raises() {
         \", line 13, in <module>
             print(a.x + 1)
                   ^^^
-        TypeError: the property 'x' changed after the test that narrowed its type
+        spython: the property 'x' changed after the test that narrowed its type
     "};
     assert!(stderr.ends_with(end), "{stderr}");
 }
@@ -3052,12 +3052,12 @@ fn a_property_through_its_class_is_unsupported() {
 }
 
 #[test]
-fn a_class_attribute_that_a_call_assigns_after_the_test_raises() {
+fn a_class_attribute_that_a_call_assigns_after_the_test_stops() {
     for (ann, value, read) in [
         ("int | None", "1", "A.x + 1"),
         ("str | None", "'a'", "A.x.upper()"),
     ] {
-        let name = "a_class_attribute_that_a_call_assigns_after_the_test_raises";
+        let name = "a_class_attribute_that_a_call_assigns_after_the_test_stops";
         let output = run(
             name,
             &formatdoc! {"
@@ -3080,7 +3080,7 @@ fn a_class_attribute_that_a_call_assigns_after_the_test_raises() {
             \", line 12, in <module>
                 print({read})
                       ^^^
-            TypeError: the attribute changed after the test that narrowed its type
+            spython: the attribute changed after the test that narrowed its type
         "};
         assert!(stderr.ends_with(&end), "{stderr}");
         assert_eq!(output.stdout.iter().filter(|&&b| b == b'\n').count(), 1);

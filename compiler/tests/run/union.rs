@@ -310,9 +310,9 @@ fn a_value_of_a_union_compares_as_its_type_does() {
 }
 
 #[test]
-fn a_global_of_a_number_or_none_that_a_call_assigns_after_the_test_raises() {
+fn a_global_of_a_number_or_none_that_a_call_assigns_after_the_test_stops() {
     let output = run(
-        "a_global_of_a_number_or_none_that_a_call_assigns_after_the_test_raises",
+        "a_global_of_a_number_or_none_that_a_call_assigns_after_the_test_stops",
         indoc! {"
             def start() -> int | None:
                 return 1
@@ -341,7 +341,7 @@ fn a_global_of_a_number_or_none_that_a_call_assigns_after_the_test_raises() {
         \", line 19, in <module>
             print(x + 1)
                   ^
-        TypeError: the global changed after the test that narrowed its type
+        spython: the global changed after the test that narrowed its type
     "};
     assert!(stderr.ends_with(end), "{stderr}");
 }

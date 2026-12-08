@@ -1891,7 +1891,7 @@ impl<'a> Lowering<'a, '_> {
     /// that the checker gives to the read. A call between the test that
     /// narrows the field and the read may assign the field. An object may
     /// be null, a read that the checker narrows to `None` keeps the rep of
-    /// the field, and the read of another type raises `TypeError` when the
+    /// the field, and the read of another type stops the program when the
     /// field no longer has the type of the test. `noun` names the kind of
     /// the attribute in the text, since a `property` gets a new value from
     /// each call of its getter.
@@ -2156,25 +2156,14 @@ impl<'a> Lowering<'a, '_> {
         })
     }
 
-    /// `value`, the read `expr` of `what`, a field or an item of a list, as
-    /// [`Self::narrowed_field`] says. The read covers `range`.
+    /// `value`, the read `expr` of `what`, a place that may change after a
+    /// test of its type, as [`Self::narrowed_field`] says. The read covers
+    /// `range`.
     pub(super) fn narrowed_place<N: HasType + Ranged>(
         &self,
         expr: &N,
         value: Expr,
         what: &str,
-        range: TextRange,
-    ) -> Result<Expr, Error> {
-        self.narrowed_or(expr, value, (Class::TypeError, what), range)
-    }
-
-    /// [`Self::narrowed_place`] with the class of the exception of a value
-    /// of another type.
-    pub(super) fn narrowed_or<N: HasType + Ranged>(
-        &self,
-        expr: &N,
-        value: Expr,
-        (class, what): (Class, &str),
         range: TextRange,
     ) -> Result<Expr, Error> {
         let from = value.rep();
@@ -2185,7 +2174,7 @@ impl<'a> Lowering<'a, '_> {
             && let Some(numbers) = self.number_reps(expr_shape(self.model(), expr))
         {
             let site = self.site(range);
-            return Ok(self.expect_numbers(value, numbers, (class, text), site));
+            return Ok(self.expect_numbers(value, numbers, text, site));
         }
         Ok(match self.narrowed(expr, value)? {
             Expr::Narrow {
@@ -2200,7 +2189,6 @@ impl<'a> Lowering<'a, '_> {
                 Expr::Expect {
                     value,
                     rep,
-                    class,
                     text,
                     site: self.site(range),
                 }
@@ -2872,12 +2860,12 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// `value`, a uniform value, when a test of one of `numbers` finds it,
-    /// and an error of `class` with `text` at `site` otherwise.
+    /// and a limit with `text` at `site` otherwise.
     pub(super) fn expect_numbers(
         &self,
         value: Expr,
         numbers: Vec<Rep>,
-        (class, text): (Class, String),
+        text: String,
         site: Site,
     ) -> Expr {
         let mut stmts = Vec::new();
@@ -2894,7 +2882,6 @@ impl<'a> Lowering<'a, '_> {
         let raise = Expr::Expect {
             value: Box::new(read(held)),
             rep: Rep::Int,
-            class,
             text,
             site,
         };

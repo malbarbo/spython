@@ -652,12 +652,12 @@ fn a_test_narrows_a_field_of_a_union() {
 }
 
 /// A call that assigns a field of a union after the test that narrows the
-/// field makes the read raise `TypeError`, where CPython goes on with the
+/// field makes the read stop the program, where CPython goes on with the
 /// value.
 #[test]
-fn a_field_of_a_union_that_a_call_assigns_after_the_test_raises() {
+fn a_field_of_a_union_that_a_call_assigns_after_the_test_stops() {
     let output = run(
-        "a_field_of_a_union_that_a_call_assigns_after_the_test_raises",
+        "a_field_of_a_union_that_a_call_assigns_after_the_test_stops",
         indoc! {"
             from dataclasses import dataclass
 
@@ -681,7 +681,7 @@ fn a_field_of_a_union_that_a_call_assigns_after_the_test_raises() {
         \", line 13, in <module>
             print(p.nome)
                   ^^^^^^
-        TypeError: the field 'nome' changed after the test that narrowed its type
+        spython: the field 'nome' changed after the test that narrowed its type
     "};
     assert!(stderr.ends_with(end), "{stderr}");
 }

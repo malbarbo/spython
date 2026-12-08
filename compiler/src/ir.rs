@@ -772,13 +772,12 @@ pub(crate) enum Expr {
         site: Site,
     },
     /// The value of `value`, a union, as a value of `rep`, the type that
-    /// the checker gives to it. A value of another type raises `class` with
+    /// the checker gives to it. A value of another type is a limit with
     /// `text` at the site, as when a call assigns a field after the test
     /// that narrowed its type.
     Expect {
         value: Box<Expr>,
         rep: Rep,
-        class: Class,
         text: String,
         site: Site,
     },

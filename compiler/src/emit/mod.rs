@@ -1948,13 +1948,12 @@ impl<'a> Emitter<'a> {
             Expr::Expect {
                 value,
                 rep,
-                class,
                 text,
                 site,
             } => {
                 self.expr(f, value);
                 let from = value.rep();
-                let message = Message::new(*class, text);
+                let message = Message::new(Class::Limit, text);
                 self.check_value(f, from, *site, &message, |e, f| {
                     e.reprs.has(&mut e.m, f, from, *rep);
                     f.ins().i32_eqz();

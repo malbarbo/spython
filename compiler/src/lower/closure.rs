@@ -16,7 +16,6 @@ use super::{
     unsupported,
 };
 use crate::Error;
-use crate::cpython::Class;
 use crate::ir::{
     Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncType, FuncTypeId,
     Place, Rep, Site, Stmt, Undefined, ValueKind, Var, VarId,
@@ -343,10 +342,7 @@ impl<'a> Lowering<'a, '_> {
             check: self.capture_check(name, &capture)?,
         };
         let read = match capture.cell {
-            true => {
-                let error = (Class::Limit, "the variable");
-                self.narrowed_or(name, read, error, name.range())?
-            }
+            true => self.narrowed_place(name, read, "the variable", name.range())?,
             false => self.narrowed(name, read)?,
         };
         Ok(Some(read))

@@ -322,9 +322,9 @@ fn an_assignment_out_of_range_raises_index_error() {
 }
 
 #[test]
-fn an_item_of_a_dict_that_a_call_assigns_after_the_test_raises() {
+fn an_item_of_a_dict_that_a_call_assigns_after_the_test_stops() {
     let output = run(
-        "an_item_of_a_dict_that_a_call_assigns_after_the_test_raises",
+        "an_item_of_a_dict_that_a_call_assigns_after_the_test_stops",
         indoc! {"
             def clear(d: dict[str, int | None]) -> None:
                 d['k'] = None
@@ -342,15 +342,15 @@ fn an_item_of_a_dict_that_a_call_assigns_after_the_test_raises() {
         \", line 8, in <module>
             print(d['k'] + 1)
                   ~^^^^^
-        TypeError: the item changed after the test that narrowed its type
+        spython: the item changed after the test that narrowed its type
     "};
     assert!(stderr.ends_with(end), "{stderr}");
 }
 
 #[test]
-fn an_item_of_a_union_that_a_call_assigns_after_the_test_raises() {
+fn an_item_of_a_union_that_a_call_assigns_after_the_test_stops() {
     let output = run(
-        "an_item_of_a_union_that_a_call_assigns_after_the_test_raises",
+        "an_item_of_a_union_that_a_call_assigns_after_the_test_stops",
         indoc! {"
             def clear(xs: list[int | None]) -> None:
                 xs[0] = None
@@ -368,7 +368,7 @@ fn an_item_of_a_union_that_a_call_assigns_after_the_test_raises() {
         \", line 8, in <module>
             print(xs[0] + 1)
                   ~~^^^
-        TypeError: the item changed after the test that narrowed its type
+        spython: the item changed after the test that narrowed its type
     "};
     assert!(stderr.ends_with(end), "{stderr}");
 }

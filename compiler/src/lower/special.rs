@@ -10,7 +10,6 @@ use super::enums::VALUE;
 use super::expr::bit_op;
 use super::{Lowering, arg_rep, unsupported};
 use crate::Error;
-use crate::cpython::Class;
 use crate::ir::{ClassId, CmpOp, Expr, FuncId, Rep, Site, Stmt};
 
 /// A lowered operand, with the type that the checker gives it.
@@ -839,7 +838,6 @@ impl Lowering<'_, '_> {
                 Expr::Expect {
                     value: Box::new(value),
                     rep: param,
-                    class: Class::Limit,
                     text: "the method takes an operand of another type".to_string(),
                     site,
                 }

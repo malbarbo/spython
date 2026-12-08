@@ -242,13 +242,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             && function_info(model, def).is_some_and(|info| Some(info.ret) != shape)
             && let Some(numbers) = self.number_reps(shape)
         {
-            return Ok(self.expect_numbers(value, numbers, (Class::Limit, text), site));
+            return Ok(self.expect_numbers(value, numbers, text, site));
         }
         Ok(match self.narrowed(call, value)? {
             Expr::Narrow { value, rep } => Expr::Expect {
                 value,
                 rep,
-                class: Class::Limit,
                 text,
                 site,
             },

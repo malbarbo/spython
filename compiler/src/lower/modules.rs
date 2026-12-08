@@ -921,13 +921,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             && let Some(numbers) = self.number_reps(expr_shape(self.model(), expr))
         {
             let site = self.site(expr.range());
-            return Ok(self.expect_numbers(value, numbers, (Class::Limit, text.to_owned()), site));
+            return Ok(self.expect_numbers(value, numbers, text.to_owned(), site));
         }
         Ok(match self.narrowed(expr, value)? {
             Expr::Narrow { value, rep } => Expr::Expect {
                 value,
                 rep,
-                class: Class::Limit,
                 text: text.to_owned(),
                 site: self.site(expr.range()),
             },

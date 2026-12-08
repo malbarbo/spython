@@ -13,7 +13,6 @@ use super::private::mangled;
 use super::resolve::Named;
 use super::{Lowering, read, unbound_local, unsupported};
 use crate::Error;
-use crate::cpython::Class;
 use crate::ir::{Check, Expr, Place, Rep, Stmt, Undefined, VarId};
 
 impl<'a> Lowering<'a, '_> {
@@ -291,7 +290,7 @@ impl<'a> Lowering<'a, '_> {
         let later = (self.scope.borrow().as_ref()).is_some_and(|scope| scope.yields.is_some())
             && self.namespace().borrow().rebound.contains(id);
         match later {
-            true => self.narrowed_or(name, load, (Class::Limit, "the global"), name.range()),
+            true => self.narrowed_place(name, load, "the global", name.range()),
             false => self.narrowed(name, load),
         }
     }

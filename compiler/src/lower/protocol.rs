@@ -415,7 +415,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
                             _ if this.holds(Rep::Uniform, ret) => Expr::Expect {
                                 value: Box::new(value),
                                 rep: ret,
-                                class: Class::Limit,
                                 text: "the method gives a value of another type".to_owned(),
                                 site,
                             },
