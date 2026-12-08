@@ -1628,10 +1628,7 @@ impl<'a> Lowering<'a, '_> {
         if classes.iter().any(dict) {
             return Err(unsupported(arg, "a dict of a mapping of this type"));
         }
-        let mapping = |class: &ClassId| {
-            let classes = self.classes.borrow();
-            classes.get(*class).copy.is_none() && classes.may_have_attribute(*class, "keys")
-        };
+        let mapping = |class: &ClassId| self.classes.borrow().may_have_attribute(*class, "keys");
         if classes.iter().any(mapping) {
             return Err(unsupported(arg, "a dict of an object with keys"));
         }

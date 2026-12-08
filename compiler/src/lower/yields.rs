@@ -267,8 +267,7 @@ impl Lowering<'_, '_> {
             _ => Vec::new(),
         };
         (found.into_iter()).any(|class| {
-            classes.get(class).copy.is_none()
-                && classes.find_method(class, "__next__").is_some()
+            classes.find_method(class, "__next__").is_some()
                 && classes.may_have_attribute(class, "close")
         })
     }
