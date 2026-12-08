@@ -13,7 +13,7 @@ use ty_python_semantic::types::lowering::{
 use super::call::{is_builtins, is_module};
 use super::class::{generated_call, param, widen};
 use super::structural::{Kind, Method, Structure, loop_item};
-use super::{Lowering, read, read_held, unsupported};
+use super::{Lowering, class, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
@@ -450,7 +450,7 @@ impl<'a> Lowering<'a, '_> {
     /// `class`, a class of the program, gives for the value of `node`. An
     /// object of a class of the program goes in a `NextIter`, which calls
     /// its `__next__`, an iterator of the prelude stays, and a uniform value
-    /// of `Iterator` takes the iterator that the function of its type gives.
+    /// of `Iterator` goes to the function that does one or the other.
     pub(super) fn program_iter(
         &self,
         node: &impl Ranged,
@@ -461,16 +461,28 @@ impl<'a> Lowering<'a, '_> {
         match it.rep() {
             Rep::Object(iterator) if self.is_iterator(iterator) => Ok(it),
             Rep::Object(iterator) if let Some(next) = self.program_method(iterator, "__next__") => {
-                let next = self.bind_method(it, iterator, next);
-                let class = self.prelude_class_named("iterators", "NextIter");
-                self.try_new_copy(class, vec![next], site)
-                    .map_err(|_| unsupported(node, "an iterable of this type"))
+                self.next_iter(node, (it, iterator), next, site)
             }
             Rep::Uniform if let Some(structure) = self.gives_iterator(class) => {
-                Ok(self.structural_iter((node, structure), it, Method::Iter, site))
+                Ok(self.structural_iter((node, structure), it, Method::AsIter, site))
             }
             _ => Err(unsupported(node, "an iterable of this type")),
         }
+    }
+
+    /// The `NextIter` that calls `next`, the `__next__` of `it`, an object
+    /// of `class`, a class of the program.
+    pub(super) fn next_iter(
+        &self,
+        node: &impl Ranged,
+        (it, class): (Expr, ClassId),
+        next: class::Method<'a>,
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let next = self.bind_method(it, class, next);
+        let class = self.prelude_class_named("iterators", "NextIter");
+        self.try_new_copy(class, vec![next], site)
+            .map_err(|_| unsupported(node, "an iterable of this type"))
     }
 
     /// The type that the `__iter__` of `class`, a class of the program,

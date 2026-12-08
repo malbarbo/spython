@@ -537,3 +537,71 @@ fn the_protocol_of_getitem_is_refused() {
         assert_eq!(unsupported_at(&source), (what.to_owned(), at));
     }
 }
+
+#[test]
+fn an_iter_of_the_type_iterator_runs_once() {
+    same_as_cpython(
+        "an_iter_of_the_type_iterator_runs_once",
+        indoc! {"
+            from typing import Iterable, Iterator
+
+            class Down:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __iter__(self) -> Iterator[int]:
+                    print('iter', self.n)
+                    return self
+
+                def __next__(self) -> int:
+                    if self.n == 0:
+                        raise StopIteration
+                    self.n -= 1
+                    return self.n
+
+            class Other:
+                def __init__(self, kind: int) -> None:
+                    self.kind = kind
+
+                def __iter__(self) -> Iterator[int]:
+                    print('other', self.kind)
+                    if self.kind == 0:
+                        return Down(2)
+                    if self.kind == 1:
+                        return iter([5, 6])
+                    return (x * 2 for x in range(2))
+
+            def each(xs: Iterable[int]) -> Iterator[int]:
+                yield from xs
+
+            def show(xs: Iterable[int]) -> None:
+                for x in xs:
+                    print(x)
+
+            for x in Down(2):
+                print(x)
+            for kind in range(3):
+                for x in Other(kind):
+                    print(x)
+                show(Other(kind))
+                print(list(Other(kind)), sum(Other(kind)), sorted(Other(kind)))
+                print([*Other(kind)], set(Other(kind)), 5 in Other(kind))
+                xs = [1]
+                xs.extend(Other(kind))
+                xs += Other(kind)
+                print(xs)
+                print(list(each(Other(kind))))
+                print([x for x in Other(kind)])
+                print(list(x for x in Other(kind)))
+                print(list(zip(Other(kind), Down(3))))
+                a, b = Other(kind)
+                print(a, b)
+            show(Down(2))
+            print([x for x in Down(2)])
+            print(list(x for x in Down(2)))
+            print(list(each(Down(2))))
+            it = iter(Down(2))
+            print(next(it), list(it))
+        "},
+    );
+}

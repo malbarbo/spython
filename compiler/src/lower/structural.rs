@@ -124,6 +124,9 @@ pub(super) enum Method {
     /// `iter` as a value, which gives the object itself for an iterator and
     /// a new iterator for another iterable, as a uniform value.
     IterValue,
+    /// An iterator of the rep of the function that gives the items of an
+    /// `Iterator`, without a call of its `__iter__`.
+    AsIter,
     /// `next` without a default on an `Iterator`, which gives the item that
     /// `__next__` gives.
     Next,
@@ -157,6 +160,7 @@ impl Method {
             self,
             Method::Iter
                 | Method::IterValue
+                | Method::AsIter
                 | Method::Next
                 | Method::Reversed
                 | Method::Item
@@ -482,7 +486,7 @@ impl Lowering<'_, '_> {
             return self.convert(value?, call.ret, Site::NONE);
         }
         let value = match call.method {
-            Method::Iter | Method::IterValue => {
+            Method::Iter | Method::IterValue | Method::AsIter => {
                 self.iter_arm(object(), call, ("iter", "StrIter"))?
             }
             Method::Reversed => self.iter_arm(object(), call, ("reversed", "StrRevIter"))?,
@@ -510,10 +514,16 @@ impl Lowering<'_, '_> {
         let class = object.rep().class()?;
         let name = match call.method {
             Method::Iter | Method::IterValue => "__iter__",
-            Method::Next => "__next__",
+            Method::Next | Method::AsIter => "__next__",
             _ => return None,
         };
-        self.program_method(class, name)?;
+        let method = self.program_method(class, name)?;
+        if call.method == Method::AsIter {
+            return Some(
+                self.next_iter(&node, (object, class), method, Site::NONE)
+                    .ok(),
+            );
+        }
         let value = self.special_unary_at(&node, name, object, Site::NONE).ok();
         Some(match call.method {
             Method::Iter => {
@@ -803,13 +813,13 @@ impl Lowering<'_, '_> {
             return false;
         };
         let name = match call.method {
-            Method::Next => "__next__",
+            Method::Next | Method::AsIter => "__next__",
             _ => "__iter__",
         };
         if self.program_method(class, name).is_some() {
             // The checker gives no item to an `__iter__` that gives a value
             // of an unknown type, which may hold any item.
-            return (self.program_item(class, call.method == Method::Next))
+            return (self.program_item(class, name == "__next__"))
                 .is_none_or(|from| self.may_widen(item.rep, from));
         }
         let items = match self.is_tuple(class) {
