@@ -629,11 +629,9 @@ impl<'a> Lowering<'a, '_> {
         self.loop_item_shape(target, iter)
             .and_then(|shape| self.type_arg(shape))
             .ok_or_else(|| unsupported(iter, "a for over this type"))?;
-        let class = self.prelude_class_named("iterators", "Iter");
-        self.by_reps([(seq, reps)], &|[seq]| {
-            let it = self.loop_iter((iter, twice), seq, site)?;
-            self.coerce(it, Rep::Object(class))
-                .ok_or_else(|| unsupported(iter, "a for over this type"))
+        let class = Rep::Object(self.prelude_class_named("iterators", "Iter"));
+        self.each_iter((iter, seq), Some(reps), class, &|seq| {
+            self.loop_iter((iter, twice), seq, site)
         })
     }
 

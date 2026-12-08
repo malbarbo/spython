@@ -223,16 +223,30 @@ impl<'a> Lowering<'a, '_> {
             true => self.iter_value(iter, value, site),
             false => self.iter_from(iter, value, site),
         };
-        let Some(reps) = self.union_reps(&value, iter)? else {
-            return first(value);
-        };
         let rep = match program {
             true => Rep::Uniform,
             false => Rep::Object(self.prelude_class_named("iterators", "Iter")),
         };
+        let reps = self.union_reps(&value, iter)?;
+        self.each_iter((iter, value), reps, rep, &first)
+    }
+
+    /// The iterator that `iter` gives for `value`, the value of `node`.
+    /// When `value` is a uniform value of one of `reps`, each type gives its
+    /// own iterator, as a value of `rep`.
+    pub(super) fn each_iter(
+        &self,
+        (node, value): (&ast::Expr, Expr),
+        reps: Option<Vec<Rep>>,
+        rep: Rep,
+        iter: &dyn Fn(Expr) -> Result<Expr, Error>,
+    ) -> Result<Expr, Error> {
+        let Some(reps) = reps else {
+            return iter(value);
+        };
         self.by_reps([(value, reps)], &|[value]| {
-            (self.coerce(first(value)?, rep))
-                .ok_or_else(|| unsupported(iter, "an iterable of this type"))
+            (self.coerce(iter(value)?, rep))
+                .ok_or_else(|| unsupported(node, "an iterable of this type"))
         })
     }
 

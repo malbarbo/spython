@@ -183,14 +183,10 @@ impl Lowering<'_, '_> {
             return Err(unsupported(node, what));
         }
         let iter = Rep::Object(self.prelude_class_named("iterators", "Iter"));
-        let as_iter = |value| {
-            (self.coerce(self.iter_from(iterable, value, site)?, iter))
-                .ok_or_else(|| unsupported(iterable, "an iterable of this type"))
-        };
-        let it = match self.union_reps(&value, iterable)? {
-            Some(reps) => self.by_reps([(value, reps)], &|[value]| as_iter(value))?,
-            None => self.iter_from(iterable, value, site)?,
-        };
+        let reps = self.union_reps(&value, iterable)?;
+        let it = self.each_iter((iterable, value), reps, iter, &|value| {
+            self.iter_from(iterable, value, site)
+        })?;
         let mut stmts = Vec::new();
         let it = self.hold(&mut stmts, it);
         let mut next = Vec::new();
