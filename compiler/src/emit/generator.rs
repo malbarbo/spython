@@ -60,13 +60,6 @@ fn yields_of(stmt: &Stmt) -> u32 {
     }
 }
 
-/// Closes what [`Emitter::begin_fresh`] opened.
-pub(super) fn end_fresh(f: &mut FuncState, fresh: bool) {
-    if fresh {
-        f.end();
-    }
-}
-
 impl Emitter<'_> {
     /// Defines `func`, the function `id`, the body of a function with
     /// `yield`.
@@ -439,16 +432,24 @@ impl Emitter<'_> {
         }
     }
 
-    /// Opens an `if` for code that does not run when the code goes back to
-    /// a `yield`, unless `inside` is `false`. Returns `inside`, which
-    /// [`end_fresh`] takes.
-    pub(super) fn begin_fresh(&self, f: &mut FuncState, inside: bool) -> bool {
-        if inside {
-            let generator = self.generator().expect("a yield in a generator");
-            f.ins().local_get(generator.resume).i32_eqz();
-            f.if_(BlockType::Empty);
+    /// The code that `emit` gives for the part of a loop before `bodies`,
+    /// which does not run when the code goes back to a `yield` in one of
+    /// them.
+    pub(super) fn fresh(
+        &mut self,
+        f: &mut FuncState,
+        bodies: &[&[Stmt]],
+        emit: impl FnOnce(&mut Self, &mut FuncState),
+    ) {
+        if !self.resumes(bodies) {
+            emit(self, f);
+            return;
         }
-        inside
+        let generator = self.generator().expect("a yield in a generator");
+        f.ins().local_get(generator.resume).i32_eqz();
+        f.if_(BlockType::Empty);
+        emit(self, f);
+        f.end();
     }
 }
 

@@ -18,7 +18,7 @@ use crate::ir::{
     Link, LogicOp, MinMaxOp, ModuleId, Place, Program, Rep, Site, Spread, Stmt, Tolerance,
     Undefined, ValueKind, Var, VarId,
 };
-use generator::{Generator, end_fresh};
+use generator::Generator;
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TypeIdx};
 use repr::{OpenTry, Reprs, Types};
 use runtime::exc::{CAUGHT, STRUCT};
@@ -1121,11 +1121,11 @@ impl<'a> Emitter<'a> {
         let done = f.block(BlockType::Empty);
         self.resume_else(f, body, else_, done);
         let continue_ = f.loop_(BlockType::Empty);
-        let fresh = self.begin_fresh(f, self.resumes(&[body]));
-        self.expr(f, cond);
-        f.ins().i32_eqz();
-        f.br_if(done);
-        end_fresh(f, fresh);
+        self.fresh(f, &[body], |e, f| {
+            e.expr(f, cond);
+            f.ins().i32_eqz();
+            f.br_if(done);
+        });
         self.code.loops.push(Loop { break_, continue_ });
         self.body(f, body);
         self.code.loops.pop();
@@ -1149,57 +1149,57 @@ impl<'a> Emitter<'a> {
         let counter = f.temp(ValType::I32);
         let end = f.temp(ValType::I32);
         let by = f.temp(ValType::I32);
-        let fresh = self.begin_fresh(f, self.resumes(&[body, else_]));
-        self.expr(f, start);
-        f.ins().local_set(counter);
-        self.expr(f, stop);
-        f.ins().local_set(end);
-        self.expr(f, step);
-        f.ins().local_set(by);
         // The test knows the sign of a literal step that is not 0.
         let sign = match step {
             Expr::Int(step) if *step != 0 => Some(*step > 0),
             _ => None,
         };
-        if sign.is_none() {
-            f.ins().local_get(by);
-            self.at(f, site, |e, f| e.raise_if_zero(f, &RANGE_STEP_ZERO));
-        }
-        end_fresh(f, fresh);
+        self.fresh(f, &[body, else_], |e, f| {
+            e.expr(f, start);
+            f.ins().local_set(counter);
+            e.expr(f, stop);
+            f.ins().local_set(end);
+            e.expr(f, step);
+            f.ins().local_set(by);
+            if sign.is_none() {
+                f.ins().local_get(by);
+                e.at(f, site, |e, f| e.raise_if_zero(f, &RANGE_STEP_ZERO));
+            }
+        });
         let break_ = f.block(BlockType::Empty);
         let done = f.block(BlockType::Empty);
         self.resume_else(f, body, else_, done);
         let top = f.loop_(BlockType::Empty);
-        let fresh = self.begin_fresh(f, self.resumes(&[body]));
-        f.ins().local_get(counter).local_get(end);
-        match sign {
-            Some(true) => {
-                f.ins().i32_lt_s();
+        self.fresh(f, &[body], |e, f| {
+            f.ins().local_get(counter).local_get(end);
+            match sign {
+                Some(true) => {
+                    f.ins().i32_lt_s();
+                }
+                Some(false) => {
+                    f.ins().i32_gt_s();
+                }
+                None => {
+                    f.ins()
+                        .i32_lt_s()
+                        .local_get(counter)
+                        .local_get(end)
+                        .i32_gt_s()
+                        .local_get(by)
+                        .i32_const(0)
+                        .i32_gt_s()
+                        .select();
+                }
             }
-            Some(false) => {
-                f.ins().i32_gt_s();
+            f.ins().i32_eqz();
+            f.br_if(done);
+            f.ins().local_get(counter);
+            let rep = e.var(var).rep;
+            if rep != Rep::Int {
+                e.reprs.widen(&mut e.m, f, Rep::Int, rep);
             }
-            None => {
-                f.ins()
-                    .i32_lt_s()
-                    .local_get(counter)
-                    .local_get(end)
-                    .i32_gt_s()
-                    .local_get(by)
-                    .i32_const(0)
-                    .i32_gt_s()
-                    .select();
-            }
-        }
-        f.ins().i32_eqz();
-        f.br_if(done);
-        f.ins().local_get(counter);
-        let rep = self.var(var).rep;
-        if rep != Rep::Int {
-            self.reprs.widen(&mut self.m, f, Rep::Int, rep);
-        }
-        self.store(f, var);
-        end_fresh(f, fresh);
+            e.store(f, var);
+        });
         let continue_ = f.block(BlockType::Empty);
         self.code.loops.push(Loop { break_, continue_ });
         self.body(f, body);
