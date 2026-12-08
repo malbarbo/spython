@@ -15,7 +15,6 @@ const RUNNING: i32 = -2;
 
 /// The state of the body of a function with `yield`.
 pub(super) struct Generator {
-    class: GeneratorClass,
     /// The local that holds the generator.
     object: LocalIdx,
     /// The local that holds the struct with the locals that a `yield`
@@ -64,7 +63,7 @@ impl Emitter<'_> {
     /// Defines `func`, the function `id`, the body of a function with
     /// `yield`.
     pub(super) fn generator_body(&mut self, id: FuncId, func: &Func) {
-        let class = (self.program.generator).expect("the class of the generators");
+        let class = self.generator_class();
         let ty = self.reprs.layout().class(class.class);
         // The value of the code and the generator.
         let mut f = FuncState::new(2);
@@ -93,7 +92,6 @@ impl Emitter<'_> {
             vars,
             env,
             generator: Some(Generator {
-                class,
                 object,
                 frame: (frame, frame_type),
                 resume,
@@ -197,11 +195,16 @@ impl Emitter<'_> {
             .ref_cast(ty.heap_type(), false);
     }
 
+    /// The class of the generators.
+    fn generator_class(&self) -> GeneratorClass {
+        self.program.generator.expect("the class of the generators")
+    }
+
     /// The field of the struct of a generator that holds `field` of its
     /// class.
     fn generator_slot(&self, field: u32) -> u32 {
-        let class = self.program.generator.expect("the class of the generators");
-        (self.reprs.layout().slot(class.class, field)).expect("a field with a value")
+        let class = self.generator_class().class;
+        (self.reprs.layout().slot(class, field)).expect("a field with a value")
     }
 
     /// The state of the body that the emitter is in, and `None` in another
@@ -225,7 +228,7 @@ impl Emitter<'_> {
         let generator = (self.code.generator.as_mut()).expect("a yield in a generator");
         generator.yields += 1;
         let number = i32::try_from(generator.yields).expect("fewer than 2^31 yields");
-        let (class, object, resume) = (generator.class, generator.object, generator.resume);
+        let (object, resume) = (generator.object, generator.resume);
         let (frame, frame_type) = generator.frame;
         let temps = f.used_temps().to_vec();
         let mut locals = self.saved_locals(saved);
@@ -241,6 +244,7 @@ impl Emitter<'_> {
                 (local, u32::try_from(field).expect("fewer than 2^32 fields"))
             })
             .collect();
+        let class = self.generator_class();
         let ty = self.reprs.layout().class(class.class);
         let (item, state) = (
             self.generator_slot(class.item),
