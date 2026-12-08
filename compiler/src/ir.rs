@@ -1809,6 +1809,15 @@ impl Expr {
         }
     }
 
+    /// The expression that gives the value of this one, after the
+    /// statements of a block and the test of a binding.
+    pub fn result_mut(&mut self) -> &mut Expr {
+        match self {
+            Expr::After { value, .. } | Expr::Block { value, .. } => value.result_mut(),
+            _ => self,
+        }
+    }
+
     pub fn block(stmts: Vec<Stmt>, value: Expr) -> Expr {
         if stmts.is_empty() {
             return value;

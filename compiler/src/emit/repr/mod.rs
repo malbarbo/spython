@@ -1548,18 +1548,14 @@ impl Reprs {
             (Rep::Uniform, Rep::Func(ty)) => {
                 f.ins().ref_test(self.func_value(ty).heap_type());
             }
-            // An object may be null.
-            (Rep::Uniform, Rep::Object(class) | Rep::ObjectOrNone(class)) => {
-                dispatch::test_class(f, &self.layout, class, from, true);
-            }
             // Each object of `from` is an object of `to`.
             (Rep::ObjectOrNone(from), Rep::Object(to)) if self.layout.descends(from, to) => {
                 f.ins().ref_is_null().i32_eqz();
             }
-            (Rep::Object(_) | Rep::ObjectOrNone(_), Rep::Object(class)) => {
+            (Rep::Uniform | Rep::Object(_) | Rep::ObjectOrNone(_), Rep::Object(class)) => {
                 dispatch::test_class(f, &self.layout, class, from, false);
             }
-            (Rep::Object(_) | Rep::ObjectOrNone(_), Rep::ObjectOrNone(class)) => {
+            (Rep::Uniform | Rep::Object(_) | Rep::ObjectOrNone(_), Rep::ObjectOrNone(class)) => {
                 dispatch::test_class(f, &self.layout, class, from, true);
             }
             _ => unreachable!("a test of {from:?} for {to:?}"),
@@ -1578,9 +1574,6 @@ impl Reprs {
                 self.has(m, f, from, to);
                 f.ins().local_get(value).ref_test(bool).i32_or();
                 f.free(value);
-            }
-            (Rep::Uniform, Rep::Object(class)) => {
-                dispatch::test_class(f, &self.layout, class, from, false)
             }
             _ => self.has(m, f, from, to),
         }

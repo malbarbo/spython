@@ -235,16 +235,21 @@ impl<'a, 'db> Lowering<'a, 'db> {
         receiver: Expr,
     ) -> Result<Expr, Error> {
         let name = attr.attr.as_str();
+        let missing = || format!("'NoneType' object has no attribute '{name}'");
         // A method of a `NamedTuple` comes before the methods of `tuple`.
         if let Some(class) = self.tuple_object(receiver.rep())
             && self.method(class, name).is_none()
         {
-            return self.tuple_method(call, attr, receiver);
+            return self.tuple_method(call, attr, self.not_none(receiver, missing(), attr));
         }
         // `sort` takes a key, and its items need an order, which a method
         // of `List` cannot ask of them.
         if name == "sort" && self.list_object(receiver.rep()).is_some() {
-            return self.list_sort(call, self.item_of(&attr.value), receiver);
+            return self.list_sort(
+                call,
+                self.item_of(&attr.value),
+                self.not_none(receiver, missing(), attr),
+            );
         }
         if let Some(class) = receiver.rep().class()
             && let Some(special) = self.special_method(class, name)

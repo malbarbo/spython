@@ -430,82 +430,134 @@ fn print_converts_each_argument_when_it_writes_it() {
     );
 }
 
-/// The checker keeps the narrowing of a field after a call that assigns
-/// `None` to the field, and the object that the read gives behaves as
-/// `None`.
+/// The checker keeps the narrowing of a place after a call that puts `None`
+/// in it. A test for `None` and an attribute see the `None`.
 #[test]
-fn a_field_that_a_call_assigns_after_the_test_holds_none() {
-    let start = indoc! {"
-        from dataclasses import dataclass
-        from enum import Enum
-
-        class Cor(Enum):
-            A = 1
-
-        @dataclass
-        class No:
-            v: int
-            prox: 'No | None'
-            cor: Cor | None = None
-
-        @dataclass
-        class Par:
-            a: No
-            b: No
-
-        def corta(n: No) -> None:
-            n.prox = None
-            n.cor = None
-
-        def valor(n: No) -> int:
-            return n.v
-
-        t = No(1, No(2, None), Cor.A)
-    "};
-    same_as_cpython(
-        "a_field_that_a_call_assigns_after_the_test_holds_none",
-        &formatdoc! {"
-            {start}
-            if t.prox is not None and t.cor is not None:
-                corta(t)
-                print(t.prox, repr(t.prox), str(t.prox), f'{{t.prox}}')
-                print(t.prox is None, t.prox == t.prox, t.prox == No(2, None), t.cor == Cor.A)
-                print(not t.prox, Par(t.prox, No(3, None)))
-                p = Par(t.prox, t.prox)
-                print(p == Par(t.prox, t.prox), p == Par(No(2, None), t.prox))
-                print(valor(t.prox))
-        "},
-    );
-    same_as_cpython(
-        "a_field_assignment_of_none_raises_attribute_error",
-        &formatdoc! {"
-            {start}
-            if t.prox is not None:
-                corta(t)
-                p = t.prox
-                p.v = 3
-        "},
-    );
-    same_as_cpython(
-        "an_augmented_assignment_of_none_raises_attribute_error",
-        &formatdoc! {"
-            {start}
-            if t.prox is not None:
-                corta(t)
-                p = t.prox
-                p.v += 3
-        "},
-    );
-    same_as_cpython(
-        "a_member_of_none_raises_attribute_error",
-        &formatdoc! {"
-            {start}
-            if t.cor is not None:
-                corta(t)
-                print(t.cor.name)
-        "},
-    );
+fn an_attribute_of_a_place_that_a_call_sets_to_none_raises() {
+    for (i, (place, code)) in [
+        ("c.v", "print(c.v.n)"),
+        ("c.v", "c.v.n = 3"),
+        ("c.v", "c.v.n += 3"),
+        ("c.v", "c.v.p += 3"),
+        ("c.v", "del c.v.k"),
+        ("c.v", "print(c.v.m())"),
+        ("c.cor", "print(c.cor.name)"),
+        ("c.xs", "c.xs.append(1)"),
+        ("c.xs", "c.xs.sort()"),
+        ("c.t", "print(c.t.count(1))"),
+        ("c.s", "print(1)"),
+        ("xs[0]", "print(xs[0].n)"),
+        ("d['a']", "print(d['a'].n)"),
+        ("K.v", "print(K.v.n)"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        same_as_cpython(
+            &format!("an_attribute_of_a_place_that_a_call_sets_to_none_raises_{i}"),
+            &formatdoc! {"
+                {PLACES}
+                if {place} is not None:
+                    reset()
+                    print({place} is None, {place} is not None)
+                    {code}
+            "},
+        );
+    }
 }
+
+/// CPython goes on with the `None`, and no `except` takes the limit.
+#[test]
+fn a_place_that_a_call_sets_to_none_after_the_test_stops() {
+    for (i, (place, code, what)) in [
+        ("c.v", "print(c.v)", "the field 'v'"),
+        ("c.v", "print(c.v == c)", "the field 'v'"),
+        ("c.v", "print([c.v])", "the field 'v'"),
+        ("c.xs", "print(len(c.xs))", "the field 'xs'"),
+        ("c.xs", "print(c.xs[0])", "the field 'xs'"),
+        ("c.xs", "c.xs += [1]", "the field 'xs'"),
+        ("c.xs", "print([x for x in c.xs])", "the field 'xs'"),
+        ("xs[0]", "print([xs[0]])", "the item"),
+        ("d['a']", "print([d['a']])", "the item"),
+        ("ns['a']", "ns['a'] += 1", "the item"),
+        ("ls['a']", "ls['a'] += [1]", "the item"),
+        ("K.v", "print([K.v])", "the attribute"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let output = run(
+            &format!("a_place_that_a_call_sets_to_none_after_the_test_stops_{i}"),
+            &formatdoc! {"
+                {PLACES}
+                if {place} is not None:
+                    reset()
+                    try:
+                        {code}
+                    except Exception:
+                        print('caught')
+            "},
+        );
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "", "{code}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let end = format!("\nspython: {what} changed after the test that narrowed its type\n");
+        assert!(stderr.ends_with(&end), "{code}: {stderr}");
+    }
+}
+
+/// Places that hold a value or `None`, and `reset`, which puts `None` in each.
+const PLACES: &str = indoc! {"
+    from dataclasses import dataclass
+    from enum import Enum
+
+    class Cor(Enum):
+        A = 1
+
+    class D:
+        def __init__(self) -> None:
+            self.n = 1
+            self.k = 1
+
+        def m(self) -> int:
+            return self.n
+
+        @property
+        def p(self) -> int:
+            return self.n
+
+        @p.setter
+        def p(self, n: int) -> None:
+            self.n = n
+
+    @dataclass
+    class C:
+        v: D | None
+        cor: Cor | None
+        xs: list[int] | None
+        t: tuple[int, int] | None
+        s: str | None
+
+    class K:
+        v: D | None = D()
+
+    c = C(D(), Cor.A, [2, 1], (1, 2), 'a')
+    xs: list[D | None] = [D()]
+    d: dict[str, D | None] = {'a': D()}
+    ns: dict[str, int | None] = {'a': 1}
+    ls: dict[str, list[int] | None] = {'a': [1]}
+
+    def reset() -> None:
+        c.v = None
+        c.cor = None
+        c.xs = None
+        c.t = None
+        c.s = None
+        K.v = None
+        xs[0] = None
+        d['a'] = None
+        ns['a'] = None
+        ls['a'] = None
+"};
 
 /// An augmented assignment to a field reads the object once, before the
 /// field and the value.

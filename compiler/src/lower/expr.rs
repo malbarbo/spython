@@ -859,13 +859,6 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         let site = self.site(node.range());
         let mut stmts = Vec::new();
-        // A call may have put `None` in the field or the item since the test
-        // that narrowed its type.
-        let left = Expr::NotNone {
-            value: Box::new(left),
-            text: "'NoneType' object has no attribute 'extend'".to_owned(),
-            site,
-        };
         let list = self.hold(&mut stmts, left);
         // An `Iterable` may hold an object of any class with `__iter__`.
         let classes = match right.rep() {
@@ -1886,10 +1879,10 @@ impl<'a> Lowering<'a, '_> {
 
     /// `field`, the read `expr` of the field `attr`, as a value of the type
     /// that the checker gives to the read. A call between the test that
-    /// narrows the field and the read may assign the field. An object may
-    /// be null, a read that the checker narrows to `None` keeps the rep of
-    /// the field, and the read of another type stops the program when the
-    /// field no longer has the type of the test. `noun` names the kind of
+    /// narrows the field and the read may assign the field. A read that the
+    /// checker narrows to `None` keeps the rep of the field, and the read
+    /// of another type stops the program when the field no longer has the
+    /// type of the test. `noun` names the kind of
     /// the attribute in the text, since a `property` gets a new value from
     /// each call of its getter.
     pub(super) fn narrowed_field(
@@ -2163,14 +2156,8 @@ impl<'a> Lowering<'a, '_> {
         what: &str,
         range: TextRange,
     ) -> Result<Expr, Error> {
-        let (from, rep) = (value.rep(), self.narrowed_rep(expr, value.rep()));
-        if rep == Rep::None {
+        if self.narrowed_rep(expr, value.rep()) == Rep::None {
             return Ok(value);
-        }
-        // An object or `None` that the test narrows to an object of its
-        // class may be null.
-        if from.class().is_some() && from.class() == rep.class() {
-            return self.narrowed(expr, value);
         }
         // A type of numbers keeps a uniform value, which the read tests, as
         // a call may have put a value of another type in the place.
@@ -2250,7 +2237,14 @@ impl<'a> Lowering<'a, '_> {
         {
             let is = match (left, right) {
                 (ast::Expr::NoneLiteral(_), value) | (value, ast::Expr::NoneLiteral(_)) => {
-                    Expr::IsNone(Box::new(self.expr(value)?))
+                    let mut value = self.expr(value)?;
+                    // A place that changed after the test of its type may
+                    // be `None` now.
+                    let result = value.result_mut();
+                    if let Expr::Expect { value, .. } = result {
+                        *result = std::mem::replace(value, Expr::None);
+                    }
+                    Expr::IsNone(Box::new(value))
                 }
                 _ => {
                     // A value that the checker narrows to `None` has no

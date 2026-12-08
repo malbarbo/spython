@@ -3511,7 +3511,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(attr, "a del of this target"));
         }
         let mut stmts = Vec::new();
-        let held = self.hold(&mut stmts, self.expr(&attr.value)?);
+        let text = format!(
+            "'NoneType' object has no attribute '{}' and no __dict__ for setting new attributes",
+            self.attr_name(attr)
+        );
+        let object = self.not_none(self.expr(&attr.value)?, text, attr);
+        let held = self.hold(&mut stmts, object);
         let clear = Stmt::ClearField {
             object: read(held),
             class,
@@ -3531,7 +3536,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return object;
         }
         Expr::NotNone {
-            value: Box::new(object),
+            value: Box::new(or_null(object)),
             text,
             site: self.site(attr.range()),
         }
@@ -3589,7 +3594,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         class: ClassId,
     ) -> Result<Stmt, Error> {
         let mut stmts = Vec::new();
-        let object = self.hold(&mut stmts, self.expr(&attr.value)?);
+        let text = format!(
+            "'NoneType' object has no attribute '{}'",
+            self.attr_name(attr)
+        );
+        let object = self.not_none(self.expr(&attr.value)?, text, attr);
+        let object = self.hold(&mut stmts, object);
         let left = self.object_attribute(&a.target, attr, read(object), class)?;
         let right = self.expr(&a.value)?;
         let value = self.augmented(a, a.op, (left, &a.target), (right, &a.value))?;
@@ -3794,7 +3804,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             _ => return Err(unsupported(attr, "this target")),
         };
-        let object = self.expr(&attr.value)?;
+        let object = or_null(self.expr(&attr.value)?);
         let (field, rep) = self.field_of(attr, class)?;
         Ok((object, class, field, rep))
     }
@@ -7444,6 +7454,28 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     && is_module(self.model().db(), func.file, KnownModule::Dataclasses)
         )
     }
+}
+
+/// `object`, the object of an attribute, which gives a null for a `None` that
+/// a call put in its place after the test of the type. The attribute raises
+/// the `AttributeError` of CPython for the null.
+fn or_null(mut object: Expr) -> Expr {
+    let result = object.result_mut();
+    if let Expr::Expect { value, rep, .. } = result
+        && let (Rep::Uniform | Rep::ObjectOrNone(_), Rep::Object(class)) = (value.rep(), *rep)
+    {
+        let value = if value.rep() == Rep::ObjectOrNone(class) {
+            std::mem::replace(&mut **value, Expr::None)
+        } else {
+            *rep = Rep::ObjectOrNone(class);
+            std::mem::replace(result, Expr::None)
+        };
+        *result = Expr::Narrow {
+            value: Box::new(value),
+            rep: Rep::Object(class),
+        };
+    }
+    object
 }
 
 impl Lowering<'_, '_> {

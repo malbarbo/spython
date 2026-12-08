@@ -2851,7 +2851,7 @@ fn a_generator_reads_a_global_that_changes() {
             def method() -> Iterator[int]:
                 if a is not None:
                     yield a.f()
-                    print(a)
+                    print(a is None)
                     yield a.f()
 
             its = [flag(), none(), method()]
