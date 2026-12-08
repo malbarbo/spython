@@ -198,17 +198,7 @@ impl<'a> Lowering<'a, '_> {
         captures: &[ScopeCapture],
         body: Vec<Stmt>,
     ) -> FuncId {
-        let FuncType {
-            params: reps, ret, ..
-        } = self.func_type_of(ty);
-        let code = self.reserve(reps, ret);
-        let func = Func {
-            value: Some(ty),
-            captures: captures_of(captures),
-            ..Func::new(true, params, vars, ret, body)
-        };
-        self.lowered.borrow_mut().insert(code.index(), func);
-        code
+        self.add_code(ty, (vars, params), captures_of(captures), false, body)
     }
 
     /// The code of the field `resume` of a generator, of the type `ty`,
@@ -222,20 +212,34 @@ impl<'a> Lowering<'a, '_> {
         body: Vec<Stmt>,
     ) -> FuncId {
         self.generators.set(true);
-        let FuncType {
-            params: reps, ret, ..
-        } = self.func_type_of(ty);
-        let code = self.reserve(reps, ret);
         let mut captures = captures_of(&scope.captures);
         captures.extend(params.iter().map(|rep| Capture {
             rep: *rep,
             cell: false,
         }));
+        let vars = (scope.vars.vars.list, params.len());
+        self.add_code(ty, vars, captures, true, body)
+    }
+
+    /// The code of a value of `ty`, the body of a generator when
+    /// `generator` is `true`.
+    fn add_code(
+        &self,
+        ty: FuncTypeId,
+        (vars, params): (Vec<Var>, usize),
+        captures: Vec<Capture>,
+        generator: bool,
+        body: Vec<Stmt>,
+    ) -> FuncId {
+        let FuncType {
+            params: reps, ret, ..
+        } = self.func_type_of(ty);
+        let code = self.reserve(reps, ret);
         let func = Func {
             value: Some(ty),
             captures,
-            generator: true,
-            ..Func::new(true, params.len(), scope.vars.vars.list, ret, body)
+            generator,
+            ..Func::new(true, params, vars, ret, body)
         };
         self.lowered.borrow_mut().insert(code.index(), func);
         code
