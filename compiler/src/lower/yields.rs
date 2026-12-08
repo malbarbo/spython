@@ -12,7 +12,9 @@ use super::exceptions::except_reads;
 use super::{Held, Lowering, Scope, Substitute, Yields, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
-use crate::ir::{Captured, ClassId, Expr, FuncId, GeneratorClass, Place, Rep, Site, Stmt, Var};
+use crate::ir::{
+    Captured, ClassId, Expr, Func, FuncId, GeneratorClass, Place, Rep, Site, Stmt, Var,
+};
 
 impl Lowering<'_, '_> {
     /// The reps of `def` when it has a `yield`, and `None` otherwise.
@@ -378,10 +380,10 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// The class of the generators, when the program has a function with
-    /// `yield`.
-    pub(super) fn generator_class(&self) -> Option<GeneratorClass> {
-        if !self.generators.get() {
+    /// The class of the generators, when one of `funcs`, the functions of the
+    /// program, is the body of a generator.
+    pub(super) fn generator_class(&self, funcs: &[Func]) -> Option<GeneratorClass> {
+        if !funcs.iter().any(|func| func.generator) {
             return None;
         }
         let class = self.prelude_class_named("iterators", "Generator");

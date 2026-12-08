@@ -211,7 +211,6 @@ impl<'a> Lowering<'a, '_> {
         params: &[Rep],
         body: Vec<Stmt>,
     ) -> FuncId {
-        self.generators.set(true);
         let mut captures = captures_of(&scope.captures);
         captures.extend(params.iter().map(|rep| Capture {
             rep: *rep,

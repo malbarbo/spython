@@ -196,7 +196,6 @@ fn lower_program(
         late_seen: Cell::new((0, 0, 0, false)),
         reads_classes: Cell::new(false),
         program_node: Cell::new(None),
-        generators: Cell::new(false),
         program_iterators: Cell::new(false),
     };
     lowering.declare_program()?;
@@ -267,7 +266,7 @@ fn lower_program(
         "a function without code"
     );
     let str_repr = str_repr.flatten();
-    let generator = lowering.generator_class();
+    let generator = lowering.generator_class(&funcs);
     let int_member = lowering.classes.borrow().int_member;
     // The lowering of a later function may order an earlier one.
     for (func, ordered) in funcs.iter_mut().zip(&lowering.funcs.borrow().ordered) {
@@ -770,8 +769,6 @@ struct Lowering<'a, 'db> {
     /// The innermost expression of the program that the lowering is at,
     /// where an error of the prelude points.
     program_node: Cell<Option<(&'a Unit<'a, 'db>, TextRange)>>,
-    /// Whether the program has a function with `yield`.
-    generators: Cell<bool>,
     /// `true` when a class of the program has a `__next__`.
     program_iterators: Cell<bool>,
 }
