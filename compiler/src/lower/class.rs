@@ -3530,9 +3530,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// `object`, which raises `AttributeError` with `text` at the site of
-    /// `attr` when it is `None`. A member of an `Enum` is never `None`.
+    /// `attr` when it is `None`. A member of an `Enum` is never `None`, and
+    /// neither is the `self` of a method of the prelude.
     pub(super) fn not_none(&self, object: Expr, text: String, attr: &ast::ExprAttribute) -> Expr {
-        if matches!(object, Expr::Member { .. }) {
+        let own = || (attr.value.as_name_expr()).is_some_and(|name| name.id == "self");
+        if matches!(object, Expr::Member { .. }) || self.in_prelude() && own() {
             return object;
         }
         Expr::NotNone {
