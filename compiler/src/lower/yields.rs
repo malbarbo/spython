@@ -187,26 +187,21 @@ impl Lowering<'_, '_> {
         let it = self.each_iter((iterable, value), reps, iter, &|value| {
             self.iter_from(iterable, value, site)
         })?;
-        let mut stmts = Vec::new();
-        let it = self.hold(&mut stmts, it);
-        let mut next = Vec::new();
-        let step = self.hold(&mut next, self.iterator_call(read(it), "next", site));
-        let item = (self.rep_of(self.iterated_shape(iterable)))
-            .and_then(|rep| self.convert(self.step_field(step, 1), rep, site))
-            .ok_or_else(|| unsupported(iterable, "items of this type"))?;
-        let delegate = |on| {
-            let args = vec![widen(read(it), iter), Expr::Bool(on)];
-            (self.module_call_at("iterators", node, "delegate", args, site)).map(Stmt::Expr)
-        };
-        stmts.push(Stmt::While {
-            cond: Expr::block(next, self.step_field(step, 0)),
-            body: vec![
+        let body = |it, item| {
+            let item = (self.rep_of(self.iterated_shape(iterable)))
+                .and_then(|rep| self.convert(item, rep, site))
+                .ok_or_else(|| unsupported(iterable, "items of this type"))?;
+            let delegate = |on| {
+                let args = vec![widen(read(it), iter), Expr::Bool(on)];
+                (self.module_call_at("iterators", node, "delegate", args, site)).map(Stmt::Expr)
+            };
+            Ok(vec![
                 delegate(true)?,
                 self.yield_value(node, item)?,
                 delegate(false)?,
-            ],
-            else_: Vec::new(),
-        });
+            ])
+        };
+        let (stmts, it) = self.next_loop(it, site, body, || Ok(Vec::new()))?;
         Ok((stmts, Some(it)))
     }
 

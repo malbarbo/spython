@@ -797,22 +797,36 @@ impl<'a> Lowering<'a, '_> {
         body: &mut dyn FnMut() -> Result<Vec<Stmt>, Error>,
         else_: &'a [ast::Stmt],
     ) -> Result<Vec<Stmt>, Error> {
+        let body = |_, item| {
+            let mut lowered = self.assign_to(target, self.loop_value(target, iter, item)?)?;
+            lowered.extend(body()?);
+            Ok(lowered)
+        };
+        let (stmts, _) = self.next_loop(it, site, body, || self.body(else_))?;
+        Ok(stmts)
+    }
+
+    /// A loop over `it`, an iterator, with the code that `body` gives for
+    /// the variable of the iterator and for an item, and then the `else`
+    /// that `else_` gives. The second value is the variable of the iterator.
+    pub(super) fn next_loop(
+        &self,
+        it: Expr,
+        site: Site,
+        body: impl FnOnce((Place, Rep), Expr) -> Result<Vec<Stmt>, Error>,
+        else_: impl FnOnce() -> Result<Vec<Stmt>, Error>,
+    ) -> Result<(Vec<Stmt>, (Place, Rep)), Error> {
         let mut stmts = Vec::new();
         let it = self.hold(&mut stmts, it);
-        let mut next_stmts = Vec::new();
-        let step = self.hold(&mut next_stmts, self.iterator_call(read(it), "next", site));
-        let field = |i| self.step_field(step, i);
-        let mut lowered = self.assign_to(target, self.loop_value(target, iter, field(1))?)?;
-        lowered.extend(body()?);
+        let mut next = Vec::new();
+        let step = self.hold(&mut next, self.iterator_call(read(it), "next", site));
+        let body = body(it, self.step_field(step, 1))?;
         stmts.push(Stmt::While {
-            cond: Expr::Block {
-                stmts: next_stmts,
-                value: Box::new(field(0)),
-            },
-            body: lowered,
-            else_: self.body(else_)?,
+            cond: Expr::block(next, self.step_field(step, 0)),
+            body,
+            else_: else_()?,
         });
-        Ok(stmts)
+        Ok((stmts, it))
     }
 
     /// `enumerate(iterable)` or `enumerate(iterable, start)`, an object of
