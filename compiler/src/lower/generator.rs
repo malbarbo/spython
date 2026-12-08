@@ -55,7 +55,12 @@ impl Lowering<'_, '_> {
     /// in CPython, the code around it calls `iter` on the first iterable
     /// and then the function that makes the generator.
     pub(super) fn generator_value(&self, generator: &ast::ExprGenerator) -> Result<Expr, Error> {
-        self.check_new_frame(generator, "a generator expression")?;
+        if self.in_doctest() {
+            return Err(unsupported(
+                generator,
+                "a generator expression in a doctest",
+            ));
+        }
         let Some((first, rest)) = generator.generators.split_first() else {
             return Err(unsupported(generator, "this generator expression"));
         };

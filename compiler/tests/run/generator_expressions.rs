@@ -559,3 +559,258 @@ fn a_generator_expression_stops_when_a_name_changes_its_type() {
         assert_eq!(output.status.code(), Some(1), "exit code");
     }
 }
+
+/// Only the first iterable reads the names of the class.
+#[test]
+fn a_generator_expression_runs_in_the_body_of_a_class() {
+    same_as_cpython(
+        "a_generator_expression_runs_in_the_body_of_a_class",
+        indoc! {"
+            x = 'module'
+
+            class C:
+                x: str = 'class'
+                names: list[str] = ['a', 'b']
+                d: dict[str, str] = {'z': 'y'}
+                d.update((n, x) for n in names)
+                t: tuple[str, ...] = tuple(n + m for n in names for m in (x, 'k') if m != 'k')
+
+            print(C.d, C.t)
+        "},
+    );
+    same_as_cpython(
+        "a_generator_expression_runs_in_the_body_of_a_class_2",
+        indoc! {"
+            k = 10
+
+            class C:
+                k: int = 1
+                a: list[list[int]] = [list(i + j + k for j in range(i)) for i in range(k + 2)]
+                b: list[int] = list(sum(i * k for j in range(i)) for i in (k, k + 1))
+                for i in range(2):
+                    a.append(list(k for _ in range(i)))
+                c: list[int] = [x for x in (y + k for y in (k, 2))]
+
+            print(C.a, C.b, C.c)
+        "},
+    );
+    same_as_cpython(
+        "a_generator_expression_runs_in_the_body_of_a_class_3",
+        indoc! {"
+            class C:
+                xs: list[int] = [3, 1, 2]
+                ys: list[int] = sorted((lambda: x + 1)() for x in xs)
+                zs: dict[int, list[int]] = dict((x, [x + y for y in range(x)]) for x in xs)
+
+                def f(self, a: int = sum(x for x in xs)) -> int:
+                    return a + sum(x for x in self.xs)
+
+            print(C.ys, C.zs, C().f())
+        "},
+    );
+    same_as_cpython(
+        "a_generator_expression_runs_in_the_body_of_a_class_4",
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import NamedTuple
+
+            @dataclass
+            class D:
+                a: int = sum(i for i in range(4))
+                b: tuple[int, ...] = tuple(i for i in range(4))
+
+            class N(NamedTuple):
+                a: int = max(i for i in range(4))
+
+            print(D(), N())
+        "},
+    );
+    same_as_cpython(
+        "a_generator_expression_runs_in_the_body_of_a_class_5",
+        indoc! {"
+            len = 3
+
+            class C:
+                max = 5
+                ys: list[int] = list(max(y, 2) for y in [1, 4])
+
+            print(C.ys)
+        "},
+    );
+    same_as_cpython(
+        "a_generator_expression_runs_in_the_body_of_a_class_6",
+        indoc! {"
+            import math
+
+            class C:
+                math = 2
+                ys: list[float] = list(math.floor(x) for x in (1.5, 2.5))
+
+            print(C.ys)
+        "},
+    );
+    same_as_cpython(
+        "a_generator_expression_runs_in_the_body_of_a_class_7",
+        indoc! {"
+            from typing import Iterator
+
+            class C:
+                n = 3
+                g: Iterator[int] = (i * i for i in range(n))
+
+            print(next(C.g), list(C().g), list(C.g))
+            print(str(C.g)[:33])
+        "},
+    );
+    same_as_cpython(
+        "a_generator_expression_runs_in_the_body_of_a_class_8",
+        indoc! {"
+            def f() -> int | str:
+                return 2
+
+            def g() -> list[int] | None:
+                return [1, 2]
+
+            class C:
+                v: int | str = f()
+                w: list[int] | None = g()
+                ys: list[int] = []
+                if isinstance(v, int) and w is not None:
+                    ys.extend(x for x in range(v))
+                    ys.extend(x for x in w)
+
+            print(C.ys)
+        "},
+    );
+    same_as_cpython(
+        "a_generator_expression_runs_in_the_body_of_a_class_9",
+        indoc! {"
+            class D:
+                y = 5
+
+            class C:
+                self: int = 3
+                ys: list[int] = list(self.y + y for self in [D()] for y in [1])
+
+            print(C.ys)
+        "},
+    );
+    same_as_cpython(
+        "a_generator_expression_runs_in_the_body_of_a_class_10",
+        indoc! {"
+            class B:
+                MAPPINGS: dict[str, int] = {}
+
+            class C(B):
+                words: set[str] = {'b'}
+                more: tuple[tuple[str, int], ...] = (('c', 1), ('d', 2))
+                MAPPINGS: dict[str, int] = {'a': 0}
+                MAPPINGS.update((w, 9) for w in words)
+                MAPPINGS.update((w, n + len(w)) for w, n in more if w != 'd')
+                tokens: dict[str, list[tuple[str, str]]] = {
+                    'root': [('|'.join(w for w, _ in more), 'x')],
+                }
+
+            print(C.MAPPINGS, B.MAPPINGS, C.tokens)
+        "},
+    );
+    same_as_cpython(
+        "a_generator_expression_runs_in_the_body_of_a_class_11",
+        indoc! {"
+            def f() -> int:
+                return 2
+
+            class C:
+                xs = 'ab'
+
+                @staticmethod
+                def f() -> int:
+                    return 1
+
+                ys: list[int] = list(f() for _ in xs)
+                zs: list[int] = [g() for g in (x for x in [f])]
+
+            print(C.ys, C.zs)
+        "},
+    );
+}
+
+/// The frame of the generator suggests no name of the class.
+#[test]
+fn a_generator_expression_in_the_body_of_a_class_raises() {
+    same_as_cpython(
+        "a_generator_expression_in_the_body_of_a_class_raises",
+        indoc! {"
+            def g() -> int:
+                raise ValueError('x')
+
+            class C:
+                xs: list[int] = [3, 1, 2]
+                ys: set[int] = set(
+                    g() + x
+                    for x in xs
+                )
+        "},
+    );
+    same_as_cpython(
+        "a_generator_expression_in_the_body_of_a_class_raises_2",
+        indoc! {"
+            class It:
+                def __iter__(self) -> 'It':
+                    print('iter')
+                    return self
+
+                def __next__(self) -> int:
+                    raise ValueError
+
+            class C:
+                ys: list[int] = list(x for x in It())
+        "},
+    );
+    same_as_cpython(
+        "a_generator_expression_in_the_body_of_a_class_raises_3",
+        indoc! {"
+            class C:
+                \"\"\"
+                >>> list(x for x in [1])
+                [1]
+                \"\"\"
+                ys: list[int] = list(next(iter([0][:x])) for x in [1, 0])
+        "},
+    );
+    same_as_cpython(
+        "a_generator_expression_in_the_body_of_a_class_raises_4",
+        indoc! {"
+            valu = 1
+
+            def f() -> None:
+                global valu
+                del valu
+
+            f()
+
+            class C:
+                value = 3
+                g: list[int] = list(valu + i for i in range(2))
+        "},
+    );
+    same_as_cpython(
+        "a_generator_expression_in_the_body_of_a_class_raises_5",
+        indoc! {"
+            from typing import Iterator
+
+            valu = 1
+
+            def f() -> None:
+                global valu
+                del valu
+
+            class C:
+                vale = 3
+                g: Iterator[int] = (valu + i for value in [1] for i in [value])
+
+            f()
+            print(next(C.g))
+        "},
+    );
+}
