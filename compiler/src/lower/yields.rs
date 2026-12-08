@@ -140,11 +140,7 @@ impl Lowering<'_, '_> {
 
     /// The `yield` of `value` at `node`, a `yield` or a `yield from`.
     fn yield_value(&self, node: &impl Ranged, value: Expr) -> Result<Stmt, Error> {
-        let Stmt::Yield { value, saved } = self.yield_item(node, value)? else {
-            unreachable!("a yield");
-        };
-        let value = Expr::block(self.abandoned(node)?, value);
-        Ok(Stmt::Yield { value, saved })
+        self.yield_item(node, Expr::block(self.abandoned(node)?, value))
     }
 
     /// The `yield` of `value`, an item at `node` of the generator that the
