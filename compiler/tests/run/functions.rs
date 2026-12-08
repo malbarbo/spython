@@ -354,6 +354,44 @@ fn a_function_that_may_give_none_returns_it_at_the_end() {
 }
 
 #[test]
+fn a_constant_condition_ends_the_path_of_a_function() {
+    same_as_cpython(
+        "a_constant_condition_ends_the_path_of_a_function",
+        indoc! {r#"
+            def message(n: int) -> int:
+                if n > 0:
+                    return n
+                assert False, f"bad {n}"
+
+            def zero(n: int) -> int:
+                if n > 0:
+                    return n
+                else:
+                    assert 0
+
+            def none(n: int) -> int:
+                if n > 0:
+                    return n
+                assert None, "none"
+
+            def loop(n: int) -> int:
+                while 1:
+                    n += 1
+                    if n > 9:
+                        return n
+
+            for f in [message, zero, none, loop]:
+                print(f(1))
+                try:
+                    print(f(0))
+                except AssertionError as e:
+                    print(repr(e))
+            message(0)
+        "#},
+    );
+}
+
+#[test]
 fn a_function_that_may_end_without_a_return_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"

@@ -279,6 +279,7 @@ pub(super) fn always_returns(
     body.iter().rev().any(|stmt| match stmt {
         ast::Stmt::Return(_) | ast::Stmt::Raise(_) => true,
         ast::Stmt::Expr(e) => never(&e.value),
+        ast::Stmt::Assert(a) => constant_truth(&a.test) == Some(false),
         ast::Stmt::If(i) => {
             always_returns(&i.body, never, suppresses)
                 && i.elif_else_clauses
@@ -288,9 +289,7 @@ pub(super) fn always_returns(
                     .iter()
                     .all(|clause| always_returns(&clause.body, never, suppresses))
         }
-        ast::Stmt::While(w) => {
-            matches!(&*w.test, ast::Expr::BooleanLiteral(b) if b.value) && !breaks(&w.body)
-        }
+        ast::Stmt::While(w) => constant_truth(&w.test) == Some(true) && !breaks(&w.body),
         ast::Stmt::With(w) => always_returns(&w.body, never, suppresses) && !suppresses(w),
         // The body may raise anywhere, so each handler has to return too.
         ast::Stmt::Try(t) => {
@@ -304,6 +303,18 @@ pub(super) fn always_returns(
         }
         _ => false,
     })
+}
+
+/// The truth of `expr`, a literal of `bool`, `None`, `int` or `str`, and
+/// `None` for another expression.
+fn constant_truth(expr: &ast::Expr) -> Option<bool> {
+    match expr {
+        ast::Expr::BooleanLiteral(b) => Some(b.value),
+        ast::Expr::NoneLiteral(_) => Some(false),
+        ast::Expr::NumberLiteral(n) => Some(*n.value.as_int()? != ast::Int::ZERO),
+        ast::Expr::StringLiteral(s) => Some(!s.value.is_empty()),
+        _ => None,
+    }
 }
 
 /// Returns `true` if `body` has a `break` of the loop whose body it is,
