@@ -159,7 +159,7 @@ aninhada só, num lexer. Ele usa dois `Protocol`, 141 `def` com
 4. O item 27 inteiro e o item 50.
 5. Os módulos, do item 51 ao 54.
 6. As funções com `yield`, da seção "Geradores, para o fim".
-7. O pygments, da seção "O pygments", com o `__future__` do item 41.
+7. O pygments, da seção "O pygments".
 8. O resto, com os itens 39, 40, 42, 45, 28 a 31, 55 e 56, e o `abc` do
    item 41.
 
@@ -321,9 +321,9 @@ aninhada só, num lexer. Ele usa dois `Protocol`, 141 `def` com
 41. O `...` como corpo de um método, de um `Protocol`, de um `overload` e
     de um método abstrato. O módulo `abc`, com `ABC`, `abstractmethod` e o
     `TypeError: Can't instantiate abstract class Forma without an
-    implementation for abstract method 'area'`, e o `from __future__
-    import annotations`, sem as outras opções do `__future__`. Os dois
-    módulos entram no `AVAILABLE_MODULES` de `engine/src/checker.rs`.
+    implementation for abstract method 'area'`. O módulo entra no
+    `AVAILABLE_MODULES` de `engine/src/checker.rs`. O `from __future__
+    import annotations` saiu em 8/dez, porque as anotações seguem o 3.14.
 42. A herança múltipla em que só uma base tem campos, pelo nó
     `Implements`, com a ordem C3 que o `ty` calcula.
     Substituído pela herança múltipla do plano do modelo de objeto.
@@ -2581,11 +2581,6 @@ que o desenho deles precisa resolver:
 - `ABC` é uma classe de verdade no MRO, e o `has_no_base` e o
   `program_base` precisam pulá-la. `isinstance(x, ABC)` dá `True`, e
   `class C(ABC, Enum)` dá `TypeError: metaclass conflict`.
-- `from __future__ import annotations` liga o nome `annotations`. As
-  outras opções passam pelo lint `unavailable-module` depois que
-  `__future__` entra no `AVAILABLE_MODULES`, e por isso o lint precisa
-  olhar o nome. O `check_annotations` também serve ao valor de um alias
-  de tipo e às bases de um `TypedDict`, que rodam mesmo com o import.
 
 ### O item 43
 
@@ -6153,12 +6148,17 @@ porte evita isso com `@final` em `Include`, `Default` e `_Inherit`.
   surrogate. O surrogate continua recusado, porque o checker também o lê
   como U+FFFD e acha que `'\ud800' == '\udc00'`. O único do porte é o
   `unistring.Cs`, que nenhum lexer usa, e ele sai.
-- O `from __future__ import annotations` entra no nível 5 e no
-  compilador. Com ele, nenhuma anotação é avaliada. O CPython 3.13
-  continua a referência, e o porte ganha essa linha em cada arquivo que
-  cita uma classe antes dela. Sem isso o porte não roda no 3.13, e não há
-  com o que comparar. O nome `annotations` vira um global do módulo, que a
-  dica do `NameError` pode sugerir.
+- As anotações seguem o CPython 3.14, que não as avalia no `def`, na
+  atribuição nem no `class`. O porte exige o 3.14 e cita uma classe antes
+  dela, e o interpretador e o checker já seguem a PEP 649. Por isso o
+  `from __future__ import annotations` não entra. O 3.13.5 continua a
+  referência do resto, e os testes das anotações e do `pygmentize`
+  comparam com o 3.14.
+- O decorador do dataclass avalia as anotações depois do corpo, e um nome
+  sem valor não o atrapalha. Um `ClassVar`, `InitVar` ou `KW_ONLY`
+  importado depois da classe vira um campo no CPython, e o compilador
+  recusa, como recusa `ClassVar[map[int]]` e `ClassVar[int | 'B']`. Um
+  `ClassVar[m.C]` em que `m` ainda não tem a classe para com o limite.
 
 #### O texto do módulo
 
@@ -6232,7 +6232,6 @@ Os arquivos do `latexminted` ficam para depois.
 
 #### No porte
 
-- Cada arquivo que precisa ganha o `from __future__ import annotations`.
 - Os `__init__.py` de `styles`, `formatters` e `lexers` deixam de importar
   o que não é portado. A busca dinâmica de cada um, com o
   `get_lexer_by_name`, vai para um módulo `_dynamic` ao lado, que só o
@@ -6248,7 +6247,7 @@ Os arquivos do `latexminted` ficam para depois.
 
 #### Os commits
 
-1. `all: accept from __future__ import annotations`
+1. `compiler: leave the annotations unevaluated, as CPython 3.14`
 2. O porte, com tudo da seção acima menos o script.
 3. `compiler: return None at the end of a function that may give None`
 4. `compiler: refuse a function of a class read through an object`
@@ -6479,8 +6478,8 @@ programa pequeno.
    cadeia de `ref.test` para poucos corpos e o id de classe, com
    `br_table` e intervalo, para muitos. A vtable perdeu nas medidas do
    V8 e fica como alternativa.
-6. O módulo `abc`, com `ABC` e `abstractmethod`, e o `from __future__
-   import annotations` entram, no item 41.
+6. O módulo `abc`, com `ABC` e `abstractmethod`, entra, no item 41. O
+   `from __future__ import annotations` saiu em 8/dez.
 7. A classe como valor geral entra, com `type[C]`, no item 37.
 8. O `%` de `str` entra, no item 20.
 9. O `with` entra, no item 48, e o `contextlib` vai com os geradores.
