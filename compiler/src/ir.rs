@@ -1999,6 +1999,57 @@ pub(crate) trait Visit {
 }
 
 impl Stmt {
+    /// The bodies right inside `self`, in the order of the code, without
+    /// the ones of its expressions. The lowering gives a `del` as a block,
+    /// whose statements count as a body.
+    pub fn bodies(&self) -> Vec<&[Stmt]> {
+        match self {
+            Stmt::Bound { body, .. }
+            | Stmt::Example(body)
+            | Stmt::Expr(Expr::Block { stmts: body, .. }) => vec![body],
+            Stmt::Try {
+                body,
+                handler,
+                else_,
+                ..
+            } => vec![body, handler, else_],
+            Stmt::Finally { body, cleanup } => vec![body, cleanup],
+            Stmt::If { then, else_, .. }
+            | Stmt::While {
+                body: then, else_, ..
+            }
+            | Stmt::ForRange {
+                body: then, else_, ..
+            } => vec![then, else_],
+            Stmt::Switch { arms, .. } => arms.iter().map(|(_, arm)| &arm[..]).collect(),
+            Stmt::Expr(_)
+            | Stmt::Yield { .. }
+            | Stmt::Exit(_)
+            | Stmt::Assign { .. }
+            | Stmt::Spread { .. }
+            | Stmt::Copy { .. }
+            | Stmt::Return(_)
+            | Stmt::SetField { .. }
+            | Stmt::UpdateField { .. }
+            | Stmt::ClearField { .. }
+            | Stmt::StrSet { .. }
+            | Stmt::SetLink { .. }
+            | Stmt::SetHint { .. }
+            | Stmt::Raise { .. }
+            | Stmt::RaiseHandled { .. }
+            | Stmt::Def(_)
+            | Stmt::Import(_)
+            | Stmt::AddDepth(_)
+            | Stmt::Class(_)
+            | Stmt::Break
+            | Stmt::Continue
+            | Stmt::Unbind(_)
+            | Stmt::NewCell(_)
+            | Stmt::Reraise
+            | Stmt::Unreachable => Vec::new(),
+        }
+    }
+
     /// Takes `v` to each statement, each expression and each variable right
     /// inside `self`.
     pub fn walk<V: Visit + ?Sized>(&mut self, v: &mut V) {

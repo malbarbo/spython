@@ -18,7 +18,7 @@ use crate::ir::{
     Link, LogicOp, MinMaxOp, ModuleId, Place, Program, Rep, Site, Spread, Stmt, Tolerance,
     Undefined, ValueKind, Var, VarId,
 };
-use generator::{Generator, end_fresh, has_yield};
+use generator::{Generator, end_fresh};
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TypeIdx};
 use repr::{OpenTry, Reprs, Types};
 use runtime::exc::{CAUGHT, STRUCT};
@@ -998,7 +998,7 @@ impl<'a> Emitter<'a> {
         (body, handler, else_): (&[Stmt], &[Stmt], &[Stmt]),
         frame: bool,
     ) {
-        if [body, handler, else_].into_iter().any(has_yield) {
+        if self.resumes(&[body, handler, else_]) {
             self.resumable_try(f, (body, handler, else_), frame);
             return;
         }
@@ -1121,7 +1121,7 @@ impl<'a> Emitter<'a> {
         let done = f.block(BlockType::Empty);
         self.resume_else(f, body, else_, done);
         let continue_ = f.loop_(BlockType::Empty);
-        let fresh = self.begin_fresh(f, has_yield(body));
+        let fresh = self.begin_fresh(f, self.resumes(&[body]));
         self.expr(f, cond);
         f.ins().i32_eqz();
         f.br_if(done);
@@ -1149,7 +1149,7 @@ impl<'a> Emitter<'a> {
         let counter = f.temp(ValType::I32);
         let end = f.temp(ValType::I32);
         let by = f.temp(ValType::I32);
-        let fresh = self.begin_fresh(f, has_yield(body) || has_yield(else_));
+        let fresh = self.begin_fresh(f, self.resumes(&[body, else_]));
         self.expr(f, start);
         f.ins().local_set(counter);
         self.expr(f, stop);
@@ -1170,7 +1170,7 @@ impl<'a> Emitter<'a> {
         let done = f.block(BlockType::Empty);
         self.resume_else(f, body, else_, done);
         let top = f.loop_(BlockType::Empty);
-        let fresh = self.begin_fresh(f, has_yield(body));
+        let fresh = self.begin_fresh(f, self.resumes(&[body]));
         f.ins().local_get(counter).local_get(end);
         match sign {
             Some(true) => {
@@ -2736,31 +2736,8 @@ fn unbinds_ordered(program: &Program) -> BTreeSet<ModuleId> {
 /// Returns `true` if `pred` accepts a statement of `body`, directly or in a
 /// nested body, `false` otherwise.
 fn any_stmt(body: &[Stmt], pred: &impl Fn(&Stmt) -> bool) -> bool {
-    body.iter().any(|stmt| {
-        pred(stmt)
-            || match stmt {
-                // The lowering gives a `del` as a block.
-                Stmt::Bound { body, .. }
-                | Stmt::Example(body)
-                | Stmt::Expr(Expr::Block { stmts: body, .. }) => any_stmt(body, pred),
-                Stmt::Try {
-                    body,
-                    handler,
-                    else_,
-                    ..
-                } => any_stmt(body, pred) || any_stmt(handler, pred) || any_stmt(else_, pred),
-                Stmt::Finally { body, cleanup } => any_stmt(body, pred) || any_stmt(cleanup, pred),
-                Stmt::If { then, else_, .. }
-                | Stmt::While {
-                    body: then, else_, ..
-                }
-                | Stmt::ForRange {
-                    body: then, else_, ..
-                } => any_stmt(then, pred) || any_stmt(else_, pred),
-                Stmt::Switch { arms, .. } => arms.iter().any(|(_, arm)| any_stmt(arm, pred)),
-                _ => false,
-            }
-    })
+    body.iter()
+        .any(|stmt| pred(stmt) || stmt.bodies().into_iter().any(|body| any_stmt(body, pred)))
 }
 
 /// The rep of each variable of `vars` that lives in a cell.

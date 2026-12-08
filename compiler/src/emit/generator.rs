@@ -34,7 +34,7 @@ pub(super) struct Generator {
 }
 
 /// Returns `true` if `body` has a `yield`, `false` otherwise.
-pub(super) fn has_yield(body: &[Stmt]) -> bool {
+fn has_yield(body: &[Stmt]) -> bool {
     body.iter().any(|stmt| yields_of(stmt) > 0)
 }
 
@@ -43,26 +43,20 @@ fn yields_in(body: &[Stmt]) -> u32 {
     body.iter().map(yields_of).sum()
 }
 
-/// How many `yield`s `stmt` has. The program has no `yield` in the other
-/// statements with a body, such as a [`Stmt::Finally`].
+/// How many `yield`s `stmt` has.
 fn yields_of(stmt: &Stmt) -> u32 {
+    let inside: u32 = stmt.bodies().into_iter().map(yields_in).sum();
     match stmt {
         Stmt::Yield { .. } => 1,
-        Stmt::If { then, else_, .. }
-        | Stmt::While {
-            body: then, else_, ..
+        Stmt::If { .. }
+        | Stmt::While { .. }
+        | Stmt::ForRange { .. }
+        | Stmt::Try { .. }
+        | Stmt::Bound { .. } => inside,
+        _ => {
+            assert_eq!(inside, 0, "a yield where the code cannot go back");
+            0
         }
-        | Stmt::ForRange {
-            body: then, else_, ..
-        } => yields_in(then) + yields_in(else_),
-        Stmt::Try {
-            body,
-            handler,
-            else_,
-            ..
-        } => yields_in(body) + yields_in(handler) + yields_in(else_),
-        Stmt::Bound { body, .. } => yields_in(body),
-        _ => 0,
     }
 }
 
@@ -221,6 +215,12 @@ impl Emitter<'_> {
     /// function.
     fn generator(&self) -> Option<&Generator> {
         self.code.generator.as_ref()
+    }
+
+    /// Returns `true` if one of `bodies` has a `yield`, which the code may
+    /// go back to, `false` otherwise.
+    pub(super) fn resumes(&self, bodies: &[&[Stmt]]) -> bool {
+        self.generator().is_some() && bodies.iter().any(|body| has_yield(body))
     }
 
     /// Saves the locals, gives `value` and returns. The call that goes back
