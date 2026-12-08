@@ -234,25 +234,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         value: Expr,
         def: Option<(&SemanticModel, &ast::StmtFunctionDef)>,
     ) -> Result<Expr, Error> {
+        let numbers = def.is_some_and(|(model, def)| {
+            let shape = expr_shape(self.model(), call);
+            function_info(model, def).is_some_and(|info| Some(info.ret) != shape)
+        });
         let text = "the result of the call is not of the type of its overload".to_owned();
-        let site = self.site(call.range());
-        let shape = expr_shape(self.model(), call);
-        if value.rep() == Rep::Uniform
-            && let Some((model, def)) = def
-            && function_info(model, def).is_some_and(|info| Some(info.ret) != shape)
-            && let Some(numbers) = self.number_reps(shape)
-        {
-            return Ok(self.expect_numbers(value, numbers, text, site));
-        }
-        Ok(match self.narrowed(call, value)? {
-            Expr::Narrow { value, rep } => Expr::Expect {
-                value,
-                rep,
-                text,
-                site,
-            },
-            value => value,
-        })
+        self.expect_type((call, call.range()), value, text, numbers)
     }
 
     /// `call` of a value of a type of function, with an argument for each

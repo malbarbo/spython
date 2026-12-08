@@ -372,22 +372,27 @@ impl<'a> Lowering<'a, '_> {
         node: &N,
         load: Expr,
     ) -> Result<Expr, Error> {
-        let rep = load.rep();
+        let rep = self.narrowed_rep(node, load.rep());
+        Ok(if rep == load.rep() {
+            load
+        } else {
+            self.narrow(load, rep, self.site(node.range()))
+        })
+    }
+
+    /// The rep of what [`Self::narrowed`] gives for the read `node` of a
+    /// value of `rep`.
+    pub(super) fn narrowed_rep(&self, node: &impl HasType, rep: Rep) -> Rep {
         if !self.may_narrow(rep) {
-            return Ok(load);
+            return rep;
         }
-        let narrowed = match expr_shape(self.model(), node) {
+        match expr_shape(self.model(), node) {
             Some(Shape::None) => Rep::None,
             // A type without a rep, as the intersection `object & ~bool`
             // after a test that fails, or `Never`, leaves the value in the
             // rep of the variable, which holds it.
             shape => self.rep_of(shape).unwrap_or(rep),
-        };
-        Ok(if narrowed == rep {
-            load
-        } else {
-            self.narrow(load, narrowed, self.site(node.range()))
-        })
+        }
     }
 
     /// The site where the read of the global `name` raises `NameError`, and

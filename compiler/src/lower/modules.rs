@@ -917,21 +917,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Expr, Error> {
         let text =
             "the variable of the module has a value of another type than the checker gives it";
-        if value.rep() == Rep::Uniform
-            && let Some(numbers) = self.number_reps(expr_shape(self.model(), expr))
-        {
-            let site = self.site(expr.range());
-            return Ok(self.expect_numbers(value, numbers, text.to_owned(), site));
-        }
-        Ok(match self.narrowed(expr, value)? {
-            Expr::Narrow { value, rep } => Expr::Expect {
-                value,
-                rep,
-                text: text.to_owned(),
-                site: self.site(expr.range()),
-            },
-            value => value,
-        })
+        self.expect_type((expr, expr.range()), value, text.to_owned(), true)
     }
 
     /// The check that `module` has a value for `attr`.

@@ -2166,34 +2166,47 @@ impl<'a> Lowering<'a, '_> {
         what: &str,
         range: TextRange,
     ) -> Result<Expr, Error> {
-        let from = value.rep();
-        let text = format!("{what} changed after the test that narrowed its type");
+        let (from, rep) = (value.rep(), self.narrowed_rep(expr, value.rep()));
+        if rep == Rep::None {
+            return Ok(value);
+        }
+        // An object or `None` that the test narrows to an object of its
+        // class may be null.
+        if from.class().is_some() && from.class() == rep.class() {
+            return self.narrowed(expr, value);
+        }
         // A type of numbers keeps a uniform value, which the read tests, as
         // a call may have put a value of another type in the place.
-        if from == Rep::Uniform
-            && let Some(numbers) = self.number_reps(expr_shape(self.model(), expr))
+        let text = format!("{what} changed after the test that narrowed its type");
+        self.expect_type((expr, range), value, text, true)
+    }
+
+    /// `value`, the value of `node`, as a value of the type that the checker
+    /// gives to `node`, and a limit with `text` at `range` when it has
+    /// another type. A uniform value of a type of numbers gets a test only
+    /// when `numbers` is `true`.
+    pub(super) fn expect_type<N: HasType + Ranged>(
+        &self,
+        (node, range): (&N, TextRange),
+        value: Expr,
+        text: String,
+        numbers: bool,
+    ) -> Result<Expr, Error> {
+        let site = self.site(range);
+        if numbers
+            && value.rep() == Rep::Uniform
+            && let Some(numbers) = self.number_reps(expr_shape(self.model(), node))
         {
-            let site = self.site(range);
             return Ok(self.expect_numbers(value, numbers, text, site));
         }
-        Ok(match self.narrowed(expr, value)? {
-            Expr::Narrow {
+        Ok(match self.narrowed(node, value)? {
+            Expr::Narrow { value, rep } => Expr::Expect {
                 value,
-                rep: Rep::None,
-            } => *value,
-            // An object or `None` that the test narrows to an object of its
-            // class may be null.
-            Expr::Narrow { value, rep }
-                if !(from.class().is_some() && from.class() == rep.class()) =>
-            {
-                Expr::Expect {
-                    value,
-                    rep,
-                    text,
-                    site: self.site(range),
-                }
-            }
-            narrowed => narrowed,
+                rep,
+                text,
+                site,
+            },
+            value => value,
         })
     }
 
