@@ -7,6 +7,7 @@ use ty_python_semantic::types::lowering::{
     Shape, expr_shape, is_definitely_bound, is_implicit_global,
 };
 
+use super::class::load_global;
 use super::flow::named_target;
 use super::name_error::may_suggest;
 use super::private::mangled;
@@ -165,10 +166,47 @@ impl<'a> Lowering<'a, '_> {
         Some((var, self.vars.borrow().get(var).rep))
     }
 
+    /// Returns `true` if the code reads the names of the class, in its body,
+    /// `false` otherwise. In a comprehension, only the first iterable does.
+    fn reads_class_names(&self) -> bool {
+        self.scope.borrow().as_ref().is_some_and(|scope| {
+            scope.class.is_some() && !scope.comprehension.open.iter().any(|open| open.started)
+        })
+    }
+
+    /// The global of the attribute that `name` reads in the body of its
+    /// class, with its rep.
+    fn body_attribute_var(&self, name: &str) -> Option<(VarId, Rep)> {
+        if !self.reads_class_names() {
+            return None;
+        }
+        let scope = self.scope.borrow();
+        let mut names = scope.as_ref()?.namespace.iter().rev();
+        names.find(|bound| bound.name == name)?.value
+    }
+
+    /// Refuses `name` when it reads a name of the class in its body that is
+    /// not an attribute, such as a method.
+    fn refuse_class_name(&self, name: &ast::ExprName) -> Result<(), Error> {
+        let scope = self.scope.borrow();
+        if self.reads_class_names()
+            && let Some(scope) = scope.as_ref()
+            && (scope.namespace.iter()).any(|bound| bound.name == name.id.as_str())
+        {
+            return Err(unsupported(
+                name,
+                "a read of a name of the class in its body",
+            ));
+        }
+        Ok(())
+    }
+
     /// Returns `true` if `name` reads a comprehension variable, a local of
-    /// the function, or a capture, `false` if it reads a global.
+    /// the function, a capture, or an attribute in the body of its class,
+    /// `false` if it reads a global.
     pub(super) fn binds_locally(&self, name: &str) -> bool {
         self.comprehension_var(name).is_some()
+            || self.body_attribute_var(name).is_some()
             || self.captures(name)
             || self
                 .scope
@@ -206,6 +244,12 @@ impl<'a> Lowering<'a, '_> {
             };
             return self.narrowed(name, load);
         }
+        // No other code has the class before its body ends, so the value
+        // stays as the body left it.
+        if let Some((var, rep)) = self.body_attribute_var(id) {
+            return self.narrowed(name, load_global(var, rep));
+        }
+        self.refuse_class_name(name)?;
         if self.local_import(id).is_some() {
             self.refuse_type(name)?;
             let value = self.imported_value(name)?;
@@ -410,19 +454,7 @@ impl<'a> Lowering<'a, '_> {
         if self.scope.borrow().is_none() && !unbound && is_definitely_bound(self.model(), name) {
             return Ok(None);
         }
-        // A name of the namespace of a class hides the global of the name in
-        // the body of the class.
-        if self.scope.borrow().as_ref().is_some_and(|scope| {
-            scope
-                .namespace
-                .iter()
-                .any(|bound| *bound == name.id.as_str())
-        }) {
-            return Err(unsupported(
-                name,
-                "a read of a name of the class in its body",
-            ));
-        }
+        self.refuse_class_name(name)?;
         // The body of a class runs once, at the `class` statement, and the
         // checker does not tell which names of the module have a value there.
         let class = self.scope.borrow().as_ref().and_then(|scope| scope.class);
@@ -442,7 +474,7 @@ impl<'a> Lowering<'a, '_> {
             && scope
                 .namespace
                 .iter()
-                .any(|bound| may_suggest(name.id.as_str(), &mangled(&scope.name, bound)))
+                .any(|bound| may_suggest(name.id.as_str(), &mangled(&scope.name, &bound.name)))
         {
             return Err(unsupported(name, "a name near a name of the class"));
         }

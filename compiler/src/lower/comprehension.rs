@@ -148,7 +148,11 @@ impl<'a> Lowering<'a, '_> {
         let mut stmts: Vec<Stmt> = (cells.iter()).map(|var| Stmt::NewCell(var.place)).collect();
         self.with_comprehension(|comp| {
             let outer = comp.vars.len();
-            comp.open.push(OpenComprehension { outer, cells });
+            comp.open.push(OpenComprehension {
+                started: false,
+                outer,
+                cells,
+            });
         });
         let loops = self.clauses(generators, body);
         self.with_comprehension(|comp| {
@@ -241,6 +245,11 @@ impl<'a> Lowering<'a, '_> {
         rest: &[ast::Comprehension],
         body: &mut dyn FnMut() -> Result<Vec<Stmt>, Error>,
     ) -> Result<Vec<Stmt>, Error> {
+        self.with_comprehension(|comp| {
+            if let Some(open) = comp.open.last_mut() {
+                open.started = true;
+            }
+        });
         let tests = (clause.ifs.iter())
             .map(|test| self.truth_of(test))
             .collect::<Result<Vec<_>, _>>()?;

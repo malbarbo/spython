@@ -852,6 +852,162 @@ fn an_attribute_without_an_annotation_has_the_type_of_its_value() {
     );
 }
 
+/// The body of a class reads the attributes that it has assigned, and a
+/// name that it has not assigned yet is the one of the module.
+#[test]
+fn the_body_of_a_class_reads_its_attributes() {
+    same_as_cpython(
+        "the_body_of_a_class_reads_its_attributes",
+        indoc! {"
+            import math
+            from math import pi
+            from typing import Callable
+
+            class Ponto:
+                def __init__(self, x: int) -> None:
+                    self.x = x
+
+                def dobro(self) -> int:
+                    return self.x * 2
+
+            def f(x: int) -> str:
+                return 'f' + str(x)
+
+            x = 'modulo'
+
+            class C:
+                y: str = x
+                x: int = 10
+                z: int = x + 1
+                x: int = x * 2
+                w: list[int] = [x, z]
+                v: dict[str, list[int]] = {'w': w}
+                p: float = pi
+                pi: int = 3
+                q: int = pi
+                raio: float = math.pi
+                f: str = f(x)
+                g: str = f + '!'
+                len: int = len('abc')
+                n: int = len + 1
+                math: Ponto = Ponto(5)
+                a: int = math.x
+                dobro: Callable[[], int] = math.dobro
+                b: int = dobro()
+                K: type[Ponto] = Ponto
+                k: int = K(7).x
+                e: bool = isinstance(math, K)
+
+                def m(self, a: int = x, b: list[int] = w) -> int:
+                    b.append(a)
+                    return a
+
+            class D(C):
+                h: str = x
+                x: int = 1
+                i: int = x
+
+            print(C.y, C.x, C.z, C.p, C.q, C.raio, C.f, C.g, C.len, C.n)
+            print(C.a, C.b, C.k, C.e, C().m(), C.w, C.v['w'] is C.w)
+            print(D.h, D.i, x, pi)
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_reads_an_attribute_of_a_union",
+        indoc! {"
+            def f(n: int) -> int | str | None:
+                return n if n > 1 else 's' if n else None
+
+            class C:
+                a: int | str | None = f(2)
+                b: int | str | None = a
+                c: int | str = 3
+                d: int = c + 1
+                c: int | str = 's'
+                e: str = c + 't'
+                g: float = 1
+                h: float = g
+                i: int | None = len(a) if isinstance(a, str) else a
+                j: int = d // (len(str(d)) - 1)
+
+            print(C.a)
+        "},
+    );
+}
+
+/// Only the first iterable of a comprehension reads the names of the class.
+#[test]
+fn a_comprehension_in_the_body_of_a_class_reads_the_module() {
+    same_as_cpython(
+        "a_comprehension_in_the_body_of_a_class_reads_the_module",
+        indoc! {"
+            x = 100
+            xs = [7]
+
+            class C:
+                x = 1
+                xs: list[int] = [x, 2]
+                a: list[int] = [x + i for i in xs]
+                b: list[int] = [j for j in [i for i in xs]]
+                c: list[int] = [j for i in xs for j in xs]
+                d: list[list[int]] = [[j for j in xs] for i in xs]
+                e: dict[int, int] = {i: x for i in range(x)}
+                f: set[int] = {i for i in range(x + 1) if i < x}
+                g: list[int] = [x for x in xs]
+                h: int = x
+                i: list[int] = [x for () in [()]]
+
+                def len(self) -> int:
+                    return 1
+
+                j: list[int] = [len(xs) for _ in xs]
+
+            print(C.a, C.b, C.c, C.d, C.e, C.f, C.g, C.h, C.i, C.j)
+        "},
+    );
+    same_as_cpython(
+        "a_comprehension_in_the_body_of_a_class_finds_no_name",
+        indoc! {"
+            class C:
+                valor = 1
+                a: list[int] = [valor for _ in range(2)]  # ty: ignore[unresolved-reference]
+
+            valor = 2
+        "},
+    );
+}
+
+/// The name of a method gives the function, and the one of a field of a
+/// dataclass may give the object of `field(...)`.
+#[test]
+fn the_body_of_a_class_that_reads_another_name_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            class C:
+                @staticmethod
+                def f() -> int:
+                    return 1
+
+                x: int = f()
+        "}),
+        "a read of a name of the class in its body"
+    );
+    assert_eq!(
+        unsupported(indoc! {"
+            x = 1
+
+            class C:
+                x: int = 2
+
+                def x(self) -> int:  # ty: ignore
+                    return 1
+
+                y: object = x
+        "}),
+        "a read of a name of the class in its body"
+    );
+}
+
 /// An assignment to an attribute of the class through an object gives the
 /// object an attribute of its own, which hides the one of the class.
 #[test]

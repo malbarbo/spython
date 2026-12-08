@@ -1218,8 +1218,9 @@ struct Scope {
     expression: bool,
     vars: Locals,
     /// The names that the namespace of the class has, in the body of a
-    /// class, where the scope has no variables.
-    namespace: Vec<String>,
+    /// class, where the scope has no variables. The last one of a name is
+    /// the one that the body reads.
+    namespace: Vec<ClassName>,
     /// What each name that an import of the function binds stands for. The
     /// name has a variable of `bool` whose value no code reads, which tells
     /// whether the import ran. A name that takes the value of a variable of
@@ -1247,6 +1248,23 @@ struct Scope {
     items: Option<Items>,
     /// The reps of a function with `yield`.
     yields: Option<Yields>,
+}
+
+/// A name of the namespace of a class.
+struct ClassName {
+    name: String,
+    /// The global that holds the value of the name, with its rep, and `None`
+    /// for a name that the body of the class may not read.
+    value: Option<(VarId, Rep)>,
+}
+
+impl ClassName {
+    fn unread(name: &str) -> ClassName {
+        ClassName {
+            name: name.to_owned(),
+            value: None,
+        }
+    }
 }
 
 /// The file and the range of the `def` of a function with `*args`, with the
@@ -1283,6 +1301,8 @@ struct Comprehension {
 }
 
 struct OpenComprehension {
+    /// Whether the code is past the first iterable.
+    started: bool,
     /// The number of names that the comprehensions around this one bind.
     outer: usize,
     /// The variables in a cell. They go to [`Comprehension::vars`] after

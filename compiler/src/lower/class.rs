@@ -36,8 +36,9 @@ use super::resolve::Named;
 use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;
 use super::{
-    Comprehension, Fill, HashSet, Held, Imported, Locals, Lowering, ParamKind, Scope, Sig, TypeArg,
-    Unit, bound_param, fill, func_params, params_of, private, read, read_held, unsupported,
+    ClassName, Comprehension, Fill, HashSet, Held, Imported, Locals, Lowering, ParamKind, Scope,
+    Sig, TypeArg, Unit, bound_param, fill, func_params, params_of, private, read, read_held,
+    unsupported,
 };
 use crate::Error;
 use crate::cpython::dataclasses::{
@@ -2788,17 +2789,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 declared.attributes.clone(),
             )
         };
-        let mut namespace: Vec<String> = CLASS_NAMESPACE.map(str::to_owned).into();
+        let mut namespace: Vec<ClassName> = CLASS_NAMESPACE.map(ClassName::unread).into();
         if kind == Kind::Enum {
-            namespace.push("_generate_next_value_".to_owned());
+            namespace.push(ClassName::unread("_generate_next_value_"));
         }
         if def.body.iter().any(ast::Stmt::is_ann_assign_stmt) {
-            namespace.push("__annotations__".to_owned());
+            namespace.push(ClassName::unread("__annotations__"));
         }
         if def.body.first().is_some_and(
             |stmt| matches!(stmt, ast::Stmt::Expr(e) if e.value.is_string_literal_expr()),
         ) {
-            namespace.push("__doc__".to_owned());
+            namespace.push(ClassName::unread("__doc__"));
         }
         *self.scope.borrow_mut() = Some(Scope {
             params: 0,
@@ -2905,7 +2906,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                             .find(|attribute| name.id == attribute.name) =>
                 {
                     body.push(self.class_default(
-                        def,
+                        class,
                         &node.value,
                         &attribute.name,
                         attribute.rep,
@@ -2916,12 +2917,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 // A member of an `Enum` joins the namespace.
                 ast::Stmt::Assign(member) => {
                     if let [ast::Expr::Name(name)] = &*member.targets {
-                        self.scope
-                            .borrow_mut()
-                            .as_mut()
-                            .expect("the scope of the class body")
-                            .namespace
-                            .push(name.id.to_string());
+                        self.add_class_name(ClassName::unread(&name.id));
                     }
                 }
                 ast::Stmt::AnnAssign(node)
@@ -2933,7 +2929,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         }) =>
                 {
                     body.push(self.class_default(
-                        def,
+                        class,
                         value,
                         &attribute.name,
                         attribute.rep,
@@ -2961,7 +2957,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     let (name, rep, var) = init_var.expect("an InitVar of the class");
                     if let (Some(value), Some(var)) = (node.value.as_deref(), var) {
                         // The decorator takes any default of an `InitVar`.
-                        body.push(self.class_default(def, value, &name, rep, var, None)?);
+                        body.push(self.class_default(class, value, &name, rep, var, None)?);
                     }
                 }
                 ast::Stmt::AnnAssign(node) => {
@@ -2979,7 +2975,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     };
                     if let (Some(value), Some(var)) = (value, var) {
                         body.push(self.class_default(
-                            def,
+                            class,
                             value,
                             name,
                             *rep,
@@ -2994,12 +2990,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         .expect("a method of the class")
                         .func();
                     body.extend(self.default_values(method, func)?);
-                    self.scope
-                        .borrow_mut()
-                        .as_mut()
-                        .expect("the scope of the class body")
-                        .namespace
-                        .push(method.name.to_string());
+                    self.add_class_name(ClassName::unread(&method.name));
                 }
                 _ => {}
             }
@@ -3007,24 +2998,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok((body, mutable))
     }
 
-    /// The assignment of `value`, the default of the field `name` of `def`
+    /// The assignment of `value`, the default of the field `name` of `class`
     /// or the value of its attribute `name`, to `var`, which holds values
     /// of `rep`. For a field, `mutable` gets the raise of the decorator of
     /// a dataclass when the default is the first that is an object without
     /// a hash. An attribute has `None`, since the decorator skips it.
     fn class_default(
         &self,
-        def: &ast::StmtClassDef,
+        class: ClassId,
         value: &ast::Expr,
         name: &str,
         rep: Rep,
         var: VarId,
         mutable: Option<&mut Option<Stmt>>,
     ) -> Result<Stmt, Error> {
+        let def = self.classes.borrow().get(class).def();
         let lowered = self.expr(value)?;
         // A `NamedTuple` takes any default.
         let Some(mutable) = mutable.filter(|_| self.dataclass(def).is_some()) else {
-            return self.assign_default(value, lowered, name, rep, var);
+            return self.assign_default(class, (value, lowered), name, rep, var);
         };
         let unhashable = match lowered.rep() {
             // CPython raises for the first default without a hash, and
@@ -3089,15 +3081,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
             };
             *mutable = Some(self.raise_stmt(Class::ValueError, Some(text), site));
         }
-        self.assign_default(value, lowered, name, rep, var)
+        self.assign_default(class, (value, lowered), name, rep, var)
     }
 
     /// The assignment of `lowered`, the value of `value`, to `var`, which
-    /// holds values of `rep` for the name `name` of the class body.
+    /// holds values of `rep` for the name `name` of the body of `class`.
     fn assign_default(
         &self,
-        value: &ast::Expr,
-        lowered: Expr,
+        class: ClassId,
+        (value, lowered): (&ast::Expr, Expr),
         name: &str,
         rep: Rep,
         var: VarId,
@@ -3105,16 +3097,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let lowered = self
             .coerce(lowered, rep)
             .ok_or_else(|| unsupported(value, "a default of this type"))?;
-        self.scope
-            .borrow_mut()
-            .as_mut()
-            .expect("the scope of the class body")
-            .namespace
-            .push(name.to_owned());
+        // In the body of a dataclass, the name may give the object of
+        // `field(...)`, which the compiler does not have.
+        let plain = self.classes.borrow().get(class).kind == Kind::Plain;
+        self.add_class_name(ClassName {
+            name: name.to_owned(),
+            value: plain.then_some((var, rep)),
+        });
         Ok(Stmt::Assign {
             targets: vec![Place::Global(var)],
             value: lowered,
         })
+    }
+
+    /// Adds `name` to the namespace of the class whose body the lowering is
+    /// in.
+    fn add_class_name(&self, name: ClassName) {
+        let mut scope = self.scope.borrow_mut();
+        let scope = scope.as_mut().expect("the scope of the class body");
+        scope.namespace.push(name);
     }
 
     /// Returns `true` if a value of `shape` may be a list or another object
