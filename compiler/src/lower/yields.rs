@@ -385,12 +385,7 @@ impl Lowering<'_, '_> {
             return None;
         }
         let class = self.prelude_class_named("iterators", "Generator");
-        let classes = self.classes.borrow();
-        let fields = &classes.get(class).fields;
-        let field = |name: &str| {
-            let place = fields.iter().position(|(field, _)| field == name);
-            u32::try_from(place.expect("a field of Generator")).expect("few fields")
-        };
+        let field = |name| self.named_field(class, name).0;
         Some(GeneratorClass {
             class,
             state: field("state"),
