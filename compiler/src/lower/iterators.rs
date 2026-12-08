@@ -194,17 +194,19 @@ impl<'a> Lowering<'a, '_> {
         value: Expr,
         site: Site,
     ) -> Result<Expr, Error> {
-        if !twice || !self.has_program_iterator() {
+        if !twice || !self.program_iterators.get() {
             return self.iter_from(iter, value, site);
         }
         let it = self.iter_value(iter, value, site)?;
         self.iter_again(iter, it, site)
     }
 
-    /// Returns `true` if a class of the program has a `__next__`, `false`
-    /// otherwise.
-    fn has_program_iterator(&self) -> bool {
-        (self.all_classes()).any(|class| self.program_method(class, "__next__").is_some())
+    /// Sets [`Self::program_iterators`] after the program declared its
+    /// classes.
+    pub(super) fn find_program_iterators(&self) {
+        let found =
+            (self.all_classes()).any(|class| self.program_method(class, "__next__").is_some());
+        self.program_iterators.set(found);
     }
 
     /// The first `iter` of the first iterable of a generator expression,
@@ -216,7 +218,7 @@ impl<'a> Lowering<'a, '_> {
         value: Expr,
         site: Site,
     ) -> Result<Expr, Error> {
-        let program = self.has_program_iterator();
+        let program = self.program_iterators.get();
         let first = |value| match program {
             true => self.iter_value(iter, value, site),
             false => self.iter_from(iter, value, site),

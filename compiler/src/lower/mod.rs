@@ -197,8 +197,10 @@ fn lower_program(
         reads_classes: Cell::new(false),
         program_node: Cell::new(None),
         generators: Cell::new(false),
+        program_iterators: Cell::new(false),
     };
     lowering.declare_program()?;
+    lowering.find_program_iterators();
     lowering.declare_loads();
     let mut raising = lowering.emitted_exceptions()?;
     let body = lowering.body(unit.suite)?;
@@ -770,6 +772,8 @@ struct Lowering<'a, 'db> {
     program_node: Cell<Option<(&'a Unit<'a, 'db>, TextRange)>>,
     /// Whether the program has a function with `yield`.
     generators: Cell<bool>,
+    /// `true` when a class of the program has a `__next__`.
+    program_iterators: Cell<bool>,
 }
 
 /// The names that the code of a module of the program binds.
