@@ -4,7 +4,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{same_as_cpython, unsupported, unsupported_at};
+use super::{run, same_as_cpython, unsupported, unsupported_at};
 
 #[test]
 fn the_name_of_a_function_is_a_value() {
@@ -1159,4 +1159,52 @@ fn a_method_of_str_as_a_value_in_these_forms_is_unsupported() {
         "};
         assert_eq!(unsupported_at(&source), (what.to_owned(), at), "{body}");
     }
+}
+
+#[test]
+fn a_captured_variable_that_changes_after_the_test_of_its_type_stops() {
+    same_as_cpython(
+        "a_captured_variable_changes_after_the_test",
+        indoc! {"
+            class P:
+                def __init__(self, x: int) -> None:
+                    self.x = x
+
+
+            def f(vs: list[int | None], ps: list[P | None]) -> None:
+                fs = [lambda: 0]
+                for v in vs:
+                    if v is not None:
+                        fs.append(lambda: v + 1)
+                for p in ps:
+                    if p is not None:
+                        fs.append(lambda: p.x)
+                print([f() for f in fs])
+
+
+            f([1, 2], [P(1), P(2)])
+            f([1, 2], [P(1), None])
+        "},
+    );
+    let output = run(
+        "a_captured_variable_of_another_type_stops",
+        indoc! {"
+            def f(vs: list[int | None]) -> None:
+                fs = [lambda: 0]
+                for v in vs:
+                    if v is not None:
+                        fs.append(lambda: v + 1)
+                print([f() for f in fs])
+
+
+            try:
+                f([1, None])
+            except TypeError:
+                print('caught')
+        "},
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let end = "spython: the variable changed after the test that narrowed its type\n";
+    assert!(stderr.ends_with(end), "{stderr}");
 }

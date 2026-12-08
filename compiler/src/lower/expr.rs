@@ -2198,6 +2198,18 @@ impl<'a> Lowering<'a, '_> {
         what: &str,
         range: TextRange,
     ) -> Result<Expr, Error> {
+        self.narrowed_or(expr, value, (Class::TypeError, what), range)
+    }
+
+    /// [`Self::narrowed_place`] with the class of the exception of a value
+    /// of another type.
+    pub(super) fn narrowed_or<N: HasType + Ranged>(
+        &self,
+        expr: &N,
+        value: Expr,
+        (class, what): (Class, &str),
+        range: TextRange,
+    ) -> Result<Expr, Error> {
         let from = value.rep();
         let text = format!("{what} changed after the test that narrowed its type");
         // A type of numbers keeps a uniform value, which the read tests, as
@@ -2206,7 +2218,7 @@ impl<'a> Lowering<'a, '_> {
             && let Some(numbers) = self.number_reps(expr_shape(self.model(), expr))
         {
             let site = self.site(range);
-            return Ok(self.expect_numbers(value, numbers, (Class::TypeError, text), site));
+            return Ok(self.expect_numbers(value, numbers, (class, text), site));
         }
         Ok(match self.narrowed(expr, value)? {
             Expr::Narrow {
@@ -2221,7 +2233,7 @@ impl<'a> Lowering<'a, '_> {
                 Expr::Expect {
                     value,
                     rep,
-                    class: Class::TypeError,
+                    class,
                     text,
                     site: self.site(range),
                 }

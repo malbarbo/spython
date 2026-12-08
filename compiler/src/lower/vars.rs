@@ -209,7 +209,7 @@ impl<'a> Lowering<'a, '_> {
             return Ok(value.expect("a name of an import"));
         }
         if let Some(capture) = self.captured(name)? {
-            return self.narrowed(name, capture);
+            return Ok(capture);
         }
         // `cls` in the copy of a `classmethod` for a class is the class.
         if let Some(class) = self.class_of_cls(name) {

@@ -15,6 +15,7 @@ use super::{
     unsupported,
 };
 use crate::Error;
+use crate::cpython::Class;
 use crate::ir::{
     Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncType, FuncTypeId,
     Place, Rep, Site, Stmt, Undefined, ValueKind, Var, VarId,
@@ -316,7 +317,8 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The read `name` of a variable that the function that the lowering
-    /// is in captures, and `None` for a name that it does not capture.
+    /// is in captures, and `None` for a name that it does not capture. The
+    /// variable in a cell may change after the test that narrowed its type.
     pub(super) fn captured(&self, name: &ast::ExprName) -> Result<Option<Expr>, Error> {
         let id = name.id.as_str();
         let found = (self.scope.borrow().as_ref()).and_then(|scope| {
@@ -326,11 +328,19 @@ impl<'a> Lowering<'a, '_> {
         let Some((index, capture)) = found else {
             return Ok(None);
         };
-        Ok(Some(Expr::Capture {
+        let read = Expr::Capture {
             index,
             rep: capture.rep,
             check: self.capture_check(name, &capture)?,
-        }))
+        };
+        let read = match capture.cell {
+            true => {
+                let error = (Class::Limit, "the variable");
+                self.narrowed_or(name, read, error, name.range())?
+            }
+            false => self.narrowed(name, read)?,
+        };
+        Ok(Some(read))
     }
 
     /// The site where `name`, the read of `capture`, raises `NameError`, and
