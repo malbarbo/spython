@@ -1346,6 +1346,31 @@ fn dict_of_items_that_are_not_pairs_is_unsupported() {
     }
 }
 
+/// An `Iterator` is never a `dict`, also in a program that has one.
+#[test]
+fn dict_and_update_take_an_iterator_of_pairs() {
+    same_as_cpython(
+        "dict_and_update_take_an_iterator_of_pairs",
+        indoc! {"
+            from typing import Iterator
+
+
+            def pairs(n: int) -> Iterator[tuple[int, str]]:
+                for i in range(n):
+                    yield i, str(i)
+
+
+            def f(d: dict[int, str], it: Iterator[tuple[int, str]]) -> None:
+                d.update(it)
+                print(d, dict(it), dict(pairs(2)))
+
+
+            f({1: 'a'}, pairs(3))
+            f({1: 'a'}, zip([5, 6], ['b', 'c']))
+        "},
+    );
+}
+
 /// CPython takes an object with `keys` as a mapping.
 #[test]
 fn dict_of_an_object_with_keys_is_unsupported() {

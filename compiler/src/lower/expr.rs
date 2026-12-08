@@ -1651,10 +1651,13 @@ impl<'a> Lowering<'a, '_> {
             return Ok((stmts, value));
         }
         let shape = expr_shape(self.model(), arg);
-        let classes = match value.rep() {
+        let mut classes = match value.rep() {
             Rep::Object(class) => self.descendants(class),
             _ => self.classes_in(shape.clone()),
         };
+        if (self.structure(arg)).is_some_and(|structure| structure.kind == Kind::Iterator) {
+            classes.retain(|class| self.program_method(*class, "__next__").is_some());
+        }
         let dict = |class: &ClassId| self.is_copy(*class, "dict", "Dict");
         if classes.iter().any(dict) {
             return Err(unsupported(arg, "a dict of a mapping of this type"));
