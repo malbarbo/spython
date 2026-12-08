@@ -1972,9 +1972,17 @@ impl Expr {
 }
 
 /// A pass over the IR. [`Stmt::walk`] and [`Expr::walk`] take it to each
-/// statement and each expression right inside one, and the default of
-/// each method goes on inside.
+/// statement, each expression and each variable right inside one. The
+/// default of the methods of a statement and of an expression goes on
+/// inside.
 pub(crate) trait Visit {
+    /// A read of the variable of `place`, or a capture of its cell.
+    fn read(&mut self, _place: Place) {}
+
+    /// A change of the variable of `place`, which gets a value or a cell,
+    /// or loses its value.
+    fn write(&mut self, _place: Place) {}
+
     fn stmt(&mut self, stmt: &mut Stmt) {
         stmt.walk(self);
     }
@@ -1991,15 +1999,22 @@ pub(crate) trait Visit {
 }
 
 impl Stmt {
-    /// Takes `v` to each statement and each expression right inside
-    /// `self`.
+    /// Takes `v` to each statement, each expression and each variable right
+    /// inside `self`.
     pub fn walk<V: Visit + ?Sized>(&mut self, v: &mut V) {
         match self {
-            Stmt::Expr(value)
-            | Stmt::Yield { value, .. }
-            | Stmt::Exit(value)
-            | Stmt::Assign { value, .. }
-            | Stmt::Spread { value, .. } => v.expr(value),
+            Stmt::Expr(value) | Stmt::Yield { value, .. } | Stmt::Exit(value) => v.expr(value),
+            Stmt::Assign { targets, value } | Stmt::Spread { targets, value, .. } => {
+                v.expr(value);
+                for target in targets {
+                    v.write(*target);
+                }
+            }
+            Stmt::Copy { from, to } => {
+                v.read(Place::Global(*from));
+                v.write(*to);
+            }
+            Stmt::Unbind(place) | Stmt::NewCell(place) => v.write(*place),
             Stmt::Return(value) => {
                 if let Some(value) = value {
                     v.expr(value);
@@ -2022,6 +2037,7 @@ impl Stmt {
                 v.body(else_);
             }
             Stmt::ForRange {
+                var,
                 start,
                 stop,
                 step,
@@ -2032,10 +2048,15 @@ impl Stmt {
                 v.expr(start);
                 v.expr(stop);
                 v.expr(step);
+                v.write(*var);
                 v.body(body);
                 v.body(else_);
             }
-            Stmt::Example(body) | Stmt::Bound { body, .. } => v.body(body),
+            Stmt::Example(body) => v.body(body),
+            Stmt::Bound { place, body, .. } => {
+                v.body(body);
+                v.write(*place);
+            }
             Stmt::Finally { body, cleanup } => {
                 v.body(body);
                 v.body(cleanup);
@@ -2075,15 +2096,12 @@ impl Stmt {
                 v.expr(exception);
                 v.expr(value);
             }
-            Stmt::Copy { .. }
-            | Stmt::Def(_)
+            Stmt::Def(_)
             | Stmt::Import(_)
             | Stmt::AddDepth(_)
             | Stmt::Class(_)
             | Stmt::Break
             | Stmt::Continue
-            | Stmt::Unbind(_)
-            | Stmt::NewCell(_)
             | Stmt::Reraise
             | Stmt::Unreachable => {}
         }
@@ -2091,8 +2109,8 @@ impl Stmt {
 }
 
 impl Expr {
-    /// Takes `v` to each statement and each expression right inside
-    /// `self`.
+    /// Takes `v` to each statement, each expression and each variable right
+    /// inside `self`.
     pub fn walk<V: Visit + ?Sized>(&mut self, v: &mut V) {
         match self {
             Expr::Str(_)
@@ -2105,7 +2123,6 @@ impl Expr {
             | Expr::BoundGlobals(_)
             | Expr::None
             | Expr::NotImplemented
-            | Expr::Load { .. }
             | Expr::Capture { .. }
             | Expr::Empty(_)
             | Expr::Caught(_)
@@ -2121,6 +2138,7 @@ impl Expr {
             | Expr::ChainLeft(_)
             | Expr::ChainRight(_)
             | Expr::Flush(_) => {}
+            Expr::Load { place, .. } => v.read(*place),
             Expr::Widen { value, .. }
             | Expr::Narrow { value, .. }
             | Expr::IsNone(value)
@@ -2308,8 +2326,10 @@ impl Expr {
                     v.expr(value);
                 }
                 for captured in captures.iter_mut().flatten() {
-                    if let Captured::Value(value) = captured {
-                        v.expr(value);
+                    match captured {
+                        Captured::Value(value) => v.expr(value),
+                        Captured::Cell(place) => v.read(*place),
+                        Captured::Outer(_) => {}
                     }
                 }
             }

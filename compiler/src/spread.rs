@@ -494,31 +494,25 @@ impl Uses<'_> {
 }
 
 impl Visit for Uses<'_> {
+    fn read(&mut self, place: Place) {
+        self.drop(place);
+    }
+
+    fn write(&mut self, place: Place) {
+        self.drop(place);
+    }
+
     fn stmt(&mut self, stmt: &mut Stmt) {
-        match stmt {
-            Stmt::Assign { targets, value } => match targets.as_slice() {
-                [place] => {
-                    let var = in_scope(self.local, *place).and_then(|i| self.vars.get_mut(i));
-                    if let Some(Some(candidate)) = var {
-                        let given = self.given.of(value);
-                        match given.filter(|given| given.class == candidate.given.class) {
-                            Some(given) => candidate.given = meet(&candidate.given, &given),
-                            None => self.drop(*place),
-                        }
-                    }
-                }
-                places => {
-                    for place in places.iter().copied() {
-                        self.drop(place);
-                    }
-                }
-            },
-            Stmt::Copy { from, to } => {
-                self.drop(Place::Global(*from));
-                self.drop(*to);
-            }
-            Stmt::ForRange { var, .. } => self.drop(*var),
-            _ => {}
+        if let Stmt::Assign { targets, value } = stmt
+            && let [place] = targets.as_slice()
+            && let Some(i) = in_scope(self.local, *place)
+            && let Some(Some(candidate)) = self.vars.get_mut(i)
+            && let Some(given) = self.given.of(value)
+            && given.class == candidate.given.class
+        {
+            candidate.given = meet(&candidate.given, &given);
+            self.expr(value);
+            return;
         }
         stmt.walk(self);
     }
@@ -534,10 +528,7 @@ impl Visit for Uses<'_> {
             }
             return;
         }
-        match expr {
-            Expr::Load { place, .. } => self.drop(*place),
-            _ => expr.walk(self),
-        }
+        expr.walk(self);
     }
 }
 
@@ -569,7 +560,7 @@ impl Rewrite {
     /// Changes `expr`, a read of a field of a tuple that [`Split`] holds,
     /// into a read of the variable of the field, and gives the slots of
     /// the tuple that `expr` reads when it is a tuple that spreads.
-    fn read(&self, expr: &mut Expr) -> Option<&[Slot]> {
+    fn read_field(&self, expr: &mut Expr) -> Option<&[Slot]> {
         let Expr::Field {
             object, field, rep, ..
         } = expr
@@ -579,7 +570,7 @@ impl Rewrite {
                 _ => None,
             };
         };
-        let slots = self.read(object)?;
+        let slots = self.read_field(object)?;
         match slots.get(*field as usize).expect("a field of the tuple") {
             Slot::Fields(slots) => Some(slots),
             Slot::Var(var) => {
@@ -616,7 +607,7 @@ impl Visit for Rewrite {
         if let Some(place) = field_root(expr)
             && self.split(place).is_some()
         {
-            let rest = self.read(expr);
+            let rest = self.read_field(expr);
             debug_assert!(rest.is_none(), "a read of a field that spreads");
             return;
         }

@@ -1,6 +1,6 @@
 //! The pass over the IR that finds the variables that each `yield` saves.
 
-use crate::ir::{Expr, Func, Place, Program, Stmt, VarId, Visit};
+use crate::ir::{Func, Place, Program, Stmt, VarId, Visit};
 
 /// Fills the variables of each [`Stmt::Yield`]. A parameter and a variable
 /// that the program names, or whose flag it reads, go in every `yield`. The
@@ -123,6 +123,14 @@ impl Uses {
 }
 
 impl Visit for Uses {
+    fn read(&mut self, place: Place) {
+        self.use_(place);
+    }
+
+    fn write(&mut self, place: Place) {
+        self.use_(place);
+    }
+
     fn stmt(&mut self, stmt: &mut Stmt) {
         self.place += 1;
         match stmt {
@@ -146,7 +154,7 @@ impl Visit for Uses {
                     self.expr(value);
                 }
                 self.loop_(|this| {
-                    this.use_(*var);
+                    this.write(*var);
                     this.body(body);
                 });
                 self.body(else_);
@@ -156,29 +164,8 @@ impl Visit for Uses {
                 self.place += 1;
                 self.yields.push(self.place);
             }
-            _ => {
-                stmt.walk(self);
-                match stmt {
-                    Stmt::Assign { targets, .. } | Stmt::Spread { targets, .. } => {
-                        for target in targets {
-                            self.use_(*target);
-                        }
-                    }
-                    Stmt::Copy { to: place, .. }
-                    | Stmt::Bound { place, .. }
-                    | Stmt::Unbind(place)
-                    | Stmt::NewCell(place) => self.use_(*place),
-                    _ => {}
-                }
-            }
+            _ => stmt.walk(self),
         }
-    }
-
-    fn expr(&mut self, expr: &mut Expr) {
-        if let Expr::Load { place, .. } = expr {
-            self.use_(*place);
-        }
-        expr.walk(self);
     }
 }
 
