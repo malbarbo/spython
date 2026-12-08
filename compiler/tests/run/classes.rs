@@ -977,6 +977,225 @@ fn a_comprehension_in_the_body_of_a_class_reads_the_module() {
     );
 }
 
+#[test]
+fn the_body_of_a_class_calls_its_staticmethod() {
+    same_as_cpython(
+        "the_body_of_a_class_calls_its_staticmethod",
+        indoc! {"
+            def s(x: str) -> str:
+                return 'module ' + x
+
+            class C:
+                a: str = s('a')
+
+                @staticmethod
+                def s(x: str, n: int = 2) -> str:
+                    return x * n
+
+                b: str = s('b')
+                c: list[str] = [s('c', 3), s(n=1, x='d')]
+                d: list[str] = [i for i in s('e')]
+                e: list[str] = [s('z') for i in s('e')]
+
+                def m(self, k: str = s('k')) -> str:
+                    return k + s('q')
+
+                @staticmethod
+                def r(*xs: int) -> int:
+                    return sum(xs)
+
+                g: int = r(1, 2, 3)
+                h: list[int] = [1, 2]
+                i: int = r(*h)
+
+            print(C.a, C.b, C.c, C.d, C.e, C().m(), C.g, C.i)
+
+            class D(C):
+                a: str = s('a')
+                b: str = C.s('b')
+
+            print(D.a, D.b)
+        "},
+    );
+    same_as_cpython(
+        "a_staticmethod_hides_the_function_of_the_module_in_the_body",
+        indoc! {"
+            def f() -> int:
+                return 9
+
+            class C:
+                @staticmethod
+                def f() -> int:
+                    return 1
+
+                a: int = f()
+                b: list[int] = [f() for _ in range(f())]
+                c: list[int] = [f for f in [f()]]
+                d: int = f()
+
+            print(C.a, C.b, C.c, C.d)
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_calls_a_staticmethod_that_gives_a_function",
+        indoc! {"
+            from typing import Iterator, Callable
+
+            class C:
+                @staticmethod
+                def it(n: int) -> Iterator[int]:
+                    yield n
+                    yield n + 1
+
+                @staticmethod
+                def mk(n: int) -> Callable[[int], int]:
+                    def cb(x: int) -> int:
+                        return x + n
+                    return cb
+
+                a: list[int] = list(it(3))
+                b: list[int] = [x for x in it(5)]
+                c: list[Callable[[int], int]] = [mk(1), mk(2)]
+                d: list[Callable[[int], Iterator[int]]] = [it]
+                e: Callable[[int], int] = mk(7)
+
+            print(C.a, C.b, [f(1) for f in C.c], list(C.d[0](1)))
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_calls_a_staticmethod_that_raises",
+        indoc! {"
+            class C:
+                @staticmethod
+                def f(x: int) -> int:
+                    return 1 // x
+
+                a: int = f(1)
+                b: int = f(0)
+        "},
+    );
+}
+
+/// The value stands for the `staticmethod` object.
+#[test]
+fn the_body_of_a_class_reads_its_staticmethod_as_a_value() {
+    same_as_cpython(
+        "the_body_of_a_class_reads_its_staticmethod_as_a_value",
+        indoc! {"
+            from typing import Callable
+
+            class C:
+                @staticmethod
+                def f(x: int) -> int:
+                    return x + 1
+
+                @staticmethod
+                def g(x: int, y: int = 5) -> int:
+                    return x * y
+
+                t: list[Callable[[int], int]] = [f, g, f]
+                d: dict[str, list[tuple[str, Callable[[int], int]]]] = {'a': [('x', f), ('y', g)]}
+                same: bool = f is f
+                other: object = [f, g]
+                u: tuple[int | Callable[[int], int], ...] = (1, f, g)
+                k: list[int] = sorted([3, 1, 2], key=f)
+                m: list[int] = list(map(f, [1, 2]))
+                n: list[int] = list(map(g, [1, 2]))
+
+                def me(self, h: Callable[[int], int] = f) -> int:
+                    return h(3)
+
+            print([x(2) for x in C.t], C.t[0] is C.t[2], C.t[0] is C.t[1])
+            print(C.t[0] == C.d['a'][0][1], C.t[1] is C.d['a'][1][1])
+            print(C.same, C.k, C.m, C.n, C().me(), C().me(C.t[1]))
+            print([x if isinstance(x, int) else x(4) for x in C.u])
+            for x in C.t:
+                print(type(x).__name__)
+
+            for x in C.u:
+                print(type(x).__name__, type(x))
+
+            print(C.t[0] in C.t)
+        "},
+    );
+    same_as_cpython(
+        "two_classes_read_their_staticmethod_of_one_name",
+        indoc! {"
+            from typing import Callable
+
+            class B:
+                @staticmethod
+                def f(x: int) -> int:
+                    return x
+
+                t: list[Callable[[int], int]] = [f]
+
+            class C(B):
+                @staticmethod
+                def f(x: int) -> int:
+                    return x * 2
+
+                t: list[Callable[[int], int]] = [f, *B.t]
+                u: tuple[Callable[[int], int], str] = (f, 'a')
+                v: int = f(f(3)) + B.f(1)
+
+            print([g(5) for g in C.t], C.t[1] is B.t[0], C.t[0] is C.t[1], C.u[0] is C.t[0], C.v)
+        "},
+    );
+}
+
+/// A read of the attribute gives the function in the `staticmethod`, which
+/// is another object.
+#[test]
+fn a_staticmethod_in_an_attribute_is_unsupported() {
+    let what = "a staticmethod in an attribute";
+    let source = indoc! {"
+        from typing import Callable
+
+        class C:
+            @staticmethod
+            def f(x: int) -> int:
+                return x
+
+            g: Callable[[int], int] = f
+    "};
+    assert_eq!(unsupported_at(source), (what.to_owned(), "f"));
+    for ann in [
+        "object",
+        "Callable[[int], int]",
+        "Callable[[int], int] | None",
+    ] {
+        for param in ["", ", y: int = 1"] {
+            let output = run(
+                "a_staticmethod_in_an_attribute_is_unsupported",
+                &formatdoc! {"
+                    from typing import Callable
+
+                    def g(x: int, y: int = 2) -> int:
+                        return x
+
+                    class D:
+                        a: {ann} = g
+
+                    class C:
+                        @staticmethod
+                        def f(x: int{param}) -> int:
+                            return x
+
+                        t: list[Callable[[int], int]] = [f]
+
+                    D.a = g
+                    print(D.a is g)
+                    D.a = C.t[0]
+                "},
+            );
+            assert_eq!(String::from_utf8_lossy(&output.stdout), "True\n");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(stderr.ends_with(&format!("spython: {what}\n")), "{stderr}");
+        }
+    }
+}
+
 /// The name of a method gives the function, and the one of a field of a
 /// dataclass may give the object of `field(...)`.
 #[test]
@@ -984,11 +1203,10 @@ fn the_body_of_a_class_that_reads_another_name_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"
             class C:
-                @staticmethod
-                def f() -> int:
+                def f(self) -> int:
                     return 1
 
-                x: int = f()
+                x: object = f
         "}),
         "a read of a name of the class in its body"
     );

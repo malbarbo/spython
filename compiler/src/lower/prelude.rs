@@ -965,7 +965,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Rep::Func(_) = rep {
             let mut stmts = Vec::new();
             let held = self.hold(&mut stmts, value);
-            return Ok(Expr::block(stmts, self.func_class(leaf, read(held))));
+            return Ok(Expr::block(stmts, self.func_class(leaf, || read(held))));
         }
         let fixed = match rep {
             Rep::Int => Some("int"),
@@ -1054,7 +1054,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 },
             ));
             // A uniform value that is no object and no primitive is a function.
-            body.push(give(self.func_class(leaf, param(0, rep))));
+            body.push(give(self.func_class(leaf, || param(0, rep))));
         } else {
             body.push(Stmt::Unreachable);
         }
@@ -1063,11 +1063,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// What `leaf` gives for the class of `func`, a function or a bound
     /// method.
-    fn func_class(&self, leaf: Leaf, func: Expr) -> Expr {
+    fn func_class(&self, leaf: Leaf, func: impl Fn() -> Expr) -> Expr {
         Expr::IfElse {
-            cond: Box::new(Expr::IsBound(Box::new(func))),
+            cond: Box::new(Expr::IsBound(Box::new(func()))),
             then: Box::new(self.leaf_named(leaf, "method")),
-            else_: Box::new(self.leaf_named(leaf, "function")),
+            else_: Box::new(Expr::IfElse {
+                cond: Box::new(self.is_staticmethod(func())),
+                then: Box::new(self.leaf_named(leaf, "staticmethod")),
+                else_: Box::new(self.leaf_named(leaf, "function")),
+            }),
         }
     }
 

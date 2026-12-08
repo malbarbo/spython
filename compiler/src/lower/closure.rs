@@ -3,6 +3,7 @@
 
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
+use ty_python_semantic::HasType;
 use ty_python_semantic::types::lowering::{Builtin, Shape, expr_shape};
 
 use super::capture::{free_names_of_def, free_names_of_lambda};
@@ -16,6 +17,7 @@ use super::{
     unsupported,
 };
 use crate::Error;
+use crate::cpython::Class;
 use crate::ir::{
     Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncType, FuncTypeId,
     Place, Rep, Site, Stmt, Undefined, ValueKind, Var, VarId,
@@ -630,6 +632,107 @@ impl<'a> Lowering<'a, '_> {
             },
         );
         func
+    }
+
+    /// The value of `name`, which reads `method`, a `staticmethod`, in the
+    /// body of its class. The value stands for the `staticmethod` object,
+    /// and no other value of the function exists, since the lowering
+    /// refuses a read of the function through the class.
+    pub(super) fn staticmethod_value(
+        &self,
+        name: &ast::ExprName,
+        method: Method<'a>,
+    ) -> Result<Expr, Error> {
+        let func = method.func();
+        if self.funcs.borrow().get(func).gathers() {
+            return Err(unsupported(
+                name,
+                "a function with *args or **kwargs as a value",
+            ));
+        }
+        let mut known = self.staticmethods.borrow_mut();
+        if !known.contains(&func) {
+            known.push(func);
+        }
+        Ok(self.value_of(func))
+    }
+
+    /// Whether `value`, a function or a uniform value, is the one that
+    /// [`Self::staticmethod_value`] gives for some `staticmethod`. The code
+    /// of the test waits for a later round, which knows all of them.
+    pub(super) fn is_staticmethod(&self, value: Expr) -> Expr {
+        let func = self.is_staticmethod.get().unwrap_or_else(|| {
+            let func = self.reserve_quiet(vec![Rep::Uniform], Rep::Bool);
+            self.is_staticmethod.set(Some(func));
+            self.define_later(
+                func,
+                false,
+                |this| this.staticmethods.borrow().clone(),
+                |this, known| {
+                    let mut body = vec![Stmt::Assign {
+                        targets: vec![Place::Local(VarId::new(0))],
+                        value: Expr::Unwrap(Box::new(param(0, Rep::Uniform))),
+                    }];
+                    for func in known {
+                        // A value with defaults exists after its first read.
+                        let getter = this.value_getters.borrow().get(&func).copied();
+                        let value = match getter {
+                            Some(known) => load_global(known.var, Rep::Func(known.ty)),
+                            None => this.value_of(func),
+                        };
+                        let value = (this.coerce(value, Rep::Uniform)).expect("a uniform value");
+                        let mut test = Stmt::If {
+                            cond: Expr::Is(Box::new(param(0, Rep::Uniform)), Box::new(value)),
+                            then: vec![Stmt::Return(Some(Expr::Bool(true)))],
+                            else_: Vec::new(),
+                        };
+                        if let Some(known) = getter {
+                            test = Stmt::If {
+                                cond: Expr::Bound(Binding::Global(known.var)),
+                                then: vec![test],
+                                else_: Vec::new(),
+                            };
+                        }
+                        body.push(test);
+                    }
+                    body.push(Stmt::Return(Some(Expr::Bool(false))));
+                    Ok(body)
+                },
+            );
+            func
+        });
+        let value = (self.coerce(value, Rep::Uniform)).expect("a uniform value");
+        generated_call(func, vec![value], Rep::Bool, Site::NONE)
+    }
+
+    /// `value`, which goes to the attribute of a class at `node`. A read of
+    /// the attribute in CPython gives the function of a `staticmethod`, and
+    /// not the object that the attribute holds, so such a value stops the
+    /// program.
+    pub(super) fn not_staticmethod<N: HasType + Ranged>(
+        &self,
+        node: &N,
+        value: Expr,
+    ) -> Result<Expr, Error> {
+        let rep = value.rep();
+        let may_be = rep.func().is_some()
+            || rep == Rep::Uniform
+                && expr_shape(self.model(), node).is_none_or(|shape| self.takes_function(&shape));
+        if !may_be || self.in_prelude() {
+            return Ok(value);
+        }
+        let mut stmts = Vec::new();
+        let held = self.hold(&mut stmts, value);
+        stmts.push(Stmt::If {
+            cond: self.is_staticmethod(read(held)),
+            then: vec![self.raise_stmt(
+                Class::Limit,
+                Some(Expr::Str("a staticmethod in an attribute".to_owned())),
+                self.site(node.range()),
+            )],
+            else_: Vec::new(),
+        });
+        Ok(Expr::block(stmts, read(held)))
     }
 
     /// The type of the value of a bound method of `func`, which takes the

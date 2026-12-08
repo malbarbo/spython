@@ -7,14 +7,14 @@ use ty_python_semantic::types::lowering::{
     Shape, expr_shape, is_definitely_bound, is_implicit_global,
 };
 
-use super::class::load_global;
+use super::class::{Method, load_global};
 use super::flow::named_target;
 use super::name_error::may_suggest;
 use super::private::mangled;
 use super::resolve::Named;
-use super::{Lowering, read, unbound_local, unsupported};
+use super::{ClassValue, Lowering, read, unbound_local, unsupported};
 use crate::Error;
-use crate::ir::{Check, Expr, Place, Rep, Stmt, Undefined, VarId};
+use crate::ir::{Check, ClassId, Expr, Place, Rep, Stmt, Undefined, VarId};
 
 impl<'a> Lowering<'a, '_> {
     /// The variable that `target` names, with `value` as a value of its
@@ -174,25 +174,28 @@ impl<'a> Lowering<'a, '_> {
         })
     }
 
-    /// The global of the attribute that `name` reads in the body of its
-    /// class, with its rep.
-    fn body_attribute_var(&self, name: &str) -> Option<(VarId, Rep)> {
+    /// What `name` gives when it reads a name of the class in its body.
+    fn body_value(&self, name: &str) -> Option<ClassValue> {
         if !self.reads_class_names() {
             return None;
         }
         let scope = self.scope.borrow();
         let mut names = scope.as_ref()?.namespace.iter().rev();
-        names.find(|bound| bound.name == name)?.value
+        Some(names.find(|bound| bound.name == name)?.value)
+    }
+
+    /// The `staticmethod` that `name` reads in the body of its class.
+    pub(super) fn body_static(&self, name: &str) -> Option<(Method<'a>, ClassId)> {
+        match self.body_value(name)? {
+            ClassValue::Static(class) => Some((self.method(class, name)?, class)),
+            _ => None,
+        }
     }
 
     /// Refuses `name` when it reads a name of the class in its body that is
     /// not an attribute, such as a method.
     fn refuse_class_name(&self, name: &ast::ExprName) -> Result<(), Error> {
-        let scope = self.scope.borrow();
-        if self.reads_class_names()
-            && let Some(scope) = scope.as_ref()
-            && (scope.namespace.iter()).any(|bound| bound.name == name.id.as_str())
-        {
+        if self.body_value(&name.id).is_some() {
             return Err(unsupported(
                 name,
                 "a read of a name of the class in its body",
@@ -202,11 +205,11 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// Returns `true` if `name` reads a comprehension variable, a local of
-    /// the function, a capture, or an attribute in the body of its class,
-    /// `false` if it reads a global.
+    /// the function, a capture, or an attribute or a `staticmethod` in the
+    /// body of its class, `false` if it reads a global.
     pub(super) fn binds_locally(&self, name: &str) -> bool {
         self.comprehension_var(name).is_some()
-            || self.body_attribute_var(name).is_some()
+            || (self.body_value(name)).is_some_and(|value| !matches!(value, ClassValue::Unread))
             || self.captures(name)
             || self
                 .scope
@@ -246,8 +249,11 @@ impl<'a> Lowering<'a, '_> {
         }
         // No other code has the class before its body ends, so the value
         // stays as the body left it.
-        if let Some((var, rep)) = self.body_attribute_var(id) {
+        if let Some(ClassValue::Attribute(var, rep)) = self.body_value(id) {
             return self.narrowed(name, load_global(var, rep));
+        }
+        if let Some((method, _)) = self.body_static(id) {
+            return self.staticmethod_value(name, method);
         }
         self.refuse_class_name(name)?;
         if self.local_import(id).is_some() {

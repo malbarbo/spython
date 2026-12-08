@@ -36,9 +36,9 @@ use super::resolve::Named;
 use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;
 use super::{
-    ClassName, Comprehension, Fill, HashSet, Held, Imported, Locals, Lowering, ParamKind, Scope,
-    Sig, TypeArg, Unit, bound_param, fill, func_params, params_of, private, read, read_held,
-    unsupported,
+    ClassName, ClassValue, Comprehension, Fill, HashSet, Held, Imported, Locals, Lowering,
+    ParamKind, Scope, Sig, TypeArg, Unit, bound_param, fill, func_params, params_of, private, read,
+    read_held, unsupported,
 };
 use crate::Error;
 use crate::cpython::dataclasses::{
@@ -2985,12 +2985,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     }
                 }
                 ast::Stmt::FunctionDef(method) => {
-                    let func = self
+                    let declared = self
                         .method(class, method.name.as_str())
-                        .expect("a method of the class")
-                        .func();
-                    body.extend(self.default_values(method, func)?);
-                    self.add_class_name(ClassName::unread(&method.name));
+                        .expect("a method of the class");
+                    body.extend(self.default_values(method, declared.func())?);
+                    let plain = self.classes.borrow().get(class).kind == Kind::Plain;
+                    let value = match declared.kind {
+                        MethodKind::Static if plain => ClassValue::Static(class),
+                        _ => ClassValue::Unread,
+                    };
+                    self.add_class_name(ClassName {
+                        name: method.name.to_string(),
+                        value,
+                    });
                 }
                 _ => {}
             }
@@ -3094,15 +3101,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
         rep: Rep,
         var: VarId,
     ) -> Result<Stmt, Error> {
+        if let ast::Expr::Name(read) = value
+            && self.body_static(&read.id).is_some()
+        {
+            return Err(unsupported(value, "a staticmethod in an attribute"));
+        }
         let lowered = self
             .coerce(lowered, rep)
             .ok_or_else(|| unsupported(value, "a default of this type"))?;
+        let lowered = self.not_staticmethod(value, lowered)?;
         // In the body of a dataclass, the name may give the object of
         // `field(...)`, which the compiler does not have.
-        let plain = self.classes.borrow().get(class).kind == Kind::Plain;
+        let value = match self.classes.borrow().get(class).kind {
+            Kind::Plain => ClassValue::Attribute(var, rep),
+            _ => ClassValue::Unread,
+        };
         self.add_class_name(ClassName {
             name: name.to_owned(),
-            value: plain.then_some((var, rep)),
+            value,
         });
         Ok(Stmt::Assign {
             targets: vec![Place::Global(var)],
@@ -3216,7 +3232,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         value: Expr,
     ) -> Result<Stmt, Error> {
         let (var, rep) = self.own_attribute(attr, class)?;
-        let value = self.coerced(attr, value, rep)?;
+        let value = self.not_staticmethod(attr, self.coerced(attr, value, rep)?)?;
         let checks = self.name_check(Binding::Class(class), &*attr.value)?;
         let value = if checks.is_empty() {
             value

@@ -153,6 +153,8 @@ fn lower_program(
         func_adapters: RefCell::new(HashMap::new()),
         func_normalizers: RefCell::new(HashMap::new()),
         is_function: Cell::new(None),
+        is_staticmethod: Cell::new(None),
+        staticmethods: RefCell::new(Vec::new()),
         bound_methods: RefCell::new(HashMap::new()),
         binders: RefCell::new(HashMap::new()),
         constructors: RefCell::new(HashMap::new()),
@@ -642,6 +644,11 @@ struct Lowering<'a, 'db> {
     func_normalizers: RefCell<HashMap<FuncTypeId, FuncId>>,
     /// The function of [`Lowering::is_function`].
     is_function: Cell<Option<FuncId>>,
+    /// The function of [`Lowering::is_staticmethod`].
+    is_staticmethod: Cell<Option<FuncId>>,
+    /// The function of each `staticmethod` that the body of its class reads
+    /// as a value.
+    staticmethods: RefCell<Vec<FuncId>>,
     /// The code of a bound method that calls each slot of a method, for
     /// each slot that [`Self::bound_method`] took.
     bound_methods: RefCell<HashMap<FuncId, FuncId>>,
@@ -1253,16 +1260,25 @@ struct Scope {
 /// A name of the namespace of a class.
 struct ClassName {
     name: String,
-    /// The global that holds the value of the name, with its rep, and `None`
-    /// for a name that the body of the class may not read.
-    value: Option<(VarId, Rep)>,
+    value: ClassValue,
+}
+
+/// What a name of the namespace of a class gives in the body of the class.
+#[derive(Clone, Copy)]
+enum ClassValue {
+    /// The global that holds the value, with its rep.
+    Attribute(VarId, Rep),
+    /// A `staticmethod` of the class.
+    Static(ClassId),
+    /// A value that the body may not read.
+    Unread,
 }
 
 impl ClassName {
     fn unread(name: &str) -> ClassName {
         ClassName {
             name: name.to_owned(),
-            value: None,
+            value: ClassValue::Unread,
         }
     }
 }

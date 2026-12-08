@@ -41,6 +41,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return self.call_value(call);
         };
         let callee = name.id.as_str();
+        if self.comprehension_var(callee).is_none()
+            && let Some(method) = self.body_static(callee)
+        {
+            return self.class_call(call, method, true);
+        }
         if let Some(Named::Type { var, typed_dict }) = self.resolve(name) {
             if typed_dict {
                 return self.typed_dict_call(call, name, var);

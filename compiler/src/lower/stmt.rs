@@ -284,7 +284,7 @@ impl<'a> Lowering<'a, '_> {
                 let left = self.class_attribute(attr, class)?;
                 let right = self.expr(&a.value)?;
                 let value = self.augmented(a, a.op, (left, &a.target), (right, &a.value))?;
-                let value = self.coerced(attr, value, rep)?;
+                let value = self.not_staticmethod(attr, self.coerced(attr, value, rep)?)?;
                 Ok(Some(Stmt::Assign {
                     targets: vec![Place::Global(var)],
                     value,
