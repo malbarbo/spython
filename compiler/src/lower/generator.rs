@@ -14,7 +14,7 @@ use crate::Error;
 use crate::ir::{Expr, Place, Rep};
 
 /// The name of the function of a generator expression.
-pub(super) const GENEXPR: &str = "<genexpr>";
+const GENEXPR: &str = "<genexpr>";
 
 impl Lowering<'_, '_> {
     /// The variables of the function of `generator`, their order and what

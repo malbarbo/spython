@@ -8,7 +8,6 @@ use ty_python_semantic::types::lowering::{
 };
 
 use super::flow::named_target;
-use super::generator::GENEXPR;
 use super::name_error::may_suggest;
 use super::private::mangled;
 use super::resolve::Named;
@@ -286,9 +285,10 @@ impl<'a> Lowering<'a, '_> {
             }
             return Ok(narrowed);
         }
-        // The checker gives a name of a generator expression the type that
-        // it has where the expression is, and the generator may run later.
-        let later = (self.scope.borrow().as_ref()).is_some_and(|scope| scope.name == GENEXPR)
+        // The module may assign the global while a generator is stopped, and
+        // the checker gives a name of a generator expression the type that
+        // it has where the expression is.
+        let later = (self.scope.borrow().as_ref()).is_some_and(|scope| scope.yields.is_some())
             && self.namespace().borrow().rebound.contains(id);
         match later {
             true => self.narrowed_or(name, load, (Class::Limit, "the global"), name.range()),

@@ -2749,3 +2749,91 @@ fn some_uses_of_the_value_of_a_generator_are_unsupported() {
         assert_eq!(unsupported_at(&source), (what.to_owned(), node), "{source}");
     }
 }
+
+/// The module assigns the global while the generator is stopped.
+#[test]
+fn a_generator_stops_when_a_global_changes_its_type() {
+    for (i, (ann, class, old, new)) in [
+        ("int | str", "int", "1", "'a'"),
+        ("int | float", "int", "1", "2.5"),
+        ("bool | int", "bool", "True", "7"),
+        ("A | B", "A", "A()", "B()"),
+        ("str | None", "str", "'a'", "None"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let output = run(
+            &format!("a_generator_stops_when_a_global_changes_its_type_{i}"),
+            &formatdoc! {"
+                from typing import Iterator
+
+                class A: pass
+                class B: pass
+
+                x: {ann} = {old}
+
+                def g() -> Iterator[{ann}]:
+                    if isinstance(x, {class}):
+                        yield x
+                        yield x
+
+                it = g()
+                next(it)
+                x = {new}
+                try:
+                    print(next(it))
+                except Exception:
+                    print('caught')
+            "},
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let end = "\nspython: the global changed after the test that narrowed its type\n";
+        assert!(stderr.ends_with(end), "{stderr}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+    }
+}
+
+#[test]
+fn a_generator_reads_a_global_that_changes() {
+    same_as_cpython(
+        "a_generator_reads_a_global_that_changes",
+        indoc! {"
+            from typing import Iterator
+
+            class A:
+                def f(self) -> int:
+                    return 1
+
+            on: bool = True
+            x: int | None = None
+            a: A | None = A()
+
+            def flag() -> Iterator[int]:
+                if on:
+                    yield 1
+                    if not on:
+                        print('off')
+                        yield 2
+
+            def none() -> Iterator[int]:
+                if x is None:
+                    yield 0
+                    print(x)
+
+            def method() -> Iterator[int]:
+                if a is not None:
+                    yield a.f()
+                    print(a)
+                    yield a.f()
+
+            its = [flag(), none(), method()]
+            print([next(it) for it in its])
+            on = False
+            x = 5
+            a = None
+            for it in its:
+                print(list(it))
+        "},
+    );
+}
