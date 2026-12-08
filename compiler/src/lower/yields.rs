@@ -234,24 +234,11 @@ impl Lowering<'_, '_> {
         let value = if matches!(shape, Shape::None) {
             Substitute::Once(Expr::None)
         } else {
-            let args = vec![widen(read(it.expect("a generator")), iter)];
+            let it = widen(read(it.expect("a generator")), iter);
+            let args = vec![it, Expr::Bool(self.takes_none(&shape))];
             let result = self.module_call_at("iterators", node, "result_of", args, site)?;
-            let result = self.hold(&mut stmts, result);
-            // A generator that ended before the `yield from` gives `None`.
-            if !self.takes_none(&shape) {
-                let text = "the value of a yield from over a generator that ended before it";
-                stmts.push(Stmt::If {
-                    cond: Expr::IsNone(Box::new(read(result))),
-                    then: vec![self.raise_stmt(
-                        Class::Limit,
-                        Some(Expr::Str(text.to_owned())),
-                        site,
-                    )],
-                    else_: Vec::new(),
-                });
-            }
             let value = (self.rep_of(Some(shape)))
-                .and_then(|rep| self.convert(read(result), rep, site))
+                .and_then(|rep| self.convert(result, rep, site))
                 .ok_or_else(|| unsupported(node, what))?;
             match self.hold(&mut stmts, value) {
                 (Place::Local(var), rep) => Substitute::Local(var, rep),

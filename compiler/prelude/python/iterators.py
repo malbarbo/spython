@@ -759,11 +759,13 @@ def delegate[T](it: Iter[T], delegated: bool) -> None:
         it.delegated = delegated
 
 
-def result_of[T](it: Iter[T]) -> object:
-    """The value that `it`, an iterator that just ended, returned."""
-    if isinstance(it, ResultGenerator):
-        return it.result
-    return None
+def result_of[T](it: Iter[T], none: bool) -> object:
+    """The value that `it`, an iterator that just ended, returned. A generator that ended before
+    the iteration gives `None`, which stops the program unless `none` is `True`."""
+    result = it.result if isinstance(it, ResultGenerator) else None
+    if result is None and not none:
+        raise spython("the value of a yield from over a generator that ended before it")
+    return result
 
 
 class NextIter[T](Iter[T]):
