@@ -919,6 +919,18 @@ struct Locals {
 }
 
 impl Locals {
+    /// Puts the variable of `name`, which a function inside `node` captures,
+    /// in a cell.
+    fn put_in_cell(&mut self, node: &impl Ranged, name: &str) -> Result<(), Error> {
+        if let Some((id, rep)) = self.find(name) {
+            if rep == Rep::None {
+                return Err(unsupported(node, "a capture of a variable of None"));
+            }
+            self.get_mut(id).cell = Some(CellStart::Func);
+        }
+        Ok(())
+    }
+
     /// The variable of `name`, and its rep.
     fn find(&self, name: &str) -> Option<(VarId, Rep)> {
         let id = *self.ids.get(name)?;
@@ -2584,12 +2596,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             &scope.unbound,
         );
         for name in &inner.cells {
-            if let Some((id, rep)) = scope.vars.find(name) {
-                if rep == Rep::None {
-                    return Err(unsupported(&def.name, "a capture of a variable of None"));
-                }
-                scope.vars.get_mut(id).cell = Some(CellStart::Func);
-            }
+            scope.vars.put_in_cell(&def.name, name)?;
         }
         scope.inner = inner;
         scope.resuming = self.resuming(&def.body);
