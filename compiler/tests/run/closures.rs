@@ -1208,3 +1208,39 @@ fn a_captured_variable_that_changes_after_the_test_of_its_type_stops() {
     let end = "spython: the variable changed after the test that narrowed its type\n";
     assert!(stderr.ends_with(end), "{stderr}");
 }
+
+#[test]
+fn a_default_of_a_lambda_reads_the_variables_around_it() {
+    same_as_cpython(
+        "a_default_of_a_lambda_reads_the_variables_around_it",
+        indoc! {"
+            from typing import Callable
+
+            x = 1
+            kept: list[Callable[[], int]] = []
+
+
+            def show(n: int) -> int:
+                print(n)
+                return n
+
+
+            def keep(f: Callable[[], int]) -> int:
+                kept.append(f)
+                return 1
+
+
+            def f(x: int) -> Callable[[], int]:
+                g: Callable[[], Callable[[int], int]] = lambda: lambda a=show(x): a
+                h: Callable[[int], int] = lambda a=keep(lambda: x): a
+                x = 4
+                print(h(2), kept[0]())
+                return lambda: g()(5)
+
+
+            print(f(3)())
+            fs: list[Callable[[], Callable[[int], int]]] = [lambda: lambda a=show(x): a for x in [7, 8]]
+            print(fs[0]()(5))
+        "},
+    );
+}

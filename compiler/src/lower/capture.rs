@@ -302,7 +302,13 @@ impl<'a> Walk<'a, '_> {
         impl<'a> Visitor<'a> for Functions<'a> {
             fn visit_expr(&mut self, expr: &'a ast::Expr) {
                 match expr {
-                    ast::Expr::Lambda(lambda) => self.lambdas.push(lambda),
+                    // The defaults run in the code around the `lambda`.
+                    ast::Expr::Lambda(lambda) => {
+                        self.lambdas.push(lambda);
+                        for default in lambda_defaults(lambda) {
+                            self.visit_expr(default);
+                        }
+                    }
                     // The first iterable runs in the code around the
                     // generator.
                     ast::Expr::Generator(generator) => {
@@ -347,6 +353,12 @@ impl<'a> Walk<'a, '_> {
             .collect();
         self.found.push((range, found));
     }
+}
+
+fn lambda_defaults(lambda: &ast::ExprLambda) -> impl Iterator<Item = &ast::Expr> {
+    (lambda.parameters.iter())
+        .flat_map(|parameters| parameters.iter_non_variadic_params())
+        .filter_map(|param| param.default.as_deref())
 }
 
 /// Each name that `lambda` reads and does not bind, once, in the order of
@@ -524,7 +536,11 @@ impl<'a> Visitor<'a> for Free<'a> {
                     lambda: self.lambda,
                 });
             }
+            // The defaults run in the code around the `lambda`.
             ast::Expr::Lambda(lambda) => {
+                for default in lambda_defaults(lambda) {
+                    self.visit_expr(default);
+                }
                 let outer = (self.function, self.lambda);
                 self.function.get_or_insert(lambda.range());
                 self.lambda = true;
