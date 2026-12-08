@@ -8,7 +8,8 @@ use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_text_size::{Ranged, TextRange};
 
 use super::flow::{
-    Bindings, imported_name, is_pattern, named_in, named_target, names_in, pattern_elts,
+    Bindings, imported_name, is_pattern, lambda_defaults, named_in, named_target, names_in,
+    pattern_elts,
 };
 
 /// The captures of the functions inside a body.
@@ -369,12 +370,6 @@ impl<'a> Walk<'a, '_> {
             .collect();
         self.found.push((range, found));
     }
-}
-
-fn lambda_defaults(lambda: &ast::ExprLambda) -> impl Iterator<Item = &ast::Expr> {
-    (lambda.parameters.iter())
-        .flat_map(|parameters| parameters.iter_non_variadic_params())
-        .filter_map(|param| param.default.as_deref())
 }
 
 /// Each name that `lambda` reads and does not bind, once, in the order of

@@ -364,11 +364,7 @@ pub(super) fn reads_in<'a>(
             }
             match expr {
                 ast::Expr::Lambda(lambda) => {
-                    let params = lambda
-                        .parameters
-                        .iter()
-                        .flat_map(|p| p.iter_non_variadic_params());
-                    for default in params.filter_map(|param| param.default.as_deref()) {
+                    for default in lambda_defaults(lambda) {
                         self.visit_expr(default);
                     }
                     return;
@@ -390,6 +386,14 @@ pub(super) fn reads_in<'a>(
     };
     reads.visit_expr(expr);
     reads.found
+}
+
+/// The defaults of the parameters of `lambda`, which run in the code around
+/// it.
+pub(super) fn lambda_defaults(lambda: &ast::ExprLambda) -> impl Iterator<Item = &ast::Expr> {
+    (lambda.parameters.iter())
+        .flat_map(|parameters| parameters.iter_non_variadic_params())
+        .filter_map(|param| param.default.as_deref())
 }
 
 /// The names of each `global` statement in a function, a method or a class
