@@ -998,6 +998,49 @@ fn the_body_of_a_class_assigns_an_attribute_twice() {
     );
 }
 
+#[test]
+fn an_attribute_without_an_annotation_has_the_type_of_the_base() {
+    same_as_cpython(
+        "an_attribute_without_an_annotation_has_the_type_of_the_base",
+        indoc! {"
+            from typing import ClassVar
+
+            class B:
+                x: object = 0
+                n: str | None = 'n'
+                v: ClassVar[str | None]
+                semvalor: str | None
+
+                def g(self) -> str | None:
+                    return self.semvalor
+
+            class C(B):
+                x = 'a'
+                y: str = x + 'b'
+                n = None
+                v = None
+                semvalor = None
+
+            class D(C):
+                x = 4
+                semvalor = 'd'
+
+            def f(c: C) -> object:
+                return c.x
+
+            print(f(C()), f(D()), D.x, C.y, C.n, C().n, C.v, C.semvalor, C().g(), D().g())
+            C.x = 7
+            C.n = 'c'
+            C.v = 'v'
+            C.semvalor = 's'
+            print(f(C()), C.x, f(D()), D.n, D().v, C().g(), D().g())
+            d = D()
+            d.semvalor = None
+            print(d.g(), D.semvalor)
+        "},
+    );
+}
+
 /// Only the first iterable of a comprehension reads the names of the class.
 #[test]
 fn a_comprehension_in_the_body_of_a_class_reads_the_module() {

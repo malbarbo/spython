@@ -1848,7 +1848,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let init_vars = self.declare_init_vars(class, &fields)?;
         let has_attributes = matches!(kind, Kind::Plain | Kind::Dataclass(_));
         let mut attributes = if has_attributes {
-            self.class_attributes(def, kind)?
+            self.class_attributes(def, class, kind)?
         } else {
             Vec::new()
         };
@@ -1976,8 +1976,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn class_attributes(
         &self,
         def: &ast::StmtClassDef,
+        class: ClassId,
         kind: Kind,
     ) -> Result<Vec<Attribute>, Error> {
+        let base = self.classes.borrow().get(class).base;
         let mut found: Vec<(&ast::ExprName, Rep)> = Vec::new();
         for stmt in &def.body {
             let Some(name) = attribute_name(stmt) else {
@@ -2005,7 +2007,21 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 None => found.push((name, rep)),
             }
         }
-        let attribute = |(name, rep): (&ast::ExprName, Rep)| {
+        let attribute = |(name, mut rep): (&ast::ExprName, Rep)| {
+            // The checker takes the type of the base for a name without an
+            // annotation in the body, so an assignment through the class
+            // may give it any value of that type.
+            if let Some(base) = base
+                && find_annotation(def, &name.id).is_none()
+            {
+                let inherited = self.classes.borrow().inherited(base, &name.id);
+                let declared = match inherited {
+                    Some(inherited) => Some(inherited.rep),
+                    None => self.declared_attribute(base, &name.id)?,
+                };
+                rep = (declared.map_or(Some(rep), |declared| self.join(rep, declared)))
+                    .ok_or_else(|| unsupported(name, "an attribute with values of two types"))?;
+            }
             if rep == Rep::None {
                 return Err(unsupported(name, "an attribute of a class of this type"));
             }
