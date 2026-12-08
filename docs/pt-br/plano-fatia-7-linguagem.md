@@ -6240,8 +6240,8 @@ Os arquivos do `latexminted` ficam para depois.
 - `Include`, `Default` e `_Inherit` ganham o `@final`.
 - O `Cs` de `unistring.py` sai.
 - A classe dentro de função de `python.py` vira duas classes do módulo.
-- O `_state` de `robotframework.py` ganha a anotação `Callable[[str],
-  None]`.
+- O `_state` de `robotframework.py` ganha a anotação `Callable[[str,
+  int], None]`.
 - Um script novo chama o `main` do `pygmentize` com `sys.argv` e a
   entrada, e escreve o resultado.
 
