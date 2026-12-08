@@ -181,7 +181,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// Returns `true` if the code reads the names of the class, in its body,
     /// `false` otherwise. In a comprehension, only the first iterable does.
-    fn reads_class_names(&self) -> bool {
+    pub(super) fn reads_class_names(&self) -> bool {
         self.scope.borrow().as_ref().is_some_and(|scope| {
             scope.class.is_some() && !scope.comprehension.open.iter().any(|open| open.started)
         })
@@ -194,7 +194,8 @@ impl<'a> Lowering<'a, '_> {
         }
         let scope = self.scope.borrow();
         let mut names = scope.as_ref()?.namespace.iter().rev();
-        Some(names.find(|bound| bound.name == name)?.value)
+        let value = names.find(|bound| bound.name == name)?.value;
+        (!matches!(value, ClassValue::Missing)).then_some(value)
     }
 
     /// The `staticmethod` that `name` reads in the body of its class.
@@ -494,6 +495,7 @@ impl<'a> Lowering<'a, '_> {
             && scope
                 .namespace
                 .iter()
+                .filter(|bound| !matches!(bound.value, ClassValue::Missing))
                 .any(|bound| may_suggest(name.id.as_str(), &mangled(&scope.name, &bound.name)))
         {
             return Err(unsupported(name, "a name near a name of the class"));

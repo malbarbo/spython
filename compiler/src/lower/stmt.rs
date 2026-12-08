@@ -11,7 +11,10 @@ use super::expr::index_nodes;
 use super::flow::{Declared, imported_name, is_pattern};
 use super::special::is_not_implemented;
 use super::yields::yield_from_value;
-use super::{HeldNode, Lowering, Substitute, dict_part, func_params, read, read_held, unsupported};
+use super::{
+    ClassValue, HeldNode, Lowering, Substitute, dict_part, func_params, read, read_held,
+    unsupported,
+};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{ArithOp, Binding, ClassId, CmpOp, Expr, FuncId, Place, Rep, Site, Stmt};
@@ -420,6 +423,14 @@ impl<'a> Lowering<'a, '_> {
     /// The `del` of the variable `name`, which raises the error of a read
     /// when the variable has no value, as in CPython.
     fn delete_name(&self, name: &ast::ExprName) -> Result<Stmt, Error> {
+        if self.reads_class_names() {
+            // The `del` deletes no name of the module.
+            let Some(ClassValue::Attribute(var, _)) = self.body_value(&name.id) else {
+                return Err(unsupported(name, "a del of this name in a class"));
+            };
+            self.vars.borrow_mut().get_mut(var).flagged = true;
+            return Ok(Stmt::Unbind(Place::Global(var)));
+        }
         let read = self.load(name)?;
         let Some((place, _)) = self.find_var(name.id.as_str()) else {
             return Err(unsupported(name, "a del of this target"));

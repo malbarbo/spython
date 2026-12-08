@@ -1691,6 +1691,344 @@ fn an_attribute_of_a_statement_is_an_attribute_as_the_others() {
     );
 }
 
+/// The read goes on to the attribute of the base, and raises without one.
+#[test]
+fn an_attribute_may_have_no_value_when_the_body_ends() {
+    same_as_cpython(
+        "an_attribute_may_have_no_value_when_the_body_ends",
+        indoc! {"
+            class B:
+                i = 10
+            class C(B):
+                for i in range(0):
+                    pass
+            class D(C):
+                for i in range(5):
+                    pass
+            def k(b: type[B], c: B) -> None:
+                print(b.i + 1, c.i + 1)
+            k(B, B())
+            k(C, C())
+            k(D, D())
+            C.i = 4
+            k(C, C())
+            k(D, D())
+        "},
+    );
+    same_as_cpython(
+        "an_attribute_may_have_no_value_when_the_body_ends_2",
+        indoc! {"
+            class C:
+                xs: list[int] = []
+                for i in xs:
+                    pass
+            print(len(C.xs))
+            print(C().i)
+        "},
+    );
+    same_as_cpython(
+        "an_attribute_may_have_no_value_when_the_body_ends_3",
+        indoc! {"
+            class C:
+                xs: list[int] = []
+                for i in xs:
+                    pass
+            print(C.i)
+        "},
+    );
+    same_as_cpython(
+        "an_attribute_may_have_no_value_when_the_body_ends_4",
+        indoc! {"
+            from math import pi
+            class C:
+                if pi > 3:
+                    alfa = 1
+                if pi > 4:
+                    beta = 'x'
+            print(C().alfa, C.alfa)
+            try:
+                print(C.beta)
+            except AttributeError as e:
+                print(e)
+            try:
+                print(C().beta)
+            except AttributeError as e:
+                print(e)
+        "},
+    );
+    same_as_cpython(
+        "an_attribute_may_have_no_value_when_the_body_ends_5",
+        indoc! {"
+            n: list[int] = []
+            class B:
+                for i in n:
+                    pass
+            class C(B):
+                for i in n:
+                    pass
+            class D(C):
+                i = 5
+            def k(b: B) -> None:
+                print(b.i)
+            k(D())
+            B.i = 1
+            k(C())
+            B.i = 2
+            C.i = 3
+            k(C())
+            k(B())
+        "},
+    );
+    same_as_cpython(
+        "an_attribute_may_have_no_value_when_the_body_ends_6",
+        indoc! {"
+            class B:
+                a: int | str | None = None
+                b: object = 1
+            class D(B):
+                for a in [1, 2]:
+                    pass
+                for b in ['x']:
+                    pass
+            class E(B):
+                xs: list[int] = []
+                for a in xs:
+                    pass
+                for b in xs:
+                    pass
+            def k(b: type[B]) -> None:
+                print(b.a, b.b)
+            k(D)
+            k(E)
+            print(D.a, E.a, E().a, E().b)
+        "},
+    );
+    same_as_cpython(
+        "an_attribute_may_have_no_value_when_the_body_ends_7",
+        indoc! {"
+            class C:
+                for i in range(0):
+                    pass
+                def s(self) -> None:
+                    self.i = 8
+            c = C()
+            c.s()
+            print(c.i)
+            print(C().i)
+        "},
+    );
+    same_as_cpython(
+        "an_attribute_may_have_no_value_when_the_body_ends_8",
+        indoc! {"
+            class B:
+                xs: list[int] = []
+                for i in xs:
+                    pass
+            class C(B):
+                pass
+            def f(c: type[B]) -> None:
+                try:
+                    print(c.i)
+                except AttributeError as e:
+                    print(e)
+            f(C)
+            f(B)
+            C.i = 3
+            f(C)
+            f(B)
+        "},
+    );
+    same_as_cpython(
+        "an_attribute_may_have_no_value_when_the_body_ends_9",
+        indoc! {"
+            from math import pi
+            if pi > 4:
+                item = 1
+            xs: list[int] = []
+            class C:
+                for item in xs:
+                    pass
+                def f(self) -> None:
+                    print(item)
+            try:
+                C().f()
+            except NameError as e:
+                print(e)
+            C.item = 2
+            C().f()
+        "},
+    );
+    same_as_cpython(
+        "an_attribute_may_have_no_value_when_the_body_ends_10",
+        indoc! {"
+            n: list[int] = []
+            class C:
+                for q in n:
+                    pass
+            C.q += 1
+        "},
+    );
+    same_as_cpython(
+        "an_attribute_may_have_no_value_when_the_body_ends_11",
+        indoc! {"
+            class B:
+                def __init__(self) -> None:
+                    self.a = 1
+            class C(B):
+                for a in [5]:
+                    pass
+            print(C().a, C.a)
+        "},
+    );
+}
+
+#[test]
+fn the_body_of_a_class_deletes_a_name() {
+    same_as_cpython(
+        "the_body_of_a_class_deletes_a_name",
+        indoc! {"
+            x = 'm'
+            class C:
+                x, y = 1, 2
+                print(x)
+                del x
+                print(x)
+                x, y = 2, 3
+                print(x)
+                del x
+            print(x, C.y)
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_deletes_a_name_2",
+        indoc! {"
+            class B:
+                x = 1
+            class C(B):
+                x = 2
+                y: int = x
+                del x
+            print(C.x, C.y, C().x)
+            C.x = 7
+            print(C.x, B.x)
+            c = C()
+            c.x = 9
+            print(c.x, C.x)
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_deletes_a_name_3",
+        indoc! {"
+            class C:
+                root: list[str] = ['a', 'b', 'c']
+                for i, p in enumerate(root):
+                    if p == 'b':
+                        break
+                else:
+                    assert 0, 'no'
+                root[i:i] = ['z']
+                del i
+            print(C.root, C.p)
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_deletes_a_name_4",
+        indoc! {"
+            class C:
+                xs: list[int] = [1, 2, 3]
+                del xs[0]
+                del xs[:1]
+            print(C.xs)
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_deletes_a_name_5",
+        indoc! {"
+            x = 5
+            class C:
+                x, y = 1, 2
+                if len('a') == 1:
+                    del x
+                    print(x)
+                    x = 3
+                    print(x)
+                print(x)
+                while x > 0:
+                    x -= 1
+            print(C.x, x)
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_deletes_a_name_6",
+        indoc! {"
+            class C:
+                x, y = 1, 2
+                for i in range(2):
+                    z = i
+                    if i == 1:
+                        break
+                    del z
+                else:
+                    z = 9
+                print(z)
+            print(C.z)
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_deletes_a_name_7",
+        indoc! {"
+            class C:
+                x, y = 1, 2
+                for i in [1, 2]:
+                    x = 4
+                    if i == 2:
+                        del x
+            print(C.x)
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_deletes_a_name_8",
+        indoc! {"
+            class C:
+                a, b, c = 1, 'x', [2]
+                del a, b
+                print(c)
+                del c
+            print('ok')
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_deletes_a_name_9",
+        indoc! {"
+            def f() -> None:
+                print(1)
+            class C:
+                f: int = 1
+                del f
+                f()
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_deletes_a_name_10",
+        indoc! {"
+            class C:
+                len: int = 1
+                del len
+                print(len('abc'))
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_deletes_a_name_11",
+        indoc! {"
+            class C:
+                x, y = 1, 2
+                for i in [1, 2]:
+                    x = i
+                    del x
+        "},
+    );
+}
+
 /// The checker does not compare the name of a statement with a method or
 /// an attribute of another class.
 #[test]
@@ -1698,12 +2036,79 @@ fn a_statement_in_the_body_of_a_class_that_is_unsupported() {
     for (source, what) in [
         (
             indoc! {"
+                n: list[int] = []
                 class C:
-                    for i in range(3):
+                    for val in n:
                         pass
-                print(C.i)
+                    vals: list[int] = n
+                print(C.vals)
             "},
-            "an attribute that may have no value when the body of the class ends",
+            "an attribute that may have no value, with a name close to another attribute",
+        ),
+        (
+            indoc! {"
+                class B:
+                    a = 1
+                class C(B):
+                    a: int = 1
+                    del a
+                print(C.a)
+            "},
+            "an attribute that may have no value, with another declaration in the base",
+        ),
+        (
+            indoc! {"
+                class B:
+                    def f(self) -> int:
+                        return 1
+                class C(B):
+                    f, g = 3, 4
+                    del f
+                print(C().f())
+            "},
+            "an attribute with the name of a method",
+        ),
+        (
+            indoc! {"
+                zz = 1
+                class C:
+                    del zz
+            "},
+            "a del of this name in a class",
+        ),
+        (
+            indoc! {"
+                class C:
+                    x, y = 1, 2
+                    for i in [1, 2]:
+                        del x
+                        x = i
+                print(C.x)
+            "},
+            "a del of this name in a class",
+        ),
+        (
+            indoc! {"
+                def g(n: int) -> int:
+                    return n
+                class C:
+                    for i in range(2):
+                        pass
+                    @staticmethod
+                    def h(x: int) -> int:
+                        return x
+                    del h
+            "},
+            "a del of this name in a class",
+        ),
+        (
+            indoc! {"
+                class C:
+                    __hash__: None = None
+                    del __hash__
+                print(hash(C()) == 1)
+            "},
+            "this name in a class",
         ),
         (
             indoc! {"

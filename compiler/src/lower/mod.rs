@@ -1284,6 +1284,8 @@ enum ClassValue {
     Static(ClassId),
     /// A value that the body may not read.
     Unread,
+    /// No value, so the body reads the name of the module.
+    Missing,
 }
 
 impl ClassName {

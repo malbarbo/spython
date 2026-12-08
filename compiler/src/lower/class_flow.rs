@@ -27,6 +27,9 @@ pub(super) fn runs_in_body(stmt: &ast::Stmt) -> bool {
         | ast::Stmt::Continue(_) => true,
         ast::Stmt::Assign(a) => a.targets.iter().all(is_body_target),
         ast::Stmt::AugAssign(a) => a.target.is_name_expr() || a.target.is_subscript_expr(),
+        ast::Stmt::Delete(d) => {
+            (d.targets.iter()).all(|target| target.is_name_expr() || target.is_subscript_expr())
+        }
         ast::Stmt::If(i) => {
             all(&i.body) && (i.elif_else_clauses.iter()).all(|clause| all(&clause.body))
         }
@@ -46,7 +49,8 @@ fn is_body_target(target: &ast::Expr) -> bool {
     }
 }
 
-/// Each name that `target`, a target of an assignment or of a `for`, binds.
+/// Each name in `target`, a target of an assignment, of a `for` or of a
+/// `del`.
 fn names(target: &ast::Expr) -> Vec<&ast::ExprName> {
     (target_names(target).into_iter())
         .filter_map(ast::Expr::as_name_expr)
@@ -56,19 +60,28 @@ fn names(target: &ast::Expr) -> Vec<&ast::ExprName> {
 /// Each name that `stmt`, a statement of the body of a class, gives a value
 /// to, once for each place. A `def` and an annotation alone give none.
 pub(super) fn attribute_names(stmt: &ast::Stmt) -> Vec<&ast::ExprName> {
+    let mut names = changed_names(stmt);
+    names.retain(|name| !name.ctx.is_del());
+    names
+}
+
+/// Each of the [`attribute_names`] of `stmt`, together with each name that a
+/// `del` in `stmt` deletes.
+pub(super) fn changed_names(stmt: &ast::Stmt) -> Vec<&ast::ExprName> {
     match stmt {
         ast::Stmt::AnnAssign(a) if a.value.is_some() => names(&a.target),
         ast::Stmt::Assign(a) => a.targets.iter().flat_map(names).collect(),
         ast::Stmt::AugAssign(a) => names(&a.target),
+        ast::Stmt::Delete(d) => d.targets.iter().flat_map(names).collect(),
         ast::Stmt::If(i) => (i.body.iter())
             .chain(i.elif_else_clauses.iter().flat_map(|clause| &clause.body))
-            .flat_map(attribute_names)
+            .flat_map(changed_names)
             .collect(),
         ast::Stmt::While(w) => (w.body.iter().chain(&w.orelse))
-            .flat_map(attribute_names)
+            .flat_map(changed_names)
             .collect(),
         ast::Stmt::For(f) => (names(&f.target).into_iter())
-            .chain(f.body.iter().chain(&f.orelse).flat_map(attribute_names))
+            .chain(f.body.iter().chain(&f.orelse).flat_map(changed_names))
             .collect(),
         _ => Vec::new(),
     }
@@ -124,7 +137,7 @@ impl<'a> Flow<'a> {
                 self.looped(&f.body, &f.orelse, body, Some(held))
             }
             stmt => {
-                bind(&mut held, attribute_names(stmt));
+                bind(&mut held, changed_names(stmt));
                 Some(held)
             }
         }
@@ -150,14 +163,25 @@ impl<'a> Flow<'a> {
 /// The names at the start of any turn of `stmt`, a loop, where `held` are
 /// the ones before the loop.
 fn at_each_turn<'a>(stmt: &'a ast::Stmt, mut held: Held<'a>) -> Held<'a> {
-    for name in attribute_names(stmt) {
-        held.entry(name.id.as_str()).or_insert(false);
+    for name in changed_names(stmt) {
+        if !name.ctx.is_del() {
+            held.entry(name.id.as_str()).or_insert(false);
+        } else if let Some(always) = held.get_mut(name.id.as_str()) {
+            *always = false;
+        }
     }
     held
 }
 
+/// Gives each of `names` a value, or takes it out for a name of a `del`.
 fn bind<'a>(held: &mut Held<'a>, names: Vec<&'a ast::ExprName>) {
-    held.extend(names.into_iter().map(|name| (name.id.as_str(), true)));
+    for name in names {
+        if name.ctx.is_del() {
+            held.remove(name.id.as_str());
+        } else {
+            held.insert(name.id.as_str(), true);
+        }
+    }
 }
 
 /// The names where two paths meet.

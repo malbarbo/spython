@@ -4,7 +4,7 @@
 //! types. The compiled program runs no code of the decorator, of the base
 //! nor of the annotations.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::convert::Infallible;
 
 use ruff_db::files::File;
@@ -23,7 +23,7 @@ use ty_python_semantic::types::lowering::{
 
 use super::binding::unpacks;
 use super::call::is_module;
-use super::class_flow::{Flow, Held as HeldNames, attribute_names, runs_in_body};
+use super::class_flow::{Flow, Held as HeldNames, attribute_names, changed_names, runs_in_body};
 use super::class_value::{TYPE_FIELDS, object_literals};
 use super::closure::return_body;
 use super::enums::{NAME, StrTest, VALUE};
@@ -264,7 +264,8 @@ impl<'a, 'db> Classes<'a, 'db> {
             let attribute = (self.get(class).attributes.iter()).find(|a| a.name == name);
             if let Some(attribute) = attribute {
                 chain.push(attribute.var);
-                rep.get_or_insert(attribute.rep);
+                let rep = *rep.get_or_insert(attribute.rep);
+                assert!(rep == attribute.rep, "one rep for the globals of a chain");
                 if !attribute.flagged {
                     return Some(Inherited {
                         chain,
@@ -743,9 +744,10 @@ impl Declared<'_, '_> {
 }
 
 /// An attribute that the body of a class assigns. The `class` statement
-/// gives `var`, a variable of the module, its value. An attribute that only
-/// an assignment through the class gives it, when a base has one, is
-/// `flagged`, and so is its `var`, which has no value until then.
+/// gives `var`, a variable of the module, its value. An attribute that may
+/// have no value when the body ends is `flagged`, and so is its `var`. It is
+/// one that only some paths of the body assign, that a `del` deletes, or
+/// that only an assignment through the class gives.
 #[derive(Clone)]
 pub(super) struct Attribute {
     pub name: String,
@@ -1646,7 +1648,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             self.in_class(class, || self.check_unset_field(class, &name))?;
         }
         for (class, name) in missing {
-            self.in_class(class, || self.check_missing_attribute(class, name))?;
+            self.in_class(class, || self.check_missing_attribute(class, &name))?;
         }
         for class in classes {
             self.in_class(class, || self.check_post_init_of(class))?;
@@ -1714,7 +1716,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         class: ClassId,
         stores: &[&'a str],
         unset: &[(ClassId, String)],
-    ) -> Result<Vec<&'a str>, Error> {
+    ) -> Result<Vec<String>, Error> {
         let (def, kind, checked, implicit, base) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
@@ -1859,7 +1861,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // the class an attribute of its own from then on. A `ClassVar`
         // without a value declares such an attribute even when no
         // assignment comes.
-        let mut missing = Vec::new();
+        let mut missing: Vec<String> = (attributes.iter())
+            .filter(|attribute| attribute.flagged)
+            .map(|attribute| attribute.name.clone())
+            .collect();
         let base = self.classes.borrow().get(class).base;
         let class_vars = (dataclass_fields(def))
             .filter(|node| node.value.is_none() && self.is_class_var(node))
@@ -1876,7 +1881,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Some(inherited) => inherited.rep,
                 None => match self.declared_attribute(class, name)? {
                     Some(rep) => {
-                        missing.push(name);
+                        missing.push(name.to_owned());
                         rep
                     }
                     None => continue,
@@ -2008,8 +2013,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 None => found.push((name, rep)),
             }
         }
+        // A body that does not end makes no class.
+        let held = match kind {
+            Kind::Plain => Flow::default().body(&def.body, HeldNames::new()),
+            _ => None,
+        };
         let attribute = |(name, mut rep): (&ast::ExprName, Rep)| {
             self.check_statement_names(def, base, name)?;
+            let flagged = (held.as_ref()).is_some_and(|held| held.get(&*name.id) != Some(&true));
             // The checker takes the type of the base for a name without an
             // annotation in the body, so an assignment through the class
             // may give it any value of that type.
@@ -2027,11 +2038,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
             if rep == Rep::None {
                 return Err(unsupported(name, "an attribute of a class of this type"));
             }
+            // A read may give the value of the base, which may have another
+            // type than the annotation of this one.
+            if flagged
+                && let Some(base) = base
+                && let Some(inherited) = self.classes.borrow().inherited(base, &name.id)
+                && (inherited.rep != rep || find_annotation(def, &name.id).is_some())
+            {
+                return Err(unsupported(
+                    name,
+                    "an attribute that may have no value, with another declaration in the base",
+                ));
+            }
+            let mut vars = self.vars.borrow_mut();
+            let var = vars.add_unnamed(rep);
+            vars.get_mut(var).flagged = flagged;
             Ok(Attribute {
                 name: name.id.to_string(),
                 rep,
-                var: self.vars.borrow_mut().add_unnamed(rep),
-                flagged: false,
+                var,
+                flagged,
             })
         };
         found.into_iter().map(attribute).collect()
@@ -2108,19 +2134,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(())
     }
 
-    /// Checks the attribute `name` that only an assignment through `class`
-    /// gives the class, as [`Self::check_unset_field`] checks a field. A
+    /// Checks the attribute `name` that the body of `class` may leave
+    /// without a value, as [`Self::check_unset_field`] checks a field. A
     /// read through the class or through an object then raises
-    /// `AttributeError` until the assignment runs.
+    /// `AttributeError` until an assignment gives it one.
     fn check_missing_attribute(&self, class: ClassId, name: &str) -> Result<(), Error> {
         let classes = self.classes.borrow();
         if classes.suggests_another(class, name) {
-            let (node, path) = (classes.chain(class))
+            let (range, path) = (classes.chain(class))
                 .map(|class| classes.get(class))
-                .find_map(|class| Some((find_annotation(class.def(), name)?, class.unit().path)))
-                .expect("an annotation of the attribute");
+                .find_map(|class| {
+                    let def = class.def();
+                    let range = (body_attribute(def, name).map(|(_, name)| name.range()))
+                        .or_else(|| Some(find_annotation(def, name)?.range()))?;
+                    Some((range, class.unit().path))
+                })
+                .expect("a statement of the attribute");
             return Err(unsupported(
-                node,
+                &range,
                 "an attribute that may have no value, with a name close to another attribute",
             )
             .in_file(path));
@@ -3079,40 +3110,33 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 stmt => body.extend(self.body_statement(class, stmt)?),
             }
         }
-        let plain = self.classes.borrow().get(class).kind == Kind::Plain;
-        for attribute in (attributes.iter()).filter(|attribute| plain && !attribute.flagged) {
-            let value = self.body_value(&attribute.name);
-            if !matches!(value, Some(ClassValue::Attribute(..))) {
-                let (_, name) = body_attribute(def, &attribute.name).expect("a name of the body");
-                return Err(unsupported(
-                    name,
-                    "an attribute that may have no value when the body of the class ends",
-                ));
-            }
-        }
         Ok((body, mutable))
     }
 
     /// The code of `stmt`, a statement of the body of `class` that
     /// [`runs_in_body`] accepts. The names that it gives a value join the
-    /// namespace, and a name that only some paths give one is not read.
+    /// namespace, and the ones that it deletes leave it. A name that has a
+    /// value on some paths alone is not read.
     fn body_statement(&self, class: ClassId, stmt: &'a ast::Stmt) -> Result<Vec<Stmt>, Error> {
+        let changed: BTreeSet<&str> = (changed_names(stmt).into_iter())
+            .map(|name| name.id.as_str())
+            .collect();
         let names = |held: HeldNames| -> Vec<ClassName> {
-            (held.into_iter())
-                .map(|(name, always)| match self.body_attribute(class, name) {
-                    Some((var, rep)) if always => ClassName {
-                        name: name.to_owned(),
-                        value: ClassValue::Attribute(var, rep),
+            (changed.iter())
+                .map(|&name| ClassName {
+                    name: name.to_owned(),
+                    value: match (held.get(name), self.body_attribute(class, name)) {
+                        (None, _) => ClassValue::Missing,
+                        (Some(true), Some((var, rep))) => ClassValue::Attribute(var, rep),
+                        _ => ClassValue::Unread,
                     },
-                    _ => ClassName::unread(name),
                 })
                 .collect()
         };
-        let before: HeldNames = (attribute_names(stmt).into_iter())
+        let before: HeldNames = (changed.iter())
             .filter_map(|name| {
-                let value = self.body_value(&name.id)?;
-                let always = matches!(value, ClassValue::Attribute(..));
-                Some((name.id.as_str(), always))
+                let value = self.body_value(name)?;
+                Some((*name, matches!(value, ClassValue::Attribute(..))))
             })
             .collect();
         let mut flow = Flow::default();
@@ -7537,7 +7561,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 }
                 ast::Stmt::FunctionDef(method) => self.push_method(&mut methods, method)?,
                 stmt if runs_in_body(stmt) => {
-                    let mut names = attribute_names(stmt).into_iter();
+                    let mut names = changed_names(stmt).into_iter();
                     if let Some(name) = names.find(|name| is_special(&name.id)) {
                         return Err(unsupported(name, "this name in a class"));
                     }
@@ -7791,8 +7815,8 @@ fn body_shapes(model: &SemanticModel, def: &ast::StmtClassDef, name: &str) -> Ve
     shapes
 }
 
-/// The name `name` that a statement of the body of `def` binds, other than
-/// an assignment to the name alone.
+/// The name `name` that a statement of the body of `def` binds or deletes,
+/// other than an assignment to the name alone.
 fn statement_name<'d>(def: &'d ast::StmtClassDef, name: &str) -> Option<&'d ast::ExprName> {
     (def.body.iter())
         .filter(|stmt| match stmt {
@@ -7800,8 +7824,8 @@ fn statement_name<'d>(def: &'d ast::StmtClassDef, name: &str) -> Option<&'d ast:
             ast::Stmt::Assign(a) => !matches!(&*a.targets, [ast::Expr::Name(_)]),
             _ => true,
         })
-        .flat_map(attribute_names)
-        .find(|bound| bound.id == name)
+        .flat_map(changed_names)
+        .find(|changed| changed.id == name)
 }
 
 /// The first statement of the body of `def` that gives the class the
