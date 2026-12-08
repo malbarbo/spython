@@ -223,11 +223,19 @@ fn cpython(name: &str, source: &str) -> Output {
 /// that `PYTHON` names. CPython gets a longer limit, since a deep traceback
 /// takes it seconds, and more on a machine that runs the other tests.
 fn python(file: &Path) -> Output {
-    output_with_limit(
-        python_command(file),
-        Stdio::piped(),
-        Duration::from_secs(60),
-    )
+    python_output(python_command(file))
+}
+
+/// Runs the program in `file` in CPython 3.14, which does not evaluate an
+/// annotation when the statement that has it runs.
+fn python_314(file: &Path) -> Output {
+    let mut command = cpython_314_command();
+    command.arg(file);
+    python_output(command)
+}
+
+fn python_output(command: Command) -> Output {
+    output_with_limit(command, Stdio::piped(), Duration::from_secs(60))
 }
 
 /// The command that runs the program in `file`, as [`python`] says.
@@ -237,39 +245,51 @@ fn python_command(file: &Path) -> Command {
     command
 }
 
-/// A command that runs [`python_program`] with the key of `hash` fixed, so
+/// A command that runs the python3 on the `PATH`, or the one that `PYTHON`
+/// names, with the key of `hash` fixed, so
 /// the order of a `set` of `str` is the same in each run and in the
 /// compiled program. CPython writes no `.pyc` beside the files.
 fn cpython_command() -> Command {
-    let mut command = Command::new(python_program());
+    static PROGRAM: OnceLock<String> = OnceLock::new();
+    command_of(PROGRAM.get_or_init(|| python_program("PYTHON", "python3", PYTHON_VERSION)))
+}
+
+/// [`cpython_command`] with the python3.14 on the `PATH`, or the one that
+/// `PYTHON314` names.
+fn cpython_314_command() -> Command {
+    static PROGRAM: OnceLock<String> = OnceLock::new();
+    command_of(PROGRAM.get_or_init(|| python_program("PYTHON314", "python3.14", "3.14")))
+}
+
+fn command_of(program: &str) -> Command {
+    let mut command = Command::new(program);
     command.env("PYTHONHASHSEED", "0").arg("-B");
     command
 }
 
-/// The version of CPython that the expected output follows. Another
-/// version differs in the Unicode data, the dedent of a traceback, and
-/// the colour.
+/// The version of CPython that the expected output follows, except for the
+/// annotations. Another version differs in the Unicode data, the dedent of
+/// a traceback, and the colour.
 const PYTHON_VERSION: &str = "3.13";
 
-/// The python3 on the `PATH`, or the one that `PYTHON` names. The first
-/// call checks that it is CPython [`PYTHON_VERSION`], so a test fails with
-/// that reason and not with a diff.
-fn python_program() -> &'static str {
-    static PROGRAM: OnceLock<String> = OnceLock::new();
-    PROGRAM.get_or_init(|| {
-        let program = std::env::var("PYTHON").unwrap_or_else(|_| "python3".to_owned());
-        let output = Command::new(&program)
-            .args(["-c", "import sys; print(*sys.version_info[:2], sep='.')"])
-            .output()
-            .unwrap_or_else(|error| panic!("{program} does not run: {error}"));
-        let version = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        assert_eq!(
-            version, PYTHON_VERSION,
-            "the tests compare with CPython {PYTHON_VERSION}, and {program} is {version}. \
-             Set PYTHON to a python{PYTHON_VERSION}."
-        );
-        program
-    })
+/// The program that the variable `var` of the environment names, or
+/// `default`. The program has to be CPython `version`, so a test fails
+/// with that reason and not with a diff.
+fn python_program(var: &str, default: &str, version: &str) -> String {
+    let program = std::env::var(var).unwrap_or_else(|_| default.to_owned());
+    let output = Command::new(&program)
+        .args(["-c", "import sys; print(*sys.version_info[:2], sep='.')"])
+        .output()
+        .unwrap_or_else(|error| {
+            panic!("{program} does not run: {error}. Set {var} to a python{version}.")
+        });
+    let found = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    assert_eq!(
+        found, version,
+        "the test compares with CPython {version}, and {program} is {found}. \
+         Set {var} to a python{version}."
+    );
+    program
 }
 
 /// Runs `command` with the standard output and the standard error in one
@@ -351,6 +371,14 @@ fn read_in_thread(mut pipe: impl Read + Send + 'static) -> JoinHandle<Vec<u8>> {
 /// as CPython exits.
 fn same_as_cpython(name: &str, source: &str) {
     assert_same(&run(name, source), &cpython(name, source));
+}
+
+/// [`same_as_cpython`] with CPython 3.14, as [`python_314`] says.
+fn same_as_cpython_314(name: &str, source: &str) {
+    let ours = run(name, source);
+    let path = path(name, "py");
+    std::fs::write(&path, source).expect("the program written to disk");
+    assert_same(&ours, &python_314(&path));
 }
 
 /// Asserts that the two outputs and the two exit codes are the same, apart

@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{path, run, same_as_cpython, unsupported};
+use super::{path, run, same_as_cpython, same_as_cpython_314, unsupported};
 
 #[test]
 fn the_old_names_of_typing_annotate_as_the_builtins_do() {
@@ -266,8 +266,8 @@ fn an_overload_apart_from_its_implementation_is_unsupported() {
 }
 
 #[test]
-fn an_overload_in_a_function_that_names_a_later_class_raises_name_error() {
-    same_as_cpython(
+fn an_overload_in_a_function_names_a_later_class() {
+    same_as_cpython_314(
         "overload_later_class",
         indoc! {"
             from typing import overload
@@ -403,16 +403,38 @@ fn a_call_of_an_alias_of_a_builtin_class_makes_an_object_of_the_class() {
 }
 
 #[test]
-fn a_type_in_an_annotation_before_its_assignment_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
-            def f(v: Forma) -> None:
-                pass
+fn an_annotation_of_the_module_names_a_later_type() {
+    same_as_cpython_314(
+        "an_annotation_of_the_module_names_a_later_type",
+        indoc! {"
+            from typing import Protocol, TypedDict
+
+
+            def f(v: Forma, p: P | None = None) -> T | None:
+                print(v)
+                return None
+
+
+            class P(Protocol):
+                def m(self, c: C) -> C: ...
+
+
+            class T(TypedDict):
+                c: C
+
+
+            f(1)
+
+
+            class C:
+                def m(self, c: C) -> C:
+                    return c
 
 
             type Forma = int | str
-        "}),
-        "a type in an annotation before its assignment"
+            t: T = {'c': C()}
+            print(f('a', C()), len(t))
+        "},
     );
 }
 
@@ -576,8 +598,8 @@ fn an_annotation_in_a_function_before_its_class_raises_name_error() {
 }
 
 #[test]
-fn an_annotation_in_a_function_before_its_alias_raises_name_error() {
-    same_as_cpython(
+fn an_annotation_in_a_function_before_its_alias() {
+    same_as_cpython_314(
         "annotations_before_alias",
         indoc! {"
             def f() -> None:
@@ -601,8 +623,8 @@ fn an_annotation_in_a_function_before_its_alias_raises_name_error() {
 }
 
 #[test]
-fn an_annotation_in_a_function_before_its_type_raises_name_error() {
-    same_as_cpython(
+fn an_annotation_in_a_function_before_its_type() {
+    same_as_cpython_314(
         "annotations_before_type",
         indoc! {"
             def f() -> None:
@@ -614,27 +636,5 @@ fn an_annotation_in_a_function_before_its_type_raises_name_error() {
             f()
             type T = int | str
         "},
-    );
-}
-
-#[test]
-fn a_variable_in_an_annotation_before_its_assignment_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
-            import math
-
-
-            class C:
-                pass
-
-
-            if math.pi < 3:
-                D = C
-
-
-            def f(c: D) -> None:
-                pass
-        "}),
-        "a variable in an annotation before its assignment"
     );
 }

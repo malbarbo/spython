@@ -2,7 +2,7 @@
 //! here in CPython.
 
 use std::path::Path;
-use std::process::Output;
+use std::process::{Command, Output};
 
 use engine::Level;
 use engine::check::check_source;
@@ -85,8 +85,15 @@ fn py_literal(text: &str) -> String {
 ///
 /// The runner writes the traceback of a file that raises without its own
 /// frame, which the interpreter of spython leaves out. CPython 3.13 writes
-/// the frame, and the output here does not have it.
-pub(super) fn runner(name: &str, file: &Path, source: &str, verbose: bool) -> Output {
+/// the frame, and the output here does not have it. `command` starts
+/// CPython.
+pub(super) fn runner(
+    mut command: Command,
+    name: &str,
+    file: &Path,
+    source: &str,
+    verbose: bool,
+) -> Output {
     let docstrings: String = engine::doctests::docstrings(source)
         .expect("a source that parses")
         .iter()
@@ -103,7 +110,6 @@ pub(super) fn runner(name: &str, file: &Path, source: &str, verbose: bool) -> Ou
     );
     let driver_path = path(name, "runner.py");
     std::fs::write(&driver_path, driver).expect("the driver written to disk");
-    let mut command = cpython_command();
     command.arg(&driver_path);
     if verbose {
         command.arg("--verbose");
@@ -147,7 +153,7 @@ fn same_as_the_runner_with(name: &str, source: &str, verbose: bool) {
     let module = compile_tests(source, &file, verbose).expect("the program to compile");
     let ours = wasmtime(name, &module, None);
     assert_eq!(deno(name), ours, "deno and wasmtime");
-    let theirs = runner(name, &file, source, verbose);
+    let theirs = runner(cpython_command(), name, &file, source, verbose);
     assert_eq!(
         String::from_utf8_lossy(&ours.stdout),
         String::from_utf8_lossy(&theirs.stdout),

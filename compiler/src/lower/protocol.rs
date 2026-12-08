@@ -16,7 +16,7 @@ use ty_python_semantic::types::lowering::{
 use super::class::{MethodKind, param, try_switch};
 use super::special::{OPERATORS, Op, arith_methods, inplace_method, operator_symbol};
 use super::tuple::is_literal;
-use super::{HeldNode, Lowering, Unit, annotations_of, params_of, read_held, unsupported};
+use super::{HeldNode, Lowering, Unit, params_of, read_held, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names};
 use crate::ir::{ClassId, Expr, FuncTypeId, Place, Rep, Site, Stmt, VarId};
@@ -155,8 +155,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// Checks `method`, a method of a protocol. The `class` statement of a
-    /// protocol runs the defaults and the annotations of its methods, and
-    /// the compiler takes only a default that runs nothing.
+    /// protocol runs the defaults of its methods, and the compiler takes
+    /// only a default that runs nothing.
     fn check_protocol_method(&self, method: &ast::StmtFunctionDef) -> Result<(), Error> {
         if let Some(decorator) =
             (method.decorator_list.iter()).find(|decorator| !self.is_overload_decorator(decorator))
@@ -184,18 +184,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(())
     }
 
-    /// The `class` statement of `def`, a protocol, which evaluates the
-    /// annotations of its methods and then gives its global a value.
-    pub(super) fn protocol_stmt(&self, def: &ast::StmtClassDef) -> Result<Stmt, Error> {
-        let annotations = (def.body.iter())
-            .filter_map(ast::Stmt::as_function_def_stmt)
-            .flat_map(annotations_of);
-        self.check_own_annotations(def, annotations)?;
+    /// The `class` statement of `def`, a protocol, which gives its global a
+    /// value.
+    pub(super) fn protocol_stmt(&self, def: &ast::StmtClassDef) -> Stmt {
         let (var, _) = (self.global_var(def.name.as_str())).expect("the global of a protocol");
-        Ok(Stmt::Assign {
+        Stmt::Assign {
             targets: vec![Place::Global(var)],
             value: Expr::Bool(true),
-        })
+        }
     }
 
     /// Refuses `def`, a class of the program, when a class of `mro`, the

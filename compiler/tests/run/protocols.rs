@@ -216,16 +216,6 @@ fn a_protocol_of_these_forms_is_unsupported() {
         ),
         (
             indoc! {"
-                def g(x: P) -> None:
-                    pass
-                class P(Protocol):
-                    def f(self) -> int: ...
-            "},
-            "a class in an annotation before its `class` statement",
-            "P",
-        ),
-        (
-            indoc! {"
                 def g() -> None:
                     class P(Protocol):
                         def f(self) -> int: ...

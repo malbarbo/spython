@@ -46,7 +46,7 @@ const EXPECTED: &[(&str, Outcome, &str)] = &[
         Unsupported,
         "a diagnostic of the checker, in 7k",
     ),
-    ("future_ann", Rejected, "part 7f"),
+    ("future_ann", Rejected, "the checker rejects it"),
     ("generic_class", Unsupported, "part 7f"),
     ("generic_func_pep695", Unsupported, "part 7f"),
     ("generic_func_typevar", Unsupported, "part 7f"),

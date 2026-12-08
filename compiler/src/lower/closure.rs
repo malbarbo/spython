@@ -123,15 +123,7 @@ impl<'a> Lowering<'a, '_> {
         let defaults = (params_of(def).zip(&params))
             .filter_map(|(param, rep)| Some((param.default()?, *rep)))
             .collect::<Vec<_>>();
-        let mut defaults = self.closure_defaults(&mut stmts, &defaults)?;
-        // A `def` inside a function evaluates its annotations.
-        let reads = self.def_annotations(def)?;
-        if !reads.is_empty() {
-            defaults = (defaults.into_iter())
-                .map(|default| self.kept(&mut stmts, default))
-                .collect();
-            stmts.extend(reads);
-        }
+        let defaults = self.closure_defaults(&mut stmts, &defaults)?;
         let (captured, captures) =
             self.closure_captures(def, def.range(), free_names_of_def(def))?;
         let (scope, bindings) = self.def_scope(def, false, (&params, None), ret, captures);

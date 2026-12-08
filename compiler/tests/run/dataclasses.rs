@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{run, same_as_cpython, unsupported, unsupported_at};
+use super::{run, same_as_cpython, same_as_cpython_314, unsupported, unsupported_at};
 
 #[test]
 fn a_dataclass_of_the_accepted_form_runs() {
@@ -232,32 +232,89 @@ fn a_default_of_a_dataclass_raises_value_error() {
     }
 }
 
-/// CPython 3.13 evaluates an annotation without quotes in the body of the
-/// class, and 3.14 does not.
+/// The decorator does not need the value of a class in an annotation.
 #[test]
-fn a_field_with_a_class_without_a_value_does_not_compile() {
-    for field in [
-        "prox: No | None",
-        "prox: No | None = None",
-        "segunda: Outra | None = None",
-    ] {
-        let what = unsupported(&formatdoc! {"
-            from dataclasses import dataclass
+fn a_field_names_a_later_class() {
+    same_as_cpython_314(
+        "a_field_names_a_later_class",
+        indoc! {"
+            from dataclasses import dataclass, InitVar
+            from typing import ClassVar
 
             @dataclass
             class No:
                 v: int
-                {field}
+                prox: No | None = None
+                outra: Outra | None = None
+                n: ClassVar[list[Outra]] = []
+                m: ClassVar[No | None] = None
+                k: InitVar[Outra | None] = None
+                f: map[int] | None = None
+
+                def __post_init__(self, k: Outra | None) -> None:
+                    print(k)
+
+            print(No(1, No(2)), No.n, No.m)
 
             @dataclass
             class Outra:
                 x: int
+
+            print(No(1, None, Outra(2), Outra(3)))
+        "},
+    );
+}
+
+/// The decorator of CPython makes a field of each of these names, and the
+/// checker does not.
+#[test]
+fn a_marker_that_the_decorator_does_not_see_is_unsupported() {
+    for (before, field, after) in [
+        ("", "x: ClassVar[int] = 1", "from typing import ClassVar"),
+        ("", "x: 'ClassVar[int]' = 1", "from typing import ClassVar"),
+        ("", "x: InitVar[int] = 1", "from dataclasses import InitVar"),
+        ("", "_: KW_ONLY", "from dataclasses import KW_ONLY"),
+        (
+            "from typing import ClassVar",
+            "x: ClassVar[map[int] | None] = None",
+            "",
+        ),
+        (
+            "from typing import ClassVar",
+            "x: ClassVar[int | 'P'] = 1",
+            "",
+        ),
+    ] {
+        let what = unsupported(&formatdoc! {"
+            from dataclasses import dataclass
+            {before}
+
+            @dataclass
+            class P:
+                {field}
+
+            {after}
         "});
-        assert_eq!(
-            what, "a class in an annotation before its `class` statement",
-            "{field}"
-        );
+        assert_eq!(what, "this annotation in a dataclass", "{field}");
     }
+}
+
+/// A class without the decorator does not read its annotations.
+#[test]
+fn a_class_var_of_a_plain_class_before_its_import() {
+    same_as_cpython_314(
+        "a_class_var_of_a_plain_class_before_its_import",
+        indoc! {"
+            class A:
+                n: ClassVar[int] = 3
+                m: ClassVar[int]
+                k: int = 1
+
+            from typing import ClassVar
+
+            print(A.n, A().n, A.k)
+        "},
+    );
 }
 
 #[test]
@@ -1866,20 +1923,6 @@ fn a_dataclass_outside_the_accepted_form_has_its_own_message() {
                     y: int = x
             "},
             "a read of a name of the class in its body",
-        ),
-        (
-            indoc! {"
-                from dataclasses import dataclass
-
-                @dataclass
-                class P:
-                    outra: Outra | None = None
-
-                @dataclass
-                class Outra:
-                    x: int
-            "},
-            "a name near a name of the class",
         ),
         (
             indoc! {"

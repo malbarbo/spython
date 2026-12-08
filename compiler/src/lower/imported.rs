@@ -162,8 +162,7 @@ impl Lowering<'_, '_> {
     /// The code of `def`, an overload, which `next` follows. CPython binds
     /// the name of `def` to a function that raises, and the `def` of the
     /// implementation binds the name again, so the compiler takes the
-    /// implementation alone. The overload still evaluates its defaults and
-    /// its annotations.
+    /// implementation alone. The overload still evaluates its defaults.
     pub(super) fn overload(
         &self,
         def: &ast::StmtFunctionDef,
@@ -183,11 +182,9 @@ impl Lowering<'_, '_> {
         {
             return Err(unsupported(decorator, "this decorator of an overload"));
         }
-        let mut stmts = params_of(def)
+        params_of(def)
             .filter_map(|param| param.default())
             .map(|default| Ok(Stmt::Expr(self.expr(default)?)))
-            .collect::<Result<Vec<_>, Error>>()?;
-        stmts.extend(self.def_annotations(def)?);
-        Ok(stmts)
+            .collect()
     }
 }

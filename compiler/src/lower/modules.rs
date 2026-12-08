@@ -805,16 +805,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The statements that check `expr`, the read of an attribute of a
-    /// module in an annotation or in the value of a type.
+    /// module in a type.
     pub(super) fn module_type_check(&self, expr: &ast::Expr) -> Result<Vec<Stmt>, Error> {
         match self.resolve(expr) {
             Some(named @ (Named::Class(_) | Named::Type { .. })) => {
                 self.name_check(named.binding().expect("a class or a type"), expr)
             }
-            _ => Err(unsupported(
-                expr,
-                "this attribute of a module in an annotation",
-            )),
+            _ => Err(unsupported(expr, "this attribute of a module in a type")),
         }
     }
 

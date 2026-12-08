@@ -8,7 +8,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use engine::Level;
 
 use super::doctests::{docstrings, runner};
-use super::{compile_main, deno, masked, program_dir, python, wasmtime};
+use super::{
+    compile_main, cpython_314_command, cpython_command, deno, masked, program_dir, python,
+    python_314, wasmtime,
+};
 
 /// Each program of the corpus that the checker accepts at the level of its
 /// chapter and the compiler covers prints what CPython prints, and exits as
@@ -149,13 +152,15 @@ const COVERED: Level = Level::Classes;
 /// refuses, each with the reason.
 const LEFT_OUT: &[(&str, &str)] = &[
     ("ok_enum_bases.py", "an Enum as the base of another Enum"),
-    (
-        "ok_forward_reference.py",
-        "an annotation that raises NameError in CPython 3.13",
-    ),
     ("ok_point_float.py", "spython.image, in slice 7"),
     ("ok_sequence_arguments.py", "spython.image, in slice 7"),
 ];
+
+/// Returns `true` if `file` raises `NameError` in CPython 3.13, which
+/// evaluates its annotations, `false` otherwise.
+fn needs_314(file: &Path) -> bool {
+    file == inputs().join("ok_forward_reference.py")
+}
 
 /// Returns `true` if `file` is one of [`LEFT_OUT`], `false` otherwise.
 fn left_out(file: &Path) -> bool {
@@ -232,7 +237,13 @@ fn tests_from_corpus(file: &Path) -> Outcome {
         if String::from_utf8_lossy(&ours.stderr).contains("\nspython: the result ") {
             return Outcome::PastLimit;
         }
-        let theirs = theirs.get_or_init(|| runner(&name, file, &source, false));
+        let theirs = theirs.get_or_init(|| {
+            let python = match needs_314(file) {
+                true => cpython_314_command(),
+                false => cpython_command(),
+            };
+            runner(python, &name, file, &source, false)
+        });
         if (&ours.stdout, &ours.stderr, ours.status.code())
             == (
                 &theirs.stdout,
@@ -270,7 +281,10 @@ pub(super) fn run_at(file: &Path, level: Level) -> Outcome {
         };
         let name = format!("corpus_{}_{mode}", path.replace(['/', '.'], "_"));
         let ours = wasmtime(&name, &module, None);
-        let theirs = theirs.get_or_init(|| python(file));
+        let theirs = theirs.get_or_init(|| match needs_314(file) {
+            true => python_314(file),
+            false => python(file),
+        });
         if (
             masked(&ours.stdout),
             masked(&ours.stderr),

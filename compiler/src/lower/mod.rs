@@ -3405,10 +3405,6 @@ impl<'a> Param<'a> {
     fn default(self) -> Option<&'a ast::Expr> {
         self.param.default()
     }
-
-    fn annotation(self) -> Option<&'a ast::Expr> {
-        self.param.annotation()
-    }
 }
 
 impl Ranged for Param<'_> {
@@ -3452,14 +3448,6 @@ fn params_of<'a>(def: &'a ast::StmtFunctionDef) -> impl Iterator<Item = Param<'a
                 .map(with_default(ParamKind::KeywordOnly)),
         )
         .chain(parameters.kwarg.as_deref().map(variadic(ParamKind::Kwargs)))
-}
-
-/// The annotations of the parameters of `def`, and then the one of its
-/// result.
-fn annotations_of(def: &ast::StmtFunctionDef) -> impl Iterator<Item = &ast::Expr> {
-    params_of(def)
-        .filter_map(|param| param.annotation())
-        .chain(def.returns.as_deref())
 }
 
 /// The parameters of `def` that its function takes. The function of a

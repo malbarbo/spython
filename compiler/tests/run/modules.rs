@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use indoc::{formatdoc, indoc};
 
-use crate::{assert_same, compile_file, path, python, refused, run_module};
+use crate::{assert_same, compile_file, path, python, python_314, refused, run_module};
 
 /// Writes `files`, each a path and its text, to an empty directory of the
 /// test `name`, and returns the path of the first one, the main file.
@@ -29,6 +29,13 @@ fn same_as_cpython_files(name: &str, files: &[(&str, &str)]) {
     let main = write_files(name, files);
     let module = compile_file(&main).expect("the program to compile");
     assert_same(&run_module(name, &module), &python(&main));
+}
+
+/// [`same_as_cpython_files`] with CPython 3.14, as [`python_314`] says.
+fn same_as_cpython_314_files(name: &str, files: &[(&str, &str)]) {
+    let main = write_files(name, files);
+    let module = compile_file(&main).expect("the program to compile");
+    assert_same(&run_module(name, &module), &python_314(&main));
 }
 
 /// What the compiler refuses in the program of `files`, whose first file is
@@ -2127,8 +2134,8 @@ fn the_bases_of_a_class_come_from_two_modules() {
 }
 
 #[test]
-fn the_annotations_of_a_def_read_a_class_of_a_module() {
-    same_as_cpython_files(
+fn the_annotations_of_a_def_name_a_class_that_a_module_lacks() {
+    same_as_cpython_314_files(
         "module_class_anndef",
         &[
             (
@@ -2167,8 +2174,8 @@ fn the_annotations_of_a_def_read_a_class_of_a_module() {
 }
 
 #[test]
-fn the_annotation_of_a_variable_reads_after_the_value() {
-    same_as_cpython_files(
+fn the_annotation_of_a_variable_names_a_class_that_a_module_lacks() {
+    same_as_cpython_314_files(
         "module_class_annvar",
         &[
             (
@@ -2213,8 +2220,8 @@ fn the_annotation_of_a_variable_reads_after_the_value() {
 }
 
 #[test]
-fn the_annotation_of_a_field_reads_a_class_of_a_module() {
-    same_as_cpython_files(
+fn the_annotation_of_a_field_names_a_class_that_a_module_lacks() {
+    same_as_cpython_314_files(
         "module_class_annfield",
         &[
             (
@@ -2256,8 +2263,8 @@ fn the_annotation_of_a_field_reads_a_class_of_a_module() {
 }
 
 #[test]
-fn the_annotations_of_a_method_read_a_class_of_a_module() {
-    same_as_cpython_files(
+fn the_annotations_of_a_method_name_a_class_that_a_module_lacks() {
+    same_as_cpython_314_files(
         "module_class_annmethod",
         &[
             (
@@ -2298,8 +2305,8 @@ fn the_annotations_of_a_method_read_a_class_of_a_module() {
 }
 
 #[test]
-fn the_annotations_of_an_inner_def_read_after_the_defaults() {
-    same_as_cpython_files(
+fn the_annotations_of_an_inner_def_name_a_class_that_a_module_lacks() {
+    same_as_cpython_314_files(
         "module_class_anninner",
         &[
             (
@@ -2463,8 +2470,8 @@ fn the_types_of_a_module_in_annotations() {
 }
 
 #[test]
-fn the_fields_of_a_named_tuple_read_a_class_of_a_module() {
-    same_as_cpython_files(
+fn the_fields_of_a_named_tuple_name_a_class_that_a_module_lacks() {
+    same_as_cpython_314_files(
         "module_class_nt",
         &[
             (
@@ -2496,6 +2503,44 @@ fn the_fields_of_a_named_tuple_read_a_class_of_a_module() {
                 "},
             ),
         ],
+    );
+}
+
+/// A `ClassVar` of a dataclass that names a class that its module does not
+/// have is a field in CPython.
+#[test]
+fn a_class_var_of_a_dataclass_names_a_class_of_a_module() {
+    let b = indoc! {"
+        from dataclasses import dataclass
+        from typing import ClassVar
+        import a
+
+
+        @dataclass
+        class K:
+            x: int
+            c: ClassVar[list[a.A] | None] = None
+
+
+        print(K(1), K.c)
+    "};
+    let name = "a_class_var_of_a_dataclass_names_a_class_of_a_module";
+    same_as_cpython_files(name, &[("main.py", b), ("a.py", "class A:\n    pass\n")]);
+    let files = [
+        ("main.py", "import a\n"),
+        ("a.py", "import b\nclass A:\n    pass\n"),
+        ("b.py", b),
+    ];
+    let name = "a_class_var_of_a_dataclass_names_a_class_of_a_module_1";
+    let module = compile_file(&write_files(name, &files)).expect("the program to compile");
+    let output = run_module(name, &module);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.ends_with(
+            "\nspython: the decorator of a dataclass reads a class that its module does not \
+             have yet\n"
+        ),
+        "{stderr}"
     );
 }
 
@@ -3348,10 +3393,6 @@ fn a_use_of_a_module_outside_what_the_compiler_covers_has_its_own_message() {
         ("print(m.__doc__)", "this attribute of a module"),
         ("m.x = 2", "this target"),
         ("del m.x", "a del of this target"),
-        (
-            "from typing import TypedDict\nclass T(TypedDict):\n    c: m.C",
-            "a module in an annotation of a Protocol or a TypedDict",
-        ),
     ]
     .into_iter()
     .enumerate()
@@ -4773,44 +4814,6 @@ fn an_import_from_a_module_outside_what_the_compiler_covers_is_refused() {
         ),
         (
             &[
-                (
-                    "main.py",
-                    indoc! {"
-                    from s import ok
-                    if ok():
-                        from m import D
-
-
-                    def h(d: D) -> int:
-                        return d.x()
-
-
-                    print(1)
-                "},
-                ),
-                (
-                    "m.py",
-                    indoc! {"
-                    class C:
-                        def x(self) -> int:
-                            return 1
-
-
-                    D = C
-                "},
-                ),
-                (
-                    "s.py",
-                    indoc! {"
-                    def ok() -> bool:
-                        return False
-                "},
-                ),
-            ],
-            "a variable in an annotation before its assignment",
-        ),
-        (
-            &[
                 ("main.py", "from m import f\n"),
                 (
                     "m.py",
@@ -5555,7 +5558,7 @@ fn an_alias_from_a_module_is_a_base() {
 
 #[test]
 fn an_annotation_in_a_function_before_the_import_of_an_alias() {
-    same_as_cpython_files(
+    same_as_cpython_314_files(
         "from_var_before5",
         &[
             (
@@ -8280,7 +8283,7 @@ fn a_captured_function_of_an_import_without_a_value_raises_name_error() {
 
 #[test]
 fn the_annotation_of_a_class_that_a_function_did_not_import() {
-    same_as_cpython_files(
+    same_as_cpython_314_files(
         "the_annotation_of_a_class_that_a_function_did_not_import",
         &[
             (
@@ -8318,7 +8321,7 @@ fn the_annotation_of_a_class_that_a_function_did_not_import() {
 
 #[test]
 fn the_annotation_of_a_type_that_a_function_did_not_import() {
-    same_as_cpython_files(
+    same_as_cpython_314_files(
         "the_annotation_of_a_type_that_a_function_did_not_import",
         &[
             (
@@ -8343,7 +8346,7 @@ fn the_annotation_of_a_type_that_a_function_did_not_import() {
 
 #[test]
 fn the_annotation_of_typing_that_a_function_did_not_import() {
-    same_as_cpython_files(
+    same_as_cpython_314_files(
         "the_annotation_of_typing_that_a_function_did_not_import",
         &[(
             "main.py",
@@ -8363,7 +8366,7 @@ fn the_annotation_of_typing_that_a_function_did_not_import() {
 
 #[test]
 fn the_annotation_through_a_module_that_a_function_did_not_import() {
-    same_as_cpython_files(
+    same_as_cpython_314_files(
         "the_annotation_through_a_module_that_a_function_did_not_import",
         &[
             (

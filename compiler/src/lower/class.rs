@@ -27,7 +27,7 @@ use super::class_value::{TYPE_FIELDS, object_literals};
 use super::closure::return_body;
 use super::enums::{NAME, StrTest, VALUE};
 use super::expr::int_literal;
-use super::flow::{imported_name, reads_in};
+use super::flow::{imported_name, names_in, reads_in};
 use super::init::{
     Base, Init, SetterCall, check_enum_init, check_init, check_post_init, may_override,
 };
@@ -37,8 +37,7 @@ use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;
 use super::{
     Comprehension, Fill, HashSet, Held, Imported, Locals, Lowering, ParamKind, Scope, Sig, TypeArg,
-    Unit, annotations_of, bound_param, fill, func_params, params_of, private, read, read_held,
-    unsupported,
+    Unit, bound_param, fill, func_params, params_of, private, read, read_held, unsupported,
 };
 use crate::Error;
 use crate::cpython::dataclasses::{
@@ -46,8 +45,8 @@ use crate::cpython::dataclasses::{
 };
 use crate::cpython::{Class, names};
 use crate::ir::{
-    Binding, ClassId, CmpOp, Expr, Func, FuncId, Literal, LogicOp, ModuleId, Place, Rep, Site,
-    Stmt, UserClass, VarId,
+    Binding, ClassId, CmpOp, Expr, Func, FuncId, Hinted, Literal, LogicOp, ModuleId, Place, Rep,
+    Site, Stmt, Undefined, UserClass, VarId,
 };
 
 /// The classes of the module.
@@ -2863,11 +2862,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The code of the body of `def`, the class `class` with `fields`,
     /// `defaults` and `attributes`, in the scope of the body. The body
-    /// evaluates the default and the annotation of each field and the
-    /// value of each attribute, and the `def` of each method evaluates the
-    /// defaults and the annotations of its parameters. The second value is
-    /// the raise of the decorator of a dataclass for the first default that
-    /// is an object of a mutable dataclass.
+    /// evaluates the default of each field and the value of each attribute,
+    /// and the `def` of each method evaluates the defaults of its
+    /// parameters. The second value is the raise of the decorator of a
+    /// dataclass for the first default that is an object of a mutable
+    /// dataclass.
     fn class_statements(
         &self,
         def: &ast::StmtClassDef,
@@ -2879,6 +2878,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut body = Vec::new();
         let mut mutable = None;
         for (i, stmt) in def.body.iter().enumerate() {
+            if let ast::Stmt::AnnAssign(node) = stmt
+                && self.is_dataclass(class)
+            {
+                body.extend(self.marker_checks(node)?);
+            }
             match stmt {
                 ast::Stmt::FunctionDef(method) if self.is_overload(method) => {
                     body.extend(self.overload(method, def.body.get(i + 1))?);
@@ -2925,7 +2929,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         attribute.var,
                         None,
                     )?);
-                    body.extend(self.annotation_reads(std::iter::once(&*node.annotation))?);
                 }
                 // A `ClassVar` without a value gives the class neither a
                 // field nor a value, and neither does `KW_ONLY`.
@@ -2936,10 +2939,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                             node.target
                                 .as_name_expr()
                                 .is_some_and(|target| target.id == name.as_str())
-                        }) =>
-                {
-                    body.extend(self.annotation_reads(std::iter::once(&*node.annotation))?);
-                }
+                        }) => {}
                 ast::Stmt::AnnAssign(node)
                     if self.is_dataclass(class) && self.is_init_var(node) =>
                 {
@@ -2952,7 +2952,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         // The decorator takes any default of an `InitVar`.
                         body.push(self.class_default(def, value, &name, rep, var, None)?);
                     }
-                    body.extend(self.annotation_reads(std::iter::once(&*node.annotation))?);
                 }
                 ast::Stmt::AnnAssign(node) => {
                     let target = node.target.as_name_expr().expect("a name").id.as_str();
@@ -2977,7 +2976,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
                             Some(&mut mutable),
                         )?);
                     }
-                    body.extend(self.annotation_reads(std::iter::once(&*node.annotation))?);
                 }
                 ast::Stmt::FunctionDef(method) => {
                     let func = self
@@ -2985,7 +2983,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         .expect("a method of the class")
                         .func();
                     body.extend(self.default_values(method, func)?);
-                    body.extend(self.def_annotations(method)?);
                     self.scope
                         .borrow_mut()
                         .as_mut()
@@ -6395,45 +6392,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         (cls == id).then_some(*class)
     }
 
-    /// The reads of the annotations of `def`, as [`Self::annotation_reads`]
-    /// gives them.
-    pub(super) fn def_annotations(&self, def: &ast::StmtFunctionDef) -> Result<Vec<Stmt>, Error> {
-        self.annotation_reads(annotations_of(def))
-    }
-
-    /// The reads of `annotations` that may raise, in order. CPython 3.13
-    /// evaluates an annotation without quotes when the statement that has
-    /// it runs, and raises `NameError` there, while CPython 3.14 does not
-    /// evaluate it. Outside a function, a name that may have no value yet
-    /// is refused.
-    pub(super) fn annotation_reads<'e>(
-        &self,
-        annotations: impl Iterator<Item = &'e ast::Expr>,
-    ) -> Result<Vec<Stmt>, Error> {
-        self.annotation_reads_in(annotations, None)
-    }
-
-    /// [`Self::annotation_reads`], where `class` is the `class` statement
-    /// with the annotations when its body has no scope in the lowering.
-    fn annotation_reads_in<'e>(
-        &self,
-        annotations: impl Iterator<Item = &'e ast::Expr>,
-        class: Option<&ast::StmtClassDef>,
-    ) -> Result<Vec<Stmt>, Error> {
-        let has_value = |name: &ast::ExprName| {
-            let id = name.id.as_str();
-            let bound = class.is_some_and(|class| {
-                !self.namespace().borrow().unbound.contains(id)
-                    && self.bound_before(id, class.start())
-            });
-            Ok::<_, Error>(bound || self.global_check(name)?.is_none())
-        };
+    /// The reads of `value`, the value of a type, that may raise, in order.
+    /// Outside a function, a name that may have no value yet is refused.
+    pub(super) fn type_reads(&self, value: &ast::Expr) -> Result<Vec<Stmt>, Error> {
         let in_function = (self.scope.borrow().as_ref()).is_some_and(|scope| scope.class.is_none());
         let mut reads = Vec::new();
         let is_member = |expr: &ast::Expr| {
             (expr.as_attribute_expr()).is_some_and(|attr| self.module_of(&attr.value).is_some())
         };
-        for read in annotations.flat_map(|annotation| reads_in(annotation, &is_member)) {
+        for read in reads_in(value, &is_member) {
             let name = match read {
                 ast::Expr::Name(name) => name,
                 read => {
@@ -6448,31 +6415,29 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 None => self.namespace().borrow().program_import(id).is_some(),
             };
             if module {
-                return Err(unsupported(name, "a module in an annotation"));
+                return Err(unsupported(name, "a module in a type"));
             }
             if let Some((binding, _)) = local {
                 reads.extend(self.name_check(binding, name)?);
                 continue;
             }
-            // `Self` in a protocol has the type of the protocol, but CPython
-            // reads the name `Self` of `typing`.
             let is_class = self.namespace().borrow().classes.contains_key(id)
                 || (self.protocol_of(name)).is_some_and(|class| class.name == id);
             let named = self.resolve(name);
             let what = if self.binds_locally(id) {
                 continue;
             } else if is_class {
-                "a class in an annotation before its `class` statement"
+                "a class in a type before its `class` statement"
             } else if self.is_imported(name) {
-                "a name in an annotation before its import"
+                "a name in a type before its import"
             } else if matches!(named, Some(Named::Type { .. })) {
-                "a type in an annotation before its assignment"
+                "a type in a type before its assignment"
             } else if self.global_var(id).is_some() {
-                "a variable in an annotation before its assignment"
+                "a variable in a type before its assignment"
             } else {
                 continue;
             };
-            if has_value(name)? {
+            if self.global_check(name)?.is_none() {
                 continue;
             }
             let binding = (named.as_ref())
@@ -6486,26 +6451,60 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(reads)
     }
 
-    /// [`Self::annotation_reads`] for the body of `def`, a `Protocol` or a
-    /// `TypedDict`. A read through a module may raise in the frame of the
-    /// body, which the compiler does not have there, so it is refused.
-    pub(super) fn check_own_annotations<'e>(
-        &self,
-        def: &ast::StmtClassDef,
-        annotations: impl Iterator<Item = &'e ast::Expr>,
-    ) -> Result<(), Error> {
-        for annotation in annotations {
-            if !self
-                .annotation_reads_in(std::iter::once(annotation), Some(def))?
-                .is_empty()
-            {
-                return Err(unsupported(
-                    annotation,
-                    "a module in an annotation of a Protocol or a TypedDict",
-                ));
+    /// The check of the annotation of `node`, in the body of a dataclass,
+    /// when it is `ClassVar`, `InitVar` or `KW_ONLY` to the checker. The
+    /// decorator of CPython 3.14 evaluates the annotations after the body,
+    /// and takes one that raises as the annotation of a field. Inside the
+    /// brackets, a name without a value does not raise there. An annotation
+    /// that raises is refused, and an attribute that the module does not
+    /// have yet stops the program.
+    fn marker_checks(&self, node: &ast::StmtAnnAssign) -> Result<Vec<Stmt>, Error> {
+        if !(self.is_class_var(node) || self.is_init_var(node) || self.is_kw_only(node)) {
+            return Ok(Vec::new());
+        }
+        let refuse = |node: &ast::Expr| unsupported(node, "this annotation in a dataclass");
+        let annotation = &*node.annotation;
+        let name = match annotation {
+            ast::Expr::StringLiteral(string) => {
+                string_head(string.value.to_str()).map(|(name, _)| name)
+            }
+            annotation => (names_in(annotation).first()).map(|name| name.id.as_str()),
+        };
+        if !name.is_some_and(|name| self.imported_before(name, node.start())) {
+            return Err(refuse(annotation));
+        }
+        let is_attribute = |expr: &ast::Expr| {
+            (expr.as_attribute_expr()).is_some_and(|attr| self.module_of(&attr.value).is_some())
+        };
+        let mut checks = Vec::new();
+        for part in reads_in(annotation, &|expr| {
+            raises_as_type(expr) || is_attribute(expr)
+        }) {
+            if raises_as_type(part) {
+                return Err(refuse(part));
+            }
+            let ast::Expr::Attribute(attr) = part else {
+                continue;
+            };
+            let binding = (self.resolve(part).as_ref()).and_then(Named::binding);
+            let (Some(binding), ast::Expr::Name(_)) = (binding, &*attr.value) else {
+                return Err(refuse(part));
+            };
+            if let Some((binding, mut check)) = self.read_check(binding, part)? {
+                let text = "the decorator of a dataclass reads a class that its module does not \
+                            have yet";
+                check.error = Undefined::Hinted(Box::new(Hinted {
+                    class: Class::Limit,
+                    text: Expr::Str(text.to_owned()),
+                    hint: None,
+                }));
+                checks.push(Stmt::Expr(Expr::checked(
+                    Some((binding, check)),
+                    Expr::None,
+                )));
             }
         }
-        Ok(())
+        Ok(checks)
     }
 
     /// The members of `def` in the order of the class, together with its
@@ -6976,21 +6975,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The name in `module` that the annotation of `node` reads, through a
-    /// name that an import binds before `node`. A subscript reads the name
-    /// of its value, and a string reads the name at its start, which
-    /// [`string_head`] finds.
+    /// name that an import binds. A subscript reads the name of its value,
+    /// and a string reads the name at its start, which [`string_head`]
+    /// finds.
     fn annotation_member(&self, module: &str, node: &ast::StmtAnnAssign) -> Option<String> {
         let annotation = match &*node.annotation {
             ast::Expr::StringLiteral(string) => {
                 let (name, attr) = string_head(string.value.to_str())?;
                 let (from, member) = self.import_member(name, attr)?;
-                return (from == module && self.imported_before(name, node.start()))
-                    .then_some(member);
+                return (from == module).then_some(member);
             }
             ast::Expr::Subscript(subscript) => &*subscript.value,
             annotation => annotation,
         };
-        self.member_before(module, annotation, node.start())
+        Some(self.member_of(module, annotation)?.1)
     }
 
     /// Returns `true` if the annotation of `node` is `InitVar` of
@@ -7078,8 +7076,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The `class` statement of `def`, a `TypedDict`, which evaluates its
-    /// bases and the annotations of its keys, and then gives its global a
-    /// value.
+    /// bases and then gives its global a value.
     pub(super) fn typed_dict_stmt(&self, def: &ast::StmtClassDef) -> Result<Option<Stmt>, Error> {
         if self.scope.borrow().is_some() {
             return Err(unsupported(def, "a class in a function"));
@@ -7094,11 +7091,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ));
             }
         }
-        let annotations = def.body.iter().filter_map(|stmt| match stmt {
-            ast::Stmt::AnnAssign(ann) => Some(&*ann.annotation),
-            _ => None,
-        });
-        self.check_own_annotations(def, annotations)?;
         let name = def.name.as_str();
         let type_rep = Rep::Object(self.type_class());
         let place = match self.find_var(name) {
@@ -7501,6 +7493,23 @@ impl Lowering<'_, '_> {
             .bound
             .get(name)
             .is_some_and(|end| *end <= start)
+    }
+}
+
+/// Returns `true` if `expr`, a type to the checker, raises `TypeError`
+/// when CPython evaluates it, `false` otherwise. These builtins take no
+/// brackets, and `|` takes no string and no two `None`.
+fn raises_as_type(expr: &ast::Expr) -> bool {
+    match expr {
+        ast::Expr::Subscript(subscript) => (subscript.value.as_name_expr()).is_some_and(|name| {
+            ["filter", "map", "reversed", "slice", "zip"].contains(&name.id.as_str())
+        }),
+        ast::Expr::BinOp(op) => {
+            op.left.is_string_literal_expr()
+                || op.right.is_string_literal_expr()
+                || op.left.is_none_literal_expr() && op.right.is_none_literal_expr()
+        }
+        _ => false,
     }
 }
 

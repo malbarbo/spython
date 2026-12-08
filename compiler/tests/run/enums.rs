@@ -2,7 +2,7 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{run, same_as_cpython, unsupported};
+use super::{run, same_as_cpython, same_as_cpython_314, unsupported};
 
 #[test]
 fn an_enum_of_the_accepted_form_runs() {
@@ -64,29 +64,30 @@ fn a_function_takes_and_gives_members() {
     );
 }
 
-/// CPython 3.13 evaluates an annotation without quotes of a `def` and of an
-/// assignment of the module when the statement runs, and 3.14 does not.
+/// The statement that has an annotation does not evaluate it.
 #[test]
-fn an_annotation_of_the_module_with_a_later_class_does_not_compile() {
-    for statement in [
-        "def f(c: int | Cor = 1) -> None:\n    return None",
-        "def f(c: 'Cor | None' = None) -> Cor | None:\n    return None",
-        "x: Cor | None = None",
-        "y: Cor",
-    ] {
-        let what = unsupported(&formatdoc! {"
+fn an_annotation_of_the_module_names_a_later_class() {
+    same_as_cpython_314(
+        "an_annotation_of_the_module_names_a_later_class",
+        indoc! {"
             from enum import Enum
 
-            {statement}
+            def f(c: int | Cor = 1) -> Cor | None:
+                return None if isinstance(c, int) else c
+
+            x: Cor | None = f()
+            y: Cor
+            print(x)
 
             class Cor(Enum):
                 A = 1
-        "});
-        assert_eq!(
-            what, "a class in an annotation before its `class` statement",
-            "{statement}"
-        );
-    }
+
+                def igual(self, outra: Cor) -> bool:
+                    return self == outra
+
+            print(f(Cor.A), Cor.A.igual(Cor.A))
+        "},
+    );
 }
 
 /// A function does not evaluate the annotation of an assignment, and an

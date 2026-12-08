@@ -68,7 +68,6 @@ impl<'a> Lowering<'a, '_> {
                 && self.scope.borrow().is_none()
             {
                 lowered.extend(self.defaults(def)?);
-                lowered.extend(self.def_annotations(def)?);
             }
             if let ast::Stmt::ClassDef(def) = stmt
                 && !self.is_typed_dict(def)
@@ -84,12 +83,6 @@ impl<'a> Lowering<'a, '_> {
                 && self.scope.borrow().is_none()
             {
                 lowered.extend(self.bind_current(def));
-            }
-            // A function does not evaluate the annotation of an assignment.
-            if let ast::Stmt::AnnAssign(a) = stmt
-                && self.scope.borrow().is_none()
-            {
-                lowered.extend(self.annotation_reads(std::iter::once(&*a.annotation))?);
             }
         }
         Ok(lowered)
@@ -380,7 +373,7 @@ impl<'a> Lowering<'a, '_> {
             }
             ast::Stmt::ClassDef(def) if self.is_typed_dict(def) => self.typed_dict_stmt(def),
             ast::Stmt::ClassDef(def) if self.is_declared_protocol(def) => {
-                self.protocol_stmt(def).map(Some)
+                Ok(Some(self.protocol_stmt(def)))
             }
             ast::Stmt::ClassDef(def) => Ok(Some(Stmt::Class(self.class_of(def)?))),
             ast::Stmt::Return(r) => self.return_(r).map(Some),
@@ -502,15 +495,14 @@ impl<'a> Lowering<'a, '_> {
 
     /// The assignment of a type to `targets`, which the program reads in
     /// an annotation and in a call of a `NewType` alone. The `value` of the
-    /// type reads its names as an annotation does, and a `type` statement
-    /// gives no value, since it reads the value when the program asks for
-    /// it. Each target holds `True`, which tells that it has a value.
+    /// type reads its names, and a `type` statement gives no value, since it
+    /// reads the value when the program asks for it. Each target holds `True`, which tells that it has a value.
     fn type_assignment(
         &self,
         targets: &[ast::Expr],
         value: Option<&ast::Expr>,
     ) -> Result<Option<Stmt>, Error> {
-        let reads = self.annotation_reads(value.into_iter())?;
+        let reads = value.map_or(Ok(Vec::new()), |value| self.type_reads(value))?;
         let targets = targets
             .iter()
             .map(|target| Ok(self.place(target, Rep::Bool)?.0))
