@@ -307,7 +307,7 @@ pub(super) fn always_returns(
 
 /// The truth of `expr`, a literal of `bool`, `None`, `int` or `str`, and
 /// `None` for another expression.
-fn constant_truth(expr: &ast::Expr) -> Option<bool> {
+pub(super) fn constant_truth(expr: &ast::Expr) -> Option<bool> {
     match expr {
         ast::Expr::BooleanLiteral(b) => Some(b.value),
         ast::Expr::NoneLiteral(_) => Some(false),

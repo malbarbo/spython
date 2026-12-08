@@ -1093,7 +1093,7 @@ fn defs_in_loops(suite: &[ast::Stmt]) -> HashSet<&str> {
 
 /// `shape` with the type of each literal and of each member of an `Enum`
 /// in a tuple.
-fn without_literals(shape: &Shape) -> Shape {
+pub(super) fn without_literals(shape: &Shape) -> Shape {
     match shape {
         Shape::IntLit(_) => Shape::Int,
         Shape::BoolLit(_) => Shape::Bool,

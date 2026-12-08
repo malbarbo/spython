@@ -4,6 +4,7 @@ mod binding;
 mod call;
 mod capture;
 mod class;
+mod class_flow;
 mod class_value;
 mod closure;
 mod comprehension;
@@ -1233,8 +1234,8 @@ struct Scope {
     /// whether the import ran. A name that takes the value of a variable of
     /// a module is a variable as any other, and is not here.
     imports: HashMap<String, Imported>,
-    /// Where the `class` statement starts, in the body of a class.
-    class: Option<TextSize>,
+    /// The class, in the body of a class.
+    class: Option<ClassBody>,
     /// The variables of the function that live in a cell, and what each
     /// function inside it captures.
     inner: Captures,
@@ -1257,7 +1258,18 @@ struct Scope {
     yields: Option<Yields>,
 }
 
+/// The class whose body the code is.
+struct ClassBody {
+    id: ClassId,
+    /// Where the `class` statement starts.
+    start: TextSize,
+    /// The names of the namespace at each statement in the statement that
+    /// the lowering is in, as [`class_flow::Flow::at`] gives them.
+    names: HashMap<TextSize, Vec<ClassName>>,
+}
+
 /// A name of the namespace of a class.
+#[derive(Clone)]
 struct ClassName {
     name: String,
     value: ClassValue,

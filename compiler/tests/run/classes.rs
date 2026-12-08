@@ -1302,6 +1302,499 @@ fn a_staticmethod_in_an_attribute_is_unsupported() {
     }
 }
 
+#[test]
+fn the_body_of_a_class_runs_statements() {
+    same_as_cpython(
+        "the_body_of_a_class_runs_statements",
+        indoc! {"
+            import math
+            K = {'a': 1, 'b': 2}
+            class B:
+                tokens: dict[str, list[str]] = {}
+            class C(B):
+                nivel: str = ''
+                v: int = 0
+                tokens = {}
+                for nivel, v in K.items():
+                    tokens[nivel] = [nivel * v]
+                else:
+                    tokens['z'] = []
+                tokens['z'].append('k')
+                tokens['z'][:0] = ['p', 'q']
+                tokens.update({'w': ['1']})
+                'solta'
+                xs: list[int] = [1]
+                xs += [2, 3]
+                ys: list[int] = xs
+                ys += (4,)
+                n: int = 0
+                n += 5
+                n *= n
+                assert n == 25
+                math.sqrt(4.0)
+                ...
+            print(C.tokens, C.xs, C.ys is C.xs, C.n, C.nivel, C().v)
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_runs_statements_2",
+        indoc! {"
+            def t(b: bool) -> bool:
+                return b
+            d = 'modulo'
+            class C:
+                if t(True):
+                    d = 'sim'
+                elif t(False):
+                    d = 'talvez'
+                else:
+                    d = 'nao'
+                e: str = d
+                if t(False):
+                    f, g = 1, 'a'
+                else:
+                    f = g = 'b'
+                h: str = f'{f}{g}'
+                for i in range(3):
+                    k = i * 2
+                    if k == 2:
+                        break
+                else:
+                    i = 9
+                    k = 8
+                m: int = 0
+                while m < 5:
+                    m += 1
+                    if m == 3:
+                        continue
+                    print('m', m)
+            print(C.e, C.f, C.g, C.h, C.m, d)
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_runs_statements_3",
+        indoc! {"
+            class C:
+                t: tuple[int, ...] = (1,)
+                t += (2, 3)
+                u: str = 'a'
+                u += 'b'
+                d: dict[str, int] = {}
+                d['a'] = 1
+                d['a'] += 4
+                a, *r = 1, 2, 3
+                (p, q), s = (1, 'b'), 2.5
+                e = d['b'] = 7
+                d[u], z = 3, 4
+            print(C.t, C.u, C.d, C.a, C.r, C.p, C.q, C.s, C.e, C.z)
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_runs_statements_4",
+        indoc! {"
+            def k(s: str) -> str:
+                print(s)
+                return s
+            class C:
+                a: str = 'x'
+                if k(a) == 'y':
+                    a = 'nunca'
+                elif k(a + '1') == 'x1':
+                    a += '2'
+                elif k(a + '3') == 'x1':
+                    pass
+            print(C.a)
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_runs_statements_5",
+        indoc! {"
+            class P:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+                def __add__(self, o: 'P') -> 'P':
+                    return P(self.n + o.n)
+            class C:
+                p: P = P(1)
+                p += P(2)
+                for q in [P(3), P(4)]:
+                    p += q
+                    if p.n > 9:
+                        break
+                else:
+                    assert False
+            print(C.p.n, C.q.n)
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_runs_statements_6",
+        indoc! {"
+            class C:
+                'doc'
+                x: int = 1
+                'outra'
+                \"\"\"mais
+                uma\"\"\"
+                1 + 1
+                x
+                print(x)
+            print(C.x)
+        "},
+    );
+}
+
+/// A name without a value in the class reads the one of the module.
+#[test]
+fn the_body_of_a_class_knows_which_names_have_a_value() {
+    same_as_cpython(
+        "the_body_of_a_class_knows_which_names_have_a_value",
+        indoc! {"
+            class C:
+                for i in (1, 2, 3):
+                    if i == 2:
+                        k = 'x'
+                        break
+                else:
+                    i = 0
+                    k = 'y'
+                j: int = i
+            print(C.i, C.k, C.j)
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_knows_which_names_have_a_value_2",
+        indoc! {"
+            i = 7
+            class C:
+                if i > 3:
+                    z = i
+                    i = 'a'
+                else:
+                    z = 0
+                    i = 'b'
+                print(i, z)
+            print(C.i, i, C.z)
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_knows_which_names_have_a_value_3",
+        indoc! {"
+            i = 7
+            class C:
+                i += 1
+                j: int = i
+                k: int = i + 1
+            print(C.i, i, C.j)
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_knows_which_names_have_a_value_4",
+        indoc! {"
+            class C:
+                for q in 'ab':
+                    if q == 'b':
+                        break
+                else:
+                    assert 0, 'nunca'
+                print(q)
+            print(C.q)
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_knows_which_names_have_a_value_5",
+        indoc! {"
+            class C:
+                i: int = 0
+                while True:
+                    i += 1
+                    z = i * 2
+                    if i > 3:
+                        break
+                print(z)
+            print(C.z)
+        "},
+    );
+    same_as_cpython(
+        "the_body_of_a_class_knows_which_names_have_a_value_6",
+        indoc! {"
+            class C:
+                for x in [None, 'a']:
+                    if x is None:
+                        print('n')
+                        continue
+                    print(x + 'b')
+                    break
+                else:
+                    x = 'z'
+            print(C.x)
+        "},
+    );
+}
+
+#[test]
+fn a_statement_in_the_body_of_a_class_raises() {
+    same_as_cpython(
+        "a_statement_in_the_body_of_a_class_raises",
+        indoc! {"
+            class C:
+                x: int = 1
+                while x > -2:
+                    x -= 1
+                    print(1 // x)
+        "},
+    );
+    same_as_cpython(
+        "a_statement_in_the_body_of_a_class_raises_2",
+        indoc! {"
+            class C:
+                x: int = 1
+                q: str = ''
+                for q in 'ab':
+                    assert x == 2, 'erro ' + q
+        "},
+    );
+}
+
+#[test]
+fn an_attribute_of_a_statement_is_an_attribute_as_the_others() {
+    same_as_cpython(
+        "an_attribute_of_a_statement_is_an_attribute_as_the_others",
+        indoc! {"
+            class C:
+                a, b = 1, 'x'
+                def h(self) -> None:
+                    self.a = 5
+            c = C()
+            print(c.a, c.b)
+            c.h()
+            c.b = 'y'
+            print(c.a, c.b, C.a, C.b)
+        "},
+    );
+    same_as_cpython(
+        "an_attribute_of_a_statement_is_an_attribute_as_the_others_2",
+        indoc! {"
+            class R:
+                a, b = 1, 2
+            class D(R):
+                a = 3
+            def g(r: R) -> int:
+                return r.a
+            d = D()
+            d.a = 4
+            print(g(d), g(D()), g(R()))
+            r: R = D()
+            r.b = 8
+            print(r.b, d.b)
+        "},
+    );
+    same_as_cpython(
+        "an_attribute_of_a_statement_is_an_attribute_as_the_others_3",
+        indoc! {"
+            class C:
+                x: int
+                if len('a') == 1:
+                    x = 1
+                else:
+                    x = 2
+            c = C()
+            print(c.x)
+            c.x = 6
+            print(c.x, C.x)
+            C.x = 3
+            print(C().x)
+        "},
+    );
+    same_as_cpython(
+        "an_attribute_of_a_statement_is_an_attribute_as_the_others_4",
+        indoc! {"
+            class C:
+                a, b = 1, 2
+            class D(C):
+                if C.a == 1:
+                    a = C.a + 5
+                else:
+                    a = 0
+                a += 1
+            print(D.a, D.b, D().a, C.a)
+            D.b = 5
+            print(C.b, D.b)
+        "},
+    );
+    same_as_cpython(
+        "an_attribute_of_a_statement_is_an_attribute_as_the_others_5",
+        indoc! {"
+            class B:
+                x: str | None = None
+            class C(B):
+                if len('a') == 1:
+                    x = None
+                else:
+                    x = 'a'
+            print(C.x, C().x)
+            C.x = 'k'
+            print(C.x, B.x)
+        "},
+    );
+    same_as_cpython(
+        "an_attribute_of_a_statement_is_an_attribute_as_the_others_6",
+        indoc! {"
+            class B:
+                x: float = 1.0
+            class C(B):
+                x = 1
+                x += 0.5
+                x /= 2
+            print(C.x)
+        "},
+    );
+    same_as_cpython(
+        "an_attribute_of_a_statement_is_an_attribute_as_the_others_7",
+        indoc! {"
+            class B:
+                for i in [1, 2]:
+                    break
+                else:
+                    i = 0
+                t, u = {'a': [1]}, (1, 'b')
+            class C(B):
+                for i in range(4):
+                    pass
+                else:
+                    i = 7
+                t, u = {'b': [2]}, (3, 'c')
+            class D(C):
+                i = 9
+            def k(b: type[B]) -> None:
+                print(b.i, b.t, b.u)
+            k(B)
+            k(C)
+            k(D)
+        "},
+    );
+    same_as_cpython(
+        "an_attribute_of_a_statement_is_an_attribute_as_the_others_8",
+        indoc! {"
+            class C:
+                @staticmethod
+                def f(x: int) -> int:
+                    return x + 1
+                xs: list[int] = []
+                for i in range(3):
+                    xs.append(f(i))
+                    if i == 1:
+                        break
+                else:
+                    i = 0
+            print(C.xs, C.i)
+        "},
+    );
+}
+
+/// The checker does not compare the name of a statement with a method or
+/// an attribute of another class.
+#[test]
+fn a_statement_in_the_body_of_a_class_that_is_unsupported() {
+    for (source, what) in [
+        (
+            indoc! {"
+                class C:
+                    for i in range(3):
+                        pass
+                print(C.i)
+            "},
+            "an attribute that may have no value when the body of the class ends",
+        ),
+        (
+            indoc! {"
+                i = 7
+                class C:
+                    for j in [1]:
+                        print(i)
+                        i = 1
+                print(C.i)
+            "},
+            "a read of a name of the class in its body",
+        ),
+        (
+            indoc! {"
+                class C:
+                    if 'a' < 'b':
+                        len = 4
+                    print(len('abc'))  # ty: ignore
+            "},
+            "a call of a function that the module does not define",
+        ),
+        (
+            indoc! {"
+                class C:
+                    if True:
+                        __slots__ = ('a',)
+            "},
+            "this name in a class",
+        ),
+        (
+            indoc! {"
+                class B:
+                    f, g = 3, 4
+                class C(B):
+                    def f(self) -> int:
+                        return 1
+                def h(b: B) -> None:
+                    print(b.f + 1)
+                h(B())
+                h(C())
+            "},
+            "an attribute with the name of a method",
+        ),
+        (
+            indoc! {"
+                class B:
+                    def f(self) -> int:
+                        return 1
+                class C(B):
+                    f, g = 3, 4
+                def h(b: B) -> None:
+                    print(b.f())
+                h(B())
+                h(C())
+            "},
+            "an attribute with the name of a method",
+        ),
+        (
+            indoc! {"
+                class B:
+                    a, b = 1, 2
+                class C(B):
+                    a: str = 'x'
+                def h(b: B) -> None:
+                    print(b.a + 1, b.b)
+                def k(b: type[B]) -> None:
+                    print(b.a + 1, b.b)
+                h(B())
+                k(B)
+                k(C)
+            "},
+            "an attribute of another type than the one of the base",
+        ),
+        (
+            indoc! {"
+                class B:
+                    a, b = [1], 2
+                class C(B):
+                    a, b = ['x'], 2
+                def k(b: type[B]) -> None:
+                    print(b.a[0] + 1, b.b)
+                k(B)
+                k(C)
+            "},
+            "an attribute of another type than the one of the base",
+        ),
+    ] {
+        assert_eq!(unsupported(source), what);
+    }
+}
+
 /// The name of a method gives the function, and the one of a field of a
 /// dataclass may give the object of `field(...)`.
 #[test]

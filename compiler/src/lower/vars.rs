@@ -12,7 +12,7 @@ use super::flow::named_target;
 use super::name_error::may_suggest;
 use super::private::mangled;
 use super::resolve::Named;
-use super::{ClassValue, Lowering, read, unbound_local, unsupported};
+use super::{ClassValue, Lowering, Scope, read, unbound_local, unsupported};
 use crate::Error;
 use crate::ir::{Check, ClassId, Expr, Place, Rep, Stmt, Undefined, VarId};
 
@@ -22,6 +22,12 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn target(&self, target: &ast::Expr, value: Expr) -> Result<(Place, Expr), Error> {
         let value = match target {
             ast::Expr::Name(name) => self.fresh_tuple_for(name, value)?,
+            _ => value,
+        };
+        let value = match target {
+            ast::Expr::Name(name) if self.reads_class_names() => {
+                self.not_staticmethod(name, value)?
+            }
             _ => value,
         };
         let (place, rep) = self.place(target, value.rep())?;
@@ -94,10 +100,17 @@ impl<'a> Lowering<'a, '_> {
             || (value == Rep::Uniform && self.narrows_to(rep))
     }
 
-    /// The variable of `name`, a local of the function that the lowering is
-    /// in or else a global of the module, together with its rep.
+    /// The variable that an assignment to `name` gives a value, together
+    /// with its rep. It is a local of the function that the lowering is in,
+    /// the attribute of the class in the body of one, or else a global of
+    /// the module.
     pub(super) fn find_var(&self, name: &str) -> Option<(Place, Rep)> {
         match self.scope.borrow().as_ref() {
+            Some(Scope {
+                class: Some(body), ..
+            }) => self
+                .body_attribute(body.id, name)
+                .map(|(id, rep)| (Place::Global(id), rep)),
             Some(scope) if scope.is_local(name) => scope
                 .vars
                 .find(name)
@@ -175,7 +188,7 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// What `name` gives when it reads a name of the class in its body.
-    fn body_value(&self, name: &str) -> Option<ClassValue> {
+    pub(super) fn body_value(&self, name: &str) -> Option<ClassValue> {
         if !self.reads_class_names() {
             return None;
         }
@@ -463,7 +476,8 @@ impl<'a> Lowering<'a, '_> {
         self.refuse_class_name(name)?;
         // The body of a class runs once, at the `class` statement, and the
         // checker does not tell which names of the module have a value there.
-        let class = self.scope.borrow().as_ref().and_then(|scope| scope.class);
+        let class =
+            (self.scope.borrow().as_ref()).and_then(|scope| Some(scope.class.as_ref()?.start));
         if let Some(start) = class
             && !unbound
             && self.bound_before(name.id.as_str(), start)

@@ -77,7 +77,7 @@ impl<'a> Lowering<'a, '_> {
             }
             lowered.extend(match yield_from_value(stmt) {
                 Some(y) => self.with_yield_from(y, || self.stmts(stmt))?,
-                None => self.stmts(stmt)?,
+                None => self.with_names_at(stmt, || self.stmts(stmt))?,
             });
             if let ast::Stmt::FunctionDef(def) = stmt
                 && self.scope.borrow().is_none()

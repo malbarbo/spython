@@ -23,6 +23,7 @@ use ty_python_semantic::types::lowering::{
 
 use super::binding::unpacks;
 use super::call::is_module;
+use super::class_flow::{Flow, Held as HeldNames, attribute_names, runs_in_body};
 use super::class_value::{TYPE_FIELDS, object_literals};
 use super::closure::return_body;
 use super::enums::{NAME, StrTest, VALUE};
@@ -31,14 +32,15 @@ use super::flow::{imported_name, names_in, reads_in};
 use super::init::{
     Base, Init, SetterCall, check_enum_init, check_init, check_post_init, may_override,
 };
+use super::modules::without_literals;
 use super::name_error::may_suggest;
 use super::resolve::Named;
 use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;
 use super::{
-    ClassName, ClassValue, Comprehension, Fill, HashSet, Held, Imported, Locals, Lowering,
-    ParamKind, Scope, Sig, TypeArg, Unit, bound_param, fill, func_params, params_of, private, read,
-    read_held, unsupported,
+    ClassBody, ClassName, ClassValue, Comprehension, Fill, HashSet, Held, Imported, Locals,
+    Lowering, ParamKind, Scope, Sig, TypeArg, Unit, bound_param, fill, func_params, params_of,
+    private, read, read_held, unsupported,
 };
 use crate::Error;
 use crate::cpython::dataclasses::{
@@ -1950,13 +1952,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if classes.chain_declares(class, name) || !classes.plain_hierarchy(class) {
             return;
         }
-        let Some((owner, stmt)) = (classes.chain(class))
+        let Some((owner, (stmt, first))) = (classes.chain(class))
             .filter_map(|class| Some((class, body_attribute(classes.get(class).def(), name)?)))
             .last()
         else {
             return;
         };
-        let Some(shape) = attribute_shape(classes.get(owner).unit().model, stmt) else {
+        let Some(shape) = attribute_shape(classes.get(owner).unit().model, stmt, first) else {
             return;
         };
         let declared = classes.get_mut(owner);
@@ -1981,10 +1983,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Vec<Attribute>, Error> {
         let base = self.classes.borrow().get(class).base;
         let mut found: Vec<(&ast::ExprName, Rep)> = Vec::new();
-        for stmt in &def.body {
-            let Some(name) = attribute_name(stmt) else {
-                continue;
-            };
+        let names = (def.body.iter())
+            .flat_map(|stmt| (attribute_names(stmt).into_iter()).map(move |name| (stmt, name)));
+        for (stmt, name) in names {
             // CPython gives the class itself one of these names from the
             // body, and its objects and subclasses another.
             if TYPE_FIELDS.contains(&name.id.as_str()) && !self.in_prelude() {
@@ -1996,18 +1997,19 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 continue;
             }
             let rep = self
-                .value_rep(attribute_shape(self.model(), stmt))
-                .ok_or_else(|| unsupported(stmt, "an attribute of a class of this type"))?;
+                .value_rep(attribute_shape(self.model(), stmt, name))
+                .ok_or_else(|| unsupported(name, "an attribute of a class of this type"))?;
             match found.iter_mut().find(|(first, _)| first.id == name.id) {
                 Some((_, joined)) => {
                     *joined = self.join(*joined, rep).ok_or_else(|| {
-                        unsupported(stmt, "an attribute with values of two types")
+                        unsupported(name, "an attribute with values of two types")
                     })?;
                 }
                 None => found.push((name, rep)),
             }
         }
         let attribute = |(name, mut rep): (&ast::ExprName, Rep)| {
+            self.check_statement_names(def, base, name)?;
             // The checker takes the type of the base for a name without an
             // annotation in the body, so an assignment through the class
             // may give it any value of that type.
@@ -2033,6 +2035,43 @@ impl<'a, 'db> Lowering<'a, 'db> {
             })
         };
         found.into_iter().map(attribute).collect()
+    }
+
+    /// Refuses `name`, an attribute that the body of `def` assigns, when its
+    /// values may have a type that the attribute of `base` does not have. The
+    /// checker compares the two only when the body of a base declares the
+    /// name or assigns it alone.
+    fn check_statement_names(
+        &self,
+        def: &ast::StmtClassDef,
+        base: Option<ClassId>,
+        name: &ast::ExprName,
+    ) -> Result<(), Error> {
+        let classes = self.classes.borrow();
+        let bases: Vec<_> = (base.into_iter().flat_map(|base| classes.chain(base)))
+            .filter_map(|class| Some((classes.get(class).unit?, classes.get(class).statement?)))
+            .collect();
+        if bases.iter().any(|(_, def)| {
+            find_annotation(def, &name.id).is_some()
+                || body_attribute(def, &name.id).is_some()
+                    && statement_name(def, &name.id).is_none()
+        }) {
+            return Ok(());
+        }
+        let inherited = bases.iter().find_map(|(unit, def)| {
+            let shapes = body_shapes(unit.model, def, &name.id);
+            (!shapes.is_empty()).then_some(shapes)
+        });
+        let own = body_shapes(self.model(), def, &name.id);
+        match inherited {
+            Some(inherited) if !own.iter().all(|shape| inherited.contains(shape)) => {
+                Err(unsupported(
+                    name,
+                    "an attribute of another type than the one of the base",
+                ))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Checks the field `name` that `class` declares first and that may
@@ -2115,11 +2154,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // the method, or the method would hide it.
         let descendants = self.classes.borrow().descendants(class);
         for method in &methods {
-            let Some(decorator) = method.kind.decorator() else {
-                continue;
-            };
             let name = method.def.name.as_str();
             let classes = self.classes.borrow();
+            let Some(decorator) = method.kind.decorator() else {
+                // The checker compares the method with the other attributes.
+                let bound = |class| {
+                    classes
+                        .get(class)
+                        .statement
+                        .and_then(|def| statement_name(def, name))
+                };
+                let hidden = (descendants.iter())
+                    .flat_map(|&object| classes.chain(object))
+                    .find_map(|class| Some((bound(class)?, class)));
+                if let Some((bound, class)) = hidden {
+                    return Err(unsupported(bound, "an attribute with the name of a method")
+                        .in_file(classes.get(class).unit().path));
+                }
+                continue;
+            };
             if descendants.iter().any(|&object| {
                 classes.field_index(object, name).is_some()
                     || (classes.chain(object)).any(|class| {
@@ -2799,7 +2852,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// the name. The body of a dataclass evaluates the defaults, in a frame
     /// with the name of the class. The decorator then raises `ValueError`
     /// for the first default that is an object of a dataclass.
-    pub(super) fn class_body(&self, def: &ast::StmtClassDef) -> Result<Vec<Stmt>, Error> {
+    pub(super) fn class_body(&self, def: &'a ast::StmtClassDef) -> Result<Vec<Stmt>, Error> {
         let class = self.class_of(def)?;
         let (kind, fields, defaults, attributes) = {
             let classes = self.classes.borrow();
@@ -2838,7 +2891,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             vars: Locals::default(),
             namespace,
             imports: HashMap::new(),
-            class: Some(def.start()),
+            class: Some(ClassBody {
+                id: class,
+                start: def.start(),
+                names: HashMap::new(),
+            }),
             inner: Default::default(),
             captures: Vec::new(),
             comprehension: Comprehension::default(),
@@ -2903,7 +2960,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// dataclass.
     fn class_statements(
         &self,
-        def: &ast::StmtClassDef,
+        def: &'a ast::StmtClassDef,
         class: ClassId,
         fields: &[(String, Rep)],
         defaults: &[Option<VarId>],
@@ -2937,10 +2994,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     )?);
                 }
                 // A member of an `Enum` joins the namespace.
-                ast::Stmt::Assign(member) => {
-                    if let [ast::Expr::Name(name)] = &*member.targets {
-                        self.add_class_name(ClassName::unread(&name.id));
-                    }
+                ast::Stmt::Assign(member) if let [ast::Expr::Name(name)] = &*member.targets => {
+                    self.add_class_name(ClassName::unread(&name.id));
                 }
                 ast::Stmt::AnnAssign(node)
                     if let Some(value) = node.value.as_deref()
@@ -3021,10 +3076,90 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         value,
                     });
                 }
-                _ => {}
+                stmt => body.extend(self.body_statement(class, stmt)?),
+            }
+        }
+        let plain = self.classes.borrow().get(class).kind == Kind::Plain;
+        for attribute in (attributes.iter()).filter(|attribute| plain && !attribute.flagged) {
+            let value = self.body_value(&attribute.name);
+            if !matches!(value, Some(ClassValue::Attribute(..))) {
+                let (_, name) = body_attribute(def, &attribute.name).expect("a name of the body");
+                return Err(unsupported(
+                    name,
+                    "an attribute that may have no value when the body of the class ends",
+                ));
             }
         }
         Ok((body, mutable))
+    }
+
+    /// The code of `stmt`, a statement of the body of `class` that
+    /// [`runs_in_body`] accepts. The names that it gives a value join the
+    /// namespace, and a name that only some paths give one is not read.
+    fn body_statement(&self, class: ClassId, stmt: &'a ast::Stmt) -> Result<Vec<Stmt>, Error> {
+        let names = |held: HeldNames| -> Vec<ClassName> {
+            (held.into_iter())
+                .map(|(name, always)| match self.body_attribute(class, name) {
+                    Some((var, rep)) if always => ClassName {
+                        name: name.to_owned(),
+                        value: ClassValue::Attribute(var, rep),
+                    },
+                    _ => ClassName::unread(name),
+                })
+                .collect()
+        };
+        let before: HeldNames = (attribute_names(stmt).into_iter())
+            .filter_map(|name| {
+                let value = self.body_value(&name.id)?;
+                let always = matches!(value, ClassValue::Attribute(..));
+                Some((name.id.as_str(), always))
+            })
+            .collect();
+        let mut flow = Flow::default();
+        let after = flow.body(std::slice::from_ref(stmt), before);
+        let at = (flow.at.into_iter())
+            .map(|(start, held)| (start, names(held)))
+            .collect();
+        if let Some(body) = self
+            .scope
+            .borrow_mut()
+            .as_mut()
+            .and_then(|s| s.class.as_mut())
+        {
+            body.names = at;
+        }
+        let lowered = self.body(std::slice::from_ref(stmt))?;
+        for name in after.map_or(Vec::new(), names) {
+            self.add_class_name(name);
+        }
+        Ok(lowered)
+    }
+
+    /// What `lower` gives for `stmt`, with the names that the namespace of
+    /// the class has there when `stmt` is in the body of a class.
+    pub(super) fn with_names_at<T>(&self, stmt: &ast::Stmt, lower: impl FnOnce() -> T) -> T {
+        let outer = (self.scope.borrow_mut().as_mut()).and_then(|scope| {
+            let names = scope.class.as_ref()?.names.get(&stmt.start())?;
+            let outer = scope.namespace.len();
+            scope.namespace.extend(names.iter().cloned());
+            Some(outer)
+        });
+        let lowered = lower();
+        if let Some(outer) = outer
+            && let Some(scope) = self.scope.borrow_mut().as_mut()
+        {
+            scope.namespace.truncate(outer);
+        }
+        lowered
+    }
+
+    /// The global and the rep of the attribute `name` that the body of
+    /// `class` assigns.
+    pub(super) fn body_attribute(&self, class: ClassId, name: &str) -> Option<(VarId, Rep)> {
+        let classes = self.classes.borrow();
+        let mut attributes = classes.get(class).attributes.iter();
+        let attribute = attributes.find(|attribute| attribute.name == name)?;
+        Some((attribute.var, attribute.rep))
     }
 
     /// The assignment of `value`, the default of the field `name` of `class`
@@ -7401,6 +7536,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     return Err(unsupported(method, "this special method"));
                 }
                 ast::Stmt::FunctionDef(method) => self.push_method(&mut methods, method)?,
+                stmt if runs_in_body(stmt) => {
+                    let mut names = attribute_names(stmt).into_iter();
+                    if let Some(name) = names.find(|name| is_special(&name.id)) {
+                        return Err(unsupported(name, "this name in a class"));
+                    }
+                }
                 _ => return Err(unsupported(stmt, "this statement in a class")),
             }
         }
@@ -7617,33 +7758,62 @@ fn written_attributes(suite: &[ast::Stmt]) -> Vec<&ast::ExprAttribute> {
     writes.0
 }
 
-/// The type of the attribute that `stmt`, a statement of the body of a
-/// class that [`attribute_name`] accepts, gives the class, by `model`, the
-/// types of its file. An assignment without an annotation takes the type
-/// of its value.
-fn attribute_shape(model: &SemanticModel, stmt: &ast::Stmt) -> Option<Shape> {
+/// The type of the value that `stmt`, a statement of the body of a class,
+/// gives `name`, one of its [`attribute_names`], by `model`, the types of
+/// its file. An assignment without an annotation takes the type of its
+/// value.
+fn attribute_shape(model: &SemanticModel, stmt: &ast::Stmt, name: &ast::ExprName) -> Option<Shape> {
     match stmt {
         ast::Stmt::AnnAssign(node) => declared_shape(model, node),
-        ast::Stmt::Assign(node) => expr_shape(model, &*node.value),
-        _ => None,
+        ast::Stmt::Assign(node)
+            if (node.targets.iter()).any(|target| target.range() == name.range()) =>
+        {
+            expr_shape(model, &*node.value)
+        }
+        _ => expr_shape(model, name),
     }
 }
 
-/// The statement of the body of `def` that gives the class the attribute
-/// `name`.
-fn body_attribute<'d>(def: &'d ast::StmtClassDef, name: &str) -> Option<&'d ast::Stmt> {
-    (def.body.iter()).find(|stmt| attribute_name(stmt).is_some_and(|n| n.id == name))
+/// The types of the values that the body of `def` gives the attribute
+/// `name`, without the literals, by `model`, the types of its file.
+fn body_shapes(model: &SemanticModel, def: &ast::StmtClassDef, name: &str) -> Vec<Option<Shape>> {
+    let mut shapes = Vec::new();
+    for stmt in &def.body {
+        for bound in (attribute_names(stmt).into_iter()).filter(|bound| bound.id == name) {
+            match attribute_shape(model, stmt, bound) {
+                Some(Shape::Union(members)) => {
+                    shapes.extend(members.iter().map(|shape| Some(without_literals(shape))));
+                }
+                shape => shapes.push(shape.as_ref().map(without_literals)),
+            }
+        }
+    }
+    shapes
 }
 
-/// The name of the attribute that `stmt`, a statement of the body of a
-/// class, gives the class, with an annotation and a value or with a value
-/// alone.
-fn attribute_name(stmt: &ast::Stmt) -> Option<&ast::ExprName> {
-    match stmt {
-        ast::Stmt::AnnAssign(node) if node.value.is_some() => node.target.as_name_expr(),
-        ast::Stmt::Assign(node) if let [ast::Expr::Name(name)] = &*node.targets => Some(name),
-        _ => None,
-    }
+/// The name `name` that a statement of the body of `def` binds, other than
+/// an assignment to the name alone.
+fn statement_name<'d>(def: &'d ast::StmtClassDef, name: &str) -> Option<&'d ast::ExprName> {
+    (def.body.iter())
+        .filter(|stmt| match stmt {
+            ast::Stmt::AnnAssign(_) => false,
+            ast::Stmt::Assign(a) => !matches!(&*a.targets, [ast::Expr::Name(_)]),
+            _ => true,
+        })
+        .flat_map(attribute_names)
+        .find(|bound| bound.id == name)
+}
+
+/// The first statement of the body of `def` that gives the class the
+/// attribute `name`, and the name there.
+fn body_attribute<'d>(
+    def: &'d ast::StmtClassDef,
+    name: &str,
+) -> Option<(&'d ast::Stmt, &'d ast::ExprName)> {
+    (def.body.iter()).find_map(|stmt| {
+        let mut names = attribute_names(stmt).into_iter();
+        Some((stmt, names.find(|bound| bound.id == name)?))
+    })
 }
 
 /// The end of the first statement of `suite` that binds each name, out of
