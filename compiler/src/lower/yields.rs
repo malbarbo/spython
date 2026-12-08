@@ -288,9 +288,7 @@ impl Lowering<'_, '_> {
     /// the program when one of the classes has no value yet.
     fn abandoned(&self, node: &impl Ranged) -> Result<Vec<Stmt>, Error> {
         let mut checks = Vec::new();
-        let around = statements_around(self.unit.get().suite, node.range());
-        let def = (around.iter()).rposition(|stmt| stmt.is_function_def_stmt());
-        for stmt in around.into_iter().skip(def.map_or(0, |def| def + 1)) {
+        for stmt in Around::of(self.unit.get().suite, node.range()).stmts {
             let t = match stmt {
                 ast::Stmt::With(_) => return Err(unsupported(node, "a yield in a with")),
                 ast::Stmt::Try(t) if !t.finalbody.is_empty() => {
@@ -452,43 +450,21 @@ fn has_yield(def: &ast::StmtFunctionDef) -> bool {
     yields.found
 }
 
-/// The statements of `suite` around the node at `range`, from the outermost
-/// one.
-fn statements_around(suite: &[ast::Stmt], range: TextRange) -> Vec<&ast::Stmt> {
-    struct Around<'a> {
-        range: TextRange,
-        stmts: Vec<&'a ast::Stmt>,
-    }
-    impl<'a> Visitor<'a> for Around<'a> {
-        fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
-            if stmt.range().contains_range(self.range) && stmt.range() != self.range {
-                self.stmts.push(stmt);
-                walk_stmt(self, stmt);
-            }
-        }
-
-        fn visit_expr(&mut self, _: &'a ast::Expr) {}
-    }
-    let mut around = Around {
-        range,
-        stmts: Vec::new(),
-    };
-    around.visit_body(suite);
-    around.stmts
-}
-
 /// What is around a node of a file.
 #[derive(Default)]
-pub(super) struct Around {
+pub(super) struct Around<'a> {
     /// The start of the `__qualname__` of a function at the node.
     pub qualname: String,
     /// The arguments of the innermost call with the node in them.
     pub arguments: Option<TextRange>,
+    /// The statements around the node inside the innermost `def` whose body
+    /// has the node, from the outermost one.
+    pub stmts: Vec<&'a ast::Stmt>,
 }
 
-impl Around {
+impl<'a> Around<'a> {
     /// What is around the node at `range` of the file with `suite`.
-    pub(super) fn of(suite: &[ast::Stmt], range: TextRange) -> Around {
+    pub(super) fn of(suite: &'a [ast::Stmt], range: TextRange) -> Around<'a> {
         let mut search = Search {
             range,
             around: Around::default(),
@@ -498,23 +474,24 @@ impl Around {
     }
 }
 
-struct Search {
+struct Search<'a> {
     range: TextRange,
-    around: Around,
+    around: Around<'a>,
 }
 
-impl Search {
+impl Search<'_> {
     /// Returns `true` if the node is inside `outer`, `false` otherwise.
     fn is_in(&self, outer: &impl Ranged) -> bool {
         outer.range().contains_range(self.range) && outer.range() != self.range
     }
 }
 
-impl<'a> Visitor<'a> for Search {
+impl<'a> Visitor<'a> for Search<'a> {
     fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
         if !self.is_in(stmt) {
             return;
         }
+        self.around.stmts.push(stmt);
         // The defaults and the decorators run in the code around the `def`,
         // and so do the bases of a class.
         let (name, body, inside) = match stmt {
@@ -528,6 +505,9 @@ impl<'a> Visitor<'a> for Search {
         {
             self.around.qualname.push_str(name.as_str());
             self.around.qualname.push_str(inside);
+            if stmt.is_function_def_stmt() {
+                self.around.stmts.clear();
+            }
             self.visit_body(body);
         } else {
             walk_stmt(self, stmt);
