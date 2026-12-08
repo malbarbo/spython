@@ -32,6 +32,33 @@ fn a_function_with_yield_gives_its_items() {
 }
 
 #[test]
+fn a_parameter_keeps_its_last_value_after_a_yield() {
+    same_as_cpython(
+        "a_parameter_keeps_its_last_value_after_a_yield",
+        indoc! {"
+            from typing import Iterator
+            def g(a: int, b: str, c: tuple[int, int], *xs: int, k: float = 1.5) -> Iterator[str]:
+                yield f'{a} {b} {c} {xs} {k}'
+                a += 1
+                yield f'{a} {b} {c} {xs} {k}'
+                for k in (2.5, 3.5):
+                    yield f'{a} {b} {c} {xs} {k}'
+                for a in range(2):
+                    yield f'{a} {b} {c} {xs} {k}'
+                b, c = 'y', (a, 7)
+                yield f'{a} {b} {c} {xs} {k}'
+                f = lambda: xs
+                yield f'{f()}'
+                del xs
+                yield f'{a} {b} {c} {k}'
+                yield f'{f()}'
+            for s in g(1, 'x', (1, 2), 3, 4):
+                print(s)
+        "},
+    );
+}
+
+#[test]
 fn a_yield_in_each_statement_goes_on_after_it() {
     same_as_cpython(
         "a_yield_in_each_statement_goes_on_after_it",

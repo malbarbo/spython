@@ -2,10 +2,11 @@
 
 use crate::ir::{Func, Place, Program, Stmt, VarId, Visit};
 
-/// Fills the variables of each [`Stmt::Yield`]. A parameter and a variable
-/// that the program names, or whose flag it reads, go in every `yield`. The
-/// lowering makes a hidden variable for many statements, and it goes only
-/// in a `yield` between its uses.
+/// Fills the variables of each [`Stmt::Yield`]. A variable that the program
+/// names, or whose flag it reads, goes in every `yield`. The lowering makes
+/// a hidden variable for many statements, and it goes only in a `yield`
+/// between its uses. A parameter that never changes goes in none, as each
+/// call of the body reads it from the value of the code.
 pub(crate) fn live(program: &mut Program) {
     for func in program.funcs.iter_mut().filter(|func| func.generator) {
         fill(func);
@@ -14,10 +15,12 @@ pub(crate) fn live(program: &mut Program) {
 
 fn fill(func: &mut Func) {
     let ranges = func.vars.iter().enumerate().map(|(i, var)| {
-        let always = i < func.params as usize || !var.hidden || var.flagged;
-        match always {
-            true => Range::Always,
-            false => Range::Unused,
+        if i < func.params as usize && !var.cell && !var.flagged {
+            Range::Param
+        } else if i < func.params as usize || !var.hidden || var.flagged {
+            Range::Always
+        } else {
+            Range::Unused
         }
     });
     let mut uses = Uses {
@@ -38,7 +41,7 @@ fn fill(func: &mut Func) {
         .filter_map(|(i, range)| {
             let (first, last) = match range {
                 Range::Always => (0, u32::MAX),
-                Range::Unused => return None,
+                Range::Param | Range::Unused => return None,
                 Range::Between { first, last, loop_ } => {
                     let end = loop_.and_then(|loop_| ends.get(loop_));
                     (first, end.map_or(last, |end| last.max(*end)))
@@ -58,6 +61,8 @@ fn fill(func: &mut Func) {
 #[derive(Clone, Copy)]
 enum Range {
     Always,
+    /// The range of a parameter that did not change yet.
+    Param,
     Unused,
     Between {
         first: u32,
@@ -91,7 +96,7 @@ impl Uses {
         };
         let range = self.ranges.get_mut(var.index()).expect("a variable");
         match range {
-            Range::Always => {}
+            Range::Always | Range::Param => {}
             Range::Unused => {
                 *range = Range::Between {
                     first: self.place,
@@ -128,6 +133,11 @@ impl Visit for Uses {
     }
 
     fn write(&mut self, place: Place) {
+        if let Place::Local(var) = place
+            && let Some(range @ Range::Param) = self.ranges.get_mut(var.index())
+        {
+            *range = Range::Always;
+        }
         self.use_(place);
     }
 

@@ -123,6 +123,7 @@ impl Emitter<'_> {
             self.reprs.handled(&mut f);
             f.ins().local_set(outer);
         }
+        self.start_params(&mut f, func);
         let param = f.param(1);
         let (state, saved) = (
             self.generator_slot(class.state),
@@ -163,10 +164,22 @@ impl Emitter<'_> {
         self.m.define_frame(index, f, &[]);
     }
 
-    /// Makes the cells of the body, and gives the parameters their values.
-    fn start_vars(&mut self, f: &mut FuncState, func: &Func) {
+    /// Gives each parameter its value from the value of the code, in each
+    /// call of the body. A `yield` gives the ones that may change their
+    /// later values back.
+    fn start_params(&mut self, f: &mut FuncState, func: &Func) {
         let params = func.params as usize;
         let first = func.captures.len() - params;
+        for i in 0..params {
+            let index = u32::try_from(first + i).expect("fewer than 2^32 captures");
+            self.capture_field(f, index);
+            let slots = self.code.vars.get(i).expect("a parameter of the body");
+            f.ins().local_set(slots.value);
+        }
+    }
+
+    /// Makes the cells of the body, and marks the parameters as defined.
+    fn start_vars(&mut self, f: &mut FuncState, func: &Func) {
         for (i, var) in func.vars.iter().enumerate() {
             let slots = self.code.vars.get(i).expect("a variable of the body");
             let (value, cell, defined) = (slots.value, slots.cell, slots.defined);
@@ -176,14 +189,9 @@ impl Emitter<'_> {
                 let ty = self.reprs.cell_type(var.rep);
                 f.ins().struct_new_default(ty).local_set(cell);
             }
-            if i >= params {
+            if i >= func.params as usize {
                 continue;
             }
-            self.capture_field(
-                f,
-                u32::try_from(first + i).expect("fewer than 2^32 captures"),
-            );
-            f.ins().local_set(value);
             if let Some(defined) = defined {
                 f.ins().i32_const(1).local_set(defined);
             }
