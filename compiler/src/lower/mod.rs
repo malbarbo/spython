@@ -2521,7 +2521,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.declare_local_imports(bindings)?;
         self.declare_vars(bindings)?;
         self.declare_cells(def)?;
-        let body = match doctest {
+        let mut body = match doctest {
             Some(docstring) => self.doctest_body(def, docstring)?,
             None => self.body(&def.body)?,
         };
@@ -2575,10 +2575,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
             })
         };
         if ret != Rep::None && yields.is_none() && !always_returns(&def.body, &never, &suppresses) {
-            return Err(unsupported(
-                &def.name,
-                "a function that may end without a return",
-            ));
+            // The rep of a union without `None` holds `None` too.
+            let none = function_info(self.model(), def)
+                .filter(|info| self.takes_none(&info.ret))
+                .and_then(|_| self.coerce(Expr::None, ret))
+                .ok_or_else(|| {
+                    unsupported(&def.name, "a function that may end without a return")
+                })?;
+            body.push(Stmt::Return(Some(none)));
         }
         Ok(body)
     }

@@ -258,7 +258,111 @@ fn a_call_before_the_def_in_the_module_raises_name_error() {
 }
 
 #[test]
+fn a_function_that_may_give_none_returns_it_at_the_end() {
+    same_as_cpython(
+        "a_function_that_may_give_none_returns_it_at_the_end",
+        indoc! {r#"
+            from typing import Callable, Protocol
+
+            type Number = int | None
+
+            class Truth(Protocol):
+                def __bool__(self) -> bool: ...
+
+            class Quiet:
+                def __enter__(self) -> None:
+                    print("enter")
+
+                def __exit__(self, a: object, b: object, c: object) -> bool:
+                    return True
+
+            class A:
+                def __init__(self, x: int) -> None:
+                    self.x = x
+
+                @property
+                def big(self) -> int | None:
+                    if self.x > 1:
+                        return self.x
+
+                @staticmethod
+                def digit(n: int) -> str | None:
+                    for i in range(n):
+                        if i == 3:
+                            return str(i)
+
+                def up(self, n: int) -> "A | None":
+                    while n > 0:
+                        n -= 2
+                        if n == self.x:
+                            return A(n)
+
+            class B(A):
+                def up(self, n: int) -> "B | None":
+                    try:
+                        if n > 1:
+                            return B(n)
+                    finally:
+                        print("finally")
+
+            def union(n: int) -> int | str | None:
+                with Quiet():
+                    return 1 // n
+
+            def alias(n: int) -> Number:
+                if n > 0:
+                    return n
+
+            def any_object(n: int) -> object:
+                if n > 0:
+                    return n
+
+            def protocol(n: int) -> Truth:
+                if n > 0:
+                    return n
+
+            def pair(n: int) -> tuple[int, int] | None:
+                if n > 0:
+                    return n, n
+
+            def number(n: int) -> float | None:
+                try:
+                    return 1 / n
+                except ZeroDivisionError:
+                    print("zero")
+
+            def nothing(n: int) -> bool | None:
+                pass
+
+            def function(n: int) -> Callable[[int], int] | None:
+                def inner(k: int) -> int | None:
+                    if k > n:
+                        return k
+
+                print(inner(1), inner(9))
+                if n > 1:
+                    return lambda x: x + n
+
+            for n in [0, 4]:
+                print(union(n), alias(n), any_object(n), protocol(n))
+                print(pair(n), number(n), nothing(n), function(n) is None)
+                print(A(n).big, A.digit(n))
+                for a in [A(n), B(n)]:
+                    print(a.up(6) is None, a.up(1) is None)
+        "#},
+    );
+}
+
+#[test]
 fn a_function_that_may_end_without_a_return_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+                def f(n: int) -> int | str:  # ty: ignore[invalid-implicit-return]
+                    if n > 0:
+                        return 1
+            "}),
+        "a function that may end without a return"
+    );
     assert_eq!(
         unsupported(indoc! {"
                 def f(n: int) -> int:  # ty: ignore[invalid-implicit-return]

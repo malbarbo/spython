@@ -236,7 +236,7 @@ impl Lowering<'_, '_> {
     }
 
     /// Returns `true` if `None` is a value of `shape`, `false` otherwise.
-    fn takes_none(&self, shape: &Shape) -> bool {
+    pub(super) fn takes_none(&self, shape: &Shape) -> bool {
         match shape {
             Shape::None => true,
             Shape::Union(shapes) => shapes.iter().any(|shape| self.takes_none(shape)),
