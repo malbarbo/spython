@@ -9,7 +9,7 @@ use ty_python_semantic::types::lowering::{Builtin, Shape, expr_shape, function_i
 
 use super::class::{param, widen};
 use super::exceptions::except_reads;
-use super::{Held, Lowering, Scope, Substitute, Yields, read, unsupported};
+use super::{Held, Lowering, Scope, Substitute, Vars, Yields, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{
@@ -122,16 +122,11 @@ impl Lowering<'_, '_> {
         };
         let class = self.class_of_generator(yields);
         let object = self.new_copy(class, vec![resume, Expr::Str(name)], Site::NONE);
-        let vars = (params.iter())
-            .map(|rep| Var {
-                rep: *rep,
-                flagged: false,
-                ordered: None,
-                cell: None,
-                hidden: false,
-            })
-            .collect();
-        (vars, vec![Stmt::Return(Some(widen(object, ret)))])
+        let mut vars = Vars::default();
+        for rep in params {
+            vars.add_named(*rep);
+        }
+        (vars.list, vec![Stmt::Return(Some(widen(object, ret)))])
     }
 
     /// `yield value` as a statement.
