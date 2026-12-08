@@ -26,7 +26,7 @@ impl Lowering<'_, '_> {
         let (item, result) = match info.ret {
             Shape::Instance(class, args) if self.is_structural(&class) => {
                 let ret = Shape::Instance(class, args);
-                let result = result_shape(&ret).unwrap_or(Shape::None);
+                let result = self.generator_result(&ret).unwrap_or(Shape::None);
                 (self.item_shape(ret), Some(result))
             }
             _ => (None, None),
@@ -225,8 +225,7 @@ impl Lowering<'_, '_> {
         let what = "the value of a yield from over this type";
         // The `StopIteration` of another iterator may have a value too.
         let shape = expr_shape(self.model(), &*node.value)
-            .filter(|shape| self.structure_of(shape.clone()).is_some())
-            .and_then(|shape| result_shape(&shape))
+            .and_then(|shape| self.generator_result(&shape))
             .ok_or_else(|| unsupported(node, what))?;
         let (mut stmts, it) = self.yield_from(node)?;
         let site = self.site(node.range());
@@ -409,19 +408,6 @@ impl Lowering<'_, '_> {
             item: field("item"),
             frame: field("frame"),
         })
-    }
-}
-
-/// The type of the value that a generator of `shape` returns, when `shape`
-/// is a `Generator` of `typing`, and `None` for another structural type.
-fn result_shape(shape: &Shape) -> Option<Shape> {
-    match shape {
-        Shape::Instance(class, args)
-            if matches!(class.name.as_str(), "Generator" | "GeneratorType") =>
-        {
-            args.get(2).cloned()
-        }
-        _ => None,
     }
 }
 

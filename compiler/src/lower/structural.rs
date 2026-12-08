@@ -52,8 +52,7 @@ impl Kind {
     fn named(name: &str) -> Option<Kind> {
         Some(match name {
             "Iterable" => Kind::Iterable,
-            // A value of `Generator` has the operations of an `Iterator`.
-            "Iterator" | "Generator" => Kind::Iterator,
+            "Iterator" => Kind::Iterator,
             "Sequence" => Kind::Sequence,
             "Mapping" => Kind::Mapping,
             "KeysView" => Kind::KeysView,
@@ -173,14 +172,34 @@ impl Lowering<'_, '_> {
     /// The structural type of `typing` that `class` is, and `None` for a
     /// class that is not one.
     pub(super) fn structural_kind(&self, class: &CheckerClass) -> Option<Kind> {
-        let is_in = |module| is_module(self.model().db(), class.file, module);
-        // The checker gives this type to a generator expression.
-        if class.name == "GeneratorType" && is_in(KnownModule::Types) {
+        // A generator has the operations of an `Iterator`.
+        if self.is_generator(class) {
             return Some(Kind::Iterator);
         }
-        is_in(KnownModule::Typing)
+        is_module(self.model().db(), class.file, KnownModule::Typing)
             .then(|| Kind::named(class.name.as_str()))
             .flatten()
+    }
+
+    /// Returns `true` if `class` is `Generator` of `typing` or
+    /// `GeneratorType`, which the checker gives to a generator expression,
+    /// `false` otherwise.
+    fn is_generator(&self, class: &CheckerClass) -> bool {
+        let module = match class.name.as_str() {
+            "Generator" => KnownModule::Typing,
+            "GeneratorType" => KnownModule::Types,
+            _ => return false,
+        };
+        is_module(self.model().db(), class.file, module)
+    }
+
+    /// The type of the value that a generator of `shape` returns, and
+    /// `None` for another type.
+    pub(super) fn generator_result(&self, shape: &Shape) -> Option<Shape> {
+        match shape {
+            Shape::Instance(class, args) if self.is_generator(class) => args.get(2).cloned(),
+            _ => None,
+        }
     }
 
     /// Returns `true` if `class` is a structural type of `typing` that the
