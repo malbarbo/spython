@@ -69,6 +69,11 @@ against the tree on 2026-11-27, at the commit that edits this line.
 - A recursion that fills the stack becomes `RecursionError` under
   wasmtime only (`compiler/src/trap.rs`); deno and the browser do not
   translate the trap.
+- The CLI runs wasmtime with the `drc` collector, which never frees a
+  cycle of objects, as the nodes of a doubly linked list. A program that
+  drops many of them ends in `MemoryError`. The `copying` collector of
+  wasmtime 48 frees them, but gives a wrong result in another program.
+  The way back to it is to reduce that program and report the bug.
 - `operator_arm` in `compiler/src/lower/special.rs` refuses a method of
   an operator of a builtin type of the prelude whose parameter is a class
   with subclasses, since it tests a uniform operand with `IsExact`. No

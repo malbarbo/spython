@@ -5949,7 +5949,10 @@ os 0,05 s de diferença, e o antigo tinha cinco divergências.
 
 O coletor `copying`, o padrão do wasmtime 48, deu um resultado errado
 num programa dos testes em que o V8 e os outros coletores deram o do
-CPython. A CLI e os testes passam `-C collector=drc -O opt-level=0`.
+CPython. A CLI e os testes passam `-C collector=drc -O opt-level=0`. O
+`drc` conta referências e não libera um ciclo. Um programa que solta mais
+ciclos do que a memória comporta termina em `MemoryError` na CLI, e o V8
+não tem esse limite.
 
 Além do que o plano recusa, ficam recusados:
 
