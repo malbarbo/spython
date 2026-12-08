@@ -7712,7 +7712,6 @@ pub(super) fn widen(object: Expr, rep: Rep) -> Expr {
     }
 }
 
-/// The value of the global `var`, of `rep`.
 /// The value of each `return` of `def` that has one.
 pub(super) fn return_values(def: &ast::StmtFunctionDef) -> Vec<&ast::Expr> {
     let mut returns = ReturnStatementVisitor::default();
@@ -7722,6 +7721,7 @@ pub(super) fn return_values(def: &ast::StmtFunctionDef) -> Vec<&ast::Expr> {
         .collect()
 }
 
+/// The value of the global `var`, of `rep`.
 pub(super) fn load_global(var: VarId, rep: Rep) -> Expr {
     Expr::Load {
         place: Place::Global(var),
