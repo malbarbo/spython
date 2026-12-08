@@ -1250,6 +1250,28 @@ fn the_body_of_a_class_reads_its_staticmethod_as_a_value() {
     );
 }
 
+#[test]
+fn a_comprehension_in_the_body_of_a_class_binds_a_staticmethod() {
+    same_as_cpython(
+        "a_comprehension_in_the_body_of_a_class_binds_a_staticmethod",
+        indoc! {"
+            from typing import Callable
+
+            class C:
+                @staticmethod
+                def f(x: int) -> int:
+                    return x + 1
+
+                a: list[int] = [g(1) for g in [f]]
+                b: dict[str, Callable[[int], int]] = {n: g for n, g in [('x', f)]}
+                c: list[int] = [h(2) for g in [x for x in [f]] for h in [g, g]]
+                d: list[object] = [g for g in [f, 1]]
+
+            print(C.a, C.b['x'](3), C.c, C.d[0] == C.b['x'], C.d[1] == 1)
+        "},
+    );
+}
+
 /// A read of the attribute gives the function in the `staticmethod`, which
 /// is another object.
 #[test]

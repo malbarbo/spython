@@ -25,7 +25,7 @@ impl<'a> Lowering<'a, '_> {
             _ => value,
         };
         let value = match target {
-            ast::Expr::Name(name) if self.reads_class_names() => {
+            ast::Expr::Name(name) if self.binds_attribute() => {
                 self.not_staticmethod(name, value)?
             }
             _ => value,
@@ -55,6 +55,13 @@ impl<'a> Lowering<'a, '_> {
         }
         self.convert_tuple(value, rep)
             .ok_or_else(|| unsupported(target, "a variable with values of two types"))
+    }
+
+    /// Returns `true` if a target binds an attribute of the class whose body
+    /// the code is, `false` otherwise.
+    fn binds_attribute(&self) -> bool {
+        (self.scope.borrow().as_ref())
+            .is_some_and(|scope| scope.class.is_some() && scope.comprehension.open.is_empty())
     }
 
     /// The variable that `target` names, which holds the values of `value`,
