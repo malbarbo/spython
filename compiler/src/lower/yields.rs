@@ -37,7 +37,7 @@ impl Lowering<'_, '_> {
     }
 
     /// The class of the generators of a function with the reps `yields`.
-    fn class_of_generator(&self, yields: Yields) -> ClassId {
+    pub(super) fn class_of_generator(&self, yields: Yields) -> ClassId {
         let name = match yields.result {
             Rep::None => "Generator",
             _ => "ResultGenerator",
@@ -86,13 +86,14 @@ impl Lowering<'_, '_> {
     /// `__qualname__` `name`, a `def` with a `yield` or the function of a
     /// generator expression, with the variables of its parameters. `scope`
     /// is the scope of the body of the generator, after the lowering gave
-    /// its code `body`, `params` has the rep of each parameter, and
-    /// `yields` the reps of the generator.
+    /// its code `body`, `params` has the rep of each parameter, `ret` is the
+    /// rep of the result, and `yields` has the reps of the generator.
     pub(super) fn generator_maker(
         &self,
         name: String,
         (scope, mut body): (Scope, Vec<Stmt>),
-        (params, yields): (&[Rep], Yields),
+        (params, ret): (&[Rep], Rep),
+        yields: Yields,
     ) -> (Vec<Var>, Vec<Stmt>) {
         body.push(self.end_of_generator(yields, Expr::None));
         let iter = self.prelude_class_named("iterators", "Iter");
@@ -128,7 +129,7 @@ impl Lowering<'_, '_> {
                 hidden: false,
             })
             .collect();
-        (vars, vec![Stmt::Return(Some(widen(object, Rep::Uniform)))])
+        (vars, vec![Stmt::Return(Some(widen(object, ret)))])
     }
 
     /// `yield value` as a statement.

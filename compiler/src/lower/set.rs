@@ -80,16 +80,16 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// The call `call` of the method `name` on `receiver`, the value of
-    /// `node`, with `args`, as [`Self::is_set_iterable_method`] says. As in
-    /// CPython, the method runs after every argument has its value, and it
-    /// takes the items of each argument in turn. A `frozenset` runs the
-    /// method of the `set` that it holds.
+    /// The call `call` of the method `name` on `receiver`, with
+    /// `args`, as [`Self::is_set_iterable_method`] says. As in CPython, the
+    /// method runs after every argument has its value, and it takes the
+    /// items of each argument in turn. A `frozenset` runs the method of the
+    /// `set` that it holds.
     pub(super) fn set_iterable_method(
         &self,
         call: &ast::ExprCall,
         name: &str,
-        (node, receiver): (&ast::Expr, Expr),
+        receiver: Expr,
         args: &[ast::Expr],
     ) -> Result<Expr, Error> {
         let site = self.site(call.range());
@@ -111,24 +111,8 @@ impl Lowering<'_, '_> {
             if arg.is_starred_expr() {
                 return Err(unsupported(arg, "a call of this method with * arguments"));
             }
-            // These methods may stop before the end of the iterable, or
-            // change the set while the generator reads it, and the compiler
-            // runs the whole generator first.
-            if arg.is_generator_expr()
-                && matches!(
-                    method,
-                    SetMethod::Update
-                        | SetMethod::Difference { update: true }
-                        | SetMethod::Intersection { .. }
-                        | SetMethod::Test
-                )
-            {
-                return Err(unsupported(arg, "a generator in this method of set"));
-            }
-            self.check_set_generator(node, arg)?;
-            let (held, value) = self.held_iterable(call, arg)?;
-            stmts.extend(held);
-            values.push((arg, value));
+            let value = self.hold(&mut stmts, self.expr(arg)?);
+            values.push((arg, read(value)));
         }
         if let SetMethod::Test = method {
             let Some((arg, value)) = values.pop().filter(|_| values.is_empty()) else {
@@ -149,13 +133,7 @@ impl Lowering<'_, '_> {
                 let empty = self.new_copy(set, Vec::new(), site);
                 self.hold(&mut stmts, empty)
             }
-            // CPython copies the set before it runs a generator, which may
-            // change the set.
-            SetMethod::Difference { .. }
-                if values
-                    .first()
-                    .is_some_and(|(arg, _)| !arg.is_generator_expr()) =>
-            {
+            SetMethod::Difference { .. } if !values.is_empty() => {
                 let (arg, value) = values.remove(0);
                 let step = |other| self.set_difference(set, read(so), (arg, other), site);
                 let value = self.each_other(set, (arg, value), &step)?;
@@ -625,7 +603,7 @@ impl Lowering<'_, '_> {
                 "a call of this method with these arguments",
             ));
         };
-        if arg.is_starred_expr() || arg.is_generator_expr() {
+        if arg.is_starred_expr() {
             return Err(unsupported(arg, "a call of this method with this argument"));
         }
         if !self.same_items(node, arg) {
@@ -782,32 +760,6 @@ impl Lowering<'_, '_> {
             }
             _ => Other::Iter(self.iter_from(arg, value, site)?),
         })
-    }
-
-    /// Refuses `arg`, an argument of a method of the set `node`, when it is
-    /// a generator and a `hash` or an `==` may call a method of the
-    /// program. CPython takes each value as the generator gives it, and the
-    /// compiler takes all of them first.
-    fn check_set_generator(&self, node: &ast::Expr, arg: &ast::Expr) -> Result<(), Error> {
-        let ast::Expr::Generator(generator) = arg else {
-            return Ok(());
-        };
-        // The items of a `frozenset` are the argument of its instance.
-        let items = match expr_shape(self.model(), node) {
-            Some(Shape::Set(item)) => Some(*item),
-            Some(Shape::Instance(_, mut args)) if args.len() == 1 => args.pop(),
-            _ => None,
-        };
-        let objects = |shape| !self.classes_in(shape).is_empty();
-        if items.is_none_or(|items| objects(Some(items)))
-            || objects(expr_shape(self.model(), &*generator.elt))
-        {
-            return Err(unsupported(
-                arg,
-                "a generator of objects in a method of set",
-            ));
-        }
-        Ok(())
     }
 
     /// The call that puts the items of `value`, the value of `arg`, in

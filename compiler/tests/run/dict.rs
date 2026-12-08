@@ -1325,22 +1325,6 @@ fn dict_of_items_that_are_not_pairs_is_unsupported() {
             "},
             "a call of dict with ** arguments",
         ),
-        (
-            indoc! {"
-                class K:
-                    n: int
-
-                    def __init__(self, n: int) -> None:
-                        self.n = n
-
-                    def __hash__(self) -> int:
-                        return self.n
-
-
-                print(dict((K(n), n) for n in range(3)))
-            "},
-            "a dict of a generator of objects",
-        ),
     ] {
         assert_eq!(unsupported(source), what);
     }
@@ -1534,15 +1518,20 @@ fn update_with_star_arguments_is_unsupported() {
     );
 }
 
-/// CPython changes the `dict` while the generator runs, and the generator
-/// may read the `dict`.
 #[test]
-fn update_with_a_generator_is_unsupported() {
-    let source = indoc! {"
-        d = {1: 0}
-        d.update((k + 1, 0) for k in d)
-    "};
-    assert_eq!(unsupported(source), "a generator in update of dict");
+fn dict_and_update_take_each_pair_as_a_generator_gives_it() {
+    same_as_cpython(
+        "dict_and_update_take_each_pair_as_a_generator_gives_it",
+        indoc! {"
+            d = {1: 0}
+            d.update((k + 1, 0) for k in [5, 6] if k not in d)
+            d.update(((k, v) for k, v in [(7, 8)]))
+            print(d)
+            ks = dict((k, (v, k)) for k, v in d.items())
+            print(ks, dict(p for p in d.items()), dict(p for p in zip('ab', 'cd')))
+            d.update((k + 1, 0) for k in d)
+        "},
+    );
 }
 
 #[test]
@@ -1644,19 +1633,6 @@ fn fromkeys_reads_a_dict_or_a_set_that_changes() {
             print(sorted([k.n for k in dict.fromkeys(s, 0)]))
         "},
     );
-}
-
-#[test]
-fn fromkeys_of_a_generator_of_objects_is_unsupported() {
-    let source = indoc! {"
-        class K:
-            def __hash__(self) -> int:
-                return 0
-
-
-        print(dict.fromkeys((K() for i in range(2)), 0))
-    "};
-    assert_eq!(unsupported(source), "a dict of a generator of objects");
 }
 
 /// `|`, `-` and `^` of a view of the keys or of the items of a `dict` make

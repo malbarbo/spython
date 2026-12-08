@@ -222,7 +222,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Ok(Expr::block(vec![Stmt::Expr(receiver)], dict))
             }
             Special::ViewIsDisjoint => self.view_isdisjoint(call, (node, receiver), args),
-            Special::SetIterable => self.set_iterable_method(call, name, (node, receiver), args),
+            Special::SetIterable => self.set_iterable_method(call, name, receiver, args),
         }
     }
 
@@ -486,7 +486,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             };
             *slot = Some(u32::try_from(args.len()).expect("fewer than 2^32 arguments"));
             args.push(match arg.value() {
-                value @ ast::Expr::Generator(_) if join => self.consumed_list(call, value)?,
                 value if join => {
                     let items = self.expr(value)?;
                     match self.list_class(items.rep()) {

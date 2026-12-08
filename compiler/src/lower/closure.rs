@@ -142,7 +142,8 @@ impl<'a> Lowering<'a, '_> {
             Some(yields) => {
                 let captures = scope.captures.clone();
                 let name = qualified_name(self.unit.get().suite, def);
-                let (vars, body) = self.generator_maker(name, (scope, body), (&params, yields));
+                let (vars, body) =
+                    self.generator_maker(name, (scope, body), (&params, Rep::Uniform), yields);
                 self.define_code_with(ty, (vars, params.len()), &captures, body)
             }
             None => self.define_code(ty, scope, body),

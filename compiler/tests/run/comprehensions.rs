@@ -566,36 +566,238 @@ fn a_generator_expression_counts_as_a_frame_for_the_recursion_limit() {
 }
 
 #[test]
-fn some_consumers_of_a_generator_expression_are_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
-            class P:
-                def __lt__(self, other: 'P') -> bool:
-                    return False
+fn any_and_all_take_the_truth_of_the_objects_of_a_generator() {
+    same_as_cpython(
+        "any_and_all_take_the_truth_of_the_objects_of_a_generator",
+        indoc! {"
+            class B:
+                n: int
 
-            print(min(p for p in [P()]))
-        "}),
-        "min or max of a generator of this type"
-    );
-    assert_eq!(
-        unsupported(indoc! {"
-            xs: list[int | str] = [1, 'a', 2]
-            print(min(x for x in xs))
-        "}),
-        "min or max of a generator of this type"
-    );
-    assert_eq!(
-        unsupported(indoc! {"
-            class P:
-                pass
+                def __init__(self, n: int) -> None:
+                    self.n = n
 
-            print(any(p for p in [P()]))
-        "}),
-        "any or all of a generator of objects"
+                def __bool__(self) -> bool:
+                    print('bool', self.n)
+                    if self.n == 3:
+                        raise ValueError('three')
+                    return self.n > 1
+
+
+            def f(xs: list[int]) -> None:
+                print(any(B(x) for x in xs), all(B(x) for x in xs))
+
+
+            f([1, 2, 3])
+            print(any(print(x) for x in [1, 2]), all('' for x in [1]))
+            print(any(x for x in ['', 'a']))
+            f([0, 3])
+        "},
     );
-    assert_eq!(
-        unsupported("k = 2\nprint(sum(i for i in range(0, 10, k)))\n"),
-        "a generator expression over a range with this step"
+}
+
+#[test]
+fn any_takes_a_generator_that_always_raises() {
+    same_as_cpython(
+        "any_takes_a_generator_that_always_raises",
+        indoc! {"
+            from typing import NoReturn
+
+
+            def stop(n: int) -> NoReturn:
+                raise ValueError(n)
+
+
+            def f(xs: list[int]) -> None:
+                print(any(stop(x) for x in xs), all(stop(x) for x in xs))
+
+
+            f([])
+            f([1])
+        "},
+    );
+}
+
+#[test]
+fn a_generator_takes_a_range_with_a_step_of_a_variable() {
+    same_as_cpython(
+        "a_generator_takes_a_range_with_a_step_of_a_variable",
+        indoc! {"
+            k = 2
+            print(sum(i for i in range(0, 10, k)), [*(i for i in range(5, 0, -k))])
+            k = 0
+
+
+            def f() -> None:
+                print(sum(i for i in range(0, 10, k)))
+
+
+            f()
+        "},
+    );
+}
+
+#[test]
+fn a_generator_gives_the_tuples_of_an_iterable() {
+    same_as_cpython(
+        "a_generator_gives_the_tuples_of_an_iterable",
+        indoc! {"
+            d = {'a': 1, 'b': 2}
+            print(
+                list(p for p in d.items()), sorted(p for p in d.items()), sum(p[1] for p in d.items())
+            )
+            print(max(d, key=lambda k: d[k]), max((v, k) for k, v in d.items()))
+            print(list(e for e in enumerate('ab')), tuple(p for p in zip([1], 'a')))
+            print(' '.join(f'{k}={v}' for k, v in d.items()), ','.join(c for c in 'abc'))
+            print(tuple(x for x in (1, 2.5, 'a')), set(x for x in 'aab') == {'a', 'b'})
+        "},
+    );
+}
+
+#[test]
+fn every_consumer_takes_a_generator_expression() {
+    same_as_cpython(
+        "every_consumer_takes_a_generator_expression",
+        indoc! {"
+            xs = [3, 1]
+            xs.extend(x * 2 for x in xs[:])
+            xs += (x for x in [9])
+            print(
+                xs,
+                4 in (x for x in [4]),
+                list(enumerate(x for x in 'ab')),
+                list(zip((x for x in 'ab'), [1, 2])),
+            )
+            print(
+                *(x for x in xs),
+                [*(x for x in xs)],
+                list(map(str, (x for x in xs))),
+                len(list(x for x in xs)),
+            )
+            fs: list[float] = list(x for x in [1, 2])
+            t: tuple[float, ...] = tuple(x for x in [1, 2])
+            d: dict[str, float] = dict((k, 1) for k in 'ab')
+            s: set[int | str] = set(x for x in [1, 2])
+            print(fs, t, d, s, next(x for x in xs if x > 3), next((x for x in xs if x > 300), None))
+        "},
+    );
+}
+
+#[test]
+fn a_generator_runs_in_another_one() {
+    same_as_cpython(
+        "a_generator_runs_in_another_one",
+        indoc! {"
+            from typing import Iterator
+
+            m = [[1, 2], [3, 4]]
+
+
+            def tr(m: list[list[int]]) -> list[list[int]]:
+                return [list(r[i] for r in m) for i in range(2)]
+
+
+            print(tr(m), sum(sum(x for x in r) for r in m), all(any(x > 1 for x in r) for r in m))
+
+
+            def prime(n: int) -> bool:
+                return n > 1 and all(n % d for d in range(2, n))
+
+
+            print([n for n in range(30) if prime(n)])
+
+
+            def opt(x: int | None, ys: list[int]) -> int:
+                if x is None:
+                    return 0
+                return sum(x * y for y in ys)
+
+
+            print(opt(None, []), opt(3, [1, 2]))
+            n: int | None = None
+            for n in [1, 2]:
+                if n is not None:
+                    print(sum(n + y for y in m[0]))
+        "},
+    );
+}
+
+#[test]
+fn sum_takes_a_generator_of_members_floats_and_lists() {
+    same_as_cpython(
+        "sum_takes_a_generator_of_members_floats_and_lists",
+        indoc! {"
+            from enum import IntEnum
+
+
+            class E(IntEnum):
+                A = 1
+                B = 2
+
+
+            print(
+                sum(e for e in E),
+                sum((x / 2 for x in range(3)), 0.5),
+                sum(([x] for x in range(3)), [5]),
+            )
+            print(
+                sum(True for _ in 'abc'),
+                sum(x > 1 for x in [1, 2, 3]),
+                sum((e for e in [E.A][:0]), E.B),
+            )
+
+
+            def s(n: int) -> str:
+                print(n)
+                return 'a'
+
+
+            print(sum((n for n in [1]), s(1)))
+        "},
+    );
+}
+
+#[test]
+fn sum_makes_the_iterator_of_a_generator_before_the_start() {
+    same_as_cpython(
+        "sum_makes_the_iterator_of_a_generator_before_the_start",
+        indoc! {"
+            d = {1: 2}
+
+
+            def g() -> int:
+                d[5] = 6
+                return 0
+
+
+            print(sum((x for x in d), g()))
+        "},
+    );
+}
+
+#[test]
+fn a_consumer_calls_iter_twice_on_an_iterator_of_the_program() {
+    same_as_cpython(
+        "a_consumer_calls_iter_twice_on_an_iterator_of_the_program",
+        indoc! {"
+            class It:
+                n: int
+
+                def __init__(self) -> None:
+                    self.n = 0
+
+                def __iter__(self) -> 'It':
+                    print('iter')
+                    return self
+
+                def __next__(self) -> int:
+                    self.n += 1
+                    if self.n > 2:
+                        raise StopIteration
+                    return self.n
+
+
+            print(sum(x for x in It()))
+        "},
     );
 }
 
@@ -889,25 +1091,83 @@ fn min_and_max_of_values_run_the_values_before_the_key() {
 }
 
 #[test]
-fn min_and_max_of_a_generator_with_a_key_are_unsupported() {
-    let source = |call: &str| {
-        format!(
-            indoc! {"
-                def tam(w: str) -> int:
-                    return len(w)
+fn min_and_max_compare_each_value_as_the_generator_gives_it() {
+    same_as_cpython(
+        "min_and_max_compare_each_value_as_the_generator_gives_it",
+        indoc! {"
+            class P:
+                n: int
 
-                ws = ['a']
-                print({})
-            "},
-            call
-        )
-    };
-    assert_eq!(
-        unsupported(&source("min((w for w in ws), key=tam)")),
-        "min or max of a generator with a key"
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __lt__(self, other: 'P') -> bool:
+                    print('lt', self.n, other.n)
+                    return self.n < other.n
+
+
+            def mk(n: int) -> P:
+                print('mk', n)
+                return P(n)
+
+
+            def key(n: int) -> int:
+                print('key', n)
+                return -n
+
+
+            def it(n: int) -> int:
+                print('it', n)
+                return n
+
+
+            print(min(mk(n) for n in [3, 1, 2]).n)
+            print(max((it(n) for n in [3, 1, 2]), key=key))
+            print(min((it(n) for n in [3, 1, 2]), key=lambda n: n % 3))
+            print(min(([n, 1] for n in [3, 1])), max((n, 'a') for n in [3, 1]))
+            xs: list[int | str] = [1, 2]
+            print(max(x for x in xs if isinstance(x, int)))
+        "},
     );
+}
+
+#[test]
+fn min_of_a_generator_of_two_types_raises_at_the_compare() {
+    same_as_cpython(
+        "min_of_a_generator_of_two_types_raises_at_the_compare",
+        indoc! {"
+            def it(n: int | str) -> int | str:
+                print('it', n)
+                return n
+
+
+            xs: list[int | str] = [1, 'a', 2]
+            print(min(it(x) for x in xs))
+        "},
+    );
+}
+
+#[test]
+fn min_of_an_empty_generator_with_a_key_raises() {
+    same_as_cpython(
+        "min_of_an_empty_generator_with_a_key_raises",
+        indoc! {"
+            xs: list[int] = []
+
+
+            def f() -> int:
+                return min((x for x in xs), key=abs)
+
+
+            f()
+        "},
+    );
+}
+
+#[test]
+fn max_with_a_key_and_a_default_is_unsupported() {
     assert_eq!(
-        unsupported(&source("max(ws, key=tam, default='')")),
+        unsupported("print(max(['a'], key=len, default=''))\n"),
         "min or max with these keyword arguments"
     );
 }

@@ -1,13 +1,11 @@
 //! The builtins that consume an iterable: `sum`, `min`, `max`, `any`,
 //! `all` and `sorted`, which the modules `consumers` and `sort` of the
-//! prelude give, and the method `sort` of a list. Each builtin takes an
-//! iterable or a generator expression.
+//! prelude give, and the method `sort` of a list.
 
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
-use super::generator::Consume;
 use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::ir::{CmpOp, Expr, MinMaxOp, Rep, Site, Stmt};
@@ -15,8 +13,7 @@ use crate::ir::{CmpOp, Expr, MinMaxOp, Rep, Site, Stmt};
 impl Lowering<'_, '_> {
     /// `sum(xs)` or `sum(xs, start)` of an iterable of numbers, or of an
     /// iterable of lists with a list as `start`. As in CPython, the
-    /// iterator comes after `start`, and a generator gives its first
-    /// iterable before `start`, and its values after.
+    /// iterator comes after `start`.
     pub(super) fn sum(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let (arg, start) = match (
             &*call.arguments.args,
@@ -26,7 +23,8 @@ impl Lowering<'_, '_> {
             ([arg, start], Some(None)) => (arg, Some(start)),
             _ => return Err(unsupported(call, "this call of sum")),
         };
-        let (mut stmts, value) = self.held_iterable(call, arg)?;
+        let mut stmts = Vec::new();
+        let value = read(self.hold(&mut stmts, self.expr(arg)?));
         let start = match start {
             Some(start) => self.expr(start)?,
             None => Expr::Int(0),
@@ -65,16 +63,7 @@ impl Lowering<'_, '_> {
         arg: &ast::Expr,
         op: MinMaxOp,
     ) -> Result<Expr, Error> {
-        // CPython compares each value as the generator gives it. A method
-        // of a class may write between two values, and values other than
-        // numbers or `str`s may raise at a compare before the generator ends.
-        if let ast::Expr::Generator(generator) = arg {
-            let shape = expr_shape(self.model(), &*generator.elt);
-            if !is_str_shape(shape.as_ref()) && !self.is_number_shape(shape) {
-                return Err(unsupported(arg, "min or max of a generator of this type"));
-            }
-        }
-        let value = self.consumed_list(call, arg)?;
+        let value = self.expr(arg)?;
         let it = self.iter_from(arg, value, self.site(arg.range()))?;
         self.ordered_items(arg, &it)?;
         self.module_call(call, "consumers", min_max_name(op, false), vec![it])
@@ -99,13 +88,8 @@ impl Lowering<'_, '_> {
             _ => return Err(unsupported(call, "min or max with these keyword arguments")),
         };
         let args = &*call.arguments.args;
-        match args {
-            [] => return Err(unsupported(call, "min or max of an iterable")),
-            // CPython calls `key` for each value as the generator gives it.
-            [arg] if arg.is_generator_expr() => {
-                return Err(unsupported(arg, "min or max of a generator with a key"));
-            }
-            _ => {}
+        if args.is_empty() {
+            return Err(unsupported(call, "min or max of an iterable"));
         }
         let mut stmts = Vec::new();
         let mut values = Vec::new();
@@ -137,34 +121,14 @@ impl Lowering<'_, '_> {
         Ok(Expr::block(stmts, value))
     }
 
-    /// `any(xs)` or `all(xs)`, which `consume` gives, of an iterable or of a
-    /// generator expression, whose function stops at the first value that
-    /// decides.
-    pub(super) fn any_all(&self, call: &ast::ExprCall, consume: Consume) -> Result<Expr, Error> {
+    /// `any(xs)` or `all(xs)` of an iterable, which the function `name` of
+    /// the prelude gives.
+    pub(super) fn any_all(&self, call: &ast::ExprCall, name: &str) -> Result<Expr, Error> {
         let ([arg], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return Err(unsupported(call, "this call of any or all"));
         };
-        if let ast::Expr::Generator(generator) = arg {
-            // CPython takes the truth in the frame of the code around the
-            // generator, and the truth of an object may call a method.
-            let shape = expr_shape(self.model(), &*generator.elt);
-            let objects = match self.rep_of(shape.clone()) {
-                Some(Rep::Object(_) | Rep::ObjectOrNone(_)) => true,
-                Some(Rep::Uniform) => !self.classes_in(shape).is_empty(),
-                _ => false,
-            };
-            if objects {
-                return Err(unsupported(arg, "any or all of a generator of objects"));
-            }
-            return self.generator(call, generator, consume);
-        }
         let value = self.expr(arg)?;
         let it = self.iter_from(arg, value, self.site(arg.range()))?;
-        let name = match consume {
-            Consume::Any => "any_of",
-            Consume::All => "all_of",
-            Consume::List | Consume::Fsum => unreachable!("any or all"),
-        };
         self.module_call(call, "consumers", name, vec![it])
     }
 }
@@ -188,24 +152,20 @@ impl Lowering<'_, '_> {
     /// `sorted(xs, key=key, reverse=reverse)` of a list, which sorts a copy,
     /// or of another iterable, which sorts the list of its items. As in
     /// CPython, the iterable runs before `key` and `reverse`, and the list
-    /// of its items comes after them. A generator runs its first iterable
-    /// first.
+    /// of its items comes after them.
     pub(super) fn sorted(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let [arg] = &*call.arguments.args else {
             return Err(unsupported(call, "a call of sorted with these arguments"));
         };
-        let (mut stmts, value) = self.held_iterable(call, arg)?;
+        let mut stmts = Vec::new();
+        let value = read(self.hold(&mut stmts, self.expr(arg)?));
         let item = self.item_of(arg);
-        let items = match arg {
-            ast::Expr::Generator(_) => value,
-            _ if self.list_class(value.rep()).is_some() => {
-                let (key, reverse) = self.sort_options(call, item.clone())?;
-                let sorted = self.sort_call(call, value, key, reverse, true)?;
-                return Ok(Expr::block(stmts, sorted));
-            }
-            _ => self.items_list(call, arg, value)?,
-        };
         let (key, reverse) = self.sort_options(call, item)?;
+        if self.list_class(value.rep()).is_some() {
+            let sorted = self.sort_call(call, value, key, reverse, true)?;
+            return Ok(Expr::block(stmts, sorted));
+        }
+        let items = self.items_list(call, arg, value)?;
         let key = key.map(|key| read(self.hold(&mut stmts, key)));
         let reverse = read(self.hold(&mut stmts, reverse));
         let list = self.hold(&mut stmts, items);
@@ -403,16 +363,6 @@ fn min_max_name(op: MinMaxOp, key: bool) -> &'static str {
         (MinMaxOp::Max, false) => "max_of",
         (MinMaxOp::Min, true) => "min_key",
         (MinMaxOp::Max, true) => "max_key",
-    }
-}
-
-/// Returns `true` if `shape` is `str` or a union of `str`s, `false`
-/// otherwise.
-fn is_str_shape(shape: Option<&Shape>) -> bool {
-    let str = |shape: &Shape| matches!(shape, Shape::Str | Shape::StrLit(_));
-    match shape {
-        Some(Shape::Union(shapes)) => shapes.iter().all(str),
-        shape => shape.is_some_and(str),
     }
 }
 

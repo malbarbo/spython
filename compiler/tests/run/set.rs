@@ -819,17 +819,34 @@ fn set_takes_the_items_of_any_iterable() {
 }
 
 #[test]
-fn a_set_of_a_generator_of_objects_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
+fn a_set_takes_the_hash_of_each_value_as_a_generator_gives_it() {
+    same_as_cpython(
+        "a_set_takes_the_hash_of_each_value_as_a_generator_gives_it",
+        indoc! {"
             class K:
-                def __hash__(self) -> int:
-                    print('hash')
-                    return 1
+                n: int
 
-            print(len(set(K() for _ in range(2))))
-        "}),
-        "a set of a generator of objects"
+                def __init__(self, n: int) -> None:
+                    print('new', n)
+                    self.n = n
+
+                def __hash__(self) -> int:
+                    print('hash', self.n)
+                    return self.n
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq')
+                    return isinstance(other, K) and other.n == self.n
+
+
+            print(len(set(K(n % 2) for n in range(3))))
+            print(len(frozenset(K(n % 2) for n in range(3))))
+            print(len(dict((K(n), n) for n in range(3))))
+            print(len(dict.fromkeys((K(n) for n in range(2)), 0)))
+            s = {K(1)}
+            print(len(s.union(K(n) for n in range(2))), s.isdisjoint(K(n) for n in range(3)))
+            print(s.issubset(K(n) for n in range(3)), s.issuperset(K(n) for n in range(3)))
+        "},
     );
 }
 
@@ -895,23 +912,40 @@ fn update_and_union_take_any_iterable() {
     );
 }
 
-/// CPython changes the `set` while the generator runs, and the generator
-/// may read the `set`.
 #[test]
-fn update_with_a_generator_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
-            s = {1, 2}
+fn the_methods_of_a_set_take_each_value_as_a_generator_gives_it() {
+    same_as_cpython(
+        "the_methods_of_a_set_take_each_value_as_a_generator_gives_it",
+        indoc! {"
+            s = {1, 2, 3}
+
+
+            def it(n: int) -> int:
+                print('it', n, s)
+                return n
+
+
+            s.update(it(x) for x in [4, 5])
+            s.difference_update(it(x) for x in [4, 5, 9])
+            s.intersection_update(it(x) for x in [1, 2])
+            s.symmetric_difference_update(it(x) for x in [1, 7])
+            print(s, s.intersection(it(x) for x in range(3)), s.difference((it(x) for x in [2]), [7]))
+            print(s.isdisjoint(it(x) for x in [8, 2, 3]), s.issuperset(it(x) for x in [2, 8, 3]))
+            print(s.symmetric_difference(it(x) for x in [2, 2, 3]), s ^ {x for x in s})
+            print({1: 2}.keys().isdisjoint(x for x in [1, 2]))
             s.update(x + 10 for x in s)
-        "}),
-        "a generator in this method of set"
+        "},
     );
-    assert_eq!(
-        unsupported(indoc! {"
+}
+
+#[test]
+fn difference_update_with_a_generator_over_the_set_raises() {
+    same_as_cpython(
+        "difference_update_with_a_generator_over_the_set_raises",
+        indoc! {"
             s = {1, 2}
             s.difference_update(x for x in s)
-        "}),
-        "a generator in this method of set"
+        "},
     );
 }
 
@@ -968,17 +1002,6 @@ fn intersection_takes_any_iterable() {
 
             print(h(b, b), h([2, 5], b))
         "},
-    );
-}
-
-#[test]
-fn intersection_of_a_generator_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
-            s = {1, 2}
-            print(s.intersection(x for x in range(5)))
-        "}),
-        "a generator in this method of set"
     );
 }
 

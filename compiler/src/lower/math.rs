@@ -6,7 +6,6 @@ use ty_python_semantic::types::lowering::expr_shape;
 
 use super::consumer::start_keyword;
 use super::expr::float_value;
-use super::generator::Consume;
 use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::ir::{Choice, Expr, FloatFunc2, MathFunc, MathFunc2, Rep, Tolerance};
@@ -172,28 +171,18 @@ impl<'a> Lowering<'a, '_> {
         self.after_import(imported, value)
     }
 
-    /// `math.fsum(xs)` of `arg`, an iterable of numbers. A generator gives
-    /// its first iterable first, and its values one at a time, up to the
-    /// first sum that overflows.
+    /// `math.fsum(xs)` of `arg`, an iterable of numbers.
     fn fsum(&self, call: &ast::ExprCall, arg: &ast::Expr) -> Result<Expr, Error> {
         if !self.is_number_shape(self.item_of(arg)) {
             return Err(unsupported(arg, "fsum of an iterable of this type"));
         }
-        if let ast::Expr::Generator(generator) = arg {
-            let (stmts, state) = self.generator_call(call, generator, Consume::Fsum)?;
-            let value = self.module_call(call, "math", "fsum_total", vec![state])?;
-            return Ok(Expr::block(stmts, value));
-        }
-        let (stmts, value) = self.held_iterable(call, arg)?;
-        let it = self.iter_from(arg, value, self.site(arg.range()))?;
-        let value = self.module_call(call, "math", "fsum", vec![it])?;
-        Ok(Expr::block(stmts, value))
+        let it = self.iter_from(arg, self.expr(arg)?, self.site(arg.range()))?;
+        self.module_call(call, "math", "fsum", vec![it])
     }
 
     /// `math.prod(xs)` or `math.prod(xs, start=start)` of `arg`, an
     /// iterable of numbers. As in CPython, the iterator comes after
-    /// `start`, and a generator gives its first iterable before `start`,
-    /// and its values after.
+    /// `start`.
     fn prod(
         &self,
         call: &ast::ExprCall,
@@ -208,7 +197,8 @@ impl<'a> Lowering<'a, '_> {
         if start.is_some_and(|start| !self.is_number_shape(expr_shape(self.model(), start))) {
             return Err(unsupported(call, "prod with a start of this type"));
         }
-        let (mut stmts, value) = self.held_iterable(call, arg)?;
+        let mut stmts = Vec::new();
+        let value = read(self.hold(&mut stmts, self.expr(arg)?));
         let start = match start {
             Some(start) => self.expr(start)?,
             None => Expr::Int(1),
@@ -222,17 +212,9 @@ impl<'a> Lowering<'a, '_> {
         Ok(Expr::block(stmts, value))
     }
 
-    /// `math.sumprod(p, q)` of two iterables of numbers, and not of a
-    /// generator. Both arguments
-    /// run before the iterator of `p`, and that one before the iterator of
-    /// `q`, as in CPython.
+    /// `math.sumprod(p, q)` of two iterables of numbers.
     fn sumprod(&self, call: &ast::ExprCall, p: &ast::Expr, q: &ast::Expr) -> Result<Expr, Error> {
         for arg in [p, q] {
-            // CPython takes the items of `p` and `q` in turns, and a
-            // generator would give all of its items first.
-            if arg.is_generator_expr() {
-                return Err(unsupported(arg, "sumprod of a generator"));
-            }
             if !self.is_number_shape(self.item_of(arg)) {
                 return Err(unsupported(arg, "sumprod of an iterable of this type"));
             }
@@ -241,8 +223,7 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// `math.dist(p, q)` of two iterables of numbers. CPython makes a tuple
-    /// of `p` and then of `q`, after both arguments, so a generator gives
-    /// its first iterable with its argument, and its values after.
+    /// of `p` and then of `q`, after both arguments.
     fn dist(&self, call: &ast::ExprCall, p: &ast::Expr, q: &ast::Expr) -> Result<Expr, Error> {
         for arg in [p, q] {
             if !self.is_number_shape(self.item_of(arg)) {
@@ -253,9 +234,8 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The call `call` of `name` of the module `math` of the prelude with
-    /// an iterator over `p` and one over `q`. Both arguments run first, as
-    /// [`Self::held_iterable`] gives them, and then the iterator of `p` and
-    /// the iterator of `q`.
+    /// an iterator over `p` and one over `q`. As in CPython, both arguments
+    /// run first, and then the iterator of `p` and the iterator of `q`.
     fn two_iters(
         &self,
         call: &ast::ExprCall,
@@ -263,9 +243,9 @@ impl<'a> Lowering<'a, '_> {
         p: &ast::Expr,
         q: &ast::Expr,
     ) -> Result<Expr, Error> {
-        let (mut stmts, p_value) = self.held_iterable(call, p)?;
-        let (q_stmts, q_value) = self.held_iterable(call, q)?;
-        stmts.extend(q_stmts);
+        let mut stmts = Vec::new();
+        let p_value = read(self.hold(&mut stmts, self.expr(p)?));
+        let q_value = read(self.hold(&mut stmts, self.expr(q)?));
         let p_it = self.iter_from(p, p_value, self.site(p.range()))?;
         let p_it = read(self.hold(&mut stmts, p_it));
         let q_it = self.iter_from(q, q_value, self.site(q.range()))?;

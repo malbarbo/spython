@@ -1214,10 +1214,26 @@ fn sumprod_of_iterables_of_two_lengths_raises_value_error() {
 }
 
 #[test]
-fn sumprod_of_a_generator_is_unsupported() {
-    assert_eq!(
-        unsupported("import math\n\nprint(math.sumprod((x for x in [1]), [1]))\n"),
-        "sumprod of a generator"
+fn the_functions_of_math_take_generators() {
+    same_as_cpython(
+        "the_functions_of_math_take_generators",
+        indoc! {"
+            import math
+
+
+            def it(s: str, n: int) -> int:
+                print(s, n)
+                return n
+
+
+            print(math.sumprod((it('p', x) for x in [1, 2, 3]), (it('q', x) for x in [4, 5, 6])))
+            print(
+                math.prod((it('p', x) for x in [1, 2]), start=it('s', 3)),
+                math.fsum(x / 10 for x in range(11)),
+            )
+            print(math.dist((it('p', x) for x in [1, 2]), (it('q', x) for x in [4, 6])))
+            print(math.sumprod((it('p', x) for x in [1, 2, 3]), (it('q', x) for x in [4])))
+        "},
     );
 }
 

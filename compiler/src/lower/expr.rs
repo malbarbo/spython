@@ -7,7 +7,6 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, widen};
 use super::class_value::TYPE_FIELDS;
-use super::generator::Consume;
 use super::set::Other;
 use super::special::{Op, Side};
 use super::structural::{Kind, Method, Structure};
@@ -454,7 +453,6 @@ impl<'a> Lowering<'a, '_> {
             return self.call_expr(call, name);
         };
         if !consumer
-            || arg.is_generator_expr()
             || !matches!(
                 self.rep_of(expr_shape(self.model(), arg)),
                 Some(Rep::Uniform | Rep::ObjectOrNone(_))
@@ -555,7 +553,7 @@ impl<'a> Lowering<'a, '_> {
             Some("max") => self.min_max(call, MinMaxOp::Max),
             Some("sum") => self.sum(call),
             Some("sorted") => self.sorted(call),
-            Some("any") => self.any_all(call, Consume::Any),
+            Some("any") => self.any_all(call, "any_of"),
             Some("enumerate") => self.enumerate(call),
             Some("zip") => self.zip(call),
             Some("map") => self.map(call),
@@ -564,7 +562,7 @@ impl<'a> Lowering<'a, '_> {
             Some("iter") => self.iter_builtin(call),
             Some("next") => self.next_builtin(call),
             Some("range") => self.range_value(call),
-            Some("all") => self.any_all(call, Consume::All),
+            Some("all") => self.any_all(call, "all_of"),
             Some(name) if let Some(unit) = self.prelude_builtin(name) => {
                 self.bound_call(call, (unit, name), None)
             }
@@ -1453,11 +1451,6 @@ impl<'a> Lowering<'a, '_> {
             .rep()
             .class()
             .expect("the receiver of a method of Dict");
-        // The compiler runs the whole generator first, and CPython changes
-        // the `dict` while the generator may read it.
-        if let Some(arg) = args.iter().find(|arg| arg.is_generator_expr()) {
-            return Err(unsupported(arg, "a generator in update of dict"));
-        }
         let site = self.site(call.range());
         let mut stmts = Vec::new();
         let target = self.hold(&mut stmts, receiver);
@@ -1498,15 +1491,6 @@ impl<'a> Lowering<'a, '_> {
                 ));
             }
         };
-        // The compiler makes all the keys of a generator before the first
-        // `hash`, and CPython takes the `hash` of each key as it comes.
-        if let ast::Expr::Generator(generator) = arg
-            && !self
-                .classes_in(expr_shape(self.model(), &*generator.elt))
-                .is_empty()
-        {
-            return Err(unsupported(arg, "a dict of a generator of objects"));
-        }
         let site = self.site(call.range());
         let from_keys = self
             .method_func(class, "from_keys")
@@ -1515,7 +1499,8 @@ impl<'a> Lowering<'a, '_> {
         let [_, _, value_rep] = params[..] else {
             unreachable!("from_keys takes an iterator and a value");
         };
-        let (mut stmts, keys) = self.held_iterable(call, arg)?;
+        let mut stmts = Vec::new();
+        let keys = read(self.hold(&mut stmts, self.expr(arg)?));
         let value = match value {
             Some(value) => self.literal_item(value, value_rep)?,
             None => self
@@ -1552,7 +1537,7 @@ impl<'a> Lowering<'a, '_> {
         let (mut stmts, arg) = match args {
             [] => (Vec::new(), None),
             [arg] if !arg.is_starred_expr() => {
-                let (stmts, value) = self.dict_arg(call, class, arg)?;
+                let (stmts, value) = self.dict_arg(class, arg)?;
                 (stmts, Some((arg, value)))
             }
             _ => {
@@ -1621,33 +1606,14 @@ impl<'a> Lowering<'a, '_> {
         })
     }
 
-    /// The value of `arg`, the positional argument of the call `call` of
-    /// `dict` that makes a `dict` of `class`, as [`Self::held_iterable`]
-    /// gives it. CPython merges an
-    /// object with a method `keys` as a mapping, and the compiler takes a
-    /// `dict` of the type of the call alone. A generator takes the `hash`
-    /// of each key after it makes all the pairs, so its keys have to be
-    /// values whose `hash` calls no method.
-    fn dict_arg(
-        &self,
-        call: &ast::ExprCall,
-        class: ClassId,
-        arg: &ast::Expr,
-    ) -> Result<(Vec<Stmt>, Expr), Error> {
-        if let ast::Expr::Generator(generator) = arg {
-            let elts = match &*generator.elt {
-                ast::Expr::Tuple(pair) => &pair.elts[..],
-                _ => &[],
-            };
-            let [key, _] = elts else {
-                return Err(unsupported(arg, "a dict of a generator of this type"));
-            };
-            if !self.classes_in(expr_shape(self.model(), key)).is_empty() {
-                return Err(unsupported(arg, "a dict of a generator of objects"));
-            }
-        }
-        let (stmts, value) = self.held_iterable(call, arg)?;
-        if value.rep() == Rep::Object(class) || arg.is_generator_expr() {
+    /// The value of `arg`, the positional argument of a call of `dict`
+    /// that makes a `dict` of `class`, with the statements that run it.
+    /// CPython merges an object with a method `keys` as a mapping, and
+    /// the compiler takes a `dict` of the type of the call alone.
+    fn dict_arg(&self, class: ClassId, arg: &ast::Expr) -> Result<(Vec<Stmt>, Expr), Error> {
+        let mut stmts = Vec::new();
+        let value = read(self.hold(&mut stmts, self.expr(arg)?));
+        if value.rep() == Rep::Object(class) {
             return Ok((stmts, value));
         }
         let shape = expr_shape(self.model(), arg);
@@ -1687,9 +1653,6 @@ impl<'a> Lowering<'a, '_> {
             .ok_or_else(|| unsupported(call, "a list of this type"))?;
         match (&call.arguments.args[..], &call.arguments.keywords[..]) {
             ([], []) => self.list_of_items(class, &[], self.site(call.range())),
-            ([ast::Expr::Generator(generator)], []) => {
-                self.generator(call, generator, Consume::List)
-            }
             ([arg], []) if !arg.is_starred_expr() => {
                 let value = self.expr(arg)?;
                 if value.rep() != Rep::Object(class) {
@@ -1725,7 +1688,7 @@ impl<'a> Lowering<'a, '_> {
             ([arg], []) if !arg.is_starred_expr() => arg,
             _ => return Err(unsupported(call, "a call of tuple with these arguments")),
         };
-        let value = self.consumed_list(call, arg)?;
+        let value = self.expr(arg)?;
         let value = match value.rep() {
             Rep::Object(class) if self.is_plain_tuple(class) => value,
             rep if self.list_class(rep).is_some() => {
@@ -1753,16 +1716,7 @@ impl<'a> Lowering<'a, '_> {
         let Some(arg) = arg else {
             return Ok(empty());
         };
-        // CPython takes the `hash` of each value as the generator gives it,
-        // and the `hash` of an object may call a method.
-        if let ast::Expr::Generator(generator) = arg
-            && !self
-                .classes_in(expr_shape(self.model(), &*generator.elt))
-                .is_empty()
-        {
-            return Err(unsupported(arg, "a set of a generator of objects"));
-        }
-        let value = self.consumed_list(call, arg)?;
+        let value = self.expr(arg)?;
         let mut stmts = Vec::new();
         let held = self.hold(&mut stmts, empty());
         let put = self.set_update_with(class, read(held), (arg, value), site)?;

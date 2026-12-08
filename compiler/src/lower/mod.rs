@@ -74,7 +74,6 @@ use flow::{
     Assigned, Bindings, Declared, always_returns, global_names, has_annotation, is_pattern,
     pattern_elts,
 };
-use generator::may_stop;
 use name_error::{RESERVED_PREFIX, Suggestion, unbound_local};
 use special::{Op, Side};
 use yields::qualified_name;
@@ -131,11 +130,9 @@ fn lower_program(
         errors: vars.add_unnamed(Rep::Int),
         outcome: vars.add_unnamed(Rep::Int),
     });
-    let stop_iteration = units.iter().any(|unit| may_stop(unit.suite));
     let lowering = Lowering {
         unit: Cell::new(unit),
         units: &units,
-        stop_iteration,
         tests,
         options,
         prelude: &prelude,
@@ -585,9 +582,8 @@ struct Yields {
 
 /// The value that the lowering gives for a node in place of its lowering.
 enum Substitute {
-    /// A value for one read of the node, such as a part of the first
-    /// iterable of a generator expression, which the code around the
-    /// generator runs.
+    /// A value for one read of the node, such as an argument that ran
+    /// before the lowering of its call.
     Once(Expr),
     /// The local of the item that a read of the target of a `for` over
     /// `*args` reads, while the lowering gives the body once for each item.
@@ -723,9 +719,6 @@ struct Lowering<'a, 'db> {
     set_use: Cell<Option<(TextRange, expr::SetUse)>>,
     /// Whether the program gives the `repr` of a uniform value.
     uniform_repr: Cell<bool>,
-    /// Whether the program may raise a `StopIteration`, so that a
-    /// generator expression needs the guard of PEP 479.
-    stop_iteration: bool,
     /// Whether the program sets the cause of an exception, which
     /// [`Raising::chained`] tells the emitter.
     chained: Cell<bool>,
@@ -1779,13 +1772,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         })
     }
 
-    /// The type of the items that a `for` takes from `iterable`, an
-    /// iterable or a generator.
+    /// The type of the items that a `for` takes from `iterable`.
     pub(super) fn item_of(&self, iterable: &ast::Expr) -> Option<Shape> {
-        match iterable {
-            ast::Expr::Generator(generator) => expr_shape(self.model(), &*generator.elt),
-            _ => self.item_shape(expr_shape(self.model(), iterable)?),
-        }
+        self.item_shape(expr_shape(self.model(), iterable)?)
     }
 
     /// The type of the items that a `for` takes from a value of `shape`. A
@@ -2355,7 +2344,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let (vars, body) = match scope.yields {
             Some(yields) => {
                 let name = qualified_name(self.unit.get().suite, def);
-                self.generator_maker(name, (scope, body), (&sig.params, yields))
+                self.generator_maker(name, (scope, body), (&sig.params, sig.ret), yields)
             }
             None => (scope.vars.vars.list, body),
         };
