@@ -1762,6 +1762,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
             if options.factory && self.factory_class(rep).is_none() {
                 return Err(unsupported(node, "a default_factory of this type"));
             }
+            // The object reads the default from the class, and CPython binds
+            // a function to the object.
+            if !options.init
+                && let Some(value) = value
+                && expr_shape(self.model(), value).is_none_or(|shape| self.takes_function(&shape))
+            {
+                return Err(unsupported(
+                    value,
+                    "a function as the default of a field with init=False",
+                ));
+            }
             // The call fills a field of a factory that it leaves out
             // with a new value in place of the variable, which no code
             // reads.
@@ -3325,6 +3336,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 value: self.coerced(attr, value, rep)?,
             }])
         };
+        let shared = |value: Expr| -> Result<Vec<Stmt>, Error> {
+            let mut stmts = assign(value)?;
+            stmts.extend(self.check_not_function(attr, (result, rep))?);
+            Ok(stmts)
+        };
         let mut switch = try_switch(
             || read(held),
             arms.into_iter().map(|arm| (arm.class, arm)),
@@ -3342,7 +3358,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     )?])
                 };
                 let fallback = || match &attribute {
-                    Some(inherited) => inherited.select(assign, missing),
+                    Some(inherited) => inherited.select(shared, missing),
                     None => missing(),
                 };
                 let Some(field) = field else {
@@ -3380,6 +3396,36 @@ impl<'a, 'db> Lowering<'a, 'db> {
             stmts,
             value: Box::new(read((result, rep))),
         })
+    }
+
+    /// The statement that stops the program when `held`, the value that
+    /// the class of an object gives `attr`, is a function, which CPython
+    /// binds to the object. A bound method stays as it is in CPython. The
+    /// lowering refuses `attr` when its type is a function.
+    fn check_not_function(
+        &self,
+        attr: &ast::ExprAttribute,
+        held: (Place, Rep),
+    ) -> Result<Option<Stmt>, Error> {
+        let what = "a function in an attribute of the class, read through an object";
+        if let Rep::Func(_) = held.1 {
+            return Err(unsupported(attr, what));
+        }
+        if held.1 != Rep::Uniform
+            || expr_shape(self.model(), attr).is_some_and(|shape| !self.takes_function(&shape))
+        {
+            return Ok(None);
+        }
+        let func = self.is_function();
+        Ok(Some(Stmt::If {
+            cond: generated_call(func, vec![read(held)], Rep::Bool, Site::NONE),
+            then: vec![self.raise_stmt(
+                Class::Limit,
+                Some(Expr::Str(what.to_owned())),
+                self.site(attr.range()),
+            )],
+            else_: Vec::new(),
+        }))
     }
 
     /// The read of `attr`, the `property` of `method`, on `object`, an

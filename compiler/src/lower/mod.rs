@@ -152,6 +152,7 @@ fn lower_program(
         rest_copies: RefCell::new(HashMap::new()),
         func_adapters: RefCell::new(HashMap::new()),
         func_normalizers: RefCell::new(HashMap::new()),
+        is_function: Cell::new(None),
         bound_methods: RefCell::new(HashMap::new()),
         binders: RefCell::new(HashMap::new()),
         constructors: RefCell::new(HashMap::new()),
@@ -639,6 +640,8 @@ struct Lowering<'a, 'db> {
     /// The function that [`Self::func_normalizer`] makes for each type
     /// of function.
     func_normalizers: RefCell<HashMap<FuncTypeId, FuncId>>,
+    /// The function of [`Lowering::is_function`].
+    is_function: Cell<Option<FuncId>>,
     /// The code of a bound method that calls each slot of a method, for
     /// each slot that [`Self::bound_method`] took.
     bound_methods: RefCell<HashMap<FuncId, FuncId>>,

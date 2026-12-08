@@ -3,7 +3,7 @@
 
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
-use ty_python_semantic::types::lowering::{Shape, expr_shape};
+use ty_python_semantic::types::lowering::{Builtin, Shape, expr_shape};
 
 use super::capture::{free_names_of_def, free_names_of_lambda};
 use super::class::{Method, MethodKind, generated_call, is_special, load_global, param};
@@ -573,6 +573,63 @@ impl<'a> Lowering<'a, '_> {
         }
         body.push(Stmt::Return(Some(uniform())));
         body
+    }
+
+    /// Returns `true` if a function may be a value of `shape`, `false`
+    /// otherwise.
+    pub(super) fn takes_function(&self, shape: &Shape) -> bool {
+        match shape {
+            Shape::Union(shapes) => shapes.iter().any(|shape| self.takes_function(shape)),
+            Shape::Instance(class, _) if self.is_structural(class) => true,
+            Shape::Instance(class, _) if self.is_protocol(class) => {
+                self.protocol_builtins(class).contains(&Builtin::Function)
+            }
+            Shape::Instance(class, _) => self.is_object(class),
+            Shape::Function(_)
+            | Shape::BoundMethod(..)
+            | Shape::Callable(..)
+            | Shape::TypeVar(_)
+            | Shape::Any
+            | Shape::Other(_) => true,
+            _ => false,
+        }
+    }
+
+    /// The function that tells whether a uniform value is a function other
+    /// than a bound method, as a `bool`. Its code waits for a later round,
+    /// which knows every type of function.
+    pub(super) fn is_function(&self) -> FuncId {
+        if let Some(func) = self.is_function.get() {
+            return func;
+        }
+        let func = self.reserve_quiet(vec![Rep::Uniform], Rep::Bool);
+        self.is_function.set(Some(func));
+        self.define_later(
+            func,
+            false,
+            |this| this.func_types.borrow().list.len(),
+            |_, count| {
+                let value = || param(0, Rep::Uniform);
+                let mut body = vec![Stmt::Assign {
+                    targets: vec![Place::Local(VarId::new(0))],
+                    value: Expr::Unwrap(Box::new(value())),
+                }];
+                body.extend((0..count).map(FuncTypeId::new).map(|ty| Stmt::If {
+                    cond: Expr::IsInstance {
+                        value: Box::new(value()),
+                        rep: Some(Rep::Func(ty)),
+                        check: None,
+                    },
+                    then: vec![Stmt::Return(Some(Expr::Not(Box::new(Expr::IsBound(
+                        Box::new(value()),
+                    )))))],
+                    else_: Vec::new(),
+                }));
+                body.push(Stmt::Return(Some(Expr::Bool(false))));
+                Ok(body)
+            },
+        );
+        func
     }
 
     /// The type of the value of a bound method of `func`, which takes the

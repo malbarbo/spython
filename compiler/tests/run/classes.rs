@@ -3051,6 +3051,101 @@ fn a_property_through_its_class_is_unsupported() {
     );
 }
 
+/// CPython binds a function in an attribute of the class to the object.
+#[test]
+fn a_function_of_a_class_read_through_an_object_is_unsupported() {
+    let what = "a function in an attribute of the class, read through an object";
+    let source = indoc! {"
+        from typing import Callable
+
+        def f(x: int) -> int:
+            return x
+
+        class A:
+            g: Callable[[int], int] = f
+
+        g = A().g
+    "};
+    assert_eq!(unsupported_at(source), (what.to_owned(), "A().g"));
+    let source = indoc! {"
+        from dataclasses import dataclass, field
+
+        def f(x: int) -> int:
+            return x
+
+        @dataclass
+        class A:
+            g: object = field(default=f, init=False)
+    "};
+    assert_eq!(
+        unsupported_at(source),
+        (
+            "a function as the default of a field with init=False".to_owned(),
+            "f"
+        )
+    );
+    for ann in ["object", "Callable[[int], int] | None"] {
+        let output = run(
+            "a_function_of_a_class_read_through_an_object_is_unsupported",
+            &formatdoc! {"
+                from typing import Callable
+
+                def f(x: int) -> int:
+                    return x
+
+                class A:
+                    g: {ann} = None
+
+                a = A()
+                print(a.g is None)
+                A.g = f
+                print(A.g == f)
+                print(a.g == f)
+            "},
+        );
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "True\nTrue\n");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let end = formatdoc! {"
+            \", line 13, in <module>
+                print(a.g == f)
+                      ^^^
+            spython: {what}
+        "};
+        assert!(stderr.ends_with(&end), "{stderr}");
+    }
+}
+
+#[test]
+fn a_class_attribute_of_object_read_through_an_object() {
+    same_as_cpython(
+        "a_class_attribute_of_object_read_through_an_object",
+        indoc! {"
+            class A:
+                def m(self, x: int) -> int:
+                    return x
+
+            def f(x: int) -> int:
+                return x
+
+            a = A()
+
+            class B:
+                bound: object = a.m
+                cls: object = A
+                number: object = 1
+                own: object = None
+
+                def set(self) -> None:
+                    self.own = f
+
+            b = B()
+            print(b.bound == a.m, b.cls == A, b.number, b.own)
+            b.set()
+            print(b.own == f)
+        "},
+    );
+}
+
 #[test]
 fn a_class_attribute_that_a_call_assigns_after_the_test_stops() {
     for (ann, value, read) in [
