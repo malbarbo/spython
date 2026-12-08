@@ -1,5 +1,8 @@
-//! The generator expressions that a consumer takes, as `sum(x for x in xs)`.
-//! The code of a generator is a function with the frame `<genexpr>`, which
+//! The generator expressions. One that is a value is an object of
+//! `Generator` of the prelude, as the one of a function with `yield`.
+//!
+//! A consumer, as `sum(x for x in xs)`, runs its generator at once. The
+//! code of such a generator is a function with the frame `<genexpr>`, which
 //! takes the first iterable, as in CPython, where the code around it runs
 //! the iterable. The consumer runs in the frame of the code around it too.
 
@@ -9,13 +12,17 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::capture::{Captures, free_names_of_generator, inner_reads};
-use super::class::generated_call;
+use super::class::{generated_call, param};
 use super::exceptions::set_cause;
 use super::flow::names_in;
-use super::{Locals, Lowering, Scope, ScopeCapture, Substitute, read, unsupported};
+use super::yields::Around;
+use super::{Locals, Lowering, Scope, ScopeCapture, Substitute, Yields, read, unsupported};
 use crate::Error;
 use crate::cpython::Class;
 use crate::ir::{Captured, Expr, Place, Rep, Site, Stmt};
+
+/// The name of the function of a generator expression.
+pub(super) const GENEXPR: &str = "<genexpr>";
 
 /// What the function of a generator does with each value.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -103,8 +110,6 @@ impl Lowering<'_, '_> {
             Consume::Fsum => Rep::Object(self.prelude_class_named("math", "Fsum")),
         };
 
-        // The names that the loops bind are the locals of the frame, after
-        // `.0`, the parameter that takes the first iterable.
         let mut stmts = Vec::new();
         let mut operands = Vec::new();
         for (node, value) in self.generator_operands(&first.iter)? {
@@ -114,35 +119,7 @@ impl Lowering<'_, '_> {
         let mut operands = operands.into_iter();
         let (first_node, first_arg) = operands.next().expect("an iterable with a part");
         let first_rep = first_arg.rep();
-        let mut vars = Locals::default();
-        vars.add(".0", first_rep);
-        let mut order = vec![".0".to_owned()];
-        for clause in &generator.generators {
-            for name in names_in(&clause.target) {
-                let id = name.id.as_str();
-                if order.iter().any(|known| known == id) {
-                    continue;
-                }
-                let rep = self
-                    .rep_of(expr_shape(self.model(), &ast::Expr::Name(name.clone())))
-                    .ok_or_else(|| unsupported(name, "a variable of this type"))?;
-                vars.add(id, rep);
-                order.push(id.to_owned());
-            }
-        }
-        let mut inner = Captures::default();
-        for read in inner_reads(&generator.generators, &[&generator.elt]) {
-            if read.cell {
-                let (var, rep) = vars.find(read.name).expect("a name of the generator");
-                if rep == Rep::None {
-                    return Err(unsupported(generator, "a capture of a variable of None"));
-                }
-                vars.get_mut(var).cell = true;
-                inner.cells.insert(read.name.to_owned());
-            }
-            let names = inner.funcs.entry(read.function).or_default();
-            names.push((read.name.to_owned(), read.unbound));
-        }
+        let (vars, order, inner) = self.generator_vars(generator, first_rep)?;
         let (param, _) = vars.find(".0").expect("the parameter .0");
         let mut substitutes = vec![(
             first_node,
@@ -154,9 +131,6 @@ impl Lowering<'_, '_> {
         )];
         // The code around the generator runs the other parts of the first
         // iterable too, and the function captures them.
-        // A name of a comprehension around the generator may go as a
-        // copy, since the consumer takes every value before the name
-        // changes.
         let free = free_names_of_generator(generator);
         let (mut captured, mut captures) =
             self.closure_captures(generator, generator.range(), free)?;
@@ -184,7 +158,7 @@ impl Lowering<'_, '_> {
         let scope = Scope {
             expression: true,
             inner,
-            ..Scope::function("<genexpr>".to_owned(), 1, ret, vars, order, captures)
+            ..Scope::function(GENEXPR.to_owned(), 1, ret, vars, order, captures)
         };
         let ty = self.func_type(vec![first_rep], ret);
         let (scope, body) = self.in_scope(scope, || {
@@ -215,6 +189,120 @@ impl Lowering<'_, '_> {
             }),
         };
         Ok((stmts, self.stop_iteration_guard(call, site)))
+    }
+
+    /// The variables of the function of `generator`, their order and what
+    /// the functions inside it capture. The names that the loops bind are
+    /// the locals of the frame, after `.0`, the parameter of `first`.
+    fn generator_vars(
+        &self,
+        generator: &ast::ExprGenerator,
+        first: Rep,
+    ) -> Result<(Locals, Vec<String>, Captures), Error> {
+        let mut vars = Locals::default();
+        vars.add(".0", first);
+        let mut order = vec![".0".to_owned()];
+        for clause in &generator.generators {
+            for name in names_in(&clause.target) {
+                let id = name.id.as_str();
+                if order.iter().any(|known| known == id) {
+                    continue;
+                }
+                let rep = self
+                    .rep_of(expr_shape(self.model(), &ast::Expr::Name(name.clone())))
+                    .ok_or_else(|| unsupported(name, "a variable of this type"))?;
+                vars.add(id, rep);
+                order.push(id.to_owned());
+            }
+        }
+        let mut inner = Captures::default();
+        for read in inner_reads(&generator.generators, &[&generator.elt]) {
+            let (var, rep) = vars.find(read.name).expect("a name of the generator");
+            if rep == Rep::None {
+                return Err(unsupported(generator, "a capture of a variable of None"));
+            }
+            vars.get_mut(var).cell = true;
+            inner.cells.insert(read.name.to_owned());
+            let names = inner.funcs.entry(read.function).or_default();
+            names.push((read.name.to_owned(), read.unbound));
+        }
+        Ok((vars, order, inner))
+    }
+
+    /// `generator` as a value, an object of `Generator` of the prelude. As
+    /// in CPython, the code around it calls `iter` on the first iterable
+    /// and then the function that makes the generator.
+    pub(super) fn generator_value(&self, generator: &ast::ExprGenerator) -> Result<Expr, Error> {
+        self.check_new_frame(generator, "a generator expression")?;
+        let Some((first, rest)) = generator.generators.split_first() else {
+            return Err(unsupported(generator, "this generator expression"));
+        };
+        if first.is_async {
+            return Err(unsupported(first, "an async comprehension"));
+        }
+        let yields = Yields {
+            item: (self.value_rep(expr_shape(self.model(), &*generator.elt)))
+                .ok_or_else(|| unsupported(generator, "a generator of this type"))?,
+            result: Rep::None,
+        };
+        let iterable = self.loop_iterable(&first.iter)?;
+        let it = self.first_iter(&first.iter, iterable, self.site(first.iter.range()))?;
+        let params = [it.rep()];
+        let (vars, order, inner) = self.generator_vars(generator, it.rep())?;
+        let free = free_names_of_generator(generator);
+        let (captured, captures) = self.closure_captures(generator, generator.range(), free)?;
+        let scope = Scope {
+            expression: true,
+            inner,
+            yields: Some(yields),
+            ..Scope::function(
+                GENEXPR.to_owned(),
+                1,
+                Rep::Bool,
+                vars,
+                order,
+                captures.clone(),
+            )
+        };
+        let (scope, body) = self.in_scope(scope, || {
+            let site = self.site(first.iter.range());
+            let it = self.iter_again(&first.iter, param(0, it.rep()), site)?;
+            let body = &mut || {
+                Ok(vec![
+                    self.yield_item(&*generator.elt, self.expr(&generator.elt)?)?,
+                ])
+            };
+            self.for_iter(
+                (&first.target, &first.iter),
+                it,
+                site,
+                &mut || self.clause_body(first, rest, body),
+                &[],
+            )
+        });
+        let around = Around::of(self.unit.get().suite, generator.range());
+        let name = around.qualname + GENEXPR;
+        let (vars, body) = self.generator_maker(name, (scope, body?), (&params, yields));
+        let ty = self.func_type(params.to_vec(), Rep::Uniform);
+        let code = self.define_code_with(ty, (vars, params.len()), &captures, body);
+        // The argument of a call without parentheses of its own has those of
+        // the call.
+        let range = (around.arguments)
+            .filter(|_| !generator.parenthesized)
+            .unwrap_or_else(|| generator.range());
+        let site = self.site(range);
+        Ok(Expr::CallValue {
+            callee: Box::new(Expr::Closure {
+                func: code,
+                ty,
+                captures: Some(captured),
+                defaults: Vec::new(),
+            }),
+            args: vec![it],
+            rep: Rep::Uniform,
+            site,
+            limit: site,
+        })
     }
 
     /// `call`, the call of the function of a generator expression, in a

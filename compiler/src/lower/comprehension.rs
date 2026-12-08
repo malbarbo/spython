@@ -174,7 +174,7 @@ impl<'a> Lowering<'a, '_> {
             .flat_map(|clause| names_in(&clause.target))
         {
             let name = target.id.as_str();
-            if !reads.iter().any(|read| read.cell && read.name == name) {
+            if !reads.iter().any(|read| read.name == name) {
                 continue;
             }
             let rep = self
@@ -211,6 +211,8 @@ impl<'a> Lowering<'a, '_> {
         place
     }
 
+    /// The loops of `generators` with the code that `body` gives inside the
+    /// last one.
     pub(super) fn clauses(
         &self,
         generators: &[ast::Comprehension],
@@ -225,23 +227,30 @@ impl<'a> Lowering<'a, '_> {
         self.for_loop(
             &first.target,
             (&first.iter, true),
-            &mut || {
-                let tests = first
-                    .ifs
-                    .iter()
-                    .map(|test| self.truth_of(test))
-                    .collect::<Result<Vec<_>, _>>()?;
-                let inner = self.clauses(rest, body)?;
-                Ok(tests.into_iter().rev().fold(inner, |inner, cond| {
-                    vec![Stmt::If {
-                        cond,
-                        then: inner,
-                        else_: Vec::new(),
-                    }]
-                }))
-            },
+            &mut || self.clause_body(first, rest, body),
             &[],
         )
+    }
+
+    /// The code inside the loop of `clause`, which has the loops of `rest`
+    /// inside it, after its tests.
+    pub(super) fn clause_body(
+        &self,
+        clause: &ast::Comprehension,
+        rest: &[ast::Comprehension],
+        body: &mut dyn FnMut() -> Result<Vec<Stmt>, Error>,
+    ) -> Result<Vec<Stmt>, Error> {
+        let tests = (clause.ifs.iter())
+            .map(|test| self.truth_of(test))
+            .collect::<Result<Vec<_>, _>>()?;
+        let inner = self.clauses(rest, body)?;
+        Ok(tests.into_iter().rev().fold(inner, |inner, cond| {
+            vec![Stmt::If {
+                cond,
+                then: inner,
+                else_: Vec::new(),
+            }]
+        }))
     }
 
     /// `f` of the comprehensions around the code of the function, or of the

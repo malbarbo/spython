@@ -378,6 +378,7 @@ impl<'a> Lowering<'a, '_> {
             }
             ast::Expr::Compare(c) => self.compare(c),
             ast::Expr::Lambda(lambda) => self.lambda(expr, lambda),
+            ast::Expr::Generator(generator) => self.generator_value(generator),
             ast::Expr::Named(named) => self.named(named),
             ast::Expr::List(list) => self.list(expr, list),
             ast::Expr::ListComp(comp) => self.list_comp(expr, comp),
@@ -453,6 +454,7 @@ impl<'a> Lowering<'a, '_> {
             return self.call_expr(call, name);
         };
         if !consumer
+            || arg.is_generator_expr()
             || !matches!(
                 self.rep_of(expr_shape(self.model(), arg)),
                 Some(Rep::Uniform | Rep::ObjectOrNone(_))

@@ -67,6 +67,7 @@ use crate::ir::{
 };
 use crate::{Docstring, Error, MainFile, Options, Unsupported};
 use capture::Captures;
+use capture::rebound;
 use class::{Classes, MethodKind};
 use doctest::{DoctestScope, Tests};
 use flow::{
@@ -76,6 +77,7 @@ use flow::{
 use generator::may_stop;
 use name_error::{RESERVED_PREFIX, Suggestion, unbound_local};
 use special::{Op, Side};
+use yields::qualified_name;
 
 /// The program of `main`. With `tests`, the docstrings of the file and
 /// whether the report shows every example, the program runs the doctests
@@ -112,6 +114,7 @@ fn lower_program(
         let mut names = unit.names.borrow_mut();
         names.module = ModuleId::new(i);
         (names.assigned).extend(global_names(unit.suite).into_iter().map(str::to_owned));
+        names.rebound = rebound(unit.suite);
     }
     let unit = units.first().expect("the main file");
     let prelude: Vec<Unit> = prelude
@@ -801,6 +804,8 @@ struct Namespace {
     /// The globals that a function declares with `global`, which a call may
     /// assign between a test of the value and a read.
     assigned: HashSet<String>,
+    /// The globals that the module may assign more than once.
+    rebound: HashSet<String>,
     /// The globals that a statement takes the value of, such as the name of
     /// an `except` when the handler ends and the name of a `del`.
     unbound: HashSet<String>,
@@ -2348,7 +2353,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let scope = self.scope.take().expect("the scope of the function");
         let frame = !self.in_prelude() || scope.frame.is_some();
         let (vars, body) = match scope.yields {
-            Some(yields) => self.generator_maker(def, (scope, body), (&sig.params, yields)),
+            Some(yields) => {
+                let name = qualified_name(self.unit.get().suite, def);
+                self.generator_maker(name, (scope, body), (&sig.params, yields))
+            }
             None => (scope.vars.vars.list, body),
         };
         Ok(Func::new(frame, sig.params.len(), vars, sig.ret, body))

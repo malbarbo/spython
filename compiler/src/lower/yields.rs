@@ -3,7 +3,7 @@
 //! body captures what the function captures and then the parameters.
 
 use ruff_python_ast as ast;
-use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
+use ruff_python_ast::visitor::{Visitor, walk_arguments, walk_expr, walk_stmt};
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::lowering::{Builtin, Shape, expr_shape, function_info};
 
@@ -82,13 +82,15 @@ impl Lowering<'_, '_> {
         Ok(self.end_of_generator(yields, value))
     }
 
-    /// The body of the function of `def`, which has a `yield`, with the
-    /// variables of its parameters. `scope` is the scope of the body of
-    /// `def`, after the lowering gave its code `body`, `params` has the rep
-    /// of each parameter, and `yields` the reps of `def`.
+    /// The body of a function that makes a generator with the
+    /// `__qualname__` `name`, a `def` with a `yield` or the function of a
+    /// generator expression, with the variables of its parameters. `scope`
+    /// is the scope of the body of the generator, after the lowering gave
+    /// its code `body`, `params` has the rep of each parameter, and
+    /// `yields` the reps of the generator.
     pub(super) fn generator_maker(
         &self,
-        def: &ast::StmtFunctionDef,
+        name: String,
         (scope, mut body): (Scope, Vec<Stmt>),
         (params, yields): (&[Rep], Yields),
     ) -> (Vec<Var>, Vec<Stmt>) {
@@ -116,8 +118,7 @@ impl Lowering<'_, '_> {
             defaults: Vec::new(),
         };
         let class = self.class_of_generator(yields);
-        let name = Expr::Str(qualified_name(self.unit.get().suite, def));
-        let object = self.new_copy(class, vec![resume, name], Site::NONE);
+        let object = self.new_copy(class, vec![resume, Expr::Str(name)], Site::NONE);
         let vars = (params.iter())
             .map(|rep| Var {
                 rep: *rep,
@@ -141,15 +142,24 @@ impl Lowering<'_, '_> {
 
     /// The `yield` of `value` at `node`, a `yield` or a `yield from`.
     fn yield_value(&self, node: &impl Ranged, value: Expr) -> Result<Stmt, Error> {
+        let Stmt::Yield { value, saved } = self.yield_item(node, value)? else {
+            unreachable!("a yield");
+        };
+        let value = Expr::block(self.abandoned(node)?, value);
+        Ok(Stmt::Yield { value, saved })
+    }
+
+    /// The `yield` of `value`, an item at `node` of the generator that the
+    /// lowering is in, out of any `try` and any `with` of the generator.
+    pub(super) fn yield_item(&self, node: &impl Ranged, value: Expr) -> Result<Stmt, Error> {
         let item = (self.scope.borrow().as_ref())
             .and_then(|scope| scope.yields)
             .map(|yields| yields.item)
             .ok_or_else(|| unsupported(node, "a yield here"))?;
         let value =
             (self.coerce(value, item)).ok_or_else(|| unsupported(node, "a yield of this type"))?;
-        let value = widen(value, Rep::Uniform);
         Ok(Stmt::Yield {
-            value: Expr::block(self.abandoned(node)?, value),
+            value: widen(value, Rep::Uniform),
             saved: Vec::new(),
         })
     }
@@ -418,7 +428,11 @@ impl Lowering<'_, '_> {
 /// is a `Generator` of `typing`, and `None` for another structural type.
 fn result_shape(shape: &Shape) -> Option<Shape> {
     match shape {
-        Shape::Instance(class, args) if class.name == "Generator" => args.get(2).cloned(),
+        Shape::Instance(class, args)
+            if matches!(class.name.as_str(), "Generator" | "GeneratorType") =>
+        {
+            args.get(2).cloned()
+        }
         _ => None,
     }
 }
@@ -498,21 +512,91 @@ fn statements_around(suite: &[ast::Stmt], range: TextRange) -> Vec<&ast::Stmt> {
     around.stmts
 }
 
-/// The `__qualname__` of `def`, a function of the file with `suite`.
-fn qualified_name(suite: &[ast::Stmt], def: &ast::StmtFunctionDef) -> String {
-    let mut name = String::new();
-    for stmt in statements_around(suite, def.range()) {
-        match stmt {
-            ast::Stmt::FunctionDef(def) => {
-                name.push_str(def.name.as_str());
-                name.push_str(".<locals>.");
+/// What is around a node of a file.
+#[derive(Default)]
+pub(super) struct Around {
+    /// The start of the `__qualname__` of a function at the node.
+    pub qualname: String,
+    /// The arguments of the innermost call with the node in them.
+    pub arguments: Option<TextRange>,
+}
+
+impl Around {
+    /// What is around the node at `range` of the file with `suite`.
+    pub(super) fn of(suite: &[ast::Stmt], range: TextRange) -> Around {
+        let mut search = Search {
+            range,
+            around: Around::default(),
+        };
+        search.visit_body(suite);
+        search.around
+    }
+}
+
+struct Search {
+    range: TextRange,
+    around: Around,
+}
+
+impl Search {
+    /// Returns `true` if the node is inside `outer`, `false` otherwise.
+    fn is_in(&self, outer: &impl Ranged) -> bool {
+        outer.range().contains_range(self.range) && outer.range() != self.range
+    }
+}
+
+impl<'a> Visitor<'a> for Search {
+    fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
+        if !self.is_in(stmt) {
+            return;
+        }
+        // The defaults and the decorators run in the code around the `def`,
+        // and so do the bases of a class.
+        let (name, body, inside) = match stmt {
+            ast::Stmt::FunctionDef(def) => (&def.name, &def.body, ".<locals>."),
+            ast::Stmt::ClassDef(class) => (&class.name, &class.body, "."),
+            _ => return walk_stmt(self, stmt),
+        };
+        if body
+            .iter()
+            .any(|stmt| stmt.range().contains_range(self.range))
+        {
+            self.around.qualname.push_str(name.as_str());
+            self.around.qualname.push_str(inside);
+            self.visit_body(body);
+        } else {
+            walk_stmt(self, stmt);
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'a ast::Expr) {
+        if !self.is_in(expr) {
+            return;
+        }
+        match expr {
+            ast::Expr::Lambda(lambda) if lambda.body.range().contains_range(self.range) => {
+                self.around.qualname.push_str("<lambda>.<locals>.");
             }
-            ast::Stmt::ClassDef(class) => {
-                name.push_str(class.name.as_str());
-                name.push('.');
+            ast::Expr::Generator(generator)
+                if !(generator.generators.first())
+                    .is_some_and(|first| first.iter.range().contains_range(self.range)) =>
+            {
+                self.around.qualname.push_str("<genexpr>.");
             }
             _ => {}
         }
+        walk_expr(self, expr);
     }
-    name + def.name.as_str()
+
+    fn visit_arguments(&mut self, arguments: &'a ast::Arguments) {
+        if self.is_in(arguments) {
+            self.around.arguments = Some(arguments.range());
+            walk_arguments(self, arguments);
+        }
+    }
+}
+
+/// The `__qualname__` of `def`, a function of the file with `suite`.
+pub(super) fn qualified_name(suite: &[ast::Stmt], def: &ast::StmtFunctionDef) -> String {
+    Around::of(suite, def.range()).qualname + def.name.as_str()
 }

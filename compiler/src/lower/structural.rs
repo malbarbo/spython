@@ -169,10 +169,14 @@ impl Lowering<'_, '_> {
     /// The structural type of `typing` that `class` is, and `None` for a
     /// class that is not one.
     pub(super) fn structural_kind(&self, class: &CheckerClass) -> Option<Kind> {
-        if !is_module(self.model().db(), class.file, KnownModule::Typing) {
-            return None;
+        let is_in = |module| is_module(self.model().db(), class.file, module);
+        // The checker gives this type to a generator expression.
+        if class.name == "GeneratorType" && is_in(KnownModule::Types) {
+            return Some(Kind::Iterator);
         }
-        Kind::named(class.name.as_str())
+        is_in(KnownModule::Typing)
+            .then(|| Kind::named(class.name.as_str()))
+            .flatten()
     }
 
     /// Returns `true` if `class` is a structural type of `typing` that the

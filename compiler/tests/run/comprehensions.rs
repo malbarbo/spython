@@ -566,11 +566,7 @@ fn a_generator_expression_counts_as_a_frame_for_the_recursion_limit() {
 }
 
 #[test]
-fn a_generator_expression_outside_a_consumer_is_unsupported() {
-    assert_eq!(
-        unsupported("xs = [1]\ng = (x for x in xs)\n"),
-        "this expression"
-    );
+fn some_consumers_of_a_generator_expression_are_unsupported() {
     assert_eq!(
         unsupported(indoc! {"
             class P:

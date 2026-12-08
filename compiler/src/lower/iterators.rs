@@ -194,13 +194,44 @@ impl<'a> Lowering<'a, '_> {
         value: Expr,
         site: Site,
     ) -> Result<Expr, Error> {
-        let program =
-            || (self.all_classes()).any(|class| self.program_method(class, "__next__").is_some());
-        if !twice || !program() {
+        if !twice || !self.has_program_iterator() {
             return self.iter_from(iter, value, site);
         }
         let it = self.iter_value(iter, value, site)?;
         self.iter_again(iter, it, site)
+    }
+
+    /// Returns `true` if a class of the program has a `__next__`, `false`
+    /// otherwise.
+    fn has_program_iterator(&self) -> bool {
+        (self.all_classes()).any(|class| self.program_method(class, "__next__").is_some())
+    }
+
+    /// The first `iter` of the first iterable of a generator expression,
+    /// where `value` is the value of `iter`. The generator calls
+    /// [`Self::iter_again`] on it.
+    pub(super) fn first_iter(
+        &self,
+        iter: &ast::Expr,
+        value: Expr,
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let program = self.has_program_iterator();
+        let first = |value| match program {
+            true => self.iter_value(iter, value, site),
+            false => self.iter_from(iter, value, site),
+        };
+        let Some(reps) = self.union_reps(&value, iter)? else {
+            return first(value);
+        };
+        let rep = match program {
+            true => Rep::Uniform,
+            false => Rep::Object(self.prelude_class_named("iterators", "Iter")),
+        };
+        self.by_reps([(value, reps)], &|[value]| {
+            (self.coerce(first(value)?, rep))
+                .ok_or_else(|| unsupported(iter, "an iterable of this type"))
+        })
     }
 
     /// `iter` of `value`, the value of `node`, where an iterator of the
@@ -240,7 +271,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// The iterator of the prelude that `iter` gives for `it`, which
     /// [`Self::iter_value`] gave for the value of `node`.
-    fn iter_again(&self, node: &ast::Expr, it: Expr, site: Site) -> Result<Expr, Error> {
+    pub(super) fn iter_again(&self, node: &ast::Expr, it: Expr, site: Site) -> Result<Expr, Error> {
         if let Rep::Object(class) = it.rep() {
             if self.is_iterator(class) {
                 return Ok(it);

@@ -10,6 +10,7 @@ use super::class::{Method, MethodKind, generated_call, is_special, load_global, 
 use super::name_error::free_variable;
 use super::prelude::builtin_module;
 use super::resolve::Named;
+use super::yields::qualified_name;
 use super::{
     Locals, Lowering, ParamKind, Scope, ScopeCapture, ValueGetter, check_self, params_of, read,
     unsupported,
@@ -140,7 +141,8 @@ impl<'a> Lowering<'a, '_> {
         let code = match scope.yields {
             Some(yields) => {
                 let captures = scope.captures.clone();
-                let (vars, body) = self.generator_maker(def, (scope, body), (&params, yields));
+                let name = qualified_name(self.unit.get().suite, def);
+                let (vars, body) = self.generator_maker(name, (scope, body), (&params, yields));
                 self.define_code_with(ty, (vars, params.len()), &captures, body)
             }
             None => self.define_code(ty, scope, body),
@@ -189,7 +191,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// [`Self::define_code`] with the variables `vars`, of which the first
     /// `params` are the parameters, and the captures `captures`.
-    fn define_code_with(
+    pub(super) fn define_code_with(
         &self,
         ty: FuncTypeId,
         (vars, params): (Vec<Var>, usize),

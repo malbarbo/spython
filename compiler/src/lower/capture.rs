@@ -75,6 +75,22 @@ pub(super) fn captures<'a>(
     Captures { cells, funcs }
 }
 
+/// The names that `body`, the body of a module, may bind more than once.
+pub(super) fn rebound(body: &[ast::Stmt]) -> HashSet<String> {
+    let mut walk = Walk {
+        is_local: &|_| false,
+        bindings: HashMap::new(),
+        loops: 0,
+        found: Vec::new(),
+        unbound: &HashSet::new(),
+    };
+    walk.stmts(body, &mut HashSet::new());
+    (walk.bindings.into_iter())
+        .filter(|(_, count)| *count > 1)
+        .map(|(name, _)| name.to_owned())
+        .collect()
+}
+
 /// A variable that a function inside the body captures.
 struct Found<'a> {
     name: &'a str,
@@ -392,9 +408,6 @@ pub(super) struct InnerRead<'a> {
     pub name: &'a str,
     /// The range of the outermost function that reads the name.
     pub function: TextRange,
-    /// Whether the name needs a cell. A generator expression runs before
-    /// the name changes, so it takes a copy of a name with a value.
-    pub cell: bool,
     /// Whether the function may read the name before it has a value.
     pub unbound: bool,
 }
@@ -420,12 +433,10 @@ pub(super) fn inner_reads<'a>(
             if let Some(function) = found.function
                 && names.contains(found.name)
             {
-                let unbound = !bound.contains(found.name);
                 reads.push(InnerRead {
                     name: found.name,
                     function,
-                    cell: found.lambda || unbound,
-                    unbound,
+                    unbound: !bound.contains(found.name),
                 });
             }
         }
@@ -450,8 +461,6 @@ struct FreeRead<'a> {
     name: &'a str,
     /// The range of the outermost function around the read.
     function: Option<TextRange>,
-    /// Whether a `lambda` is around the read.
-    lambda: bool,
 }
 
 #[derive(Default)]
@@ -462,8 +471,6 @@ struct Free<'a> {
     /// The range of the outermost function around the code, below the one
     /// where the visit starts.
     function: Option<TextRange>,
-    /// Whether a `lambda` is around the code, in the same way.
-    lambda: bool,
 }
 
 impl<'a> Free<'a> {
@@ -533,7 +540,6 @@ impl<'a> Visitor<'a> for Free<'a> {
                 self.found.push(FreeRead {
                     name: name.id.as_str(),
                     function: self.function,
-                    lambda: self.lambda,
                 });
             }
             // The defaults run in the code around the `lambda`.
@@ -541,11 +547,10 @@ impl<'a> Visitor<'a> for Free<'a> {
                 for default in lambda_defaults(lambda) {
                     self.visit_expr(default);
                 }
-                let outer = (self.function, self.lambda);
+                let outer = self.function;
                 self.function.get_or_insert(lambda.range());
-                self.lambda = true;
                 self.lambda(lambda);
-                (self.function, self.lambda) = outer;
+                self.function = outer;
             }
             ast::Expr::ListComp(comp) => {
                 self.comprehension(&comp.generators, &[&comp.elt], false);

@@ -8,11 +8,13 @@ use ty_python_semantic::types::lowering::{
 };
 
 use super::flow::named_target;
+use super::generator::GENEXPR;
 use super::name_error::may_suggest;
 use super::private::mangled;
 use super::resolve::Named;
 use super::{Lowering, read, unbound_local, unsupported};
 use crate::Error;
+use crate::cpython::Class;
 use crate::ir::{Check, Expr, Place, Rep, Stmt, Undefined, VarId};
 
 impl<'a> Lowering<'a, '_> {
@@ -284,7 +286,14 @@ impl<'a> Lowering<'a, '_> {
             }
             return Ok(narrowed);
         }
-        self.narrowed(name, load)
+        // The checker gives a name of a generator expression the type that
+        // it has where the expression is, and the generator may run later.
+        let later = (self.scope.borrow().as_ref()).is_some_and(|scope| scope.name == GENEXPR)
+            && self.namespace().borrow().rebound.contains(id);
+        match later {
+            true => self.narrowed_or(name, load, (Class::Limit, "the global"), name.range()),
+            false => self.narrowed(name, load),
+        }
     }
 
     /// Refuses `name`, read as a value, when it gives a type other than a
