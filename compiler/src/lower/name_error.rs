@@ -813,7 +813,7 @@ impl Frame<'_> {
         let local = self.scope().vars.get_mut(var);
         local.cell = true;
         let rep = local.rep;
-        self.capture(Captured::Cell(var), rep)
+        self.capture(Captured::Cell(Place::Local(var)), rep)
     }
 
     /// Whether `binding`, the local or the capture `name`, has a value when

@@ -8,7 +8,7 @@ use ruff_python_ast::visitor::{Visitor, walk_expr};
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
-use super::capture::{free_names_of_generator, free_names_of_lambda};
+use super::capture::{Captures, free_names_of_generator, inner_reads};
 use super::class::generated_call;
 use super::exceptions::set_cause;
 use super::flow::names_in;
@@ -130,20 +130,18 @@ impl Lowering<'_, '_> {
                 order.push(id.to_owned());
             }
         }
-        // Each value of a `lambda` in the generator shares the cell of a
-        // name of the generator or of a comprehension around it, which the
-        // compiler does not make.
-        let shared = lambdas_of_generator(generator)
-            .into_iter()
-            .flat_map(free_names_of_lambda)
-            .any(|name| {
-                order.iter().any(|known| known == name) || self.comprehension_var(name).is_some()
-            });
-        if shared {
-            return Err(unsupported(
-                generator,
-                "a lambda that reads a name of a generator expression",
-            ));
+        let mut inner = Captures::default();
+        for read in inner_reads(&generator.generators, &[&generator.elt]) {
+            if read.cell {
+                let (var, rep) = vars.find(read.name).expect("a name of the generator");
+                if rep == Rep::None {
+                    return Err(unsupported(generator, "a capture of a variable of None"));
+                }
+                vars.get_mut(var).cell = true;
+                inner.cells.insert(read.name.to_owned());
+            }
+            let names = inner.funcs.entry(read.function).or_default();
+            names.push((read.name.to_owned(), read.unbound));
         }
         let (param, _) = vars.find(".0").expect("the parameter .0");
         let mut substitutes = vec![(
@@ -156,7 +154,12 @@ impl Lowering<'_, '_> {
         )];
         // The code around the generator runs the other parts of the first
         // iterable too, and the function captures them.
-        let (mut captured, mut captures) = self.generator_captures(generator)?;
+        // A name of a comprehension around the generator may go as a
+        // copy, since the consumer takes every value before the name
+        // changes.
+        let free = free_names_of_generator(generator);
+        let (mut captured, mut captures) =
+            self.closure_captures(generator, generator.range(), free)?;
         for (node, value) in operands {
             let index = u32::try_from(captures.len()).expect("fewer than 2^32 captures");
             let rep = value.rep();
@@ -180,6 +183,7 @@ impl Lowering<'_, '_> {
         }
         let scope = Scope {
             expression: true,
+            inner,
             ..Scope::function("<genexpr>".to_owned(), 1, ret, vars, order, captures)
         };
         let ty = self.func_type(vec![first_rep], ret);
@@ -362,40 +366,6 @@ impl Lowering<'_, '_> {
         Ok(vec![(node.range(), self.loop_iterable(node)?)])
     }
 
-    /// What a new value of the function of `generator` holds for each name
-    /// that it reads of the code around it. A name of a comprehension
-    /// around the generator goes as a copy, since the consumer takes every
-    /// value before the name changes.
-    fn generator_captures(
-        &self,
-        generator: &ast::ExprGenerator,
-    ) -> Result<(Vec<Captured>, Vec<ScopeCapture>), Error> {
-        let free = free_names_of_generator(generator);
-        let (outer, others): (Vec<&str>, Vec<&str>) = free
-            .into_iter()
-            .partition(|name| self.comprehension_var(name).is_some());
-        let (mut captured, mut captures) =
-            self.closure_captures(generator, generator.range(), others)?;
-        for name in outer {
-            let (place, rep) = self
-                .comprehension_var(name)
-                .expect("a name of a comprehension");
-            captured.push(Captured::Value(Expr::Load {
-                place,
-                rep,
-                check: None,
-            }));
-            captures.push(ScopeCapture {
-                name: name.to_owned(),
-                rep,
-                cell: false,
-                unbound: false,
-                import: None,
-            });
-        }
-        Ok((captured, captures))
-    }
-
     /// The value that [`Self::substitutes`] has for `node`, and `None` for
     /// a node without one. A value for one read leaves the list.
     pub(super) fn substitute(&self, node: &impl Ranged) -> Option<Expr> {
@@ -415,32 +385,6 @@ impl Lowering<'_, '_> {
             },
         }
     }
-}
-
-/// The `lambda`s in the code of the frame of `generator`, which leaves out
-/// its first iterable.
-fn lambdas_of_generator(generator: &ast::ExprGenerator) -> Vec<&ast::ExprLambda> {
-    struct Lambdas<'a>(Vec<&'a ast::ExprLambda>);
-    impl<'a> Visitor<'a> for Lambdas<'a> {
-        fn visit_expr(&mut self, expr: &'a ast::Expr) {
-            if let ast::Expr::Lambda(lambda) = expr {
-                self.0.push(lambda);
-            }
-            walk_expr(self, expr);
-        }
-    }
-    let mut lambdas = Lambdas(Vec::new());
-    lambdas.visit_expr(&generator.elt);
-    for (i, clause) in generator.generators.iter().enumerate() {
-        lambdas.visit_expr(&clause.target);
-        if i > 0 {
-            lambdas.visit_expr(&clause.iter);
-        }
-        for test in &clause.ifs {
-            lambdas.visit_expr(test);
-        }
-    }
-    lambdas.0
 }
 
 /// Returns `true` if `body`, the body of the program with the functions of

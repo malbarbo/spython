@@ -6,8 +6,10 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::lowering::expr_shape;
 
+use super::capture::inner_reads;
 use super::class::generated_call;
-use super::{Comprehension, Lowering, unsupported};
+use super::flow::names_in;
+use super::{Comprehension, ComprehensionVar, Lowering, OpenComprehension, unsupported};
 use crate::Error;
 use crate::ir::{ClassId, Expr, Place, Rep, Stmt};
 
@@ -37,7 +39,7 @@ impl<'a> Lowering<'a, '_> {
             targets: vec![result],
             value: self.list_of_items(list, &[], site)?,
         }];
-        stmts.extend(self.comprehension(&comp.generators, &mut || {
+        stmts.extend(self.comprehension(&comp.generators, &[&comp.elt], &mut || {
             let value = self.literal_item(&comp.elt, item)?;
             let append = generated_call(append, vec![read(), value], Rep::None, site);
             Ok(vec![Stmt::Expr(append)])
@@ -65,7 +67,8 @@ impl<'a> Lowering<'a, '_> {
             unreachable!("add takes a key");
         };
         let site = self.site(comp.elt.range());
-        self.filled(expr, class, &comp.generators, &mut |object| {
+        let loops = (&comp.generators[..], &[&*comp.elt][..]);
+        self.filled(expr, class, loops, &mut |object| {
             let value = self.literal_item(&comp.elt, item)?;
             Ok(generated_call(add, vec![object, value], Rep::None, site))
         })
@@ -88,7 +91,8 @@ impl<'a> Lowering<'a, '_> {
             .ok_or_else(|| unsupported(expr, "a dict of this type"))?;
         let (set, key_rep, value_rep) = self.dict_setitem(class);
         let site = self.site(TextRange::new(key.start(), comp.value.end()));
-        self.filled(expr, class, &comp.generators, &mut |object| {
+        let loops = (&comp.generators[..], &[key, &*comp.value][..]);
+        self.filled(expr, class, loops, &mut |object| {
             let key = self.literal_item(key, key_rep)?;
             let value = self.literal_item(&comp.value, value_rep)?;
             Ok(generated_call(
@@ -101,13 +105,13 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// A new object of `class`, a copy of a class of the prelude, with
-    /// the call that `put` gives for the object in each turn of the loops of
-    /// `generators`.
+    /// the call that `put` gives for the object and for `values` in each turn
+    /// of the loops of `generators`.
     fn filled(
         &self,
         expr: &ast::Expr,
         class: ClassId,
-        generators: &[ast::Comprehension],
+        (generators, values): (&[ast::Comprehension], &[&ast::Expr]),
         put: &mut dyn FnMut(Expr) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
         let rep = Rep::Object(class);
@@ -121,7 +125,9 @@ impl<'a> Lowering<'a, '_> {
             targets: vec![result],
             value: self.new_copy(class, Vec::new(), self.site(expr.range())),
         }];
-        stmts.extend(self.comprehension(generators, &mut || Ok(vec![Stmt::Expr(put(read())?)]))?);
+        stmts.extend(self.comprehension(generators, values, &mut || {
+            Ok(vec![Stmt::Expr(put(read())?)])
+        })?);
         Ok(Expr::Block {
             stmts,
             value: Box::new(read()),
@@ -129,24 +135,80 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// The loops of `generators`, one inside the other, with the code that
-    /// `body` gives inside the last one. The first iterable runs before the
-    /// comprehension binds any name, and the tests of a loop run before the
-    /// loop inside it.
+    /// `body` gives for `values` inside the last one. The first iterable
+    /// runs before the comprehension binds any name, and the tests of a
+    /// loop run before the loop inside it.
     pub(super) fn comprehension(
         &self,
         generators: &[ast::Comprehension],
+        values: &[&ast::Expr],
         body: &mut dyn FnMut() -> Result<Vec<Stmt>, Error>,
     ) -> Result<Vec<Stmt>, Error> {
-        let mark = self.with_comprehension(|comp| {
-            comp.open += 1;
-            comp.vars.len()
+        let cells = self.comprehension_cells(generators, values)?;
+        let mut stmts: Vec<Stmt> = (cells.iter()).map(|var| Stmt::NewCell(var.place)).collect();
+        self.with_comprehension(|comp| {
+            let outer = comp.vars.len();
+            comp.open.push(OpenComprehension { outer, cells });
         });
         let loops = self.clauses(generators, body);
         self.with_comprehension(|comp| {
-            comp.open -= 1;
-            comp.vars.truncate(mark);
+            let open = comp.open.pop().expect("the comprehension");
+            comp.vars.truncate(open.outer);
         });
-        loops
+        stmts.extend(loops?);
+        Ok(stmts)
+    }
+
+    /// The variables that live in a cell among the ones of the
+    /// comprehension with the loops of `generators` and the values
+    /// `values`.
+    fn comprehension_cells(
+        &self,
+        generators: &[ast::Comprehension],
+        values: &[&ast::Expr],
+    ) -> Result<Vec<ComprehensionVar>, Error> {
+        let reads = inner_reads(generators, values);
+        let mut cells: Vec<ComprehensionVar> = Vec::new();
+        for target in generators
+            .iter()
+            .flat_map(|clause| names_in(&clause.target))
+        {
+            let name = target.id.as_str();
+            if !reads.iter().any(|read| read.cell && read.name == name) {
+                continue;
+            }
+            let rep = self
+                .rep_of(expr_shape(self.model(), target))
+                .ok_or_else(|| unsupported(target, "a variable of this type"))?;
+            if rep == Rep::None {
+                return Err(unsupported(target, "a capture of a variable of None"));
+            }
+            match cells.iter().find(|var| var.name == name) {
+                Some(var) if var.rep == rep => {}
+                Some(_) => {
+                    return Err(unsupported(target, "a variable with values of two types"));
+                }
+                None => cells.push(ComprehensionVar {
+                    name: name.to_owned(),
+                    place: self.hidden_cell(rep),
+                    rep,
+                    cell: true,
+                    bound: false,
+                }),
+            }
+        }
+        Ok(cells)
+    }
+
+    /// A new hidden variable of `rep` that lives in a cell.
+    fn hidden_cell(&self, rep: Rep) -> Place {
+        let place = self.hidden_var(rep);
+        match (place, self.scope.borrow_mut().as_mut()) {
+            (Place::Local(var), Some(scope)) => scope.vars.get_mut(var).cell = true,
+            (Place::Global(var), _) => self.vars.borrow_mut().get_mut(var).cell = true,
+            (Place::Local(_), None) => unreachable!("a local outside a function"),
+        }
+        place
     }
 
     pub(super) fn clauses(
@@ -195,28 +257,48 @@ impl<'a> Lowering<'a, '_> {
     /// code binds it, the innermost one.
     pub(super) fn comprehension_var(&self, name: &str) -> Option<(Place, Rep)> {
         self.with_comprehension(|comp| {
-            comp.vars
-                .iter()
-                .rev()
-                .find(|(var, _, _)| var == name)
-                .map(|(_, place, rep)| (*place, *rep))
+            (comp.vars.iter().rev())
+                .find(|var| var.bound && var.name == name)
+                .map(|var| (var.place, var.rep))
         })
     }
 
-    /// A new variable of `rep` for `name`, the target of a loop of a
-    /// comprehension, and `None` outside a comprehension.
-    pub(super) fn comprehension_target(&self, name: &str, rep: Rep) -> Option<Place> {
-        if self.with_comprehension(|comp| comp.open) == 0 {
-            return None;
-        }
-        let place = self.hidden_var(rep);
-        self.with_comprehension(|comp| comp.vars.push((name.to_owned(), place, rep)));
-        Some(place)
+    /// The variable that a function inside a comprehension around the code
+    /// reads by `name`. The comprehension may bind it after the function
+    /// gets its value.
+    pub(super) fn comprehension_capture(&self, name: &str) -> Option<ComprehensionVar> {
+        self.with_comprehension(|comp| {
+            (comp.vars.iter().rev())
+                .find(|var| var.name == name)
+                .cloned()
+        })
     }
 
-    /// Returns `true` if a comprehension around the code binds one of
-    /// `names`, `false` otherwise.
-    pub(super) fn binds_any<'n>(&self, mut names: impl Iterator<Item = &'n str>) -> bool {
-        names.any(|name| self.comprehension_var(name).is_some())
+    /// The variable that `name`, the target of a loop of a comprehension
+    /// with values of `rep`, binds, with its rep, and `None` outside a
+    /// comprehension.
+    pub(super) fn comprehension_target(&self, name: &str, rep: Rep) -> Option<(Place, Rep)> {
+        let cell = self.with_comprehension(|comp| {
+            let open = comp.open.last_mut()?;
+            comp.vars.append(&mut open.cells);
+            let mut vars = comp.vars.iter_mut().skip(open.outer);
+            let cell = vars.find(|var| var.cell && var.name == name);
+            Some(cell.map(|var| {
+                var.bound = true;
+                (var.place, var.rep)
+            }))
+        })?;
+        Some(cell.unwrap_or_else(|| {
+            let place = self.hidden_var(rep);
+            let var = ComprehensionVar {
+                name: name.to_owned(),
+                place,
+                rep,
+                cell: false,
+                bound: true,
+            };
+            self.with_comprehension(|comp| comp.vars.push(var));
+            (place, rep)
+        }))
     }
 }

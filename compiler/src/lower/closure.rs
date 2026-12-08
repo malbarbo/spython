@@ -11,7 +11,7 @@ use super::name_error::free_variable;
 use super::prelude::builtin_module;
 use super::resolve::Named;
 use super::{
-    Locals, Lowering, ParamKind, Scope, ScopeCapture, ValueGetter, check_self, params_of,
+    Locals, Lowering, ParamKind, Scope, ScopeCapture, ValueGetter, check_self, params_of, read,
     unsupported,
 };
 use crate::Error;
@@ -62,14 +62,6 @@ impl<'a> Lowering<'a, '_> {
         let mut stmts = Vec::new();
         let defaults = self.closure_defaults(&mut stmts, &defaults)?;
         let free = free_names_of_lambda(lambda);
-        // Each value of a `lambda` in a comprehension shares the cell of a
-        // name of the comprehension, which the compiler does not make.
-        if self.binds_any(free.iter().copied()) {
-            return Err(unsupported(
-                expr,
-                "a lambda that reads a name of a comprehension",
-            ));
-        }
         let (captured, captures) = self.closure_captures(expr, lambda.range(), free)?;
         let mut vars = Locals::default();
         for (name, rep) in names.iter().zip(&ty_of.params) {
@@ -247,23 +239,37 @@ impl<'a> Lowering<'a, '_> {
         code
     }
 
-    /// What a new value of the function at `range`, inside the function
-    /// that the lowering is in, holds for each variable of that function
-    /// among the `names` that it reads, and the captures of its code. A
-    /// function of the module captures nothing.
+    /// What a new value of the function at `range` holds for each variable
+    /// of the function that the lowering is in, and of the comprehensions
+    /// around the code, among the `names` that it reads, and the captures
+    /// of its code.
     pub(super) fn closure_captures(
         &self,
         node: &impl Ranged,
         range: TextRange,
         names: Vec<&str>,
     ) -> Result<(Vec<Captured>, Vec<ScopeCapture>), Error> {
-        let scope = self.scope.borrow();
-        let Some(scope) = scope.as_ref() else {
-            return Ok((Vec::new(), Vec::new()));
-        };
         let mut captured = Vec::new();
         let mut captures = Vec::new();
         for name in names {
+            if let Some(var) = self.comprehension_capture(name) {
+                captured.push(match var.cell {
+                    true => Captured::Cell(var.place),
+                    false => Captured::Value(read((var.place, var.rep))),
+                });
+                captures.push(ScopeCapture {
+                    name: var.name,
+                    rep: var.rep,
+                    cell: var.cell,
+                    unbound: !var.bound,
+                    import: None,
+                });
+                continue;
+            }
+            let scope = self.scope.borrow();
+            let Some(scope) = scope.as_ref() else {
+                continue;
+            };
             let (value, capture) = if scope.is_local(name) {
                 let (var, rep) = scope
                     .vars
@@ -280,7 +286,7 @@ impl<'a> Lowering<'a, '_> {
                     .and_then(|names| names.iter().find(|(found, _)| found == name))
                     .is_some_and(|(_, unbound)| *unbound);
                 let value = if cell {
-                    Captured::Cell(var)
+                    Captured::Cell(Place::Local(var))
                 } else {
                     Captured::Value(Expr::Load {
                         place: Place::Local(var),

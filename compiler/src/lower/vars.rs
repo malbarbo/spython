@@ -56,8 +56,11 @@ impl<'a> Lowering<'a, '_> {
         let ast::Expr::Name(name) = target else {
             return Err(unsupported(target, "this target"));
         };
-        if let Some(place) = self.comprehension_target(name.id.as_str(), value) {
-            return Ok((place, value));
+        if let Some((place, rep)) = self.comprehension_target(name.id.as_str(), value) {
+            if !self.variable_takes(rep, value) {
+                return Err(unsupported(target, "a variable with values of two types"));
+            }
+            return Ok((place, rep));
         }
         self.variable(name, value)
     }

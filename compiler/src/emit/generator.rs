@@ -170,7 +170,9 @@ impl Emitter<'_> {
         for (i, var) in func.vars.iter().enumerate() {
             let slots = self.code.vars.get(i).expect("a variable of the body");
             let (value, cell, defined) = (slots.value, slots.cell, slots.defined);
-            if let Some(cell) = cell {
+            if let Some(cell) = cell
+                && !var.hidden
+            {
                 let ty = self.reprs.cell_type(var.rep);
                 f.ins().struct_new_default(ty).local_set(cell);
             }

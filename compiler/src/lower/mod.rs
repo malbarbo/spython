@@ -1260,12 +1260,33 @@ struct Items {
 /// function or in the module.
 #[derive(Default)]
 struct Comprehension {
-    /// Each name that a comprehension binds, with its variable and its rep,
-    /// from the outermost comprehension in.
-    vars: Vec<(String, Place, Rep)>,
-    /// The number of comprehensions around the code. A target of a loop
-    /// inside one binds a new variable.
-    open: usize,
+    /// Each name that a comprehension binds, from the outermost
+    /// comprehension in.
+    vars: Vec<ComprehensionVar>,
+    /// The comprehensions around the code. A target of a loop inside one
+    /// binds a new variable.
+    open: Vec<OpenComprehension>,
+}
+
+struct OpenComprehension {
+    /// The number of names that the comprehensions around this one bind.
+    outer: usize,
+    /// The variables in a cell. They go to [`Comprehension::vars`] after
+    /// the first iterable, which reads the names of the code around the
+    /// comprehension.
+    cells: Vec<ComprehensionVar>,
+}
+
+#[derive(Clone)]
+struct ComprehensionVar {
+    name: String,
+    place: Place,
+    rep: Rep,
+    /// Whether the variable lives in a cell. Every target of the name in
+    /// the comprehension binds such a variable.
+    cell: bool,
+    /// Whether the loop of a target of the name is around the code.
+    bound: bool,
 }
 
 /// A variable that a function captures from the function around it.

@@ -16,7 +16,7 @@ use crate::cpython::{Class, Message, RANGE_STEP_ZERO, RECURSION_ERROR};
 use crate::ir::{
     Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncTypeId, ImportId,
     Link, LogicOp, MinMaxOp, ModuleId, Place, Program, Rep, Site, Spread, Stmt, Tolerance,
-    Undefined, ValueKind, VarId,
+    Undefined, ValueKind, Var, VarId,
 };
 use generator::{Generator, end_fresh, has_yield};
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TypeIdx};
@@ -43,7 +43,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
     }
     let mut cells: Vec<Rep> = Vec::new();
     let reps = program.funcs.iter().flat_map(|func| {
-        let vars = func.vars.iter().filter(|var| var.cell).map(|var| var.rep);
+        let vars = cell_reps(&func.vars);
         let captures = func
             .captures
             .iter()
@@ -51,7 +51,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
             .map(|capture| capture.rep);
         vars.chain(captures)
     });
-    for rep in reps {
+    for rep in reps.chain(cell_reps(&program.vars)) {
         if !cells.contains(&rep) {
             cells.push(rep);
         }
@@ -76,8 +76,11 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
         .vars
         .iter()
         .map(|var| Slots {
-            cell: None,
             value: reprs.global(&mut m, var.rep),
+            cell: var.cell.then(|| {
+                let ty = reprs.cell_type(var.rep);
+                m.global(ty.ref_to(true), &ConstExpr::ref_null(ty.heap_type()))
+            }),
             defined: var
                 .flagged
                 .then(|| m.global(ValType::I32, &ConstExpr::i32_const(0))),
@@ -397,8 +400,7 @@ struct Loop {
 /// a function.
 struct Slots<I> {
     value: I,
-    /// The local of the cell that holds the value, for a variable in a
-    /// cell.
+    /// The cell that holds the value, for a variable in a cell.
     cell: Option<I>,
     /// Not 0 once the variable has a value, for a flagged variable. An
     /// ordered variable holds the place of its first binding among the
@@ -438,7 +440,9 @@ impl<'a> Emitter<'a> {
             let cell = var.cell.then(|| {
                 let ty = self.reprs.cell_type(var.rep);
                 let cell = f.local(ty.ref_to(true));
-                f.ins().struct_new_default(ty).local_set(cell);
+                if !var.hidden {
+                    f.ins().struct_new_default(ty).local_set(cell);
+                }
                 cell
             });
             vars.push(Slots {
@@ -658,6 +662,20 @@ impl<'a> Emitter<'a> {
             Stmt::Finally { body, cleanup } => self.finally(f, body, cleanup),
             Stmt::Bound { place, body } => self.bound_body(f, *place, body),
             Stmt::Unbind(place) => self.unbind(f, *place),
+            Stmt::NewCell(place) => {
+                let ty = self.reprs.cell_type(self.var(*place).rep);
+                f.ins().struct_new_default(ty);
+                match place {
+                    Place::Local(var) => {
+                        let cell = self.local_slots(*var).cell.expect("a variable in a cell");
+                        f.ins().local_set(cell);
+                    }
+                    Place::Global(var) => {
+                        let cell = self.global_slots(*var).cell.expect("a variable in a cell");
+                        f.ins().global_set(cell);
+                    }
+                }
+            }
             Stmt::Reraise => {
                 let (caught, frame) = *self.code.caught.last().expect("a raise in a handler");
                 if let (false, Some(site)) = (frame, self.code.site) {
@@ -1207,8 +1225,17 @@ impl<'a> Emitter<'a> {
         match place {
             Place::Global(var) => {
                 let slots = self.global_slots(var);
-                let (value, defined) = (slots.value, slots.defined);
-                f.ins().global_set(value);
+                let (value, cell, defined) = (slots.value, slots.cell, slots.defined);
+                match cell {
+                    Some(cell) => {
+                        let ty = self.reprs.cell_type(self.var(place).rep);
+                        let temp = f.temp(ty.ref_to(true));
+                        f.ins().global_get(cell).local_set(temp);
+                        self.store_in_cell(f, temp, self.var(place).rep);
+                        f.free(temp);
+                    }
+                    None => _ = f.ins().global_set(value),
+                }
                 if let Some(defined) = defined {
                     let ordered = self.var(place).ordered;
                     self.define_global(f, defined, ordered);
@@ -1219,12 +1246,7 @@ impl<'a> Emitter<'a> {
                 let (value, cell, defined) = (slots.value, slots.cell, slots.defined);
                 match cell {
                     Some(cell) => {
-                        let rep = self.var(place).rep;
-                        let temp =
-                            f.temp(self.reprs.local_type(rep).expect("a variable has a value"));
-                        f.ins().local_set(temp);
-                        self.set_cell(f, cell, rep, temp);
-                        f.free(temp);
+                        self.store_in_cell(f, cell, self.var(place).rep);
                     }
                     None => {
                         f.ins().local_set(value);
@@ -1275,7 +1297,18 @@ impl<'a> Emitter<'a> {
             self.raise_if_undefined(f, check);
         }
         match place {
-            Place::Global(var) => self.reprs.load_global(f, rep, self.global_slots(var).value),
+            Place::Global(var) => {
+                let slots = self.global_slots(var);
+                match slots.cell {
+                    Some(cell) => {
+                        f.ins()
+                            .global_get(cell)
+                            .struct_get(self.reprs.cell_type(rep), 0);
+                        self.reprs.non_null(f, rep);
+                    }
+                    None => self.reprs.load_global(f, rep, slots.value),
+                }
+            }
             Place::Local(var) => {
                 let slots = self.local_slots(var);
                 match slots.cell {
@@ -1378,6 +1411,14 @@ impl<'a> Emitter<'a> {
         let start = f.position();
         emit(self, f);
         f.mark(start, site);
+    }
+
+    /// Pops a value of `rep` into `cell`, a cell of a variable of `rep`.
+    fn store_in_cell(&self, f: &mut FuncState, cell: LocalIdx, rep: Rep) {
+        let value = f.temp(self.reprs.local_type(rep).expect("a variable has a value"));
+        f.ins().local_set(value);
+        self.set_cell(f, cell, rep, value);
+        f.free(value);
     }
 
     /// Stores the value of the local `value` in `cell`, a cell of a variable
@@ -1662,7 +1703,7 @@ impl<'a> Emitter<'a> {
             .expect("a variable of the function")
     }
 
-    fn var(&self, place: Place) -> &crate::ir::Var {
+    fn var(&self, place: Place) -> &Var {
         match place {
             Place::Global(var) => self.program.vars.get(var.index()),
             Place::Local(var) => {
@@ -1778,9 +1819,13 @@ impl<'a> Emitter<'a> {
                 for capture in captures {
                     match capture {
                         Captured::Value(value) => self.expr(f, value),
-                        Captured::Cell(var) => {
+                        Captured::Cell(Place::Local(var)) => {
                             let cell = self.local_slots(*var).cell.expect("a variable in a cell");
                             f.ins().local_get(cell);
+                        }
+                        Captured::Cell(Place::Global(var)) => {
+                            let cell = self.global_slots(*var).cell.expect("a variable in a cell");
+                            f.ins().global_get(cell);
                         }
                         Captured::Outer(index) => self.capture_field(f, *index),
                     }
@@ -2717,6 +2762,11 @@ fn any_stmt(body: &[Stmt], pred: &impl Fn(&Stmt) -> bool) -> bool {
                 _ => false,
             }
     })
+}
+
+/// The rep of each variable of `vars` that lives in a cell.
+fn cell_reps(vars: &[Var]) -> impl Iterator<Item = Rep> {
+    vars.iter().filter(|var| var.cell).map(|var| var.rep)
 }
 
 fn binding(place: Place) -> Binding {

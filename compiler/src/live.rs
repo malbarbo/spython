@@ -3,9 +3,9 @@
 use crate::ir::{Expr, Func, Place, Program, Stmt, VarId, Visit};
 
 /// Fills the variables of each [`Stmt::Yield`]. A parameter and a variable
-/// that the program names, or whose flag or cell it reads, go in every
-/// `yield`. The lowering makes a hidden variable for many statements, and
-/// it goes only in a `yield` between its uses.
+/// that the program names, or whose flag it reads, go in every `yield`. The
+/// lowering makes a hidden variable for many statements, and it goes only
+/// in a `yield` between its uses.
 pub(crate) fn live(program: &mut Program) {
     for func in program.funcs.iter_mut().filter(|func| func.generator) {
         fill(func);
@@ -14,7 +14,7 @@ pub(crate) fn live(program: &mut Program) {
 
 fn fill(func: &mut Func) {
     let ranges = func.vars.iter().enumerate().map(|(i, var)| {
-        let always = i < func.params as usize || !var.hidden || var.flagged || var.cell;
+        let always = i < func.params as usize || !var.hidden || var.flagged;
         match always {
             true => Range::Always,
             false => Range::Unused,
@@ -166,7 +166,8 @@ impl Visit for Uses {
                     }
                     Stmt::Copy { to: place, .. }
                     | Stmt::Bound { place, .. }
-                    | Stmt::Unbind(place) => self.use_(*place),
+                    | Stmt::Unbind(place)
+                    | Stmt::NewCell(place) => self.use_(*place),
                     _ => {}
                 }
             }

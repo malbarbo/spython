@@ -161,30 +161,141 @@ fn a_comprehension_hashes_each_key_as_it_comes() {
 }
 
 #[test]
-fn a_lambda_that_reads_a_name_of_a_comprehension_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
-            fs = [lambda: i for i in range(3)]
-        "}),
-        "a lambda that reads a name of a comprehension"
+fn the_lambdas_of_a_comprehension_share_its_names() {
+    same_as_cpython(
+        "the_lambdas_of_a_comprehension_share_its_names",
+        indoc! {"
+            from typing import Callable
+
+            fs = [lambda: x for x in range(3)]
+            print([f() for f in fs])
+            fss = [[lambda: x * 10 + y for x in range(y)] for y in range(1, 4)]
+            print([[f() for f in fs] for fs in fss])
+            print({k: max([1, 2, 3], key=lambda i: i * v % 5) for k, v in {'a': 3, 'b': 2}.items()})
+            print({(lambda: w)() for w in ['a']}, [(lambda: p)() for p in [(1, 2.5), (3, 4.5)]])
+            gs: list[Callable[[int], Callable[[], int]]] = [lambda a: lambda: a + x for x in [1, 2]]
+            print([g(10)() for g in gs])
+
+
+            def f(x: int) -> None:
+                fs = [lambda: x for x in [x, x + 1]]
+                g = lambda: x
+                x = 9
+                print(x, g(), [f() for f in fs])
+                fss = [[lambda: a * 10 + b + x for a in range(b)] for b in range(1, 4)]
+                print([[f() for f in fs] for fs in fss])
+
+
+            def rec(n: int) -> list[int]:
+                if n == 0:
+                    return [0]
+                fs = [(rec(n - 1), lambda: x * n)[1] for x in range(n + 1)]
+                return [f() for f in fs]
+
+
+            f(100)
+            print(rec(3))
+        "},
     );
 }
 
 #[test]
-fn a_lambda_that_reads_a_name_of_a_generator_expression_is_unsupported() {
-    for source in [
+fn the_lambdas_of_a_generator_expression_share_its_names() {
+    same_as_cpython(
+        "the_lambdas_of_a_generator_expression_share_its_names",
         indoc! {"
-            fs = list((lambda: x) for x in [1, 2, 3])
+            def f(zs: list[int]) -> list[int]:
+                return [sum((lambda: x * y + len(zs))() for x in [1, 2, 3]) for y in zs]
+
+
+            print(f([1, 2]))
+            print([f() for f in list(lambda: x for x in [1, 2, 3])])
+            fss = [list(lambda: x * y for x in [1, 2, 3]) for y in [4, 5]]
+            print([f() for fs in fss for f in fs])
         "},
+    );
+}
+
+#[test]
+fn a_function_reads_a_name_that_the_comprehension_binds_later() {
+    same_as_cpython(
+        "a_function_reads_a_name_that_the_comprehension_binds_later",
         indoc! {"
-            fs = [list((lambda: x) for _ in range(1)) for x in range(3)]
+            from typing import Callable
+
+
+            def keep(f: Callable[[], int]) -> list[Callable[[], int]]:
+                return [f]
+
+
+            y = 7
+            print([g() + y for x in [1, 2] for g in keep(lambda: y) for y in [x, x * 10]])
+            print([f() for x in [1, 2] for f in [lambda: x] for x in [5, 6]])
+            print([y for x in [0, 1] for y in [(lambda: y)() if x else 3, x]])
+            print(list(y for x in [0, 1] for y in [(lambda: y)() if x else 3, x]))
+            print([y for x in [0, 1] for y in [sum(y for _ in range(2)) if x else 3, x]])
         "},
+    );
+    for (name, source) in [
+        (
+            "a_lambda_reads_a_name_without_a_value_of_a_comprehension",
+            indoc! {"
+                y = 7
+                print([y for x in [1, 2] for y in [(lambda: y)(), x]])
+            "},
+        ),
+        (
+            "a_generator_reads_a_name_without_a_value_of_a_comprehension",
+            indoc! {"
+                y = 7
+                print([y for x in [1, 2] for y in [sum(y for _ in range(2)), x]])
+            "},
+        ),
+        (
+            "a_lambda_reads_a_name_without_a_value_of_a_generator",
+            indoc! {"
+                y = 7
+                print(list(y for x in [1, 2] for y in [(lambda: y)(), x]))
+            "},
+        ),
     ] {
-        assert_eq!(
-            unsupported(source),
-            "a lambda that reads a name of a generator expression"
-        );
+        same_as_cpython(name, source);
     }
+}
+
+#[test]
+fn a_comprehension_with_a_lambda_runs_in_a_generator() {
+    same_as_cpython(
+        "a_comprehension_with_a_lambda_runs_in_a_generator",
+        indoc! {"
+            from typing import Callable, Iterator
+
+
+            def g(n: int) -> Iterator[Callable[[], int]]:
+                for i in range(n):
+                    fs = [lambda: x * 10 + i for x in range(i + 1)]
+                    yield fs[0]
+                    yield fs[-1]
+
+
+            print([f() for f in g(3)])
+            print([f() for f in list(g(3))])
+        "},
+    );
+}
+
+#[test]
+fn a_lambda_that_reads_a_name_of_two_types_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            print([f() for x in [[1, 2], [3]] for x in x for f in [lambda: x]])
+        "}),
+        "a variable with values of two types"
+    );
+}
+
+#[test]
+fn a_lambda_in_the_first_iterable_of_a_generator_expression_is_a_value() {
     same_as_cpython(
         "a_lambda_in_the_first_iterable_of_a_generator_expression_is_a_value",
         indoc! {"

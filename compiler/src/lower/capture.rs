@@ -374,11 +374,84 @@ pub(super) fn free_names_of_def(def: &ast::StmtFunctionDef) -> Vec<&str> {
     free.names()
 }
 
+/// A read of a name of a comprehension, or of a generator expression, in a
+/// function inside it.
+pub(super) struct InnerRead<'a> {
+    pub name: &'a str,
+    /// The range of the outermost function that reads the name.
+    pub function: TextRange,
+    /// Whether the name needs a cell. A generator expression runs before
+    /// the name changes, so it takes a copy of a name with a value.
+    pub cell: bool,
+    /// Whether the function may read the name before it has a value.
+    pub unbound: bool,
+}
+
+/// The reads in the functions inside the code of a comprehension with the
+/// loops of `generators` and the values `values`, without the ones in the
+/// first iterable, which runs in the code around the comprehension.
+pub(super) fn inner_reads<'a>(
+    generators: &'a [ast::Comprehension],
+    values: &[&'a ast::Expr],
+) -> Vec<InnerRead<'a>> {
+    let targets = |clause: &'a ast::Comprehension| {
+        let names = names_in(&clause.target);
+        names.into_iter().map(|name| name.id.as_str())
+    };
+    let names: HashSet<&str> = generators.iter().flat_map(targets).collect();
+    let mut bound = HashSet::new();
+    let mut reads = Vec::new();
+    let mut visit = |expr: &'a ast::Expr, bound: &HashSet<&str>| {
+        let mut free = Free::default();
+        free.visit_expr(expr);
+        for found in free.found {
+            if let Some(function) = found.function
+                && names.contains(found.name)
+            {
+                let unbound = !bound.contains(found.name);
+                reads.push(InnerRead {
+                    name: found.name,
+                    function,
+                    cell: found.lambda || unbound,
+                    unbound,
+                });
+            }
+        }
+    };
+    for (i, clause) in generators.iter().enumerate() {
+        if i > 0 {
+            visit(&clause.iter, &bound);
+        }
+        bound.extend(targets(clause));
+        for test in &clause.ifs {
+            visit(test, &bound);
+        }
+    }
+    for value in values {
+        visit(value, &bound);
+    }
+    reads
+}
+
+/// The read of a name that the code does not bind.
+struct FreeRead<'a> {
+    name: &'a str,
+    /// The range of the outermost function around the read.
+    function: Option<TextRange>,
+    /// Whether a `lambda` is around the read.
+    lambda: bool,
+}
+
 #[derive(Default)]
 struct Free<'a> {
     /// The names that each function around the code binds.
     bound: Vec<HashSet<&'a str>>,
-    found: Vec<&'a str>,
+    found: Vec<FreeRead<'a>>,
+    /// The range of the outermost function around the code, below the one
+    /// where the visit starts.
+    function: Option<TextRange>,
+    /// Whether a `lambda` is around the code, in the same way.
+    lambda: bool,
 }
 
 impl<'a> Free<'a> {
@@ -386,6 +459,7 @@ impl<'a> Free<'a> {
         let mut seen = HashSet::new();
         self.found
             .into_iter()
+            .map(|read| read.name)
             .filter(|name| seen.insert(*name))
             .collect()
     }
@@ -444,17 +518,34 @@ impl<'a> Visitor<'a> for Free<'a> {
                         .iter()
                         .any(|bound| bound.contains(name.id.as_str())) =>
             {
-                self.found.push(name.id.as_str());
+                self.found.push(FreeRead {
+                    name: name.id.as_str(),
+                    function: self.function,
+                    lambda: self.lambda,
+                });
             }
-            ast::Expr::Lambda(lambda) => self.lambda(lambda),
+            ast::Expr::Lambda(lambda) => {
+                let outer = (self.function, self.lambda);
+                self.function.get_or_insert(lambda.range());
+                self.lambda = true;
+                self.lambda(lambda);
+                (self.function, self.lambda) = outer;
+            }
             ast::Expr::ListComp(comp) => {
                 self.comprehension(&comp.generators, &[&comp.elt], false);
             }
             ast::Expr::SetComp(comp) => {
                 self.comprehension(&comp.generators, &[&comp.elt], false);
             }
+            // The first iterable runs in the code around the generator.
             ast::Expr::Generator(comp) => {
-                self.comprehension(&comp.generators, &[&comp.elt], false);
+                if let Some(first) = comp.generators.first() {
+                    self.visit_expr(&first.iter);
+                }
+                let outer = self.function;
+                self.function.get_or_insert(comp.range());
+                self.comprehension(&comp.generators, &[&comp.elt], true);
+                self.function = outer;
             }
             ast::Expr::DictComp(comp) => {
                 let values: Vec<&ast::Expr> = comp

@@ -193,10 +193,11 @@ pub(crate) struct Var {
     /// the module got a value first. Only a flagged variable of a module is
     /// ordered.
     pub ordered: Option<ModuleId>,
-    /// `true` for a variable of a function that a function inside it
-    /// captures, when the variable may change after the capture or may
-    /// have no value at the capture. The variable lives in a cell that the
-    /// two functions share.
+    /// `true` for a variable that a function captures from the code around
+    /// it, when the variable may change after the capture or may have no
+    /// value at the capture. The variable lives in a cell that the function
+    /// and the code share. A variable of a comprehension is hidden, and
+    /// gets its cell from a [`Stmt::NewCell`].
     pub cell: bool,
     /// `true` for a variable that no name of the program reads, as the one
     /// that holds the tuple of `x, y = f()`.
@@ -408,8 +409,8 @@ pub(crate) struct Capture {
 pub(crate) enum Captured {
     /// The value, for a capture without a cell.
     Value(Expr),
-    /// The cell of a variable of the function that runs.
-    Cell(VarId),
+    /// The cell of a variable of the function that runs, or of the module.
+    Cell(Place),
     /// The cell that the capture at the index of the code that runs holds.
     Outer(u32),
 }
@@ -595,6 +596,9 @@ pub(crate) enum Stmt {
     },
     /// Takes the value of the variable at `place`, as `del` does.
     Unbind(Place),
+    /// Gives a new cell, without a value, to the variable of a
+    /// comprehension.
+    NewCell(Place),
     /// Runs `body` and then `cleanup`, as the `finally` of CPython. An
     /// exception of the body goes on after `cleanup`, which handles it as a
     /// handler does. An exception of the class `spython` of the limits goes
@@ -2080,6 +2084,7 @@ impl Stmt {
             | Stmt::Break
             | Stmt::Continue
             | Stmt::Unbind(_)
+            | Stmt::NewCell(_)
             | Stmt::Reraise
             | Stmt::Unreachable => {}
         }
