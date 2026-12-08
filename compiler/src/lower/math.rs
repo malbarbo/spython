@@ -131,8 +131,7 @@ impl<'a> Lowering<'a, '_> {
             },
             ("fsum", [arg], []) => self.fsum(call, arg)?,
             ("prod", [arg], keywords) => self.prod(call, arg, keywords)?,
-            ("sumprod", [p, q], []) => self.sumprod(call, p, q)?,
-            ("dist", [p, q], []) => self.dist(call, p, q)?,
+            ("sumprod" | "dist", [p, q], []) => self.two_iters(call, member, p, q)?,
             ("isqrt", [n], []) => {
                 let args = vec![self.math_int(n)?];
                 self.prelude_call(call, "math", member, args)?
@@ -212,30 +211,9 @@ impl<'a> Lowering<'a, '_> {
         Ok(Expr::block(stmts, value))
     }
 
-    /// `math.sumprod(p, q)` of two iterables of numbers.
-    fn sumprod(&self, call: &ast::ExprCall, p: &ast::Expr, q: &ast::Expr) -> Result<Expr, Error> {
-        for arg in [p, q] {
-            if !self.is_number_shape(self.item_of(arg)) {
-                return Err(unsupported(arg, "sumprod of an iterable of this type"));
-            }
-        }
-        self.two_iters(call, "sumprod", p, q)
-    }
-
-    /// `math.dist(p, q)` of two iterables of numbers. CPython makes a tuple
-    /// of `p` and then of `q`, after both arguments.
-    fn dist(&self, call: &ast::ExprCall, p: &ast::Expr, q: &ast::Expr) -> Result<Expr, Error> {
-        for arg in [p, q] {
-            if !self.is_number_shape(self.item_of(arg)) {
-                return Err(unsupported(arg, "dist of an iterable of this type"));
-            }
-        }
-        self.two_iters(call, "dist", p, q)
-    }
-
-    /// The call `call` of `name` of the module `math` of the prelude with
-    /// an iterator over `p` and one over `q`. As in CPython, both arguments
-    /// run first, and then the iterator of `p` and the iterator of `q`.
+    /// `math.sumprod(p, q)` or `math.dist(p, q)`, by `name`, of two
+    /// iterables of numbers. As in CPython, both arguments run first, and
+    /// then the iterator of `p` and the iterator of `q`.
     fn two_iters(
         &self,
         call: &ast::ExprCall,
@@ -243,6 +221,12 @@ impl<'a> Lowering<'a, '_> {
         p: &ast::Expr,
         q: &ast::Expr,
     ) -> Result<Expr, Error> {
+        for arg in [p, q] {
+            if !self.is_number_shape(self.item_of(arg)) {
+                let what = format!("{name} of an iterable of this type");
+                return Err(unsupported(arg, &what));
+            }
+        }
         let mut stmts = Vec::new();
         let p_value = read(self.hold(&mut stmts, self.expr(p)?));
         let q_value = read(self.hold(&mut stmts, self.expr(q)?));
