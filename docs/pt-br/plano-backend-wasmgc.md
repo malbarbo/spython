@@ -655,9 +655,10 @@ corpus.
   Image em Rust do sinteract pela fronteira e reescrever a biblioteca no
   prelude. Fica por último entre os hosts, porque os programas
   standalone vêm primeiro.
-- **11. Geradores.** A função com `yield`, `yield from`, a expressão
-  geradora como valor e o `contextlib`, com o desenho da seção
-  "Geradores, para o fim" do plano da fatia 7.
+- **11. Geradores.** A função com `yield`, `yield from` e a expressão
+  geradora como valor foram feitas em 7/dez/2026, na fatia 7. A seção "As
+  funções com `yield`" do plano dela tem o desenho. Faltam `send`,
+  `throw`, `close` e o `contextlib`.
 
 A estimativa é de 5 a 8 meses de trabalho ativo até a fatia 6.
 

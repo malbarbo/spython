@@ -7,10 +7,9 @@ against the tree on 2026-11-27, at the commit that edits this line.
 
 ## Next
 
-- **The functions with `yield`** (`docs/pt-br/plano-fatia-7-linguagem.md`,
-  "As funções com `yield`"): the plan is reviewed and has 11 commits. The
-  rest of slice 7 comes after them, in the order of "O que a fatia
-  entrega".
+- **The rest of slice 7** (`docs/pt-br/plano-fatia-7-linguagem.md`, "O
+  que a fatia entrega"): items 39, 40, 42, 45, 28 to 31, 55 and 56, and
+  the `abc` and the `__future__` of item 41.
 - **Slice 7b, tuples**: items 14 to 18 are done. The probe S2 of the plan
   still has to measure a tuple of a fixed length against a
   `tuple[T, ...]`. A union of tuples, as `t: tuple[int, str] |
@@ -81,6 +80,12 @@ against the tree on 2026-11-27, at the commit that edits this line.
   the file (the second review of the plan of items 51 to 54).
 - A string with an invalid escape, as `"\d"`, writes a `SyntaxWarning` in
   CPython, which the compiler does not write.
+- The checker refuses a `yield` in a function with a result of
+  `Iterable[T]` or `object`, and a display of generator expressions
+  without an annotation, as `[(x for x in xs)]`.
+- `a, b = g()` of a generator is refused, and so is `a, b = (x for x in
+  xs)`. `program_items` in `compiler/src/lower/unpack.rs` is the place for
+  it.
 - A traceback of the wasmgc backend names the main file by the path that
   the user typed, and CPython by the absolute path.
 

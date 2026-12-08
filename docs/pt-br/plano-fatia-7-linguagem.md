@@ -5909,6 +5909,95 @@ range(3)`, que já diverge hoje. Do código vieram o tipo do `resume`, o
 parâmetros no corpo, o que a struct não guarda e o que o commit 3
 recusa. Os dois acharam que a regra do `outer` só vale para um `try` com
 `yield` dentro.
+
+#### O que a implementação mudou
+
+O gerador é um parâmetro implícito do corpo no wasm, e não o local 0 da
+IR. Os parâmetros do `def` guardam os números deles, e a tabela do
+`Scope` não existe.
+
+Guardar todos os locais em cada `yield` é quadrático, e um módulo com
+1500 `yield` passou do limite do wasm. O passo `live.rs` escolhe as
+variáveis da IR que cada `yield` guarda. Um parâmetro e uma variável com
+nome ou com flag vão em todos, e uma variável escondida só vai num
+`yield` entre os usos dela.
+
+O `result` fica em `ResultGenerator[T]`, uma subclasse para as funções
+cujo `return` tem valor. O `Generator[Y, S, R]` do `typing` não ganhou
+um `Kind`, e vai pelo do `Iterator`. O valor de um `yield from` só vale
+numa atribuição, com ou sem anotação, e num `return`. Ele é recusado
+sobre uma união e sobre uma classe com um `__iter__` gerador.
+
+O `yield from` usa o `next()` comum, sem um método próprio. O
+`delegated` do gerador de dentro só fica ligado enquanto o de fora está
+parado no `yield from`.
+
+O CPython 3.13.5 chama `iter` duas vezes em cada laço de uma compreensão
+e de uma expressão geradora, no iterável e no iterador. Um iterador do
+programa mostra a segunda chamada, e o compilador a faz também. Uma
+compreensão sobre um iterador cujo `__iter__` dá outros itens é
+recusada.
+
+O `.0` da expressão geradora é um parâmetro da função que cria o
+gerador. O checker dá a um nome de fora o tipo que ele tem na expressão,
+e a leitura de um valor de outro tipo para o programa com o erro de
+limite.
+
+Todos os consumidores recebem o gerador, também o `join`, que é mais
+lento que o CPython nos dois caminhos. Dois caminhos custariam mais que
+os 0,05 s de diferença, e o antigo tinha cinco divergências.
+
+O coletor `copying`, o padrão do wasmtime 48, deu um resultado errado
+num programa dos testes em que o V8 e os outros coletores deram o do
+CPython. A CLI e os testes passam `-C collector=drc -O opt-level=0`.
+
+Além do que o plano recusa, ficam recusados:
+
+- a expressão geradora num doctest e no corpo de uma classe, e o `:=`
+  dentro de uma;
+- a união de dois iteradores e o `set` de geradores;
+- `a, b = g()`, `x in g()` e `type(g())`;
+- o `for`, o `list` e o `next` sobre um gerador de `None`;
+- um laço sobre `''` ou `()` literal numa expressão geradora.
+
+O checker recusa o `yield` numa função anotada com `-> Iterable[T]` ou
+`-> object`, e uma lista, um `set` ou um `dict` literal de expressões
+geradoras sem anotação.
+
+Estes problemas antigos ganharam commits próprios:
+
+- um `except` cuja classe não tem valor trocava o erro de limite por um
+  `NameError`, e o programa seguia com um resultado errado;
+- um `lambda` lia uma variável com o tipo de um teste anterior, mesmo
+  depois de ela mudar;
+- a busca das capturas pulava os defaults de um `lambda`;
+- `dict(x)` de um objeto com `keys` usava o `__iter__` dele, e agora é
+  recusado;
+- `dict` e `update` recusavam um `Iterator` de pares num programa com um
+  `dict`.
+
+A tabela tem o tempo total do processo, em segundos. O caminho antigo é o
+da expressão geradora antes do commit 10.
+
+| Caso | V8 | caminho antigo | CPython 3.13 |
+|---|---:|---:|---:|
+| 10^7 itens, sem locais a mais | 0,16 | | 0,53 |
+| 10^7 itens, 10 locais a mais | 0,21 | | 0,60 |
+| 10^7 itens, 40 locais a mais | 0,35 | | 0,59 |
+| 10^7 itens, com um `try` | 0,21 | | 0,57 |
+| o lexer do pygments, adaptado | 0,13 | | 0,25 |
+| três `yield from` em cadeia, 3 × 10^6 itens | 0,10 | | 0,19 |
+| `sum` de 10^7 itens | 0,12 | 0,26 | 0,21 |
+| `any` de 10^7 itens | 0,11 | 0,03 | 0,18 |
+| `join` de 10^7 itens | 0,49 | 0,44 | 0,23 |
+| 10^6 `sum` de três itens | 0,05 | 0,07 | 0,17 |
+
+O nível 0 e o corpus ficaram com o mesmo tamanho, mas nenhum arquivo do
+corpus tem uma expressão geradora num consumidor. Os quatro programas
+medidos com uma cresceram de 6 a 13 KB. O do `any` passou de 16,7 para
+29,3 KB, o do `sum` de 38,6 para 46,5, o do `join` de 37,2 para 48,5, e o
+dos `sum` curtos de 39,3 para 44,9.
+
 ## Testes
 
 - Cada parte traz os testes do que compila, em `compiler/tests/run/`, com
