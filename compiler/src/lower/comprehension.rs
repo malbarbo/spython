@@ -224,7 +224,7 @@ impl<'a> Lowering<'a, '_> {
         }
         self.for_loop(
             &first.target,
-            &first.iter,
+            (&first.iter, true),
             &mut || {
                 let tests = first
                     .ifs

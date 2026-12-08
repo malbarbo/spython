@@ -7,7 +7,7 @@ from typing import Callable  # noqa: UP035
 
 from __spython_prelude__.exceptions import spython
 from __spython_prelude__.format import default_repr
-from __spython_prelude__.intrinsics import identity, same, unset
+from __spython_prelude__.intrinsics import identity, same, type_name, unset
 
 
 class Iter[T]:
@@ -125,6 +125,11 @@ def next_item[T](it: Iter[T]) -> T:
     if not found:
         raise StopIteration()
     return x
+
+
+def no_iter(x: object) -> Iter[object]:
+    """`iter(x)` of an object `x` without `__iter__`."""
+    raise TypeError("'" + type_name(x) + "' object is not iterable")
 
 
 def has_next[T](it: Iter[T]) -> bool:

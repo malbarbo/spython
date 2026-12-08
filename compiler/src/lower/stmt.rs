@@ -556,7 +556,8 @@ impl<'a> Lowering<'a, '_> {
                 self.declare_rest_tuple(f)?;
             }
         }
-        self.for_loop(&f.target, &f.iter, &mut || self.body(&f.body), &f.orelse)
+        let iter = (&*f.iter, false);
+        self.for_loop(&f.target, iter, &mut || self.body(&f.body), &f.orelse)
     }
 
     /// `f`, a `for` over `*args` in a copy with a parameter for each item,
@@ -616,11 +617,12 @@ impl<'a> Lowering<'a, '_> {
 
     /// The iterator of a `for` with `target` over `seq`, the value of
     /// `iter`, a uniform value of one of `reps`. Each type gives its own
-    /// iterator, as a copy of `Iter` for the items of the target.
+    /// iterator, as a copy of `Iter` for the items of the target, which
+    /// [`Self::loop_iter`] gives.
     fn union_iter(
         &self,
         target: &ast::Expr,
-        iter: &ast::Expr,
+        (iter, twice): (&ast::Expr, bool),
         (seq, reps): (Expr, Vec<Rep>),
         site: Site,
     ) -> Result<Expr, Error> {
@@ -629,7 +631,7 @@ impl<'a> Lowering<'a, '_> {
             .ok_or_else(|| unsupported(iter, "a for over this type"))?;
         let class = self.prelude_class_named("iterators", "Iter");
         self.by_reps([(seq, reps)], &|[seq]| {
-            let it = self.iter_from(iter, seq, site)?;
+            let it = self.loop_iter((iter, twice), seq, site)?;
             self.coerce(it, Rep::Object(class))
                 .ok_or_else(|| unsupported(iter, "a for over this type"))
         })
@@ -640,11 +642,12 @@ impl<'a> Lowering<'a, '_> {
     /// `else_`. A loop over a list or a `str` is a `while` over an index.
     /// The test reads the length of the list each time, so an `append` in
     /// the body makes the loop longer, as the iterator of CPython does.
-    /// The iterable runs once, before the loop.
+    /// The iterable runs once, before the loop. `twice` is `true` for a
+    /// loop of a comprehension, as [`Self::loop_iter`] takes it.
     pub(super) fn for_loop(
         &self,
         target: &ast::Expr,
-        iter: &ast::Expr,
+        (iter, twice): (&ast::Expr, bool),
         body: &mut dyn FnMut() -> Result<Vec<Stmt>, Error>,
         else_: &'a [ast::Stmt],
     ) -> Result<Vec<Stmt>, Error> {
@@ -667,7 +670,7 @@ impl<'a> Lowering<'a, '_> {
         }
         let mut seq = self.loop_iterable(iter)?;
         if let Some(reps) = self.union_reps(&seq, iter)? {
-            let it = self.union_iter(target, iter, (seq, reps), site)?;
+            let it = self.union_iter(target, (iter, twice), (seq, reps), site)?;
             return self.for_iter((target, iter), it, site, body, else_);
         }
         // A loop over a list or a tuple reads the items by an index, which
@@ -685,7 +688,7 @@ impl<'a> Lowering<'a, '_> {
                 _ => false,
             };
         if by_iterator {
-            let it = self.iter_from(iter, seq, site)?;
+            let it = self.loop_iter((iter, twice), seq, site)?;
             return self.for_iter((target, iter), it, site, body, else_);
         }
         // A tuple of a fixed length becomes a tuple of the copy of `Tuple`

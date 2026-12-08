@@ -12,7 +12,7 @@ use ty_python_semantic::types::lowering::{
 
 use super::call::{is_builtins, is_module};
 use super::class::{generated_call, param, widen};
-use super::structural::{Kind, Method, loop_item};
+use super::structural::{Kind, Method, Structure, loop_item};
 use super::{Lowering, read, read_held, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -184,6 +184,96 @@ impl<'a> Lowering<'a, '_> {
         self.method_iter(node, value, ("iter", "StrIter"), site)
     }
 
+    /// The iterator of a loop over `value`, the value of `iter`. A loop of a
+    /// comprehension has `twice`, since CPython 3.13 calls `iter` on the
+    /// iterable and then on the iterator. Only an iterator of the program
+    /// shows the second call.
+    pub(super) fn loop_iter(
+        &self,
+        (iter, twice): (&ast::Expr, bool),
+        value: Expr,
+        site: Site,
+    ) -> Result<Expr, Error> {
+        let program =
+            || (self.all_classes()).any(|class| self.program_method(class, "__next__").is_some());
+        if !twice || !program() {
+            return self.iter_from(iter, value, site);
+        }
+        let it = self.iter_value(iter, value, site)?;
+        self.iter_again(iter, it, site)
+    }
+
+    /// `iter` of `value`, the value of `node`, where an iterator of the
+    /// program stays as it is, or as a uniform value.
+    fn iter_value(&self, node: &ast::Expr, value: Expr, site: Site) -> Result<Expr, Error> {
+        if let Some(protocol) = self.protocol_value(&value, node) {
+            let value = (value, Rep::Uniform);
+            return self.protocol_unary(node, &protocol, value, move |this, node, object| {
+                Ok(widen(this.iter_value(node, object, site)?, Rep::Uniform))
+            });
+        }
+        if let Rep::Object(class) = value.rep()
+            && self.program_method(class, "__iter__").is_some()
+        {
+            let it = self.special_unary_at(node, "__iter__", value, site)?;
+            let iterator = match it.rep() {
+                Rep::Object(it) => {
+                    self.is_iterator(it) || self.program_method(it, "__next__").is_some()
+                }
+                Rep::Uniform => self.gives_iterator(class).is_some(),
+                _ => false,
+            };
+            return match iterator {
+                true => Ok(it),
+                false => Err(unsupported(node, "an iterable of this type")),
+            };
+        }
+        if value.rep() == Rep::Uniform
+            && let Some(structure) = self.structure(node)
+        {
+            let (value, ret) = ((value, Vec::new()), (Rep::Uniform, None));
+            let node = (node, structure);
+            return Ok(self.structural_method(node, Method::IterValue, value, ret, site));
+        }
+        self.iter_from(node, value, site)
+    }
+
+    /// The iterator of the prelude that `iter` gives for `it`, which
+    /// [`Self::iter_value`] gave for the value of `node`.
+    fn iter_again(&self, node: &ast::Expr, it: Expr, site: Site) -> Result<Expr, Error> {
+        if let Rep::Object(class) = it.rep() {
+            if self.is_iterator(class) {
+                return Ok(it);
+            }
+            let own = self.program_method(class, "__iter__").is_some();
+            let classes = match own {
+                true => vec![class],
+                false => self.classes.borrow().descendants(class),
+            };
+            // The checker looks at the `__next__` of the iterator alone.
+            let other = |class| {
+                self.program_method(class, "__iter__").is_some()
+                    && self.class_item_shape(class) != self.method_ret_shape(class, "__next__")
+            };
+            if classes.into_iter().any(other) {
+                let what = "a comprehension over an iterator whose __iter__ gives other items";
+                return Err(unsupported(node, what));
+            }
+            if own {
+                let again = self.special_unary_at(node, "__iter__", it, site)?;
+                return self.program_iter(node, class, again, site);
+            }
+        }
+        // An iterator of a class without `__iter__` may be of a class that
+        // extends it and has one.
+        let structure = (self.iterated_shape(node))
+            .and_then(|item| self.type_arg(item))
+            .map(Structure::iterator)
+            .ok_or_else(|| unsupported(node, "an iterable of this type"))?;
+        let it = widen(it, Rep::Uniform);
+        Ok(self.structural_iter((node, structure), it, Method::Iter, site))
+    }
+
     /// `iter(iterable)`, of `call`, as a value of the type that the checker
     /// gives the call. An iterator of the prelude gives itself, another
     /// iterable of the prelude a new iterator, and an object of the program
@@ -345,15 +435,19 @@ impl<'a> Lowering<'a, '_> {
                 self.try_new_copy(class, vec![next], site)
                     .map_err(|_| unsupported(node, "an iterable of this type"))
             }
-            Rep::Uniform
-                if let Some(shape) = self.method_ret_shape(class, "__iter__")
-                    && let Some(structure) = self.structure_of(shape)
-                    && structure.kind == Kind::Iterator =>
-            {
+            Rep::Uniform if let Some(structure) = self.gives_iterator(class) => {
                 Ok(self.structural_iter((node, structure), it, Method::Iter, site))
             }
             _ => Err(unsupported(node, "an iterable of this type")),
         }
+    }
+
+    /// The type that the `__iter__` of `class`, a class of the program,
+    /// gives, when it is an `Iterator` of `typing`, and `None` otherwise.
+    fn gives_iterator(&self, class: ClassId) -> Option<Structure> {
+        (self.method_ret_shape(class, "__iter__"))
+            .and_then(|shape| self.structure_of(shape))
+            .filter(|structure| structure.kind == Kind::Iterator)
     }
 
     /// The type that the method `name` of `class`, a class of the program,

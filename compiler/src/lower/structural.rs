@@ -105,6 +105,17 @@ pub(super) struct Structure {
     pub(super) item: TypeArg,
 }
 
+impl Structure {
+    /// `Iterator` of items of `item`.
+    pub(super) fn iterator(item: TypeArg) -> Structure {
+        Structure {
+            kind: Kind::Iterator,
+            args: vec![item.clone()],
+            item,
+        }
+    }
+}
+
 /// The method of a [`Structural`].
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Method {
@@ -525,6 +536,11 @@ impl Lowering<'_, '_> {
         let class = object.rep().class()?;
         if self.is_iterator(class) {
             return (call.method != Method::Reversed).then_some(object);
+        }
+        // Only the second `iter` of a comprehension gets an iterator without
+        // `__iter__`.
+        if call.kind == Kind::Iterator && self.copy_file(class).is_none() {
+            return Some(self.sequence_prelude("iterators", "no_iter", vec![uniform(object)]));
         }
         let (copy, object) = self.as_tuple_of(object)?;
         self.own_call(copy, method, object, Vec::new())

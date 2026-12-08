@@ -1083,3 +1083,143 @@ fn a_comprehension_variable_hides_a_class_of_its_name() {
         "},
     );
 }
+
+/// CPython 3.13 calls `iter` on the iterable and then on the iterator.
+#[test]
+fn a_comprehension_calls_iter_twice() {
+    same_as_cpython(
+        "a_comprehension_calls_iter_twice",
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import Iterable, Iterator, Protocol
+            class It:
+                n: int
+                k: int
+                def __init__(self, n: int) -> None:
+                    self.n = n
+                    self.k = 0
+                def __iter__(self) -> 'It':
+                    self.k += 1
+                    print('iter', self.k)
+                    return self
+                def __next__(self) -> int:
+                    self.n -= 1
+                    if self.n < 0:
+                        raise StopIteration
+                    return self.n
+            class Bag:
+                def __iter__(self) -> It:
+                    print('bag')
+                    return It(2)
+            class Gen:
+                def __iter__(self) -> Iterator[int]:
+                    print('gen')
+                    return It(1)
+            class Lst:
+                def __iter__(self) -> Iterator[int]:
+                    print('lst')
+                    return iter([1, 2])
+            class P(Protocol):
+                def __iter__(self) -> Iterator[int]: ...
+            def it(xs: Iterable[int], ys: Iterator[int], p: P, u: It | list[int]) -> None:
+                print([x for x in xs])
+                print({x for x in ys})
+                print({x: x for x in p})
+                print([x for x in u])
+            print([x for x in It(2)], [x for x in Bag()], [x for x in Gen()], [x for x in Lst()])
+            print([x + y for x in Bag() for y in It(2)])
+            it(It(1), It(2), It(3), It(2))
+            it(Bag(), iter(Bag()), Bag(), [1])
+            it(Lst(), iter([2]), Gen(), It(1))
+            it([1], iter((2, 3)), Lst(), It(1))
+            for x in It(1):
+                print(x)
+        "},
+    );
+}
+
+#[test]
+fn a_comprehension_over_an_iterator_without_iter_raises() {
+    same_as_cpython(
+        "a_comprehension_over_an_iterator_without_iter_raises",
+        indoc! {"
+            class N:
+                def __next__(self) -> int:
+                    raise StopIteration
+            class M(N):
+                def __iter__(self) -> 'M':
+                    print('M')
+                    return self
+            class B:
+                n: N
+                def __init__(self, n: N) -> None:
+                    self.n = n
+                def __iter__(self) -> N:
+                    return self.n
+            for x in B(N()):
+                print(x)
+            print([x for x in B(M())])
+            def f() -> None:
+                try:
+                    print([x for x in B(N())])
+                except TypeError as e:
+                    print(repr(e))
+                print({x for x in
+                       B(N())})
+            f()
+        "},
+    );
+}
+
+#[test]
+fn the_second_iter_of_a_comprehension_raises() {
+    same_as_cpython(
+        "the_second_iter_of_a_comprehension_raises",
+        indoc! {"
+            class C:
+                n: int
+                def __init__(self) -> None:
+                    self.n = 0
+                def __iter__(self) -> 'C':
+                    self.n += 1
+                    if self.n == 2:
+                        raise ValueError('x')
+                    return self
+                def __next__(self) -> int:
+                    raise StopIteration
+            def h() -> None:
+                print([x for x in C()])
+            h()
+        "},
+    );
+}
+
+#[test]
+fn an_iter_that_gives_other_items_is_unsupported() {
+    let source = indoc! {"
+            class D:
+                n: int
+                def __init__(self) -> None:
+                    self.n = 2
+                def __iter__(self) -> 'D':
+                    return self
+                def __next__(self) -> int:
+                    self.n -= 1
+                    if self.n < 0:
+                        raise StopIteration
+                    return self.n
+            class C:
+                def __iter__(self) -> D:
+                    return D()
+                def __next__(self) -> str:
+                    return 'c'
+            class B:
+                def __iter__(self) -> C:
+                    return C()
+            print([x for x in B()])
+        "};
+    assert_eq!(
+        unsupported(source),
+        "a comprehension over an iterator whose __iter__ gives other items"
+    );
+}
