@@ -193,15 +193,23 @@ pub(crate) struct Var {
     /// the module got a value first. Only a flagged variable of a module is
     /// ordered.
     pub ordered: Option<ModuleId>,
-    /// `true` for a variable that a function captures from the code around
-    /// it, when the variable may change after the capture or may have no
-    /// value at the capture. The variable lives in a cell that the function
-    /// and the code share. A variable of a comprehension is hidden, and
-    /// gets its cell from a [`Stmt::NewCell`].
-    pub cell: bool,
+    /// What makes the cell of the variable. A variable lives in a cell when
+    /// a function captures it from the code around the function, and the
+    /// variable may change after the capture or may have no value at the
+    /// capture. The function and the code share the cell.
+    pub cell: Option<CellStart>,
     /// `true` for a variable that no name of the program reads, as the one
     /// that holds the tuple of `x, y = f()`.
     pub hidden: bool,
+}
+
+/// What makes the cell of a variable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CellStart {
+    /// The start of the function.
+    Func,
+    /// A [`Stmt::NewCell`], for a variable of a comprehension.
+    Stmt,
 }
 
 /// A function of the module.

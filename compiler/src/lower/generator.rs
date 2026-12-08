@@ -11,7 +11,7 @@ use super::flow::names_in;
 use super::yields::Around;
 use super::{Locals, Lowering, Scope, Substitute, Yields, unsupported};
 use crate::Error;
-use crate::ir::{Expr, Place, Rep};
+use crate::ir::{CellStart, Expr, Place, Rep};
 
 /// The name of the function of a generator expression.
 const GENEXPR: &str = "<genexpr>";
@@ -47,7 +47,7 @@ impl Lowering<'_, '_> {
             if rep == Rep::None {
                 return Err(unsupported(generator, "a capture of a variable of None"));
             }
-            vars.get_mut(var).cell = true;
+            vars.get_mut(var).cell = Some(CellStart::Func);
             inner.cells.insert(read.name.to_owned());
             let names = inner.funcs.entry(read.function).or_default();
             names.push((read.name.to_owned(), read.unbound));

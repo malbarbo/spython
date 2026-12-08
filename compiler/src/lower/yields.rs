@@ -125,7 +125,7 @@ impl Lowering<'_, '_> {
                 rep: *rep,
                 flagged: false,
                 ordered: None,
-                cell: false,
+                cell: None,
                 hidden: false,
             })
             .collect();
@@ -384,7 +384,7 @@ impl Lowering<'_, '_> {
         match self.find_var(name) {
             Some((Place::Local(var), _)) => (self.scope.borrow().as_ref())
                 .and_then(|scope| scope.vars.vars.list.get(var.index()))
-                .is_some_and(|var| var.cell),
+                .is_some_and(|var| var.cell.is_some()),
             Some((Place::Global(_), _)) => true,
             None => false,
         }

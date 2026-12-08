@@ -15,7 +15,7 @@ pub(crate) fn live(program: &mut Program) {
 
 fn fill(func: &mut Func) {
     let ranges = func.vars.iter().enumerate().map(|(i, var)| {
-        if i < func.params as usize && !var.cell && !var.flagged {
+        if i < func.params as usize && var.cell.is_none() && !var.flagged {
             Range::Param
         } else if i < func.params as usize || !var.hidden || var.flagged {
             Range::Always

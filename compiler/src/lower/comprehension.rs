@@ -11,7 +11,7 @@ use super::class::generated_call;
 use super::flow::names_in;
 use super::{Comprehension, ComprehensionVar, Lowering, OpenComprehension, unsupported};
 use crate::Error;
-use crate::ir::{ClassId, Expr, Place, Rep, Stmt};
+use crate::ir::{CellStart, ClassId, Expr, Place, Rep, Stmt};
 
 impl<'a> Lowering<'a, '_> {
     /// `[elt for ...]`, a new list with the value of `elt` for each turn of
@@ -203,9 +203,10 @@ impl<'a> Lowering<'a, '_> {
     /// A new hidden variable of `rep` that lives in a cell.
     fn hidden_cell(&self, rep: Rep) -> Place {
         let place = self.hidden_var(rep);
+        let cell = Some(CellStart::Stmt);
         match (place, self.scope.borrow_mut().as_mut()) {
-            (Place::Local(var), Some(scope)) => scope.vars.get_mut(var).cell = true,
-            (Place::Global(var), _) => self.vars.borrow_mut().get_mut(var).cell = true,
+            (Place::Local(var), Some(scope)) => scope.vars.get_mut(var).cell = cell,
+            (Place::Global(var), _) => self.vars.borrow_mut().get_mut(var).cell = cell,
             (Place::Local(_), None) => unreachable!("a local outside a function"),
         }
         place

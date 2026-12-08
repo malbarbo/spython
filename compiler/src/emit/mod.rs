@@ -14,9 +14,9 @@ use wasm_encoder::{BlockType, ConstExpr, ValType};
 
 use crate::cpython::{Class, Message, RANGE_STEP_ZERO, RECURSION_ERROR};
 use crate::ir::{
-    Binding, Capture, Captured, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncTypeId, ImportId,
-    Link, LogicOp, MinMaxOp, ModuleId, Place, Program, Rep, Site, Spread, Stmt, Tolerance,
-    Undefined, ValueKind, Var, VarId,
+    Binding, Capture, Captured, CellStart, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncTypeId,
+    ImportId, Link, LogicOp, MinMaxOp, ModuleId, Place, Program, Rep, Site, Spread, Stmt,
+    Tolerance, Undefined, ValueKind, Var, VarId,
 };
 use generator::Generator;
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TypeIdx};
@@ -77,7 +77,7 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
         .iter()
         .map(|var| Slots {
             value: reprs.global(&mut m, var.rep),
-            cell: var.cell.then(|| {
+            cell: var.cell.map(|_| {
                 let ty = reprs.cell_type(var.rep);
                 m.global(ty.ref_to(true), &ConstExpr::ref_null(ty.heap_type()))
             }),
@@ -437,10 +437,10 @@ impl<'a> Emitter<'a> {
                 ),
             };
             let defined = var.flagged.then(|| f.local(ValType::I32));
-            let cell = var.cell.then(|| {
+            let cell = var.cell.map(|start| {
                 let ty = self.reprs.cell_type(var.rep);
                 let cell = f.local(ty.ref_to(true));
-                if !var.hidden {
+                if start == CellStart::Func {
                     f.ins().struct_new_default(ty).local_set(cell);
                 }
                 cell
@@ -2742,7 +2742,9 @@ fn any_stmt(body: &[Stmt], pred: &impl Fn(&Stmt) -> bool) -> bool {
 
 /// The rep of each variable of `vars` that lives in a cell.
 fn cell_reps(vars: &[Var]) -> impl Iterator<Item = Rep> {
-    vars.iter().filter(|var| var.cell).map(|var| var.rep)
+    vars.iter()
+        .filter(|var| var.cell.is_some())
+        .map(|var| var.rep)
 }
 
 fn binding(place: Place) -> Binding {

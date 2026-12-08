@@ -61,9 +61,9 @@ use ty_python_semantic::{Db, HasType, SemanticModel};
 use crate::cpython::names;
 use crate::cpython::traceback::{self, FileLines};
 use crate::ir::{
-    ArrayId, ArrayType, Binding, Capture, ClassId, Expr, Func, FuncId, FuncType, FuncTypeId,
-    Identity, Import, ImportId, ModuleId, Place, Program, Raising, Rep, Site, SiteFrame, Stmt,
-    ValueKind, Var, VarId,
+    ArrayId, ArrayType, Binding, Capture, CellStart, ClassId, Expr, Func, FuncId, FuncType,
+    FuncTypeId, Identity, Import, ImportId, ModuleId, Place, Program, Raising, Rep, Site,
+    SiteFrame, Stmt, ValueKind, Var, VarId,
 };
 use crate::{Docstring, Error, MainFile, Options, Unsupported};
 use capture::Captures;
@@ -907,7 +907,7 @@ impl Vars {
             rep,
             flagged: false,
             ordered: None,
-            cell: false,
+            cell: None,
             hidden: true,
         });
         VarId::new(self.list.len() - 1)
@@ -2591,7 +2591,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 if rep == Rep::None {
                     return Err(unsupported(&def.name, "a capture of a variable of None"));
                 }
-                scope.vars.get_mut(id).cell = true;
+                scope.vars.get_mut(id).cell = Some(CellStart::Func);
             }
         }
         scope.inner = inner;
@@ -2927,7 +2927,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 rep: *rep,
                 flagged: false,
                 ordered: None,
-                cell: false,
+                cell: None,
                 hidden,
             })
             .collect();

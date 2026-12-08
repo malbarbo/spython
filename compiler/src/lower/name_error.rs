@@ -15,8 +15,8 @@ use super::{Lowering, Scope, Unit, read, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names, suggest};
 use crate::ir::{
-    ArithOp, Binding, Capture, Captured, ClassId, CmpOp, Expr, Func, FuncId, FuncTypeId, Hinted,
-    LogicOp, ModuleId, Place, Rep, Site, Stmt, VarId,
+    ArithOp, Binding, Capture, Captured, CellStart, ClassId, CmpOp, Expr, Func, FuncId, FuncTypeId,
+    Hinted, LogicOp, ModuleId, Place, Rep, Site, Stmt, VarId,
 };
 
 impl<'a> Lowering<'a, '_> {
@@ -810,7 +810,7 @@ impl Frame<'_> {
     /// The capture of the cell of `var`, which the local moves to.
     fn cell(&mut self, var: VarId) -> u32 {
         let local = self.scope().vars.get_mut(var);
-        local.cell = true;
+        local.cell.get_or_insert(CellStart::Func);
         let rep = local.rep;
         self.capture(Captured::Cell(Place::Local(var)), rep)
     }
@@ -822,7 +822,7 @@ impl Frame<'_> {
             Binding::Local(_) if self.is_param(name) => Test::Always,
             Binding::Local(var) => {
                 // A function inside may assign the variable in a cell later.
-                if self.scope().vars.get_mut(var).cell || self.resumes() {
+                if self.scope().vars.get_mut(var).cell.is_some() || self.resumes() {
                     return Test::Binding(Binding::Capture(self.cell(var)));
                 }
                 self.scope().vars.get_mut(var).flagged = true;
@@ -852,7 +852,7 @@ impl Frame<'_> {
     fn self_value(&mut self, binding: Binding, rep: Rep) -> u32 {
         match binding {
             Binding::Local(var) => {
-                let moves = self.scope().vars.get_mut(var).cell
+                let moves = self.scope().vars.get_mut(var).cell.is_some()
                     || !self.is_param("self")
                     || (self.scope().assigns_self && self.resumes());
                 match moves {

@@ -8,7 +8,7 @@ use wasm_encoder::{BlockType, StorageType, ValType};
 
 use super::module::{FuncState, Label, LocalIdx, TypeIdx};
 use super::{CAUGHT, Code, Emitter, Slots, any_stmt};
-use crate::ir::{ClassId, Expr, Func, FuncId, GeneratorClass, Place, Rep, Stmt, VarId};
+use crate::ir::{CellStart, ClassId, Expr, Func, FuncId, GeneratorClass, Place, Rep, Stmt, VarId};
 
 /// The value of the field `state` while the body runs.
 const RUNNING: i32 = -2;
@@ -77,7 +77,7 @@ impl Emitter<'_> {
         for var in &func.vars {
             let ty = self.reprs.local_type(var.rep);
             let value = f.local(ty.expect("a variable has a value"));
-            let cell = (var.cell).then(|| f.local(self.reprs.cell_type(var.rep).ref_to(true)));
+            let cell = (var.cell).map(|_| f.local(self.reprs.cell_type(var.rep).ref_to(true)));
             vars.push(Slots {
                 value,
                 cell,
@@ -169,7 +169,7 @@ impl Emitter<'_> {
             let slots = self.code.vars.get(i).expect("a variable of the body");
             let (value, cell, defined) = (slots.value, slots.cell, slots.defined);
             if let Some(cell) = cell
-                && !var.hidden
+                && var.cell == Some(CellStart::Func)
             {
                 let ty = self.reprs.cell_type(var.rep);
                 f.ins().struct_new_default(ty).local_set(cell);
