@@ -1978,7 +1978,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         def: &ast::StmtClassDef,
         kind: Kind,
     ) -> Result<Vec<Attribute>, Error> {
-        let mut attributes: Vec<Attribute> = Vec::new();
+        let mut found: Vec<(&ast::ExprName, Rep)> = Vec::new();
         for stmt in &def.body {
             let Some(name) = attribute_name(stmt) else {
                 continue;
@@ -1993,24 +1993,30 @@ impl<'a, 'db> Lowering<'a, 'db> {
             {
                 continue;
             }
-            if attributes
-                .iter()
-                .any(|attribute| attribute.name == name.id.as_str())
-            {
-                continue;
-            }
             let rep = self
-                .rep_of(attribute_shape(self.model(), stmt))
-                .filter(|rep| *rep != Rep::None)
+                .value_rep(attribute_shape(self.model(), stmt))
                 .ok_or_else(|| unsupported(stmt, "an attribute of a class of this type"))?;
-            attributes.push(Attribute {
+            match found.iter_mut().find(|(first, _)| first.id == name.id) {
+                Some((_, joined)) => {
+                    *joined = self.join(*joined, rep).ok_or_else(|| {
+                        unsupported(stmt, "an attribute with values of two types")
+                    })?;
+                }
+                None => found.push((name, rep)),
+            }
+        }
+        let attribute = |(name, rep): (&ast::ExprName, Rep)| {
+            if rep == Rep::None {
+                return Err(unsupported(name, "an attribute of a class of this type"));
+            }
+            Ok(Attribute {
                 name: name.id.to_string(),
                 rep,
                 var: self.vars.borrow_mut().add_unnamed(rep),
                 flagged: false,
-            });
-        }
-        Ok(attributes)
+            })
+        };
+        found.into_iter().map(attribute).collect()
     }
 
     /// Checks the field `name` that `class` declares first and that may

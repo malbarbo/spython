@@ -935,6 +935,69 @@ fn the_body_of_a_class_reads_its_attributes() {
     );
 }
 
+/// The checker accepts a second assignment without an annotation when a
+/// base declares the attribute.
+#[test]
+fn the_body_of_a_class_assigns_an_attribute_twice() {
+    same_as_cpython(
+        "the_body_of_a_class_assigns_an_attribute_twice",
+        indoc! {"
+            class B:
+                x: str | int = 'x'
+                xs: list[int] | list[str] | None = None
+                o: object = None
+                t: tuple[object, ...] = ()
+                n: str | None = 'n'
+                w: float = 0
+                d: dict[str, list[int]] = {}
+                semvalor: str | int
+
+                def g(self) -> str | int:
+                    return self.x
+
+                def h(self) -> None:
+                    self.x = 'h'
+
+            class C(B):
+                x = 'a'
+                a: str = x + 'b'
+                x = 1
+                b: int = x + 1
+                xs = [1]
+                c: int = xs[0] + 1
+                xs = ['a']
+                e: str = xs[0] + 'z'
+                o = None
+                o = 3
+                o = [o]
+                t = (1, 'a')
+                f: int = t[0]
+                t = ('b', 2, 3)
+                n = None
+                n = 's'
+                w = 1.5
+                w = True
+                d = {}
+                d = {'root': [1]}
+                semvalor = 's'
+                semvalor = 2
+
+            class D(C):
+                x = 'd'
+
+            print(C.x, C.a, C.b, C.xs, C.c, C.e, C.o, C.t, C.f, C.n, C.w, C.d)
+            c = C()
+            print(c.x, c.xs, c.o, c.t, c.n, type(c.w), c.d, c.semvalor, c.g(), D().g(), B.x)
+            C.x = 'q'
+            print(c.x, c.g(), D().g())
+            c.x = 5
+            print(c.x, C.x, c.g())
+            c.h()
+            print(C.x, c.g())
+        "},
+    );
+}
+
 /// Only the first iterable of a comprehension reads the names of the class.
 #[test]
 fn a_comprehension_in_the_body_of_a_class_reads_the_module() {
