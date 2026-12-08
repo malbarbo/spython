@@ -9,9 +9,9 @@ use super::capture::{Captures, free_names_of_generator, inner_reads};
 use super::class::param;
 use super::flow::names_in;
 use super::yields::Around;
-use super::{Locals, Lowering, Scope, Substitute, Yields, unsupported};
+use super::{Locals, Lowering, Scope, Yields, unsupported};
 use crate::Error;
-use crate::ir::{CellStart, Expr, Place, Rep};
+use crate::ir::{CellStart, Expr, Rep};
 
 /// The name of the function of a generator expression.
 const GENEXPR: &str = "<genexpr>";
@@ -134,25 +134,5 @@ impl Lowering<'_, '_> {
             site,
             limit: site,
         })
-    }
-
-    /// The value that [`Self::substitutes`] has for `node`, and `None` for
-    /// a node without one. A value for one read leaves the list.
-    pub(super) fn substitute(&self, node: &impl Ranged) -> Option<Expr> {
-        let mut substitutes = self.substitutes.borrow_mut();
-        let i = substitutes
-            .iter()
-            .position(|(range, _)| *range == node.range())?;
-        match substitutes.get(i) {
-            Some((_, Substitute::Local(var, rep))) => Some(Expr::Load {
-                place: Place::Local(*var),
-                rep: *rep,
-                check: None,
-            }),
-            _ => match substitutes.swap_remove(i).1 {
-                Substitute::Once(value) => Some(value),
-                Substitute::Local(..) => unreachable!("a local stays"),
-            },
-        }
     }
 }

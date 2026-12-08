@@ -587,10 +587,10 @@ enum Substitute {
     /// A value for one read of the node, such as an argument that ran
     /// before the lowering of its call.
     Once(Expr),
-    /// The local of the item that a read of the target of a `for` over
-    /// `*args` reads, while the lowering gives the body once for each item.
-    /// The local stays for every lowering of the body, since a loop inside
-    /// the body lowers its own body more than once.
+    /// A local for every read of the node. It is the item that a read of the
+    /// target of a `for` over `*args` reads, while the lowering gives the
+    /// body once for each item, or the value of a `yield from`. A loop in
+    /// the body may lower its own body more than once, so the local stays.
     Local(VarId, Rep),
 }
 
@@ -2755,6 +2755,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(unsupported(node, "this code on a value of a union"));
         }
         Ok(value)
+    }
+
+    /// The value that [`Self::substitutes`] has for `node`, and `None` for
+    /// a node without one. A value for one read leaves the list.
+    fn substitute(&self, node: &impl Ranged) -> Option<Expr> {
+        let mut substitutes = self.substitutes.borrow_mut();
+        let i = (substitutes.iter()).position(|(range, _)| *range == node.range())?;
+        if let Some((_, Substitute::Local(var, rep))) = substitutes.get(i) {
+            return Some(read((Place::Local(*var), *rep)));
+        }
+        let (_, Substitute::Once(value)) = substitutes.swap_remove(i) else {
+            unreachable!("a local stays");
+        };
+        Some(value)
     }
 
     /// The code of [`Self::by_reps`] for the values of `held` after the
