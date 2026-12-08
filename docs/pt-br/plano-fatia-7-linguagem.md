@@ -159,8 +159,9 @@ aninhada só, num lexer. Ele usa dois `Protocol`, 141 `def` com
 4. O item 27 inteiro e o item 50.
 5. Os módulos, do item 51 ao 54.
 6. As funções com `yield`, da seção "Geradores, para o fim".
-7. O resto, com os itens 39, 40, 42, 45, 28 a 31, 55 e 56, e o `abc` e
-   o `__future__` do item 41.
+7. O pygments, da seção "O pygments", com o `__future__` do item 41.
+8. O resto, com os itens 39, 40, 42, 45, 28 a 31, 55 e 56, e o `abc` do
+   item 41.
 
 **7a. O portão e os buracos dos níveis 0 a 3**
 
@@ -6000,6 +6001,295 @@ corpus tem uma expressão geradora num consumidor. Os quatro programas
 medidos com uma cresceram de 6 a 13 KB. O do `any` passou de 16,7 para
 29,3 KB, o do `sum` de 38,6 para 46,5, o do `join` de 37,2 para 48,5, e o
 dos `sum` curtos de 39,3 para 44,9.
+
+### O pygments
+
+O alvo é o `pygmentize` do porte (`../pygments`, branch `spython`)
+compilado, com a mesma saída que no CPython. O item junta as recusas que
+o porte encontra, a escala de um programa com 227 arquivos de lexers, o
+`re` e a entrada e saída.
+
+#### A medida
+
+A medida é de 8/dez/2026, sobre `cc493c22` e o porte em `656224e0`. O
+compilador ganhou um remendo temporário que anota cada recusa e segue, o
+`regex.py` virou um módulo de mentira, e os `__init__.py` de `styles`,
+`formatters` e `lexers` ficaram vazios. Um protótipo lia os nomes da
+classe no corpo dela. Assim 226 dos 227 arquivos passaram da tradução, e
+sobraram estas recusas:
+
+| Recusa | Lugares |
+|---|---|
+| leitura de um nome da própria classe no corpo | 138 classes |
+| função que termina sem `return` | 52 |
+| campo que pode ficar sem valor, com nome parecido com outro | 36 |
+| comando no corpo da classe | 29 |
+| `self` como parâmetro de um `staticmethod` | 13 arquivos |
+| expressão geradora no corpo da classe | 8 |
+| `isinstance(x, tuple)` e união com tupla | 11 |
+| literal com U+FFFD ou surrogate | 5 |
+
+As outras aparecem uma ou duas vezes: `pygments.filter` como submódulo,
+`format` como função do módulo, `__copy__`, `__deepcopy__` e
+`__reduce__`, `in` num `Iterable`, `setdefault` com uma classe como
+chave, `int()` de `str | int`, `LiteralString`, um item com `*` em
+`chapel.py`, o `repr` de uma união com função, uma classe dentro de uma
+função e o campo `_state` de `robotframework.py`.
+
+O módulo só com o lexer de Python tem 2,6 MB, e 362 KB com gzip. O
+módulo com todos tem 75 MB:
+
+- 40 MB são seis funções de 6,7 MB, as da ordem entre dois valores
+  uniformes. Elas têm um braço para cada par de classes de tupla. O V8
+  recusa uma função acima de 7,6 MB;
+- 11 MB são o texto dos tracebacks, porque cada site guarda o caminho e
+  a linha inteiros;
+- são 84.459 segmentos de dados, quase todos de um `str`. O V8 recusa um
+  módulo com mais de 100 mil;
+- há 523 literais de tupla com mais de 16 itens, e a maior tem 2.588.
+  Cada forma vira uma classe com um campo por item, e o `==` dela
+  estoura a pilha do compilador;
+- são 113.556 globais, 84.415 deles de literais de `str`. O Cranelift
+  entra em pânico com `MemFlagsSetOverflow` por volta de 65 mil.
+
+Sem as seis funções, o módulo tem 35,3 MB, com 16,6 MB de código. O V8
+leva de 0,18 a 0,21 s até a primeira classe, e 0,1 s disso é a criação dos
+literais. O `pygmentize` inteiro leva de 0,13 a 0,15 s no CPython.
+
+#### O corpo da classe
+
+O corpo de uma classe sem decorador passa a ser um escopo em que os nomes
+atribuídos são atributos da classe, guardados nos globais que eles já
+têm.
+
+- Um nome que sempre tem valor naquele ponto lê o global do atributo. Um
+  que ainda não tem lê o nome do módulo, e depois o do builtin, como o
+  `LOAD_NAME`. Um nome que pode ter ou não é recusado.
+- Um atributo que o corpo atribui mais de uma vez tem a `Rep` da união
+  dos valores. Hoje o `class_attributes` guarda só a da primeira.
+- Os comandos aceitos são o `for`, o `if`, o `assert`, o `del`, o `+=`, a
+  atribuição a um item ou a uma fatia, a expressão e a string soltas. Os
+  outros continuam recusados, porque o `import`, a classe aninhada, o
+  `with`, o `except` e o `global` ligam nomes de outras formas.
+- Um atributo que pode terminar o corpo sem valor, como o alvo de um
+  `for` ou o nome de um `del`, é marcado com `flagged`, e a leitura segue
+  para a base. O `check_missing_attribute` passa a aceitar um atributo sem
+  anotação.
+- A compreensão de lista, o `lambda`, o `def` e a expressão geradora não
+  leem os nomes da classe. Só o primeiro iterável é avaliado no corpo. A
+  compreensão de lista roda no quadro da classe, e o `NameError` dela
+  sugere os nomes da classe. A expressão geradora tem o seu quadro e não
+  os sugere.
+- Um `Enum`, um `NamedTuple` e uma dataclass ficam como estão. No corpo
+  de um `Enum`, o nome dá o valor cru e não o membro, e numa dataclass ele
+  pode dar o objeto do `field(...)`. O porte não usa nenhum dos três.
+
+Todas as funções que o porte lê no corpo são `staticmethod`. No corpo, o
+nome dá o objeto `staticmethod`, e `C.f is C.tokens[0]` é `False` no
+CPython. A leitura como valor dá uma função com identidade própria,
+guardada num global, e a chamada vai direto à função. A leitura é recusada
+quando o valor vira direto um atributo, como em `g = f`, porque aí `C.g is
+C.f` é `True`. Um método comum lido no corpo continua recusado.
+
+Antes disso vem a correção de uma divergência de hoje. Uma função
+guardada num atributo da classe e lida por um objeto, como `C().g`, vira
+um método ligado no CPython, e o compilador dá a função. A leitura por um
+objeto passa a ser recusada quando o tipo do atributo é uma função, e para
+com o `Limit` quando o valor uniforme tem uma.
+
+#### As funções
+
+Uma função com `None` no tipo do resultado devolve `None` quando chega
+ao fim. Um `assert` com uma constante falsa termina o caminho, como um
+`raise`.
+
+#### As tuplas
+
+A ordem entre dois valores uniformes, no `sequence_order`, normaliza cada
+lado uma vez para a tupla de itens uniformes e compara as duas. O código
+fica linear no número de classes. O `==` já é linear e não muda.
+
+Uma tupla de tipo fixo com mais de 16 itens passa a usar a representação
+de `tuple[T, ...]`, com `T` a união dos tipos dos itens. O índice constante
+converte o item lido para o tipo que o checker dá. Um `NamedTuple` mantém
+os seus campos, e atribuir um de mais de 16 campos a uma tupla passa a ser
+recusado. Os testes cobrem os resultados que cruzam o limite, como `t +
+(1,)`, `t[2:4]`, `a, b, *c = t` e a chamada com 20 `*args`.
+
+`isinstance(x, tuple)` testa se a classe é a de uma tupla. O valor
+continua uniforme, e o código não escolhe um membro entre as tuplas, porque
+uma `tuple[bool]` também passa por `tuple[int]`. O `len`, o `x[i]`, a
+fatia, o `for` e o desempacotamento leem a tupla de itens uniformes, e o
+item ganha o tipo que o checker dá ali, com o `Limit` se ele não confere.
+Numa união de lista e tupla, como a de `util.py:127`, a tupla é um braço
+ao lado dos outros. Um item com o tipo `Unknown` é recusado. Ele aparece
+quando a união tem uma classe que pode ter uma subclasse de `tuple`, e o
+porte evita isso com `@final` em `Include`, `Default` e `_Inherit`.
+
+#### Os nomes
+
+- Um submódulo com o nome de um builtin, como `pygments.filter`, só é
+  recusado quando o código do pacote lê esse nome.
+- Uma função que lê um nome do módulo que também é um builtin, como
+  `format`, lê o do módulo. Se ele ainda não tem valor, o programa para
+  com o `Limit`.
+- Um parâmetro `self` de uma classe comum do programa usa, na dica do
+  `NameError`, a mesma busca do `self` de um método. Uma união, uma classe
+  do prelude, uma tupla e um `Enum` continuam recusados.
+- A dica do `AttributeError` de um campo sem valor vira uma função,
+  chamada na hora do traceback, como a do `NameError`. Ela olha, na
+  ordem do `dir()`, os campos que têm valor, os métodos e os atributos da
+  classe. Um nome com `_` no começo só entra quando o `self` do quadro é o
+  próprio objeto. Um atributo lido pela classe usa a mesma função.
+
+#### Os itens pequenos
+
+- O `__copy__`, o `__deepcopy__` e o `__reduce__` são métodos comuns,
+  porque nada no programa os chama.
+- O `repr` de um valor uniforme que tem uma função para com o `Limit`. O
+  de uma função com tipo exato continua recusado.
+- O `LiteralString` é um `str`.
+- Um literal com U+FFFD é aceito, e o fonte diz se ele veio de um
+  surrogate. O surrogate continua recusado, porque o checker também o lê
+  como U+FFFD e acha que `'\ud800' == '\udc00'`. O único do porte é o
+  `unistring.Cs`, que nenhum lexer usa, e ele sai.
+- O `from __future__ import annotations` entra no nível 5 e no
+  compilador. Com ele, nenhuma anotação é avaliada. O CPython 3.13
+  continua a referência, e o porte ganha essa linha em cada arquivo que
+  cita uma classe antes dela. Sem isso o porte não roda no 3.13, e não há
+  com o que comparar. O nome `annotations` vira um global do módulo, que a
+  dica do `NameError` pode sugerir.
+
+#### O texto do módulo
+
+Os literais de `str` vão para um segmento só, com uma tabela de tamanhos,
+e um laço no começo do programa cria todos num array. Não há mais um
+global por literal, o que resolve o pânico do Cranelift. Um teste com 84
+mil literais no V8 caiu de 57 para 16 ms. Um literal em Latin-1 ocupa um
+byte por caractere, e o laço o alarga, o que tira 4 MB.
+
+O site guarda números no lugar do texto: o arquivo, a função e uma lista
+de linhas do fonte com os trechos de `~` e de `^`. O texto do traceback é
+montado quando ele é escrito. São 56 mil quadros sobre 22 mil linhas
+diferentes, que ocupam 1,1 MB.
+
+#### O `re`
+
+O programa escreve `import re`, no nível 5 e só com o backend `wasmgc`. O
+RustPython e a página continuam recusando o módulo. O engine ganha um
+`re.pyi` próprio, porque o `Match.group` do typeshed dá `str | Any`. O
+`Match` e o `Pattern` dele são genéricos, porque o `typing.pyi` os importa.
+Ele só entra quando o programa não tem um `re.py` seu. O
+`pygments/regex.py` vira um módulo comum, que importa do `re` e define o
+`group`, e o `regex.pyi` sai.
+
+A compilação do padrão é o `_parser.py` e o `_compiler.py` do CPython
+3.13, tipados, no prelude. Assim um padrão montado durante a execução
+funciona, e não há tabela gerada antes. Os códigos são palavras de 32
+bits, e o `int` tem 31. Por isso eles ficam num buffer do prelude, com um
+intrínseco que acrescenta uma palavra e outro que liga um bit, e o
+`MAXREPEAT` é o -1. Um teste compara os códigos com os do `_compiler._code`
+nos 9.158 padrões do pygments.
+
+O motor é uma tradução para Rust do `sre_lib.h` do CPython 3.13, no crate
+`builtins`. O `sre_engine` do RustPython não serve como está. Com os
+códigos do CPython, 74 de 40 mil padrões aleatórios deram outro resultado
+ou não terminaram, e o lexer `cfm` recebe um grupo errado. Ele também usa
+tabelas Unicode mais novas, e o motor usa as do `unicode.rs`. A velocidade
+dele no V8 mostra que o caminho serve: 2,42 milhões de `match` levam de
+0,25 a 0,30 s, contra 0,21 s no CPython. O portão do motor é um fuzz contra
+o CPython, sem nenhuma diferença.
+
+- O motor aloca, e uma alocação que falha vira o `Limit`. O teste contra
+  `unreachable` continua para as outras funções do crate.
+- Os códigos de um padrão ficam na memória linear a partir do primeiro
+  uso.
+- O texto fica na memória por identidade, em algumas posições, e a menor
+  sai primeiro. Com uma posição só, os lexers aninhados copiariam 6,9
+  milhões de caracteres num `Makefile` de 38 mil.
+- As flags são um `IntFlag`, e `print(re.I)` escreve `re.IGNORECASE`. O
+  cache do `re.compile` entra, porque `re.compile('a') is
+  re.compile('a')`. O `repr` do `Match` e o do `Pattern` são os do CPython.
+- Param com o `Limit` o `findall` com mais de um grupo, o padrão que dá um
+  `FutureWarning` e o `\N{...}`.
+
+#### A entrada e saída
+
+O programa escreve `import sys`, também no nível 5 e só com o `wasmgc`. O
+ty não deixa um `sys.pyi` próprio tomar o lugar do typeshed, e o tipo de
+`sys.stdout` lá tem `Any`. Por isso o compilador aceita só o `sys.argv` e
+as chamadas diretas `sys.stdin.read()`, `sys.stdout.write(s)` e
+`sys.stderr.write(s)`, e um lint recusa o resto. O fim com um código é o
+`raise SystemExit(n)`, que já existe.
+
+- O `spython run` passa a aceitar argumentos depois do arquivo, e
+  `argv[0]` é o caminho do script.
+- UTF-8 inválido na entrada lança o `UnicodeDecodeError` do CPython.
+- O módulo só importa as funções do WASI que usa, e o `tests/wasi.ts`
+  ganha o `args_get` e o `fd_read`.
+
+Os arquivos do `latexminted` ficam para depois.
+
+#### No porte
+
+- Cada arquivo que precisa ganha o `from __future__ import annotations`.
+- Os `__init__.py` de `styles`, `formatters` e `lexers` deixam de importar
+  o que não é portado. A busca dinâmica de cada um, com o
+  `get_lexer_by_name`, vai para um módulo `_dynamic` ao lado, que só o
+  CPython usa, e o `cmdline.py` e os testes mudam os imports. O `pytest`
+  continua verde.
+- `Include`, `Default` e `_Inherit` ganham o `@final`.
+- O `Cs` de `unistring.py` sai.
+- A classe dentro de função de `python.py` vira duas classes do módulo.
+- O `_state` de `robotframework.py` ganha a anotação `Callable[[str],
+  None]`.
+- Um script novo chama o `main` do `pygmentize` com `sys.argv` e a
+  entrada, e escreve o resultado.
+
+#### Os commits
+
+1. `all: accept from __future__ import annotations`
+2. O porte, com tudo da seção acima menos o script.
+3. `compiler: return None at the end of a function that may give None`
+4. `compiler: refuse a function of a class read through an object`
+5. `compiler: read the names of a class in its body`
+6. `compiler: read a staticmethod in the body of its class`
+7. `compiler: join the types of a class attribute assigned twice`
+8. `compiler: run statements in the body of a class`
+9. `compiler: accept a class attribute that may lose its value`, com o
+   `del`.
+10. `compiler: accept a generator expression in the body of a class`
+11. `compiler: suggest a name in a function with a parameter self`
+12. `compiler: suggest a name for an attribute without a value`
+13. `compiler: order two uniform tuples without a pair of classes`
+14. `compiler: keep a long tuple as a tuple of any length`
+15. `compiler: test a value with isinstance(x, tuple)`
+16. `compiler: read an item of a union of tuples`
+17. `compiler: accept a module name that hides a builtin`
+18. Os itens pequenos, um commit para cada um.
+19. `compiler: create the str literals in a loop`
+20. `compiler: build the text of a traceback from its parts`
+21. `compiler: compile a pattern of re in the prelude`
+22. `compiler: translate the regex engine of CPython`
+23. `all: accept import re with the wasmgc backend`
+24. `all: accept sys.argv and the standard streams with wasmgc`
+25. `compiler: compare pygmentize with CPython`, um teste ignorado por
+    padrão, que roda os exemplos de `tests/examplefiles` no deno, e o
+    script do porte.
+26. `docs`, com as medidas.
+
+Os commits 13, 14, 19 e 20 medem o módulo com todos os lexers, e o 19
+mede também o tempo do `_start` no V8. A estimativa é de 18 a 19 MB antes
+do `re`, e o alvo é ficar abaixo de 20. O outro alvo é um `pygmentize` mais
+rápido que o do CPython, com o tempo de começar incluído. Esse alvo pode
+pedir que os lexers carreguem só quando são usados, e a medida do 19
+decide.
+
+#### O que fica de fora
+
+A classe dentro de função, as classes genéricas, o `match`, os
+surrogates, o `latexminted` e o `wasm-opt`, que só leva os 35,3 MB a 30 e
+custa 5 minutos de CPU.
 
 ## Testes
 
