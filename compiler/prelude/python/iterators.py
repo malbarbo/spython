@@ -719,6 +719,8 @@ class Generator[T](Iter[T]):
     def end(self) -> None:
         self.state = -1
         self.frame = None
+        # `resume` holds the arguments.
+        self.resume = unset()
 
     def forget(self) -> None:
         """Drops the value of the `return`, which only the first `next` past the last item sees."""
