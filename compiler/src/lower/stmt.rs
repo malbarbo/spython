@@ -893,16 +893,12 @@ impl<'a> Lowering<'a, '_> {
             if let ast::Expr::Slice(slice) = &*target.slice {
                 return self.augmented_slice(a, target, slice, container);
             }
-            let list = self.list_object(container.rep()).is_some();
             let index = self.item_index(&container, target)?;
             let mut stmts = Vec::new();
             let container = self.hold(&mut stmts, container);
             let index = self.hold(&mut stmts, index);
             let item = self.special_getitem(target, read(container), read(index))?;
-            let left = match list {
-                true => self.narrowed_place(&*a.target, item, "the item", target.range())?,
-                false => self.read_as_checked(&a.target, item),
-            };
+            let left = self.narrowed_place(&*a.target, item, "the item", target.range())?;
             let right = self.expr(&a.value)?;
             let value = self.augmented(a, a.op, (left, &a.target), (right, &a.value))?;
             let set = self.special_setitem(target, value, read(container), read(index))?;

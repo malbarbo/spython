@@ -348,6 +348,28 @@ fn an_item_of_a_dict_that_a_call_assigns_after_the_test_stops() {
 }
 
 #[test]
+fn an_augmented_item_of_a_dict_that_a_call_assigns_after_the_test_stops() {
+    let output = run(
+        "an_augmented_item_of_a_dict_that_a_call_assigns_after_the_test_stops",
+        indoc! {"
+            def clear(d: dict[str, int | None]) -> None:
+                d['k'] = None
+
+
+            d: dict[str, int | None] = {'k': 1}
+            if d['k'] is not None:
+                clear(d)
+                d['k'] += 1
+                print(d)
+        "},
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let end = "\nspython: the item changed after the test that narrowed its type\n";
+    assert!(stderr.ends_with(end), "{stderr}");
+}
+
+#[test]
 fn an_item_of_a_union_that_a_call_assigns_after_the_test_stops() {
     let output = run(
         "an_item_of_a_union_that_a_call_assigns_after_the_test_stops",
