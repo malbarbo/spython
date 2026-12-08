@@ -954,6 +954,31 @@ fn the_hash_of_a_frozen_dataclass_has_a_frame() {
     );
 }
 
+/// The decorator keeps a `__hash__` of the body, which has no frame of the
+/// module `dataclasses` in the traceback.
+#[test]
+fn a_dataclass_keeps_the_hash_of_its_body() {
+    for (i, options) in ["", "(frozen=True)", "(eq=False)"].into_iter().enumerate() {
+        same_as_cpython(
+            &format!("a_dataclass_keeps_the_hash_of_its_body_{i}"),
+            &formatdoc! {"
+                from dataclasses import dataclass
+
+                @dataclass{options}
+                class A:
+                    n: int
+
+                    def __hash__(self) -> int:
+                        return 6 // self.n
+
+                a = A(2)
+                print(hash(a), {{a: 5}}[a], len({{a, a, A(3)}}))
+                print({{A(0): 1}})
+            "},
+        );
+    }
+}
+
 /// `unsafe_hash=True` gives a dataclass the `hash` of its fields, with
 /// `eq` or without it, and a subclass with `eq=False` keeps it.
 #[test]

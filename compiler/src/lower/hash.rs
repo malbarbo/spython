@@ -328,8 +328,9 @@ impl Lowering<'_, '_> {
         }
         let def = self.classes.borrow().get(owner).statement;
         let fields = self.hashed_fields(owner);
+        let source = self.hash_source(owner);
         // The `__hash__` that the module `dataclasses` writes has a frame.
-        let frame = self.is_dataclass(owner);
+        let frame = self.is_dataclass(owner) && matches!(source, Source::Fields(_));
         let site = if frame {
             self.dataclass_site(owner, "__hash__", 0)
         } else {
@@ -339,7 +340,7 @@ impl Lowering<'_, '_> {
             let field = u32::try_from(field).expect("fewer than 2^32 fields");
             self.own_field(owner, field)
         };
-        let hash = match self.hash_source(owner) {
+        let hash = match source {
             // `__hash__` gives an `int`, whose `hash` takes -1 to -2.
             Source::Method(func) => Expr::Hash(Box::new(
                 self.int_call(func, vec![param(0, Rep::Object(owner))]),
