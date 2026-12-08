@@ -1346,6 +1346,46 @@ fn dict_of_items_that_are_not_pairs_is_unsupported() {
     }
 }
 
+/// CPython takes an object with `keys` as a mapping.
+#[test]
+fn dict_of_an_object_with_keys_is_unsupported() {
+    for param in ["C", "Iterable[tuple[str, int]]"] {
+        let source = format!(
+            indoc! {"
+                from typing import Iterable, Iterator
+
+
+                class C:
+                    def __iter__(self) -> Iterator[tuple[str, int]]:
+                        return iter([('a', 1)])
+
+                    def keys(self) -> list[str]:
+                        return ['a']
+
+
+                def f(x: {}) -> None:
+                    print(dict(x))
+
+
+                f(C())
+            "},
+            param
+        );
+        assert_eq!(unsupported(&source), "a dict of an object with keys");
+    }
+    let source = indoc! {"
+        from typing import NamedTuple
+
+
+        class N(NamedTuple):
+            keys: tuple[str, int]
+
+
+        print(dict(N(('a', 1))))
+    "};
+    assert_eq!(unsupported(source), "a dict of an object with keys");
+}
+
 #[test]
 fn update_takes_a_dict_pairs_and_keywords() {
     same_as_cpython(

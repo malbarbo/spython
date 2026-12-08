@@ -1651,12 +1651,20 @@ impl<'a> Lowering<'a, '_> {
             return Ok((stmts, value));
         }
         let shape = expr_shape(self.model(), arg);
-        let classes = self.classes_in(shape.clone());
-        if classes
-            .iter()
-            .any(|&other| self.is_copy(other, "dict", "Dict"))
-        {
+        let classes = match value.rep() {
+            Rep::Object(class) => self.descendants(class),
+            _ => self.classes_in(shape.clone()),
+        };
+        let dict = |class: &ClassId| self.is_copy(*class, "dict", "Dict");
+        if classes.iter().any(dict) {
             return Err(unsupported(arg, "a dict of a mapping of this type"));
+        }
+        let mapping = |class: &ClassId| {
+            let classes = self.classes.borrow();
+            classes.get(*class).copy.is_none() && classes.may_have_attribute(*class, "keys")
+        };
+        if classes.iter().any(mapping) {
+            return Err(unsupported(arg, "a dict of an object with keys"));
         }
         if !shape
             .and_then(|shape| self.item_shape(shape))
