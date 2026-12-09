@@ -71,6 +71,39 @@ fn a_str_expression_as_a_statement_prints_nothing() {
 }
 
 #[test]
+fn a_literal_keeps_its_code_points_at_each_width() {
+    let many: String = (0..300).map(|i| format!("'w{i}', ")).collect();
+    same_as_cpython(
+        "a_literal_keeps_its_code_points_at_each_width",
+        &formatdoc! {"
+            from dataclasses import dataclass
+            from enum import Enum, StrEnum
+
+
+            class Cor(Enum):
+                AZUL = 'azul é'
+                VERDE = '绿 🌿'
+
+
+            class Tom(StrEnum):
+                CLARO = 'clàro'
+
+
+            @dataclass
+            class P:
+                nome: str = 'ÿ\\x00\\x7f\\x80'
+
+
+            textos = ['', 'a', 'é', 'ação', '\\xff', 'Ā', '中文', '🐍', 'x🐍é', {many}]
+            print(textos[:9], [len(t) for t in textos[:9]], len(textos), textos[-1])
+            print([ord(c) for c in ''.join(textos[:9])])
+            print(Cor.AZUL.value, Cor.VERDE.value, Tom.CLARO, Tom.CLARO == 'clàro', P())
+            print('é' == textos[2], 'w299' in textos, 'ação'[1:])
+        "},
+    );
+}
+
+#[test]
 fn a_str_with_the_replacement_character_prints_it() {
     same_as_cpython(
         "a_str_with_the_replacement_character_prints_it",

@@ -26,7 +26,7 @@ use crate::ir::{
 use array::ArrayRepr;
 use float::FloatRepr;
 use int::IntRepr;
-use str::StrRepr;
+use str::{StrRepr, Text};
 pub(super) use uniform::UNIFORM;
 use uniform::UniformRepr;
 
@@ -551,24 +551,19 @@ impl Reprs {
         global
     }
 
-    /// Adds the global of each `str` of `literal` to `texts`, in the order
-    /// of the items of a tuple, and makes the box of each boxed literal.
-    fn literal_texts(
-        &mut self,
-        m: &mut ModuleState,
-        literal: &Literal,
-        texts: &mut Vec<GlobalIdx>,
-    ) {
+    /// Adds each `str` of `literal` to `texts`, in the order of the items of
+    /// a tuple, and makes the box of each boxed literal.
+    fn literal_texts(&mut self, m: &mut ModuleState, literal: &Literal, texts: &mut Vec<Text>) {
         match literal {
-            Literal::Str(text) => texts.push(self.str.literal_global(m, text)),
-            Literal::Own(text) => texts.push(self.str.own_global(m, text)),
+            Literal::Str(text) => texts.push(self.str.literal_text(m, text)),
+            Literal::Own(text) => texts.push(self.str.own_text(m, text)),
             Literal::Tuple(_, items) => {
                 for item in items {
                     self.literal_texts(m, item, texts);
                 }
             }
             Literal::Boxed(literal) => self.uniform.prepare_box(m, literal.rep()),
-            Literal::Unset(Rep::Str) => texts.push(self.str.literal_global(m, "")),
+            Literal::Unset(Rep::Str) => texts.push(self.str.literal_text(m, "")),
             Literal::Int(_)
             | Literal::Float(_)
             | Literal::Bool(_)
@@ -578,13 +573,13 @@ impl Reprs {
     }
 
     /// Pushes a new object of `class` with the values of `fields`, whose
-    /// `str`s are in the globals of `texts`, in order.
+    /// `str`s are in `texts`, in order.
     fn object_literal(
         &self,
         ins: &mut Ins,
         class: ClassId,
         fields: &[Literal],
-        texts: &mut impl Iterator<Item = GlobalIdx>,
+        texts: &mut impl Iterator<Item = Text>,
     ) {
         self.header(ins, Some(class));
         for field in fields {
@@ -593,14 +588,9 @@ impl Reprs {
         ins.struct_new(self.layout.exact(class));
     }
 
-    /// Pushes the value of `literal`, whose `str`s are in the globals of
-    /// `texts`, in order.
-    fn literal(
-        &self,
-        ins: &mut Ins,
-        literal: &Literal,
-        texts: &mut impl Iterator<Item = GlobalIdx>,
-    ) {
+    /// Pushes the value of `literal`, whose `str`s are in `texts`, in
+    /// order.
+    fn literal(&self, ins: &mut Ins, literal: &Literal, texts: &mut impl Iterator<Item = Text>) {
         match literal {
             Literal::Int(value) => self.int.init_literal(ins, *value),
             Literal::ClassId { class, last } => {
@@ -614,8 +604,8 @@ impl Reprs {
                 ins.i32_const(i32::from(*value));
             }
             Literal::Str(_) | Literal::Own(_) => {
-                let text = texts.next().expect("the global of the text");
-                ins.global_get(text).ref_as_non_null();
+                let text = texts.next().expect("the text");
+                self.str.push_text(ins, text);
             }
             Literal::Tuple(tuple, items) => self.object_literal(ins, *tuple, items, texts),
             Literal::Boxed(literal) => match **literal {
@@ -641,8 +631,8 @@ impl Reprs {
                     ins.i32_const(0);
                 }
                 Rep::Str => {
-                    let text = texts.next().expect("the global of the text");
-                    ins.global_get(text).ref_as_non_null();
+                    let text = texts.next().expect("the text");
+                    self.str.push_text(ins, text);
                 }
                 Rep::Uniform => {
                     ins.ref_null(uniform::EQ);
@@ -1219,9 +1209,11 @@ impl Reprs {
     }
 
     /// Adds what the module needs once the program is emitted, with the
-    /// text of the frame of each site.
-    pub fn finish(&mut self, m: &mut ModuleState, sites: &[SiteFrame]) {
+    /// text of the frame of each site. Returns the function that builds the
+    /// `str` literals, which `_start` calls before any other code.
+    pub fn finish(&mut self, m: &mut ModuleState, sites: &[SiteFrame]) -> Option<FuncIdx> {
         self.exc.finish(m, &self.str, sites);
+        self.str.literals(m)
     }
 
     /// The type of a local that holds a value of `rep`, and `None` for a

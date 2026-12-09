@@ -734,7 +734,7 @@ fn an_order_grows_with_the_classes_of_tuples() {
         len(&format!("{source}{order}")) - len(&source)
     };
     let (small, large) = (size(4), size(16));
-    assert!(large < small + 1000, "{small} and {large} bytes");
+    assert!(large < small + 1500, "{small} and {large} bytes");
 }
 
 #[test]

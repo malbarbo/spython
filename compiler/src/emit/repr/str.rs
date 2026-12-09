@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use wasm_encoder::{BlockType, ConstExpr, MemArg, MemArgTarget, StorageType, ValType};
 
-use crate::emit::module::{DataIdx, FuncIdx, FuncState, GlobalIdx, ModuleState, TypeIdx};
+use crate::emit::module::{DataIdx, FuncIdx, FuncState, GlobalIdx, Ins, ModuleState, TypeIdx};
 use crate::emit::runtime::host::{self, Host};
 
 /// The most code points in a `str`, the longest array that an `i32`
@@ -49,8 +49,8 @@ pub(in crate::emit) enum StrRepr {
         from_scratch: Option<FuncIdx>,
         /// The address of the scratch area of the host.
         scratch: i32,
-        /// The global that holds each literal, by its text.
-        literals: HashMap<String, GlobalIdx>,
+        /// The `str` literals of the program and of the runtime.
+        literals: Literals,
         /// `(func (param (ref $Str) i32 i32) (result (ref $Str)))`, which
         /// gives the slice between the two indices, as `s[start:stop]`. The
         /// module gets it at the first use.
@@ -96,7 +96,7 @@ impl StrRepr {
             ascii: add_ascii(m, array, bytes),
             from_scratch: None,
             scratch: host.scratch,
-            literals: HashMap::new(),
+            literals: Literals::default(),
             slice: None,
             captured: host
                 .capture
@@ -119,32 +119,56 @@ impl StrRepr {
 
     /// Pushes the literal `s`.
     pub fn literal(&mut self, m: &mut ModuleState, f: &mut FuncState, s: &str) {
-        let global = self.literal_global(m, s);
-        f.ins().global_get(global).ref_as_non_null();
+        let text = self.literal_text(m, s);
+        self.push_text(&mut f.ins(), text);
     }
 
-    /// The global that holds the literal `s`. Each literal is built once,
-    /// by `_start` before the program runs.
-    pub fn literal_global(&mut self, m: &mut ModuleState, s: &str) -> GlobalIdx {
+    /// The literal `s`. Each literal is built once, by `_start` before the
+    /// program runs.
+    pub fn literal_text(&mut self, m: &mut ModuleState, s: &str) -> Text {
         match self {
             StrRepr::Ucs4 {
                 array, literals, ..
-            } => {
-                let array = *array;
-                *literals
-                    .entry(s.to_owned())
-                    .or_insert_with(|| new_global(m, array, s))
-            }
+            } => Text::Literal(literals.add(m, *array, s)),
         }
     }
 
-    /// A new global that holds the `str` of a member of a `StrEnum`, with
-    /// the text `s`.
-    pub fn own_global(&mut self, m: &mut ModuleState, s: &str) -> GlobalIdx {
+    /// The `str` of a member of a `StrEnum`, with the text `s`, in a new
+    /// global.
+    pub fn own_text(&mut self, m: &mut ModuleState, s: &str) -> Text {
         match self {
-            StrRepr::Ucs4 { own, .. } => {
-                new_global(m, own.expect("the type of the str of a member"), s)
+            StrRepr::Ucs4 { own, .. } => Text::Own(new_global(
+                m,
+                own.expect("the type of the str of a member"),
+                s,
+            )),
+        }
+    }
+
+    /// Pushes `text`.
+    pub fn push_text(&self, ins: &mut Ins, text: Text) {
+        match (self, text) {
+            (StrRepr::Ucs4 { literals, .. }, Text::Literal(index)) => {
+                let (array, global) = literals.array.expect("the array of the literals");
+                ins.global_get(global).i32_const(index).array_get(array);
             }
+            (StrRepr::Ucs4 { .. }, Text::Own(global)) => {
+                ins.global_get(global);
+            }
+        }
+        ins.ref_as_non_null();
+    }
+
+    /// The function that builds the literals, which `_start` calls before
+    /// any other code. A module without a literal has no such function.
+    pub fn literals(&mut self, m: &mut ModuleState) -> Option<FuncIdx> {
+        match self {
+            StrRepr::Ucs4 {
+                array,
+                bytes,
+                literals,
+                ..
+            } => literals.build(m, *array, *bytes),
         }
     }
 
@@ -383,6 +407,189 @@ impl StrRepr {
                 f.ins().call(*write);
             }
         }
+    }
+}
+
+/// A `str` that `_start` builds before the program.
+#[derive(Clone, Copy)]
+pub(in crate::emit) enum Text {
+    /// The literal at this index of the array of the literals.
+    Literal(i32),
+    /// The `str` of a member of a `StrEnum`, in this global.
+    Own(GlobalIdx),
+}
+
+/// The `str` literals of a module, which a loop builds before the program
+/// into an array in a global. The literals go into three data segments,
+/// and a literal whose code points are all below 256 takes one byte for
+/// each of them.
+#[derive(Default)]
+pub(in crate::emit) struct Literals {
+    /// The index of each literal in the array, by its text.
+    index: HashMap<String, i32>,
+    /// The length of each literal, in the order of the array, or its
+    /// bitwise not when its code points are in `wide`.
+    lengths: Vec<i32>,
+    /// The code points of the literals below 256, one byte each.
+    narrow: Vec<u8>,
+    /// The code points of the other literals, four bytes each.
+    wide: Vec<u8>,
+    /// The type of the array and the global that holds it, which the
+    /// module gets with the first literal.
+    array: Option<(TypeIdx, GlobalIdx)>,
+    /// Whether the module has the function that builds the literals, after
+    /// which no literal can come.
+    built: bool,
+}
+
+impl Literals {
+    /// The index of the literal `s`, where `str` is the type of a `str`.
+    fn add(&mut self, m: &mut ModuleState, str: TypeIdx, s: &str) -> i32 {
+        if let Some(&index) = self.index.get(s) {
+            return index;
+        }
+        assert!(!self.built, "a literal after the function that builds them");
+        self.array.get_or_insert_with(|| {
+            let array = m.array_type(StorageType::Val(str.ref_to(true)), true);
+            (
+                array,
+                m.global(array.ref_to(true), &ConstExpr::ref_null(array.heap_type())),
+            )
+        });
+        let len = i32::try_from(s.chars().count()).expect("a literal shorter than 2^31");
+        if s.chars().all(|c| u32::from(c) < 256) {
+            self.narrow.extend(s.chars().map(|c| u32::from(c) as u8));
+            self.lengths.push(len);
+        } else {
+            self.wide.extend(encode(s));
+            self.lengths.push(!len);
+        }
+        let index = i32::try_from(self.index.len()).expect("fewer than 2^31 literals");
+        self.index.insert(s.to_owned(), index);
+        index
+    }
+
+    /// Defines the function that builds the literals, as [`StrRepr::literals`]
+    /// says. `str` is the type of a `str`, and `bytes` is `(array i8)`.
+    fn build(&mut self, m: &mut ModuleState, str: TypeIdx, bytes: TypeIdx) -> Option<FuncIdx> {
+        self.built = true;
+        let (array, global) = self.array?;
+        let count = i32::try_from(self.lengths.len()).expect("fewer than 2^31 literals");
+        let narrow_len = i32::try_from(self.narrow.len()).expect("fewer than 2^31 bytes");
+        let wide_len = i32::try_from(self.wide.len() / 4).expect("fewer than 2^31 code points");
+        let lengths = m.passive_data(
+            self.lengths
+                .iter()
+                .flat_map(|len| len.to_le_bytes())
+                .collect(),
+        );
+        let narrow = m.passive_data(std::mem::take(&mut self.narrow));
+        let wide = m.passive_data(std::mem::take(&mut self.wide));
+
+        let mut f = FuncState::new(0);
+        let table = f.local(str.ref_to(true));
+        let narrow_texts = f.local(bytes.ref_to(true));
+        let wide_texts = f.local(str.ref_to(true));
+        let s = f.local(str.ref_to(true));
+        let (i, j, len) = (
+            f.local(ValType::I32),
+            f.local(ValType::I32),
+            f.local(ValType::I32),
+        );
+        let (at_narrow, at_wide) = (f.local(ValType::I32), f.local(ValType::I32));
+        f.ins()
+            .i32_const(0)
+            .i32_const(count)
+            .array_new_data(str, lengths)
+            .local_set(table)
+            .i32_const(0)
+            .i32_const(narrow_len)
+            .array_new_data(bytes, narrow)
+            .local_set(narrow_texts)
+            .i32_const(0)
+            .i32_const(wide_len)
+            .array_new_data(str, wide)
+            .local_set(wide_texts)
+            .i32_const(count)
+            .array_new_default(array)
+            .global_set(global);
+        let exit = f.block(BlockType::Empty);
+        let again = f.loop_(BlockType::Empty);
+        f.ins().local_get(i).i32_const(count).i32_ge_u();
+        f.br_if(exit);
+        f.ins()
+            .local_get(table)
+            .local_get(i)
+            .array_get(str)
+            .local_tee(len)
+            .i32_const(0)
+            .i32_lt_s();
+        f.if_(BlockType::Empty);
+        // The code points are in `wide`.
+        f.ins()
+            .local_get(len)
+            .i32_const(-1)
+            .i32_xor()
+            .local_tee(len)
+            .array_new_default(str)
+            .local_tee(s)
+            .i32_const(0)
+            .local_get(wide_texts)
+            .local_get(at_wide)
+            .local_get(len)
+            .array_copy(str, str)
+            .local_get(at_wide)
+            .local_get(len)
+            .i32_add()
+            .local_set(at_wide);
+        f.else_();
+        f.ins()
+            .local_get(len)
+            .array_new_default(str)
+            .local_set(s)
+            .i32_const(0)
+            .local_set(j);
+        let widened = f.block(BlockType::Empty);
+        let widen = f.loop_(BlockType::Empty);
+        f.ins().local_get(j).local_get(len).i32_ge_u();
+        f.br_if(widened);
+        f.ins()
+            .local_get(s)
+            .local_get(j)
+            .local_get(narrow_texts)
+            .local_get(at_narrow)
+            .local_get(j)
+            .i32_add()
+            .array_get_u(bytes)
+            .array_set(str)
+            .local_get(j)
+            .i32_const(1)
+            .i32_add()
+            .local_set(j);
+        f.br(widen);
+        f.end();
+        f.end();
+        f.ins()
+            .local_get(at_narrow)
+            .local_get(len)
+            .i32_add()
+            .local_set(at_narrow);
+        f.end();
+        f.ins()
+            .global_get(global)
+            .local_get(i)
+            .local_get(s)
+            .array_set(array)
+            .local_get(i)
+            .i32_const(1)
+            .i32_add()
+            .local_set(i);
+        f.br(again);
+        f.end();
+        f.end();
+        f.ins().data_drop(lengths).data_drop(narrow).data_drop(wide);
+        let ty = m.func_type(&[], &[]);
+        Some(m.add_func(ty, f.finish()))
     }
 }
 

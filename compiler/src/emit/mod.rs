@@ -19,7 +19,7 @@ use crate::ir::{
     Tolerance, Undefined, ValueKind, Var, VarId,
 };
 use generator::Generator;
-use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Label, LocalIdx, ModuleState, TypeIdx};
+use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Ins, Label, LocalIdx, ModuleState, TypeIdx};
 use repr::{OpenTry, Reprs, Types};
 use runtime::exc::{CAUGHT, STRUCT};
 use runtime::host::Host;
@@ -247,8 +247,12 @@ pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
             e.func(FuncId::new(i), func);
         }
     }
-    e.reprs.finish(&mut e.m, &program.sites);
-    let init = e.m.take_init();
+    let literals = e.reprs.finish(&mut e.m, &program.sites);
+    let mut init = Vec::new();
+    if let Some(literals) = literals {
+        Ins::new(&mut init).call(literals);
+    }
+    init.extend(e.m.take_init());
     e.m.define_frame(start, f, &init);
     e.m.export_func("_start", start);
     e.m.finish(start)
