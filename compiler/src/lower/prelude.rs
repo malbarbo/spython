@@ -1632,14 +1632,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 value,
                 site: self.site(call.range()),
             }),
-            "i64_shr_u" | "i64_rotl" => {
-                let op = if name == "i64_shr_u" {
-                    MachineOp::ShrU
-                } else {
-                    MachineOp::Rotl
-                };
+            "i64_shr_u" => {
                 let (value, count) = arg().zip(arg()).expect("a shift has two arguments");
-                return machine(call, op, *value, *count);
+                return machine(call, MachineOp::ShrU, *value, *count);
+            }
+            "i64_rotl" => {
+                let (value, count) = arg().zip(arg()).expect("a rotation has two arguments");
+                return machine(call, MachineOp::Rotl, *value, *count);
             }
             "plain" => arg().map(Expr::Plain),
             "unset" => self
