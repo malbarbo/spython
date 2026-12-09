@@ -30,7 +30,7 @@ pub(super) fn is_library(module: &str) -> bool {
 }
 
 /// The names of `typing` that the program reads in an annotation alone.
-const ANNOTATION_NAMES: [&str; 24] = [
+const ANNOTATION_NAMES: [&str; 25] = [
     "Callable",
     "ClassVar",
     "Dict",
@@ -42,6 +42,7 @@ const ANNOTATION_NAMES: [&str; 24] = [
     "KeysView",
     "List",
     "Literal",
+    "LiteralString",
     "Mapping",
     "Never",
     "NoReturn",

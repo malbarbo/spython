@@ -638,3 +638,22 @@ fn an_annotation_in_a_function_before_its_type() {
         "},
     );
 }
+
+#[test]
+fn a_literal_string_is_a_str() {
+    same_as_cpython(
+        "a_literal_string_is_a_str",
+        indoc! {"
+            from typing import LiteralString
+
+
+            def tag(s: LiteralString) -> LiteralString:
+                return s + '!'
+
+
+            X: LiteralString = 'abc'
+            xs: list[LiteralString] = ['a', 'b']
+            print(tag('x'), X, xs, tag(X).upper(), '|'.join(xs))
+        "},
+    );
+}
