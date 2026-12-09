@@ -632,9 +632,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
         };
         let class = self.prelude_class_named("exceptions", "ImportError");
-        let error = self.exception_object(class, Some(text), site);
-        let mut stmts = Vec::new();
-        let error = self.hold(&mut stmts, error);
         // The traceback of CPython imports the module again to find the
         // suggestion in its top package, which runs the code of a module
         // that raised. The program does not run it, and suggests no name.
@@ -643,17 +640,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .map(|module| (self.module_load(module).state, State::Failed as i32))
             .collect();
         let searched = self.module_unit(top.unwrap_or(module));
-        if let Some(hint) = self.import_hint(searched, name, failed) {
-            stmts.push(Stmt::SetHint {
-                exception: read(error),
-                hint,
-            });
-        }
-        stmts.push(Stmt::Raise {
-            value: read(error),
-            site,
-        });
-        Ok(stmts)
+        let hint = self.import_hint(searched, name, failed);
+        Ok(self.raise_hinted(class, text, hint, site))
     }
 
     /// Loads the packages that `module` is in and then `module`, in an

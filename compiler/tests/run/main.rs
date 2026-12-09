@@ -14,6 +14,7 @@ use ruff_db::diagnostic::Severity;
 use ruff_db::files::File;
 use ty_python_semantic::Db;
 
+mod attribute_error;
 mod classes;
 mod closures;
 mod comprehensions;

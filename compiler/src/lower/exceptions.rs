@@ -879,6 +879,31 @@ impl<'a> Lowering<'a, '_> {
         Stmt::Raise { value, site }
     }
 
+    /// [`Self::raise_object`] with `text`, where the traceback adds `hint`,
+    /// as [`Hinted::hint`] holds it, to the text.
+    pub(super) fn raise_hinted(
+        &self,
+        object: ClassId,
+        text: Expr,
+        hint: Option<Expr>,
+        site: Site,
+    ) -> Vec<Stmt> {
+        let Some(hint) = hint else {
+            return vec![self.raise_object(object, Some(text), site)];
+        };
+        let mut stmts = Vec::new();
+        let error = self.hold(&mut stmts, self.exception_object(object, Some(text), site));
+        stmts.push(Stmt::SetHint {
+            exception: read(error),
+            hint,
+        });
+        stmts.push(Stmt::Raise {
+            value: read(error),
+            site,
+        });
+        stmts
+    }
+
     /// A new exception of `object`, a class of `exceptions.py`, with `arg`
     /// as the text of its argument or without an argument, for the
     /// `raise` at `site`.

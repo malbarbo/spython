@@ -19,6 +19,9 @@ pub(super) struct Base<'f> {
     /// The fields that the `__init__` of the base assigns, which are the
     /// first fields of the subclass.
     pub fields: &'f [&'f str],
+    /// The fields whose name is also an attribute that the class always
+    /// has, which a read of the field without a value gives.
+    pub given: &'f [&'f str],
     /// `true` when the `__init__` of the base lets `self` escape, where a
     /// method of the subclass may read a field of the subclass.
     pub escapes: bool,
@@ -55,7 +58,9 @@ pub(super) type Setters<'s, 'a> = &'s dyn Fn(&str) -> Option<Setter<'a>>;
 
 /// What `init` does with `fields`, as [`Init`] says. `self` escapes in an
 /// argument, in an assignment to another variable or field, in `super()`,
-/// and in any use other than the read or the assignment of a field.
+/// and in any use other than the read or the assignment of a field. It also
+/// escapes in a read that may raise `AttributeError`, whose traceback looks
+/// at the fields with a value.
 /// `super().__init__(...)` as a statement assigns the fields of `base`, and
 /// lets `self` escape when the `__init__` of the base does. An assignment
 /// to a `property` on `self` runs the code of the setter that `setters`
@@ -66,7 +71,7 @@ pub(super) fn check_init<'a>(
     base: Base<'a>,
     setters: Setters<'_, 'a>,
 ) -> Result<Init, Error> {
-    let check = Check::new(init, fields, Some((base, setters)));
+    let check = Check::new(init, (fields, base.given), Some((base, setters)));
     let after = check.body(&init.body, Some(HashSet::new()))?;
     check.all_assigned(after.as_ref());
     let unset = check.unset.borrow();
@@ -88,7 +93,7 @@ pub(super) fn check_enum_init<'a>(
     init: &'a ast::StmtFunctionDef,
     fields: &'a [&'a str],
 ) -> Result<Vec<String>, Error> {
-    let check = Check::new(init, fields, None);
+    let check = Check::new(init, (fields, &[]), None);
     let after = check.body(&init.body, Some(HashSet::from(["name", "value"])))?;
     check.all_assigned(after.as_ref());
     let unset = check.unset.borrow();
@@ -107,7 +112,7 @@ pub(super) fn check_post_init<'a>(
     fields: &'a [&'a str],
     unset: &[&str],
 ) -> Result<Vec<String>, Error> {
-    let check = Check::new(post_init, fields, None);
+    let check = Check::new(post_init, (fields, &[]), None);
     let assigned = (fields.iter())
         .filter(|field| !unset.contains(field))
         .copied()
@@ -122,7 +127,8 @@ pub(super) fn check_post_init<'a>(
 }
 
 /// Returns `true` if `setter` may run in the place of the setter of
-/// `call`, a call in an `__init__` with `fields`, `false` otherwise. The
+/// `call`, a call in an `__init__` with `fields`, where the class always
+/// has an attribute for each name of `given`, `false` otherwise. The
 /// `__init__` leaves `unset` without a value where a read may see them,
 /// and lets `self` escape when `escapes`. The setter has to read no field
 /// that the `__init__` takes to have a value, let `self` escape only where
@@ -131,12 +137,12 @@ pub(super) fn check_post_init<'a>(
 pub(super) fn may_override(
     setter: &ast::StmtFunctionDef,
     call: &SetterCall,
-    fields: &[&str],
+    (fields, given): (&[&str], &[&str]),
     unset: &[String],
     escapes: bool,
 ) -> Result<bool, Error> {
     let before: HashSet<&str> = (call.before.iter()).map(String::as_str).collect();
-    let check = Check::new(setter, fields, None);
+    let check = Check::new(setter, (fields, given), None);
     let after = check.setter_body(setter, before.clone())?;
     let optional = |field: &&str| unset.iter().any(|name| name == field);
     let reads = check.unset.borrow().iter().all(optional);
@@ -151,6 +157,8 @@ struct Check<'s, 'a> {
     /// The name of the first parameter of the method.
     receiver: &'a str,
     fields: &'a [&'a str],
+    /// The fields of [`Base::given`].
+    given: &'a [&'a str],
     /// The base and the setters of `__init__`, and `None` in the code of a
     /// setter, where `super()` and an assignment to a `property` let
     /// `self` escape.
@@ -173,7 +181,7 @@ type Assigned<'a> = Option<HashSet<&'a str>>;
 impl<'s, 'a> Check<'s, 'a> {
     fn new(
         method: &'a ast::StmtFunctionDef,
-        fields: &'a [&'a str],
+        (fields, given): (&'a [&'a str], &'a [&'a str]),
         init: Option<(Base<'a>, Setters<'s, 'a>)>,
     ) -> Self {
         let receiver = (params_of(method).next())
@@ -183,6 +191,7 @@ impl<'s, 'a> Check<'s, 'a> {
         Check {
             receiver,
             fields,
+            given,
             init,
             escaped: Cell::new(false),
             unset: RefCell::new(HashSet::new()),
@@ -407,7 +416,7 @@ impl<'s, 'a> Check<'s, 'a> {
         (path, setter): Setter<'a>,
         assigned: HashSet<&'a str>,
     ) -> Result<Assigned<'a>, Error> {
-        let check = Check::new(setter, self.fields, None);
+        let check = Check::new(setter, (self.fields, self.given), None);
         let after = (check.setter_body(setter, assigned)).map_err(|error| error.in_file(path))?;
         if check.escaped.get() {
             self.escaped.set(true);
@@ -492,8 +501,12 @@ impl<'a> Visitor<'a> for Reads<'_, '_, 'a> {
         }
         match expr {
             ast::Expr::Attribute(_) if let Some(field) = self.check.field_of(expr) => {
-                if !self.assigned.contains(field) {
-                    self.check.unset.borrow_mut().insert(field);
+                if self.assigned.contains(field) {
+                    return;
+                }
+                self.check.unset.borrow_mut().insert(field);
+                if !self.check.given.contains(&field) {
+                    self.check.escapes(self.assigned);
                 }
             }
             // `super()` reads `self` without its name.

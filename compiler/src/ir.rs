@@ -405,7 +405,7 @@ impl Func {
 
 /// A variable that the code of a value captures from the function around
 /// it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Capture {
     pub rep: Rep,
     /// `true` when the value holds the cell of the variable, and `false`

@@ -1,8 +1,9 @@
 //! The `NameError` and the `UnboundLocalError` of a name without a value,
-//! and the errors of a name that a module lacks, with the suggestion of
-//! CPython.
+//! and the errors of a name that a module, a class or an object lacks, with
+//! the suggestion of CPython.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 
 use ruff_python_ast as ast;
 use ruff_python_ast::visitor::{Visitor, walk_stmt};
@@ -10,8 +11,8 @@ use ruff_text_size::{Ranged, TextRange};
 use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::call::is_builtins;
-use super::class::param;
-use super::{Lowering, Scope, Unit, read, unsupported};
+use super::class::{Holder, Listed, param};
+use super::{ClassValue, Lowering, Scope, Unit, read, unsupported};
 use crate::Error;
 use crate::cpython::{Class, names, suggest};
 use crate::ir::{
@@ -379,30 +380,157 @@ impl<'a> Lowering<'a, '_> {
                 self.vars.borrow_mut().get_mut(*id).flagged = true;
             }
         }
-        let mut steps = Vec::new();
-        if always.len() + globals.len() >= suggest::MAX_CANDIDATE_ITEMS {
-            let max = suggest::MAX_CANDIDATE_ITEMS - always.len();
-            steps.push(Step::Limit {
-                max: i32::try_from(max).expect("a small limit"),
-                module: None,
-                tests: (globals.iter())
-                    .map(|(binding, _)| Test::Binding(*binding))
-                    .collect(),
-            });
-        }
         let always = (always.into_iter()).map(|global| (Test::Always, global.to_owned()));
         let globals = (globals.into_iter()).map(|(binding, name)| (Test::Binding(binding), name));
-        let mut near: Vec<_> = (always.chain(globals))
-            .filter_map(|(test, candidate)| Some((distance(name, &candidate)?, candidate, test)))
-            .collect();
-        near.sort_by(|(a, x, _), (b, y, _)| (a, x).cmp(&(b, y)));
-        for (_, candidate, test) in near {
-            if found(&steps) {
-                break;
-            }
-            steps.push(Step::first(test, candidate));
+        near_steps(name, always.chain(globals).collect())
+    }
+
+    /// The hint of the `AttributeError` of `name`, an attribute that `class`
+    /// itself lacks.
+    pub(super) fn class_hint(&self, class: ClassId, name: &str) -> Option<Expr> {
+        if self.in_doctest() {
+            return None;
         }
-        steps
+        let listed = self.classes.borrow().listed(class, false);
+        let suggestion = Suggestion {
+            steps: listed_steps(class, &listed, name, name.starts_with('_')),
+            suggested: "'?".to_owned(),
+            otherwise: String::new(),
+        };
+        let hint = self.hint(suggestion, Vec::new());
+        hint.map(|hint| hint.value(Vec::new()))
+    }
+
+    /// The hint of the `AttributeError` of `attr`, an attribute that the
+    /// object in `held`, of `class`, lacks. CPython suggests a name with `_`
+    /// for a name without it only when the `self` of the frame is the
+    /// object.
+    pub(super) fn object_hint(
+        &self,
+        attr: &ast::ExprAttribute,
+        held: (Place, Rep),
+        class: ClassId,
+    ) -> Result<Option<Expr>, Error> {
+        if self.in_doctest() {
+            return Ok(None);
+        }
+        let name = self.attr_name(attr);
+        let key = (class, name.to_owned());
+        let known = self.object_steps.borrow().get(&key).cloned();
+        let steps = known.unwrap_or_else(|| {
+            let listed = |all| self.object_steps_of(class, name, all);
+            let all = listed(true);
+            let public = match name.starts_with('_') {
+                true => all.clone(),
+                false => listed(false),
+            };
+            let steps = Rc::new(Searches { public, all });
+            (self.object_steps.borrow_mut()).insert(key, Rc::clone(&steps));
+            steps
+        });
+        let Searches { public, all } = &*steps;
+        let mut scope = self.scope.borrow_mut();
+        let mut frame = Frame {
+            scope: scope.as_mut(),
+            range: attr.range(),
+            captured: Vec::new(),
+            captures: Vec::new(),
+        };
+        // The tests of the steps read the first capture.
+        frame.capture(Captured::Value(read(held)), held.1);
+        let steps = if public == all {
+            all.clone()
+        } else {
+            match self.frame_self(&mut frame, attr, class)? {
+                None => public.clone(),
+                Some(Test::Always) => all.clone(),
+                Some(test) => (std::iter::once(Step::When(test, all.clone())))
+                    .chain(public.iter().cloned())
+                    .collect(),
+            }
+        };
+        let Frame {
+            captured, captures, ..
+        } = frame;
+        drop(scope);
+        let suggestion = Suggestion {
+            steps,
+            suggested: "'?".to_owned(),
+            otherwise: String::new(),
+        };
+        let hint = self.hint(suggestion, captures);
+        Ok(hint.map(|hint| hint.value(captured)))
+    }
+
+    /// The search of the name that CPython suggests for `name`, an attribute
+    /// that an object of `class` lacks, among the names with `_` too when
+    /// `all` is `true`. The classes whose objects have the same search share
+    /// it, and the one of the most classes comes last, without a test.
+    fn object_steps_of(&self, class: ClassId, name: &str, all: bool) -> Vec<Step> {
+        let classes = self.classes.borrow();
+        let mut searches: Vec<(Vec<Step>, Vec<ClassId>)> = Vec::new();
+        let mut places = HashMap::new();
+        for object in classes.descendants(class) {
+            let listed = classes.listed(object, true);
+            // An object that always has the attribute raises no error.
+            if matches!(listed.get(name), Some(None)) {
+                continue;
+            }
+            let steps = listed_steps(class, &listed, name, all);
+            let place = *places.entry(steps.clone()).or_insert(searches.len());
+            match searches.get_mut(place) {
+                Some((_, objects)) => objects.push(object),
+                None => searches.push((steps, vec![object])),
+            }
+        }
+        searches.sort_by_key(|(_, objects)| objects.len());
+        let (last, _) = searches.pop().unwrap_or_default();
+        (searches.into_iter())
+            .map(|(steps, objects)| Step::When(Test::Exact { class, objects }, steps))
+            .chain(last)
+            .collect()
+    }
+
+    /// How the function of a hint finds whether the `self` of `frame` is the
+    /// object of `attr`, of `class`, which its first capture holds. `None`
+    /// tells that it is another value.
+    fn frame_self(
+        &self,
+        frame: &mut Frame,
+        attr: &ast::ExprAttribute,
+        class: ClassId,
+    ) -> Result<Option<Test>, Error> {
+        let Some(scope) = frame.scope.as_ref() else {
+            return Ok(None);
+        };
+        if scope.class.is_some() {
+            let bound = scope
+                .namespace
+                .iter()
+                .rev()
+                .find(|name| name.name == "self");
+            return match bound.map(|bound| bound.value) {
+                None | Some(ClassValue::Missing) => Ok(None),
+                Some(_) => Err(unsupported(attr, "a name self in the body of a class")),
+            };
+        }
+        let Some((binding, Rep::Object(own))) = scope.self_var() else {
+            return Ok(None);
+        };
+        let related = {
+            let classes = self.classes.borrow();
+            classes.chain(own).any(|base| base == class)
+                || classes.chain(class).any(|base| base == own)
+        };
+        if !related {
+            return Ok(None);
+        }
+        let reads_self = (attr.value.as_name_expr()).is_some_and(|name| name.id == "self");
+        if reads_self && !scope.assigns_self && matches!(binding, Binding::Local(_)) {
+            return Ok(Some(Test::Always));
+        }
+        let index = frame.self_value(binding, Rep::Object(own));
+        Ok(Some(Test::Same { index, own, class }))
     }
 
     /// The hint of `suggestion`, whose tests read `captures`.
@@ -431,26 +559,25 @@ impl<'a> Lowering<'a, '_> {
             let call = self.generated(vec![Rep::Func(ty)], Rep::Str, body);
             self.hint_call.set(Some((ty, call)));
         }
-        let shared = captures.is_empty();
-        let known = (shared.then(|| self.suggestions.borrow().get(&suggestion).copied())).flatten();
+        let key = (suggestion, captures);
+        let known = self.suggestions.borrow().get(&key).copied();
         let func = known.unwrap_or_else(|| {
             let code = self.reserve_quiet(Vec::new(), Rep::Str);
             let func = Func {
                 value: Some(ty),
-                captures,
-                ..self.func_of_sig(code, false, &[Rep::Int], suggestion.body())
+                captures: key.1.clone(),
+                ..self.func_of_sig(code, false, &[Rep::Int], key.0.body())
             };
             self.lowered.borrow_mut().insert(code.index(), func);
-            if shared {
-                self.suggestions.borrow_mut().insert(suggestion, code);
-            }
+            self.suggestions.borrow_mut().insert(key, code);
             code
         });
         Some(Hint::Func(func, ty))
     }
 
     /// The code of `body`, the body of a function, after which the function
-    /// may run more code of its own when the code raises a `NameError`: the
+    /// may run more code of its own when the code raises a `NameError` or an
+    /// `AttributeError`: the
     /// code around a `finally`, the body of a `try` that may catch the
     /// exception or of a `with`, and a handler whose name loses its value
     /// at its end.
@@ -503,8 +630,8 @@ impl<'a> Lowering<'a, '_> {
         ranges.found
     }
 
-    /// Returns `true` if an `except` of `type_` may catch a `NameError`,
-    /// `false` otherwise.
+    /// Returns `true` if an `except` of `type_` may catch a `NameError` or an
+    /// `AttributeError`, `false` otherwise.
     fn catches_name_error(&self, type_: Option<&ast::Expr>) -> bool {
         match type_ {
             None => true,
@@ -516,7 +643,7 @@ impl<'a> Lowering<'a, '_> {
                     is_builtins(self.model().db(), class.file)
                         && matches!(
                             class.name.as_str(),
-                            "NameError" | "Exception" | "BaseException"
+                            "NameError" | "AttributeError" | "Exception" | "BaseException"
                         )
                 }
                 _ => true,
@@ -563,7 +690,7 @@ impl Hint {
 }
 
 /// How the function of a hint finds whether a name has a value.
-#[derive(PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 enum Test {
     /// The name has a value.
     Always,
@@ -580,6 +707,42 @@ enum Test {
         class: ClassId,
         objects: Vec<(ClassId, Option<u32>, Vec<VarId>)>,
     },
+    /// The object of the first capture, of `class`, or its class holds an
+    /// attribute.
+    Held { class: ClassId, holder: Holder },
+    /// The object of the first capture, of `class`, is of exactly one of
+    /// `objects`.
+    Exact {
+        class: ClassId,
+        objects: Vec<ClassId>,
+    },
+    /// The `self` in the cell or in the value of the capture at `index`, of
+    /// the class `own`, is the object of the first capture, of `class`.
+    Same {
+        index: u32,
+        own: ClassId,
+        class: ClassId,
+    },
+}
+
+/// The object of `class` that the capture at `index` holds.
+fn captured_object(index: u32, class: ClassId) -> Expr {
+    Expr::Capture {
+        index,
+        rep: Rep::Object(class),
+        check: None,
+    }
+}
+
+/// Whether one of `tests` passes.
+fn any(tests: impl DoubleEndedIterator<Item = Expr>) -> Expr {
+    tests
+        .rev()
+        .fold(Expr::Bool(false), |rest, test| Expr::IfElse {
+            cond: Box::new(test),
+            then: Box::new(Expr::Bool(true)),
+            else_: Box::new(rest),
+        })
 }
 
 impl Test {
@@ -592,16 +755,44 @@ impl Test {
                 check: None,
             },
             Test::Binding(binding) => Expr::Bound(*binding),
+            Test::Held { class, holder } => {
+                let field = holder.field.map(|(owner, field)| {
+                    let object = captured_object(0, *class);
+                    let object = match owner == *class {
+                        true => object,
+                        false => Expr::Narrow {
+                            value: Box::new(object),
+                            rep: Rep::Object(owner),
+                        },
+                    };
+                    Expr::HasValue {
+                        object: Box::new(object),
+                        class: owner,
+                        field,
+                    }
+                });
+                let globals = holder.globals.iter();
+                any((field.into_iter())
+                    .chain(globals.map(|var| Expr::Bound(Binding::Global(*var)))))
+            }
+            Test::Exact { class, objects } => any(objects.iter().map(|object| Expr::IsExact {
+                value: Box::new(captured_object(0, *class)),
+                class: *object,
+            })),
+            Test::Same { index, own, class } => Expr::IfElse {
+                cond: Box::new(Expr::Bound(Binding::Capture(*index))),
+                then: Box::new(Expr::Is(
+                    Box::new(captured_object(*index, *own)),
+                    Box::new(captured_object(0, *class)),
+                )),
+                else_: Box::new(Expr::Bool(false)),
+            },
             Test::Attribute {
                 index,
                 class,
                 objects,
             } => {
-                let load = || Expr::Capture {
-                    index: *index,
-                    rep: Rep::Object(*class),
-                    check: None,
-                };
+                let load = || captured_object(*index, *class);
                 let either = |test, rest| Expr::IfElse {
                     cond: Box::new(test),
                     then: Box::new(Expr::Bool(true)),
@@ -642,10 +833,12 @@ impl Test {
 }
 
 /// A step of the search of a suggestion.
-#[derive(PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 enum Step {
     /// Suggests `name` when `test` passes.
     First { test: Test, name: String },
+    /// Goes on with the steps alone when the test passes.
+    When(Test, Vec<Step>),
     /// Ends the search when the global, an `int`, has the value.
     Stop((VarId, i32)),
     /// Suggests the global that got a value first.
@@ -665,6 +858,56 @@ impl Step {
     }
 }
 
+/// The search of the name that CPython suggests for `name` among
+/// `candidates`, all different, when the nearest one wins and the order of
+/// the names decides between two.
+fn near_steps(name: &str, candidates: Vec<(Test, String)>) -> Vec<Step> {
+    let mut steps = Vec::new();
+    if candidates.len() >= suggest::MAX_CANDIDATE_ITEMS {
+        let tests: Vec<_> = (candidates.iter())
+            .map(|(test, _)| test.clone())
+            .filter(|test| *test != Test::Always)
+            .collect();
+        let always = candidates.len() - tests.len();
+        let max = suggest::MAX_CANDIDATE_ITEMS.saturating_sub(always);
+        steps.push(Step::Limit {
+            max: i32::try_from(max).expect("a small limit"),
+            module: None,
+            tests,
+        });
+    }
+    let mut near: Vec<_> = (candidates.into_iter())
+        .filter_map(|(test, candidate)| Some((distance(name, &candidate)?, candidate, test)))
+        .collect();
+    if near.is_empty() {
+        return Vec::new();
+    }
+    near.sort_by(|(a, x, _), (b, y, _)| (a, x).cmp(&(b, y)));
+    for (_, candidate, test) in near {
+        if found(&steps) {
+            break;
+        }
+        steps.push(Step::first(test, candidate));
+    }
+    steps
+}
+
+/// [`near_steps`] among the names of `listed`, which an object of `class`
+/// or the class itself has. The names with `_` count only when `all` is
+/// `true`.
+fn listed_steps(class: ClassId, listed: &Listed, name: &str, all: bool) -> Vec<Step> {
+    let candidates = (listed.iter())
+        .filter(|(candidate, _)| all || !candidate.starts_with('_'))
+        .map(|(candidate, holder)| {
+            let test = match holder.clone() {
+                None => Test::Always,
+                Some(holder) => Test::Held { class, holder },
+            };
+            (test, candidate.clone())
+        });
+    near_steps(name, candidates.collect())
+}
+
 /// Returns `true` if the last step of `steps` always suggests its name,
 /// `false` otherwise.
 fn found(steps: &[Step]) -> bool {
@@ -675,6 +918,13 @@ fn found(steps: &[Step]) -> bool {
             ..
         })
     )
+}
+
+/// The searches of the name that CPython suggests for an attribute that an
+/// object lacks, among the names without `_` and among every name.
+pub(super) struct Searches {
+    public: Vec<Step>,
+    all: Vec<Step>,
 }
 
 /// The search of the suggestion for a name without a value.
@@ -696,6 +946,10 @@ impl Suggestion {
     /// The code of the function that gives the hint, whose one local holds
     /// an `int`.
     fn body(&self) -> Vec<Stmt> {
+        self.code(&self.steps)
+    }
+
+    fn code(&self, steps: &[Step]) -> Vec<Stmt> {
         let local = Place::Local(VarId::new(0));
         let load = || read((local, Rep::Int));
         let set = |value| Stmt::Assign {
@@ -710,7 +964,7 @@ impl Suggestion {
         let compare = |left, op, right| Expr::Compare(Box::new(left), vec![(op, right)]);
         let give = |text| vec![Stmt::Return(Some(Expr::Str(text)))];
         let mut body = Vec::new();
-        for step in &self.steps {
+        for step in steps {
             match step {
                 Step::First {
                     test: Test::Always,
@@ -720,6 +974,7 @@ impl Suggestion {
                     return body;
                 }
                 Step::First { test, name } => body.push(when(test.cond(), give(self.text(name)))),
+                Step::When(test, steps) => body.push(when(test.cond(), self.code(steps))),
                 Step::Stop((var, value)) => {
                     let var = read((Place::Global(*var), Rep::Int));
                     let stop = compare(var, CmpOp::Eq, Expr::Int(*value));

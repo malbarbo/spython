@@ -189,6 +189,7 @@ fn lower_program(
         hint_call: Cell::new(None),
         suggestions: RefCell::default(),
         module_hints: RefCell::default(),
+        object_steps: RefCell::default(),
         identity: RefCell::new(Identity::Roots(Vec::new())),
         converting: Cell::new(None),
         converts: Cell::new(false),
@@ -740,9 +741,12 @@ struct Lowering<'a, 'db> {
     /// What [`Raising::hint`] tells the emitter.
     hint_call: Cell<Option<(FuncTypeId, FuncId)>>,
     /// The function of each hint that captures nothing.
-    suggestions: RefCell<HashMap<Suggestion, FuncId>>,
+    suggestions: RefCell<HashMap<(Suggestion, Vec<Capture>), FuncId>>,
     /// What [`Lowering::module_hint`] gave so far.
     module_hints: RefCell<HashMap<name_error::Missing, Option<name_error::Hint>>>,
+    /// The search of the name that the `AttributeError` of an attribute that
+    /// an object lacks suggests, by the class and the name of the attribute.
+    object_steps: RefCell<HashMap<(ClassId, String), Rc<name_error::Searches>>>,
     /// The objects whose identity the program asks for.
     identity: RefCell<Identity>,
     /// Whether a class of the program has `__index__` or `__float__`.

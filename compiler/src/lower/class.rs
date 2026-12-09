@@ -4,7 +4,7 @@
 //! types. The compiled program runs no code of the decorator, of the base
 //! nor of the annotations.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::convert::Infallible;
 
 use ruff_db::files::File;
@@ -33,7 +33,6 @@ use super::init::{
     Base, Init, SetterCall, check_enum_init, check_init, check_post_init, may_override,
 };
 use super::modules::without_literals;
-use super::name_error::may_suggest;
 use super::resolve::Named;
 use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;
@@ -198,6 +197,26 @@ pub(super) struct Slot {
 /// of the program has the name.
 const OWN: &str = "$own";
 
+/// Where an attribute that may have no value is. An object or its class has
+/// it when the field or one of the globals has a value.
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
+pub(super) struct Holder {
+    /// The field of the object, with the first class that has the field.
+    pub field: Option<(ClassId, u32)>,
+    /// The global of the attribute of each class.
+    pub globals: Vec<VarId>,
+}
+
+impl Holder {
+    fn some() -> Option<Holder> {
+        Some(Holder::default())
+    }
+}
+
+/// The names of the attributes of an object or of a class, in the order of
+/// `dir`. A name that always has a value has `None`.
+pub(super) type Listed = BTreeMap<String, Option<Holder>>;
+
 impl<'a, 'db> Classes<'a, 'db> {
     pub fn get(&self, id: ClassId) -> &Declared<'a, 'db> {
         self.list.get(id.index()).expect("a class of the module")
@@ -293,41 +312,79 @@ impl<'a, 'db> Classes<'a, 'db> {
         })
     }
 
-    /// Returns `true` if the traceback of CPython may suggest another name
-    /// for an `AttributeError` of `name` on `class`, on a descendant, or on
-    /// an object of one of them, `false` otherwise. A class with an
-    /// attribute of the name that always has a value raises no such error.
-    pub fn suggests_another(&self, class: ClassId, name: &str) -> bool {
-        self.descendants(class).into_iter().any(|object| {
-            // One class of the chain gives a private name.
-            let in_cpython = |name: &str| {
-                let defs = self
-                    .chain(object)
-                    .filter_map(|class| self.get(class).statement);
-                private::in_cpython(defs, name)
-            };
-            if self.has_class_attribute(object, name) {
-                return false;
+    /// The names that `dir` lists for `class`, or for an object of exactly
+    /// `class` when `instance` is `true`, as CPython writes them.
+    pub fn listed(&self, class: ClassId, instance: bool) -> Listed {
+        let defs = || (self.chain(class)).filter_map(|class| self.get(class).statement);
+        let mut listed: Listed = (names::OBJECT_ATTRIBUTES.iter())
+            .map(|name| ((*name).to_owned(), None))
+            .collect();
+        for declared in self.chain(class).map(|class| self.get(class)) {
+            if declared.copy.is_some() {
+                let error = declared.name();
+                let written = (error == "OSError").then_some("characters_written");
+                listed.extend(
+                    (names::exception_attributes(error).iter().copied())
+                        .chain(written)
+                        .map(|name| (name.to_owned(), None)),
+                );
+                continue;
             }
-            let chain = || self.chain(object).map(|class| self.get(class));
-            let fields = (self.get(object).fields.iter()).map(|(field, _)| field.as_str());
-            let methods =
-                chain().flat_map(|class| class.methods.iter().map(|m| m.def.name.as_str()));
-            let attributes =
-                chain().flat_map(|class| class.attributes.iter().map(|a| a.name.as_str()));
-            let dataclass = if self.get(object).kind.is_dataclass() {
-                names::DATACLASS_ATTRIBUTES
-            } else {
-                &[]
-            };
-            fields
-                .chain(methods)
-                .chain(attributes)
-                .chain(names::OBJECT_ATTRIBUTES.iter().copied())
-                .chain(dataclass.iter().copied())
-                .chain(["__annotations__"])
-                .any(|candidate| may_suggest(&in_cpython(name), &in_cpython(candidate)))
-        })
+            let dataclass = declared.kind.is_dataclass();
+            let methods = declared
+                .methods
+                .iter()
+                .map(|method| method.def.name.as_str());
+            // A default is an attribute of the class.
+            let defaults = (declared.fields.iter())
+                .zip(declared.defaults.iter().zip(&declared.field_options))
+                .filter(|(_, (default, options))| default.is_some() && !options.factory)
+                .map(|((name, _), _)| name.as_str());
+            let init_vars = (declared.init_vars.iter())
+                .filter(|(_, _, default)| default.is_some())
+                .map(|(name, _, _)| name.as_str());
+            let written = names::DATACLASS_ATTRIBUTES.iter().copied();
+            let annotations = (declared.statement)
+                .is_some_and(|def| def.body.iter().any(ast::Stmt::is_ann_assign_stmt))
+                .then_some("__annotations__");
+            let always = methods
+                .chain(
+                    defaults
+                        .chain(init_vars)
+                        .chain(written)
+                        .filter(|_| dataclass),
+                )
+                .chain(annotations);
+            listed.extend(always.map(|name| (private::in_cpython(defs(), name), None)));
+            for attribute in &declared.attributes {
+                let name = private::in_cpython(defs(), &attribute.name);
+                if !attribute.flagged {
+                    listed.insert(name, None);
+                } else if let Some(holder) = listed.entry(name).or_insert_with(Holder::some) {
+                    holder.globals.push(attribute.var);
+                }
+            }
+        }
+        if !instance {
+            return listed;
+        }
+        // The fields of a copy are not the attributes of CPython.
+        let copied = (self.chain(class).map(|class| self.get(class)))
+            .find(|declared| declared.copy.is_some())
+            .map_or(0, |declared| declared.fields.len());
+        for (i, (field, _)) in self.get(class).fields.iter().enumerate().skip(copied) {
+            let name = private::in_cpython(defs(), field);
+            let at = u32::try_from(i).expect("fewer than 2^32 fields");
+            if !self.is_optional(class, at) {
+                listed.insert(name, None);
+            } else if let Some(holder) = listed.entry(name).or_insert_with(Holder::some) {
+                let owner = (self.chain(class))
+                    .take_while(|class| self.field_index(*class, field).is_some())
+                    .last();
+                holder.field = Some((owner.expect("the class itself"), at));
+            }
+        }
+        listed
     }
 
     /// The index of the field `name` of `class`.
@@ -869,6 +926,8 @@ struct PlainForm<'a> {
 pub(super) struct InitCalls {
     pub calls: Vec<SetterCall>,
     pub fields: Vec<String>,
+    /// The fields of [`Base::given`].
+    pub given: Vec<String>,
 }
 
 /// A generic class of the prelude, in the file of its module, with what
@@ -1648,18 +1707,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let unset = self.classes.borrow().unset_fields();
         let classes = self.program_classes();
-        let mut missing = Vec::new();
         for class in &classes {
             let stores = class_stores.get(class).map_or(&[][..], Vec::as_slice);
-            let names =
-                self.in_class(*class, || self.declare_class_fields(*class, stores, &unset))?;
-            missing.extend(names.into_iter().map(|name| (*class, name)));
+            self.in_class(*class, || self.declare_class_fields(*class, stores, &unset))?;
         }
         for (class, name) in unset {
             self.in_class(class, || self.check_unset_field(class, &name))?;
-        }
-        for (class, name) in missing {
-            self.in_class(class, || self.check_missing_attribute(class, &name))?;
         }
         for class in classes {
             self.in_class(class, || self.check_post_init_of(class))?;
@@ -1719,20 +1772,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// Gives each field of `class` its rep, as [`Self::declare_fields`]
     /// says. `stores` are the attributes that the program assigns through
-    /// the class, and `unset` are the fields that may have no value. The
-    /// names that it gives are the attributes that only an assignment
-    /// through the class gives.
+    /// the class, and `unset` are the fields that may have no value.
     fn declare_class_fields(
         &self,
         class: ClassId,
         stores: &[&'a str],
         unset: &[(ClassId, String)],
-    ) -> Result<Vec<String>, Error> {
+    ) -> Result<(), Error> {
         let (def, kind, checked, implicit, base) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
             if declared.kind == Kind::Enum {
-                return Ok(Vec::new());
+                return Ok(());
             }
             let base = declared.base.map(|base| {
                 let base = classes.get(base);
@@ -1872,10 +1923,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // the class an attribute of its own from then on. A `ClassVar`
         // without a value declares such an attribute even when no
         // assignment comes.
-        let mut missing: Vec<String> = (attributes.iter())
-            .filter(|attribute| attribute.flagged)
-            .map(|attribute| attribute.name.clone())
-            .collect();
         let base = self.classes.borrow().get(class).base;
         let class_vars = (dataclass_fields(def))
             .filter(|node| node.value.is_none() && self.is_class_var(node))
@@ -1891,10 +1938,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let rep = match inherited {
                 Some(inherited) => inherited.rep,
                 None => match self.declared_attribute(class, name)? {
-                    Some(rep) => {
-                        missing.push(name.to_owned());
-                        rep
-                    }
+                    Some(rep) => rep,
                     None => continue,
                 },
             };
@@ -1920,7 +1964,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if tuple.is_some() {
             declared.base = tuple;
         }
-        Ok(missing)
+        Ok(())
     }
 
     /// The rep of the attribute `name` that an assignment through `class`
@@ -2111,63 +2155,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
     }
 
-    /// Checks the field `name` that `class` declares first and that may
-    /// have no value. A read of the field without a value raises
-    /// `AttributeError` only when the class of the object has no attribute
-    /// of the name. The traceback of CPython then suggests a close name that
-    /// the object has, which the compiler does not write, so it refuses a
-    /// field with such a name.
+    /// Refuses the field `name` that `class` declares first and that may
+    /// have no value when `class` is a dataclass, as the functions that the
+    /// decorator writes read each field.
     fn check_unset_field(&self, class: ClassId, name: &str) -> Result<(), Error> {
         let classes = self.classes.borrow();
         let declared = classes.get(class);
-        // The functions that the decorator writes read each field.
-        if declared.kind.is_dataclass() {
-            let range = field_declaration(declared.def(), name).unwrap_or(declared.def().range());
-            return Err(unsupported(
-                &range,
-                "a field of a dataclass that the __init__ of a subclass may leave without a value",
-            ));
+        if !declared.kind.is_dataclass() {
+            return Ok(());
         }
-        if classes.suggests_another(class, name) {
-            let (range, path) = match field_declaration(declared.def(), name) {
-                Some(range) => (range, declared.unit().path),
-                None => (declared.implicit.iter())
-                    .find(|field| field.name == name)
-                    .map(|field| (field.range, field.path))
-                    .expect("a field of the class"),
-            };
-            return Err(unsupported(
-                &range,
-                "a field that may have no value, with a name close to another attribute",
-            )
-            .in_file(path));
-        }
-        Ok(())
-    }
-
-    /// Checks the attribute `name` that the body of `class` may leave
-    /// without a value, as [`Self::check_unset_field`] checks a field. A
-    /// read through the class or through an object then raises
-    /// `AttributeError` until an assignment gives it one.
-    fn check_missing_attribute(&self, class: ClassId, name: &str) -> Result<(), Error> {
-        let classes = self.classes.borrow();
-        if classes.suggests_another(class, name) {
-            let (range, path) = (classes.chain(class))
-                .map(|class| classes.get(class))
-                .find_map(|class| {
-                    let def = class.def();
-                    let range = (body_attribute(def, name).map(|(_, name)| name.range()))
-                        .or_else(|| Some(find_annotation(def, name)?.range()))?;
-                    Some((range, class.unit().path))
-                })
-                .expect("a statement of the attribute");
-            return Err(unsupported(
-                &range,
-                "an attribute that may have no value, with a name close to another attribute",
-            )
-            .in_file(path));
-        }
-        Ok(())
+        let range = field_declaration(declared.def(), name).unwrap_or(declared.def().range());
+        Err(unsupported(
+            &range,
+            "a field of a dataclass that the __init__ of a subclass may leave without a value",
+        ))
     }
 
     /// Declares each method of each class, once each field has its rep.
@@ -2288,18 +2289,23 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let classes = self.classes.borrow();
         for owner in classes.chain(base) {
             let declared = classes.get(owner);
-            let InitCalls { calls, fields } = &declared.init_calls;
+            let InitCalls {
+                calls,
+                fields,
+                given,
+            } = &declared.init_calls;
             let mut calls = calls.iter().filter(|call| call.name == name).peekable();
             if calls.peek().is_none() {
                 continue;
             }
             let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
+            let given: Vec<&str> = given.iter().map(String::as_str).collect();
             for call in calls {
                 let fits = match setter {
                     Some(setter) => may_override(
                         setter.def,
                         call,
-                        &fields,
+                        (&fields, &given),
                         &declared.unset,
                         declared.init_escapes,
                     )?,
@@ -3444,14 +3450,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
                             }])
                         },
                         || {
-                            Ok(vec![self.raise_stmt(
-                                Class::AttributeError,
-                                Some(Expr::Str(format!(
-                                    "type object '{class_name}' has no attribute '{}'",
-                                    self.attr_name(attr)
-                                ))),
+                            let name = self.attr_name(attr);
+                            Ok(self.raise_hinted(
+                                self.exception_class(Class::AttributeError),
+                                Expr::Str(format!(
+                                    "type object '{class_name}' has no attribute '{name}'"
+                                )),
+                                self.class_hint(class, name),
                                 site,
-                            )])
+                            ))
                         },
                     )?;
                     Expr::block(stmts, read((result, inherited.rep)))
@@ -3609,11 +3616,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
              },
              _| {
                 let missing = || {
-                    Ok(vec![self.no_attribute(
-                        attr,
-                        held,
-                        (!one).then_some(object),
-                    )?])
+                    let hint = self.object_hint(attr, held, class)?;
+                    self.no_attribute(attr, held, (!one).then_some(object), hint)
                 };
                 let fallback = || match &attribute {
                     Some(inherited) => inherited.select(shared, missing),
@@ -3755,19 +3759,21 @@ impl<'a, 'db> Lowering<'a, 'db> {
             read(held),
             (class, field),
             then,
-            vec![self.no_attribute(attr, held, None)?],
+            self.no_attribute(attr, held, None, None)?,
         ))
     }
 
     /// The `AttributeError` of CPython for the attribute `attr` of the
     /// object in `held`, which has no attribute of the name. The object is
-    /// of exactly the class of `exact`, when the caller knows it.
+    /// of exactly the class of `exact`, when the caller knows it. The
+    /// traceback adds `hint` to the text.
     fn no_attribute(
         &self,
         attr: &ast::ExprAttribute,
         held: (Place, Rep),
         exact: Option<ClassId>,
-    ) -> Result<Stmt, Error> {
+        hint: Option<Expr>,
+    ) -> Result<Vec<Stmt>, Error> {
         let site = self.site(attr.range());
         let type_name = match exact {
             Some(class) => self.type_name_of(
@@ -3791,7 +3797,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             ))),
             site,
         };
-        Ok(self.raise_stmt(Class::AttributeError, Some(text), site))
+        let error = self.exception_class(Class::AttributeError);
+        Ok(self.raise_hinted(error, text, hint, site))
     }
 
     /// The `del` of `attr`, a field of an object of a class of
@@ -7706,8 +7713,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .find(|method| method.def.name.as_str() == "__init__");
         // The `__init__` of `object` assigns nothing and lets nothing
         // escape.
+        let given: Vec<&str> = {
+            let classes = self.classes.borrow();
+            let defs: Vec<_> = (base.into_iter().flat_map(|base| classes.chain(base)))
+                .filter_map(|class| classes.get(class).statement)
+                .chain([def])
+                .collect();
+            let gives = |name: &str| {
+                defs.iter().any(|def| {
+                    body_attribute(def, name).is_some() && statement_name(def, name).is_none()
+                })
+            };
+            (fields.iter().copied())
+                .filter(|name| gives(name))
+                .collect()
+        };
         let base = Base {
             fields: fields.get(..inherited).unwrap_or_default(),
+            given: &given,
             escapes: base_escapes,
         };
         // A class without `__init__` takes the one of its base, which
@@ -7732,6 +7755,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             calls: InitCalls {
                 calls: init.calls,
                 fields: fields.iter().map(|name| (*name).to_owned()).collect(),
+                given: given.iter().map(|name| (*name).to_owned()).collect(),
             },
         })
     }

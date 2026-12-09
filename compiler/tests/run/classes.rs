@@ -2058,17 +2058,6 @@ fn a_statement_in_the_body_of_a_class_that_is_unsupported() {
     for (source, what) in [
         (
             indoc! {"
-                n: list[int] = []
-                class C:
-                    for val in n:
-                        pass
-                    vals: list[int] = n
-                print(C.vals)
-            "},
-            "an attribute that may have no value, with a name close to another attribute",
-        ),
-        (
-            indoc! {"
                 class B:
                     a = 1
                 class C(B):
@@ -2422,24 +2411,6 @@ fn a_name_error_suggests_a_field_of_a_subclass() {
     }
 }
 
-/// The traceback of CPython would suggest a close name for a read of a
-/// field without a value.
-#[test]
-fn a_field_that_may_have_no_value_is_unsupported_with_some_names() {
-    assert_eq!(
-        unsupported(indoc! {"
-            class C:
-                def __init__(self) -> None:
-                    self.saldos = 1
-
-            class D(C):
-                def f(self) -> None:
-                    self.saldo = 2
-        "}),
-        "a field that may have no value, with a name close to another attribute"
-    );
-}
-
 /// A field that only another method assigns has a value once the method
 /// runs.
 #[test]
@@ -2688,26 +2659,6 @@ fn a_field_hides_the_attribute_of_an_assignment_through_the_class() {
             print(a.taxa, b.taxa, Conta.taxa)
             print(Conta(False).taxa)
         "},
-    );
-}
-
-/// The `AttributeError` of CPython for an attribute that may have no value
-/// suggests a close name, which the compiler does not write.
-#[test]
-fn an_attribute_without_a_value_with_a_close_name_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
-            from typing import ClassVar
-
-            class Conta:
-                limite: ClassVar[int]
-
-                def limites(self) -> int:
-                    return 0
-
-            Conta.limite = 1
-        "}),
-        "an attribute that may have no value, with a name close to another attribute"
     );
 }
 
