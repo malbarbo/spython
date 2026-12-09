@@ -6205,33 +6205,234 @@ Ele só entra quando o programa não tem um `re.py` seu. O
 
 A compilação do padrão é o `_parser.py` e o `_compiler.py` do CPython
 3.13, tipados, no prelude. Assim um padrão montado durante a execução
-funciona, e não há tabela gerada antes. Os códigos são palavras de 32
-bits, e o `int` tem 31. Por isso eles ficam num buffer do prelude, com um
-intrínseco que acrescenta uma palavra e outro que liga um bit, e o
-`MAXREPEAT` é o -1. Um teste compara os códigos com os do `_compiler._code`
-nos 9.158 padrões do pygments.
+funciona, e não há tabela gerada antes. Os códigos são as palavras de 32
+bits do CPython, num `Array[I32]`. Nenhum programa alcança a compilação
+antes do `import re`. Um teste do passo 21 roda o `re_compiler.py` no
+CPython, com um módulo que faz o papel dos intrínsecos, e compara as
+palavras com as do `_compiler._code` para os mesmos padrões do fuzz do
+22. O resto do teste vem pelo resultado dos `match`, nos passos 22 e 23.
+O usuário decidiu as duas coisas em 9/dez.
 
-O motor é uma tradução para Rust do `sre_lib.h` do CPython 3.13, no crate
-`builtins`. O `sre_engine` do RustPython não serve como está. Com os
-códigos do CPython, 74 de 40 mil padrões aleatórios deram outro resultado
-ou não terminaram, e o lexer `cfm` recebe um grupo errado. Ele também usa
-tabelas Unicode mais novas, e o motor usa as do `unicode.rs`. A velocidade
-dele no V8 mostra que o caminho serve: 2,42 milhões de `match` levam de
-0,25 a 0,30 s, contra 0,21 s no CPython. O portão do motor é um fuzz contra
-o CPython, sem nenhuma diferença.
+O motor também fica no prelude, em Python. Ele é o `sre_lib.h` do CPython
+3.13 traduzido para um `re_engine.py`, com a mesma pilha explícita de
+contextos, e lê o texto pelo `code_point`. O usuário escolheu esse caminho
+em 9/dez, depois de uma medida com um protótipo. O protótipo tinha as 23
+operações que o lexer de Python do pygments usa e rodou os códigos do
+CPython para os 435 padrões do lexer. O lexer simulado sobre o `typing.py`,
+4 vezes, fez 2,87 milhões de `match` em 0,059 s no V8, contra 0,32 s no
+CPython, com o mesmo resultado. O protótipo era recursivo e estourou a
+pilha do V8 numa string longa do `argparse.py`. Por isso a pilha
+explícita é obrigatória. O prelude só é compilado quando um programa o
+usa, então a medida do motor no V8 e as recusas do `re_engine.py` vêm no
+passo 23, com o `import re`. O `re_engine.py` lê os números das operações
+do `re_constants.py`, e por isso vem depois do 21.
 
-- O motor aloca, e uma alocação que falha vira o `Limit`. O teste contra
-  `unreachable` continua para as outras funções do crate.
-- Os códigos de um padrão ficam na memória linear a partir do primeiro
-  uso.
-- O texto fica na memória por identidade, em algumas posições, e a menor
-  sai primeiro. Com uma posição só, os lexers aninhados copiariam 6,9
-  milhões de caracteres num `Makefile` de 38 mil.
+O tipo novo `I32` é um inteiro de 32 bits do prelude, sem a conferência
+dos 31 bits do `int`. O protótipo mediu o motor com essa aritmética. Ele
+tem um `Rep::I32` próprio, e o `Array[I32]` tem um `ArrayId` diferente do
+`Array[int]`, mesmo que os dois guardem `i32`.
+
+- O `intrinsics.pyi` declara os operadores dele, só com outro `I32`: `+`,
+  `-`, `*`, `&`, `|`, `^`, `<<`, `>>` e as comparações com sinal. O `<<`
+  dá a volta em 32 bits, e o `>>` é o `shr_s`, que dá o mesmo que o `>>`
+  do Python num valor negativo. Não há `//` nem `%`.
+- Todo literal passa pelo intrínseco `i32`, que recebe um `int`. O
+  `i32_int` faz o caminho de volta e para com o `Limit` fora dos 31 bits.
+- O compilador recusa o `I32` misturado com o `int`, numa união, em
+  qualquer coleção além do `Array`, no `print`, no `hash` e como verdade.
+
+Uma palavra de código com o bit 31 ligado é negativa no `I32`. O
+`MAXREPEAT`, que é `0xFFFFFFFF`, vira -1, e o motor o compara por
+igualdade antes de qualquer outra conta, como o `sre_lib.h` faz, também
+no `maxcount` do `count`. Duas palavras são larguras sem sinal que podem
+passar de 2^31: a do look-behind e o mínimo do `INFO`. O padrão
+`(?<!(?:a{100000}){30000})` tem largura de 3×10^9. O motor lê essas duas
+pelo intrínseco `u32_int`, que satura em 2^30 - 1. O resultado continua o
+do CPython, porque nenhum texto chega a esse tamanho. Os bits de um
+`CHARSET` passam pelo `>>` seguido do `&`, que não dependem do sinal. O
+`BIGCHARSET` empacota quatro índices de bloco por palavra, em
+little-endian, como o CPython do x86 de onde vêm os códigos do fuzz.
+
+O motor cresce o `marks` com o número de grupos e a pilha de contextos
+sob demanda. O `Match` lê as marcas com o filtro do `pattern_new_match`
+do `sre.c`: um grupo só tem posição se as duas marcas dele estão abaixo
+do `lastmark`.
+
+Um teste do passo 22 roda o `re_engine.py` no CPython, com o módulo dos
+intrínsecos do passo 21, e compara o resultado com o `_sre` sobre os
+mesmos códigos, para 40 mil padrões aleatórios.
+
+- O módulo imita o `i32` do WASM. Ele passa as palavras do `_sre` para o
+  valor com sinal, dá a volta no `<<` e para o teste num valor fora dos
+  32 bits.
+- O teste compara as posições de todos os grupos, o `lastindex` e o
+  `lastgroup`. Ele chama o `match`, o `search` e o `fullmatch`, com `pos`
+  e `endpos`, e o `finditer` com matches vazios.
+- Os padrões cobrem o `GROUPREF_EXISTS`, o `ATOMIC_GROUP`, o
+  `POSSESSIVE_REPEAT`, o look-behind, o `BIGCHARSET` com caracteres fora
+  do BMP, o `RANGE_UNI_IGNORE` e o `(?i)` com os `_EXTRA_CASES`.
+- Os textos têm até 30 caracteres, para que um backtracking exponencial
+  não trave o teste.
+
+O passo 23 repete uma parte desse fuzz com o programa compilado, no deno.
+
 - As flags são um `IntFlag`, e `print(re.I)` escreve `re.IGNORECASE`. O
   cache do `re.compile` entra, porque `re.compile('a') is
   re.compile('a')`. O `repr` do `Match` e o do `Pattern` são os do CPython.
 - Param com o `Limit` o `findall` com mais de um grupo, o padrão que dá um
   `FutureWarning` e o `\N{...}`.
+- O `RegexFlag` é um `IntFlag`, e o `enum.py` do prelude não tem o
+  `Flag`. Por isso o `re/__init__.py` é um módulo comum, que o compilador
+  junta ao programa no `import re`, e chama o prelude para compilar e
+  rodar o padrão. O plano do passo 23 confere esse caminho antes.
+
+O passo 23 traz a camada do `sre.c` e do `re/__init__.py`, cada regra com
+um teste:
+
+- o `state_init`, que corta o `pos` e o `endpos` e falha com `pos >
+  endpos`;
+- o `must_advance` do `finditer`, do `sub` e do `split`, com as regras do
+  match vazio do 3.7;
+- o `sub` com um texto sem `\`, com uma função e com o `count`, e o
+  `subn`;
+- o `expand_template`, em que um grupo sem match vira `""`, e o
+  `Match.expand`;
+- o `group`, o `__getitem__`, o `start`, o `end` e o `span` com -1, o
+  `groups(default)`, o `groupdict` e o `IndexError` do grupo que não
+  existe;
+- o `re.escape`.
+
+O protótipo achou três problemas no compilador, e cada um tem um commit
+antes do passo 21:
+
+- Uma classe do prelude que chega a si mesma pelos campos leva o
+  compilador a uma recursão sem fim. O `prelude_class_of` calcula o
+  `copy_form` antes de registrar a cópia. A correção reserva o `ClassId`
+  da cópia antes, e o teste tem um campo do próprio tipo e o ciclo entre
+  duas classes do 21, o `Item.sub` e o `SubPattern.data`.
+- Uma função do prelude que termina em `stop()` é recusada como "may end
+  without a return". O `never` só conhece as funções do `never_returns`,
+  que ganha uma função quando a assinatura dela é baixada, e o `stop`
+  nunca entra. A correção lê o `Never` do tipo de retorno pelo checker.
+- Locais atribuídos em ramos diferentes do mesmo `if` foram recusados
+  como "an argument of this type" e "this operator on a union", e
+  passaram com uma anotação `: int`. O commit começa reduzindo o caso do
+  protótipo a um programa mínimo, que diz o tipo que o checker dá ao nome
+  depois do `if`.
+
+#### A compilação do padrão, em detalhe
+
+O passo 21 traz para o prelude o `_constants.py`, o `_parser.py`, o
+`_compiler.py` e o `_casefix.py` do CPython 3.13.5, como `re_constants.py`,
+`re_parser.py`, `re_compiler.py` e `re_casefix.py`, listados no `FILES` do
+crate `prelude`. As funções ficam na ordem do original, para que um `diff`
+mostre o que mudou. Entra também o `parse_template`, porque o `textfmts.py`
+chama o `re.sub` com `r'\1/\2'`. Ele recebe o `groups` e o `groupindex`
+como parâmetros, porque o `Pattern` só vem no 23. Ficam de fora o `dump`, o
+`dis`, o `_hex_code`, o `__repr__` do `SubPattern` e o padrão de `bytes`,
+que o compilador não tem. A flag `re.DEBUG` para com o `Limit`.
+
+O prelude só é compilado quando um programa o usa, então no compilador o
+passo 21 passa pelo checker e por nada mais. O teste dele roda no CPython,
+e o módulo dos intrínsecos que ele traz serve também ao fuzz do 22. O
+motor do 22 lê os códigos do CPython no seu fuzz. Entra antes do 21 o
+commit `compiler: add the I32 type to the prelude`, com o tipo, o
+`Array[I32]`, as operações e os intrínsecos `i32`, `i32_int` e `u32_int`,
+como diz a seção acima. O `import re` do passo 23 é o primeiro a compilar
+o código do 21 no WASM, e as recusas dele aparecem ali.
+
+Antes do 21 entra um commit, `compiler: give a module of the prelude its
+globals`. Hoje um módulo do prelude não tem globais, e o porte lê dezenas
+delas: os códigos, as flags, os conjuntos de caracteres, as tabelas do
+`ESCAPES`, do `CATEGORIES` e do `_EXTRA_CASES`, e o cache do `re.compile`
+no 23. O `$load` dos módulos do programa não serve como está,
+porque o prelude não está nas `units` e é baixado função por função. O
+corpo de um módulo do prelude ganha uma função própria, só com as
+atribuições, porque as `def` e as `class` continuam cópias preguiçosas.
+No fim da baixa, o `main` chama a função de cada módulo do prelude que
+teve uma global lida, na ordem dos imports entre eles. O corpo desses
+módulos não tem efeito que o programa veja, então rodar antes é igual a
+rodar no `import`. Um módulo do prelude passa a ler a global de outro por
+um import com nomes, e o `from ._constants import *` do porte vira a
+lista dos nomes.
+
+A árvore:
+
+- Os códigos de operação, as flags e as categorias são `int`, com os
+  números do CPython. O `_NamedIntConstant` sai, porque o nome só serve
+  ao `dump`.
+- O par `(op, av)` vira um `Item`, com o `op` e os campos que cada forma
+  usa. `a` é o literal, o `AT`, a categoria, o grupo, a direção do
+  `ASSERT` ou o mínimo. `b` é o fim do `RANGE`, o máximo ou o `add_flags`
+  do `SUBPATTERN`, e `c` é o `del_flags`. `sub` é o `SubPattern` da
+  repetição, do grupo, do `ASSERT` e do `ATOMIC_GROUP`, `subs` são os
+  ramos do `BRANCH` e do `GROUPREF_EXISTS`, e `items` é o conteúdo do
+  `IN`. O grupo `None` do `SUBPATTERN` é o -1, e o `GROUPREF_EXISTS` sem
+  o ramo do não tem um só item em `subs`, que o `getwidth` e o `_compile`
+  tratam como o ramo vazio.
+- O `Item` compara e dá o `hash` como a tupla do CPython: o `op`, os
+  campos de número e o `items` por valor, e o `sub` e o `subs` por
+  identidade. O prefixo comum do `_parse_sub` e o `_uniq` dependem disso.
+- O `CHARSET` guarda os 256 bits como `list[bool]`, e o `BIGCHARSET`
+  guarda o mapa de 256 blocos e os blocos. O `bytearray`, o `bytes`, o
+  `translate`, o `find` e o `memoryview` do `_optimize_charset` viram
+  laços sobre listas, com o mesmo `IndexError` que faz o mapa crescer de
+  256 para 65536, o `av` do `fixup` que fica para a segunda volta e o fim
+  da sequência no tamanho do mapa. A chave do `comps` é a tupla do bloco.
+- O `SubPattern` passa o `data` de forma explícita onde o original usa a
+  fatia, a atribuição de fatia, o `del`, o índice negativo e a iteração
+  pelo `__getitem__`.
+
+Os números:
+
+- O `Code` é uma classe do prelude com um `Array[I32]` que cresce e os
+  métodos que o `_compile` usa: acrescentar, trocar uma palavra e o
+  tamanho. Um número do padrão vira `I32` pelo intrínseco `i32`, e o
+  `_mk_bitmap` monta as palavras com as operações do `I32`.
+- Na lógica, o `MAXREPEAT` é 2^30 - 1, e a função que emite uma contagem
+  escreve `i32(-1)` para ele. Uma contagem de `{m,n}` a partir de
+  2^32 - 1 lança o `OverflowError` do CPython, e uma entre 2^30 - 1 e
+  2^32 - 2 para com o `Limit`. O `MAXGROUPS` do CPython é 2^30 - 1 e
+  cabe no `int`.
+- As larguras do `getwidth` são `float`, com o teto de 2^64 do
+  `MAXWIDTH`, e o `MAXREPEAT` conta como 2^32 - 1 nelas. Toda comparação
+  delas é com o `MAXCODE` ou com outra largura que já passou por ele, e a
+  soma de `float` é monótona, então o resultado é o do CPython. O
+  `_compile_info` e o look-behind emitem uma largura de até 2^32 - 1
+  pelas duas metades de 16 bits.
+- O texto de um número do padrão, de uma contagem, de um grupo ou de um
+  `\U`, passa por uma função que compara os dígitos antes de converter, e
+  a mensagem de erro escreve o número sem os zeros à esquerda, como o
+  `%d` do CPython.
+
+O resto:
+
+- O `_sre.unicode_tolower` é o primeiro código do `str.lower`, e o
+  `unicode_iscased` compara o código com o primeiro do `lower` e do
+  `upper`, como o `_PyUnicode_ToLowercase` faz. Os intrínsecos
+  `lower_at` e `upper_at` já dão isso. Os do ASCII ficam em Python.
+- O `iscased`, o `tolower` e o `fixup` seguem como valores de função.
+- O `re.PatternError` vai para o `exceptions.py`, com `msg`, `pattern`,
+  `pos`, `lineno` e `colno`, o `args` só com a mensagem e o texto do
+  CPython, com a linha e a coluna quando o padrão tem mais de uma linha.
+  O `re.` do nome no traceback entra no 23. O `raise ... from None`, o
+  `IndexError` do `\g<nome>` desconhecido, o `OverflowError` e os dois
+  `ValueError` do `fix_flags` são os do CPython.
+- No CPython, um `PatternError` que ninguém pega escreve os quadros do
+  `re/__init__.py`, do `_compiler.py` e do `_parser.py`, que dependem do
+  aninhamento do padrão. Aqui ele para com o `Limit`. Um `PatternError`
+  que o programa pega segue igual.
+- O prelude não conta a profundidade das chamadas, e o CPython lança o
+  `RecursionError` perto de 490 grupos aninhados. O parser para com o
+  `Limit` a partir de 100 níveis de aninhamento.
+- O `\N{...}` com um nome para com o `Limit`, porque pede o
+  `unicodedata`. O `\N` sem `{` e o `\N{}` lançam o erro do CPython. Os
+  três `FutureWarning` também param com o `Limit`. Os dois
+  `DeprecationWarning` estão num ramo que nunca roda.
+- O `isidentifier`, o `isalpha`, o `isdecimal`, o `isascii`, o `repr`, o
+  `count` e o `rfind` do `str` já seguem o Unicode 15.1.
+- O cache do 23 guarda 512 padrões e tira o mais antigo, como o
+  `_cache` do CPython.
 
 #### A entrada e saída
 
@@ -6288,8 +6489,11 @@ Os arquivos do `latexminted` ficam para depois.
 18. Os itens pequenos, um commit para cada um.
 19. `compiler: create the str literals in a loop`
 20. `compiler: build the text of a traceback from its parts`
-21. `compiler: compile a pattern of re in the prelude`
-22. `compiler: translate the regex engine of CPython`
+21. `compiler: compile a pattern of re in the prelude`, depois de
+    `compiler: give a module of the prelude its globals`, de `compiler:
+    add the I32 type to the prelude` e dos três commits dos problemas que
+    o protótipo achou.
+22. `compiler: translate the regex engine of CPython to the prelude`
 23. `all: accept import re with the wasmgc backend`
 24. `all: accept sys.argv and the standard streams with wasmgc`
 25. As recusas da medida do passo 19, um commit para cada uma.
