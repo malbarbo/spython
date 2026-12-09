@@ -248,6 +248,9 @@ impl<'a, 'db> Classes<'a, 'db> {
                     && matches!(name, "__dict__" | "__weakref__")))
             || (declared.kind.is_dataclass()
                 && names::DATACLASS_ATTRIBUTES.binary_search(&name).is_ok())
+            // The default of an `InitVar` is an attribute of the class.
+            || (declared.init_vars.iter())
+                .any(|(init_var, _, default)| init_var == name && default.is_some())
             || (declared.kind == Kind::NamedTuple
                 && names::NAMED_TUPLE_ATTRIBUTES.binary_search(&name).is_ok())
             // The members of an `Enum` are attributes of each member.

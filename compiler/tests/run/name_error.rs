@@ -1208,3 +1208,28 @@ fn the_suggestion_in_a_function_with_args_skips_a_local_without_a_value() {
         "},
     );
 }
+
+#[test]
+fn the_name_error_suggests_an_init_var_with_a_default() {
+    for (case, default) in [(1, " = 3"), (2, "")] {
+        same_as_cpython(
+            &format!("the_name_error_suggests_an_init_var_with_a_default_{case}"),
+            &formatdoc! {"
+                from dataclasses import InitVar, dataclass
+
+                @dataclass
+                class P:
+                    total: InitVar[int]{default}
+
+                    def __post_init__(self, total: int) -> None:
+                        pass
+
+                    def f(self) -> None:
+                        print(total)
+
+                P(1).f()
+                total = 1
+            "},
+        );
+    }
+}
