@@ -93,6 +93,8 @@ pub(super) struct Classes<'a, 'db> {
     /// The function that tells whether a tuple of a class is equal to a
     /// uniform value, by the class.
     pub uniform_eqs: HashMap<ClassId, FuncId>,
+    /// The function of each order of two uniform values that may be tuples.
+    pub uniform_orders: HashMap<CmpOp, FuncId>,
     /// The function that gives the item of a tuple of a class at an index
     /// that the checker does not know, by the class.
     pub tuple_indexes: HashMap<ClassId, FuncId>,

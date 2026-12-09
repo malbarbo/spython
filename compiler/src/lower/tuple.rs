@@ -1339,6 +1339,45 @@ impl Lowering<'_, '_> {
         Ok(func)
     }
 
+    /// The function that gives `x op y` for an order `op` of two uniform
+    /// values, as a uniform value, or `NotImplemented` when one of them is
+    /// not a tuple. Each tuple becomes a `tuple[object, ...]`, so the code
+    /// has no arm for a pair of classes. `node` is the code that refuses
+    /// the order.
+    pub(super) fn uniform_order(&self, node: &impl Ranged, op: CmpOp) -> Result<FuncId, Error> {
+        if let Some(&func) = self.classes.borrow().uniform_orders.get(&op) {
+            return Ok(func);
+        }
+        let func = self.reserve(vec![Rep::Uniform, Rep::Uniform], Rep::Uniform);
+        self.classes.borrow_mut().uniform_orders.insert(op, func);
+        let uniforms = self.uniform_copy();
+        let held = |i: usize| param(i + 2, Rep::Uniform);
+        let normalize = |i: usize| Stmt::Assign {
+            targets: vec![Place::Local(VarId::new(i + 2))],
+            value: quiet_call(
+                self.normalizer(uniforms, false),
+                vec![param(i, Rep::Uniform)],
+                Rep::Uniform,
+            ),
+        };
+        let tuple = |i: usize| Expr::AsExact {
+            value: Box::new(held(i)),
+            class: uniforms,
+        };
+        let order = self.copy_order(node, op, tuple(0), tuple(1), Site::NONE)?;
+        let order = self
+            .coerce(order, Rep::Uniform)
+            .expect("a uniform value holds a bool");
+        let both = if_exact(|| held(1), uniforms, |_| vec![Stmt::Return(Some(order))]);
+        let body = vec![
+            normalize(0),
+            if_exact(|| held(0), uniforms, |_| vec![normalize(1), both]),
+            Stmt::Return(Some(Expr::NotImplemented)),
+        ];
+        self.define_with(func, false, &[Rep::Uniform, Rep::Uniform], body);
+        Ok(func)
+    }
+
     /// The type of the value of `a`, an augmented assignment, when its
     /// operator is the one of a tuple, and `None` otherwise.
     pub(super) fn augmented_tuple(&self, a: &ast::StmtAugAssign) -> Option<Shape> {

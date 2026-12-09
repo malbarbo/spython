@@ -1,8 +1,10 @@
 //! The tuples of a fixed length.
 
+use std::path::Path;
+
 use indoc::indoc;
 
-use super::same_as_cpython;
+use super::{compile, same_as_cpython};
 
 #[test]
 fn a_tuple_gives_its_items_and_its_length() {
@@ -698,6 +700,41 @@ fn an_order_of_tuples_compares_uniform_items_by_their_class() {
             show((float('nan'), 1), (1, 2))
         "},
     );
+}
+
+#[test]
+fn an_order_of_uniform_tuples_takes_any_pair_of_classes() {
+    same_as_cpython(
+        "an_order_of_uniform_tuples_takes_any_pair_of_classes",
+        indoc! {"
+            xs: list[tuple[int, int] | tuple[int] | tuple[int, int, int] | tuple[bool, float]]
+            xs = [(3, 1), (3,), (3, 0, 5), (True, 2.5)]
+            print(sorted(xs), min(xs), max(xs))
+            print(sorted(xs, reverse=True))
+            ys: list[tuple[int, str] | tuple[int] | list[int]] = [(1, 'a'), (0,), [2]]
+            print(sorted(ys[:2]))
+            print(sorted(ys))
+        "},
+    );
+}
+
+/// The code of an order has no arm for each pair of classes of tuples.
+#[test]
+fn an_order_grows_with_the_classes_of_tuples() {
+    let size = |count: usize| {
+        let tuples: String = (1..=count)
+            .map(|n| format!("print(({}))\n", "1, ".repeat(n)))
+            .collect();
+        let source = format!("xs: list[tuple[int, object]] = []\nprint(xs)\n{tuples}");
+        let order = "ys: list[tuple[int, int] | tuple[int]] = [(1, 2), (1,)]\nprint(sorted(ys))\n";
+        let len = |source: &str| {
+            let module = compile(source, Path::new("order.py")).expect("the program compiled");
+            module.bytes.len()
+        };
+        len(&format!("{source}{order}")) - len(&source)
+    };
+    let (small, large) = (size(4), size(16));
+    assert!(large < small + 1000, "{small} and {large} bytes");
 }
 
 #[test]

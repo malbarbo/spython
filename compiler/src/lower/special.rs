@@ -478,7 +478,8 @@ impl Lowering<'_, '_> {
         let (fixed, with) = self.special_methods(method, reps[1], &classes, &others);
         let site = self.site(node.range());
         let builtins = self.builtin_arms(node, method, reps, (&classes, &others))?;
-        if with.is_empty() && builtins.is_empty() {
+        let tuples = self.tuple_arm(node, method, reps, (&classes, &others))?;
+        if with.is_empty() && builtins.is_empty() && tuples.is_none() {
             return Ok(Expr::after(x, Expr::after(y, Expr::NotImplemented)));
         }
         // The method of an object of a known class takes the operand
@@ -493,7 +494,7 @@ impl Lowering<'_, '_> {
             let other = || y.take().expect("the operand, read once");
             return self.operator_arm(node, (found, fixed), x, &other, site);
         }
-        let body = self.special_body(node, reps, fixed, with, builtins)?;
+        let body = self.special_body(node, reps, (fixed, with), builtins, tuples)?;
         let func = self.operands_func(reps, Rep::Uniform, body);
         Ok(self.operands_call(func, [x, y], Rep::Uniform, site))
     }
@@ -510,7 +511,8 @@ impl Lowering<'_, '_> {
     ) -> Result<Vec<Stmt>, Error> {
         let (fixed, with) = self.special_methods(method, reps[1], classes, others);
         let builtins = self.builtin_arms(node, method, reps, (classes, others))?;
-        self.special_body(node, reps, fixed, with, builtins)
+        let tuples = self.tuple_arm(node, method, reps, (classes, others))?;
+        self.special_body(node, reps, (fixed, with), builtins, tuples)
     }
 
     /// The arms of `method` for the operands of `reps` that are values of
@@ -560,14 +562,15 @@ impl Lowering<'_, '_> {
     }
 
     /// The code of [`Self::special_code`], with the arms `builtins` of the
-    /// builtin values and the method of each class of `with`.
+    /// builtin values, the method of each class of `with`, and the value
+    /// `tuples` of [`Self::tuple_arm`].
     fn special_body(
         &self,
         node: &impl Ranged,
         reps: [Rep; 2],
-        fixed: bool,
-        with: Vec<Found>,
+        (fixed, with): (bool, Vec<Found>),
         mut body: Vec<Stmt>,
+        tuples: Option<Expr>,
     ) -> Result<Vec<Stmt>, Error> {
         body.push(try_switch(
             || operand_param(reps, 0),
@@ -583,7 +586,7 @@ impl Lowering<'_, '_> {
                 Ok(vec![Stmt::Return(Some(value))])
             },
         )?);
-        body.push(Stmt::Return(Some(Expr::NotImplemented)));
+        body.push(Stmt::Return(Some(tuples.unwrap_or(Expr::NotImplemented))));
         Ok(body)
     }
 
@@ -655,9 +658,8 @@ impl Lowering<'_, '_> {
     /// The arms of an order `x.method(y)` where `x`, of the first of
     /// `reps`, may be an object of `classes`, and `y` an object of
     /// `others`, in a function of two operands. Two lists compare by their
-    /// items, and so do two tuples, each as a tuple of variable length, and
-    /// a `set` and a `frozenset` of the same items. Another pair falls
-    /// through the arms.
+    /// items, and so do a `set` and a `frozenset` of the same items. Another
+    /// pair falls through the arms.
     fn sequence_order(
         &self,
         node: &impl Ranged,
@@ -677,7 +679,6 @@ impl Lowering<'_, '_> {
             class,
         };
         let uniform = |value: Expr| widen(value, Rep::Uniform);
-        let copy = self.uniform_copy();
         let mut arms = Vec::new();
         for &class in classes {
             let mut then = Vec::new();
@@ -693,17 +694,6 @@ impl Lowering<'_, '_> {
                     then.push((other, vec![Stmt::Return(Some(uniform(value)))]));
                 }
             }
-            if self.is_tuple_like(class) {
-                for &other in others.iter().filter(|other| self.is_tuple_like(**other)) {
-                    let items = |i, class| {
-                        self.items_as(exact(i, class), copy)
-                            .expect("a tuple converts to a tuple of uniform items")
-                    };
-                    let args = vec![items(0, class), items(1, other)];
-                    let value = self.module_call_at("tuple", node, name, args, Site::NONE)?;
-                    then.push((other, vec![Stmt::Return(Some(uniform(value)))]));
-                }
-            }
             if !then.is_empty() {
                 arms.push((class, then));
             }
@@ -716,6 +706,37 @@ impl Lowering<'_, '_> {
             arms,
             |then, _| vec![switch(|| operand_param(reps, 1), then, |then, _| then)],
         )])
+    }
+
+    /// The value of an order `x.method(y)` that no arm takes, in a function
+    /// of two operands of `reps`, the first one of `classes` and the second
+    /// one of `others`, and `None` when it is always `NotImplemented`. It is
+    /// the order of two tuples.
+    fn tuple_arm(
+        &self,
+        node: &impl Ranged,
+        (op, side): (Op, Side),
+        reps: [Rep; 2],
+        (classes, others): (&[ClassId], &[ClassId]),
+    ) -> Result<Option<Expr>, Error> {
+        let Some(cmp) = order_cmp(op, side) else {
+            return Ok(None);
+        };
+        let tuples = |classes: &[ClassId]| classes.iter().any(|class| self.is_tuple_like(*class));
+        if !(tuples(classes) && tuples(others)) {
+            return Ok(None);
+        }
+        let func = self.uniform_order(node, cmp)?;
+        let args = [0, 1].map(|i| {
+            self.coerce(operand_param(reps, i), Rep::Uniform)
+                .expect("a uniform value holds any value")
+        });
+        Ok(Some(generated_call(
+            func,
+            args.into(),
+            Rep::Uniform,
+            Site::NONE,
+        )))
     }
 
     /// Returns `true` if the protocol of `op` may call the reflected method
