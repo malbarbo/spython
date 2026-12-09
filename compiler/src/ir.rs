@@ -1181,8 +1181,8 @@ pub(crate) enum Expr {
     },
     /// The `hash` of the value, as CPython gives it.
     Hash(Box<Expr>),
-    /// An `I64` as an `int`, for the builtin `hash`. A value outside 31
-    /// bits stops the program at the site.
+    /// An `I64` as an `int`. A value outside 31 bits stops the program at
+    /// the site.
     I64Int {
         value: Box<Expr>,
         site: Site,

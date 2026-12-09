@@ -1258,7 +1258,12 @@ impl<'a> Lowering<'a, '_> {
     /// runs where `stmts` runs. A constant has nothing to run.
     pub(super) fn kept(&self, stmts: &mut Vec<Stmt>, value: Expr) -> Expr {
         match value {
-            Expr::Str(_) | Expr::Int(_) | Expr::Float(_) | Expr::Bool(_) | Expr::None => value,
+            Expr::Str(_)
+            | Expr::Int(_)
+            | Expr::Float(_)
+            | Expr::Bool(_)
+            | Expr::None
+            | Expr::MachineConst { .. } => value,
             value => read(self.hold(stmts, value)),
         }
     }

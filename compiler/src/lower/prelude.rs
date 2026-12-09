@@ -1417,9 +1417,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         })
     }
 
-    /// The shift `op` of `value` by `count` at `call`. A constant count
-    /// has to be below the width of the type, because the shift of WASM
-    /// takes only the low bits of the count.
+    /// The shift or the rotation `op` of `value` by `count` at `call`. A
+    /// constant count has to be below the width of the type, because WASM
+    /// takes only the low bits of the count and Python would shift by all
+    /// of them.
     fn machine_shift(
         &self,
         call: &ast::ExprCall,
