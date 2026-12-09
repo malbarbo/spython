@@ -298,3 +298,42 @@ fn a_field_that_no_read_reads_spreads() {
         "},
     );
 }
+
+#[test]
+fn an_unpacking_of_a_list_assigns_to_fields() {
+    same_as_cpython(
+        "an_unpacking_of_a_list_assigns_to_fields",
+        indoc! {"
+            class P:
+                z: str = 'z'
+
+            class C:
+                def __init__(self, xs: list[int | str], ys: list[str | None], ps: list[P]) -> None:
+                    self.a: object = None
+                    self.b: int | str = 1
+                    self.x: str | None = None
+                    self.y: str | None = ''
+                    self.v = ''
+                    self.a, self.b = xs
+                    self.x, self.y = ys
+                    self.p, self.q = ps
+                    self.k, *self.r = 'a b c'.split()
+                    self.p.z, self.w = 'a b'.split()
+                    for self.v, P.z in [('c', 'd')]:
+                        print(self.v, P.z)
+
+                @property
+                def w(self) -> str:
+                    return self.v
+
+                @w.setter
+                def w(self, v: str) -> None:
+                    self.v = v + '!'
+
+            c = C([1, 'a'], ['b', None], [P(), P()])
+            print(c.a, c.b, c.x, c.y, c.p.z.upper(), c.q.z, c.k.upper(), c.r, c.w, c.v)
+            c.p.z, (c.q.z, c.k) = 'x', 'y z'.split()
+            print(c.p.z, c.q.z, c.k)
+        "},
+    );
+}

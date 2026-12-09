@@ -129,6 +129,19 @@ impl Lowering<'_, '_> {
                 ast::Expr::Starred(starred) => &*starred.value,
                 elt => elt,
             };
+            // A list gives its items as uniform values, and a field may hold
+            // the type that the checker gives the item alone.
+            let item = match elt {
+                ast::Expr::Attribute(_) if item.rep() == Rep::Uniform => {
+                    match self.rep_of(expr_shape(self.model(), elt)) {
+                        Some(rep) if self.narrows_to(rep) => {
+                            self.narrow(item, rep, self.site(elt.range()))
+                        }
+                        _ => item,
+                    }
+                }
+                _ => item,
+            };
             stmts.extend(self.assign_to(elt, item)?);
         }
         Ok(stmts)
