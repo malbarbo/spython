@@ -6227,19 +6227,10 @@ usa, então a medida do motor no V8 e as recusas do `re_engine.py` vêm no
 passo 23, com o `import re`. O `re_engine.py` lê os números das operações
 do `re_constants.py`, e por isso vem depois do 21.
 
-O tipo novo `I32` é um inteiro de 32 bits do prelude, sem a conferência
-dos 31 bits do `int`. O protótipo mediu o motor com essa aritmética. Ele
-tem um `Rep::I32` próprio, e o `Array[I32]` tem um `ArrayId` diferente do
-`Array[int]`, mesmo que os dois guardem `i32`.
-
-- O `intrinsics.pyi` declara os operadores dele, só com outro `I32`: `+`,
-  `-`, `*`, `&`, `|`, `^`, `<<`, `>>` e as comparações com sinal. O `<<`
-  dá a volta em 32 bits, e o `>>` é o `shr_s`, que dá o mesmo que o `>>`
-  do Python num valor negativo. Não há `//` nem `%`.
-- Todo literal passa pelo intrínseco `i32`, que recebe um `int`. O
-  `i32_int` faz o caminho de volta e para com o `Limit` fora dos 31 bits.
-- O compilador recusa o `I32` misturado com o `int`, numa união, em
-  qualquer coleção além do `Array`, no `print`, no `hash` e como verdade.
+O motor faz as contas no `I32`, um inteiro de 32 bits do prelude sem a
+conferência dos 31 bits do `int`. O protótipo mediu o motor com essa
+aritmética. A seção "Os inteiros de máquina", abaixo, descreve o `I32` e
+o `I64`.
 
 Uma palavra de código com o bit 31 ligado é negativa no `I32`. O
 `MAXREPEAT`, que é `0xFFFFFFFF`, vira -1, e o motor o compara por
@@ -6247,7 +6238,8 @@ igualdade antes de qualquer outra conta, como o `sre_lib.h` faz, também
 no `maxcount` do `count`. Duas palavras são larguras sem sinal que podem
 passar de 2^31: a do look-behind e o mínimo do `INFO`. O padrão
 `(?<!(?:a{100000}){30000})` tem largura de 3×10^9. O motor lê essas duas
-pelo intrínseco `u32_int`, que satura em 2^30 - 1. O resultado continua o
+pela função `u32_int` do `re_engine.py`, que compara a palavra com o
+`i32_lt_u` e satura em 2^30 - 1. O resultado continua o
 do CPython, porque nenhum texto chega a esse tamanho. Os bits de um
 `CHARSET` passam pelo `>>` seguido do `&`, que não dependem do sinal. O
 `BIGCHARSET` empacota quatro índices de bloco por palavra, em
@@ -6320,6 +6312,152 @@ antes do passo 21:
   protótipo a um programa mínimo, que diz o tipo que o checker dá ao nome
   depois do `if`.
 
+#### Os inteiros de máquina
+
+O prelude ganha dois inteiros de máquina, o `I32` e o `I64`, com a
+aritmética do WASM. A soma, a subtração, a multiplicação e o `<<` dão a
+volta na largura, sem a conferência dos 31 bits do `int`. O motor do `re`
+usa o `I32`, e o `hash` do CPython usa o `I64`.
+
+Os dois ficam no `intrinsics.pyi`, que só o prelude importa, e não num
+`ctypes`. No CPython, o `c_int32` não tem operadores e compara por
+identidade, e o ty recusaria `a + b` pelo stub do typeshed.
+
+O `I64` já existe com outro nome. O `Hash` de hoje é um inteiro de 64
+bits que só o prelude guarda, com um `Rep::Hash` que vira `i64`, e ele
+passa a se chamar `I64`. Os intrínsecos `hash_slot`, `hash_shift` e
+`hash_eq` viram operações do `I64`. As contas do `tuplehash` e do
+`frozenset_hash`, que hoje o emissor escreve em Rust, vão para o
+`tuple.py` e o `set.py`. O `Expr::Hash`, que dá o `hash` de um `int`, de
+um `float`, de um `str` e do `None`, fica no emissor.
+
+O contrato:
+
+- O `intrinsics.pyi` declara cada operador como método da classe. Os de
+  conta e os de ordem recebem só outro valor da mesma classe. O `__eq__`
+  e o `__ne__` recebem um `object`, porque o ty recusa um `__eq__` mais
+  estreito que o do `object`. O compilador recusa um `==` ou um `!=` com
+  um operando de outro tipo, porque `h == -1` com `h: I64` passaria pelo
+  checker e daria sempre `False`.
+- Uma operação que o Python não tem é uma função com o nome da instrução
+  do WASM, como `i64_shr_u`, `i64_rotl` e `i32_lt_u`. Os dois argumentos
+  são do mesmo tipo, também a contagem de um deslocamento.
+- Um operador ou uma função entra no `.pyi` junto com o primeiro código do
+  prelude que o usa, e esse código é o teste dele.
+- Todo deslocamento, o `<<`, o `>>`, o `i64_shr_u` e o `i64_rotl`, pede
+  uma contagem de 0 até a largura menos 1, como o `array_get` pede um
+  índice dentro do array. O WASM usa só os bits baixos da contagem, e o
+  Python daria outro resultado fora dessa faixa. Quando a contagem é um
+  `i32(k)` ou um `i64(k)` com um `k` literal, o compilador recusa um `k`
+  fora da faixa. Todo deslocamento do `hash` tem uma contagem assim: 5,
+  11, 16, 25 e 31. Uma contagem variável, como as do motor do `re`, não
+  tem conferência no código compilado. O módulo dos intrínsecos do teste
+  do passo 21 para o teste numa contagem fora da faixa.
+- O `>>` é o `shr_s`, que dá o mesmo que o `>>` do Python. As comparações
+  de ordem são com sinal.
+- Não há `//`, `%`, `/` nem `**`. O `div_s` do WASM corta para zero e
+  para o programa num divisor zero, o que não é a divisão do Python.
+- O `i32(n)` e o `i64(n)` criam um valor a partir de um `int`. O
+  `intrinsic` de hoje baixa os argumentos antes de olhar o nome, e um
+  literal acima dos 31 bits falha no `int_literal`. Por isso o `i32` e o
+  `i64` são tratados antes dessa baixa. Um argumento que é um literal, com
+  ou sem um `-` na frente, é lido do AST e vira a constante. O literal vai
+  de -2^(w-1) a 2^w - 1, e um literal acima de 2^(w-1) - 1 dá a volta
+  para o negativo. Assim o `MAXREPEAT` se escreve `i32(0xFFFFFFFF)`, e o
+  `XXPRIME_1` do `tuplehash` se escreve como no CPython. O compilador
+  recusa um literal fora da faixa. Uma constante que o CPython calcula,
+  como `XXPRIME_5 ^ 3527539`, vai escrita já calculada. Fora do literal,
+  o argumento é um `int` de 31 bits, que sempre cabe.
+- O `i32_int` e o `i64_int` voltam para o `int` e param com o `Limit` fora
+  dos 31 bits. O `i64_int` é o `HashAsInt` de hoje.
+- O compilador recusa os dois misturados entre si ou com o `int`, numa
+  união, em qualquer coleção além do `Array`, no `print`, no `str`, no
+  `repr`, no `hash` e como verdade. A recusa só alcança quem escreve o
+  prelude, porque nenhum programa vê esses tipos. Cada recusa vale para
+  os dois tipos desde o primeiro commit que a escreve, e o `I32` as
+  herda. A recusa como verdade ainda não existe. Hoje o `truth` aceita um
+  `Rep::Hash`, e o emissor chega ao `unreachable!` do `truth`.
+
+Os operadores entram no começo do `binary`, que também cobre o `+=` pelo
+`augmented_pair`, e no começo do `compare_lowered`. Um valor `Rep::Hash`
+não tem classe nem protocolo, e hoje passa direto pelo
+`has_protocol_operand`, pelo `special_arith` e pelo `special_compare`
+até o `int_value`, que o recusa.
+
+Na representação, o `Rep::Hash` vira `Rep::I64`, e entra um `Rep::I32`. O
+`Array[I32]` tem um `ArrayId` diferente do `Array[int]`, porque o
+`array_of` usa o rep como chave. Uma operação vira um nó só da IR, com a
+operação e a largura, e o emissor tira a instrução de uma tabela. A
+tabela cobre as duas larguras, e o `.pyi` decide o que chega nela.
+
+Ficam de fora os outros tipos do WASM. O `f64` já é o `float`, e o
+`i31ref` já é o `int`. O `f32` arredonda cada conta para 24 bits, o que
+nenhum valor do Python faz, e o `v128` não tem uso no prelude. Também
+ficam de fora a divisão, o `clz`, o `ctz`, o `popcnt`, o `rotr` e a
+conversão entre as duas larguras. Cada um entra no `.pyi` com o primeiro
+código que o usa.
+
+O módulo dos intrínsecos que o teste do 21 traz para o CPython imita só o
+`I32`, porque o código do `I64` não roda no CPython. O `i32` dele aceita
+só de -2^31 a 2^32 - 1, que é o que um literal ou um `int` de 31 bits
+dão no código compilado.
+
+As medidas dos commits 3 e 4 são testes com nome no `measure.rs`, com o
+`shortest_deno_run`, para que o antes possa rodar de novo. A base do
+tamanho é a de hoje: nível 0 = 31090/31636/14792 bytes e corpus = 1639621
+bytes. Um commit que piora o tempo em mais de 5%, ou cresce em mais de
+1% o corpus ou qualquer um dos três programas do nível 0, volta para o
+usuário antes de entrar.
+
+Os commits:
+
+1. `compiler: rename the Hash of the prelude to I64`. Renomeia a classe,
+   o `Rep::Hash`, o `HashAsInt` e os usos no `dict.py`, no `set.py`, no
+   `tuple.py` e no `range.py`, sem mudar o que o programa faz.
+2. `compiler: refuse the truth of a machine integer`. O `truth_of_shape`
+   recusa um valor `I64` ou `I32` como verdade, onde hoje o emissor chega
+   ao `unreachable!`. Nenhum programa alcança a recusa, e o teste é de
+   unidade no lowering, sobre um corpo do prelude.
+3. `compiler: probe a hash table with operators of I64`. Entram o nó da
+   IR, o `&`, o `==` e o `!=` do `I64`, o `i64`, o `i64_int` e o
+   `i64_shr_u`, e a recusa do `==` e do `!=` com um operando de outro
+   tipo. Saem o `hash_slot`, o
+   `hash_shift` e o `hash_eq`, com os nós deles na IR. O teste novo tem um
+   `dict` e um `set` com chaves de `hash` negativo que colidem na máscara,
+   como múltiplos negativos de 1024, com busca, remoção e busca de novo, e
+   a igualdade de dois `frozenset`s que já deram o `hash`, comparados com o
+   CPython. O `i64_int` confere os 31 bits a cada passo da sondagem, e a
+   medida é um `dict` com 10^6 chaves `int`. Se o tempo piorar, entra no
+   lugar o intrínseco `i64_low(h, mask) -> int`, sem conferência, que pede
+   uma máscara não negativa, como o `array_get` pede um índice dentro do
+   array.
+4. `compiler: hash a tuple and a frozenset in the prelude`. Entram o `+`,
+   o `*`, o `^` e o `<<` do `I64`, o `i64_rotl` e as funções do
+   `tuplehash` e do `frozenset_hash` em Python. O `tuple.py` expõe três
+   funções de módulo, para o começo, para um item e para o fim, e o
+   `Tuple.hash` e o `range.py` passam a usá-las. O `hash` dos campos de
+   uma classe, que hoje é o `Expr::HashTuple`, encadeia as mesmas três
+   pelo `prelude_call_at`. Saem os nós `HashTuple*` e `HashSet*` da IR e o
+   código deles no emissor. Os testes comparam com o CPython o `hash` de
+   tuplas vazias, aninhadas e com itens de `hash` negativo, de `range`, de
+   `frozenset` vazio e com vários itens e de dataclass com `frozen=True`.
+   A medida é um `dict` com 10^6 chaves de tupla, um com 10^5 chaves de
+   dataclass com `frozen=True` e um `set` com 10^5 `frozenset`s.
+
+O `I32` não tem commit próprio, porque nenhum código do prelude o usa
+antes do `re`. A declaração dele no `.pyi` segue a regra do primeiro uso.
+O commit do passo 21 declara a classe e o que o porte do compilador de
+padrões usa, como o `i32`, o `&`, o `|`, o `<<` e o `==`, e o teste dele
+no CPython passa por tudo isso. O commit do passo 22 declara o que só o
+motor usa, como o `>>`, as comparações de ordem, o `-`, o `*`, o
+`i32_int` e o `i32_lt_u`. O `Rep::I32`, o `Array[I32]` e as linhas do
+`I32` na tabela entram no commit do passo 23, junto com o `import re`.
+Essas são duas mudanças num commit, de propósito: nenhum código compilado
+usa o `I32` antes do `import re`, e o fuzz compilado do 23 é o primeiro
+teste que passa por cada operação do motor. O `Rep::I32` também ganha os
+braços do `local_type`, do `global` e do `unset` do emissor, e herda as
+recusas do contrato.
+
 #### A compilação do padrão, em detalhe
 
 O passo 21 traz para o prelude o `_constants.py`, o `_parser.py`, o
@@ -6335,11 +6473,10 @@ que o compilador não tem. A flag `re.DEBUG` para com o `Limit`.
 O prelude só é compilado quando um programa o usa, então no compilador o
 passo 21 passa pelo checker e por nada mais. O teste dele roda no CPython,
 e o módulo dos intrínsecos que ele traz serve também ao fuzz do 22. O
-motor do 22 lê os códigos do CPython no seu fuzz. Entra antes do 21 o
-commit `compiler: add the I32 type to the prelude`, com o tipo, o
-`Array[I32]`, as operações e os intrínsecos `i32`, `i32_int` e `u32_int`,
-como diz a seção acima. O `import re` do passo 23 é o primeiro a compilar
-o código do 21 no WASM, e as recusas dele aparecem ali.
+motor do 22 lê os códigos do CPython no seu fuzz. Os quatro commits dos
+inteiros de máquina, da seção acima, entram antes do 21. O `import re`
+do passo 23 é o primeiro a compilar o código do 21 no WASM, e as recusas
+dele aparecem ali.
 
 Antes do 21 entra um commit, `compiler: give a module of the prelude its
 globals`. Hoje um módulo do prelude não tem globais, e o porte lê dezenas
@@ -6390,7 +6527,7 @@ Os números:
   tamanho. Um número do padrão vira `I32` pelo intrínseco `i32`, e o
   `_mk_bitmap` monta as palavras com as operações do `I32`.
 - Na lógica, o `MAXREPEAT` é 2^30 - 1, e a função que emite uma contagem
-  escreve `i32(-1)` para ele. Uma contagem de `{m,n}` a partir de
+  escreve `i32(0xFFFFFFFF)` para ele. Uma contagem de `{m,n}` a partir de
   2^32 - 1 lança o `OverflowError` do CPython, e uma entre 2^30 - 1 e
   2^32 - 2 para com o `Limit`. O `MAXGROUPS` do CPython é 2^30 - 1 e
   cabe no `int`.
@@ -6490,11 +6627,13 @@ Os arquivos do `latexminted` ficam para depois.
 19. `compiler: create the str literals in a loop`
 20. `compiler: build the text of a traceback from its parts`
 21. `compiler: compile a pattern of re in the prelude`, depois de
-    `compiler: give a module of the prelude its globals`, de `compiler:
-    add the I32 type to the prelude` e dos três commits dos problemas que
-    o protótipo achou.
-22. `compiler: translate the regex engine of CPython to the prelude`
-23. `all: accept import re with the wasmgc backend`
+    `compiler: give a module of the prelude its globals`, dos quatro
+    commits dos inteiros de máquina e dos três commits dos problemas que
+    o protótipo achou. Ele traz a declaração do `I32`.
+22. `compiler: translate the regex engine of CPython to the prelude`,
+    com o resto da declaração do `I32`.
+23. `all: accept import re with the wasmgc backend`, com a compilação
+    do `I32`.
 24. `all: accept sys.argv and the standard streams with wasmgc`
 25. As recusas da medida do passo 19, um commit para cada uma.
 26. `compiler: compare pygmentize with CPython`, um teste ignorado por
