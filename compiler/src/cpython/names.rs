@@ -269,6 +269,31 @@ pub const EXCEPTION_ATTRIBUTES: &[&str] = &[
     "split", "start", "strerror", "subgroup", "text", "value", "with_traceback",
 ];
 
+/// The attributes that the class `name` of the exceptions adds to those of
+/// its base, or of an object for `BaseException`. An `OSError` of one
+/// argument has no `characters_written`.
+pub fn exception_attributes(name: &str) -> &'static [&'static str] {
+    match name {
+        "BaseException" => &[
+            "__cause__",
+            "__context__",
+            "__setstate__",
+            "__suppress_context__",
+            "__traceback__",
+            "add_note",
+            "args",
+            "with_traceback",
+        ],
+        "AttributeError" => &["name", "obj"],
+        "ImportError" => &["msg", "name", "name_from", "path"],
+        "NameError" => &["name"],
+        "OSError" => &["errno", "filename", "filename2", "strerror"],
+        "StopIteration" => &["value"],
+        "SystemExit" => &["code"],
+        _ => &[],
+    }
+}
+
 /// The attributes of a function, sorted for a binary search.
 #[rustfmt::skip]
 pub const FUNCTION_ATTRIBUTES: &[&str] = &[

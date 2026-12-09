@@ -342,6 +342,36 @@ fn the_name_error_suggests_another_member_of_an_enum() {
 }
 
 #[test]
+fn the_name_error_suggests_an_attribute_of_an_exception() {
+    for (base, name) in [
+        ("Exception", "with_traceback"),
+        ("KeyError", "add_note"),
+        ("ValueError", "__cause__"),
+        ("AttributeError", "obj"),
+        ("ModuleNotFoundError", "path"),
+        ("UnboundLocalError", "name"),
+        ("FileNotFoundError", "errno"),
+        ("OSError", "characters_written"),
+        ("StopIteration", "value"),
+        ("Exception", "value"),
+        ("SystemExit", "code"),
+    ] {
+        same_as_cpython(
+            &format!("the_name_error_suggests_{name}_of_{base}"),
+            &formatdoc! {"
+                class E({base}):
+                    def f(self) -> int:
+                        return {name}
+
+
+                print(E('a').f())
+                {name} = 1
+            "},
+        );
+    }
+}
+
+#[test]
 fn the_name_error_suggests_an_attribute_of_a_captured_self() {
     for (captura, cedo) in [
         ("alvo = self", "True"),

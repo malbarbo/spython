@@ -231,6 +231,9 @@ impl<'a, 'db> Classes<'a, 'db> {
             || (declared.kind == Kind::Enum
                 && (names::ENUM_ATTRIBUTES.binary_search(&name).is_ok()
                     || declared.members.iter().any(|member| member.is_named(name))))
+            || (self.chain(class).map(|class| self.get(class)))
+                .filter(|class| class.copy.is_some())
+                .any(|class| names::exception_attributes(class.name()).contains(&name))
     }
 
     /// Returns `true` if `class` is a class of the program whose objects may
