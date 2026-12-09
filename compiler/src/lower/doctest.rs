@@ -182,7 +182,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// A new site whose frame a traceback does not show, for the code that
     /// the lowering adds to run the doctests.
-    fn hidden_site(&self) -> Site {
+    pub(super) fn hidden_site(&self) -> Site {
         self.add_site(String::new(), 0, String::new())
     }
 }

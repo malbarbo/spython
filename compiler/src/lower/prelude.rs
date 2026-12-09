@@ -16,12 +16,14 @@ use super::class::{MethodKind, generated_call, if_exact, param, switch};
 use super::enums::StrTest;
 use super::special::{class_pairs_body, same_pairs};
 use super::{
-    CopyArgs, Fill, Loaded, Lowering, Op, Param, ParamKind, PreludeParams, Side, Sig, TypeArg,
-    Unit, arg_rep, is_plain, params_of, read, unsupported,
+    Bindings, CopyArgs, Fill, Loaded, Lowering, Op, Param, ParamKind, PreludeParams, Side, Sig,
+    TypeArg, Unit, arg_rep, is_plain, params_of, read, unsupported,
 };
 use crate::Error;
 use crate::cpython::{Class, names};
-use crate::ir::{ArrayId, Binding, Case, ClassId, CodePointSet, Expr, FuncId, Rep, Site, Stmt};
+use crate::ir::{
+    ArrayId, Binding, Case, ClassId, CodePointSet, Expr, FuncId, Rep, Site, Stmt, VarId,
+};
 
 /// A method of a list, a `dict`, a `set` or a view of a `dict` whose calls
 /// the compiler lowers itself.
@@ -2461,4 +2463,93 @@ mod stubs {
         let wrong = mismatches(None, "builtins.py", names::BUILTINS);
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
+}
+
+impl<'a, 'db> Lowering<'a, 'db> {
+    /// The global `name` that the module of the prelude where the lowering
+    /// is assigns, or that it imports from another module of the prelude,
+    /// with its rep.
+    pub(super) fn prelude_global(&self, name: &str) -> Result<Option<(VarId, Rep)>, Error> {
+        let unit = self.unit.get();
+        let (unit, name) = match prelude_import(unit.suite, name) {
+            Some((module, name)) => match self.prelude_unit(module) {
+                Some(unit) => (unit, name),
+                None => return Ok(None),
+            },
+            None => (unit, name),
+        };
+        if !module_assigns(unit.suite).any(|assigned| assigned == name) {
+            return Ok(None);
+        }
+        self.load_prelude_globals(unit)?;
+        let var = unit.names.borrow().vars.get(name).copied();
+        Ok(var.map(|var| (var, self.vars.borrow().get(var).rep)))
+    }
+
+    /// Declares the globals of `unit`, a module of the prelude, and gives
+    /// the function that assigns them its code, once.
+    fn load_prelude_globals(&self, unit: &'a Unit<'a, 'db>) -> Result<(), Error> {
+        let place = (self.prelude.iter())
+            .position(|other| std::ptr::eq(other, unit))
+            .expect("a module of the prelude");
+        if self
+            .prelude_loads
+            .borrow()
+            .iter()
+            .any(|(other, _)| *other == place)
+        {
+            return Ok(());
+        }
+        let func = self.reserve(Vec::new(), Rep::None);
+        self.prelude_loads.borrow_mut().push((place, func));
+        let scope = self.scope.take();
+        let body = self.in_unit(unit, || {
+            let nones = self.declare_bound(&Bindings::of(unit.suite), |_| true)?;
+            self.declare_nones(nones)?;
+            let mut body = Vec::new();
+            for stmt in unit.suite.iter().filter(|stmt| is_assignment(stmt)) {
+                body.extend(self.body(std::slice::from_ref(stmt))?);
+            }
+            Ok(body)
+        });
+        *self.scope.borrow_mut() = scope;
+        self.define(func, false, self.mark_prelude_error(body)?);
+        Ok(())
+    }
+}
+
+/// Returns `true` if `stmt` assigns a global of a module of the prelude,
+/// `false` otherwise.
+fn is_assignment(stmt: &ast::Stmt) -> bool {
+    matches!(
+        stmt,
+        ast::Stmt::Assign(_) | ast::Stmt::AnnAssign(ast::StmtAnnAssign { value: Some(_), .. })
+    )
+}
+
+/// The names that the assignments of a module of the prelude bind.
+fn module_assigns(suite: &[ast::Stmt]) -> impl Iterator<Item = &str> {
+    (suite.iter().filter(|stmt| is_assignment(stmt))).flat_map(|stmt| {
+        let targets = match stmt {
+            ast::Stmt::Assign(a) => a.targets.as_slice(),
+            ast::Stmt::AnnAssign(a) => std::slice::from_ref(&*a.target),
+            _ => &[],
+        };
+        (targets.iter()).filter_map(|target| Some(target.as_name_expr()?.id.as_str()))
+    })
+}
+
+/// The module of the prelude that an import of `suite` takes `name` from,
+/// with the name in that module.
+fn prelude_import<'s>(suite: &'s [ast::Stmt], name: &str) -> Option<(&'s str, &'s str)> {
+    suite.iter().find_map(|stmt| {
+        let ast::Stmt::ImportFrom(import) = stmt else {
+            return None;
+        };
+        let module = import.module.as_ref()?.as_str();
+        let module = module.strip_prefix("__spython_prelude__.")?;
+        let alias = (import.names.iter())
+            .find(|alias| alias.asname.as_ref().unwrap_or(&alias.name).as_str() == name)?;
+        Some((module, alias.name.as_str()))
+    })
 }

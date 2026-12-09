@@ -313,7 +313,11 @@ impl<'a> Lowering<'a, '_> {
             return Ok(Expr::Str(self.unit.get().name().to_owned()));
         }
         self.refuse_type(name)?;
-        let Some((var, rep)) = self.global_var(id) else {
+        let global = match self.in_prelude() {
+            true => self.prelude_global(id)?,
+            false => self.global_var(id),
+        };
+        let Some((var, rep)) = global else {
             if let Some(value) = self.imported_value(name)? {
                 return Ok(value);
             }
@@ -471,6 +475,11 @@ impl<'a> Lowering<'a, '_> {
     /// `None` when the read always finds a value. A function may run before
     /// the module assigns the global, so every read in a function checks.
     pub(super) fn global_check(&self, name: &ast::ExprName) -> Result<Option<Check>, Error> {
+        // The globals of the prelude have their values before the program
+        // runs.
+        if self.in_prelude() {
+            return Ok(None);
+        }
         // `cls` is a parameter, which always has a value.
         if self.class_of_cls(name).is_some() {
             return Ok(None);

@@ -57,6 +57,10 @@ def factorial(n: int) -> int:
     return result
 
 
+# The powers 2, 4, 16, ..., 2**512, whose exponents halve from the last one.
+POWERS = [2.0, 4.0, 16.0, 256.0, 65536.0, 2.0**32, 2.0**64, 2.0**128, 2.0**256, 2.0**512]
+
+
 def frexp(x: float) -> tuple[float, int]:
     """The mantissa `m` and the exponent `e` with `x == m * 2**e`, where `abs(m)` is at least 0.5
     and less than 1, and `(x, 0)` for a zero, an infinity and NaN. A product or a quotient by a
@@ -65,13 +69,9 @@ def frexp(x: float) -> tuple[float, int]:
         return (x, 0)
     m = abs(x)
     e = 0
-    # The powers 2, 4, 16, ..., 2**512, whose exponents halve from the last one.
-    powers = [2.0]
-    for _ in range(9):
-        powers.append(powers[-1] * powers[-1])
     k = 512
     for i in range(9, -1, -1):
-        p = powers[i]
+        p = POWERS[i]
         while m >= p:
             m /= p
             e += k
