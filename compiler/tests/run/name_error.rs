@@ -342,6 +342,36 @@ fn the_name_error_suggests_another_member_of_an_enum() {
 }
 
 #[test]
+fn the_name_error_suggests_an_attribute_of_the_value_of_a_member() {
+    for (base, value, name) in [
+        ("IntEnum", "1", "real"),
+        ("IntFlag", "1", "numerator"),
+        ("Flag", "1", "numerator"),
+        ("StrEnum", "'a'", "upper"),
+        ("StrEnum", "'a'", "own"),
+        ("Enum", "'a'", "upper"),
+    ] {
+        same_as_cpython(
+            &format!("the_name_error_suggests_{name}_of_{base}"),
+            &formatdoc! {"
+                from enum import {base}
+
+
+                class E({base}):
+                    A = {value}
+
+                    def f(self) -> int:
+                        return {name}
+
+
+                print(E.A.f())
+                {name} = 1
+            "},
+        );
+    }
+}
+
+#[test]
 fn the_name_error_suggests_an_attribute_of_an_exception() {
     for (base, name) in [
         ("Exception", "with_traceback"),

@@ -122,9 +122,9 @@ pub(super) struct Classes<'a, 'db> {
     /// one. A uniform value that is an object of it is an `int`.
     pub int_member: Option<ClassId>,
     /// The base of each `StrEnum`, which the compiler makes for the first
-    /// one. A member of a `StrEnum` is the `str` in its field `own`.
+    /// one. A member of a `StrEnum` is the `str` in its field [`OWN`].
     pub str_member: Option<ClassId>,
-    /// The function that gives the member of a `StrEnum` whose field `own`
+    /// The function that gives the member of a `StrEnum` whose field [`OWN`]
     /// is a `str`, by the class.
     pub str_members: HashMap<ClassId, FuncId>,
     /// The function of each test of a `str` that may be a member of a
@@ -194,6 +194,10 @@ pub(super) struct Slot {
     made: Option<Vec<ClassId>>,
 }
 
+/// The field with the `str` that a member of a `StrEnum` is. No attribute
+/// of the program has the name.
+const OWN: &str = "$own";
+
 impl<'a, 'db> Classes<'a, 'db> {
     pub fn get(&self, id: ClassId) -> &Declared<'a, 'db> {
         self.list.get(id.index()).expect("a class of the module")
@@ -231,6 +235,10 @@ impl<'a, 'db> Classes<'a, 'db> {
             || (declared.kind == Kind::Enum
                 && (names::ENUM_ATTRIBUTES.binary_search(&name).is_ok()
                     || declared.members.iter().any(|member| member.is_named(name))))
+            || (declared.base.is_some() && declared.base == self.int_member)
+                && names::INT_ATTRIBUTES.binary_search(&name).is_ok()
+            || (declared.base.is_some() && declared.base == self.str_member)
+                && names::STR_ATTRIBUTES.binary_search(&name).is_ok()
             || (self.chain(class).map(|class| self.get(class)))
                 .filter(|class| class.copy.is_some())
                 .any(|class| names::exception_attributes(class.name()).contains(&name))
@@ -1237,7 +1245,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 KnownClass::IntEnum | KnownClass::IntFlag => base = Some(self.int_member()),
                 KnownClass::StrEnum => {
                     base = Some(self.str_member());
-                    fields.push(("own".to_owned(), Rep::Str));
+                    fields.push((OWN.to_owned(), Rep::Str));
                 }
                 _ => {}
             }
@@ -1362,7 +1370,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The base of each `StrEnum`, which the first call declares. It has
     /// the fields of a member of a `StrEnum`, and no object of its own.
     fn str_member(&self) -> ClassId {
-        let fields = ["name", "value", "own"].map(|name| (name.to_owned(), Rep::Str));
+        let fields = ["name", "value", OWN].map(|name| (name.to_owned(), Rep::Str));
         self.member_base(|classes| &mut classes.str_member, fields.into())
     }
 
