@@ -3208,6 +3208,51 @@ fn a_main_file_behind_a_link_imports_from_its_own_directory() {
     assert_same(&run_module(name, &module), &python(&link));
 }
 
+#[test]
+fn a_submodule_takes_the_name_of_a_builtin() {
+    same_as_cpython_files(
+        "submodule_builtin",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import p.filter
+                    from p import filter
+                    from p.filter import keep
+                    from p.other import evens
+
+                    print(p.filter.keep(3), filter.keep(4), keep(5))
+                    print(evens([1, 2, 3, 4]), p.total([1, 2]))
+                "},
+            ),
+            (
+                "p/__init__.py",
+                indoc! {"
+                    def total(xs: list[int]) -> int:
+                        return sum(xs)
+                "},
+            ),
+            (
+                "p/filter.py",
+                indoc! {"
+                    def keep(n: int) -> bool:
+                        return n % 2 == 0
+                "},
+            ),
+            (
+                "p/other.py",
+                indoc! {"
+                    from p.filter import keep
+
+
+                    def evens(xs: list[int]) -> list[int]:
+                        return list(filter(keep, xs))
+                "},
+            ),
+        ],
+    );
+}
+
 /// Asserts that the program of `files` stops with the text `limit`.
 fn stops_with(name: &str, files: &[(&str, &str)], limit: &str) {
     let module = compile_file(&write_files(name, files)).expect("the program to compile");
@@ -3292,7 +3337,7 @@ fn an_import_outside_what_the_compiler_covers_has_its_own_message() {
         (
             &[
                 ("main.py", "import p.max\n"),
-                ("p/__init__.py", ""),
+                ("p/__init__.py", "def f() -> int:\n    return max(1, 2)\n"),
                 ("p/max.py", ""),
             ],
             "an import of a submodule with this name",

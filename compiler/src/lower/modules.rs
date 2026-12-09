@@ -4,8 +4,9 @@
 use std::collections::HashSet;
 
 use ruff_db::files::File;
+use ruff_db::parsed::parsed_module;
 use ruff_python_ast as ast;
-use ruff_python_ast::visitor::{Visitor, walk_stmt};
+use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_text_size::{Ranged, TextRange};
 use ty_module_resolver::{ImportingFile, ModuleName, resolve_module};
 use ty_python_semantic::types::KnownClass;
@@ -205,10 +206,12 @@ fn module_source(
     } else if file.is_stub(db) {
         // CPython runs the `.py`, which may be another program.
         Some("an import of a module with a stub")
-    } else if name.parent().is_some() {
+    } else if let Some(package) = name.parent() {
         // The load of the module binds its name in the package, where the
-        // name of a builtin would hide it from then on.
-        let hides = names::BUILTINS.contains(&last) || is_reserved(last) || last == "self";
+        // name of a builtin hides the builtin from then on.
+        let hides = is_reserved(last)
+            || last == "self"
+            || (names::BUILTINS.contains(&last) && package_reads(db, model, &package, last));
         hides.then_some("an import of a submodule with this name")
     } else if last == TESTED || names::LOADED_MODULES.binary_search(&last).is_ok() {
         // CPython gives its own module, or its traceback uses the file.
@@ -226,6 +229,34 @@ fn module_source(
     };
     let relative = format!("{}{end}", name.as_str().replace('.', "/"));
     Ok(Some((file, relative)))
+}
+
+/// Returns `true` if the file of `package` has the name `id` anywhere,
+/// `false` otherwise.
+fn package_reads(db: &dyn Db, model: &SemanticModel, package: &ModuleName, id: &str) -> bool {
+    let Some(file) = resolve_module(db, importing_file(model), package).and_then(|m| m.file(db))
+    else {
+        return false;
+    };
+    let parsed = parsed_module(db, db.program_file(file).python_file(db)).load(db);
+    let mut names = Names { id, found: false };
+    names.visit_body(parsed.suite());
+    names.found
+}
+
+/// The visitor that finds whether a suite has the name `id`.
+struct Names<'a> {
+    id: &'a str,
+    found: bool,
+}
+
+impl<'a> Visitor<'a> for Names<'_> {
+    fn visit_expr(&mut self, expr: &'a ast::Expr) {
+        match expr {
+            ast::Expr::Name(name) if name.id.as_str() == self.id => self.found = true,
+            expr => walk_expr(self, expr),
+        }
+    }
 }
 
 impl<'a, 'db> Lowering<'a, 'db> {
