@@ -1737,11 +1737,8 @@ impl<'a> Lowering<'a, '_> {
         let source = self
             .source()
             .get(std::ops::Range::<usize>::from(node.range()));
-        if value.contains('\u{fffd}') && source.is_none_or(|text| text.contains('\\')) {
-            return Err(unsupported(
-                node,
-                "a str with an escape that may be a surrogate",
-            ));
+        if value.contains('\u{fffd}') && source.is_none_or(has_surrogate_escape) {
+            return Err(unsupported(node, "a str with the escape of a surrogate"));
         }
         Ok(())
     }
@@ -3360,4 +3357,26 @@ pub(super) fn index_nodes(sub: &ast::ExprSubscript) -> Vec<&ast::Expr> {
             .collect(),
         index => vec![index],
     }
+}
+
+/// Returns `true` if `source`, the code of a literal, has the escape of a
+/// surrogate, from `\ud800` to `\udfff` or the same with `\U`, `false`
+/// otherwise.
+fn has_surrogate_escape(source: &str) -> bool {
+    let mut chars = source.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            continue;
+        }
+        let digits = match chars.next() {
+            Some('u') => 4,
+            Some('U') => 8,
+            _ => continue,
+        };
+        let hex: String = chars.clone().take(digits).collect();
+        if u32::from_str_radix(&hex, 16).is_ok_and(|code| (0xd800..=0xdfff).contains(&code)) {
+            return true;
+        }
+    }
+    false
 }

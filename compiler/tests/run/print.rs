@@ -71,12 +71,33 @@ fn a_str_expression_as_a_statement_prints_nothing() {
 }
 
 #[test]
+fn a_str_with_the_replacement_character_prints_it() {
+    same_as_cpython(
+        "a_str_with_the_replacement_character_prints_it",
+        indoc! {"
+            a = '\\ufffd'
+            b = 'x\\N{REPLACEMENT CHARACTER}y'
+            c = '\u{fffd}'
+            d = '\\\\ud800\\ufffd'
+            print(len(a), len(b), len(c), a == c, d, ascii(a + b + c + d))
+            print(f'{a}\\ufffd!', 'a{}'.format('\\ufffd'), '\\ufffd%s' % 1)
+        "},
+    );
+}
+
+#[test]
 fn a_str_with_the_escape_of_a_surrogate_is_unsupported() {
     assert_eq!(
         unsupported(indoc! {"
             print('\\ud800')
         "}),
-        "a str with an escape that may be a surrogate"
+        "a str with the escape of a surrogate"
+    );
+    assert_eq!(
+        unsupported(indoc! {"
+            print(f'\\U0000dfff {1}')
+        "}),
+        "a str with the escape of a surrogate"
     );
 }
 
