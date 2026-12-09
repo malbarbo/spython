@@ -4,7 +4,7 @@ use std::path::Path;
 
 use indoc::indoc;
 
-use super::{compile, same_as_cpython};
+use super::{compile, same_as_cpython, stops_at_the_int_limit};
 
 #[test]
 fn a_tuple_gives_its_items_and_its_length() {
@@ -1073,5 +1073,40 @@ fn a_tuple_of_another_class_in_a_union_has_a_str() {
 
             f((True, 'a')); f((1, 'b')); f((None, 'c')); f(('d', 'e', 'f')); f('g')
         "},
+    );
+}
+
+/// The order of a `set` follows the low bits of the `hash` of each item. A
+/// tuple of any length and a tuple of a fixed length with the same items
+/// have the same `hash`.
+#[test]
+fn tuples_and_ranges_have_the_hash_of_cpython() {
+    same_as_cpython(
+        "tuples_and_ranges_have_the_hash_of_cpython",
+        indoc! {"
+            t: tuple[int, ...] = tuple(range(-3, 4))
+            u: tuple[int, ...] = tuple([0, 1])
+            print({(), (1,), (-1,), (-2, -1), (0, 1), u, t, (-3, -2, -1, 0, 1, 2, 3)})
+            print({((1, 2), (3,)), ((),), ((-1,), ())})
+            print({('a', None), (1.5, True)})
+            print({(i, -i) for i in range(-20, 20)})
+            print({range(0), range(3, 3), range(5), range(1, 2), range(1, 10, 3), range(-5, 5, 2)})
+            print({range(i, 2 * i, i % 3 + 1) for i in range(-10, 10)})
+        "},
+    );
+}
+
+/// The `Limit` shows each bit of the `hash`.
+#[test]
+fn the_hash_of_a_tuple_has_the_bits_of_cpython() {
+    stops_at_the_int_limit(
+        "the_hash_of_a_tuple_has_the_bits_of_cpython",
+        indoc! {"
+            print(hash((1, -2, (3,), ())))
+        "},
+        "",
+        1,
+        "    print(hash((1, -2, (3,), ())))\n          ~~~~^^^^^^^^^^^^^^^^^^^\n",
+        "-643364825431311379",
     );
 }

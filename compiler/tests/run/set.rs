@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, unsupported};
+use super::{same_as_cpython, stops_at_the_int_limit, unsupported};
 
 /// The table grows and keeps the slots of the removed items as CPython
 /// does, so `len` and `in` agree after many changes.
@@ -1391,5 +1391,37 @@ fn frozensets_with_hashes_compare_as_cpython_does() {
             print(len({a, b, c}))
             print(a == b, a == c, a != c, b != a)
         "},
+    );
+}
+
+/// The order of a `set` follows the low bits of the `hash` of each item.
+#[test]
+fn frozensets_have_the_hash_of_cpython() {
+    same_as_cpython(
+        "frozensets_have_the_hash_of_cpython",
+        indoc! {"
+            vazio: frozenset[int] = frozenset()
+            print({vazio, frozenset({1}), frozenset({1, 2}), frozenset({-1, -2}), frozenset(range(10))})
+            print({frozenset({i, -i, 2 * i}) for i in range(-15, 15)})
+            s = set(range(20))
+            for i in range(0, 20, 3):
+                s.discard(i)
+            print({frozenset(s), frozenset({'a', 'b'})})
+        "},
+    );
+}
+
+/// The `Limit` shows each bit of the `hash`.
+#[test]
+fn the_hash_of_a_frozenset_has_the_bits_of_cpython() {
+    stops_at_the_int_limit(
+        "the_hash_of_a_frozenset_has_the_bits_of_cpython",
+        indoc! {"
+            print(hash(frozenset({1, -2, 3})))
+        "},
+        "",
+        1,
+        "    print(hash(frozenset({1, -2, 3})))\n          ~~~~^^^^^^^^^^^^^^^^^^^^^^^\n",
+        "-1971321016467107158",
     );
 }

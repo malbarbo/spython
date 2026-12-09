@@ -15,9 +15,6 @@ from __spython_prelude__.intrinsics import (
     during_repr,
     exact,
     hash_of,
-    hash_set_add,
-    hash_set_end,
-    hash_set_start,
     i64,
     i64_int,
     i64_shr_u,
@@ -629,7 +626,7 @@ class FrozenSet[T]:
 
     def __init__(self, s: Set[T]) -> None:
         self.s = s
-        self.h = hash_set_start()
+        self.h = i64(0)
         self.hashed = False
 
     def __len__(self) -> int:
@@ -667,18 +664,25 @@ class FrozenSet[T]:
         return self.s
 
     def hash(self) -> I64:
-        """The `hash` of the `frozenset`, from the `hash` of each item in any order, as
-        `frozenset_hash` gives it. The first call keeps it, since the items never change."""
+        """The `hash` of the `frozenset`, the xor of the shuffled bits of the `hash` of each
+        item, as `frozenset_hash` of CPython 3.13 gives it. The first call keeps it, since the
+        items never change. CPython keeps -1 for an error, and takes it to 590923713."""
         if self.hashed:
             return self.h
         s = self.s
-        h = hash_set_start()
+        h = i64(0)
         i = 0
         while i <= s.mask:
             if array_get(s.states, i) == 1:
-                h = hash_set_add(h, array_get(s.hashes, i))
+                item = array_get(s.hashes, i)
+                h ^= (item ^ i64(89869747) ^ item << i64(16)) * i64(3644798167)
             i += 1
-        self.h = hash_set_end(h, s.used)
+        h ^= (i64(s.used) + i64(1)) * i64(1927868237)
+        h ^= i64_shr_u(h, i64(11)) ^ i64_shr_u(h, i64(25))
+        h = h * i64(69069) + i64(907133923)
+        if h == i64(-1):
+            h = i64(590923713)
+        self.h = h
         self.hashed = True
         return self.h
 

@@ -1651,12 +1651,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 value,
                 site: self.site(call.range()),
             }),
-            "i64_shr_u" => {
+            "i64_shr_u" | "i64_rotl" => {
+                let op = if name == "i64_shr_u" {
+                    MachineOp::ShrU
+                } else {
+                    MachineOp::Rotl
+                };
                 let (value, count) = arg().zip(arg()).expect("a shift has two arguments");
-                return self.machine_shift(call, MachineOp::ShrU, value, count);
+                return self.machine_shift(call, op, value, count);
             }
             "plain" => arg().map(Expr::Plain),
-            "hash_tuple_start" => Some(Expr::HashTupleStart),
             "unset" => self
                 .rep_of(expr_shape(self.model(), call))
                 .map(|rep| self.unset(rep)),
@@ -1667,19 +1671,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .and_then(|rep| self.coerce(*value, rep))
                     .ok_or_else(|| unsupported(call, "a value of this type"));
             }
-            "hash_tuple_add" => arg()
-                .zip(arg())
-                .map(|(hash, item)| Expr::HashTupleItem { hash, item }),
-            "hash_tuple_end" => arg()
-                .zip(arg())
-                .map(|(hash, len)| Expr::HashTupleEnd { hash, len }),
-            "hash_set_start" => Some(Expr::HashSetStart),
-            "hash_set_add" => arg()
-                .zip(arg())
-                .map(|(hash, item)| Expr::HashSetItem { hash, item }),
-            "hash_set_end" => arg()
-                .zip(arg())
-                .map(|(hash, len)| Expr::HashSetEnd { hash, len }),
             "stop" => arg().map(|text| Expr::Stop {
                 text,
                 site: self.site(call.range()),
@@ -2154,7 +2145,7 @@ fn machine_bits(rep: Rep) -> u32 {
 
 /// Returns `true` if `count`, the count of a shift, is below the width of
 /// its type or is not a constant, `false` otherwise.
-fn count_in_width(count: &Expr) -> bool {
+pub(super) fn count_in_width(count: &Expr) -> bool {
     match *count {
         Expr::MachineConst { value, rep } => (0..i64::from(machine_bits(rep))).contains(&value),
         _ => true,

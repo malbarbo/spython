@@ -32,10 +32,6 @@ use uniform::UniformRepr;
 
 /// The `hash` of `None`, a constant since CPython 3.12.
 const NONE_HASH: i64 = 4238894112;
-/// The primes of the xxHash of the `hash` of a tuple.
-const XXPRIME_1: u64 = 11400714785074694791;
-const XXPRIME_2: u64 = 14029467366897019727;
-const XXPRIME_5: u64 = 2870177450012600261;
 
 /// How an optional field without a flag shows that it has no value. The
 /// field holds a value that no value of its rep is.
@@ -2407,125 +2403,6 @@ impl Reprs {
         }
         f.ins().unreachable();
         m.add_func(ty, f.finish())
-    }
-
-    /// Pushes the start of the `hash` of a tuple, as `tuplehash` of
-    /// `Objects/tupleobject.c` of CPython gives it, an xxHash of the
-    /// `hash` of each item.
-    pub fn hash_tuple_start(&self, f: &mut FuncState) {
-        f.ins().i64_const(XXPRIME_5 as i64);
-    }
-
-    /// Pops the `hash` of a tuple up to an item and the `hash` of the
-    /// item, and pushes the `hash` of the tuple up to the item.
-    pub fn hash_tuple_item(&self, f: &mut FuncState) {
-        f.ins()
-            .i64_const(XXPRIME_2 as i64)
-            .i64_mul()
-            .i64_add()
-            .i64_const(31)
-            .i64_rotl()
-            .i64_const(XXPRIME_1 as i64)
-            .i64_mul();
-    }
-
-    /// Pops the `hash` of a tuple of `len` items up to its last item, and
-    /// pushes the `hash` of the tuple. CPython keeps -1 for an error, and
-    /// takes it to 1546275796.
-    pub fn hash_tuple_end(&self, f: &mut FuncState, len: usize) {
-        let len = u64::try_from(len).expect("a length in 64 bits");
-        let h = f.temp(ValType::I64);
-        f.ins()
-            .i64_const((len ^ XXPRIME_5 ^ 3527539) as i64)
-            .i64_add()
-            .local_set(h)
-            .i64_const(1546275796)
-            .local_get(h)
-            .local_get(h)
-            .i64_const(-1)
-            .i64_eq()
-            .select();
-        f.free(h);
-    }
-
-    /// Pops the `hash` of a tuple up to its last item and the `int` of its
-    /// length, and pushes the `hash` of the tuple, as [`Self::hash_tuple_end`]
-    /// does for a length that the code knows.
-    pub fn hash_tuple_end_of(&self, f: &mut FuncState) {
-        self.int.as_i32(f);
-        let h = f.temp(ValType::I64);
-        f.ins()
-            .i64_extend_i32_s()
-            .i64_const((XXPRIME_5 ^ 3527539) as i64)
-            .i64_xor()
-            .i64_add()
-            .local_set(h)
-            .i64_const(1546275796)
-            .local_get(h)
-            .local_get(h)
-            .i64_const(-1)
-            .i64_eq()
-            .select();
-        f.free(h);
-    }
-
-    /// Pops the `hash` of a `frozenset` up to an item and the `hash` of the
-    /// item, and pushes the `hash` of the `frozenset` up to the item, the
-    /// xor of the shuffled bits of the `hash` of each item, as
-    /// `frozenset_hash` of CPython 3.13 takes them.
-    pub fn hash_set_item(&self, f: &mut FuncState) {
-        let item = f.temp(ValType::I64);
-        f.ins()
-            .local_set(item)
-            .local_get(item)
-            .i64_const(89869747)
-            .i64_xor()
-            .local_get(item)
-            .i64_const(16)
-            .i64_shl()
-            .i64_xor()
-            .i64_const(3644798167)
-            .i64_mul()
-            .i64_xor();
-        f.free(item);
-    }
-
-    /// Pops the `hash` of a `frozenset` up to its last item and the `int`
-    /// of its length, and pushes the `hash` of the `frozenset`, as
-    /// `frozenset_hash` of CPython 3.13 ends it. CPython keeps -1 for an
-    /// error, and takes it to 590923713.
-    pub fn hash_set_end(&self, f: &mut FuncState) {
-        self.int.as_i32(f);
-        let h = f.temp(ValType::I64);
-        f.ins()
-            .i64_extend_i32_s()
-            .i64_const(1)
-            .i64_add()
-            .i64_const(1927868237)
-            .i64_mul()
-            .i64_xor()
-            .local_set(h)
-            .local_get(h)
-            .local_get(h)
-            .i64_const(11)
-            .i64_shr_u()
-            .local_get(h)
-            .i64_const(25)
-            .i64_shr_u()
-            .i64_xor()
-            .i64_xor()
-            .i64_const(69069)
-            .i64_mul()
-            .i64_const(907133923)
-            .i64_add()
-            .local_set(h)
-            .i64_const(590923713)
-            .local_get(h)
-            .local_get(h)
-            .i64_const(-1)
-            .i64_eq()
-            .select();
-        f.free(h);
     }
 
     /// Pops an `int`, a code point, and pushes the `int` of its value as a

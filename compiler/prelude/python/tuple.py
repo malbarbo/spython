@@ -15,9 +15,8 @@ from __spython_prelude__.intrinsics import (
     during_repr,
     exact,
     hash_of,
-    hash_tuple_add,
-    hash_tuple_end,
-    hash_tuple_start,
+    i64,
+    i64_rotl,
     in_repr,
     same,
     unset,
@@ -103,10 +102,10 @@ class Tuple[T]:
     def hash(self) -> I64:
         """The `hash` of the tuple, from the `hash` of each item, as `tuplehash` gives it."""
         n = array_len(self.items)
-        h = hash_tuple_start()
+        h = hash_start()
         for i in range(n):
-            h = hash_tuple_add(h, hash_of(array_get(self.items, i)))
-        return hash_tuple_end(h, n)
+            h = hash_add(h, hash_of(array_get(self.items, i)))
+        return hash_end(h, n)
 
     def __repr__(self) -> str:
         """The `repr` of the tuple, which is also its `str`. A tuple with items inside its own
@@ -286,6 +285,31 @@ def ge[T: Comparable](xs: Tuple[T], ys: Tuple[T]) -> bool:
     if i >= array_len(xs.items) or i >= array_len(ys.items):
         return array_len(xs.items) >= array_len(ys.items)
     return array_get(xs.items, i) >= array_get(ys.items, i)
+
+
+# The `hash` of a tuple is an xxHash of the `hash` of each item, as `tuplehash` of CPython 3.13
+# gives it. The `hash` of the fields of an object and the `hash` of a `range` use these functions.
+
+
+def hash_start() -> I64:
+    """The `hash` of a tuple before its first item."""
+    return i64(2870177450012600261)
+
+
+def hash_add(h: I64, item: I64) -> I64:
+    """The `hash` of a tuple up to an item whose `hash` is `item`, from `h`, the `hash` of the
+    tuple before the item."""
+    h += item * i64(14029467366897019727)
+    return i64_rotl(h, i64(31)) * i64(11400714785074694791)
+
+
+def hash_end(h: I64, length: int) -> I64:
+    """The `hash` of a tuple of `length` items, from `h`, the `hash` of the tuple up to its last
+    item. CPython keeps -1 for an error, and takes it to 1546275796."""
+    h += i64(length) ^ i64(2870177450013471926)
+    if h == i64(-1):
+        return i64(1546275796)
+    return h
 
 
 # An unpacking checks the count of the items of a tuple, a list or a `str` with these functions,

@@ -2,7 +2,9 @@
 
 use indoc::{formatdoc, indoc};
 
-use super::{run, same_as_cpython, same_as_cpython_314, unsupported, unsupported_at};
+use super::{
+    run, same_as_cpython, same_as_cpython_314, stops_at_the_int_limit, unsupported, unsupported_at,
+};
 
 #[test]
 fn a_dataclass_of_the_accepted_form_runs() {
@@ -2545,5 +2547,51 @@ fn the_decorator_hides_the_hash_of_a_base() {
     assert_eq!(
         unsupported_at(source),
         ("a call of this method".to_owned(), "A(1).__hash__()")
+    );
+}
+
+/// The order of a `set` follows the low bits of the `hash` of each item.
+#[test]
+fn a_frozen_dataclass_has_the_hash_of_cpython() {
+    same_as_cpython(
+        "a_frozen_dataclass_has_the_hash_of_cpython",
+        indoc! {"
+            from dataclasses import dataclass
+
+            @dataclass(frozen=True)
+            class P:
+                x: int
+                y: str
+                z: tuple[int, ...]
+
+            @dataclass(frozen=True)
+            class Q:
+                pass
+
+            print({P(i, str(-i), tuple(range(i))) for i in range(-3, 12)})
+            print({Q(), Q()})
+        "},
+    );
+}
+
+/// The `Limit` shows each bit of the `hash`.
+#[test]
+fn the_hash_of_a_frozen_dataclass_has_the_bits_of_cpython() {
+    stops_at_the_int_limit(
+        "the_hash_of_a_frozen_dataclass_has_the_bits_of_cpython",
+        indoc! {"
+            from dataclasses import dataclass
+
+            @dataclass(frozen=True)
+            class Q:
+                x: int
+                y: int
+
+            print(hash(Q(1, -2)))
+        "},
+        "",
+        8,
+        "    print(hash(Q(1, -2)))\n          ~~~~^^^^^^^^^^\n",
+        "-6779188579744246035",
     );
 }

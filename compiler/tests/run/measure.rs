@@ -1,7 +1,7 @@
-//! Measures of the time of `print`, of a `try`, of a sort, of a `dict`, of the
-//! iterators and of a doctest that raises, of the size of a module and of
-//! the time of a compile. They write numbers and assert nothing, so they
-//! are ignored. Run them in release, one at a time:
+//! Measures of the time of `print`, of a `try`, of a sort, of a `dict` and
+//! a `set`, of the iterators and of a doctest that raises, of the size of a
+//! module and of the time of a compile. They write numbers and assert
+//! nothing, so they are ignored. Run them in release, one at a time:
 //!
 //! ```sh
 //! cargo test --release -p compiler --test run measure -- --ignored --nocapture --test-threads 1
@@ -737,28 +737,116 @@ const KEYS: usize = 1_000_000;
 #[test]
 #[ignore = "a measure"]
 fn measure_dict() {
-    let name = "measure_dict_int_keys";
-    let source = formatdoc! {"
-        n = {KEYS}
-        d: dict[int, int] = {{}}
-        for i in range(n):
-            d[i * 1021 - 500000000] = i
-        found = 0
-        for i in range(n):
-            if i * 1021 - 500000000 in d:
-                found += 1
-            if i * 1021 - 499999999 in d:
-                found += 1
-        print(found)
-    "};
+    measure_table(
+        "measure_dict_int_keys",
+        "dict of int keys",
+        &formatdoc! {"
+            n = {KEYS}
+            d: dict[int, int] = {{}}
+            for i in range(n):
+                d[i * 1021 - 500000000] = i
+            found = 0
+            for i in range(n):
+                if i * 1021 - 500000000 in d:
+                    found += 1
+                if i * 1021 - 499999999 in d:
+                    found += 1
+            print(found)
+        "},
+    );
+}
+
+/// The time of a `dict` of [`KEYS`] tuple keys, as [`measure_dict`] has.
+#[test]
+#[ignore = "a measure"]
+fn measure_dict_of_tuples() {
+    measure_table(
+        "measure_dict_tuple_keys",
+        "dict of tuple keys",
+        &formatdoc! {"
+            n = {KEYS}
+            d: dict[tuple[int, int], int] = {{}}
+            for i in range(n):
+                d[(i, -i)] = i
+            found = 0
+            for i in range(n):
+                if (i, -i) in d:
+                    found += 1
+                if (i, i + 1) in d:
+                    found += 1
+            print(found)
+        "},
+    );
+}
+
+/// The time of a `dict` of a tenth of [`KEYS`] keys of a frozen
+/// dataclass, as [`measure_dict`] has.
+#[test]
+#[ignore = "a measure"]
+fn measure_dict_of_frozen_dataclasses() {
+    let n = KEYS / 10;
+    measure_table(
+        "measure_dict_dataclass_keys",
+        "dict of frozen dataclass keys",
+        &formatdoc! {"
+            from dataclasses import dataclass
+
+            @dataclass(frozen=True)
+            class P:
+                x: int
+                y: int
+
+            n = {n}
+            d: dict[P, int] = {{}}
+            for i in range(n):
+                d[P(i, -i)] = i
+            found = 0
+            for i in range(n):
+                if P(i, -i) in d:
+                    found += 1
+                if P(i, i + 1) in d:
+                    found += 1
+            print(found)
+        "},
+    );
+}
+
+/// The time of a `set` of a tenth of [`KEYS`] `frozenset`s of three items,
+/// as [`measure_dict`] has.
+#[test]
+#[ignore = "a measure"]
+fn measure_set_of_frozensets() {
+    let n = KEYS / 10;
+    measure_table(
+        "measure_set_frozensets",
+        "set of frozensets",
+        &formatdoc! {"
+            n = {n}
+            s: set[frozenset[int]] = set()
+            for i in range(n):
+                s.add(frozenset({{i, -i, 2 * i}}))
+            found = 0
+            for i in range(n):
+                if frozenset({{i, -i, 2 * i}}) in s:
+                    found += 1
+                if frozenset({{i, i + 1}}) in s:
+                    found += 1
+            print(found)
+        "},
+    );
+}
+
+/// Prints the time of `source`, which fills a hash table, in deno and in
+/// CPython, in milliseconds.
+fn measure_table(name: &str, label: &str, source: &str) {
     let file = path(name, "py");
-    let module = compile(&source, &file).expect("the program to compile");
+    let module = compile(source, &file).expect("the program to compile");
     std::fs::write(path(name, "wasm"), &module.bytes).expect("the module written to disk");
-    std::fs::write(&file, &source).expect("the program written to disk");
+    std::fs::write(&file, source).expect("the program written to disk");
     let ours = shortest_deno_run(name);
     let theirs = shortest(name, || python_command(&file));
     eprintln!(
-        "dict of int keys: {} ms, CPython {} ms",
+        "{label}: {} ms, CPython {} ms",
         ours.as_millis(),
         theirs.as_millis()
     );

@@ -7,13 +7,11 @@ from __spython_prelude__.intrinsics import (
     as_int,
     exact,
     hash_of,
-    hash_tuple_add,
-    hash_tuple_end,
-    hash_tuple_start,
     kind_of,
 )
 from __spython_prelude__.iterators import Iter
 from __spython_prelude__.slices import step_bound, step_of, step_start
+from __spython_prelude__.tuple import hash_add, hash_end, hash_start
 
 
 class Range:
@@ -120,17 +118,17 @@ class Range:
     def hash(self) -> I64:
         """The `hash` of the tuple of the length, the first item and the step, with `None` for
         the ones that the length leaves out, as `range_hash` gives it."""
-        h = hash_tuple_add(hash_tuple_start(), hash_of(self.length))
+        h = hash_add(hash_start(), hash_of(self.length))
         if self.length == 0:
-            h = hash_tuple_add(h, hash_of(None))
-            h = hash_tuple_add(h, hash_of(None))
+            h = hash_add(h, hash_of(None))
+            h = hash_add(h, hash_of(None))
         else:
-            h = hash_tuple_add(h, hash_of(self.start))
+            h = hash_add(h, hash_of(self.start))
             if self.length == 1:
-                h = hash_tuple_add(h, hash_of(None))
+                h = hash_add(h, hash_of(None))
             else:
-                h = hash_tuple_add(h, hash_of(self.step))
-        return hash_tuple_end(h, 3)
+                h = hash_add(h, hash_of(self.step))
+        return hash_end(h, 3)
 
     def __repr__(self) -> str:
         if self.step == 1:

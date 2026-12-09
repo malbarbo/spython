@@ -361,14 +361,17 @@ impl Lowering<'_, '_> {
             _ if fields.iter().any(|i| !has_hash(field(*i).rep())) => {
                 return Ok(self.limit_hash(owner));
             }
-            _ => Expr::HashTuple(
-                (fields.iter())
-                    .map(|&i| {
-                        let node = def.map_or(TextRange::default(), Ranged::range);
-                        self.hash_value(&node, field(i), site)
-                    })
-                    .collect::<Result<_, _>>()?,
-            ),
+            _ => {
+                let node = def.map_or(TextRange::default(), Ranged::range);
+                let tuple = |name, args| self.prelude_call_at("tuple", name, args, Site::NONE);
+                let mut hash = tuple("hash_start", Vec::new())?;
+                for &i in &fields {
+                    let item = self.hash_value(&node, field(i), site)?;
+                    hash = tuple("hash_add", vec![hash, item])?;
+                }
+                let len = i32::try_from(fields.len()).expect("fewer than 2^31 fields");
+                tuple("hash_end", vec![hash, Expr::Int(len)])?
+            }
         };
         let func = self.reserve(vec![Rep::Object(owner)], Rep::I64);
         self.define(func, frame, vec![Stmt::Return(Some(hash))]);

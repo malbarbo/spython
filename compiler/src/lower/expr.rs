@@ -7,6 +7,7 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, widen};
 use super::class_value::TYPE_FIELDS;
+use super::prelude::count_in_width;
 use super::set::Other;
 use super::special::{Op, Side};
 use super::structural::{Kind, Method, Structure};
@@ -3279,7 +3280,11 @@ fn machine_binary(
     right: Expr,
 ) -> Result<Expr, Error> {
     let op = match op {
+        ast::Operator::Add => MachineOp::Add,
+        ast::Operator::Mult => MachineOp::Mul,
         ast::Operator::BitAnd => MachineOp::And,
+        ast::Operator::BitXor => MachineOp::Xor,
+        ast::Operator::LShift => MachineOp::Shl,
         _ => return Err(unsupported(node, "this operator on a machine integer")),
     };
     if left.rep() != right.rep() {
@@ -3287,6 +3292,9 @@ fn machine_binary(
             node,
             "a machine integer with a value of another type",
         ));
+    }
+    if op == MachineOp::Shl && !count_in_width(&right) {
+        return Err(unsupported(node, "a shift outside the width of the type"));
     }
     Ok(Expr::Machine {
         op,
@@ -3478,5 +3486,20 @@ mod tests {
         let and = |right| machine_binary(&node, ast::Operator::BitAnd, param(0, Rep::I64), right);
         assert!(and(Expr::Int(1)).is_err());
         assert!(and(param(1, Rep::I64)).is_ok());
+    }
+
+    #[test]
+    fn a_constant_count_of_a_left_shift_is_below_the_width() {
+        let node = TextRange::default();
+        let shl = |value| {
+            let count = Expr::MachineConst {
+                value,
+                rep: Rep::I64,
+            };
+            machine_binary(&node, ast::Operator::LShift, param(0, Rep::I64), count)
+        };
+        assert!(shl(63).is_ok());
+        assert!(shl(64).is_err());
+        assert!(shl(-1).is_err());
     }
 }

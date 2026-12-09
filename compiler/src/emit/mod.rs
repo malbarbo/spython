@@ -2279,38 +2279,6 @@ impl<'a> Emitter<'a> {
                 self.expr(f, value);
                 self.at(f, *site, |e, f| e.reprs.i64_as_int(f));
             }
-            Expr::HashTuple(items) => {
-                self.reprs.hash_tuple_start(f);
-                for item in items {
-                    self.expr(f, item);
-                    self.reprs.hash_tuple_item(f);
-                }
-                self.reprs.hash_tuple_end(f, items.len());
-            }
-            Expr::HashTupleStart => self.reprs.hash_tuple_start(f),
-            Expr::HashTupleItem { hash, item } => {
-                self.expr(f, hash);
-                self.expr(f, item);
-                self.reprs.hash_tuple_item(f);
-            }
-            Expr::HashTupleEnd { hash, len } => {
-                self.expr(f, hash);
-                self.expr(f, len);
-                self.reprs.hash_tuple_end_of(f);
-            }
-            Expr::HashSetStart => {
-                f.ins().i64_const(0);
-            }
-            Expr::HashSetItem { hash, item } => {
-                self.expr(f, hash);
-                self.expr(f, item);
-                self.reprs.hash_set_item(f);
-            }
-            Expr::HashSetEnd { hash, len } => {
-                self.expr(f, hash);
-                self.expr(f, len);
-                self.reprs.hash_set_end(f);
-            }
             Expr::Machine { op, left, right } => {
                 self.expr(f, left);
                 self.expr(f, right);
@@ -2770,8 +2738,13 @@ fn site_index(site: Site) -> i32 {
 fn machine_op(f: &mut FuncState, op: MachineOp, rep: Rep) {
     let mut ins = f.ins();
     match (op, rep) {
+        (MachineOp::Add, Rep::I64) => ins.i64_add(),
+        (MachineOp::Mul, Rep::I64) => ins.i64_mul(),
         (MachineOp::And, Rep::I64) => ins.i64_and(),
+        (MachineOp::Xor, Rep::I64) => ins.i64_xor(),
+        (MachineOp::Shl, Rep::I64) => ins.i64_shl(),
         (MachineOp::ShrU, Rep::I64) => ins.i64_shr_u(),
+        (MachineOp::Rotl, Rep::I64) => ins.i64_rotl(),
         (MachineOp::Eq, Rep::I64) => ins.i64_eq(),
         (MachineOp::Ne, Rep::I64) => ins.i64_ne(),
         _ => unreachable!("{op:?} on {rep:?}"),

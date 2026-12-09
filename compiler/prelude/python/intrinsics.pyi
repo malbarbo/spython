@@ -29,7 +29,11 @@ class I64:
     """An integer of 64 bits, which only the prelude holds. Its operators are the instructions of
     WASM, which wrap around the width."""
 
+    def __add__(self, other: I64, /) -> I64: ...
+    def __mul__(self, other: I64, /) -> I64: ...
     def __and__(self, other: I64, /) -> I64: ...
+    def __xor__(self, other: I64, /) -> I64: ...
+    def __lshift__(self, other: I64, /) -> I64: ...
     def __eq__(self, other: object, /) -> bool: ...
     def __ne__(self, other: object, /) -> bool: ...
 
@@ -43,6 +47,9 @@ def i64_int(x: I64) -> int:
 def i64_shr_u(x: I64, k: I64) -> I64:
     """`x` shifted right by `k` bits, with zeros in the high bits, for a `k` from 0 to 63."""
 
+def i64_rotl(x: I64, k: I64) -> I64:
+    """`x` rotated left by `k` bits, for a `k` from 0 to 63."""
+
 def hash_of[T](x: T) -> I64:
     """The `hash` of `x`, as CPython gives it with `PYTHONHASHSEED=0`."""
 
@@ -52,28 +59,6 @@ def unset[T]() -> T:
 def widen[T](x: object) -> T:
     """`x` as a value of `T`, the type of the variable that the call assigns, which holds each value
     of the type of `x`."""
-
-def hash_tuple_start() -> I64:
-    """The `hash` of a tuple before its first item, as `tuplehash` starts it."""
-
-def hash_tuple_add(h: I64, item: I64) -> I64:
-    """The `hash` of a tuple up to an item whose `hash` is `item`, from `h`, the `hash` of the
-    tuple before the item."""
-
-def hash_tuple_end(h: I64, length: int) -> I64:
-    """The `hash` of a tuple of `length` items, from `h`, the `hash` of the tuple up to its last
-    item."""
-
-def hash_set_start() -> I64:
-    """The `hash` of a `frozenset` before its first item."""
-
-def hash_set_add(h: I64, item: I64) -> I64:
-    """The `hash` of a `frozenset` up to an item whose `hash` is `item`, from `h`, the `hash` of
-    the `frozenset` before the item. The order of the items does not change the result."""
-
-def hash_set_end(h: I64, length: int) -> I64:
-    """The `hash` of a `frozenset` of `length` items, from `h`, the `hash` of the `frozenset` up
-    to its last item, as `frozenset_hash` gives it."""
 
 def type_name[T](x: T) -> str:
     """The name of the class of `x`, as `type(x).__name__` gives it."""

@@ -1187,44 +1187,11 @@ pub(crate) enum Expr {
         value: Box<Expr>,
         site: Site,
     },
-    /// The `hash` of a tuple whose items have the `hash`es of the values,
-    /// as CPython gives it.
-    HashTuple(Vec<Expr>),
-    /// The `hash` of a tuple before its first item, for a tuple whose
-    /// items a loop takes one by one.
-    HashTupleStart,
     /// A value of `rep` that no read sees, as the item that `next` of an
     /// iterator of the prelude gives past the last one. A `str` is `""`, a
     /// number or a `bool` is 0, and a value whose type in the wasm takes
     /// null is null.
     Unset(Rep),
-    /// The `hash` of a tuple up to an item, from the `hash` of the tuple
-    /// before the item and the `hash` of the item.
-    HashTupleItem {
-        hash: Box<Expr>,
-        item: Box<Expr>,
-    },
-    /// The `hash` of a tuple of `len` items, an `int`, from the `hash` of
-    /// the tuple up to its last item.
-    HashTupleEnd {
-        hash: Box<Expr>,
-        len: Box<Expr>,
-    },
-    /// The `hash` of a `frozenset` before its first item.
-    HashSetStart,
-    /// The `hash` of a `frozenset` up to an item, from the `hash` of the
-    /// `frozenset` before the item and the `hash` of the item. The order of
-    /// the items does not change the result.
-    HashSetItem {
-        hash: Box<Expr>,
-        item: Box<Expr>,
-    },
-    /// The `hash` of a `frozenset` of `len` items, an `int`, from the
-    /// `hash` of the `frozenset` up to its last item.
-    HashSetEnd {
-        hash: Box<Expr>,
-        len: Box<Expr>,
-    },
     /// `op` on two machine integers of the same type, as the instruction
     /// of WASM gives it.
     Machine {
@@ -1677,8 +1644,13 @@ pub(crate) enum BitOp {
 /// has its name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MachineOp {
+    Add,
+    Mul,
     And,
+    Xor,
+    Shl,
     ShrU,
+    Rotl,
     Eq,
     Ne,
 }
@@ -1943,18 +1915,17 @@ impl Expr {
             | Expr::Div { .. }
             | Expr::FloatPow { .. }
             | Expr::ParseFloat(_) => Rep::Float,
-            Expr::Hash(_)
-            | Expr::HashTuple(_)
-            | Expr::HashTupleStart
-            | Expr::HashTupleItem { .. }
-            | Expr::HashTupleEnd { .. }
-            | Expr::HashSetStart
-            | Expr::HashSetItem { .. }
-            | Expr::HashSetEnd { .. } => Rep::I64,
+            Expr::Hash(_) => Rep::I64,
             Expr::MachineConst { rep, .. } | Expr::MachineOfInt { rep, .. } => *rep,
             Expr::Machine { op, left, .. } => match op {
                 MachineOp::Eq | MachineOp::Ne => Rep::Bool,
-                MachineOp::And | MachineOp::ShrU => left.rep(),
+                MachineOp::Add
+                | MachineOp::Mul
+                | MachineOp::And
+                | MachineOp::Xor
+                | MachineOp::Shl
+                | MachineOp::ShrU
+                | MachineOp::Rotl => left.rep(),
             },
             Expr::Bool(_)
             | Expr::IsNone(_)
@@ -2224,9 +2195,7 @@ impl Expr {
             | Expr::Member { .. }
             | Expr::Captured
             | Expr::CapturedException
-            | Expr::HashTupleStart
             | Expr::MachineConst { .. }
-            | Expr::HashSetStart
             | Expr::Unset(_)
             | Expr::LogicLeft(_)
             | Expr::Target(_)
@@ -2348,22 +2317,6 @@ impl Expr {
                 index: right,
                 ..
             }
-            | Expr::HashTupleItem {
-                hash: left,
-                item: right,
-            }
-            | Expr::HashTupleEnd {
-                hash: left,
-                len: right,
-            }
-            | Expr::HashSetItem {
-                hash: left,
-                item: right,
-            }
-            | Expr::HashSetEnd {
-                hash: left,
-                len: right,
-            }
             | Expr::Index {
                 value: left,
                 index: right,
@@ -2399,7 +2352,6 @@ impl Expr {
             | Expr::IntGcd { args: values, .. }
             | Expr::IntLcm { args: values, .. }
             | Expr::Join { parts: values, .. }
-            | Expr::HashTuple(values)
             | Expr::MinMax { args: values, .. } => {
                 for value in values {
                     v.expr(value);
