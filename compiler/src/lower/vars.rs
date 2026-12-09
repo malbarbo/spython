@@ -14,7 +14,8 @@ use super::private::mangled;
 use super::resolve::Named;
 use super::{ClassValue, Lowering, Scope, read, unbound_local, unsupported};
 use crate::Error;
-use crate::ir::{Check, ClassId, Expr, Place, Rep, Stmt, Undefined, VarId};
+use crate::cpython::Class;
+use crate::ir::{Check, ClassId, Expr, Hinted, Place, Rep, Stmt, Undefined, VarId};
 
 impl<'a> Lowering<'a, '_> {
     /// The variable that `target` names, with `value` as a value of its
@@ -493,8 +494,24 @@ impl<'a> Lowering<'a, '_> {
             return Ok(None);
         }
         if is_implicit_global(self.model(), name.id.as_str()) {
-            // Without a value, the read takes the builtin of the name.
-            return Err(unsupported(name, "a name that may be a builtin"));
+            // Without a value, the read takes the builtin of the name. The
+            // module reads it in order, and a function or a class reads it
+            // later, when the global almost always has its value.
+            if self.scope.borrow().is_none() {
+                return Err(unsupported(name, "a name that may be a builtin"));
+            }
+            let text = format!(
+                "the global {} hides a builtin and has no value yet",
+                name.id
+            );
+            return Ok(Some(Check {
+                site: self.site(name.range()),
+                error: Undefined::Hinted(Box::new(Hinted {
+                    class: Class::Limit,
+                    text: Expr::Str(text),
+                    hint: None,
+                })),
+            }));
         }
         // The `NameError` in the body of a class suggests a name of the
         // namespace of the class, which the compiler does not keep.

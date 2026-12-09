@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{same_as_cpython, stops_at_the_int_limit, unsupported};
+use super::{path, run, same_as_cpython, stops_at_the_int_limit, unsupported};
 
 #[test]
 fn a_variable_holds_an_int_a_bool_or_a_str() {
@@ -136,6 +136,64 @@ fn a_read_before_the_assignment_of_a_builtin_name_is_unsupported() {
         "}),
         "a name that may be a builtin"
     );
+}
+
+#[test]
+fn a_function_reads_a_global_that_hides_a_builtin() {
+    same_as_cpython(
+        "a_function_reads_a_global_that_hides_a_builtin",
+        indoc! {"
+            def f(x: int) -> str:
+                return format(x)
+
+
+            def format(x: int) -> str:
+                return 'n' + str(x)
+
+
+            class A:
+                y: str = format(2)
+
+
+            print(f(3), A.y)
+        "},
+    );
+}
+
+#[test]
+fn a_global_that_hides_a_builtin_without_a_value_stops_the_program() {
+    let name = "a_global_that_hides_a_builtin_without_a_value_stops_the_program";
+    let output = run(
+        name,
+        indoc! {"
+            def f(x: int) -> str:
+                return format(x)
+
+
+            print(f(3))
+
+
+            def format(x: int) -> str:
+                return 'n' + str(x)
+        "},
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "", "stdout");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!(
+            "Traceback (most recent call last):\n  \
+             File \"{file}\", line 5, in <module>\n    \
+             print(f(3))\n          \
+             ~^^^\n  \
+             File \"{file}\", line 2, in f\n    \
+             return format(x)\n           \
+             ^^^^^^\n\
+             spython: the global format hides a builtin and has no value yet\n",
+            file = path(name, "py").display()
+        ),
+        "stderr"
+    );
+    assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
 #[test]
