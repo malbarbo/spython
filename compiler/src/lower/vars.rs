@@ -518,16 +518,9 @@ impl<'a> Lowering<'a, '_> {
         }
         // The suggestion of `self.x` depends on whether `__init__` has
         // assigned the field `x` yet.
-        if let Some(scope) = self.scope.borrow().as_ref()
-            && scope.name == "__init__"
-            && let Some((_, Rep::Object(class))) = scope.self_var()
-            && self
-                .classes
-                .borrow()
-                .get(class)
-                .fields
-                .iter()
-                .any(|(field, _)| field == name.id.as_str())
+        let self_class = (self.scope.borrow().as_ref()).and_then(Scope::self_var);
+        if let Some((_, Rep::Object(class))) = self_class
+            && self.may_lack_field(class, name)
         {
             return Err(unsupported(name, "the name of a field in __init__"));
         }

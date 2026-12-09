@@ -2316,6 +2316,55 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(())
     }
 
+    /// Returns `true` if `name`, a read in a frame whose `self` is an object
+    /// of `class`, may run before the object has a value in its field of the
+    /// name, though the field is not optional, `false` otherwise. Such a
+    /// read is in the code of an `__init__`, of a setter that an `__init__`
+    /// calls, or of a `__post_init__`.
+    pub(super) fn may_lack_field(&self, class: ClassId, name: &ast::ExprName) -> bool {
+        let classes = self.classes.borrow();
+        let declared = classes.get(class);
+        if declared
+            .unit
+            .is_none_or(|unit| unit.file != self.unit.get().file)
+        {
+            return false;
+        }
+        let Some(method) = (declared.methods.iter().flat_map(Method::accessors))
+            .find(|method| method.def.range().contains_range(name.range()))
+        else {
+            return false;
+        };
+        let descendants = classes.descendants(class);
+        let own = method.def.name.as_str();
+        let post_init = own == "__post_init__" && declared.kind.is_dataclass();
+        // The `__init__` of a class may call a setter of a base.
+        let runs = match method.kind {
+            MethodKind::Setter => (descendants.iter())
+                .flat_map(|class| classes.chain(*class))
+                .any(|class| {
+                    let InitCalls { calls, .. } = &classes.get(class).init_calls;
+                    calls.iter().any(|call| call.name == own)
+                }),
+            _ => own == "__init__" || post_init,
+        };
+        runs && descendants.iter().any(|class| {
+            let declared = classes.get(*class);
+            let field = classes.field_index(*class, &name.id);
+            field.is_some_and(|field| {
+                let at = field as usize;
+                // The `__init__` of a dataclass gives a field its value
+                // before it calls `__post_init__`, except for this one.
+                let late = declared.defaults.get(at).is_some_and(Option::is_none)
+                    && declared
+                        .field_options
+                        .get(at)
+                        .is_some_and(|options| !options.init);
+                !classes.is_optional(*class, field) && (!post_init || late)
+            })
+        })
+    }
+
     /// Checks that `method` may take the place of `overridden`, a method of
     /// a class that the class of `method` descends from, in a call through
     /// a value of that class. A call with an argument for each parameter of

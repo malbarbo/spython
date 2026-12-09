@@ -4733,20 +4733,110 @@ fn a_method_call_in_init_before_each_field_may_raise() {
     );
 }
 
+/// The suggestion of `self.total` depends on whether the field has a value.
 #[test]
 fn a_name_of_a_field_in_init_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
-            class Ponto:
-                x: int
-
+    for source in [
+        indoc! {"
+            class A:
                 def __init__(self) -> None:
-                    self.x = x
+                    self.total = total
 
-            if len('a') > 1:
-                x = 1
-        "}),
-        "the name of a field in __init__"
+            A()
+            total = 2
+        "},
+        indoc! {"
+            class B:
+                def __init__(self) -> None:
+                    print(total)
+
+            class A(B):
+                def __init__(self) -> None:
+                    super().__init__()
+                    self.total = 1
+
+            A()
+            total = 2
+        "},
+        indoc! {"
+            class A:
+                def __init__(self) -> None:
+                    self.a = 1
+                    self.xs = list(self.a + total for _ in range(2))
+                    self.total = 1
+
+            A()
+            total = 2
+        "},
+        indoc! {"
+            class A:
+                def __init__(self) -> None:
+                    self.x = 1
+                    self.total = 1
+
+                @property
+                def x(self) -> int:
+                    return 1
+
+                @x.setter
+                def x(self, v: int) -> None:
+                    print(total)
+
+            A()
+            total = 2
+        "},
+        indoc! {"
+            from dataclasses import dataclass, field
+
+            @dataclass
+            class A:
+                a: int
+                total: int = field(init=False)
+
+                def __post_init__(self) -> None:
+                    self.total = total
+
+            A(1)
+            total = 2
+        "},
+    ] {
+        assert_eq!(unsupported(source), "the name of a field in __init__");
+    }
+}
+
+#[test]
+fn the_name_error_in_init_suggests_a_field_with_a_value() {
+    same_as_cpython(
+        "the_name_error_in_init_suggests_a_field_with_a_value_1",
+        indoc! {"
+            class A:
+                def __init__(self, b: bool) -> None:
+                    if b:
+                        self.total = 1
+                    print(total)
+
+            try:
+                A(False)
+            finally:
+                A(True)
+            total = 2
+        "},
+    );
+    same_as_cpython(
+        "the_name_error_in_init_suggests_a_field_with_a_value_2",
+        indoc! {"
+            from dataclasses import dataclass
+
+            @dataclass
+            class A:
+                total: int
+
+                def __post_init__(self) -> None:
+                    print(total)
+
+            A(1)
+            total = 2
+        "},
     );
 }
 
