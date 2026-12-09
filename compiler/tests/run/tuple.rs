@@ -1061,3 +1061,17 @@ fn a_tuple_may_have_thousands_of_items() {
     );
     same_as_cpython("a_tuple_may_have_thousands_of_items", &source);
 }
+
+#[test]
+fn a_tuple_of_another_class_in_a_union_has_a_str() {
+    same_as_cpython(
+        "a_tuple_of_another_class_in_a_union_has_a_str",
+        indoc! {"
+            def f(x: tuple[int, str] | tuple[str | None, ...] | str) -> None:
+                print(x)
+                print(str(x), f'{x}', repr(x))
+
+            f((True, 'a')); f((1, 'b')); f((None, 'c')); f(('d', 'e', 'f')); f('g')
+        "},
+    );
+}

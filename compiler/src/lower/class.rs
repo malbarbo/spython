@@ -6408,9 +6408,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 self.reads_classes.set(true);
                 found.extend(self.made_classes());
             }
+            // A tuple of another class whose type converts to the type of a
+            // member keeps its class in a uniform value, as `(True,)` does
+            // for a `tuple[int] | str`.
             Some(Shape::Union(shapes)) => {
+                let is_tuple = |shape: &Shape| matches!(shape, Shape::Tuple(_) | Shape::TupleOf(_));
+                let tuples = shapes.iter().any(is_tuple);
                 for shape in shapes {
                     self.add_classes_in(Some(shape), found);
+                }
+                if tuples {
+                    self.reads_classes.set(true);
+                    for class in self.made_classes() {
+                        if self.is_tuple_like(class) && !found.contains(&class) {
+                            found.push(class);
+                        }
+                    }
                 }
             }
             // An `int` of the program may be a member of an `IntEnum`.
