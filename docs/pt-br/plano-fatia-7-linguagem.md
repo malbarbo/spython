@@ -6173,6 +6173,26 @@ de linhas do fonte com os trechos de `~` e de `^`. O texto do traceback é
 montado quando ele é escrito. São 56 mil quadros sobre 22 mil linhas
 diferentes, que ocupam 1,1 MB.
 
+#### As recusas da medida do passo 19
+
+A medida do passo 19 compilou o porte inteiro, com o `regex.py` de
+mentira, e achou seis recusas que os outros passos não cobrem:
+
+- Uma variável do módulo que recebe uma tupla fixa e depois
+  `tuple[str, ...]`, como o `PSEUDO_TYPES` de `_postgres_builtins.py`.
+  A variável fica com `tuple[str, ...]`, e a tupla fixa é convertida.
+- O `setdefault` de um `dict` com uma classe como chave, em `lexer.py`,
+  como o `get` e o `d[k] = v` já aceitam.
+- Um `for` com `else` e sem `break` em que o `else` sempre retorna, em
+  `modula2.py`. O `for` termina onde o `else` termina, então a função não
+  chega ao fim sem `return`.
+- Uma subclasse que troca, por uma tupla fixa, um atributo que a base
+  declara `tuple[X, ...]`, em `robotframework.py`. O atributo fica com o
+  tipo da base, e a tupla fixa é convertida.
+- O `int()` de um `str | int`, em `util.py`, com um braço para cada tipo.
+- O `in` num `Iterable`, em `util.py`. Como no CPython, um valor sem
+  `__contains__` é percorrido pelo iterador, que pode se esgotar.
+
 #### O `re`
 
 O programa escreve `import re`, no nível 5 e só com o backend `wasmgc`. O
@@ -6272,10 +6292,11 @@ Os arquivos do `latexminted` ficam para depois.
 22. `compiler: translate the regex engine of CPython`
 23. `all: accept import re with the wasmgc backend`
 24. `all: accept sys.argv and the standard streams with wasmgc`
-25. `compiler: compare pygmentize with CPython`, um teste ignorado por
+25. As recusas da medida do passo 19, um commit para cada uma.
+26. `compiler: compare pygmentize with CPython`, um teste ignorado por
     padrão, que roda os exemplos de `tests/examplefiles` no deno, e o
     script do porte.
-26. `docs`, com as medidas.
+27. `docs`, com as medidas.
 
 Os commits 13, 14, 19 e 20 medem o módulo com todos os lexers, e o 19
 mede também o tempo do `_start` no V8. A estimativa é de 18 a 19 MB antes
