@@ -112,7 +112,7 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         match self.special_truth(node, lowered, shape)? {
             Ok(truth) => Ok(truth),
-            Err(lowered) => Ok(truth(lowered)),
+            Err(lowered) => truth(lowered, node),
         }
     }
 
@@ -3262,15 +3262,16 @@ fn arith_op(op: ast::Operator) -> Option<ArithOp> {
     }
 }
 
-/// The truth of `lowered` as a `bool`, for a value that calls no special
-/// method.
-fn truth(lowered: Expr) -> Expr {
+/// The truth of `lowered` at `node` as a `bool`, for a value that calls no
+/// special method.
+fn truth(lowered: Expr, node: &impl Ranged) -> Result<Expr, Error> {
     match lowered.rep() {
-        Rep::Bool => lowered,
+        Rep::Bool => Ok(lowered),
+        Rep::I64 | Rep::Array(_) => Err(unsupported(node, "the truth of this type")),
         // An object of a class without `__bool__` and `__len__` is true,
         // and an object or `None` is true when it is an object. A list or
         // `None` is true when it is a list with items.
-        _ => Expr::Truth(Box::new(lowered)),
+        _ => Ok(Expr::Truth(Box::new(lowered))),
     }
 }
 
@@ -3379,4 +3380,20 @@ fn has_surrogate_escape(source: &str) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use ruff_text_size::TextRange;
+
+    use super::*;
+    use crate::lower::class::param;
+
+    #[test]
+    fn a_machine_integer_and_an_array_have_no_truth() {
+        let node = TextRange::default();
+        assert!(truth(param(0, Rep::I64), &node).is_err());
+        assert!(truth(param(0, Rep::Array(crate::ir::ArrayId::new(0))), &node).is_err());
+        assert!(truth(param(0, Rep::Int), &node).is_ok());
+    }
 }
