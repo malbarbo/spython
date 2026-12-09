@@ -1225,18 +1225,23 @@ pub(crate) enum Expr {
         hash: Box<Expr>,
         len: Box<Expr>,
     },
-    /// The low bits of a `hash` that `mask`, an `int` of the form
-    /// 2^k - 1, keeps, as an `int`. A table of CPython starts its probe
-    /// there.
-    HashSlot {
-        hash: Box<Expr>,
-        mask: Box<Expr>,
+    /// `op` on two machine integers of the same type, as the instruction
+    /// of WASM gives it.
+    Machine {
+        op: MachineOp,
+        left: Box<Expr>,
+        right: Box<Expr>,
     },
-    /// A `hash` shifted right by 5 bits, without its sign, as the probe of
-    /// a table of CPython shifts it.
-    HashShift(Box<Expr>),
-    /// Whether two `hash`es are equal, as a `bool`.
-    HashEq(Box<Expr>, Box<Expr>),
+    /// A machine integer of type `rep` with the bits of `value`.
+    MachineConst {
+        value: i64,
+        rep: Rep,
+    },
+    /// An `int` as a machine integer of type `rep`.
+    MachineOfInt {
+        value: Box<Expr>,
+        rep: Rep,
+    },
     /// Whether a code point is in `set`, as a `bool`.
     CodePointIs {
         set: CodePointSet,
@@ -1668,6 +1673,16 @@ pub(crate) enum BitOp {
     Xor,
 }
 
+/// An operation of a machine integer, with the instruction of WASM that
+/// has its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MachineOp {
+    And,
+    ShrU,
+    Eq,
+    Ne,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FloatOp {
     Add,
@@ -1774,6 +1789,12 @@ impl Literal {
 }
 
 impl Rep {
+    /// Returns `true` if the rep is a machine integer of the prelude,
+    /// `false` otherwise.
+    pub fn is_machine(self) -> bool {
+        self == Rep::I64
+    }
+
     /// The class of an object of `self`, which may be `None` too, and
     /// `None` for a rep of another type.
     pub(crate) fn class(self) -> Option<ClassId> {
@@ -1899,7 +1920,6 @@ impl Expr {
             | Expr::CodePoint { .. }
             | Expr::CaseAt { .. }
             | Expr::DecimalValue(_)
-            | Expr::HashSlot { .. }
             | Expr::I64Int { .. }
             | Expr::ArrayLen(_)
             | Expr::Len { .. } => Rep::Int,
@@ -1930,8 +1950,12 @@ impl Expr {
             | Expr::HashTupleEnd { .. }
             | Expr::HashSetStart
             | Expr::HashSetItem { .. }
-            | Expr::HashSetEnd { .. }
-            | Expr::HashShift(_) => Rep::I64,
+            | Expr::HashSetEnd { .. } => Rep::I64,
+            Expr::MachineConst { rep, .. } | Expr::MachineOfInt { rep, .. } => *rep,
+            Expr::Machine { op, left, .. } => match op {
+                MachineOp::Eq | MachineOp::Ne => Rep::Bool,
+                MachineOp::And | MachineOp::ShrU => left.rep(),
+            },
             Expr::Bool(_)
             | Expr::IsNone(_)
             | Expr::IsBound(_)
@@ -1942,7 +1966,6 @@ impl Expr {
             | Expr::IsInstance { .. }
             | Expr::CodePointIs { .. }
             | Expr::IsClose { .. }
-            | Expr::HashEq(..)
             | Expr::Truth(_)
             | Expr::Not(_)
             | Expr::Compare(..)
@@ -2202,6 +2225,7 @@ impl Expr {
             | Expr::Captured
             | Expr::CapturedException
             | Expr::HashTupleStart
+            | Expr::MachineConst { .. }
             | Expr::HashSetStart
             | Expr::Unset(_)
             | Expr::LogicLeft(_)
@@ -2256,13 +2280,13 @@ impl Expr {
             | Expr::ClassIdOf(value)
             | Expr::Identity { object: value, .. }
             | Expr::I64Int { value, .. }
-            | Expr::HashShift(value)
+            | Expr::MachineOfInt { value, .. }
             | Expr::CodePointIs { operand: value, .. }
             | Expr::Len { operand: value, .. }
             | Expr::Truth(value)
             | Expr::Not(value) => v.expr(value),
             Expr::Is(left, right)
-            | Expr::HashEq(left, right)
+            | Expr::Machine { left, right, .. }
             | Expr::Arith { left, right, .. }
             | Expr::Bits { left, right, .. }
             | Expr::FloatArith { left, right, .. }
@@ -2339,10 +2363,6 @@ impl Expr {
             | Expr::HashSetEnd {
                 hash: left,
                 len: right,
-            }
-            | Expr::HashSlot {
-                hash: left,
-                mask: right,
             }
             | Expr::Index {
                 value: left,

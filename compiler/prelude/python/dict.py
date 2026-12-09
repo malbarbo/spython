@@ -18,10 +18,10 @@ from __spython_prelude__.intrinsics import (
     array_set,
     during_repr,
     exact,
-    hash_eq,
     hash_of,
-    hash_shift,
-    hash_slot,
+    i64,
+    i64_int,
+    i64_shr_u,
     in_repr,
     same,
     stop,
@@ -362,7 +362,8 @@ class Dict[K, V]:
         if size == 0:
             return -1
         mask = size - 1
-        i = hash_slot(h, mask)
+        hmask = i64(mask)
+        i = i64_int(h & hmask)
         perturb = h
         while True:
             ix = array_get(indices, i) - 1
@@ -370,7 +371,7 @@ class Dict[K, V]:
                 k = array_get(self.key_array, ix)
                 if same(k, key):
                     return ix
-                if hash_eq(array_get(self.hashes, ix), h):
+                if array_get(self.hashes, ix) == h:
                     equal = k == key
                     if not same(self.indices, indices) or not array_get(self.live, ix):
                         return self.find(key, h)
@@ -378,8 +379,8 @@ class Dict[K, V]:
                         return ix
             elif ix == -1:
                 return -1
-            perturb = hash_shift(perturb)
-            i = (i * 5 + 1 + hash_slot(perturb, mask)) & mask
+            perturb = i64_shr_u(perturb, i64(5))
+            i = (i * 5 + 1 + i64_int(perturb & hmask)) & mask
 
     def remove(self, key: K) -> int:
         """Removes the entry of `key` and gives its index, or -1 when the `dict` has no such key.
@@ -403,22 +404,24 @@ class Dict[K, V]:
         """The slot of the entry at `ix`, whose `hash` is `h`."""
         indices = self.indices
         mask = array_len(indices) - 1
-        i = hash_slot(h, mask)
+        hmask = i64(mask)
+        i = i64_int(h & hmask)
         perturb = h
         while array_get(indices, i) != ix + 1:
-            perturb = hash_shift(perturb)
-            i = (i * 5 + 1 + hash_slot(perturb, mask)) & mask
+            perturb = i64_shr_u(perturb, i64(5))
+            i = (i * 5 + 1 + i64_int(perturb & hmask)) & mask
         return i
 
     def empty_slot(self, h: I64) -> int:
         """The first slot for `h` that holds no entry."""
         indices = self.indices
         mask = array_len(indices) - 1
-        i = hash_slot(h, mask)
+        hmask = i64(mask)
+        i = i64_int(h & hmask)
         perturb = h
         while array_get(indices, i) > 0:
-            perturb = hash_shift(perturb)
-            i = (i * 5 + 1 + hash_slot(perturb, mask)) & mask
+            perturb = i64_shr_u(perturb, i64(5))
+            i = (i * 5 + 1 + i64_int(perturb & hmask)) & mask
         return i
 
     def insert(self, key: K, h: I64, value: V) -> None:

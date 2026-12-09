@@ -14,13 +14,13 @@ from __spython_prelude__.intrinsics import (
     array_set,
     during_repr,
     exact,
-    hash_eq,
     hash_of,
     hash_set_add,
     hash_set_end,
     hash_set_start,
-    hash_shift,
-    hash_slot,
+    i64,
+    i64_int,
+    i64_shr_u,
     in_repr,
     same,
     unset,
@@ -128,7 +128,8 @@ class Set[T]:
         keys = self.keys
         states = self.states
         mask = self.mask
-        i = hash_slot(h, mask)
+        hmask = i64(mask)
+        i = i64_int(h & hmask)
         perturb = h
         while True:
             j = i
@@ -137,7 +138,7 @@ class Set[T]:
                 state = array_get(states, j)
                 if state == 0:
                     return -1
-                if state == 1 and hash_eq(array_get(self.hashes, j), h):
+                if state == 1 and array_get(self.hashes, j) == h:
                     k = array_get(keys, j)
                     if same(k, key):
                         return j
@@ -147,8 +148,8 @@ class Set[T]:
                     if equal:
                         return j
                 j += 1
-            perturb = hash_shift(perturb)
-            i = (i * 5 + 1 + hash_slot(perturb, mask)) & mask
+            perturb = i64_shr_u(perturb, i64(5))
+            i = (i * 5 + 1 + i64_int(perturb & hmask)) & mask
 
     def add_entry(self, key: T, h: I64) -> None:
         """Puts `key`, whose `hash` is `h`, in the `set`, as `set_add_entry` does. The item goes
@@ -157,7 +158,8 @@ class Set[T]:
         keys = self.keys
         states = self.states
         mask = self.mask
-        i = hash_slot(h, mask)
+        hmask = i64(mask)
+        i = i64_int(h & hmask)
         free = -1
         perturb = h
         while True:
@@ -182,7 +184,7 @@ class Set[T]:
                     self.put(free, key, h)
                     return
                 if state == 1:
-                    if hash_eq(array_get(self.hashes, j), h):
+                    if array_get(self.hashes, j) == h:
                         k = array_get(keys, j)
                         if same(k, key):
                             return
@@ -195,15 +197,16 @@ class Set[T]:
                 else:
                     free = j
                 j += 1
-            perturb = hash_shift(perturb)
-            i = (i * 5 + 1 + hash_slot(perturb, mask)) & mask
+            perturb = i64_shr_u(perturb, i64(5))
+            i = (i * 5 + 1 + i64_int(perturb & hmask)) & mask
 
     def insert_clean(self, key: T, h: I64) -> None:
         """Puts `key`, whose `hash` is `h`, in the first empty slot of its search, in a table
         without removed items or an item equal to `key`."""
         states = self.states
         mask = self.mask
-        i = hash_slot(h, mask)
+        hmask = i64(mask)
+        i = i64_int(h & hmask)
         perturb = h
         while True:
             j = i
@@ -213,8 +216,8 @@ class Set[T]:
                     self.put(j, key, h)
                     return
                 j += 1
-            perturb = hash_shift(perturb)
-            i = (i * 5 + 1 + hash_slot(perturb, mask)) & mask
+            perturb = i64_shr_u(perturb, i64(5))
+            i = (i * 5 + 1 + i64_int(perturb & hmask)) & mask
 
     def resize(self, minused: int) -> None:
         """Moves the items to a new table, whose size is the first power of 2 from 8 above
@@ -652,7 +655,7 @@ class FrozenSet[T]:
         `set_richcompare`, which then compares no item."""
         o = exact(self, other)
         if o is not None:
-            if self.hashed and o.hashed and not hash_eq(self.h, o.h):
+            if self.hashed and o.hashed and self.h != o.h:
                 return False
             return self.s.__eq__(o.s)
         if isinstance(other, FrozenSet):

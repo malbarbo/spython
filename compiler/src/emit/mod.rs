@@ -15,8 +15,8 @@ use wasm_encoder::{BlockType, ConstExpr, ValType};
 use crate::cpython::{Class, Message, RANGE_STEP_ZERO, RECURSION_ERROR};
 use crate::ir::{
     Binding, Capture, Captured, CellStart, Check, ClassId, CmpOp, Expr, Func, FuncId, FuncTypeId,
-    ImportId, Link, LogicOp, MinMaxOp, ModuleId, Place, Program, Rep, Site, Spread, Stmt,
-    Tolerance, Undefined, ValueKind, Var, VarId,
+    ImportId, Link, LogicOp, MachineOp, MinMaxOp, ModuleId, Place, Program, Rep, Site, Spread,
+    Stmt, Tolerance, Undefined, ValueKind, Var, VarId,
 };
 use generator::Generator;
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Ins, Label, LocalIdx, ModuleState, TypeIdx};
@@ -2311,19 +2311,23 @@ impl<'a> Emitter<'a> {
                 self.expr(f, len);
                 self.reprs.hash_set_end(f);
             }
-            Expr::HashSlot { hash, mask } => {
-                self.expr(f, hash);
-                self.expr(f, mask);
-                self.reprs.hash_slot(f);
+            Expr::Machine { op, left, right } => {
+                self.expr(f, left);
+                self.expr(f, right);
+                machine_op(f, *op, left.rep());
             }
-            Expr::HashShift(hash) => {
-                self.expr(f, hash);
-                f.ins().i64_const(5).i64_shr_u();
-            }
-            Expr::HashEq(a, b) => {
-                self.expr(f, a);
-                self.expr(f, b);
-                f.ins().i64_eq();
+            Expr::MachineConst { value, rep } => match rep {
+                Rep::I64 => {
+                    f.ins().i64_const(*value);
+                }
+                _ => unreachable!("a constant of {rep:?}"),
+            },
+            Expr::MachineOfInt { value, rep } => {
+                self.expr(f, value);
+                match rep {
+                    Rep::I64 => self.reprs.int_as_i64(f),
+                    _ => unreachable!("an int as {rep:?}"),
+                }
             }
             Expr::DecimalValue(operand) => {
                 self.expr(f, operand);
@@ -2760,4 +2764,16 @@ fn binding(place: Place) -> Binding {
 
 fn site_index(site: Site) -> i32 {
     i32::try_from(site.index()).expect("fewer than 2^31 sites")
+}
+
+/// Pops two machine integers of `rep` and pushes the result of `op`.
+fn machine_op(f: &mut FuncState, op: MachineOp, rep: Rep) {
+    let mut ins = f.ins();
+    match (op, rep) {
+        (MachineOp::And, Rep::I64) => ins.i64_and(),
+        (MachineOp::ShrU, Rep::I64) => ins.i64_shr_u(),
+        (MachineOp::Eq, Rep::I64) => ins.i64_eq(),
+        (MachineOp::Ne, Rep::I64) => ins.i64_ne(),
+        _ => unreachable!("{op:?} on {rep:?}"),
+    };
 }

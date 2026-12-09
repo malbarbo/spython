@@ -1358,3 +1358,38 @@ fn an_iterator_of_a_set_that_changed_raises_again() {
         "},
     );
 }
+
+/// Keys whose `hash`es are negative and the same in the low bits collide in
+/// every slot of the first probe, and a removal leaves the others in place.
+#[test]
+fn items_with_negative_hashes_that_collide_are_found_after_a_removal() {
+    same_as_cpython(
+        "items_with_negative_hashes_that_collide_are_found_after_a_removal",
+        indoc! {"
+            s: set[int] = {-1, -2}
+            for k in range(1, 40):
+                s.add(-1024 * k)
+            print(len(s), -1024 * 39 in s, -1024 * 40 in s, -1 in s, -2 in s)
+            for k in range(1, 40, 3):
+                s.discard(-1024 * k)
+            s.discard(-1)
+            print(len(s), -1024 * 4 in s, -1024 * 5 in s, -1 in s, -2 in s)
+            print(sorted(s)[:4])
+        "},
+    );
+}
+
+/// Two `frozenset`s that know their `hash`es compare them first.
+#[test]
+fn frozensets_with_hashes_compare_as_cpython_does() {
+    same_as_cpython(
+        "frozensets_with_hashes_compare_as_cpython_does",
+        indoc! {"
+            a = frozenset([1, 2, 3])
+            b = frozenset([3, 2, 1])
+            c = frozenset([1, 2, 4])
+            print(len({a, b, c}))
+            print(a == b, a == c, a != c, b != a)
+        "},
+    );
+}

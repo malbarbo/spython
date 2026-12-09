@@ -12,6 +12,7 @@ use ty_python_semantic::types::lowering::{
 
 use std::rc::Rc;
 
+use super::call::one_arg;
 use super::class::{MethodKind, generated_call, if_exact, param, switch};
 use super::enums::StrTest;
 use super::special::{class_pairs_body, same_pairs};
@@ -22,7 +23,7 @@ use super::{
 use crate::Error;
 use crate::cpython::{Class, names};
 use crate::ir::{
-    ArrayId, Binding, Case, ClassId, CodePointSet, Expr, FuncId, Rep, Site, Stmt, VarId,
+    ArrayId, Binding, Case, ClassId, CodePointSet, Expr, FuncId, MachineOp, Rep, Site, Stmt, VarId,
 };
 
 /// A method of a list, a `dict`, a `set` or a view of a `dict` whose calls
@@ -1394,6 +1395,48 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.unit.get().at_range(node.range(), result)
     }
 
+    /// `call`, a call of `i64`, as a machine integer of `rep`.
+    fn machine_of_int(&self, call: &ast::ExprCall, rep: Rep) -> Result<Expr, Error> {
+        let arg = one_arg(call, "this call")?;
+        let bits = machine_bits(rep);
+        if let Some(value) = machine_literal(arg, bits) {
+            return value
+                .map(|value| Expr::MachineConst { value, rep })
+                .ok_or_else(|| unsupported(arg, "a literal outside the range of this type"));
+        }
+        let value = self.expr(arg)?;
+        if value.rep() != Rep::Int {
+            return Err(unsupported(
+                arg,
+                "a machine integer of a value of this type",
+            ));
+        }
+        Ok(Expr::MachineOfInt {
+            value: Box::new(value),
+            rep,
+        })
+    }
+
+    /// The shift `op` of `value` by `count` at `call`. A constant count
+    /// has to be below the width of the type, because the shift of WASM
+    /// takes only the low bits of the count.
+    fn machine_shift(
+        &self,
+        call: &ast::ExprCall,
+        op: MachineOp,
+        value: Box<Expr>,
+        count: Box<Expr>,
+    ) -> Result<Expr, Error> {
+        if !count_in_width(&count) {
+            return Err(unsupported(call, "a shift outside the width of the type"));
+        }
+        Ok(Expr::Machine {
+            op,
+            left: value,
+            right: count,
+        })
+    }
+
     /// The site of the call of `func` at `node`, and `None` when the call
     /// raises nothing.
     pub(super) fn call_site(&self, func: FuncId, node: &impl Ranged) -> Option<Site> {
@@ -1410,6 +1453,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The instruction of `name`, a function of the stub of the intrinsics,
     /// for `call`.
     pub(super) fn intrinsic(&self, call: &ast::ExprCall, name: &str) -> Result<Expr, Error> {
+        // A literal of `i64` may not fit in an `int`, so it does not go
+        // through `expr`.
+        if name == "i64" {
+            return self.machine_of_int(call, Rep::I64);
+        }
         let mut args = call
             .arguments
             .args
@@ -1599,12 +1647,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
             "during_repr" => arg()
                 .zip(arg())
                 .map(|(object, value)| Expr::DuringRepr { object, value }),
-            "hash_slot" => arg()
-                .zip(arg())
-                .map(|(hash, mask)| Expr::HashSlot { hash, mask }),
-            "hash_shift" => arg().map(Expr::HashShift),
+            "i64_int" => arg().map(|value| Expr::I64Int {
+                value,
+                site: self.site(call.range()),
+            }),
+            "i64_shr_u" => {
+                let (value, count) = arg().zip(arg()).expect("a shift has two arguments");
+                return self.machine_shift(call, MachineOp::ShrU, value, count);
+            }
             "plain" => arg().map(Expr::Plain),
-            "hash_eq" => arg().zip(arg()).map(|(a, b)| Expr::HashEq(a, b)),
             "hash_tuple_start" => Some(Expr::HashTupleStart),
             "unset" => self
                 .rep_of(expr_shape(self.model(), call))
@@ -2093,6 +2144,61 @@ enum Leaf {
     Traceback,
 }
 
+/// The width of a machine integer of `rep`, in bits.
+fn machine_bits(rep: Rep) -> u32 {
+    match rep {
+        Rep::I64 => 64,
+        _ => unreachable!("{rep:?} is not a machine integer"),
+    }
+}
+
+/// Returns `true` if `count`, the count of a shift, is below the width of
+/// its type or is not a constant, `false` otherwise.
+fn count_in_width(count: &Expr) -> bool {
+    match *count {
+        Expr::MachineConst { value, rep } => (0..i64::from(machine_bits(rep))).contains(&value),
+        _ => true,
+    }
+}
+
+/// The bits of `arg`, an `int` literal with or without a `-`, as a machine
+/// integer of `bits` bits, or `None` when `arg` is not such a literal. The
+/// literal goes from -2^(bits-1) to 2^bits - 1, and one above 2^(bits-1) - 1
+/// wraps to a negative value. A literal outside the range gives `Some(None)`.
+fn machine_literal(arg: &ast::Expr, bits: u32) -> Option<Option<i64>> {
+    let (negative, literal) = match arg {
+        ast::Expr::UnaryOp(ast::ExprUnaryOp {
+            op: ast::UnaryOp::USub,
+            operand,
+            ..
+        }) => (true, &**operand),
+        _ => (false, arg),
+    };
+    let ast::Expr::NumberLiteral(ast::ExprNumberLiteral {
+        value: ast::Number::Int(int),
+        ..
+    }) = literal
+    else {
+        return None;
+    };
+    let Some(magnitude) = int.as_u64().map(i128::from) else {
+        return Some(None);
+    };
+    let limit = if negative {
+        1 << (bits - 1)
+    } else {
+        (1 << bits) - 1
+    };
+    if magnitude > limit {
+        return Some(None);
+    }
+    let value = if negative { -magnitude } else { magnitude };
+    let shift = 128 - bits;
+    Some(Some(
+        i64::try_from((value << shift) >> shift).expect("the value fits in its bits"),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use engine::Level;
@@ -2100,8 +2206,43 @@ mod tests {
     use indoc::indoc;
     use ty_python_semantic::types::lowering::Shape;
 
-    use crate::ir::{ClassId, Rep};
+    use super::{count_in_width, machine_literal};
+    use crate::ir::{ClassId, Expr, Rep};
     use crate::lower::TypeArg;
+
+    fn literal(source: &str) -> Option<Option<i64>> {
+        let expr = ruff_python_parser::parse_expression(source).expect("an expression");
+        machine_literal(expr.expr(), 64)
+    }
+
+    #[test]
+    fn a_literal_of_i64_wraps_above_the_signed_range() {
+        assert_eq!(literal("5"), Some(Some(5)));
+        assert_eq!(literal("-1"), Some(Some(-1)));
+        assert_eq!(literal("0xFFFFFFFFFFFFFFFF"), Some(Some(-1)));
+        assert_eq!(literal("0x8000000000000000"), Some(Some(i64::MIN)));
+        assert_eq!(literal("-0x8000000000000000"), Some(Some(i64::MIN)));
+        assert_eq!(literal("-0x8000000000000001"), Some(None));
+        assert_eq!(literal("0x10000000000000000"), Some(None));
+        assert_eq!(literal("x"), None);
+        assert_eq!(literal("-x"), None);
+    }
+
+    #[test]
+    fn a_constant_count_of_a_shift_is_below_the_width() {
+        let count = |value| Expr::MachineConst {
+            value,
+            rep: Rep::I64,
+        };
+        assert!(count_in_width(&count(0)));
+        assert!(count_in_width(&count(63)));
+        assert!(!count_in_width(&count(64)));
+        assert!(!count_in_width(&count(-1)));
+        assert!(count_in_width(&Expr::MachineOfInt {
+            value: Box::new(Expr::Int(64)),
+            rep: Rep::I64,
+        }));
+    }
 
     /// The program of `source`.
     fn program(source: &str) -> crate::ir::Program {

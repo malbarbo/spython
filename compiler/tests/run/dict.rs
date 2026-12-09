@@ -2328,3 +2328,23 @@ fn a_del_removes_a_key_of_a_dict() {
         "},
     );
 }
+
+/// Keys whose `hash`es are negative and the same in the low bits collide in
+/// every slot of the first probe, and a removal leaves the others in place.
+#[test]
+fn keys_with_negative_hashes_that_collide_are_found_after_a_removal() {
+    same_as_cpython(
+        "keys_with_negative_hashes_that_collide_are_found_after_a_removal",
+        indoc! {"
+            d: dict[int, int] = {-1: 0, -2: 0}
+            for k in range(1, 40):
+                d[-1024 * k] = k
+            print(len(d), d[-1024 * 7], -1024 * 39 in d, -1024 * 40 in d, d[-1], d[-2])
+            for k in range(1, 40, 3):
+                del d[-1024 * k]
+            del d[-1]
+            print(len(d), -1024 * 4 in d, -1024 * 5 in d, -1 in d, d[-2])
+            print(sorted(d.items())[:4])
+        "},
+    );
+}

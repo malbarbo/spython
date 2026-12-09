@@ -26,20 +26,25 @@ class Comparable(Protocol):
     def __ge__(self, other: Self, /) -> bool: ...
 
 class I64:
-    """An integer of 64 bits, which only the prelude holds."""
+    """An integer of 64 bits, which only the prelude holds. Its operators are the instructions of
+    WASM, which wrap around the width."""
+
+    def __and__(self, other: I64, /) -> I64: ...
+    def __eq__(self, other: object, /) -> bool: ...
+    def __ne__(self, other: object, /) -> bool: ...
+
+def i64(n: int) -> I64:
+    """`n` as an `I64`. A literal goes from -2^63 to 2^64 - 1, and one above 2^63 - 1 wraps to a
+    negative value."""
+
+def i64_int(x: I64) -> int:
+    """`x` as an `int`. A value outside 31 bits stops the program."""
+
+def i64_shr_u(x: I64, k: I64) -> I64:
+    """`x` shifted right by `k` bits, with zeros in the high bits, for a `k` from 0 to 63."""
 
 def hash_of[T](x: T) -> I64:
     """The `hash` of `x`, as CPython gives it with `PYTHONHASHSEED=0`."""
-
-def hash_slot(h: I64, mask: int) -> int:
-    """The bits of `h` that `mask` keeps, where `mask` is 2^k - 1 for a `k` below 31."""
-
-def hash_shift(h: I64) -> I64:
-    """`h` shifted right by 5 bits, with zeros in the 5 high bits, as the probe of a table of
-    CPython shifts it."""
-
-def hash_eq(a: I64, b: I64) -> bool:
-    """Returns `True` if `a` and `b` are the same `hash`, `False` otherwise."""
 
 def unset[T]() -> T:
     """A value that no read sees, as the item that `next` of an iterator gives past the last one."""

@@ -1,4 +1,4 @@
-//! Measures of the time of `print`, of a `try`, of a sort, of the
+//! Measures of the time of `print`, of a `try`, of a sort, of a `dict`, of the
 //! iterators and of a doctest that raises, of the size of a module and of
 //! the time of a compile. They write numbers and assert nothing, so they
 //! are ignored. Run them in release, one at a time:
@@ -725,5 +725,41 @@ fn measure_corpus() {
     eprintln!(
         "corpus: {files} files, {size} bytes, compiled in {} ms",
         time.as_millis()
+    );
+}
+
+/// How many keys the `dict` of [`measure_dict`] has.
+const KEYS: usize = 1_000_000;
+
+/// The time of a `dict` of [`KEYS`] `int` keys, in deno and in CPython,
+/// in milliseconds. The program puts each key, looks each one up and
+/// looks up as many keys that the `dict` lacks. Half the keys are negative.
+#[test]
+#[ignore = "a measure"]
+fn measure_dict() {
+    let name = "measure_dict_int_keys";
+    let source = formatdoc! {"
+        n = {KEYS}
+        d: dict[int, int] = {{}}
+        for i in range(n):
+            d[i * 1021 - 500000000] = i
+        found = 0
+        for i in range(n):
+            if i * 1021 - 500000000 in d:
+                found += 1
+            if i * 1021 - 499999999 in d:
+                found += 1
+        print(found)
+    "};
+    let file = path(name, "py");
+    let module = compile(&source, &file).expect("the program to compile");
+    std::fs::write(path(name, "wasm"), &module.bytes).expect("the module written to disk");
+    std::fs::write(&file, &source).expect("the program written to disk");
+    let ours = shortest_deno_run(name);
+    let theirs = shortest(name, || python_command(&file));
+    eprintln!(
+        "dict of int keys: {} ms, CPython {} ms",
+        ours.as_millis(),
+        theirs.as_millis()
     );
 }

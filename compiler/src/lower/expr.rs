@@ -15,8 +15,8 @@ use crate::Error;
 use crate::cpython::Class;
 use crate::cpython::constants::is_constant;
 use crate::ir::{
-    ArithOp, BitOp, ClassId, CmpOp, DivOp, Expr, FloatOp, FuncId, LogicOp, MinMaxOp, Place, Rep,
-    Site, Stmt,
+    ArithOp, BitOp, ClassId, CmpOp, DivOp, Expr, FloatOp, FuncId, LogicOp, MachineOp, MinMaxOp,
+    Place, Rep, Site, Stmt,
 };
 
 /// The range of an `int`, which has to fit in 31 bits.
@@ -2488,6 +2488,12 @@ impl<'a> Lowering<'a, '_> {
     ) -> Result<Expr, Error> {
         if operands
             .iter()
+            .any(|(lowered, _)| lowered.rep().is_machine())
+        {
+            return machine_compare(c, &ops, operands);
+        }
+        if operands
+            .iter()
             .any(|(lowered, _)| self.holds_tuple(lowered.rep()))
         {
             return self.tuple_compare(c, ops, operands);
@@ -2691,6 +2697,9 @@ impl<'a> Lowering<'a, '_> {
         (left, left_node): (Expr, &ast::Expr),
         (right, right_node): (Expr, &ast::Expr),
     ) -> Result<Expr, Error> {
+        if left.rep().is_machine() || right.rep().is_machine() {
+            return machine_binary(node, op, left, right);
+        }
         if op == ast::Operator::Mod && left.rep() == Rep::Str {
             return self.percent(node, left, (right, right_node));
         }
@@ -3262,6 +3271,59 @@ fn arith_op(op: ast::Operator) -> Option<ArithOp> {
     }
 }
 
+/// `op` of `node` on two machine integers of the same type.
+fn machine_binary(
+    node: &impl Ranged,
+    op: ast::Operator,
+    left: Expr,
+    right: Expr,
+) -> Result<Expr, Error> {
+    let op = match op {
+        ast::Operator::BitAnd => MachineOp::And,
+        _ => return Err(unsupported(node, "this operator on a machine integer")),
+    };
+    if left.rep() != right.rep() {
+        return Err(unsupported(
+            node,
+            "a machine integer with a value of another type",
+        ));
+    }
+    Ok(Expr::Machine {
+        op,
+        left: Box::new(left),
+        right: Box::new(right),
+    })
+}
+
+/// The comparison `c` of two machine integers of the same type, with its
+/// one operator in `ops`. The checker lets `==` take any value, which would
+/// make `h == -1` always false.
+fn machine_compare(
+    c: &ast::ExprCompare,
+    ops: &[CmpOp],
+    operands: Vec<(Expr, &ast::Expr)>,
+) -> Result<Expr, Error> {
+    let (Ok([(left, _), (right, _)]), [op]) = (<[_; 2]>::try_from(operands), ops) else {
+        return Err(unsupported(c, "a chain of comparisons of machine integers"));
+    };
+    let op = match op {
+        CmpOp::Eq => MachineOp::Eq,
+        CmpOp::Ne => MachineOp::Ne,
+        _ => return Err(unsupported(c, "this comparison of machine integers")),
+    };
+    if left.rep() != right.rep() {
+        return Err(unsupported(
+            c,
+            "a machine integer with a value of another type",
+        ));
+    }
+    Ok(Expr::Machine {
+        op,
+        left: Box::new(left),
+        right: Box::new(right),
+    })
+}
+
 /// The truth of `lowered` at `node` as a `bool`, for a value that calls no
 /// special method.
 fn truth(lowered: Expr, node: &impl Ranged) -> Result<Expr, Error> {
@@ -3395,5 +3457,26 @@ mod tests {
         assert!(truth(param(0, Rep::I64), &node).is_err());
         assert!(truth(param(0, Rep::Array(crate::ir::ArrayId::new(0))), &node).is_err());
         assert!(truth(param(0, Rep::Int), &node).is_ok());
+    }
+
+    #[test]
+    fn a_machine_integer_compares_with_its_own_type_alone() {
+        let parsed = ruff_python_parser::parse_expression("h == -1").expect("an expression");
+        let ast::Expr::Compare(c) = parsed.expr() else {
+            panic!("a comparison");
+        };
+        let [right_node] = c.comparators() else {
+            panic!("one comparator");
+        };
+        let compare = |right| {
+            let operands = vec![(param(0, Rep::I64), c.first_operand()), (right, right_node)];
+            machine_compare(c, &[CmpOp::Eq], operands)
+        };
+        assert!(compare(Expr::Int(-1)).is_err());
+        assert!(compare(param(1, Rep::I64)).is_ok());
+        let node = TextRange::default();
+        let and = |right| machine_binary(&node, ast::Operator::BitAnd, param(0, Rep::I64), right);
+        assert!(and(Expr::Int(1)).is_err());
+        assert!(and(param(1, Rep::I64)).is_ok());
     }
 }
