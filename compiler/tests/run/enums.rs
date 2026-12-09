@@ -1759,3 +1759,16 @@ fn an_int_of_a_program_with_an_int_enum_may_be_a_bool_or_a_member() {
         "},
     );
 }
+
+#[test]
+fn a_member_of_an_enum_with_a_long_tuple_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            from enum import Enum
+
+            class E(Enum):
+                A = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
+        "}),
+        "a member of an Enum with this value"
+    );
+}

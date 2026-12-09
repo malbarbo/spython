@@ -862,3 +862,202 @@ fn a_new_tuple_converts_when_a_named_tuple_shares_its_class() {
         "},
     );
 }
+
+/// A tuple of a fixed length with more than 16 items has the class of a
+/// `tuple[T, ...]`.
+#[test]
+fn a_long_tuple_works_as_a_short_one() {
+    same_as_cpython(
+        "a_long_tuple_works_as_a_short_one",
+        indoc! {"
+            t = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 'a')
+            print(t, len(t), t[0], t[17], t[-1].upper(), t[0] + t[1], t[True])
+            print(t[2:4], t[:3] + (1,), t[:17], t[::2], t[1:18][0], t[-1:][0].upper())
+            print((t + (1,))[18], t + ('b',), (0,) + t, t * 2 == t + t, () + t)
+            print(t == t, t < t, t <= t, t != t[:17], t[:16] < t[:17], t[:16] == t[:17])
+            print('a' in t, 99 in t, t.index('a'), t.count(1), {t: 5}[t[:17] + ('a',)])
+            for x in t[:2]:
+                print(x)
+            for x in t:
+                print(x, end=' ')
+            print(f'{t}', str(t) == repr(t), isinstance(t[3], int))
+            i = 3
+            print(t[i], t[-i], t[i:], t[i:i + 2])
+            n = int('36')
+            print(t[n])
+        "},
+    );
+}
+
+#[test]
+fn a_long_tuple_gives_each_item_its_type() {
+    same_as_cpython(
+        "a_long_tuple_gives_each_item_its_type",
+        indoc! {"
+            from typing import Callable
+
+            def up(s: str) -> str:
+                return s.upper()
+
+            t = (1, 'a', None, 2.5, True, [1, 2], {'a': 1}, (1, 'x'), (1, 2, 3), up, range(3), 'b', 'c', 'd', {1}, int, b := 3, ((1, 2), 'x'))
+            print(t[0] + 1, t[2], t[3] * 2, t[5][1], t[6]['a'], t[7][1].upper(), t[8][2], list(t[10]), t[17][0][1], b)
+            t[5].append(3)
+            print(t[5], t[5] is t[5])
+        "},
+    );
+}
+
+#[test]
+fn an_unpacking_takes_a_long_tuple() {
+    same_as_cpython(
+        "an_unpacking_takes_a_long_tuple",
+        indoc! {"
+            t = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 'a')
+            a, b, *c = t
+            print(a + b, c)
+            *c, z = t
+            print(z.upper(), len(c))
+            a, *c, y, z = t
+            print(a, y + 1, z.upper(), c)
+            a, b, c1, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r = t
+            print(a, r.upper(), q + 1)
+            a, b, c1, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r = b, a, c1, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r
+            print(a, b, r.upper(), q + 1)
+            a, b, c1, d, e, f, g, h, i, j, k, l, m, n, o, p, q, (r, s) = b, a, c1, d, e, f, g, h, i, j, k, l, m, n, o, p, q, (r, 'x')
+            print(a, b, r.upper(), s + r)
+            xs = [(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, (17, 'b'))]
+            for a, *_, w in xs:
+                print(a, w[0] + 1, w[1].upper())
+        "},
+    );
+}
+
+#[test]
+fn a_starred_item_makes_a_long_tuple() {
+    same_as_cpython(
+        "a_starred_item_makes_a_long_tuple",
+        indoc! {"
+            t = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+            u = (*t, *t)
+            print(u, u[12] + 1)
+            v = (*u, 'a', *'bc', *[1, 2])
+            print(v, v[20].upper(), len(v))
+            w = (*t[:2], 'a')
+            print(w)
+            print([*u, 1], {*u})
+            s = ('a', 'b')
+            print((*u[:3], *s)[4].upper())
+        "},
+    );
+}
+
+#[test]
+fn an_operation_goes_from_a_short_tuple_to_a_long_one() {
+    same_as_cpython(
+        "an_operation_goes_from_a_short_tuple_to_a_long_one",
+        indoc! {"
+            xs = [(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)]
+            for a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16 in xs:
+                print(a0, a16)
+            n = [(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, (16, 'a'))]
+            for a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, b in n:
+                print(a0, b[1].upper())
+            for i, (a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16) in enumerate(xs):
+                print(i, a0, a16)
+            t = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+            t2 = t + ('a',)
+            print(t2[16].upper(), t2[:16] == t, t2[1:] > t, t < t2)
+            print([k for k in t2 if k == 'a'], any(k == 3 for k in t2))
+            print('%s %s' % t2[:2], '%s' % (t2,))
+            match_ = t2 if len(xs) else None
+            print(match_ is None, match_)
+            lst = list(t2)
+            print(lst[16], set(t2) == set(lst), reversed(t2) is None, list(reversed(t2))[0])
+            try:
+                print(t2[int('17')])
+            except IndexError as e:
+                print(e)
+            def k() -> tuple[int, ...]:
+                return (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
+            print(k()[3], k() == xs[0], k() < t)
+        "},
+    );
+}
+
+#[test]
+fn a_call_takes_more_than_16_args() {
+    same_as_cpython(
+        "a_call_takes_more_than_16_args",
+        indoc! {"
+            def f(*args: int) -> int:
+                print(args)
+                return len(args)
+
+            def g(*args: object) -> None:
+                print(args)
+
+            f(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20)
+            g(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 'a', 20)
+            t = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20)
+            f(*t)
+            f(*t, *t)
+            print(*t)
+        "},
+    );
+}
+
+#[test]
+fn a_function_takes_and_gives_a_long_tuple() {
+    same_as_cpython(
+        "a_function_takes_and_gives_a_long_tuple",
+        indoc! {"
+            def f(x: tuple[int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int] | None) -> tuple[int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int]:
+                if x is None:
+                    return (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
+                return x
+
+            y = f(None)
+            print(f(y) == y, f(y)[3])
+            xs = [y, f(None)]
+            print(xs[0] == xs[1], sorted(xs), xs.index(y), max(xs), {y: 1}[xs[1]])
+            print('%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d' % y)
+            print('%d %d' % y)
+        "},
+    );
+}
+
+#[test]
+fn an_iterator_goes_over_a_long_tuple() {
+    same_as_cpython(
+        "an_iterator_goes_over_a_long_tuple",
+        indoc! {"
+            from typing import Iterator, Callable
+
+            def f(x: tuple[str, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int]) -> Iterator[int | str]:
+                yield from x
+                yield x[0]
+
+            print(list(f(('a', 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17))))
+            for i, v in enumerate(('a', 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)):
+                print(i, v, end=';')
+            print(list(zip((1, 2), ('a', 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17))))
+            g: Callable[[], tuple[str, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int]] = lambda: ('a', 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
+            print(g()[0].upper())
+        "},
+    );
+}
+
+#[test]
+fn a_tuple_may_have_thousands_of_items() {
+    let items: String = (0..3000)
+        .map(|i| match i % 3 {
+            0 => format!("{i}, "),
+            1 => format!("('a', {i}), "),
+            _ => format!("'k{i}', "),
+        })
+        .collect();
+    let source = format!(
+        "t = ({items})\nprint(len(t), t[2999].upper(), t[2998][1] + 1, t == t, t < t, t[:3])\n"
+    );
+    same_as_cpython("a_tuple_may_have_thousands_of_items", &source);
+}

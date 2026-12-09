@@ -6920,7 +6920,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 {
                     // The tuple has the class of its type in the program,
                     // whose items may be uniform values.
-                    let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), &**value))
+                    let Some(class) = self
+                        .rep_of(expr_shape(self.model(), &**value))
+                        .and_then(|rep| self.tuple_object(rep))
                     else {
                         return Err(unsupported(&**value, "a member of an Enum with this value"));
                     };

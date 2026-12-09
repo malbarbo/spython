@@ -86,13 +86,16 @@ impl Lowering<'_, '_> {
         {
             return Ok(None);
         }
-        let rep = self.rep_of(expr_shape(self.model(), value));
-        let Some(class) = rep.and_then(|rep| self.tuple_object(rep)) else {
+        let Some(Shape::Tuple(shapes)) = expr_shape(self.model(), value) else {
+            return Ok(None);
+        };
+        let reps = (shapes.into_iter()).map(|shape| self.value_rep(Some(shape)));
+        let Some(reps) = reps.collect::<Option<Vec<_>>>() else {
             return Ok(None);
         };
         let mut stmts = Vec::new();
         let mut items = Vec::new();
-        for (elt, rep) in tuple.elts.iter().zip(self.field_reps(class)) {
+        for (elt, rep) in tuple.elts.iter().zip(reps) {
             let item = self.literal_item(elt, rep)?;
             items.push(read_held(self.hold_value(&mut stmts, item)));
         }

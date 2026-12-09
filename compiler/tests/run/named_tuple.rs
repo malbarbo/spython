@@ -308,3 +308,54 @@ fn a_named_tuple_as_a_wider_tuple_is_unsupported() {
         assert_eq!(unsupported(source), what, "{source}");
     }
 }
+
+#[test]
+fn a_named_tuple_with_more_than_16_fields_works_with_a_tuple() {
+    same_as_cpython(
+        "a_named_tuple_with_more_than_16_fields_works_with_a_tuple",
+        indoc! {"
+            from typing import NamedTuple
+
+            class N(NamedTuple):
+                a: int
+                b: int
+                c: int
+                d: int
+                e: int
+                f: int
+                g: int
+                h: int
+                i: int
+                j: int
+                k: int
+                l: int
+                m: int
+                n: int
+                o: int
+                p: int
+                q: int
+                r: str = 'r'
+
+            n = N(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
+            print(n, n.r.upper(), n[17].upper(), n[:2], n[:17], n[1:18], len(n))
+            print(n + (1,), (1,) + n, n * 1, n == n, n < n, 'r' in n, n.index('r'))
+            print(n == (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 'r'))
+            print((1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 's') > n)
+            print(tuple(n), (*n,), [*n])
+            a, b, *_ = n
+            print(a, b)
+            w: tuple[int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, str]
+            w = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 'r')
+            print({w: 1}[w], w in [w], n in [n], w < n, n <= w, {n: 2}[n])
+        "},
+    );
+}
+
+#[test]
+fn a_named_tuple_with_more_than_16_fields_as_a_tuple_is_unsupported() {
+    let fields: String = (0..17).map(|i| format!("    f{i}: int = 0\n")).collect();
+    let source = format!(
+        "from typing import NamedTuple\n\nclass N(NamedTuple):\n{fields}\nt: tuple[int, ...] = N()\n"
+    );
+    assert_eq!(unsupported(&source), "a variable with values of two types");
+}

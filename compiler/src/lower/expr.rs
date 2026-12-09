@@ -1910,7 +1910,16 @@ impl<'a> Lowering<'a, '_> {
             && self.copy_file(class).is_some()
             && let ast::Expr::Slice(slice) = &*sub.slice
         {
-            return self.copy_slice(sub, value, slice);
+            let sliced = self.copy_slice(sub, value, slice)?;
+            // The checker may know the length of a slice of a tuple.
+            let rep = (self.tuple_copy(sliced.rep()))
+                .and_then(|_| self.rep_of(expr_shape(self.model(), expr)))
+                .filter(|rep| self.tuple_object(*rep).is_some());
+            return match rep {
+                Some(rep) => (self.coerce(sliced, rep))
+                    .ok_or_else(|| unsupported(expr, "a slice of this type")),
+                None => Ok(sliced),
+            };
         }
         if self.tuple_copy(value.rep()).is_some() {
             let index = self.int_operand(&sub.slice)?;

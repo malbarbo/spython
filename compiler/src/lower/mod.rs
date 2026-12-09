@@ -3144,7 +3144,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .into_iter()
                     .map(|item| self.value_rep(Some(item)))
                     .collect::<Option<Vec<_>>>()?;
-                Some(Rep::Object(self.tuple_class(items)))
+                Some(Rep::Object(match items.len() > tuple::MAX_FIELDS {
+                    true => self.uniform_copy(),
+                    false => self.tuple_class(items),
+                }))
             }
             Shape::TupleOf(item) => {
                 let unit = self.prelude_unit("tuple")?;

@@ -16,6 +16,11 @@ use crate::ir::{
     ArithOp, ArrayId, ClassId, CmpOp, Expr, FuncId, LogicOp, Place, Rep, Site, Stmt, VarId,
 };
 
+/// The most items of a tuple of a fixed length that has a class of its
+/// own, with a field for each item. A longer tuple has the class of a
+/// `tuple[T, ...]`, whose functions do not grow with the length.
+pub(super) const MAX_FIELDS: usize = 16;
+
 /// A lowered value that generated code reads more than once, as a field
 /// of a parameter.
 type Read<'r> = &'r dyn Fn() -> Expr;
@@ -216,7 +221,6 @@ impl Lowering<'_, '_> {
         let rep = self
             .rep_of(expr_shape(self.model(), sub))
             .ok_or_else(|| unsupported(sub, "a slice of this type"))?;
-        let target = self.tuple_object(rep).expect("a tuple of a fixed length");
         let count = self.field_count(class);
         let Some(fields) = slice_fields(count, start, stop, step) else {
             stmts.push(self.raise_stmt(
@@ -226,22 +230,19 @@ impl Lowering<'_, '_> {
             ));
             return Ok(Expr::Block {
                 stmts,
-                value: Box::new(self.new_tuple(target, Vec::new())),
+                value: Box::new(self.unset(rep)),
             });
         };
-        let reps = self.field_reps(target);
         let fields = fields
             .into_iter()
-            .zip(reps)
-            .map(|(field, rep)| {
-                let item = self.field_at(read(held), class, field);
-                self.coerce(item, rep)
-                    .ok_or_else(|| unsupported(sub, "a slice of this type"))
-            })
-            .collect::<Result<Vec<_>, Error>>()?;
+            .map(|field| self.field_at(read(held), class, field))
+            .collect();
+        let value = self
+            .tuple_with(rep, fields)
+            .ok_or_else(|| unsupported(sub, "a slice of this type"))?;
         Ok(Expr::Block {
             stmts,
-            value: Box::new(self.new_tuple(target, fields)),
+            value: Box::new(value),
         })
     }
 
@@ -392,29 +393,61 @@ impl Lowering<'_, '_> {
         let shape = expr_shape(self.model(), expr);
         let starred = tuple.elts.iter().any(ast::Expr::is_starred_expr);
         let rep = self.rep_of(shape.clone());
-        if starred && let Some(Shape::TupleOf(item)) = shape {
-            return self.starred_tuple(expr, tuple, rep, *item);
+        if starred {
+            return match (shape, rep.and_then(|rep| self.tuple_object(rep))) {
+                (_, Some(class)) => self.spread_tuple(class, tuple),
+                (Some(Shape::TupleOf(item)), _) => self.starred_tuple(expr, tuple, rep, *item),
+                (Some(Shape::Tuple(items)), _) => {
+                    self.starred_tuple(expr, tuple, rep, Shape::Union(items))
+                }
+                _ => Err(unsupported(tuple, "a tuple of this type")),
+            };
         }
-        let Some(class) = rep.and_then(|rep| self.tuple_object(rep)) else {
+        let count = tuple.elts.len();
+        let Some((rep, reps)) = rep.and_then(|rep| Some((rep, self.item_reps(rep, count)?))) else {
             return Err(unsupported(tuple, "a tuple of this type"));
         };
-        if starred {
-            return self.spread_tuple(class, tuple);
-        }
-        let reps = self.field_reps(class);
         let fields = tuple
             .elts
             .iter()
             .zip(reps)
             .map(|(elt, rep)| self.literal_item(elt, rep))
             .collect::<Result<_, _>>()?;
-        Ok(self.new_tuple(class, fields))
+        self.tuple_with(rep, fields)
+            .ok_or_else(|| unsupported(tuple, "a tuple of this type"))
+    }
+
+    /// The rep of each item of a tuple of `count` items that `rep` holds, of
+    /// a fixed length or of the copy of `Tuple`, and `None` for a rep of
+    /// another type.
+    fn item_reps(&self, rep: Rep, count: usize) -> Option<Vec<Rep>> {
+        match rep {
+            Rep::Object(class) if self.is_tuple(class) => Some(self.field_reps(class)),
+            Rep::Object(class) if self.tuple_copy(rep).is_some() => {
+                Some(vec![self.copy_item(class); count])
+            }
+            _ => None,
+        }
+    }
+
+    /// A new tuple of `rep` with the values of `items`, which run in order,
+    /// and `None` when an item has no conversion.
+    fn tuple_with(&self, rep: Rep, items: Vec<Expr>) -> Option<Expr> {
+        let reps = self.item_reps(rep, items.len())?;
+        let items = (items.into_iter().zip(reps))
+            .map(|(item, rep)| self.coerce(item, rep))
+            .collect::<Option<_>>()?;
+        let class = rep.class()?;
+        Some(match self.is_tuple(class) {
+            true => self.new_tuple(class, items),
+            false => self.copy_of_items(class, items),
+        })
     }
 
     /// A literal of a tuple with a starred item, of a length that the
-    /// checker does not know, of `rep` and with items of `item`. As in
-    /// CPython, the items go in a list, and then the list becomes the
-    /// tuple.
+    /// checker does not know or over [`MAX_FIELDS`], of `rep` and with items
+    /// of `item`. As in CPython, the items go in a list, and then the list
+    /// becomes the tuple.
     fn starred_tuple(
         &self,
         expr: &ast::Expr,
@@ -1042,8 +1075,8 @@ impl Lowering<'_, '_> {
             let Some(class) = copy else {
                 return Err(unsupported(c, "an order of a tuple and a value of a union"));
             };
-            let target = Rep::Object(class);
-            let (Some(left), Some(right)) = (self.coerce(left, target), self.coerce(right, target))
+            let (Some(left), Some(right)) =
+                (self.items_as(left, class), self.items_as(right, class))
             else {
                 return Err(unsupported(c, "an order of tuples of two types"));
             };
