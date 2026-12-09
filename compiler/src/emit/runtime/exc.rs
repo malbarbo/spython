@@ -99,17 +99,17 @@ pub(in crate::emit) struct Exceptions {
     /// as [`Self::add_frame`] does, and raises the exception again.
     /// [`Self::link`] defines it.
     reraise: FuncIdx,
-    /// `(array (mut i32))`, with three numbers for each site. They are the
-    /// id of the line of the frame of the site, and the start and the
-    /// length of the text of the frame in the data that [`Self::finish`]
-    /// writes.
+    /// `(array (mut i32))`, with two numbers for each site. They are the
+    /// id of the line of the frame of the site, and the index of the first
+    /// part of its text in the list of the parts, which comes after the
+    /// sites. The start and the length of each part in the data that
+    /// [`Self::finish`] writes come after that list.
     sites: TypeIdx,
     /// The global that holds the array of the sites.
     sites_global: GlobalIdx,
-    /// `(func (param i32) (result (ref $Str)))`, which builds the text of
-    /// the frame of the site. [`Self::finish`] defines it, once it knows
-    /// the texts.
-    text: FuncIdx,
+    /// `(func (param i32))`, which writes the text of the frame of the
+    /// site. [`Self::finish`] defines it, once it knows the texts.
+    write_frame: FuncIdx,
     /// The global with the number of frames, which starts at 1 for the
     /// frame of the module.
     depth: GlobalIdx,
@@ -219,8 +219,8 @@ impl Exceptions {
         let handled = m.global(CAUGHT, &ConstExpr::ref_null(STRUCT));
         let sites = m.array_type(StorageType::Val(ValType::I32), true);
         let sites_global = m.global(sites.ref_to(true), &ConstExpr::ref_null(sites.heap_type()));
-        let text_type = m.func_type(&[ValType::I32], &[str_type.ref_to(false)]);
-        let text = m.reserve(text_type);
+        let write_frame_type = m.func_type(&[ValType::I32], &[]);
+        let write_frame = m.reserve(write_frame_type);
         let depth = m.global(ValType::I32, &ConstExpr::i32_const(1));
         let repeated = add_repeated(m, str);
         let raise_type = m.func_type(&[str_type.ref_to(true)], &[]);
@@ -255,7 +255,7 @@ impl Exceptions {
             reraise: m.reserve(frame_type),
             sites,
             sites_global,
-            text,
+            write_frame,
             depth,
             repeated,
             tests,
@@ -581,8 +581,10 @@ impl Exceptions {
             .i32_const(RECURSIVE_CUTOFF)
             .i32_le_s();
         f.if_(BlockType::Empty);
-        f.ins().local_get(next).struct_get(frame, 0).call(self.text);
-        str.write(&mut f);
+        f.ins()
+            .local_get(next)
+            .struct_get(frame, 0)
+            .call(self.write_frame);
         f.end();
         f.ins().local_get(next).struct_get(frame, 1).local_set(next);
         f.br(frames);
@@ -973,34 +975,44 @@ impl Exceptions {
         f.ins().throw(self.tag);
     }
 
-    /// Fills the array of the sites, and defines [`Self::text`]. The
-    /// texts stay as bytes until a traceback writes them, and two sites
-    /// with the same text share its bytes. An ASCII text has a byte for
-    /// each character, and the length of another text is negative.
+    /// Fills the array of the sites, and defines [`Self::write_frame`].
+    /// The text of a frame is a list of parts, and two frames with the same
+    /// part share its bytes, which stay bytes until a traceback writes
+    /// them. An ASCII part has a byte for each character, and the length
+    /// of another part is negative.
     pub fn finish(&self, m: &mut ModuleState, str: &StrRepr, sites: &[SiteFrame]) {
         let (mut ascii, mut wide) = (Vec::new(), Vec::new());
-        let mut places: HashMap<&str, [i32; 2]> = HashMap::new();
-        let mut numbers = Vec::new();
+        let mut pieces: HashMap<&str, i32> = HashMap::new();
+        let mut places = Vec::new();
+        let mut firsts = Vec::new();
+        let mut ids = Vec::new();
         for site in sites {
-            let [start, len] = *places.entry(&site.text).or_insert_with(|| {
-                let (texts, bytes, sign) = match site.text.is_ascii() {
-                    true => (&mut ascii, site.text.clone().into_bytes(), 1),
-                    false => (&mut wide, str.encode(&site.text), -1),
-                };
-                let start = i32::try_from(texts.len()).expect("texts shorter than 2^31 bytes");
-                let len =
-                    i32::try_from(site.text.chars().count()).expect("a text shorter than 2^31");
-                texts.extend(bytes);
-                [start, sign * len]
-            });
-            let line = i32::try_from(site.line).expect("fewer than 2^31 lines");
-            for number in [line, start, len] {
-                numbers.extend(number.to_le_bytes());
+            firsts.push([number(site.line), number(ids.len())]);
+            for line in site.text.split_inclusive('\n').flat_map(parts) {
+                let id = *pieces.entry(line).or_insert_with(|| {
+                    let (texts, bytes, sign) = match line.is_ascii() {
+                        true => (&mut ascii, line.as_bytes().to_vec(), 1),
+                        false => (&mut wide, str.encode(line), -1),
+                    };
+                    places.push([number(texts.len()), sign * number(line.chars().count())]);
+                    texts.extend(bytes);
+                    number(places.len() - 1)
+                });
+                ids.push(id);
             }
         }
+        // The end of the parts of the last site.
+        firsts.push([0, number(ids.len())]);
+        let ids_start = number(firsts.len()) * SITE_FIELDS;
+        let places_start = ids_start + number(ids.len());
+        let numbers: Vec<u8> = (firsts.into_iter().flatten())
+            .chain(ids)
+            .chain(places.into_iter().flatten())
+            .flat_map(i32::to_le_bytes)
+            .collect();
         let ascii = m.passive_data(ascii);
         let wide = (!wide.is_empty()).then(|| m.passive_data(wide));
-        let numbers_len = i32::try_from(numbers.len() / 4).expect("fewer than 2^31 sites");
+        let numbers_len = number(numbers.len() / 4);
         let numbers = m.passive_data(numbers);
         m.init_value()
             .i32_const(0)
@@ -1010,36 +1022,59 @@ impl Exceptions {
             .data_drop(numbers);
         let mut f = FuncState::new(1);
         let site = f.param(0);
-        let (start, len) = (f.local(ValType::I32), f.local(ValType::I32));
-        for (field, local) in [(1, start), (2, len)] {
+        let [id, end, place, start, len] = [(); 5].map(|()| f.local(ValType::I32));
+        let get = |f: &mut FuncState, index: LocalIdx, offset: i32| {
             f.ins()
                 .global_get(self.sites_global)
-                .local_get(site)
-                .i32_const(SITE_FIELDS)
-                .i32_mul()
-                .i32_const(field)
+                .local_get(index)
+                .i32_const(offset)
                 .i32_add()
-                .array_get(self.sites)
-                .local_set(local);
-        }
+                .array_get(self.sites);
+        };
+        f.ins()
+            .local_get(site)
+            .i32_const(SITE_FIELDS)
+            .i32_mul()
+            .local_set(site);
+        get(&mut f, site, 1);
+        f.ins().local_set(id);
+        get(&mut f, site, SITE_FIELDS + 1);
+        f.ins().local_set(end);
+        let done = f.block(BlockType::Empty);
+        let parts = f.loop_(BlockType::Empty);
+        f.ins().local_get(id).local_get(end).i32_ge_u();
+        f.br_if(done);
+        get(&mut f, id, ids_start);
+        f.ins().i32_const(2).i32_mul().local_set(place);
+        get(&mut f, place, places_start + 1);
+        f.ins().local_set(len);
+        get(&mut f, place, places_start);
+        f.ins().local_set(start);
         if let Some(wide) = wide {
             f.ins().local_get(len).i32_const(0).i32_lt_s();
-            f.if_(BlockType::Empty);
+            f.if_(BlockType::Result(str.val_type(false)));
             f.ins()
                 .local_get(start)
                 .i32_const(0)
                 .local_get(len)
                 .i32_sub();
             str.new_data(&mut f, wide);
-            f.ins().return_();
-            f.end();
+            f.else_();
         }
         f.ins()
             .local_get(start)
             .local_get(len)
             .array_new_data(str.bytes_type(), ascii);
         str.ascii(&mut f);
-        m.define(self.text, f.finish());
+        if wide.is_some() {
+            f.end();
+        }
+        str.write(&mut f);
+        f.ins().local_get(id).i32_const(1).i32_add().local_set(id);
+        f.br(parts);
+        f.end();
+        f.end();
+        m.define(self.write_frame, f.finish());
         for (class, raise) in self.raises.borrow().iter() {
             let new = *self
                 .news
@@ -1125,7 +1160,27 @@ fn add_os_error(
 }
 
 /// How many numbers [`Exceptions::finish`] writes for each site.
-const SITE_FIELDS: i32 = 3;
+const SITE_FIELDS: i32 = 2;
+
+/// The parts of a line of the text of a frame that [`Exceptions::finish`]
+/// keeps apart. The number in the `File` line is a part of its own, so
+/// the frames of a function share the text around it.
+fn parts(line: &str) -> Vec<&str> {
+    let Some(start) = line.find(LINE).map(|i| i + LINE.len()) else {
+        return vec![line];
+    };
+    let end = start + line[start..].bytes().take_while(u8::is_ascii_digit).count();
+    vec![&line[..start], &line[start..end], &line[end..]]
+}
+
+/// What comes before the number in the `File` line of a frame.
+const LINE: &str = "\", line ";
+
+/// `n` as a number of the array of the sites.
+fn number(n: impl TryInto<i32>) -> i32 {
+    n.try_into()
+        .unwrap_or_else(|_| panic!("a number of the sites below 2^31"))
+}
 
 /// `(func (param i32))`, which writes how many frames of a run the
 /// traceback leaves out, when the run has more than the cutoff.
