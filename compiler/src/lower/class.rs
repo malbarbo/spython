@@ -83,6 +83,8 @@ pub(super) struct Classes<'a, 'db> {
     /// tuple of a class, by the class and whether the program sees the
     /// tuple.
     pub normalizers: Vec<(ClassId, bool, FuncId)>,
+    /// The function that tells whether a uniform value holds a tuple.
+    pub tuple_test: Option<FuncId>,
     /// The function that tells whether a tuple of a class and a tuple of
     /// another class are equal, by the two classes.
     pub tuple_eqs: HashMap<(ClassId, ClassId), FuncId>,

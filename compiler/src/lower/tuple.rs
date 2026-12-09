@@ -978,6 +978,35 @@ impl Lowering<'_, '_> {
         vec![switch, Stmt::Return(Some(uniform()))]
     }
 
+    /// `isinstance(value, tuple)` for a uniform `value`. The code of the
+    /// function waits for a later round, which sees each class of a tuple.
+    pub(super) fn tuple_test(&self, value: Expr) -> Expr {
+        let found = self.classes.borrow().tuple_test;
+        let func = found.unwrap_or_else(|| {
+            let func = self.reserve_quiet(vec![Rep::Uniform], Rep::Bool);
+            self.classes.borrow_mut().tuple_test = Some(func);
+            self.define_later(
+                func,
+                false,
+                |this| this.class_count(),
+                |this, count| {
+                    let tuples = (0..count)
+                        .map(ClassId::new)
+                        .filter(|class| this.is_tuple_like(*class))
+                        .map(|class| (class, ()));
+                    let found = switch(
+                        || param(0, Rep::Uniform),
+                        tuples,
+                        |(), _| vec![Stmt::Return(Some(Expr::Bool(true)))],
+                    );
+                    Ok(vec![found, Stmt::Return(Some(Expr::Bool(false)))])
+                },
+            );
+            func
+        });
+        quiet_call(func, vec![value], Rep::Bool)
+    }
+
     /// A function that the compiler writes, as [`Self::generated`] does,
     /// whose code never raises.
     fn quiet(&self, params: Vec<Rep>, ret: Rep, body: Vec<Stmt>) -> FuncId {

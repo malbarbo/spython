@@ -1157,8 +1157,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// `isinstance(x, t)` of a class of the program, or of `int`, `float`,
-    /// `bool`, `str`, `list`, `dict`, `set` or `object`, or of a tuple of
-    /// them in the text, as `isinstance(x, (int, float))`.
+    /// `bool`, `str`, `list`, `dict`, `set`, `tuple` or `object`, or of a
+    /// tuple of them in the text, as `isinstance(x, (int, float))`.
     pub(super) fn isinstance(&self, call: &ast::ExprCall) -> Result<Expr, Error> {
         let ([value, class], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return Err(unsupported(call, "this call of isinstance"));
@@ -1314,6 +1314,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 "str" => instance_of(from, Rep::Str, &[]),
                 // No class of the program descends from `type`.
                 "type" => self.instance_rep(from, self.type_class()),
+                "tuple" if from == Rep::Uniform => return Ok(self.tuple_test(lowered)),
+                "tuple" => (from.class())
+                    .filter(|class| self.is_tuple_like(*class))
+                    .map(Rep::Object),
                 name if let Some((module, generic)) = builtin_collection(name) => {
                     let unit = self
                         .prelude_unit(module)

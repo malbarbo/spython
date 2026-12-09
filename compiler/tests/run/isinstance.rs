@@ -154,25 +154,14 @@ fn isinstance_reads_the_class_after_the_value() {
 }
 
 #[test]
-fn isinstance_outside_the_accepted_form_is_unsupported() {
-    for (source, what) in [
-        (
-            indoc! {"
-                def f(v: object) -> bool:
-                    return isinstance(v, int)
-            "},
-            "isinstance of an object with int",
-        ),
-        (
-            indoc! {"
-                def f(v: object) -> bool:
-                    return isinstance(v, (str, tuple))
-            "},
-            "isinstance with this class",
-        ),
-    ] {
-        assert_eq!(unsupported(source), what, "{source}");
-    }
+fn isinstance_of_an_object_with_int_is_unsupported() {
+    assert_eq!(
+        unsupported(indoc! {"
+            def f(v: object) -> bool:
+                return isinstance(v, int)
+        "}),
+        "isinstance of an object with int"
+    );
 }
 
 #[test]
@@ -334,6 +323,88 @@ fn isinstance_finds_a_frozenset_and_a_range() {
             show([1])
             r = range(2)
             print(isinstance(r, range), isinstance(r, frozenset), isinstance('a', range))
+        "},
+    );
+}
+
+#[test]
+fn isinstance_finds_a_tuple_of_any_type() {
+    same_as_cpython(
+        "isinstance_finds_a_tuple_of_any_type",
+        indoc! {"
+            from typing import NamedTuple
+
+            class P(NamedTuple):
+                x: int
+                y: int
+
+            def testa(x: object) -> bool:
+                return isinstance(x, tuple)
+
+            def args(*xs: int) -> bool:
+                return testa(xs)
+
+            def opcional(x: tuple[int, int] | None) -> bool:
+                return isinstance(x, tuple)
+
+            def par(p: P) -> bool:
+                return isinstance(p, tuple)
+
+            print(testa(()), testa((1, 'a')), testa(tuple([1])), testa(tuple(range(20))))
+            print(testa(P(1, 2)), testa(divmod(5, 2)), args(), args(1))
+            print(testa(None), testa(1), testa(1.5), testa('a'), testa([1]), testa({1: 2}))
+            print(testa({1}), testa(range(3)), testa(testa), testa(ValueError('a')))
+            print(opcional(None), opcional((1, 2)), par(P(1, 2)))
+            print(isinstance(1, tuple), isinstance('a', (int, tuple)), isinstance((1,), (int, tuple)))
+            T = tuple
+            print(isinstance((1,), T), isinstance([1], T))
+        "},
+    );
+}
+
+#[test]
+fn isinstance_of_a_tuple_narrows_a_union() {
+    same_as_cpython(
+        "isinstance_of_a_tuple_narrows_a_union",
+        indoc! {"
+            class No:
+                def __init__(self, v: int | tuple[int, int]) -> None:
+                    self.v = v
+
+                def soma(self) -> int:
+                    if isinstance(self.v, tuple):
+                        a, b = self.v
+                        return a + b + self.v[0]
+                    return self.v
+
+            def estado(novo: int | str | tuple[str, ...] | None) -> None:
+                if novo is not None:
+                    if isinstance(novo, tuple):
+                        for s in novo:
+                            print(s.upper())
+                    elif isinstance(novo, int):
+                        print(abs(novo))
+                    else:
+                        print(novo)
+
+            def objeto(x: object) -> None:
+                if isinstance(x, tuple):
+                    print(len(x), x, x[0:1], x == (1, 'a'))
+                    for y in x:
+                        print(y)
+                else:
+                    print('outro', x)
+
+            estado(-1)
+            estado('a')
+            estado(('b', 'c'))
+            estado(None)
+            print(No(1).soma(), No((2, 3)).soma(), No((True, 3)).soma())
+            objeto((1, 'a'))
+            objeto(())
+            objeto([1])
+            xs: list[int | tuple[int, str]] = [1, (2, 'a'), (3, 'b')]
+            print([x[0] + 1 for x in xs if isinstance(x, tuple) and x[1] == 'a'])
         "},
     );
 }
