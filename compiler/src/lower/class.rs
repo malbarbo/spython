@@ -7141,6 +7141,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ast::Stmt::FunctionDef(method)
                     if is_special(&method.name)
                         && !COMPILED_SPECIAL.contains(&method.name.as_str())
+                        && !PICKLE_SPECIAL.contains(&method.name.as_str())
                         && !is_conversion(&method.name)
                         && method.name.as_str() != "__post_init__" =>
                 {
@@ -7644,6 +7645,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                         && !self.in_prelude()
                         && method.name.as_str() != "__init__"
                         && !COMPILED_SPECIAL.contains(&method.name.as_str())
+                        && !PICKLE_SPECIAL.contains(&method.name.as_str())
                         && !is_conversion(&method.name) =>
                 {
                     return Err(unsupported(method, "this special method"));
@@ -7995,6 +7997,19 @@ fn merge_field<'n>(fields: &mut Vec<(&'n str, bool)>, name: &'n str, default: bo
         None => fields.push((name, default)),
     }
 }
+
+/// The special methods that only `copy` and `pickle` call. A program
+/// cannot import either module, so each one is a plain method.
+const PICKLE_SPECIAL: &[&str] = &[
+    "__copy__",
+    "__deepcopy__",
+    "__getnewargs__",
+    "__getnewargs_ex__",
+    "__getstate__",
+    "__reduce__",
+    "__reduce_ex__",
+    "__setstate__",
+];
 
 /// The special methods other than `__init__`, `__str__` and `__repr__`
 /// that an operator or a builtin calls.

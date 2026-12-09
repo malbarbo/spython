@@ -2242,3 +2242,45 @@ fn a_call_of_an_eq_that_may_give_not_implemented_is_unsupported() {
         )
     );
 }
+
+#[test]
+fn a_method_of_copy_or_pickle_is_a_plain_method() {
+    same_as_cpython(
+        "a_method_of_copy_or_pickle_is_a_plain_method",
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import Self
+
+
+            class A:
+                def __init__(self, x: int) -> None:
+                    self.x = x
+
+                def __copy__(self) -> Self:
+                    return self
+
+                def __deepcopy__(self, memo: dict[int, object]) -> Self:
+                    return self
+
+                def __reduce__(self) -> tuple[object, tuple[int]]:
+                    return (A, (self.x,))
+
+
+            @dataclass
+            class P:
+                x: int
+
+                def __copy__(self) -> 'P':
+                    return P(self.x + 1)
+
+                def __getstate__(self) -> int:
+                    return self.x
+
+
+            a = A(2)
+            print(a.__copy__().x, a.__deepcopy__({}).x, a.__reduce__()[1])
+            p = P(1)
+            print(p.__copy__(), p.__getstate__())
+        "},
+    );
+}
