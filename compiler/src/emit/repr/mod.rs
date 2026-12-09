@@ -20,8 +20,8 @@ use super::runtime::host::{Capture, Host};
 use crate::cpython::{Class, MATH_DOMAIN_ERROR, MEMORY_ERROR, Message, STR_INDEX_OUT_OF_RANGE};
 use crate::ir::{
     ArithOp, ArrayId, ArrayType, BitOp, Capture as CaptureOf, Case, Choice, ClassId, CmpOp,
-    CodePointSet, DivOp, FloatFunc2, FloatOp, FuncId, FuncType, FuncTypeId, Identity, Literal,
-    MathFunc, MathFunc2, Raising, Rep, SiteFrame, UserClass, ValueKind,
+    CodePointSet, DivOp, FUNCTION_REPR, FloatFunc2, FloatOp, FuncId, FuncType, FuncTypeId,
+    Identity, Literal, MathFunc, MathFunc2, Raising, Rep, SiteFrame, UserClass, ValueKind,
 };
 use array::ArrayRepr;
 use float::FloatRepr;
@@ -201,10 +201,6 @@ pub(crate) struct Types<'p> {
 
 /// The field `value` of a member of an `IntEnum`, after `name`.
 const INT_MEMBER_VALUE: u32 = 1;
-
-/// The text of the stop of a program that writes a function, which CPython
-/// writes with its address.
-const FUNCTION_REPR: &str = "a function has no str, because spython gives it no address";
 
 impl Reprs {
     /// The representations of a module with the types of `types`, which

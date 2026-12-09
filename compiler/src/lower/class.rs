@@ -47,8 +47,8 @@ use crate::cpython::dataclasses::{
 };
 use crate::cpython::{Class, names};
 use crate::ir::{
-    Binding, ClassId, CmpOp, Expr, Func, FuncId, Hinted, Literal, LogicOp, ModuleId, Place, Rep,
-    Site, Stmt, Undefined, UserClass, VarId,
+    Binding, ClassId, CmpOp, Expr, FUNCTION_REPR, Func, FuncId, Hinted, Literal, LogicOp, ModuleId,
+    Place, Rep, Site, Stmt, Undefined, UserClass, VarId,
 };
 
 /// The classes of the module.
@@ -4556,6 +4556,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
         Ok(Some(func))
     }
 
+    /// Returns `true` if the `str` of an object of `class` or of a
+    /// subclass needs the `repr` of a function, `false` otherwise. With
+    /// `repr`, the test is for the `repr` of the object.
+    pub(super) fn needs_function_repr(&self, class: ClassId, repr: bool) -> bool {
+        self.descendants(class).into_iter().any(|class| {
+            let own_str = !repr && self.method(class, "__str__").is_some();
+            !own_str && !self.has_repr(class)
+        })
+    }
+
     /// Returns `true` if the `repr` of an object of exactly `class` needs
     /// no `repr` of a function, `false` otherwise. CPython writes a
     /// function with its address, which spython does not give it.
@@ -4629,6 +4639,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
             (declared.statement, declared.kind, declared.own_repr)
         };
         if let Some(func) = own_repr {
+            return Ok(func);
+        }
+        // A uniform value may hold an object whose fields hold a function.
+        if !self.has_repr(class) {
+            let text = Some(Expr::Str(FUNCTION_REPR.to_owned()));
+            let body = vec![self.raise_stmt(Class::Limit, text, Site::NONE)];
+            let func = self.generated(vec![Rep::Object(class)], Rep::Str, body);
+            self.classes.borrow_mut().get_mut(class).own_repr = Some(func);
             return Ok(func);
         }
         let Some(def) = def else {

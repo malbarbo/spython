@@ -1860,7 +1860,7 @@ impl<'a> Lowering<'a, '_> {
             Rep::Hash | Rep::Array(_) => Err(unsupported(node, "str of this type")),
             Rep::Func(_) => Err(unsupported(node, "str of a function")),
             Rep::Uniform => {
-                let shape = self.refuse_function_repr(node, range)?;
+                let shape = self.uniform_shape(node, range)?;
                 for class in self.str_classes_in(shape) {
                     self.class_conversion(class, false);
                 }
@@ -1872,7 +1872,7 @@ impl<'a> Lowering<'a, '_> {
             // The `str` of a list is its `repr`.
             rep if self.list_class(rep).is_some() => self.repr_of(lowered, node, range),
             Rep::Object(_) | Rep::ObjectOrNone(_) => {
-                self.refuse_function_repr(node, range)?;
+                self.refuse_function_repr(node, range, false)?;
                 let func = self
                     .object_str(lowered.rep())?
                     .expect("the str of an object");

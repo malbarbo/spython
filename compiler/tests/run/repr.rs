@@ -164,7 +164,8 @@ fn the_repr_of_a_function_is_unsupported_where_the_code_asks_for_it() {
     "};
     for (place, code) in [
         ("repr(dobro)", "repr(dobro)"),
-        ("Passo(dobro)", "f: Callable[[int], int]"),
+        ("Passo(dobro)", "print(Passo(dobro))"),
+        ("[Passo(dobro)]", "print([Passo(dobro)])"),
         ("[dobro]", "print([dobro])"),
         ("f'{[dobro]}'", "{[dobro]}"),
         ("f'{ {1: dobro} }'", "{ {1: dobro} }"),
@@ -176,6 +177,53 @@ fn the_repr_of_a_function_is_unsupported_where_the_code_asks_for_it() {
             ("the repr of a function".to_owned(), code)
         );
     }
+}
+
+/// A union that may hold a function stops the program at the `repr` of
+/// the function.
+#[test]
+fn the_repr_of_a_union_with_a_function_stops_at_the_function() {
+    let name = "the_repr_of_a_union_with_a_function_stops_at_the_function";
+    let output = run(
+        name,
+        indoc! {"
+            from typing import Callable
+
+
+            def cb(s: str) -> str:
+                return s
+
+
+            def check(tdef: tuple[str, str] | tuple[str, Callable[[str], str]] | str) -> None:
+                print(f'rule {tdef!r}', str(tdef))
+
+
+            check('a')
+            check(('a', 'b'))
+            check(('a', cb))
+        "},
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "rule 'a' a\nrule ('a', 'b') ('a', 'b')\n",
+        "stdout"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!(
+            "Traceback (most recent call last):\n  \
+             File \"{file}\", line 14, in <module>\n    \
+             check(('a', cb))\n    \
+             ~~~~~^^^^^^^^^^^\n  \
+             File \"{file}\", line 9, in check\n    \
+             print(f'rule {{tdef!r}}', str(tdef))\n                 \
+             ^^^^^^^^\n\
+             spython: a function has no str, because spython gives it no address\n",
+            file = path(name, "py").display()
+        ),
+        "stderr"
+    );
+    assert_eq!(output.status.code(), Some(1), "exit code");
 }
 
 /// The `repr` of a uniform value takes no class whose `repr` needs the

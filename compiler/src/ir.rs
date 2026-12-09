@@ -5,6 +5,10 @@ use std::collections::BTreeMap;
 
 use crate::cpython::Class;
 
+/// The text of the stop of a program that writes a function, which CPython
+/// writes with its address.
+pub(crate) const FUNCTION_REPR: &str = "a function has no str, because spython gives it no address";
+
 pub(crate) struct Program {
     pub body: Vec<Stmt>,
     /// The code that runs the doctests after the body, for a program that

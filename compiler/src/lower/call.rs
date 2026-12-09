@@ -789,7 +789,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ast::Expr::Starred(starred) => &*starred.value,
                 arg => arg,
             };
-            let shape = self.refuse_function_repr(value, call.range())?;
+            let shape = self.refuse_function_repr(value, call.range(), false)?;
             for class in self.str_classes_in(shape) {
                 self.class_conversion(class, false);
             }
@@ -847,14 +847,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let value = self.as_seen(self.expr(arg)?);
         match value.rep() {
             Rep::Object(class) | Rep::ObjectOrNone(class) => {
-                self.refuse_function_repr(arg, call.range())?;
+                self.refuse_function_repr(arg, call.range(), false)?;
                 if self.list_class(value.rep()).is_some() {
                     self.list_repr_func(value.rep())?;
                 }
                 self.class_conversion(class, false);
             }
             Rep::Uniform => {
-                let shape = self.refuse_function_repr(arg, call.range())?;
+                let shape = self.uniform_shape(arg, call.range())?;
                 for class in self.str_classes_in(shape) {
                     self.class_conversion(class, false);
                 }
@@ -1478,27 +1478,70 @@ impl<'a, 'db> Lowering<'a, 'db> {
         node: &ast::Expr,
         range: TextRange,
     ) -> Result<Expr, Error> {
-        if matches!(
-            lowered.rep(),
-            Rep::Uniform | Rep::Object(_) | Rep::ObjectOrNone(_)
-        ) {
-            self.refuse_function_repr(node, range)?;
+        match lowered.rep() {
+            Rep::Uniform => {
+                self.uniform_shape(node, range)?;
+            }
+            Rep::Object(_) | Rep::ObjectOrNone(_) => {
+                self.refuse_function_repr(node, range, true)?;
+            }
+            _ => {}
         }
         let site = self.site(range);
         self.repr_at(self.as_seen(lowered), site, range)
     }
 
-    /// The type that the checker gives `node`, and an error for the `repr`
-    /// at `range` when the type holds a function. A uniform value does not
-    /// say that it holds one, and CPython writes the address of the
-    /// function.
+    /// The type that the checker gives `node`, and an error for the `str`
+    /// at `range` when the type holds a function, which CPython writes with
+    /// its address. With `repr`, the conversion is the `repr`.
     pub(super) fn refuse_function_repr(
+        &self,
+        node: &ast::Expr,
+        range: TextRange,
+        repr: bool,
+    ) -> Result<Option<Shape>, Error> {
+        match expr_shape(self.model(), node) {
+            Some(shape) if self.writes_function(&shape, repr) => {
+                Err(unsupported(&range, "the repr of a function"))
+            }
+            shape => Ok(shape),
+        }
+    }
+
+    /// Returns `true` if the `str` of a value of `shape` needs the `repr`
+    /// of a function, `false` otherwise. With `repr`, the conversion is the
+    /// `repr`. A container writes the `repr` of each item.
+    fn writes_function(&self, shape: &Shape, repr: bool) -> bool {
+        match shape {
+            Shape::Function(_) | Shape::BoundMethod(..) | Shape::Callable(..) => true,
+            Shape::List(item) | Shape::Set(item) | Shape::TupleOf(item) => {
+                self.writes_function(item, true)
+            }
+            Shape::Dict(key, value) => {
+                self.writes_function(key, true) || self.writes_function(value, true)
+            }
+            Shape::Tuple(items) => items.iter().any(|item| self.writes_function(item, true)),
+            Shape::Union(items) => items.iter().any(|item| self.writes_function(item, repr)),
+            Shape::Instance(_, items) => {
+                items.iter().any(|item| self.writes_function(item, true))
+                    || (self.rep_of(Some(shape.clone())).and_then(Rep::class))
+                        .is_some_and(|class| self.needs_function_repr(class, repr))
+            }
+            _ => false,
+        }
+    }
+
+    /// The type that the checker gives `node`, a uniform value, and an
+    /// error for the `repr` at `range` when the type is a function. The
+    /// `repr` of a uniform value stops the program when it finds a
+    /// function inside.
+    pub(super) fn uniform_shape(
         &self,
         node: &ast::Expr,
         range: TextRange,
     ) -> Result<Option<Shape>, Error> {
         match expr_shape(self.model(), node) {
-            Some(shape) if holds_function(&shape) => {
+            Some(Shape::Function(_) | Shape::BoundMethod(..) | Shape::Callable(..)) => {
                 Err(unsupported(&range, "the repr of a function"))
             }
             shape => Ok(shape),
@@ -1694,21 +1737,6 @@ pub(super) fn is_module(db: &dyn Db, file: File, known: KnownModule) -> bool {
 /// The module of `file`, if `file` is one.
 fn module_of(db: &dyn Db, file: File) -> Option<Module<'_>> {
     file_to_module(db, db.program_file(file).resolver_file(db))
-}
-
-/// Returns `true` if a value of `shape` is a function or holds one in a
-/// list, a `dict`, a `set`, a tuple or a copy of a generic class, `false`
-/// otherwise.
-fn holds_function(shape: &Shape) -> bool {
-    match shape {
-        Shape::Function(_) | Shape::BoundMethod(..) | Shape::Callable(..) => true,
-        Shape::List(item) | Shape::Set(item) | Shape::TupleOf(item) => holds_function(item),
-        Shape::Dict(key, value) => holds_function(key) || holds_function(value),
-        Shape::Tuple(items) | Shape::Instance(_, items) | Shape::Union(items) => {
-            items.iter().any(holds_function)
-        }
-        _ => false,
-    }
 }
 
 /// The arguments of a call, the place among them of the argument of each
