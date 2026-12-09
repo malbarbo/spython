@@ -13,8 +13,7 @@ use super::prelude::builtin_module;
 use super::resolve::Named;
 use super::yields::qualified_name;
 use super::{
-    Locals, Lowering, ParamKind, Scope, ScopeCapture, ValueGetter, check_self, params_of, read,
-    unsupported,
+    Locals, Lowering, ParamKind, Scope, ScopeCapture, ValueGetter, params_of, read, unsupported,
 };
 use crate::Error;
 use crate::cpython::Class;
@@ -55,7 +54,7 @@ impl<'a> Lowering<'a, '_> {
         let (captured, captures) = self.closure_captures(expr, lambda.range(), free)?;
         let mut vars = Locals::default();
         for (name, rep) in names.iter().zip(&ty_of.params) {
-            check_self(name.as_str(), *rep, *name)?;
+            self.check_self_param(name.as_str(), *rep, *name)?;
             vars.add(name.as_str(), *rep);
         }
         let order = names.iter().map(|name| name.to_string()).collect();

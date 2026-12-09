@@ -2260,7 +2260,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 let rep = self
                     .rep_of(Some(shape))
                     .ok_or_else(|| unsupported(&param, "a parameter of this type"))?;
-                check_self(param.name(), rep, &param)?;
+                self.check_self_param(param.name(), rep, &param)?;
                 Ok(rep)
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -2277,6 +2277,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
             })?,
         };
         Ok((info.id, params, ret))
+    }
+
+    /// Refuses a parameter `self` as [`check_self`] does, except for one of
+    /// a plain class or a dataclass of the program. Its attributes are the
+    /// ones of the `self` of a method.
+    fn check_self_param(&self, name: &str, rep: Rep, node: &impl Ranged) -> Result<(), Error> {
+        match rep {
+            Rep::Object(class)
+                if self.copy_file(class).is_none()
+                    && !self.is_enum(class)
+                    && !self.is_tuple(class) =>
+            {
+                Ok(())
+            }
+            _ => check_self(name, rep, node),
+        }
     }
 
     /// Declares `name`, which `alias` imports in the module, in the
@@ -3689,7 +3705,8 @@ fn bindings_within<'a>(
     all
 }
 
-/// Refuses a variable `self` of a union or of a class. The suggestion of a
+/// Refuses a variable `self` of a union or of a class, for which a
+/// parameter goes by [`Lowering::check_self_param`]. The suggestion of a
 /// `NameError` looks for an attribute in the value of `self`, and the
 /// compiler knows the attributes of each builtin rep but not which one a
 /// union holds, nor the attributes of a class.

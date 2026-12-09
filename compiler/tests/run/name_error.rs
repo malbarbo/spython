@@ -468,6 +468,128 @@ fn the_name_error_suggests_an_attribute_that_the_class_gets_later() {
     }
 }
 
+/// The object may be of a subclass with the field, and the field gets its
+/// value after the call of the function in the last `__init__`.
+#[test]
+fn the_name_error_suggests_an_attribute_of_a_parameter_self() {
+    for (name, call) in [
+        (
+            "the_name_error_suggests_a_field_of_a_parameter_self",
+            "A.f(B())",
+        ),
+        (
+            "the_name_error_suggests_no_field_of_a_parameter_self",
+            "A.f(A())",
+        ),
+        ("the_name_error_suggests_no_field_without_a_value", "C()"),
+        (
+            "the_name_error_suggests_a_field_of_a_function",
+            "f(1, self=B())",
+        ),
+        ("the_name_error_suggests_no_field_after_a_del", "g(B())"),
+        (
+            "the_name_error_suggests_a_field_of_a_lambda",
+            "h(lambda self: total)",
+        ),
+        (
+            "the_name_error_suggests_a_field_of_a_generator",
+            "print(list(i(B())))",
+        ),
+        (
+            "the_name_error_suggests_a_field_of_an_inner_function",
+            "j(B())",
+        ),
+    ] {
+        same_as_cpython(
+            name,
+            &formatdoc! {"
+                from typing import Callable, Iterator
+
+
+                class A:
+                    @staticmethod
+                    def f(self: 'A') -> int:
+                        return total
+
+
+                class B(A):
+                    def __init__(self) -> None:
+                        self.total = 1
+
+
+                class C(A):
+                    def __init__(self) -> None:
+                        self.x = A.f(self)
+                        self.total = 1
+
+
+                def f(x: int, *, self: B) -> int:
+                    return total
+
+
+                def g(self: B) -> int:
+                    del self
+                    return total
+
+
+                def h(f: Callable[[B], int]) -> int:
+                    return f(B())
+
+
+                def i(self: B) -> Iterator[int]:
+                    yield self.total
+                    yield total
+
+
+                def j(self: B) -> int:
+                    def inner() -> int:
+                        return self.total + total
+                    return inner()
+
+
+                {call}
+                total = 2
+            "},
+        );
+    }
+}
+
+#[test]
+fn a_parameter_self_of_another_class_is_unsupported() {
+    for ty in [
+        "P",
+        "Color",
+        "A | None",
+        "ValueError",
+        "list[int]",
+        "tuple[int, int]",
+    ] {
+        assert_eq!(
+            unsupported(&formatdoc! {"
+                from enum import Enum
+                from typing import NamedTuple
+
+
+                class A:
+                    pass
+
+
+                class P(NamedTuple):
+                    x: int
+
+
+                class Color(Enum):
+                    RED = 1
+
+
+                def f(self: {ty}) -> None:
+                    pass
+            "}),
+            "a variable self of a class"
+        );
+    }
+}
+
 /// A number of the program is a uniform value, whose attributes depend on
 /// its class, so the compiler has no suggestion of an attribute of a
 /// `self` that holds one.

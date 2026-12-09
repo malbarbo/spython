@@ -207,14 +207,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The value that the program sees for the member at `member` of
     /// `class`. A member of an `IntEnum` is a uniform value, and a member of
-    /// a `StrEnum` is the `str` of its field `own`.
+    /// a `StrEnum` is the `str` of its field `$own`.
     pub(super) fn member_value(&self, class: ClassId, member: usize) -> Expr {
         self.member_view(Expr::member(class, member), class)
     }
 
     /// `object`, an object of `class`, as the program sees it. A member of
     /// an `IntEnum` is a uniform value, and a member of a `StrEnum` is the
-    /// `str` of its field `own`.
+    /// `str` of its field `$own`.
     pub(super) fn member_view(&self, object: Expr, class: ClassId) -> Expr {
         if self.is_str_enum(class) {
             return self.field_at(object, class, OWN);
@@ -258,7 +258,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// The function that gives the member of `class`, a `StrEnum`, whose
-    /// field `own` is its argument, a `str`, and `None` for another `str`.
+    /// field `$own` is its argument, a `str`, and `None` for another `str`.
     pub(super) fn str_member_of(&self, class: ClassId) -> FuncId {
         if let Some(func) = self.classes.borrow().str_members.get(&class) {
             return *func;
