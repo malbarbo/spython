@@ -15,6 +15,7 @@ use std::rc::Rc;
 use super::call::one_arg;
 use super::class::{MethodKind, generated_call, if_exact, param, switch};
 use super::enums::StrTest;
+use super::expr::machine;
 use super::special::{class_pairs_body, same_pairs};
 use super::{
     Bindings, CopyArgs, Fill, Loaded, Lowering, Op, Param, ParamKind, PreludeParams, Side, Sig,
@@ -1417,27 +1418,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         })
     }
 
-    /// The shift or the rotation `op` of `value` by `count` at `call`. A
-    /// constant count has to be below the width of the type, because WASM
-    /// takes only the low bits of the count and Python would shift by all
-    /// of them.
-    fn machine_shift(
-        &self,
-        call: &ast::ExprCall,
-        op: MachineOp,
-        value: Box<Expr>,
-        count: Box<Expr>,
-    ) -> Result<Expr, Error> {
-        if !count_in_width(&count) {
-            return Err(unsupported(call, "a shift outside the width of the type"));
-        }
-        Ok(Expr::Machine {
-            op,
-            left: value,
-            right: count,
-        })
-    }
-
     /// The site of the call of `func` at `node`, and `None` when the call
     /// raises nothing.
     pub(super) fn call_site(&self, func: FuncId, node: &impl Ranged) -> Option<Site> {
@@ -1659,7 +1639,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     MachineOp::Rotl
                 };
                 let (value, count) = arg().zip(arg()).expect("a shift has two arguments");
-                return self.machine_shift(call, op, value, count);
+                return machine(call, op, *value, *count);
             }
             "plain" => arg().map(Expr::Plain),
             "unset" => self
@@ -2136,17 +2116,6 @@ enum Leaf {
     Traceback,
 }
 
-/// Returns `true` if `count`, the count of a shift, is below the width of
-/// its type or is not a constant, `false` otherwise.
-pub(super) fn count_in_width(count: &Expr) -> bool {
-    match *count {
-        Expr::MachineConst { value, rep } => rep
-            .machine_bits()
-            .is_some_and(|bits| (0..i64::from(bits)).contains(&value)),
-        _ => true,
-    }
-}
-
 /// The bits of `arg`, an `int` literal with or without a `-`, as a machine
 /// integer of `bits` bits, or `None` when `arg` is not such a literal. The
 /// literal goes from -2^(bits-1) to 2^bits - 1, and one above 2^(bits-1) - 1
@@ -2192,8 +2161,8 @@ mod tests {
     use indoc::indoc;
     use ty_python_semantic::types::lowering::Shape;
 
-    use super::{count_in_width, machine_literal};
-    use crate::ir::{ClassId, Expr, Rep};
+    use super::machine_literal;
+    use crate::ir::{ClassId, Rep};
     use crate::lower::TypeArg;
 
     fn literal(source: &str) -> Option<Option<i64>> {
@@ -2212,22 +2181,6 @@ mod tests {
         assert_eq!(literal("0x10000000000000000"), Some(None));
         assert_eq!(literal("x"), None);
         assert_eq!(literal("-x"), None);
-    }
-
-    #[test]
-    fn a_constant_count_of_a_shift_is_below_the_width() {
-        let count = |value| Expr::MachineConst {
-            value,
-            rep: Rep::I64,
-        };
-        assert!(count_in_width(&count(0)));
-        assert!(count_in_width(&count(63)));
-        assert!(!count_in_width(&count(64)));
-        assert!(!count_in_width(&count(-1)));
-        assert!(count_in_width(&Expr::MachineOfInt {
-            value: Box::new(Expr::Int(64)),
-            rep: Rep::I64,
-        }));
     }
 
     /// The program of `source`.

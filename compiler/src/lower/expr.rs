@@ -7,7 +7,6 @@ use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::class::{generated_call, widen};
 use super::class_value::TYPE_FIELDS;
-use super::prelude::count_in_width;
 use super::set::Other;
 use super::special::{Op, Side};
 use super::structural::{Kind, Method, Structure};
@@ -3292,20 +3291,7 @@ fn machine_binary(
         ast::Operator::LShift => MachineOp::Shl,
         _ => return Err(unsupported(node, "this operator on a machine integer")),
     };
-    if left.rep() != right.rep() {
-        return Err(unsupported(
-            node,
-            "a machine integer with a value of another type",
-        ));
-    }
-    if op == MachineOp::Shl && !count_in_width(&right) {
-        return Err(unsupported(node, "a shift outside the width of the type"));
-    }
-    Ok(Expr::Machine {
-        op,
-        left: Box::new(left),
-        right: Box::new(right),
-    })
+    machine(node, op, left, right)
 }
 
 /// The comparison `c` of two machine integers of the same type, with its
@@ -3324,17 +3310,45 @@ fn machine_compare(
         CmpOp::Ne => MachineOp::Ne,
         _ => return Err(unsupported(c, "this comparison of machine integers")),
     };
+    machine(c, op, left, right)
+}
+
+/// The instruction `op` of `node` on `left` and `right`, two machine
+/// integers of the same type. A constant count of a shift or a rotation
+/// has to be below the width of the type, because WASM takes only the low
+/// bits of the count and Python would shift by all of them.
+pub(super) fn machine(
+    node: &impl Ranged,
+    op: MachineOp,
+    left: Expr,
+    right: Expr,
+) -> Result<Expr, Error> {
     if left.rep() != right.rep() {
         return Err(unsupported(
-            c,
+            node,
             "a machine integer with a value of another type",
         ));
+    }
+    let shift = matches!(op, MachineOp::Shl | MachineOp::ShrU | MachineOp::Rotl);
+    if shift && !count_in_width(&right) {
+        return Err(unsupported(node, "a shift outside the width of the type"));
     }
     Ok(Expr::Machine {
         op,
         left: Box::new(left),
         right: Box::new(right),
     })
+}
+
+/// Returns `true` if `count`, the count of a shift, is below the width of
+/// its type or is not a constant, `false` otherwise.
+fn count_in_width(count: &Expr) -> bool {
+    match *count {
+        Expr::MachineConst { value, rep } => rep
+            .machine_bits()
+            .is_some_and(|bits| (0..i64::from(bits)).contains(&value)),
+        _ => true,
+    }
 }
 
 /// The truth of `lowered` at `node` as a `bool`, for a value that calls no
@@ -3494,17 +3508,25 @@ mod tests {
     }
 
     #[test]
-    fn a_constant_count_of_a_left_shift_is_below_the_width() {
+    fn a_constant_count_of_a_shift_is_below_the_width() {
         let node = TextRange::default();
-        let shl = |value| {
-            let count = Expr::MachineConst {
+        for op in [MachineOp::Shl, MachineOp::ShrU, MachineOp::Rotl] {
+            let shift = |count| machine(&node, op, param(0, Rep::I64), count);
+            let constant = |value| Expr::MachineConst {
                 value,
                 rep: Rep::I64,
             };
-            machine_binary(&node, ast::Operator::LShift, param(0, Rep::I64), count)
-        };
-        assert!(shl(63).is_ok());
-        assert!(shl(64).is_err());
-        assert!(shl(-1).is_err());
+            assert!(shift(constant(0)).is_ok());
+            assert!(shift(constant(63)).is_ok());
+            assert!(shift(constant(64)).is_err());
+            assert!(shift(constant(-1)).is_err());
+            assert!(
+                shift(Expr::MachineOfInt {
+                    value: Box::new(Expr::Int(64)),
+                    rep: Rep::I64,
+                })
+                .is_ok()
+            );
+        }
     }
 }
