@@ -311,10 +311,16 @@ fn try_run(name: &str, body: &str, turns: usize) -> (Duration, Duration) {
 
         run({turns})
     "};
+    deno_and_cpython(name, &source)
+}
+
+/// The shortest of [`RUNS`] runs in deno and in CPython of `source`, the
+/// program of the test `name`.
+fn deno_and_cpython(name: &str, source: &str) -> (Duration, Duration) {
     let file = path(name, "py");
-    let module = compile(&source, &file).expect("the program to compile");
+    let module = compile(source, &file).expect("the program to compile");
     std::fs::write(path(name, "wasm"), &module.bytes).expect("the module written to disk");
-    std::fs::write(&file, &source).expect("the program written to disk");
+    std::fs::write(&file, source).expect("the program written to disk");
     (
         shortest_deno_run(name),
         shortest(name, || python_command(&file)),
@@ -612,14 +618,7 @@ fn iterators_run(name: &str, body: &str, n: usize) -> (Duration, Duration) {
 
         run({n})
     "};
-    let file = path(name, "py");
-    let module = compile(&source, &file).expect("the program to compile");
-    std::fs::write(path(name, "wasm"), &module.bytes).expect("the module written to disk");
-    std::fs::write(&file, &source).expect("the program written to disk");
-    (
-        shortest_deno_run(name),
-        shortest(name, || python_command(&file)),
-    )
+    deno_and_cpython(name, &source)
 }
 
 /// How many items each list of [`measure_sort`] has.
@@ -685,14 +684,7 @@ fn sort_run(name: &str, list: &str, sort: &str) -> (Duration, Duration) {
         xs = {list}
         {sort}
     "};
-    let file = path(name, "py");
-    let module = compile(&source, &file).expect("the program to compile");
-    std::fs::write(path(name, "wasm"), &module.bytes).expect("the module written to disk");
-    std::fs::write(&file, &source).expect("the program written to disk");
-    (
-        shortest_deno_run(name),
-        shortest(name, || python_command(&file)),
-    )
+    deno_and_cpython(name, &source)
 }
 
 /// The size of the modules of the programs of the corpus that the compiler
@@ -839,12 +831,7 @@ fn measure_set_of_frozensets() {
 /// Prints the time of `source`, which fills a hash table, in deno and in
 /// CPython, in milliseconds.
 fn measure_table(name: &str, label: &str, source: &str) {
-    let file = path(name, "py");
-    let module = compile(source, &file).expect("the program to compile");
-    std::fs::write(path(name, "wasm"), &module.bytes).expect("the module written to disk");
-    std::fs::write(&file, source).expect("the program written to disk");
-    let ours = shortest_deno_run(name);
-    let theirs = shortest(name, || python_command(&file));
+    let (ours, theirs) = deno_and_cpython(name, source);
     eprintln!(
         "{label}: {} ms, CPython {} ms",
         ours.as_millis(),
