@@ -25,6 +25,16 @@ from __spython_prelude__.intrinsics import (
 from __spython_prelude__.iterators import Iter
 
 
+def probe_start(h: I64, mask: int) -> int:
+    """The first slot of a search for `h` in a table of `mask + 1` slots."""
+    return i64_int(h & i64(mask))
+
+
+def probe_next(i: int, perturb: I64, mask: int) -> int:
+    """The slot after `i` in a search. The caller shifts `perturb` by 5 bits before each call."""
+    return (i * 5 + 1 + i64_int(perturb & i64(mask))) & mask
+
+
 class Set[T]:
     # The item of each slot. Only a slot in use holds one.
     keys: Array[T]
@@ -125,8 +135,7 @@ class Set[T]:
         keys = self.keys
         states = self.states
         mask = self.mask
-        hmask = i64(mask)
-        i = i64_int(h & hmask)
+        i = probe_start(h, mask)
         perturb = h
         while True:
             j = i
@@ -146,7 +155,7 @@ class Set[T]:
                         return j
                 j += 1
             perturb = i64_shr_u(perturb, i64(5))
-            i = (i * 5 + 1 + i64_int(perturb & hmask)) & mask
+            i = probe_next(i, perturb, mask)
 
     def add_entry(self, key: T, h: I64) -> None:
         """Puts `key`, whose `hash` is `h`, in the `set`, as `set_add_entry` does. The item goes
@@ -155,8 +164,7 @@ class Set[T]:
         keys = self.keys
         states = self.states
         mask = self.mask
-        hmask = i64(mask)
-        i = i64_int(h & hmask)
+        i = probe_start(h, mask)
         free = -1
         perturb = h
         while True:
@@ -195,15 +203,14 @@ class Set[T]:
                     free = j
                 j += 1
             perturb = i64_shr_u(perturb, i64(5))
-            i = (i * 5 + 1 + i64_int(perturb & hmask)) & mask
+            i = probe_next(i, perturb, mask)
 
     def insert_clean(self, key: T, h: I64) -> None:
         """Puts `key`, whose `hash` is `h`, in the first empty slot of its search, in a table
         without removed items or an item equal to `key`."""
         states = self.states
         mask = self.mask
-        hmask = i64(mask)
-        i = i64_int(h & hmask)
+        i = probe_start(h, mask)
         perturb = h
         while True:
             j = i
@@ -214,7 +221,7 @@ class Set[T]:
                     return
                 j += 1
             perturb = i64_shr_u(perturb, i64(5))
-            i = (i * 5 + 1 + i64_int(perturb & hmask)) & mask
+            i = probe_next(i, perturb, mask)
 
     def resize(self, minused: int) -> None:
         """Moves the items to a new table, whose size is the first power of 2 from 8 above

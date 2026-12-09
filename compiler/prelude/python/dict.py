@@ -20,7 +20,6 @@ from __spython_prelude__.intrinsics import (
     exact,
     hash_of,
     i64,
-    i64_int,
     i64_shr_u,
     in_repr,
     same,
@@ -30,7 +29,7 @@ from __spython_prelude__.intrinsics import (
 )
 from __spython_prelude__.iterators import Iter
 from __spython_prelude__.list import items_of
-from __spython_prelude__.set import FrozenSet, Set
+from __spython_prelude__.set import FrozenSet, Set, probe_next, probe_start
 
 
 def unhashable(x: object) -> I64:
@@ -362,8 +361,7 @@ class Dict[K, V]:
         if size == 0:
             return -1
         mask = size - 1
-        hmask = i64(mask)
-        i = i64_int(h & hmask)
+        i = probe_start(h, mask)
         perturb = h
         while True:
             ix = array_get(indices, i) - 1
@@ -380,7 +378,7 @@ class Dict[K, V]:
             elif ix == -1:
                 return -1
             perturb = i64_shr_u(perturb, i64(5))
-            i = (i * 5 + 1 + i64_int(perturb & hmask)) & mask
+            i = probe_next(i, perturb, mask)
 
     def remove(self, key: K) -> int:
         """Removes the entry of `key` and gives its index, or -1 when the `dict` has no such key.
@@ -404,24 +402,22 @@ class Dict[K, V]:
         """The slot of the entry at `ix`, whose `hash` is `h`."""
         indices = self.indices
         mask = array_len(indices) - 1
-        hmask = i64(mask)
-        i = i64_int(h & hmask)
+        i = probe_start(h, mask)
         perturb = h
         while array_get(indices, i) != ix + 1:
             perturb = i64_shr_u(perturb, i64(5))
-            i = (i * 5 + 1 + i64_int(perturb & hmask)) & mask
+            i = probe_next(i, perturb, mask)
         return i
 
     def empty_slot(self, h: I64) -> int:
         """The first slot for `h` that holds no entry."""
         indices = self.indices
         mask = array_len(indices) - 1
-        hmask = i64(mask)
-        i = i64_int(h & hmask)
+        i = probe_start(h, mask)
         perturb = h
         while array_get(indices, i) > 0:
             perturb = i64_shr_u(perturb, i64(5))
-            i = (i * 5 + 1 + i64_int(perturb & hmask)) & mask
+            i = probe_next(i, perturb, mask)
         return i
 
     def insert(self, key: K, h: I64, value: V) -> None:
