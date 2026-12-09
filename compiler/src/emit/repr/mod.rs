@@ -54,7 +54,7 @@ pub(super) enum Absent {
 /// otherwise.
 pub(super) fn needs_flag(rep: Rep) -> bool {
     match rep {
-        Rep::Float | Rep::Hash | Rep::Array(_) | Rep::Func(_) => true,
+        Rep::Float | Rep::I64 | Rep::Array(_) | Rep::Func(_) => true,
         Rep::Int
         | Rep::Bool
         | Rep::Str
@@ -491,7 +491,7 @@ impl Reprs {
                             *sentinels.entry(ty).or_insert_with(|| self.sentinel(m, rep)),
                         )
                     }
-                    Rep::None | Rep::Float | Rep::Hash | Rep::Array(_) | Rep::Func(_) => {
+                    Rep::None | Rep::Float | Rep::I64 | Rep::Array(_) | Rep::Func(_) => {
                         unreachable!("a field of {rep:?} without a flag")
                     }
                 };
@@ -1229,7 +1229,7 @@ impl Reprs {
             Rep::Uniform => Some(UNIFORM),
             Rep::Object(class) | Rep::ObjectOrNone(class) => Some(self.class(class).ref_to(true)),
             Rep::Array(array) => Some(self.array_type(array).ref_to(true)),
-            Rep::Hash => Some(ValType::I64),
+            Rep::I64 => Some(ValType::I64),
             Rep::Func(ty) => Some(self.func_value(ty).ref_to(true)),
             Rep::None => None,
         }
@@ -1370,7 +1370,7 @@ impl Reprs {
             Rep::Int => self.int.global_init(),
             Rep::Float => self.float.global_init(),
             Rep::Bool => ConstExpr::i32_const(0),
-            Rep::Hash => ConstExpr::i64_const(0),
+            Rep::I64 => ConstExpr::i64_const(0),
             Rep::None => unreachable!("a variable of rep None"),
             _ => ConstExpr::ref_null(self.null_type(rep)),
         };
@@ -1388,7 +1388,7 @@ impl Reprs {
             Rep::Bool => {
                 f.ins().i32_const(0);
             }
-            Rep::Hash => {
+            Rep::I64 => {
                 f.ins().i64_const(0);
             }
             _ => {
@@ -1586,7 +1586,7 @@ impl Reprs {
             | Rep::Bool
             | Rep::Str
             | Rep::Array(_)
-            | Rep::Hash
+            | Rep::I64
             | Rep::Func(_) => {
                 f.ins().drop().i32_const(0);
             }
@@ -1847,7 +1847,7 @@ impl Reprs {
             Rep::Object(_) | Rep::ObjectOrNone(_) | Rep::Func(_) => {
                 f.ins().ref_is_null().i32_eqz();
             }
-            Rep::Hash | Rep::Array(_) => unreachable!("the truth of {rep:?}"),
+            Rep::I64 | Rep::Array(_) => unreachable!("the truth of {rep:?}"),
         }
     }
 
@@ -1895,7 +1895,7 @@ impl Reprs {
             | Rep::Object(_)
             | Rep::ObjectOrNone(_)
             | Rep::Array(_)
-            | Rep::Hash
+            | Rep::I64
             | Rep::Func(_) => unreachable!("the str of {rep:?}"),
         }
     }
@@ -2674,7 +2674,7 @@ impl Reprs {
                     _ => unreachable!("an order of objects"),
                 };
             }
-            Rep::None | Rep::StrOrNone | Rep::Array(_) | Rep::Hash => {
+            Rep::None | Rep::StrOrNone | Rep::Array(_) | Rep::I64 => {
                 unreachable!("a comparison of {rep:?}")
             }
         }
@@ -2734,7 +2734,7 @@ impl Reprs {
                 f.end();
                 f.free(value);
             }
-            Rep::Hash | Rep::Array(_) => unreachable!("the prelude writes no {rep:?}"),
+            Rep::I64 | Rep::Array(_) => unreachable!("the prelude writes no {rep:?}"),
             Rep::Func(_) => unreachable!("a write of a function"),
         }
     }

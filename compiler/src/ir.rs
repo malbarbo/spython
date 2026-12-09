@@ -1181,9 +1181,9 @@ pub(crate) enum Expr {
     },
     /// The `hash` of the value, as CPython gives it.
     Hash(Box<Expr>),
-    /// A `hash` as an `int`, for the builtin `hash`. A `hash` outside 31
+    /// An `I64` as an `int`, for the builtin `hash`. A value outside 31
     /// bits stops the program at the site.
-    HashAsInt {
+    I64Int {
         value: Box<Expr>,
         site: Site,
     },
@@ -1728,8 +1728,8 @@ pub(crate) enum Rep {
     ObjectOrNone(ClassId),
     /// An array of the items of the type, which only the prelude holds.
     Array(ArrayId),
-    /// The `hash` of CPython of a value, which only the prelude holds.
-    Hash,
+    /// An integer of 64 bits, which only the prelude holds.
+    I64,
     /// A value of the type of function.
     Func(FuncTypeId),
 }
@@ -1900,7 +1900,7 @@ impl Expr {
             | Expr::CaseAt { .. }
             | Expr::DecimalValue(_)
             | Expr::HashSlot { .. }
-            | Expr::HashAsInt { .. }
+            | Expr::I64Int { .. }
             | Expr::ArrayLen(_)
             | Expr::Len { .. } => Rep::Int,
             Expr::Float(_)
@@ -1931,7 +1931,7 @@ impl Expr {
             | Expr::HashSetStart
             | Expr::HashSetItem { .. }
             | Expr::HashSetEnd { .. }
-            | Expr::HashShift(_) => Rep::Hash,
+            | Expr::HashShift(_) => Rep::I64,
             Expr::Bool(_)
             | Expr::IsNone(_)
             | Expr::IsBound(_)
@@ -2255,7 +2255,7 @@ impl Expr {
             | Expr::IsOwnStr(value)
             | Expr::ClassIdOf(value)
             | Expr::Identity { object: value, .. }
-            | Expr::HashAsInt { value, .. }
+            | Expr::I64Int { value, .. }
             | Expr::HashShift(value)
             | Expr::CodePointIs { operand: value, .. }
             | Expr::Len { operand: value, .. }

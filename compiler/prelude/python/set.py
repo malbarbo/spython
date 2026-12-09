@@ -7,7 +7,7 @@ slot before it jumps, as CPython does, so the items come out in the order of CPy
 
 from __spython_prelude__.intrinsics import (
     Array,
-    Hash,
+    I64,
     array_get,
     array_len,
     array_new,
@@ -31,7 +31,7 @@ from __spython_prelude__.iterators import Iter
 class Set[T]:
     # The item of each slot. Only a slot in use holds one.
     keys: Array[T]
-    hashes: Array[Hash]
+    hashes: Array[I64]
     # 0 for an empty slot, 1 for a slot in use and 2 for the slot of a removed item.
     states: Array[int]
     # How many slots are not empty.
@@ -41,7 +41,7 @@ class Set[T]:
 
     def __init__(self) -> None:
         keys: Array[T] = array_new(0)
-        hashes: Array[Hash] = array_new(0)
+        hashes: Array[I64] = array_new(0)
         states: Array[int] = array_new(0)
         self.keys = keys
         self.hashes = hashes
@@ -101,14 +101,14 @@ class Set[T]:
     def new_table(self, size: int) -> None:
         """Gives the `set` an empty table of `size` slots, and keeps `fill` and `used`."""
         keys: Array[T] = array_new(size)
-        hashes: Array[Hash] = array_new(size)
+        hashes: Array[I64] = array_new(size)
         states: Array[int] = array_new(size)
         self.keys = keys
         self.hashes = hashes
         self.states = states
         self.mask = size - 1
 
-    def put(self, i: int, key: T, h: Hash) -> None:
+    def put(self, i: int, key: T, h: I64) -> None:
         array_set(self.keys, i, key)
         array_set(self.hashes, i, h)
         array_set(self.states, i, 1)
@@ -121,7 +121,7 @@ class Set[T]:
             return True
         return same(key, key) and not same(array_get(keys, i), key)
 
-    def find[U](self, key: U, h: Hash) -> int:
+    def find[U](self, key: U, h: I64) -> int:
         """The slot of `key`, whose `hash` is `h`, or -1 when the `set` has no such item. The item
         of the slot is on the left of `==`. A comparison that changes the table or the slot starts
         the search again, as `set_lookkey` does."""
@@ -150,7 +150,7 @@ class Set[T]:
             perturb = hash_shift(perturb)
             i = (i * 5 + 1 + hash_slot(perturb, mask)) & mask
 
-    def add_entry(self, key: T, h: Hash) -> None:
+    def add_entry(self, key: T, h: I64) -> None:
         """Puts `key`, whose `hash` is `h`, in the `set`, as `set_add_entry` does. The item goes
         to the last slot of a removed item that the search passes, or else to the empty slot
         that ends the search. A `set` that keeps an item equal to `key` keeps its own."""
@@ -198,7 +198,7 @@ class Set[T]:
             perturb = hash_shift(perturb)
             i = (i * 5 + 1 + hash_slot(perturb, mask)) & mask
 
-    def insert_clean(self, key: T, h: Hash) -> None:
+    def insert_clean(self, key: T, h: I64) -> None:
         """Puts `key`, whose `hash` is `h`, in the first empty slot of its search, in a table
         without removed items or an item equal to `key`."""
         states = self.states
@@ -234,7 +234,7 @@ class Set[T]:
             if array_get(states, i) == 1:
                 self.insert_clean(array_get(keys, i), array_get(hashes, i))
 
-    def discard_entry(self, key: T, h: Hash) -> bool:
+    def discard_entry(self, key: T, h: I64) -> bool:
         """Removes `key`, whose `hash` is `h`. Returns `True` if the `set` had `key`, `False`
         otherwise."""
         i = self.find(key, h)
@@ -333,7 +333,7 @@ class Set[T]:
             i += 1
         return True
 
-    def find_object(self, key: object, h: Hash) -> int:
+    def find_object(self, key: object, h: I64) -> int:
         """`find` of an item of any type, for the `==` of a `set` of another type."""
         return self.find(key, h)
 
@@ -621,7 +621,7 @@ class FrozenSet[T]:
     `set` that nothing else holds."""
 
     s: Set[T]
-    h: Hash
+    h: I64
     hashed: bool
 
     def __init__(self, s: Set[T]) -> None:
@@ -663,7 +663,7 @@ class FrozenSet[T]:
         """The `set` of the items, for the `==` of a `frozenset` of another type."""
         return self.s
 
-    def hash(self) -> Hash:
+    def hash(self) -> I64:
         """The `hash` of the `frozenset`, from the `hash` of each item in any order, as
         `frozenset_hash` gives it. The first call keeps it, since the items never change."""
         if self.hashed:

@@ -11,7 +11,7 @@ for the entries that the table takes, two thirds of its slots, as in CPython."""
 from __spython_prelude__.arrays import copied
 from __spython_prelude__.intrinsics import (
     Array,
-    Hash,
+    I64,
     array_get,
     array_len,
     array_new,
@@ -33,7 +33,7 @@ from __spython_prelude__.list import items_of
 from __spython_prelude__.set import FrozenSet, Set
 
 
-def unhashable(x: object) -> Hash:
+def unhashable(x: object) -> I64:
     """The `hash` of `x`, an object of a class without one, which raises as in CPython."""
     raise TypeError("unhashable type: '" + type_name(x) + "'")
 
@@ -42,7 +42,7 @@ class Dict[K, V]:
     # The slots of the table. An empty array stands for the table of an empty `dict` of CPython,
     # which takes no entry.
     indices: Array[int]
-    hashes: Array[Hash]
+    hashes: Array[I64]
     key_array: Array[K]
     value_array: Array[V]
     # Whether each entry is in the `dict`.
@@ -58,7 +58,7 @@ class Dict[K, V]:
 
     def __init__(self) -> None:
         indices: Array[int] = array_new(0)
-        hashes: Array[Hash] = array_new(0)
+        hashes: Array[I64] = array_new(0)
         keys: Array[K] = array_new(0)
         values: Array[V] = array_new(0)
         live: Array[bool] = array_new(0)
@@ -127,7 +127,7 @@ class Dict[K, V]:
             i += 1
         return True
 
-    def find_object(self, key: object, h: Hash) -> int:
+    def find_object(self, key: object, h: I64) -> int:
         """`find` of a key of any type, for the `==` of a `dict` of other types."""
         return self.find(key, h)
 
@@ -353,7 +353,7 @@ class Dict[K, V]:
             i += 1
         return -1
 
-    def find[U](self, key: U, h: Hash) -> int:
+    def find[U](self, key: U, h: I64) -> int:
         """The index of the entry of `key`, whose `hash` is `h`, or -1 when the `dict` has no such
         key. The key of the entry is on the left of `==`. A comparison that changes the table or
         removes the entry starts the search again, as in CPython."""
@@ -389,7 +389,7 @@ class Dict[K, V]:
             return -1
         return self.remove_hashed(key, hash_of(key))
 
-    def remove_hashed(self, key: K, h: Hash) -> int:
+    def remove_hashed(self, key: K, h: I64) -> int:
         """Removes the entry of `key`, whose `hash` is `h`, and gives its index, or -1 when the
         `dict` has no such key."""
         ix = self.find(key, h)
@@ -399,7 +399,7 @@ class Dict[K, V]:
             self.used -= 1
         return ix
 
-    def slot_of(self, h: Hash, ix: int) -> int:
+    def slot_of(self, h: I64, ix: int) -> int:
         """The slot of the entry at `ix`, whose `hash` is `h`."""
         indices = self.indices
         mask = array_len(indices) - 1
@@ -410,7 +410,7 @@ class Dict[K, V]:
             i = (i * 5 + 1 + hash_slot(perturb, mask)) & mask
         return i
 
-    def empty_slot(self, h: Hash) -> int:
+    def empty_slot(self, h: I64) -> int:
         """The first slot for `h` that holds no entry."""
         indices = self.indices
         mask = array_len(indices) - 1
@@ -421,7 +421,7 @@ class Dict[K, V]:
             i = (i * 5 + 1 + hash_slot(perturb, mask)) & mask
         return i
 
-    def insert(self, key: K, h: Hash, value: V) -> None:
+    def insert(self, key: K, h: I64, value: V) -> None:
         """Puts `value` under `key`, whose `hash` is `h`. A key that the `dict` has keeps its first
         object."""
         if array_len(self.indices) == 0:
@@ -450,7 +450,7 @@ class Dict[K, V]:
         for the entries that the table takes."""
         indices: Array[int] = array_new(size)
         room = size * 2 // 3
-        hashes: Array[Hash] = array_new(room)
+        hashes: Array[I64] = array_new(room)
         keys: Array[K] = array_new(room)
         values: Array[V] = array_new(room)
         live: Array[bool] = array_new(room)

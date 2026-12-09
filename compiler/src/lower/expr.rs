@@ -1854,7 +1854,7 @@ impl<'a> Lowering<'a, '_> {
                 let value = self.coerce(lowered, Rep::StrOrNone).expect("a str or None");
                 self.prelude_call_at("str", "str_or_none", vec![value], self.site(range))
             }
-            Rep::Hash | Rep::Array(_) => Err(unsupported(node, "str of this type")),
+            Rep::I64 | Rep::Array(_) => Err(unsupported(node, "str of this type")),
             Rep::Func(_) => Err(unsupported(node, "str of a function")),
             Rep::Uniform => {
                 let shape = self.uniform_shape(node, range)?;
@@ -3202,7 +3202,7 @@ pub(super) fn int_of(lowered: Expr, operand: &impl Ranged) -> Result<Expr, Error
         | Rep::Object(_)
         | Rep::ObjectOrNone(_)
         | Rep::Array(_)
-        | Rep::Hash
+        | Rep::I64
         | Rep::Func(_) => Err(unsupported(
             operand,
             "an operator on a value that is not an int",
@@ -3225,7 +3225,7 @@ pub(super) fn float_value(lowered: Expr, operand: &impl Ranged) -> Result<Expr, 
         | Rep::Object(_)
         | Rep::ObjectOrNone(_)
         | Rep::Array(_)
-        | Rep::Hash
+        | Rep::I64
         | Rep::Func(_) => Err(unsupported(
             operand,
             "an operator on a value that is not a number",

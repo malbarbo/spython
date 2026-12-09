@@ -6,7 +6,7 @@ from __spython_prelude__.arrays import resized
 from __spython_prelude__.intrinsics import (
     Array,
     Comparable,
-    Hash,
+    I64,
     array_copy,
     array_get,
     array_len,
@@ -100,7 +100,7 @@ class Tuple[T]:
         """The item at `i`, for the `==` of a tuple of another type."""
         return array_get(self.items, i)
 
-    def hash(self) -> Hash:
+    def hash(self) -> I64:
         """The `hash` of the tuple, from the `hash` of each item, as `tuplehash` gives it."""
         n = array_len(self.items)
         h = hash_tuple_start()

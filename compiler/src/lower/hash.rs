@@ -59,7 +59,7 @@ impl Lowering<'_, '_> {
             Rep::Object(class) => Ok(generated_call(
                 self.class_hash(class),
                 vec![value],
-                Rep::Hash,
+                Rep::I64,
                 site,
             )),
             rep @ Rep::ObjectOrNone(class) => {
@@ -76,17 +76,17 @@ impl Lowering<'_, '_> {
                     Stmt::Return(Some(generated_call(
                         self.class_hash(class),
                         vec![object],
-                        Rep::Hash,
+                        Rep::I64,
                         Site::NONE,
                     ))),
                 ];
-                let func = self.generated(vec![rep], Rep::Hash, body);
-                Ok(generated_call(func, vec![value], Rep::Hash, site))
+                let func = self.generated(vec![rep], Rep::I64, body);
+                Ok(generated_call(func, vec![value], Rep::I64, site))
             }
             Rep::Uniform => Ok(generated_call(
                 self.uniform_hash(),
                 vec![value],
-                Rep::Hash,
+                Rep::I64,
                 site,
             )),
             rep => {
@@ -135,7 +135,7 @@ impl Lowering<'_, '_> {
                 .classes_in(Some(shape.clone()))
                 .into_iter()
                 .all(|class| self.class_hashable(class, seen)),
-            Some(Rep::Array(_) | Rep::Hash | Rep::Func(_)) | None => false,
+            Some(Rep::Array(_) | Rep::I64 | Rep::Func(_)) | None => false,
         }
     }
 
@@ -182,7 +182,7 @@ impl Lowering<'_, '_> {
                 .descendants(class)
                 .into_iter()
                 .all(|class| self.class_hashable(class, seen)),
-            Rep::Array(_) | Rep::Hash | Rep::Func(_) => false,
+            Rep::Array(_) | Rep::I64 | Rep::Func(_) => false,
         }
     }
 
@@ -194,7 +194,7 @@ impl Lowering<'_, '_> {
         if let Some(func) = self.uniform_hash.get() {
             return func;
         }
-        let func = self.reserve(vec![Rep::Uniform], Rep::Hash);
+        let func = self.reserve(vec![Rep::Uniform], Rep::I64);
         self.uniform_hash.set(Some(func));
         self.define_later(func, false, Self::made_classes, Self::uniform_hash_body);
         func
@@ -216,7 +216,7 @@ impl Lowering<'_, '_> {
                     Arm::Hash(hash) => Stmt::Return(Some(generated_call(
                         hash,
                         vec![widen(object, self.self_rep(hash))],
-                        Rep::Hash,
+                        Rep::I64,
                         Site::NONE,
                     ))),
                     Arm::Unhashable => Stmt::Return(Some(self.prelude_call_at(
@@ -279,7 +279,7 @@ impl Lowering<'_, '_> {
     fn limit_hash(&self, owner: ClassId) -> FuncId {
         let func = self.generated(
             vec![Rep::Object(owner)],
-            Rep::Hash,
+            Rep::I64,
             vec![self.raise_stmt(
                 Class::Limit,
                 Some(Expr::Str("the hash of this type".to_owned())),
@@ -316,7 +316,7 @@ impl Lowering<'_, '_> {
                 };
                 let func = self.generated(
                     vec![Rep::Object(class)],
-                    Rep::Hash,
+                    Rep::I64,
                     vec![Stmt::Return(Some(hash))],
                 );
                 self.classes.borrow_mut().get_mut(class).own_hash = Some(func);
@@ -348,7 +348,7 @@ impl Lowering<'_, '_> {
             Source::Copy(class) => generated_call(
                 self.method_func(class, "hash").expect("a method hash"),
                 vec![param(0, Rep::Object(owner))],
-                Rep::Hash,
+                Rep::I64,
                 Site::NONE,
             ),
             Source::Name(_) => {
@@ -370,7 +370,7 @@ impl Lowering<'_, '_> {
                     .collect::<Result<_, _>>()?,
             ),
         };
-        let func = self.reserve(vec![Rep::Object(owner)], Rep::Hash);
+        let func = self.reserve(vec![Rep::Object(owner)], Rep::I64);
         self.define(func, frame, vec![Stmt::Return(Some(hash))]);
         self.classes.borrow_mut().get_mut(owner).own_hash = Some(func);
         Ok(func)
@@ -391,5 +391,5 @@ impl Lowering<'_, '_> {
 /// Returns `true` if [`Lowering::hash_value`] writes the `hash` of a value
 /// of `rep`, `false` otherwise.
 fn has_hash(rep: Rep) -> bool {
-    !matches!(rep, Rep::Array(_) | Rep::Hash | Rep::Func(_))
+    !matches!(rep, Rep::Array(_) | Rep::I64 | Rep::Func(_))
 }

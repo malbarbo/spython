@@ -25,20 +25,20 @@ class Comparable(Protocol):
     def __gt__(self, other: Self, /) -> bool: ...
     def __ge__(self, other: Self, /) -> bool: ...
 
-class Hash:
-    """The `hash` of a value, an integer of 64 bits that only the prelude holds."""
+class I64:
+    """An integer of 64 bits, which only the prelude holds."""
 
-def hash_of[T](x: T) -> Hash:
+def hash_of[T](x: T) -> I64:
     """The `hash` of `x`, as CPython gives it with `PYTHONHASHSEED=0`."""
 
-def hash_slot(h: Hash, mask: int) -> int:
+def hash_slot(h: I64, mask: int) -> int:
     """The bits of `h` that `mask` keeps, where `mask` is 2^k - 1 for a `k` below 31."""
 
-def hash_shift(h: Hash) -> Hash:
+def hash_shift(h: I64) -> I64:
     """`h` shifted right by 5 bits, with zeros in the 5 high bits, as the probe of a table of
     CPython shifts it."""
 
-def hash_eq(a: Hash, b: Hash) -> bool:
+def hash_eq(a: I64, b: I64) -> bool:
     """Returns `True` if `a` and `b` are the same `hash`, `False` otherwise."""
 
 def unset[T]() -> T:
@@ -48,25 +48,25 @@ def widen[T](x: object) -> T:
     """`x` as a value of `T`, the type of the variable that the call assigns, which holds each value
     of the type of `x`."""
 
-def hash_tuple_start() -> Hash:
+def hash_tuple_start() -> I64:
     """The `hash` of a tuple before its first item, as `tuplehash` starts it."""
 
-def hash_tuple_add(h: Hash, item: Hash) -> Hash:
+def hash_tuple_add(h: I64, item: I64) -> I64:
     """The `hash` of a tuple up to an item whose `hash` is `item`, from `h`, the `hash` of the
     tuple before the item."""
 
-def hash_tuple_end(h: Hash, length: int) -> Hash:
+def hash_tuple_end(h: I64, length: int) -> I64:
     """The `hash` of a tuple of `length` items, from `h`, the `hash` of the tuple up to its last
     item."""
 
-def hash_set_start() -> Hash:
+def hash_set_start() -> I64:
     """The `hash` of a `frozenset` before its first item."""
 
-def hash_set_add(h: Hash, item: Hash) -> Hash:
+def hash_set_add(h: I64, item: I64) -> I64:
     """The `hash` of a `frozenset` up to an item whose `hash` is `item`, from `h`, the `hash` of
     the `frozenset` before the item. The order of the items does not change the result."""
 
-def hash_set_end(h: Hash, length: int) -> Hash:
+def hash_set_end(h: I64, length: int) -> I64:
     """The `hash` of a `frozenset` of `length` items, from `h`, the `hash` of the `frozenset` up
     to its last item, as `frozenset_hash` gives it."""
 

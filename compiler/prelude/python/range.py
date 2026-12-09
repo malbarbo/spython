@@ -2,7 +2,7 @@
 over a call of `range` takes no object of the class."""
 
 from __spython_prelude__.intrinsics import (
-    Hash,
+    I64,
     as_bool,
     as_int,
     exact,
@@ -117,7 +117,7 @@ class Range:
             return False
         return self.length == 1 or self.step == o.step
 
-    def hash(self) -> Hash:
+    def hash(self) -> I64:
         """The `hash` of the tuple of the length, the first item and the step, with `None` for
         the ones that the length leaves out, as `range_hash` gives it."""
         h = hash_tuple_add(hash_tuple_start(), hash_of(self.length))

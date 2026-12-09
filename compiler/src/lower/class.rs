@@ -4178,7 +4178,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             class,
             Key::Hash,
             vec![Rep::Object(class)],
-            Rep::Hash,
+            Rep::I64,
             Vec::new(),
         )
     }

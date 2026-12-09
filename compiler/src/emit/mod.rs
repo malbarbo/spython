@@ -2275,7 +2275,7 @@ impl<'a> Emitter<'a> {
                 self.expr(f, value);
                 self.reprs.plain(&mut self.m, f);
             }
-            Expr::HashAsInt { value, site } => {
+            Expr::I64Int { value, site } => {
                 self.expr(f, value);
                 self.at(f, *site, |e, f| e.reprs.i64_as_int(f));
             }

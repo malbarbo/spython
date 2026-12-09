@@ -1157,7 +1157,7 @@ fn has_attribute(rep: Option<Rep>, name: &str) -> bool {
             | Rep::Object(_)
             | Rep::ObjectOrNone(_)
             | Rep::Array(_)
-            | Rep::Hash
+            | Rep::I64
             | Rep::Func(_),
         ) => {
             unreachable!("a self of a union, of a class, of a hash or of a function")

@@ -3112,9 +3112,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Some(Rep::Str)
             }
             Shape::Instance(class, _)
-                if Some(class.file) == self.intrinsics && class.name == "Hash" =>
+                if Some(class.file) == self.intrinsics && class.name == "I64" =>
             {
-                Some(Rep::Hash)
+                Some(Rep::I64)
             }
             // The copy of the function knows the operator, and the argument
             // is its code.
@@ -3777,7 +3777,7 @@ fn check_self(name: &str, rep: Rep, node: &impl Ranged) -> Result<(), Error> {
         Rep::Object(_) | Rep::ObjectOrNone(_) => {
             Err(unsupported(node, "a variable self of a class"))
         }
-        Rep::Hash | Rep::Array(_) => Err(unsupported(node, "a variable self of this type")),
+        Rep::I64 | Rep::Array(_) => Err(unsupported(node, "a variable self of this type")),
         Rep::Func(_) => Err(unsupported(node, "a variable self of a function")),
         Rep::Int | Rep::Float | Rep::Bool | Rep::Str | Rep::None => Ok(()),
     }
