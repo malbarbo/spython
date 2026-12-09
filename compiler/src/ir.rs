@@ -1764,7 +1764,16 @@ impl Rep {
     /// Returns `true` if the rep is a machine integer of the prelude,
     /// `false` otherwise.
     pub fn is_machine(self) -> bool {
-        self == Rep::I64
+        self.machine_bits().is_some()
+    }
+
+    /// The width of a machine integer of the rep, in bits, and `None` for
+    /// a rep of another type.
+    pub fn machine_bits(self) -> Option<u32> {
+        match self {
+            Rep::I64 => Some(64),
+            _ => None,
+        }
     }
 
     /// The class of an object of `self`, which may be `None` too, and

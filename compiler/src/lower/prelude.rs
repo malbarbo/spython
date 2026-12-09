@@ -1398,7 +1398,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `call`, a call of `i64`, as a machine integer of `rep`.
     fn machine_of_int(&self, call: &ast::ExprCall, rep: Rep) -> Result<Expr, Error> {
         let arg = one_arg(call, "this call")?;
-        let bits = machine_bits(rep);
+        let bits = rep.machine_bits().expect("a machine integer");
         if let Some(value) = machine_literal(arg, bits) {
             return value
                 .map(|value| Expr::MachineConst { value, rep })
@@ -2136,19 +2136,13 @@ enum Leaf {
     Traceback,
 }
 
-/// The width of a machine integer of `rep`, in bits.
-fn machine_bits(rep: Rep) -> u32 {
-    match rep {
-        Rep::I64 => 64,
-        _ => unreachable!("{rep:?} is not a machine integer"),
-    }
-}
-
 /// Returns `true` if `count`, the count of a shift, is below the width of
 /// its type or is not a constant, `false` otherwise.
 pub(super) fn count_in_width(count: &Expr) -> bool {
     match *count {
-        Expr::MachineConst { value, rep } => (0..i64::from(machine_bits(rep))).contains(&value),
+        Expr::MachineConst { value, rep } => rep
+            .machine_bits()
+            .is_some_and(|bits| (0..i64::from(bits)).contains(&value)),
         _ => true,
     }
 }
