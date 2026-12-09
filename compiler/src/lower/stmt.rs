@@ -658,13 +658,7 @@ impl<'a> Lowering<'a, '_> {
                 .map(|stmt| vec![stmt]);
         }
         let site = self.site(iter.range());
-        if let Some((_, part)) = self.dict_loop(iter) {
-            // The pair of an item of a `dict` goes to two names alone.
-            if part == Some("items")
-                && !matches!(target, ast::Expr::Tuple(tuple) if tuple.elts.len() == 2)
-            {
-                return Err(unsupported(target, "this target"));
-            }
+        if self.dict_loop(iter).is_some() {
             let value = self.loop_iterable(iter)?;
             let it = self.iter_from(iter, value, site)?;
             return self.for_iter((target, iter), it, site, body, else_);

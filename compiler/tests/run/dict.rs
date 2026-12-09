@@ -706,14 +706,31 @@ fn a_for_over_the_items_of_a_dict_runs() {
 }
 
 #[test]
-fn a_for_over_the_items_of_a_dict_with_one_name_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
-            d = {'a': 1}
+fn a_for_over_the_items_of_a_dict_takes_the_pair() {
+    same_as_cpython(
+        "a_for_over_the_items_of_a_dict_takes_the_pair",
+        indoc! {"
+            class C:
+                par: tuple[str, int] = ('', 0)
+
+            def mostra(d: dict[str, int] | dict[int, int]) -> None:
+                for par in d.items():
+                    print(par)
+
+            d = {'a': 1, 'b': 2}
+            mostra(d)
+            mostra({3: 4})
             for par in d.items():
-                print(par)
-        "}),
-        "this target"
+                print(par[0].upper(), par[1] + 1, len(par))
+            print([p for p in d.items()], sorted(p for p in d.items() if p[1] > 1))
+            c = C()
+            for c.par in d.items():
+                print(c.par)
+            for [k, v] in d.items():
+                print(k, v)
+            for par in d.items():
+                d['c'] = 3
+        "},
     );
 }
 
