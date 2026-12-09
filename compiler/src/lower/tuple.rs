@@ -82,16 +82,9 @@ impl Lowering<'_, '_> {
     }
 
     /// `value`, the tuple of fixed length of `node`, as a tuple of the copy
-    /// of `Tuple` for the join of the types of its items, with the copy.
+    /// of `Tuple`, with the copy.
     pub(super) fn as_copy(&self, node: &ast::Expr, value: Expr) -> Result<(ClassId, Expr), Error> {
-        let Some(Shape::Tuple(items)) = self.tuple_shape(node) else {
-            return Err(unsupported(node, "a tuple of this type"));
-        };
-        let shape = Shape::TupleOf(Box::new(Shape::Union(items)));
-        let copy = self
-            .rep_of(Some(shape))
-            .and_then(|rep| self.tuple_copy(rep))
-            .ok_or_else(|| unsupported(node, "a tuple of this type"))?;
+        let copy = self.uniform_copy();
         let value = self
             .items_as(value, copy)
             .ok_or_else(|| unsupported(node, "a tuple of this type"))?;
@@ -103,6 +96,7 @@ impl Lowering<'_, '_> {
     /// never sees the tuple, so a `NamedTuple` converts too.
     pub(super) fn items_as(&self, value: Expr, target: ClassId) -> Option<Expr> {
         let rep = Rep::Object(target);
+        let value = self.items_only(value);
         if self.holds(rep, value.rep()) {
             return self.coerce(value, rep);
         }
@@ -116,21 +110,21 @@ impl Lowering<'_, '_> {
     /// The type of `node`, with the type of a `NamedTuple` as the type of
     /// the tuple of its fields.
     pub(super) fn tuple_shape(&self, node: &ast::Expr) -> Option<Shape> {
-        match expr_shape(self.model(), node)? {
-            Shape::Instance(class, args) => {
-                let classes = self.classes.borrow();
-                let named = classes
-                    .ids
-                    .get(&class)
-                    .map(|id| classes.get(*id))
-                    .filter(|declared| declared.kind == Kind::NamedTuple);
-                Some(match named {
-                    Some(declared) => Shape::Tuple(declared.shapes.clone()),
-                    None => Shape::Instance(class, args),
-                })
-            }
-            shape => Some(shape),
-        }
+        expr_shape(self.model(), node).map(|shape| self.fields_shape(shape))
+    }
+
+    /// `shape`, with the type of a `NamedTuple` as the type of the tuple of
+    /// its fields.
+    pub(super) fn fields_shape(&self, shape: Shape) -> Shape {
+        let Shape::Instance(class, _) = &shape else {
+            return shape;
+        };
+        let classes = self.classes.borrow();
+        (classes.ids.get(class))
+            .map(|id| classes.get(*id))
+            .filter(|declared| declared.kind == Kind::NamedTuple)
+            .map(|declared| Shape::Tuple(declared.shapes.clone()))
+            .unwrap_or(shape)
     }
 
     /// `sub in s`, where `s` is a tuple of `class` of a fixed length. Each
@@ -266,10 +260,17 @@ impl Lowering<'_, '_> {
         let expr = node;
         let rep = self
             .rep_of(shape)
+            // An operand of a union of tuples is a tuple of the copy.
+            .or_else(|| {
+                let operands = [left.rep(), right.rep()];
+                operands
+                    .into_iter()
+                    .find(|rep| self.tuple_copy(*rep).is_some())
+            })
             .ok_or_else(|| unsupported(expr, "an operator on tuples"))?;
         let site = self.site(expr.range());
         let mut stmts = Vec::new();
-        let (left, right) = (self.hold(&mut stmts, left), self.hold(&mut stmts, right));
+        let [left, right] = [left, right].map(|side| self.hold(&mut stmts, self.items_only(side)));
         let value = match (op, self.tuple_object(rep), self.tuple_copy(rep)) {
             (ast::Operator::Add, Some(target), _) => {
                 let mut fields = Vec::new();
@@ -906,6 +907,46 @@ impl Lowering<'_, '_> {
             value: Box::new(value),
             rep,
         }
+    }
+
+    /// The class of the tuple that `value` gives, when `value` is what
+    /// [`Self::narrow`] gives for a uniform value, and `None` otherwise.
+    pub(super) fn seen_tuple(&self, value: &Expr) -> Option<ClassId> {
+        let Expr::Narrow { value, .. } = value else {
+            return None;
+        };
+        let Expr::Call { func, .. } = &**value else {
+            return None;
+        };
+        (self.classes.borrow().normalizers.iter())
+            .find(|(_, seen, normalizer)| *seen && normalizer == func)
+            .map(|(class, ..)| *class)
+    }
+
+    /// `value`, or the uniform value before the conversion of its tuple,
+    /// where a `NamedTuple` keeps its class. The value may then be a tuple
+    /// of any class, so each class gets its `str`. A program without a
+    /// `NamedTuple` keeps the conversion.
+    pub(super) fn as_seen(&self, value: Expr) -> Expr {
+        if self.seen_tuple(&value).is_none()
+            || !(self.all_classes()).any(|class| self.is_named_tuple_class(class))
+        {
+            return value;
+        }
+        self.object_str.set(true);
+        before_narrow(value)
+    }
+
+    /// `value`, whose items the program reads and which the program does
+    /// not see, so a `NamedTuple` converts as [`Self::narrow_seen`] says.
+    pub(super) fn items_only(&self, mut value: Expr) -> Expr {
+        if let Some(class) = self.seen_tuple(&value)
+            && let Expr::Narrow { value, .. } = &mut value
+            && let Expr::Call { func, .. } = &mut **value
+        {
+            *func = self.normalizer(class, false);
+        }
+        value
     }
 
     /// The function that gives a uniform value back, with a tuple of a
@@ -1584,4 +1625,15 @@ fn tuple_result(op: ast::Operator, left: Option<Shape>, right: Option<Shape>) ->
 fn primitive_pair(a: Rep, b: Rep) -> bool {
     let number = |rep| matches!(rep, Rep::Int | Rep::Bool | Rep::Float);
     (number(a) && number(b)) || (a == Rep::Str && b == Rep::Str)
+}
+
+/// The uniform value that `value`, a [`Expr::Narrow`] of the call of a
+/// normalizer, narrows.
+fn before_narrow(value: Expr) -> Expr {
+    if let Expr::Narrow { value, .. } = value
+        && let Expr::Call { mut args, .. } = *value
+    {
+        return args.swap_remove(0);
+    }
+    unreachable!("a tuple that a narrow gives")
 }

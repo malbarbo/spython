@@ -1863,7 +1863,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .or_else(|| self.protocol_item_shape(&class)),
             },
             Shape::Union(shapes) => (shapes.into_iter())
-                .map(|shape| self.item_shape(shape))
+                .map(|shape| self.item_shape(self.fields_shape(shape)))
                 .collect::<Option<_>>()
                 .map(Shape::Union),
             _ => None,
@@ -2716,9 +2716,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// its reps. The values run in order first. A value of several reps
     /// gets a test of each one but the last, and the last takes the value
     /// without a test, since the checker proves that the value has one of
-    /// them.
+    /// them. The operation is at `site`.
     fn by_reps<const N: usize>(
         &self,
+        site: Site,
         values: [(Expr, Vec<Rep>); N],
         arm: &dyn Fn([Expr; N]) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
@@ -2726,12 +2727,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let held: Vec<_> = (values.into_iter())
             .map(|(value, mut reps)| {
                 // A test of an `int` finds a `bool` too, so the `bool` comes
-                // first.
-                reps.sort_by_key(|rep| *rep != Rep::Bool);
+                // first. A test of a tuple finds a `NamedTuple` too, so the
+                // tuple comes last.
+                reps.sort_by_key(|rep| match rep {
+                    Rep::Bool => 0,
+                    rep if self.tuple_copy(*rep).is_some() => 2,
+                    _ => 1,
+                });
                 (self.hold_value(&mut stmts, value), reps)
             })
             .collect();
-        let value = self.split_reps(&held, Vec::new(), &|values| {
+        let value = self.split_reps(site, &held, Vec::new(), &|values| {
             let Ok(values) = values.try_into() else {
                 unreachable!("an arm takes a value of each value");
             };
@@ -2752,8 +2758,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         arm: &dyn Fn([Expr; N]) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
         let ret = self.result_rep(node)?;
-        self.by_reps(values, &|values| {
+        self.by_reps(self.site(node.range()), values, &|values| {
             let value = arm(values)?;
+            // The item of a tuple is a uniform value.
+            if value.rep() == Rep::Uniform && ret != Rep::Uniform {
+                let text = "the value has another type than its annotation".to_owned();
+                return self.expect_type((node, node.range()), value, text, false);
+            }
             self.coerce(value, ret)
                 .ok_or_else(|| unsupported(node, "results of two types"))
         })
@@ -2771,7 +2782,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     ) -> Result<Expr, Error> {
         let mut reps = Vec::with_capacity(N);
         for (value, operand) in &operands {
-            reps.push(self.union_reps(value, operand)?);
+            reps.push(self.union_reps(value, operand));
         }
         let values = operands.map(|(value, _)| value);
         if reps.iter().all(Option::is_none) {
@@ -2856,13 +2867,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// ones of `done`, each with the rep that its arm narrows it to.
     fn split_reps(
         &self,
+        site: Site,
         held: &[(Held, Vec<Rep>)],
         done: Vec<(Held, Rep)>,
         arm: &dyn Fn(Vec<Expr>) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
         let Some(((value, reps), rest)) = held.split_first() else {
+            // A method of an operand gets the other operand, so the program
+            // may see the tuple.
+            let seen = (done.iter()).any(|(_, rep)| match rep.class() {
+                Some(class) => self.copy_file(class).is_none() && !self.is_tuple(class),
+                None => *rep == Rep::Uniform,
+            });
             let values = (done.into_iter())
                 .map(|(value, rep)| match value {
+                    Some((_, held)) if held != rep && self.tuple_copy(rep).is_some() => {
+                        let value = self.uniform(read_held(value));
+                        self.narrow_seen(value, rep, site, seen)
+                    }
                     Some((_, held)) if held != rep => Expr::Narrow {
                         value: Box::new(read_held(value)),
                         rep,
@@ -2875,17 +2897,21 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let narrowed = |rep| {
             let mut done = done.clone();
             done.push((*value, rep));
-            self.split_reps(rest, done, arm)
+            self.split_reps(site, rest, done, arm)
         };
         let (last, others) = reps.split_last().expect("a value has a rep");
         let mut result = narrowed(*last)?;
         for rep in others.iter().rev() {
-            result = Expr::IfElse {
-                cond: Box::new(Expr::IsInstance {
+            let cond = match self.tuple_copy(*rep) {
+                Some(_) => self.tuple_test(self.uniform(read_held(*value))),
+                None => Expr::IsInstance {
                     value: Box::new(read_held(*value)),
                     rep: Some(*rep),
                     check: None,
-                }),
+                },
+            };
+            result = Expr::IfElse {
+                cond: Box::new(cond),
                 then: Box::new(narrowed(*rep)?),
                 else_: Box::new(result),
             };
@@ -3593,6 +3619,15 @@ impl Lowering<'_, '_> {
                 return self.adapt_func(value, from, to);
             }
             return self.convert_tuple(value, rep);
+        }
+        // The value goes on as it was before the conversion of its tuple,
+        // so a `NamedTuple` keeps its class.
+        let value = match rep {
+            Rep::Uniform => self.as_seen(value),
+            _ => value,
+        };
+        if value.rep() == rep {
+            return Some(value);
         }
         Some(Expr::Widen {
             value: Box::new(value),

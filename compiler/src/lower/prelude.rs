@@ -339,7 +339,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         types: Vec<Shape>,
     ) -> Result<Expr, Error> {
         let reps = self
-            .member_reps(call, types)?
+            .member_reps(types)
             .filter(|reps| !reps.contains(&Rep::None))
             .ok_or_else(|| unsupported(call, "a call of a method on this union"))?;
         let args: Vec<_> = (call.arguments.iter_source_order())

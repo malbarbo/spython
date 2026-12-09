@@ -30,10 +30,13 @@ impl Lowering<'_, '_> {
         {
             return Ok(stmts);
         }
-        let value = self.expr(&a.value)?;
+        let mut value = self.expr(&a.value)?;
         if let [target] = &a.targets[..] {
+            if is_pattern(target) {
+                value = self.items_only(value);
+            }
             if is_pattern(target)
-                && let Some(reps) = self.union_reps(&value, &a.value)?
+                && let Some(reps) = self.union_reps(&value, &a.value)
             {
                 return self.unpack_union(target, &a.value, value, reps);
             }
@@ -174,7 +177,7 @@ impl Lowering<'_, '_> {
                 Ok((rep != Rep::None).then(|| (self.hidden_var(rep), rep)))
             })
             .collect::<Result<Vec<Held>, Error>>()?;
-        let split = self.by_reps([(value, reps)], &|[value]| {
+        let split = self.by_reps(self.site(node.range()), [(value, reps)], &|[value]| {
             let mut stmts = Vec::new();
             for (var, item) in vars.iter().zip(self.unpacked(target, value, &mut stmts)?) {
                 let rep = var.map_or(Rep::None, |(_, rep)| rep);

@@ -738,8 +738,11 @@ impl Lowering<'_, '_> {
         (arg, value): (&ast::Expr, Expr),
         step: &dyn Fn(Expr) -> Result<Expr, Error>,
     ) -> Result<Expr, Error> {
-        match self.union_reps(&value, arg)? {
-            Some(reps) => self.by_reps([(value, reps)], &|[value]| step(value)),
+        match self.union_reps(&value, arg) {
+            Some(reps) => {
+                let site = self.site(arg.range());
+                self.by_reps(site, [(value, reps)], &|[value]| step(value))
+            }
             None => step(value),
         }
     }

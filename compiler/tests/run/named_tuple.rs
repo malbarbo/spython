@@ -194,17 +194,18 @@ fn a_named_tuple_as_a_tuple_of_another_type_stops_the_program() {
 
             def mostra(t: int | tuple[str | None, str]) -> None:
                 if not isinstance(t, int):
-                    print(t[0])
+                    u = t
+                    print(u)
 
             mostra(('a', 'b'))
             mostra(P('c', 'd'))
         "},
-        "a\n",
-        "  File \"{file}\", line 12, in <module>\n    \
+        "('a', 'b')\n",
+        "  File \"{file}\", line 13, in <module>\n    \
          mostra(P('c', 'd'))\n    \
          ~~~~~~^^^^^^^^^^^^^\n  \
          File \"{file}\", line 9, in mostra\n    \
-         print(t[0])\n          \
+         u = t\n        \
          ^\n",
     );
 }

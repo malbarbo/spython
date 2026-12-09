@@ -1424,24 +1424,184 @@ fn in_a_union_is_in_the_type_of_its_value() {
 }
 
 #[test]
-fn a_use_of_a_union_with_a_tuple_is_unsupported() {
-    assert_eq!(
-        unsupported(indoc! {"
+fn a_union_of_tuples_reads_the_items_of_its_value() {
+    same_as_cpython(
+        "a_union_of_tuples_reads_the_items_of_its_value",
+        indoc! {"
+            def f(x: tuple[str, int] | tuple[str, int, str]) -> None:
+                print(len(x), x[0].upper(), x[1] + 1, x[-1], x[0:1], x[:2], x[1:], x[:])
+                for y in x:
+                    print(y)
+                a, b, *c = x
+                print(a, b, c, x == ('a', 1), x * 2, x + (1,), ('a', 5) < x)
+                print('a' in x, 1 in x, list(x), x.count('a'), x.index(1), tuple(x), [y for y in x], set(x) == {1})
+                if len(x) == 3:
+                    print(x[2].upper())
+                    p, q, r = x
+                    print(p + r, q + 1)
+                else:
+                    p, q = x
+                    print(p, q + 1)
+                if x:
+                    print('full', str(x), repr(x), f'{x}')
+                i = int(input_())
+                print(x[i])
+                try:
+                    print(x[i + 2])
+                except IndexError as e:
+                    print(e)
+            def input_() -> str:
+                return '1'
+            f(('a', 1)); f(('b', True, 'c'))
+        "},
+    );
+}
+
+#[test]
+fn a_union_of_a_list_and_tuples_takes_each_type_apart() {
+    same_as_cpython(
+        "a_union_of_a_list_and_tuples_takes_each_type_apart",
+        indoc! {"
+            def f(x: str | list[int] | tuple[int, ...] | tuple[str, int]) -> None:
+                print(len(x), x[0], x[0:1], list(x), sorted(str(y) for y in x), tuple(x))
+                for y in x:
+                    print(y)
+                for i, y in enumerate(x):
+                    print(i, y)
+                a, b = x
+                print(a, b)
+                a, *c = x
+                print(a, c)
+            f('ab'); f([1, 2]); f((3, 4)); f(('c', 5)); f((True, False))
+        "},
+    );
+}
+
+#[test]
+fn a_named_tuple_in_a_union_of_tuples_keeps_its_class() {
+    same_as_cpython(
+        "a_named_tuple_in_a_union_of_tuples_keeps_its_class",
+        indoc! {"
             from typing import NamedTuple
-
-
             class P(NamedTuple):
-                a: int
-                b: int
+                x: int
+                y: int
+            class Q(NamedTuple):
+                x: str
+                z: int
+                w: str
+            def f(x: tuple[int, int] | tuple[str, int, str] | int) -> None:
+                if isinstance(x, tuple):
+                    print(len(x), x[0], x[:1], x[0:], x + (1,), x * 1, list(x), x)
+                    for y in x:
+                        print(y)
+                    a, b, *c = x
+                    print(a, b, c, 1 in x)
+                    if len(x) == 2:
+                        print(x[1])
+                        d, e = x
+                        print(d + e)
+                print(x)
+            f((1, 2)); f(P(1, 2)); f(Q('a', 1, 'b')); f(3)
+        "},
+    );
+}
 
+#[test]
+fn a_union_of_named_tuples_reads_the_items_of_its_value() {
+    same_as_cpython(
+        "a_union_of_named_tuples_reads_the_items_of_its_value",
+        indoc! {"
+            from typing import NamedTuple
+            class P(NamedTuple):
+                x: int
+                y: int
+            class Q(NamedTuple):
+                x: str
+                z: int
+                w: str
+            def g(x: P | Q) -> None:
+                print(x.x, x[0], len(x), x)
+                for y in x:
+                    print(y)
+            def h(x: P | tuple[str, int, str]) -> None:
+                print(x[0], len(x), x, x[1:])
+                for y in x:
+                    print(y)
+                if isinstance(x, P):
+                    print(x.y)
+            g(P(1, 2)); g(Q('a', 2, 'b')); h(P(1, 2)); h(Q('a', 2, 'b')); h(('a', 2, 'b'))
+        "},
+    );
+}
 
-            def k(x: tuple[int, ...] | list[int]) -> int:
-                return len(x)
+#[test]
+fn a_method_of_an_operand_gets_the_tuple_of_a_union() {
+    same_as_cpython(
+        "a_method_of_an_operand_gets_the_tuple_of_a_union",
+        indoc! {"
+            from typing import NamedTuple
+            class P(NamedTuple):
+                x: int
+                y: str
+            class C:
+                def __radd__(self, o: object) -> str:
+                    return 'r' + str(o)
+            def f(x: tuple[int] | tuple[int, str]) -> None:
+                print(x + C())
+            f(P(1, 'a')); f((2,)); f((True, 'b'))
+        "},
+    );
+}
 
+#[test]
+fn an_item_of_a_union_of_tuples_has_the_type_of_the_checker() {
+    same_as_cpython(
+        "an_item_of_a_union_of_tuples_has_the_type_of_the_checker",
+        indoc! {"
+            type S = tuple[str, tuple[int, int]] | tuple[str, tuple[int, int], list[str]]
+            def f(xs: list[S]) -> None:
+                for x in xs:
+                    n, (a, b) = x[0], x[1]
+                    print(n, a + b, x[1][0] + 1)
+                    if len(x) == 3:
+                        x[2].append('z')
+                        print(x[2])
+                        for q in x[2]:
+                            print(q)
+            l = ['a']
+            f([('a', (1, 2)), ('b', (3, 4), l)])
+            print(l)
+        "},
+    );
+}
 
-            print(k((5, 6)), k(P(3, 4)))
-        "}),
-        "a union with a tuple"
+#[test]
+fn a_rule_of_a_lexer_is_a_union_of_tuples_and_a_class() {
+    same_as_cpython(
+        "a_rule_of_a_lexer_is_a_union_of_tuples_and_a_class",
+        indoc! {"
+            from typing import final
+            @final
+            class Inc:
+                pass
+            type W = str | tuple[str, ...]
+            type R = tuple[W, int] | tuple[W, int, str | tuple[str, ...]] | Inc
+            def f(rules: list[R]) -> None:
+                for rule in rules:
+                    if isinstance(rule, tuple) and isinstance(rule[0], str):
+                        print(rule[0].upper(), rule[1:])
+                    if isinstance(rule, tuple) and rule[1] == 2:
+                        print('two', rule)
+                        if len(rule) == 3:
+                            n = rule[2]
+                            if isinstance(n, tuple):
+                                for s in n:
+                                    print(s)
+                            else:
+                                print(n)
+            f([('a', 1), (('b', 'c'), 2), ('d', 2, 'e'), ('f', 2, ('g', 'h')), Inc()])
+        "},
     );
 }
 

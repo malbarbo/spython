@@ -227,7 +227,7 @@ impl<'a> Lowering<'a, '_> {
             true => Rep::Uniform,
             false => Rep::Object(self.prelude_class_named("iterators", "Iter")),
         };
-        let reps = self.union_reps(&value, iter)?;
+        let reps = self.union_reps(&value, iter);
         self.each_iter((iter, value), reps, rep, &first)
     }
 
@@ -244,7 +244,7 @@ impl<'a> Lowering<'a, '_> {
         let Some(reps) = reps else {
             return iter(value);
         };
-        self.by_reps([(value, reps)], &|[value]| {
+        self.by_reps(self.site(node.range()), [(value, reps)], &|[value]| {
             (self.coerce(iter(value)?, rep))
                 .ok_or_else(|| unsupported(node, "an iterable of this type"))
         })

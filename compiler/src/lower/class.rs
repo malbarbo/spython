@@ -4061,7 +4061,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         attr: &ast::ExprAttribute,
         types: Vec<Shape>,
     ) -> Result<Vec<Rep>, Error> {
-        self.member_reps(attr, types)?
+        self.member_reps(types)
             .filter(|reps| {
                 let classes = self.classes.borrow();
                 reps.iter().all(|rep| {
@@ -4084,7 +4084,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         reps: Vec<Rep>,
         held: Held,
     ) -> Result<Expr, Error> {
-        self.by_reps([(object, reps)], &|[object]| {
+        self.by_reps(self.site(attr.range()), [(object, reps)], &|[object]| {
             let class = object.rep().class().expect("an object");
             let (field, rep) = self.field_of(attr, class)?;
             let set = self.set_field(attr, (object, class, field, rep), read_held(held))?;

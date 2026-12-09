@@ -844,7 +844,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The value of `arg`, an argument by place of `call` of `print`. The
     /// write of an object calls the `str` of its class.
     fn printed(&self, arg: &ast::Expr, call: &ast::ExprCall) -> Result<Expr, Error> {
-        let value = self.expr(arg)?;
+        let value = self.as_seen(self.expr(arg)?);
         match value.rep() {
             Rep::Object(class) | Rep::ObjectOrNone(class) => {
                 self.refuse_function_repr(arg, call.range())?;
@@ -1011,7 +1011,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let (left, right) = (self.expr(a)?, self.expr(b)?);
         // A uniform number gives an arm for each of its types.
-        let reps = [self.union_reps(&left, a)?, self.union_reps(&right, b)?];
+        let reps = [self.union_reps(&left, a), self.union_reps(&right, b)];
         if reps.iter().any(Option::is_some) {
             let [left_reps, right_reps] = reps;
             let left_reps = left_reps.unwrap_or_else(|| vec![left.rep()]);
@@ -1485,7 +1485,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             self.refuse_function_repr(node, range)?;
         }
         let site = self.site(range);
-        self.repr_at(lowered, site, range)
+        self.repr_at(self.as_seen(lowered), site, range)
     }
 
     /// The type that the checker gives `node`, and an error for the `repr`

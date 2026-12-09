@@ -639,3 +639,32 @@ fn issubclass_with_a_builtin_is_unsupported() {
         "issubclass with this class"
     );
 }
+
+#[test]
+fn a_named_tuple_as_an_object_keeps_its_class_after_isinstance() {
+    same_as_cpython(
+        "a_named_tuple_as_an_object_keeps_its_class_after_isinstance",
+        indoc! {"
+            from typing import NamedTuple
+            class P(NamedTuple):
+                x: int
+                y: str
+            def f(x: object) -> None:
+                if isinstance(x, tuple):
+                    print(len(x), x[0], x[1:], list(x), tuple(x), sorted([str(y) for y in x]))
+                    for y in x:
+                        print(y)
+                    a, *b = x
+                    print(x, a, b, f'{x}', str(x), [x], x == (1, 'a'), 1 in x)
+                    o: object = x
+                    print(o)
+            def k(x: int | tuple[int, str]) -> None:
+                if isinstance(x, tuple):
+                    a, b = x
+                    print(x[0], a, b, x, [x], len(x))
+                    ys: list[object] = [x]
+                    print(ys)
+            f((1, 'a')); f(P(1, 'a')); k(P(1, 'a')); k((2, 'b'))
+        "},
+    );
+}

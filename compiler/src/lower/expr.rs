@@ -387,7 +387,7 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::Set(set) => self.set(expr, set),
             ast::Expr::Tuple(tuple) => self.tuple(expr, tuple),
             ast::Expr::Subscript(sub) => self.after_operands(expr, || {
-                let value = self.expr(&sub.value)?;
+                let value = self.items_only(self.expr(&sub.value)?);
                 let index = index_nodes(sub);
                 if let Some(protocol) = self.protocol_value(&value, &sub.value) {
                     let ret = self
@@ -408,7 +408,7 @@ impl<'a> Lowering<'a, '_> {
                         },
                     );
                 }
-                if self.union_reps(&value, &sub.value)?.is_none() {
+                if self.union_reps(&value, &sub.value).is_none() {
                     return self.subscript(expr, sub, value);
                 }
                 self.hold_after(value, &index, |value, held| {
@@ -452,6 +452,14 @@ impl<'a> Lowering<'a, '_> {
         let ([arg], []) = (&*call.arguments.args, &*call.arguments.keywords) else {
             return self.call_expr(call, name);
         };
+        if consumer && arg.is_name_expr() {
+            let value = self.expr(arg)?;
+            if self.seen_tuple(&value).is_some() {
+                let value = self.items_only(value);
+                (self.substitutes.borrow_mut()).push((arg.range(), Substitute::Once(value)));
+                return self.call_expr(call, name);
+            }
+        }
         if !consumer
             || !matches!(
                 self.rep_of(expr_shape(self.model(), arg)),
@@ -461,7 +469,7 @@ impl<'a> Lowering<'a, '_> {
             return self.call_expr(call, name);
         }
         let value = self.expr(arg)?;
-        let Some(reps) = self.union_reps(&value, arg)? else {
+        let Some(reps) = self.union_reps(&value, arg) else {
             self.substitutes
                 .borrow_mut()
                 .push((arg.range(), Substitute::Once(value)));
@@ -1274,7 +1282,7 @@ impl<'a> Lowering<'a, '_> {
         }
         let value = self.expr(node);
         self.set_use.set(None);
-        value
+        Ok(self.items_only(value?))
     }
 
     /// A display of a `set`. The items go in in order, as `BUILD_SET` puts
@@ -1838,6 +1846,7 @@ impl<'a> Lowering<'a, '_> {
         node: &ast::Expr,
         range: TextRange,
     ) -> Result<Expr, Error> {
+        let lowered = self.as_seen(lowered);
         match lowered.rep() {
             Rep::Str => Ok(plain(lowered)),
             Rep::Int | Rep::Float | Rep::Bool => Ok(Expr::StrOf {
@@ -2024,19 +2033,12 @@ impl<'a> Lowering<'a, '_> {
     /// The reps of the types of `value`, the lowered `node`, when it is a
     /// uniform value of a union, or an object or `None`, and `None`
     /// otherwise. An operator on such a value takes each type apart.
-    pub(super) fn union_reps(
-        &self,
-        value: &Expr,
-        node: &ast::Expr,
-    ) -> Result<Option<Vec<Rep>>, Error> {
+    pub(super) fn union_reps(&self, value: &Expr, node: &ast::Expr) -> Option<Vec<Rep>> {
         if !matches!(value.rep(), Rep::Uniform | Rep::ObjectOrNone(_)) {
-            return Ok(None);
+            return None;
         }
-        let Some(types) = expr_shape(self.model(), node).and_then(|shape| self.members(shape))
-        else {
-            return Ok(None);
-        };
-        self.member_reps(node, types)
+        let types = expr_shape(self.model(), node).and_then(|shape| self.members(shape))?;
+        self.member_reps(types)
     }
 
     /// The types of the union of `node`, whose attribute `name` takes each
@@ -2088,34 +2090,26 @@ impl<'a> Lowering<'a, '_> {
         (members.len() > 1).then_some(members)
     }
 
-    /// The rep of each type of `types`, the types of a union at `node`, and
+    /// The rep of each type of `types`, the types of a union, and
     /// `None` when a type has no rep of its own. The test of a type cannot
     /// tell a tuple of one type from a tuple of another type that converts
-    /// to it, so a union with a tuple is unsupported.
-    pub(super) fn member_reps(
-        &self,
-        node: &impl Ranged,
-        types: Vec<Shape>,
-    ) -> Result<Option<Vec<Rep>>, Error> {
+    /// to it, so every tuple has the rep of the copy of `Tuple`.
+    pub(super) fn member_reps(&self, types: Vec<Shape>) -> Option<Vec<Rep>> {
         let mut reps = Vec::new();
         for shape in types.into_iter().map(|shape| self.primitive_shape(shape)) {
-            if matches!(shape, Shape::Tuple(_) | Shape::TupleOf(_)) {
-                return Err(unsupported(node, "a union with a tuple"));
-            }
             // A member that is a number has the rep of its class.
             let rep = match shape {
                 Shape::Int | Shape::IntLit(_) => Some(Rep::Int),
                 Shape::Float => Some(Rep::Float),
+                Shape::Tuple(_) | Shape::TupleOf(_) => Some(Rep::Object(self.uniform_copy())),
                 shape => self.value_rep(Some(shape)),
             };
-            let Some(rep) = rep.filter(|rep| *rep != Rep::Uniform) else {
-                return Ok(None);
-            };
+            let rep = rep.filter(|rep| *rep != Rep::Uniform)?;
             if !reps.contains(&rep) {
                 reps.push(rep);
             }
         }
-        Ok(Some(reps))
+        Some(reps)
     }
 
     /// `expr`, the read of the field `attr` of a uniform value whose type is
@@ -2127,7 +2121,7 @@ impl<'a> Lowering<'a, '_> {
         types: Vec<Shape>,
     ) -> Result<Expr, Error> {
         let reps = self
-            .member_reps(expr, types)?
+            .member_reps(types)
             .filter(|reps| reps.iter().all(|rep| rep.class().is_some()))
             .ok_or_else(|| unsupported(expr, "an attribute of a value of this union"))?;
         let object = self.uniform(self.expr(&attr.value)?);
@@ -2321,13 +2315,15 @@ impl<'a> Lowering<'a, '_> {
         {
             let sub = self.expr(left)?;
             let s = self.container(right)?;
-            let is_in = match self.union_reps(&s, right)? {
+            let is_in = match self.union_reps(&s, right) {
                 None => self.contains(c, (sub, left), (s, right))?,
                 Some(reps) => {
-                    let sub_rep = sub.rep();
-                    self.by_reps([(sub, vec![sub_rep]), (s, reps)], &|[sub, s]| {
-                        self.contains(c, (sub, left), (s, right))
-                    })?
+                    let mut stmts = Vec::new();
+                    let sub = self.hold_value(&mut stmts, sub);
+                    let is_in = self.by_reps(self.site(c.range()), [(s, reps)], &|[s]| {
+                        self.contains(c, (read_held(sub), left), (s, right))
+                    })?;
+                    Expr::block(stmts, is_in)
                 }
             };
             return Ok(match op {
@@ -2355,7 +2351,7 @@ impl<'a> Lowering<'a, '_> {
         if ops.iter().any(|op| !matches!(op, CmpOp::Eq | CmpOp::Ne)) {
             let reps = (operands.iter())
                 .map(|(value, node)| self.union_reps(value, node))
-                .collect::<Result<Vec<_>, Error>>()?;
+                .collect::<Vec<_>>();
             if reps.iter().any(Option::is_some) {
                 let reps = (operands.iter().zip(reps))
                     .map(|((value, _), reps)| reps.unwrap_or_else(|| vec![value.rep()]))
@@ -2371,7 +2367,8 @@ impl<'a> Lowering<'a, '_> {
                     else {
                         unreachable!("a comparison has two operands");
                     };
-                    return self.by_reps([(left, left_reps), (right, right_reps)], &|[l, r]| {
+                    let values = [(left, left_reps), (right, right_reps)];
+                    return self.by_reps(self.site(c.range()), values, &|[l, r]| {
                         self.compare_lowered(c, vec![op], vec![(l, left_node), (r, right_node)])
                     });
                 }
@@ -2402,7 +2399,7 @@ impl<'a> Lowering<'a, '_> {
                 (Expr::ChainLeft(left_rep), left_reps),
                 (Expr::ChainRight(operand.rep()), reps.clone()),
             ];
-            let test = self.by_reps(values, &|[left, right]| {
+            let test = self.by_reps(self.site(c.range()), values, &|[left, right]| {
                 self.compare_lowered(c, vec![op], vec![(left, left_node), (right, node)])
             })?;
             if test.rep() != Rep::Bool {

@@ -176,7 +176,7 @@ impl Lowering<'_, '_> {
             return Err(unsupported(node, what));
         }
         let iter = Rep::Object(self.prelude_class_named("iterators", "Iter"));
-        let reps = self.union_reps(&value, iterable)?;
+        let reps = self.union_reps(&value, iterable);
         let it = self.each_iter((iterable, value), reps, iter, &|value| {
             self.iter_from(iterable, value, site)
         })?;

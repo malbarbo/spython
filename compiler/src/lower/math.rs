@@ -298,11 +298,11 @@ impl<'a> Lowering<'a, '_> {
         let operand = self.math_number(arg)?;
         // A uniform number gives the `int` of its class, and a `float`
         // drops the fraction.
-        let reps = match self.union_reps(&operand, arg)? {
+        let reps = match self.union_reps(&operand, arg) {
             Some(reps) => reps,
             None => vec![operand.rep()],
         };
-        let value = self.by_reps([(operand, reps)], &|[operand]| {
+        let value = self.by_reps(self.site(call.range()), [(operand, reps)], &|[operand]| {
             if operand.rep() != Rep::Float {
                 return self.int_value(operand, arg);
             }
