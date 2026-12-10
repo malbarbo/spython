@@ -3,18 +3,16 @@
 The arguments are those of `compile_codes.py`. For each pattern that CPython compiles, the engine
 of the prelude runs the code of CPython on a few texts, with `match`, `search`, `fullmatch` and
 the steps of `finditer`, with the default bounds and with others. The spans of all groups,
-`lastindex` and `lastgroup` have to be the ones of `_sre`. The script skips the rest of a pattern
-after a call that takes CPython more than a tenth of a millisecond, as one with 65536 empty
-groups, which is too slow for the engine in CPython. A timer stops a call that backtracks for
-too long, which `_sre` lets a signal interrupt. The fixed patterns are never skipped, and the
-script fails when it skips more than a twentieth of the random ones, as on a busy machine."""
+`lastindex` and `lastgroup` have to be the ones of `_sre`. The engine runs first, and the script
+skips the rest of a pattern after a call that reads more than `STEPS` words of the code, as one
+with 65536 empty groups or one that backtracks without end. `_sre` runs the same steps, so the
+bound keeps CPython fast too. The fixed patterns never skip, and the script fails when it skips
+more than a twentieth of the random ones."""
 
 import os
 import random
 import re
-import signal
 import sys
-import time
 import warnings
 from re import _compiler, _parser
 
@@ -133,20 +131,15 @@ def array_of(code):
     return words
 
 
-SLOW = 0.0001
+# The reads of a word of the code that one call of the engine may take.
+STEPS = 20000
 MAX_SKIPPED = 0.05
-
-
-class TooSlow(Exception):
-    pass
-
-
-def too_slow(signum, frame):
-    raise TooSlow
 
 
 def compare(pattern, flags, rng, failures, skipped, fixed_texts=None):
     """Compares the pattern, and returns `True` if CPython compiles it, `False` otherwise."""
+    from __spython_prelude__ import intrinsics
+
     compiled_code = code_of(pattern, flags)
     if compiled_code is None:
         return False
@@ -157,21 +150,18 @@ def compare(pattern, flags, rng, failures, skipped, fixed_texts=None):
         cases = [(0, None), bounds(rng, text)]
         for kind in KINDS:
             for pos, endpos in cases:
-                start = time.perf_counter()
+                intrinsics.steps = STEPS
                 try:
-                    signal.setitimer(signal.ITIMER_REAL, 0.01)
-                    expected = theirs(compiled, kind, text, pos, endpos)
-                    signal.setitimer(signal.ITIMER_REAL, 0)
-                except TooSlow:
+                    actual = ours(words, groups, indexgroup, kind, text, pos, endpos)
+                except intrinsics.OutOfSteps:
                     if fixed_texts is not None:
-                        failures.append((pattern, flags, kind, text, "too slow"))
+                        failures.append((pattern, flags, kind, text, "out of steps"))
                         continue
                     skipped.append(pattern)
                     return True
-                if fixed_texts is None and time.perf_counter() - start > SLOW:
-                    skipped.append(pattern)
-                    return True
-                actual = ours(words, groups, indexgroup, kind, text, pos, endpos)
+                finally:
+                    intrinsics.steps = None
+                expected = theirs(compiled, kind, text, pos, endpos)
                 if actual != expected:
                     failures.append(
                         (pattern, flags, kind, text, pos, endpos, expected, actual)
@@ -237,7 +227,6 @@ FIXED = [
 
 def main():
     install(sys.argv[1], sys.argv[2])
-    signal.signal(signal.SIGALRM, too_slow)
     count = int(os.environ.get("RE_PATTERNS", "4000"))
     rng = random.Random(22)
     failures = []
@@ -251,7 +240,7 @@ def main():
             compared += compare(pattern, flags, rng, failures, skipped)
     for failure in failures[:20]:
         print(*(ascii(x) for x in failure), sep="\n  ")
-    print(f"{len(skipped)} of {compared} patterns skipped as slow, {len(failures)} failures")
+    print(f"{len(skipped)} of {compared} patterns skipped as too long, {len(failures)} failures")
     sys.exit(1 if failures or len(skipped) > MAX_SKIPPED * compared else 0)
 
 

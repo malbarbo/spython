@@ -94,7 +94,20 @@ def array_len(a):
     return len(a.items)
 
 
+class OutOfSteps(Exception):
+    """What `array_get` raises after `steps` reads, which bounds the work of a test."""
+
+
+# The reads that `array_get` allows before it raises `OutOfSteps`, or `None` without a bound.
+steps = None
+
+
 def array_get(a, index):
+    global steps
+    if steps is not None:
+        steps -= 1
+        if steps < 0:
+            raise OutOfSteps
     assert 0 <= index < len(a.items), index
     item = a.items[index]
     assert item is not None, index
