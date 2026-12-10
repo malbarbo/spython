@@ -6273,10 +6273,9 @@ O passo 23 repete uma parte desse fuzz com o programa compilado, no deno.
   re.compile('a')`. O `repr` do `Match` e o do `Pattern` são os do CPython.
 - Param com o `Limit` o `findall` com mais de um grupo, o padrão que dá um
   `FutureWarning` e o `\N{...}`.
-- O `RegexFlag` é um `IntFlag`, e o `enum.py` do prelude não tem o
-  `Flag`. Por isso o `re/__init__.py` é um módulo comum, que o compilador
-  junta ao programa no `import re`, e chama o prelude para compilar e
-  rodar o padrão. O plano do passo 23 confere esse caminho antes.
+- O `re/__init__.py` também fica no prelude, como `re.py`, e o `import
+  re` chega a ele como o `import math` chega ao `math.py`. A seção "O
+  passo 23", abaixo, diz por quê.
 
 O passo 23 traz a camada do `sre.c` e do `re/__init__.py`, cada regra com
 um teste:
@@ -6642,6 +6641,227 @@ O que a implementação do 22 decidiu:
   geradores. O passo 23 mede no V8, com e sem o `wasm-opt`, se uma cadeia
   de `==` sobre constantes pequenas pede um `br_table`, e se as constantes
   do `re_constants` viram constantes ou leituras de global.
+
+#### O passo 23
+
+O plano pedia que o passo 23 conferisse antes o caminho do `re/__init__.py`
+como um módulo comum do programa. Uma sonda de 10/dez mostrou que esse
+caminho não existe. Um módulo do programa não importa do prelude, e com o
+`from __spython_prelude__... import` liberado, o compilador recusou a
+primeira chamada de uma função do prelude, porque baixou o nome como um
+valor de função qualquer. O usuário escolheu em 10/dez pôr tudo no
+prelude.
+
+O desenho:
+
+- O `re.py` do prelude é o `re/__init__.py` do CPython 3.13.5 tipado, com
+  o `RegexFlag`, as funções do módulo e o `_compile` com os dois caches, e
+  a camada do `sre.c`, com o `Pattern` e o `Match` sobre o `State` do
+  `re_engine.py`. As funções ficam na ordem do original.
+- O `re.pyi` do engine só reexporta o `re.py` do prelude, nome por nome,
+  como `from __spython_prelude__.re import compile as compile`. Assim o
+  checker dá ao programa os tipos do prelude, e o compilador segue as
+  regras que já tem para uma classe e uma função do prelude. O tipo de um
+  `Match` e de um `Pattern` é uma cópia de uma classe do prelude, pelo
+  braço do `rep_of` que já existe.
+- O `Match` e o `Pattern` são genéricos num parâmetro, que tem o `str`
+  como padrão, pela PEP 696. Assim `re.Match` sozinho, que o
+  pygments escreve 88 vezes, é `Match[str]`, e `re.Match[str]` também vale.
+  Com o `AnyStr` do typeshed, `re.Match` sozinho daria `Match[Unknown]`,
+  que o compilador não baixa. O `typing.pyi` do typeshed importa os dois
+  do `re`, e passa a ver os do prelude. Se o ty ou o compilador recusarem o
+  default, os dois deixam de ser genéricos, e o `re.Match[str]` é
+  recusado pelo checker.
+- O `import re` chega ao `re.py` do prelude como o `import math` chega ao
+  `math.py`. O `re` entra no `MODULES` do `stmt.rs`, e uma chamada
+  `re.f(...)` ou `f(...)`, depois de `from re import f`, passa pelo
+  `bound_call` sobre a unidade do `re`, o caminho das funções do
+  `builtins.py` do prelude. A leitura de `re.I` é a leitura de uma global
+  do `re.py`.
+
+##### O checker e o backend
+
+O `check_file_keeping_db` ganha o backend, um `enum Backend` do engine com
+`RustPython` e `WasmGc`. O CLI passa o backend que recebeu, e a página e o
+REPL passam o `RustPython`. Com o `WasmGc`, o `AVAILABLE_MODULES` tem
+também o `re`, e a mensagem do `unavailable-module` o lista.
+
+O `re.pyi` entra no diretório da biblioteca embutida, ao lado do
+`spython/`, só com o `WasmGc`. Com o `RustPython`, o stub não existe, e o
+`import re` continua recusado como hoje. O stub também não entra quando o
+diretório do programa tem um `re.py` ou um `re/`. Nada do CPython importa
+o `re` antes do programa, como `sys.modules` mostra no 3.13.5, e então o
+CPython roda esse arquivo. Sem o stub, o checker resolve o `import re`
+para o arquivo, e o compilador o recusa, porque o `re` está no
+`LOADED_MODULES`.
+
+Os testes do compilador usam o `check_source` e o `check_file_keeping_db`.
+O `check_source` ganha uma variante com o backend, e um teste do `re` a
+usa com o `WasmGc`.
+
+##### A carga do prelude
+
+O `prelude::load` deixa de carregar o `re.py` e os `re_*.py` num programa
+que não importa o `re`. Hoje ele carrega todo módulo do prelude, e o
+checker monta o modelo dos módulos `re_*` em toda compilação. O `load`
+recebe se algum módulo do programa importa o `re`, que o `sources` já
+percorre.
+
+##### O `RegexFlag`
+
+O `re.py` declara `class RegexFlag(IntFlag)` com o `@global_enum`, os
+membros do CPython 3.13.5 e as globais `A`, `I`, `L`, `U`, `M`, `S`, `X`,
+`NOFLAG`, `ASCII`, `IGNORECASE` e as outras, com o mesmo objeto, de modo
+que `re.I is re.IGNORECASE`.
+
+Hoje o compilador declara um `Enum` só a partir de um módulo do programa,
+e o `enum.py` do prelude é o `EnumType` dos enums do programa. O commit do
+`RegexFlag` declara do mesmo jeito os enums de um módulo carregado do
+prelude, e lê o `@global_enum` só no prelude. Com ele, o `repr` e o `str`
+de um membro são os do `global_flag_repr` do CPython: `re.IGNORECASE`,
+`re.IGNORECASE|re.MULTILINE`, `re.IGNORECASE|0x400` para um bit sem
+membro e `re.NOFLAG` para o zero. O `format` e o f-string dão o mesmo, e
+`type(re.I)` escreve `<flag 'RegexFlag'>`. O `~`, o `|`, o `&` e o `^`
+seguem o `IntFlag` do programa, com o `Boundary::Keep`.
+
+Um membro passa para um parâmetro `int`, como o `flags: int = re.MULTILINE`
+do pygments, e continua o objeto do membro, como já acontece com um
+`IntFlag` do programa. O `_compile` do prelude lê o valor como o CPython,
+com `if isinstance(flags, RegexFlag): flags = flags.value`. O commit
+confere que uma conta do prelude com um `int` que é um membro dá o
+resultado do valor, como no código do programa.
+
+##### O `Pattern` e o `Match`
+
+Entram os métodos e os atributos do 3.13.5 que o typeshed declara, menos o
+`scanner`, que não é documentado, e o padrão de `bytes`. O `Match.group`
+tem duas sobrecargas, sem argumento, que dá `str`, e com um grupo, que dá
+`str | None`. O `group` com dois grupos ou mais fica de fora, e o checker o
+recusa. A implementação dá `str | None`, e o compilador estreita o
+resultado para o tipo que o checker dá à chamada. O commit confere que o
+prelude aceita uma sobrecarga num método. Se não aceitar, as duas viram
+dois métodos do prelude, e o compilador escolhe pelo número de
+argumentos.
+
+Os atributos só de leitura, como o `string`, o `pos` e o `lastindex` do
+`Match`, e o `pattern`, o `flags` e o `groups` do `Pattern`, são
+`@property` sobre campos privados, para que o checker recuse a
+atribuição, como o CPython lança `AttributeError`. O commit confere que o
+compilador aceita um `@property` numa classe do prelude.
+
+O `repr` do `Match` é `<re.Match object; span=(0, 1), match='a'>`, e o do
+`Pattern` é `re.compile('a(b)', re.IGNORECASE|re.MULTILINE)`, com o corte
+de 200 caracteres do `pattern_repr`. O `Pattern` compara e dá o `hash`
+pelo padrão, pelas flags e pelo código, como o `pattern_richcompare`.
+
+O `sub` e o `subn` recebem um `str | Callable[[Match[str]], str]`. O
+commit confere que o prelude aceita essa união num parâmetro. Se não
+aceitar, o `re.py` tem uma função para cada forma, e o compilador escolhe
+pelo tipo que o checker dá ao argumento.
+
+##### Os quadros do `re/__init__.py`
+
+As funções do `re/__init__.py` são Python no CPython, e um traceback que
+passa por elas tem um quadro de cada uma, com o caminho
+`/usr/lib/python3.13/re/__init__.py`. Os métodos do `Pattern` e do
+`Match` são C e não têm quadro, como as funções do prelude. Duas exceções
+passam por esses quadros: a da função que o programa dá ao `re.sub` ou ao
+`re.subn`, e o `ValueError` do `_compile` com um `Pattern` e flags. Um
+`cpython/re.rs` tem a linha e o código de cada quadro, como o
+`cpython/enums.rs` tem os do `enum.py`, e o `library_frame` passa a servir
+aos dois módulos.
+
+##### Os limites
+
+Param com o `Limit`:
+
+- um `PatternError` que ninguém pega, porque os quadros do `_parser.py`
+  dependem do aninhamento do padrão. O escritor do traceback de uma
+  exceção que chega ao topo para com o `Limit` quando a classe é o
+  `PatternError` do prelude. Um `PatternError` que o programa pega segue
+  igual;
+- o `findall` de um padrão com mais de um grupo, porque o tipo do
+  resultado é `list[str]`;
+- o `re.DEBUG`, o `\N{...}` com um nome e os três `FutureWarning`, que o
+  passo 21 já para.
+
+O checker recusa o padrão de `bytes`, o `re.Scanner` e o `scanner`, que o
+stub não tem.
+
+##### O `I32` no WASM
+
+Como a seção "Os inteiros de máquina" decidiu, o `Rep::I32`, o
+`Array[I32]` e as linhas do `I32` na tabela entram no commit que compila
+o código do 21 pela primeira vez, junto com o `import re`.
+
+##### Um nome da biblioteca por um módulo
+
+O pygments escreve `import pygments.regex as re` e depois `re.compile`,
+`re.MULTILINE` e `re.Match`, que o `regex.py` importa do `re`. Hoje o
+compilador recusa ler, por um módulo do programa, um nome que esse módulo
+importa da biblioteca. Com `from math import sqrt` em `m.py`, o `m.sqrt`
+dá "a name that a module imports", e o `from m import sqrt` dá "an import
+of a name that a module imports". Um commit antes do `re` faz a leitura
+seguir o import até o nome da biblioteca, e o teste usa o `math`.
+
+##### Os testes
+
+- Cada regra da camada do `sre.c` e do `re/__init__.py` da lista acima tem
+  um teste que compara com o CPython.
+- As flags: o `print`, o `repr`, o `str` e o f-string de um membro, de uma
+  união, de um bit sem membro, do zero e do `~`, o `type`, um membro num
+  `int`, `re.I is re.IGNORECASE` e o `flags` de um `Pattern`.
+- O cache: `re.compile('a') is re.compile('a')`, e o `==` e o `hash` de
+  dois `Pattern`s iguais que o cache não junta.
+- Os tracebacks pela função do `re.sub` e pelo `ValueError` do `_compile`.
+- O fuzz compilado. Um `fuzz_program.py` em `compiler/tests/re/` escreve
+  um programa com os padrões do `patterns.generate`, sem a sopa, e guarda
+  só os padrões em que o motor do prelude, no CPython com os intrínsecos
+  de mentira, fica abaixo do limite de leituras em todo texto. O programa
+  chama o `match`, o `search` e o `fullmatch` com `pos` e `endpos`, o
+  `finditer`, o `split` e o `sub`, e escreve as posições, o `lastindex` e
+  o `lastgroup`. O `finditer`, o `split` e o `sub` entram no fuzz com os
+  commits 6 e 7. O teste compila o programa com o `WasmGc`, roda no deno
+  e compara com o CPython. São 300 padrões por padrão, e um número maior
+  roda uma vez antes do commit.
+
+##### As medidas
+
+- O tempo. Um teste com nome no `measure.rs` roda no V8 um lexer de
+  Python simples, com algumas dezenas de padrões sobre um texto grande, e
+  compara com o CPython. Ele roda também com o `wasm-opt`.
+- O despacho do `_match`. O commit da medida olha no `.wat`, com e sem o
+  `wasm-opt`, se as cadeias de `==` viram `br_table` e se as constantes
+  do `re_constants` viram constantes. Depois mede uma cópia à mão com
+  literais no lugar das globais. Se a diferença passar de 10% do tempo, a
+  mudança volta para o usuário antes de entrar.
+- O tamanho de `import re; print(re.match('a', 'a'))`. O corpus não
+  importa o `re`, e o tamanho dele não muda.
+
+##### Os commits
+
+1. `compiler: load the re modules of the prelude only on import re`
+2. `compiler: read a name of the library through a module that imports
+   it`, com o `m.sqrt` e o `from m import sqrt`.
+3. `engine: pass the backend to the check of a file`, sem mudar o que o
+   check faz.
+4. `all: accept import re with the wasmgc backend`, com o `re.py` do
+   prelude, o `compile`, o `match`, o `search` e o `fullmatch`, o `Pattern`
+   e o `Match` sem o `expand`, o cache, o `PatternError` que para com o
+   `Limit`, o stub, o `re` no engine e no `MODULES`, e o `I32` no WASM. As
+   flags ainda não entram no stub, e o fuzz compilado usa o `(?i)` dentro
+   do padrão.
+5. `compiler: declare the RegexFlag of re as an IntFlag`, com o
+   `@global_enum` e as globais das flags no stub.
+6. `compiler: add finditer, findall and split to re`, com o
+   `must_advance`.
+7. `compiler: add sub, subn and expand to re`, com o `expand_template` e
+   os quadros do `re/__init__.py`.
+8. `compiler: add escape and purge to re`
+9. `compiler: measure the re engine in V8`
+10. No porte do pygments, o `regex.py` vira um módulo comum e o
+    `regex.pyi` sai.
+11. `docs: record what step 23 decided`, no fim desta seção.
 
 #### A entrada e saída
 
