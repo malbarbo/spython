@@ -6,7 +6,8 @@ the steps of `finditer`, with the default bounds and with others. The spans of a
 `lastindex` and `lastgroup` have to be the ones of `_sre`. The script skips the rest of a pattern
 after a call that takes CPython more than a tenth of a millisecond, as one with 65536 empty
 groups, which is too slow for the engine in CPython. A timer stops a call that backtracks for
-too long, which `_sre` lets a signal interrupt."""
+too long, which `_sre` lets a signal interrupt. The fixed patterns are never skipped, and the
+script fails when it skips more than a twentieth of the random ones, as on a busy machine."""
 
 import os
 import random
@@ -133,6 +134,7 @@ def array_of(code):
 
 
 SLOW = 0.0001
+MAX_SKIPPED = 0.05
 
 
 class TooSlow(Exception):
@@ -143,14 +145,15 @@ def too_slow(signum, frame):
     raise TooSlow
 
 
-def compare(pattern, flags, rng, failures, skipped, fixed_texts=()):
+def compare(pattern, flags, rng, failures, skipped, fixed_texts=None):
+    """Compares the pattern, and returns `True` if CPython compiles it, `False` otherwise."""
     compiled_code = code_of(pattern, flags)
     if compiled_code is None:
-        return
+        return False
     compiled, code, indexgroup = compiled_code
     words = array_of(code)
     groups = compiled.groups
-    for text in list(fixed_texts) + texts(rng, pattern):
+    for text in (fixed_texts or []) + texts(rng, pattern):
         cases = [(0, None), bounds(rng, text)]
         for kind in KINDS:
             for pos, endpos in cases:
@@ -160,16 +163,20 @@ def compare(pattern, flags, rng, failures, skipped, fixed_texts=()):
                     expected = theirs(compiled, kind, text, pos, endpos)
                     signal.setitimer(signal.ITIMER_REAL, 0)
                 except TooSlow:
+                    if fixed_texts is not None:
+                        failures.append((pattern, flags, kind, text, "too slow"))
+                        continue
                     skipped.append(pattern)
-                    return
-                if time.perf_counter() - start > SLOW:
+                    return True
+                if fixed_texts is None and time.perf_counter() - start > SLOW:
                     skipped.append(pattern)
-                    return
+                    return True
                 actual = ours(words, groups, indexgroup, kind, text, pos, endpos)
                 if actual != expected:
                     failures.append(
                         (pattern, flags, kind, text, pos, endpos, expected, actual)
                     )
+    return True
 
 
 FIXED = [
@@ -238,13 +245,14 @@ def main():
     for pattern, fixed_texts in FIXED:
         for flags in [0, 2, 8, 16, 256]:
             compare(pattern, flags, rng, failures, skipped, fixed_texts)
+    compared = 0
     for i, (pattern, flags) in enumerate(patterns.generate(22, 2 * count)):
         if i % 2 == 0:
-            compare(pattern, flags, rng, failures, skipped)
+            compared += compare(pattern, flags, rng, failures, skipped)
     for failure in failures[:20]:
         print(*(ascii(x) for x in failure), sep="\n  ")
-    print(f"{len(skipped)} slow patterns skipped, {len(failures)} failures")
-    sys.exit(1 if failures else 0)
+    print(f"{len(skipped)} of {compared} patterns skipped as slow, {len(failures)} failures")
+    sys.exit(1 if failures or len(skipped) > MAX_SKIPPED * compared else 0)
 
 
 main()
