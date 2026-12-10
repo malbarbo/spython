@@ -672,14 +672,14 @@ class Generator[T](Iter[T]):
     the program drops that generator, CPython closes this one, and the compiled program cannot
     tell, so nothing else takes an item."""
 
-    resume: Callable[[Iter[T]], bool]
+    resume: Callable[[Generator[T]], bool]
     name: str
     state: int
     item: T
     frame: object
     delegated: bool
 
-    def __init__(self, resume: Callable[[Iter[T]], bool], name: str) -> None:
+    def __init__(self, resume: Callable[[Generator[T]], bool], name: str) -> None:
         self.resume = resume
         self.name = name
         self.state = 0
@@ -733,7 +733,7 @@ class ResultGenerator[T](Generator[T]):
 
     result: object
 
-    def __init__(self, resume: Callable[[Iter[T]], bool], name: str) -> None:
+    def __init__(self, resume: Callable[[Generator[T]], bool], name: str) -> None:
         self.resume = resume
         self.name = name
         self.state = 0

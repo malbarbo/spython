@@ -116,7 +116,6 @@ impl Emitter<'_> {
         );
         f.ins()
             .local_get(param)
-            .ref_cast(ty.heap_type(), false)
             .local_tee(object)
             .struct_get(ty, state)
             .local_tee(resume);

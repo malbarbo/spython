@@ -98,8 +98,8 @@ impl Lowering<'_, '_> {
         yields: Yields,
     ) -> (Vec<Var>, Vec<Stmt>) {
         body.push(self.end_of_generator(yields, Expr::None));
-        let iter = self.prelude_class_named("iterators", "Iter");
-        let ty = self.func_type(vec![Rep::Object(iter)], Rep::Bool);
+        let generator = self.prelude_class_named("iterators", "Generator");
+        let ty = self.func_type(vec![Rep::Object(generator)], Rep::Bool);
         // The function that makes the generator has the same captures.
         let mut captured: Vec<Captured> = (scope.captures.iter().zip(0..))
             .map(|(capture, index)| match capture.cell {
