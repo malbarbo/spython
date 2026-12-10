@@ -181,6 +181,9 @@ class State:
     groupwidths: list[tuple[float, float] | None]
     lookbehindgroups: int | None
     grouprefpos: dict[int, int]
+    # A repeat count that the `int` of spython does not hold, which stops the program after
+    # the parse, so that a later error of the parse still raises.
+    too_large: bool
 
     def __init__(self) -> None:
         self.flags = 0
@@ -188,6 +191,7 @@ class State:
         self.groupwidths = [None]  # group 0
         self.lookbehindgroups = None
         self.grouprefpos = {}
+        self.too_large = False
 
     @property
     def groups(self) -> int:
@@ -778,7 +782,7 @@ def _parse(
                         "min repeat greater than max repeat", source.tell() - here
                     )
                 if min == MAXREPEAT or hi and max == MAXREPEAT:
-                    stop("a repetition number of 2**30 - 1 or more")
+                    state.too_large = True
             else:
                 stop("an unsupported quantifier")
             # figure out which item to repeat
@@ -1076,6 +1080,9 @@ def parse(string: str, flags: int = 0) -> SubPattern:
         if g >= p.state.groups:
             msg = "invalid group reference %d" % g
             raise PatternError(msg, string, p.state.grouprefpos[g])
+
+    if state.too_large:
+        stop("a repetition number of 2**30 - 1 or more")
 
     if flags & SRE_FLAG_DEBUG:
         stop("the flag re.DEBUG, which writes the parsed pattern")
