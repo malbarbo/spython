@@ -22,10 +22,7 @@ from __spython_prelude__.intrinsics import (
     i32,
     i32_int,
     i32_lt_u,
-    is_alpha,
     is_decimal,
-    is_digit,
-    is_numeric,
     lower_at,
     stop,
     upper_at,
@@ -101,7 +98,7 @@ from __spython_prelude__.re_constants import (
     SRE_INFO_PREFIX,
     SUCCESS,
 )
-from __spython_prelude__.str import is_line_break, is_space
+from __spython_prelude__.str import is_alnum, is_line_break, is_space
 
 
 class State:
@@ -385,7 +382,7 @@ def _is_word(ch: int) -> bool:
 
 
 def _uni_is_word(ch: int) -> bool:
-    return ch == 95 or is_alpha(ch) or is_decimal(ch) or is_digit(ch) or is_numeric(ch)
+    return ch == 95 or is_alnum(ch)
 
 
 def _at(state: State, ptr: int, at: int) -> bool:
