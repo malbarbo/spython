@@ -21,3 +21,24 @@ def install(prelude, work):
             f.write("from __future__ import annotations\n" + source)
     shutil.copy(os.path.join(HERE, "intrinsics.py"), package)
     sys.path.insert(0, work)
+
+
+def start():
+    """Installs the prelude from the arguments of the script and returns the count of random
+    patterns, which `RE_PATTERNS` may change."""
+    install(sys.argv[1], sys.argv[2])
+    return int(os.environ.get("RE_PATTERNS", "4000"))
+
+
+def index_group(groups, groupindex):
+    """The name of each group of `groupindex`, or `None`, by number from 0 to `groups - 1`."""
+    names = [None] * groups
+    for name, i in groupindex.items():
+        names[i] = name
+    return names
+
+
+def report(failures):
+    """Prints the first failures, one value on each line."""
+    for failure in failures[:20]:
+        print(*(ascii(x) for x in failure), sep="\n  ")

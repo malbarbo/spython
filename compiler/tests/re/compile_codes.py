@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import patterns  # noqa: E402
-from prelude import install  # noqa: E402
+from prelude import index_group, report, start  # noqa: E402
 
 
 def cpython(pattern, flags):
@@ -37,9 +37,7 @@ def cpython(pattern, flags):
         except Exception as e:
             return error(e)
     state = parsed.state
-    indexgroup = [None] * state.groups
-    for k, i in state.groupdict.items():
-        indexgroup[i] = k
+    indexgroup = index_group(state.groups, state.groupdict)
     return ("ok", code, flags | state.flags, state.groups - 1, dict(state.groupdict), indexgroup)
 
 
@@ -395,8 +393,7 @@ def compare_cases(failures):
 
 
 def main():
-    install(sys.argv[1], sys.argv[2])
-    count = int(os.environ.get("RE_PATTERNS", "4000"))
+    count = start()
     failures = []
     for pattern in FIXED:
         for flags in FIXED_FLAGS:
@@ -416,8 +413,7 @@ def main():
             if mine != theirs:
                 failures.append((source, pattern, theirs, mine))
     compare_cases(failures)
-    for failure in failures[:20]:
-        print(*(ascii(x) for x in failure), sep="\n  ")
+    report(failures)
     print(f"{len(failures)} failures")
     sys.exit(1 if failures else 0)
 

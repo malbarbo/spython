@@ -20,7 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import patterns  # noqa: E402
-from prelude import install  # noqa: E402
+from prelude import index_group, report, start  # noqa: E402
 
 KINDS = ["match", "search", "fullmatch", "finditer"]
 
@@ -45,9 +45,7 @@ def code_of(pattern, flags):
             compiled = re.compile(pattern, flags)
         except (Exception, Warning):
             return None
-    indexgroup = [None] * (compiled.groups + 1)
-    for name, i in compiled.groupindex.items():
-        indexgroup[i] = name
+    indexgroup = index_group(compiled.groups + 1, compiled.groupindex)
     return compiled, code, indexgroup
 
 
@@ -226,8 +224,7 @@ FIXED = [
 
 
 def main():
-    install(sys.argv[1], sys.argv[2])
-    count = int(os.environ.get("RE_PATTERNS", "4000"))
+    count = start()
     rng = random.Random(22)
     failures = []
     skipped = []
@@ -238,8 +235,7 @@ def main():
     for i, (pattern, flags) in enumerate(patterns.generate(22, 2 * count)):
         if i % 2 == 0:
             compared += compare(pattern, flags, rng, failures, skipped)
-    for failure in failures[:20]:
-        print(*(ascii(x) for x in failure), sep="\n  ")
+    report(failures)
     print(f"{len(skipped)} of {compared} patterns skipped as too long, {len(failures)} failures")
     sys.exit(1 if failures or len(skipped) > MAX_SKIPPED * compared else 0)
 
