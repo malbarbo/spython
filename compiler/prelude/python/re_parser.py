@@ -266,11 +266,7 @@ class SubPattern:
                     j = max(j, h)
                 lo = lo + i
                 hi = hi + j
-            elif op == ATOMIC_GROUP:
-                i, j = item.sub.getwidth()
-                lo = lo + i
-                hi = hi + j
-            elif op == SUBPATTERN:
+            elif op == ATOMIC_GROUP or op == SUBPATTERN:
                 i, j = item.sub.getwidth()
                 lo = lo + i
                 hi = hi + j
