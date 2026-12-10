@@ -29,13 +29,16 @@ use ruff_text_size::TextRange;
 use ty_python_semantic::Db;
 use wasmparser::{BinaryReaderError, Validator, WasmFeatures};
 
+/// The text of `file` of the prelude, as `int.py`.
+fn prelude_file(file: &str) -> Option<&'static str> {
+    let (_, source) = ::prelude::FILES.iter().find(|(name, _)| *name == file)?;
+    Some(source)
+}
+
 /// The statements of the module `file` of the prelude, as `int.py`.
 #[cfg(test)]
 fn prelude_body(file: &str) -> ruff_python_ast::Suite {
-    let (_, source) = ::prelude::FILES
-        .iter()
-        .find(|(path, _)| *path == file)
-        .expect("the module in the prelude");
+    let source = prelude_file(file).expect("the module in the prelude");
     ruff_python_parser::parse_module(source)
         .expect("a prelude that parses")
         .into_syntax()
@@ -45,9 +48,7 @@ fn prelude_body(file: &str) -> ruff_python_ast::Suite {
 /// The text of `path`, the path of a module of the prelude in an error,
 /// and `None` for the path of a file of the program.
 pub fn prelude_source(path: &str) -> Option<&'static str> {
-    let file = path.strip_prefix(::prelude::PACKAGE)?.strip_prefix('/')?;
-    let (_, source) = ::prelude::FILES.iter().find(|(name, _)| *name == file)?;
-    Some(source)
+    prelude_file(path.strip_prefix(::prelude::PACKAGE)?.strip_prefix('/')?)
 }
 
 /// Why a program did not compile.
