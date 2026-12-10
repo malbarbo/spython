@@ -139,10 +139,10 @@ def soup(rng):
     return "".join(rng.choice(_SOUP) for _ in range(rng.randint(1, 12)))
 
 
-def generate(seed, count):
+def generate(seed, count, with_soup=True):
     """`count` pairs of a pattern and its flags, half of them from `pattern` and half from
-    `soup`."""
+    `soup`, or all from `pattern` without `with_soup`."""
     rng = random.Random(seed)
     for i in range(count):
-        text = pattern(rng) if i % 2 == 0 else soup(rng)
+        text = pattern(rng) if i % 2 == 0 or not with_soup else soup(rng)
         yield text, flags(rng)

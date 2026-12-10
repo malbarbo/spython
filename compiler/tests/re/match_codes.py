@@ -232,9 +232,8 @@ def main():
         for flags in [0, 2, 8, 16, 256]:
             compare(pattern, flags, rng, failures, skipped, fixed_texts)
     compared = 0
-    for i, (pattern, flags) in enumerate(patterns.generate(22, 2 * count)):
-        if i % 2 == 0:
-            compared += compare(pattern, flags, rng, failures, skipped)
+    for pattern, flags in patterns.generate(22, count, with_soup=False):
+        compared += compare(pattern, flags, rng, failures, skipped)
     report(failures)
     print(f"{len(skipped)} of {compared} patterns skipped as too long, {len(failures)} failures")
     sys.exit(1 if failures or len(skipped) > MAX_SKIPPED * compared else 0)
