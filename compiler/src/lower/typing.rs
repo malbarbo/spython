@@ -13,14 +13,14 @@ impl Lowering<'_, '_> {
     pub(super) fn typing_call(
         &self,
         call: &ast::ExprCall,
-        imported: &ast::ExprName,
+        read: ast::ExprRef,
         member: &str,
     ) -> Result<Expr, Error> {
         let value = match member {
             "assert_never" => self.assert_never(call)?,
             _ => return Err(unsupported(call, "a call of this name of typing")),
         };
-        self.after_import(imported, value)
+        self.after_member(read, value)
     }
 
     /// `assert_never(value)`, which the checker says never runs. The code

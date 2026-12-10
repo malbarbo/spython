@@ -510,12 +510,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             };
             let next = match self.module_unit(*module).names.borrow().imports.get(name) {
                 None => return Ok(last.clone()),
-                Some((_, Imported::Library { .. })) => {
-                    return Err(unsupported(
-                        alias,
-                        "an import of a name that a module imports",
-                    ));
-                }
                 Some((_, next)) => next.clone(),
             };
             if seen.contains(&next) {

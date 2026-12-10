@@ -45,6 +45,57 @@ fn unsupported_files(name: &str, files: &[(&str, &str)]) -> String {
 }
 
 #[test]
+fn a_module_gives_a_name_that_it_imports_from_the_library() {
+    same_as_cpython_files(
+        "library_through_module",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import m
+                    from m import sqrt, math, tau as t
+                    print(m.sqrt(4), m.pi, sqrt(9), math.floor(2.5), t)
+                    def f() -> None:
+                        from m import sqrt
+                        print(sqrt(16))
+                    f()
+                "},
+            ),
+            ("m.py", "import math\nfrom math import sqrt, pi, tau\n"),
+        ],
+    );
+}
+
+#[test]
+fn a_module_that_runs_still_lacks_a_name_that_it_imports_after() {
+    for (i, read) in ["import m\nprint(m.pi)", "from m import pi"]
+        .into_iter()
+        .enumerate()
+    {
+        same_as_cpython_files(
+            &format!("library_through_partial_module_{i}"),
+            &[
+                ("main.py", "import m\n"),
+                ("m.py", "import n\nfrom math import pi\n"),
+                ("n.py", &format!("{read}\n")),
+            ],
+        );
+    }
+}
+
+#[test]
+fn a_function_of_the_library_through_a_module_is_no_value() {
+    let refused = unsupported_files(
+        "library_function_through_module",
+        &[
+            ("main.py", "import m\nprint(m.sqrt)\n"),
+            ("m.py", "from math import sqrt\n"),
+        ],
+    );
+    assert_eq!(refused, "this name of math");
+}
+
+#[test]
 fn a_module_that_the_program_does_not_import_does_not_run() {
     same_as_cpython_files(
         "module_not_imported",
@@ -4904,20 +4955,6 @@ fn an_import_from_a_module_outside_what_the_compiler_covers_is_refused() {
         ),
         (
             &[
-                ("main.py", "from m import sqrt\n"),
-                ("m.py", "from math import sqrt\n"),
-            ],
-            "an import of a name that a module imports",
-        ),
-        (
-            &[
-                ("main.py", "from m import math\n"),
-                ("m.py", "import math\n"),
-            ],
-            "an import of a name that a module imports",
-        ),
-        (
-            &[
                 ("main.py", "from m import *\n"),
                 (
                     "m.py",
@@ -8819,7 +8856,7 @@ fn an_import_in_a_function_takes_frames_of_the_limit_of_the_recursion() {
 
 #[test]
 fn an_import_in_a_function_that_the_compiler_refuses() {
-    let cases: [(&[(&str, &str)], &str); 10] = [
+    let cases: [(&[(&str, &str)], &str); 9] = [
         (
             &[
                 (
@@ -8968,21 +9005,6 @@ fn an_import_in_a_function_that_the_compiler_refuses() {
                 ),
             ],
             "a name of two imports",
-        ),
-        (
-            &[
-                (
-                    "main.py",
-                    indoc! {"
-        def f() -> None:
-            from m import sqrt
-            print(sqrt(4))
-        f()
-    "},
-                ),
-                ("m.py", "from math import sqrt\n"),
-            ],
-            "an import of a name that a module imports",
         ),
         (
             &[

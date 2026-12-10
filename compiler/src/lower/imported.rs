@@ -91,6 +91,50 @@ impl Lowering<'_, '_> {
         Some((imported, module, member))
     }
 
+    /// The read that a value of `expr` runs after, the module of the
+    /// library, and the name in the module that `expr` reads, as
+    /// [`Self::imported_member`] gives them, or through a module of the
+    /// program that imports the name, as `m.sqrt` after `from math import
+    /// sqrt` in `m`. `None` when `expr` reads no name of a module of the
+    /// library.
+    pub(super) fn library_member<'e>(
+        &self,
+        expr: &'e ast::Expr,
+    ) -> Option<(ast::ExprRef<'e>, String, String)> {
+        if let ast::Expr::Attribute(attr) = expr
+            && let Some(module) = self.module_of(&attr.value)
+        {
+            let names = self.module_unit(module).names.borrow();
+            let (_, Imported::Library { module, member }) =
+                names.imports.get(attr.attr.as_str())?
+            else {
+                return None;
+            };
+            return Some((attr.into(), module.clone(), member.clone()?));
+        }
+        let (imported, module, member) = self.imported_member(expr)?;
+        Some((imported.into(), module, member))
+    }
+
+    /// `value`, which runs after `read`, the read of a name of a module of
+    /// the library that [`Self::library_member`] gives.
+    pub(super) fn after_member(&self, read: ast::ExprRef, value: Expr) -> Result<Expr, Error> {
+        let binding = match read {
+            ast::ExprRef::Name(name) => (self.import_of(&name.id))
+                .map(|(binding, _)| binding)
+                .expect("a declared import"),
+            ast::ExprRef::Attribute(attr) => {
+                let module = self.module_of(&attr.value).expect("a read of a module");
+                let names = self.module_unit(module).names.borrow();
+                let (import, _) =
+                    (names.imports.get(attr.attr.as_str())).expect("an import of the module");
+                Binding::Import(*import)
+            }
+            _ => unreachable!("a read of a name of a module"),
+        };
+        self.after(binding, read, value)
+    }
+
     /// The module of the library of the import that binds `name`, and the
     /// name in the module that `name` reads, or `name.attr` with `attr`.
     /// `None` when they read no name of a module.

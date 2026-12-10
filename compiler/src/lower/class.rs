@@ -5620,14 +5620,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn dataclasses_call(
         &self,
         call: &ast::ExprCall,
-        imported: &ast::ExprName,
+        read: ast::ExprRef,
         member: &str,
     ) -> Result<Expr, Error> {
         let value = match member {
             "replace" => self.dataclass_replace(call)?,
             _ => return Err(unsupported(call, "a call of this name of dataclasses")),
         };
-        self.after_import(imported, value)
+        self.after_member(read, value)
     }
 
     /// `replace(obj, **changes)`, a new object of the class of `obj`, a

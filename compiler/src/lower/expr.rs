@@ -245,96 +245,95 @@ impl<'a> Lowering<'a, '_> {
             },
             ast::Expr::BooleanLiteral(b) => Ok(Expr::Bool(b.value)),
             ast::Expr::NoneLiteral(_) => Ok(Expr::None),
+            ast::Expr::Name(_) | ast::Expr::Attribute(_)
+                if let Some((read, module, member)) = self.library_member(expr)
+                    && matches!(module.as_str(), "math" | "typing") =>
+            {
+                match module.as_str() {
+                    "math" => self.math_constant(expr, read, &member),
+                    _ => Err(unsupported(expr, "this name of typing")),
+                }
+            }
             ast::Expr::Attribute(attr) if let Some(module) = self.module_of(&attr.value) => {
                 self.module_attribute(expr, attr, module)
             }
-            ast::Expr::Name(_) | ast::Expr::Attribute(_) => match self.imported_member(expr) {
-                Some((imported, module, member)) if module == "math" => {
-                    self.math_constant(expr, imported, &member)
-                }
-                Some((_, module, _)) if module == "typing" => {
-                    Err(unsupported(expr, "this name of typing"))
-                }
-                _ => match expr {
-                    ast::Expr::Name(name) => self.load(name),
-                    ast::Expr::Attribute(attr) => match &*attr.value {
-                        value if attr.attr.as_str() == "__class__" => {
-                            let site = self.site(attr.range());
-                            let result = expr_shape(self.model(), expr);
-                            self.type_of(self.expr(value)?, value, result, site)
-                        }
-                        // The object of `Type` for a class holds the
-                        // attributes that name the class.
-                        value
-                            if TYPE_FIELDS.contains(&attr.attr.as_str())
-                                && let Some(Rep::Object(class)) =
-                                    self.rep_of(expr_shape(self.model(), value))
-                                && self.is_class_object(class) =>
-                        {
-                            self.stored_attribute(attr, self.expr(value)?, self.type_class())
-                        }
-                        value if let Some(class) = self.class_read(value) => {
-                            self.class_attribute(attr, class)
-                        }
-                        value if let Some(link) = self.link_of(value, &attr.attr) => {
-                            self.link_read(value, link)
-                        }
-                        ast::Expr::Call(sup)
-                            if self.builtin_name(&sup.func).as_deref() == Some("super") =>
-                        {
-                            self.super_attribute(attr, sup)
-                        }
-                        value if let Some(found) = self.class_value_of(value) => {
-                            self.class_value_read(expr, attr, found)
-                        }
-                        value
-                            if let Some(Shape::Class(class)) = expr_shape(self.model(), value) =>
-                        {
-                            self.class_value_attribute(attr, value, &class)
-                        }
-                        // The other attributes of a member of an `IntEnum`
-                        // or of a `StrEnum` are those of its `int` or `str`.
-                        value
-                            if let Some(class) = expr_shape(self.model(), value)
-                                .and_then(|shape| self.primitive_enum_of(&shape))
-                                && (matches!(attr.attr.as_str(), "name" | "value")
-                                    || self.method(class, &attr.attr).is_some()) =>
-                        {
+            ast::Expr::Name(_) | ast::Expr::Attribute(_) => match expr {
+                ast::Expr::Name(name) => self.load(name),
+                ast::Expr::Attribute(attr) => match &*attr.value {
+                    value if attr.attr.as_str() == "__class__" => {
+                        let site = self.site(attr.range());
+                        let result = expr_shape(self.model(), expr);
+                        self.type_of(self.expr(value)?, value, result, site)
+                    }
+                    // The object of `Type` for a class holds the
+                    // attributes that name the class.
+                    value
+                        if TYPE_FIELDS.contains(&attr.attr.as_str())
+                            && let Some(Rep::Object(class)) =
+                                self.rep_of(expr_shape(self.model(), value))
+                            && self.is_class_object(class) =>
+                    {
+                        self.stored_attribute(attr, self.expr(value)?, self.type_class())
+                    }
+                    value if let Some(class) = self.class_read(value) => {
+                        self.class_attribute(attr, class)
+                    }
+                    value if let Some(link) = self.link_of(value, &attr.attr) => {
+                        self.link_read(value, link)
+                    }
+                    ast::Expr::Call(sup)
+                        if self.builtin_name(&sup.func).as_deref() == Some("super") =>
+                    {
+                        self.super_attribute(attr, sup)
+                    }
+                    value if let Some(found) = self.class_value_of(value) => {
+                        self.class_value_read(expr, attr, found)
+                    }
+                    value if let Some(Shape::Class(class)) = expr_shape(self.model(), value) => {
+                        self.class_value_attribute(attr, value, &class)
+                    }
+                    // The other attributes of a member of an `IntEnum`
+                    // or of a `StrEnum` are those of its `int` or `str`.
+                    value
+                        if let Some(class) = expr_shape(self.model(), value)
+                            .and_then(|shape| self.primitive_enum_of(&shape))
+                            && (matches!(attr.attr.as_str(), "name" | "value")
+                                || self.method(class, &attr.attr).is_some()) =>
+                    {
+                        let object = self.expr(value)?;
+                        let site = self.site(value.range());
+                        let object = self.member_object(object, class, site);
+                        self.object_attribute(expr, attr, object, class)
+                    }
+                    value if let Some(types) = self.attribute_union(value, &attr.attr) => {
+                        self.union_attribute(expr, attr, types)
+                    }
+                    value => match self.rep_of(expr_shape(self.model(), value)) {
+                        Some(Rep::Object(class)) => {
                             let object = self.expr(value)?;
-                            let site = self.site(value.range());
-                            let object = self.member_object(object, class, site);
                             self.object_attribute(expr, attr, object, class)
                         }
-                        value if let Some(types) = self.attribute_union(value, &attr.attr) => {
-                            self.union_attribute(expr, attr, types)
+                        Some(Rep::Int | Rep::Float) => {
+                            self.number_property(expr, attr, self.expr(value)?)
                         }
-                        value => match self.rep_of(expr_shape(self.model(), value)) {
-                            Some(Rep::Object(class)) => {
-                                let object = self.expr(value)?;
-                                self.object_attribute(expr, attr, object, class)
-                            }
-                            Some(Rep::Int | Rep::Float) => {
-                                self.number_property(expr, attr, self.expr(value)?)
-                            }
-                            Some(Rep::Uniform)
-                                if self.number_reps(expr_shape(self.model(), value)).is_some() =>
-                            {
-                                self.number_property(expr, attr, self.expr(value)?)
-                            }
-                            rep if self.reads_bound_method(expr) => {
-                                let what = match rep {
-                                    Some(Rep::Uniform) => {
-                                        "a method of a value of a Protocol as a value"
-                                    }
-                                    _ => "a method of this type as a value",
-                                };
-                                Err(unsupported(expr, what))
-                            }
-                            _ => Err(unsupported(expr, "this expression")),
-                        },
+                        Some(Rep::Uniform)
+                            if self.number_reps(expr_shape(self.model(), value)).is_some() =>
+                        {
+                            self.number_property(expr, attr, self.expr(value)?)
+                        }
+                        rep if self.reads_bound_method(expr) => {
+                            let what = match rep {
+                                Some(Rep::Uniform) => {
+                                    "a method of a value of a Protocol as a value"
+                                }
+                                _ => "a method of this type as a value",
+                            };
+                            Err(unsupported(expr, what))
+                        }
+                        _ => Err(unsupported(expr, "this expression")),
                     },
-                    _ => Err(unsupported(expr, "this expression")),
                 },
+                _ => Err(unsupported(expr, "this expression")),
             },
             ast::Expr::UnaryOp(u) => self.unary(u),
             ast::Expr::BinOp(b) => {
@@ -574,15 +573,15 @@ impl<'a> Lowering<'a, '_> {
             Some(name) if let Some(unit) = self.prelude_builtin(name) => {
                 self.bound_call(call, (unit, name), None)
             }
-            _ => match self.imported_member(&call.func) {
-                Some((imported, module, member)) if module == "math" => {
-                    self.math_call(call, imported, &member)
+            _ => match self.library_member(&call.func) {
+                Some((read, module, member)) if module == "math" => {
+                    self.math_call(call, read, &member)
                 }
-                Some((imported, module, member)) if module == "typing" => {
-                    self.typing_call(call, imported, &member)
+                Some((read, module, member)) if module == "typing" => {
+                    self.typing_call(call, read, &member)
                 }
-                Some((imported, module, member)) if module == "dataclasses" => {
-                    self.dataclasses_call(call, imported, &member)
+                Some((read, module, member)) if module == "dataclasses" => {
+                    self.dataclasses_call(call, read, &member)
                 }
                 _ => self.call(call),
             },

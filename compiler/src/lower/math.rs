@@ -15,7 +15,7 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn math_constant(
         &self,
         expr: &ast::Expr,
-        imported: &ast::ExprName,
+        read: ast::ExprRef,
         member: &str,
     ) -> Result<Expr, Error> {
         let value = match member {
@@ -26,7 +26,7 @@ impl<'a> Lowering<'a, '_> {
             "nan" => f64::NAN,
             _ => return Err(unsupported(expr, "this name of math")),
         };
-        self.after_import(imported, Expr::Float(value))
+        self.after_member(read, Expr::Float(value))
     }
 
     /// A call of `member`, a function of `math`, through `imported`.
@@ -36,7 +36,7 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn math_call(
         &self,
         call: &ast::ExprCall,
-        imported: &ast::ExprName,
+        read: ast::ExprRef,
         member: &str,
     ) -> Result<Expr, Error> {
         let known = matches!(
@@ -167,7 +167,7 @@ impl<'a> Lowering<'a, '_> {
             },
             _ => return Err(unsupported(call, "this call of a function of math")),
         };
-        self.after_import(imported, value)
+        self.after_member(read, value)
     }
 
     /// `math.fsum(xs)` of `arg`, an iterable of numbers.
