@@ -498,10 +498,12 @@ def _charset(code: Array[I32], at: int, ch: int) -> bool:
 
         elif op == RANGE_UNI_IGNORE:
             # <RANGE_UNI_IGNORE> <lower> <upper>
-            if _word(code, at) <= ch <= _word(code, at + 1):
+            lo = _word(code, at)
+            hi = _word(code, at + 1)
+            if lo <= ch <= hi:
                 return ok
             uch = upper_at(ch, 0)
-            if _word(code, at) <= uch <= _word(code, at + 1):
+            if lo <= uch <= hi:
                 return ok
             at += 2
 
@@ -626,6 +628,34 @@ def _data_push(state: State, x: int) -> None:
 def _data_pop(state: State) -> int:
     state.data_top -= 1
     return array_get(state.data, state.data_top)
+
+
+def _group_end(string: str, ptr: int, end: int, p: int, e: int, op: int) -> int:
+    """The end of the text at `ptr` that equals the group from `p` to `e` under the case rule
+    of `op`, or -1 when none does."""
+    if p < e and e - p > end - ptr:
+        return -1
+    if op == GROUPREF:
+        while p < e:
+            if code_point(string, ptr) != code_point(string, p):
+                return -1
+            p += 1
+            ptr += 1
+    elif op == GROUPREF_IGNORE:
+        while p < e:
+            a = ascii_tolower(code_point(string, ptr))
+            if a != ascii_tolower(code_point(string, p)):
+                return -1
+            p += 1
+            ptr += 1
+    else:
+        while p < e:
+            a = unicode_tolower(code_point(string, ptr))
+            if a != unicode_tolower(code_point(string, p)):
+                return -1
+            p += 1
+            ptr += 1
+    return ptr
 
 
 def _reserve(state: State, n: int) -> None:
@@ -814,8 +844,9 @@ def _match(state: State, pattern: int, toplevel: bool) -> bool:
                     continue
 
                 tail = pattern + _word(code, pattern)
+                next_op = _word(code, tail)
                 if (
-                    _word(code, tail) == SUCCESS
+                    next_op == SUCCESS
                     and ptr == state.end
                     and not (toplevel and state.must_advance and ptr == state.start)
                 ):
@@ -830,7 +861,7 @@ def _match(state: State, pattern: int, toplevel: bool) -> bool:
                 if state.repeat != -1:
                     _mark_push(state, lastmark)
 
-                if _word(code, tail) == LITERAL:
+                if next_op == LITERAL:
                     # tail starts with a literal. skip positions where
                     # the rest of the pattern cannot possibly match
                     u = _word(code, tail + 1)
@@ -1158,22 +1189,8 @@ def _match(state: State, pattern: int, toplevel: bool) -> bool:
                     ret = False
                     step = _EXIT
                     continue
-                while p < e:
-                    if ptr >= end:
-                        break
-                    a = code_point(string, ptr)
-                    b = code_point(string, p)
-                    if op == GROUPREF_IGNORE:
-                        a = ascii_tolower(a)
-                        b = ascii_tolower(b)
-                    elif op == GROUPREF_UNI_IGNORE:
-                        a = unicode_tolower(a)
-                        b = unicode_tolower(b)
-                    if a != b:
-                        break
-                    p += 1
-                    ptr += 1
-                if p < e:
+                ptr = _group_end(string, ptr, end, p, e, op)
+                if ptr < 0:
                     ret = False
                     step = _EXIT
                     continue
@@ -1272,17 +1289,21 @@ def _match(state: State, pattern: int, toplevel: bool) -> bool:
 
         elif step == _BRANCH_NEXT:
             found = False
-            while _word(code, pattern) != 0:
-                if _word(code, pattern + 1) == LITERAL and (
+            skip = _word(code, pattern)
+            while skip != 0:
+                head = _word(code, pattern + 1)
+                if head == LITERAL and (
                     ptr >= end or code_point(string, ptr) != _word(code, pattern + 2)
                 ):
-                    pattern += _word(code, pattern)
+                    pattern += skip
+                    skip = _word(code, pattern)
                     continue
-                if _word(code, pattern + 1) == IN and (
+                if head == IN and (
                     ptr >= end
                     or not _charset(code, pattern + 3, code_point(string, ptr))
                 ):
-                    pattern += _word(code, pattern)
+                    pattern += skip
+                    skip = _word(code, pattern)
                     continue
                 found = True
                 break
