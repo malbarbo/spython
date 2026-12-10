@@ -1047,8 +1047,8 @@ def _parse_flags(source: Tokenizer, state: State, char: str) -> tuple[int, int] 
     return add_flags, del_flags
 
 
-def fix_flags(src: str, flags: int) -> int:
-    # Check and fix flags according to the type of pattern (str or bytes)
+def fix_flags(flags: int) -> int:
+    # Check and fix flags of a str pattern
     if flags & SRE_FLAG_LOCALE:
         raise ValueError("cannot use LOCALE flag with a str pattern")
     if not flags & SRE_FLAG_ASCII:
@@ -1067,7 +1067,7 @@ def parse(string: str, flags: int = 0) -> SubPattern:
     state.flags = flags
 
     p = _parse_sub(source, state, flags & SRE_FLAG_VERBOSE != 0, 0)
-    p.state.flags = fix_flags(string, p.state.flags)
+    p.state.flags = fix_flags(p.state.flags)
 
     if source.next:
         raise source.error("unbalanced parenthesis")
