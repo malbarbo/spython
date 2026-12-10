@@ -23,14 +23,17 @@ class I32:
         assert -(1 << 31) <= value < 1 << 31, value
         self.value = value
 
+    def __and__(self, other):
+        return I32(self.value & _i32(other).value)
+
     def __or__(self, other):
         return I32(self.value | _i32(other).value)
 
     def __lshift__(self, other):
-        count = _i32(other).value
-        if not 0 <= count < 32:
-            raise ValueError(f"a shift of an I32 by {count}")
-        return I32(_wrap(self.value << count))
+        return I32(_wrap(self.value << _count(other)))
+
+    def __rshift__(self, other):
+        return I32(self.value >> _count(other))
 
     def __eq__(self, other):
         return self.value == _i32(other).value
@@ -50,11 +53,29 @@ def _i32(x):
     return x
 
 
+def _count(shift):
+    count = _i32(shift).value
+    if not 0 <= count < 32:
+        raise ValueError(f"a shift of an I32 by {count}")
+    return count
+
+
 def i32(n):
     """A literal of the prelude goes from -2^31 to 2^32 - 1, and any other `int` has 31 bits."""
     if type(n) is not int or not -(1 << 31) <= n < 1 << 32:
         raise ValueError(f"i32 of {n!r}")
     return I32(_wrap(n))
+
+
+def i32_int(x):
+    value = _i32(x).value
+    if not -(1 << 30) <= value < 1 << 30:
+        stop(f"i32_int of {value}")
+    return value
+
+
+def i32_lt_u(x, y):
+    return _i32(x).value & 0xFFFFFFFF < _i32(y).value & 0xFFFFFFFF
 
 
 class Array[T]:
@@ -107,3 +128,30 @@ def lower_at(code_point, index):
 def upper_at(code_point, index):
     s = chr(code_point).upper()
     return ord(s[index]) if index < len(s) else -1
+
+
+def code_point(s, index):
+    assert 0 <= index < len(s), index
+    return ord(s[index])
+
+
+def is_alpha(c):
+    return chr(c).isalpha()
+
+
+def is_decimal(c):
+    return chr(c).isdecimal()
+
+
+def is_digit(c):
+    return chr(c).isdigit()
+
+
+def is_numeric(c):
+    return chr(c).isnumeric()
+
+
+# The other intrinsics that `str.py` imports, which the regular expressions do not call.
+StrBuilder = builder_done = builder_new = fold_at = is_case_ignorable = is_cased = None
+is_lowercase = is_printable = is_uppercase = is_xid_continue = is_xid_start = None
+member_repr = plain = title_at = None

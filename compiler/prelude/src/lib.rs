@@ -29,6 +29,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("re_casefix.py", include_str!("../python/re_casefix.py")),
     ("re_compiler.py", include_str!("../python/re_compiler.py")),
     ("re_constants.py", include_str!("../python/re_constants.py")),
+    ("re_engine.py", include_str!("../python/re_engine.py")),
     ("re_parser.py", include_str!("../python/re_parser.py")),
     ("sequence.py", include_str!("../python/sequence.py")),
     ("set.py", include_str!("../python/set.py")),

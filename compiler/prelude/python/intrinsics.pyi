@@ -54,12 +54,20 @@ class I32:
     """An integer of 32 bits, which only the prelude holds. Its operators are the instructions of
     WASM, which wrap around the width."""
 
+    def __and__(self, other: I32, /) -> I32: ...
     def __or__(self, other: I32, /) -> I32: ...
     def __lshift__(self, other: I32, /) -> I32: ...
+    def __rshift__(self, other: I32, /) -> I32: ...
 
 def i32(n: int) -> I32:
     """`n` as an `I32`. A literal goes from -2^31 to 2^32 - 1, and one above 2^31 - 1 wraps to a
     negative value."""
+
+def i32_int(x: I32) -> int:
+    """`x` as an `int`. A value outside 31 bits stops the program."""
+
+def i32_lt_u(x: I32, y: I32) -> bool:
+    """Returns `True` if `x` is below `y` as numbers without a sign, `False` otherwise."""
 
 def hash_of[T](x: T) -> I64:
     """The `hash` of `x`, as CPython gives it with `PYTHONHASHSEED=0`."""
