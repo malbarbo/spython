@@ -6983,9 +6983,8 @@ pygments lê o `re.Pattern` e o `re.Match` em anotações que o CPython
 avalia, como `RULES: re.Pattern = ...` no corpo de uma classe do
 `tnt.py`. Essas leituras passam pelo `type_reads` do `class.rs` e pelo
 `module_type_check` do `modules.rs`, que só aceitam o que o `resolve` dá.
-O commit faz o `module_type_check` seguir o import até o nome da
-biblioteca, mas o `math` não tem classe, e o teste desse caso vem no
-commit 4, com o `re.Match`.
+O `module_type_check` segue o import até o nome da biblioteca no commit
+4, com o `re.Match` e o teste dele, porque o `math` não tem classe.
 
 ##### Os testes
 
@@ -7031,8 +7030,7 @@ commit 4, com o `re.Match`.
 
 1. `compiler: load the re modules of the prelude only on import re`
 2. `compiler: read a name of the library through a module that imports
-   it`, com o `m.sqrt`, o `m.sqrt(4)`, o `m.pi` e o `from m import sqrt`,
-   e o `module_type_check` que segue o import.
+   it`, com o `m.sqrt`, o `m.sqrt(4)`, o `m.pi` e o `from m import sqrt`.
 3. `engine: pass the backend to the check of a file`, sem mudar o que o
    check faz. O backend chega ao `check_file_keeping_db`, ao
    `check_file`, ao `check_file_doctests`, ao `in_memory_project_at`, ao
@@ -7049,8 +7047,8 @@ commit 4, com o `re.Match`.
    `re.py` ao lado do programa, os argumentos por nome e os defaults no
    `copy_method_call`, o `type_name` e o módulo `re` no `Builtins.of`, o
    stub no projeto dos doctests, com um teste do `spython test --backend
-   wasmgc` de um arquivo com `import re`, e o `re.Match` numa anotação
-   lida por um módulo do programa. Uma sonda antes do commit confere que
+   wasmgc` de um arquivo com `import re`, e o `module_type_check` que segue o import, com
+   o `re.Match` numa anotação lida por um módulo do programa. Uma sonda antes do commit confere que
    o ty resolve o ciclo do `typing.pyi`, que importa do `re`, pelo stub e
    pelo `re.py` do prelude, que importa o `typing`.
 5. `compiler: declare the RegexFlag of re as an IntFlag`, com o
