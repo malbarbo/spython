@@ -6622,8 +6622,9 @@ O que a implementação do 22 decidiu:
 - O teste roda o `match_codes.py` sobre os códigos do CPython, com 4000
   padrões do `patterns.py` por padrão. Com 40 mil, nenhum diverge. O
   motor roda antes do CPython, e o teste pula o resto de um padrão quando
-  uma chamada lê mais de 20 mil palavras do código, como numa repetição de
-  65536 grupos vazios ou num backtracking exponencial. O `_sre` faz os
+  uma chamada lê mais de 20 mil itens de um array, do código, das marcas
+  ou das pilhas, como numa repetição de 65536 grupos vazios ou num
+  backtracking exponencial. O `_sre` faz os
   mesmos passos, então o limite vale para os dois, e o resultado não
   depende da carga da máquina. Os padrões fixos nunca são pulados, e o
   teste falha se pular mais de 5% dos outros. Cada mutação conferida do

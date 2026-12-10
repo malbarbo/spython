@@ -4,10 +4,10 @@ The arguments are those of `compile_codes.py`. For each pattern that CPython com
 of the prelude runs the code of CPython on a few texts, with `match`, `search`, `fullmatch` and
 the steps of `finditer`, with the default bounds and with others. The spans of all groups,
 `lastindex` and `lastgroup` have to be the ones of `_sre`. The engine runs first, and the script
-skips the rest of a pattern after a call that reads more than `STEPS` words of the code, as one
-with 65536 empty groups or one that backtracks without end. `_sre` runs the same steps, so the
-bound keeps CPython fast too. The fixed patterns never skip, and the script fails when it skips
-more than a twentieth of the random ones."""
+skips the rest of a pattern after a call that reads more than `STEPS` items of an array, of the
+code, the marks or the stacks, as one with 65536 empty groups or one that backtracks without end.
+`_sre` runs the same steps, so the bound keeps CPython fast too. The fixed patterns never skip,
+and the script fails when it skips more than a twentieth of the random ones."""
 
 import os
 import random
@@ -129,7 +129,7 @@ def array_of(code):
     return words
 
 
-# The reads of a word of the code that one call of the engine may take.
+# The reads of an item of an array that one call of the engine may take.
 STEPS = 20000
 MAX_SKIPPED = 0.05
 
