@@ -773,12 +773,12 @@ def _parse(
                     min = _count(lo)
                 if hi:
                     max = _count(hi)
-                if min == MAXREPEAT or hi and max == MAXREPEAT:
-                    stop("a repetition number of 2**30 - 1 or more")
-                if hi and max < min:
+                if hi and not _at_least(hi, lo.lstrip("0")):
                     raise source.error(
                         "min repeat greater than max repeat", source.tell() - here
                     )
+                if min == MAXREPEAT or hi and max == MAXREPEAT:
+                    stop("a repetition number of 2**30 - 1 or more")
             else:
                 stop("an unsupported quantifier")
             # figure out which item to repeat

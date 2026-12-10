@@ -75,6 +75,9 @@ def stop_is_expected(pattern, flags, reason, theirs):
         return "\\N{" in pattern
     if "repetition number" in reason:
         for m in re.finditer(r"\{(\d*),?(\d*)\}", pattern):
+            lo, hi = m.groups()
+            if lo and hi and int(hi) < int(lo):
+                continue
             for digits in m.groups():
                 if digits and (1 << 30) - 1 <= int(digits) < (1 << 32) - 1:
                     return True
@@ -106,6 +109,9 @@ FIXED = [
     r"a{5,00000000000000000004}",
     r"a{99999999999999999999}",
     r"a{3000000000,5}",
+    r"a{2000000000,5}",
+    r"a{1073741823,1073741822}",
+    r"a{1073741823,1073741823}",
     r"a{3000000000,99999999999}",
     r"a{,4294967295}",
     r"(?(0)a)",
