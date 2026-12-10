@@ -163,7 +163,6 @@ fn lower_program(
         names: RefCell::new(HashMap::new()),
         method_names: RefCell::new(HashMap::new()),
         inner_defs: RefCell::new(HashMap::new()),
-        never_returns: RefCell::new(HashSet::new()),
         prelude_loads: RefCell::new(Vec::new()),
         module_handlers: Cell::new(0),
         scope: RefCell::new(None),
@@ -681,8 +680,6 @@ struct Lowering<'a, 'db> {
     method_names: RefCell<HashMap<String, i32>>,
     /// The type of function of each `def` inside a function.
     inner_defs: RefCell<HashMap<DefId, FuncTypeId>>,
-    /// The `def`s that declare a result of `Never` or `NoReturn`.
-    never_returns: RefCell<HashSet<DefId>>,
     /// The function that runs the assignments of each module of the
     /// prelude whose globals the program reads, with the place of the
     /// module in the prelude.
@@ -2283,9 +2280,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Ok(rep)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        if info.ret == Shape::Never {
-            self.never_returns.borrow_mut().insert(info.id.clone());
-        }
         let ret = match info.ret {
             // A function of `NoReturn` never returns, and the rep of its
             // result is that of a function without one.
@@ -2615,7 +2609,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         // The checker gives `Never` to a name in code that it sees as
         // unreachable, which may still run, so only a call of `assert_never`,
-        // of `exit`, of `quit` or of a `def` of `Never` counts.
+        // of `exit`, of `quit` or of a function counts. A call of a function
+        // is `Never` when the function returns `Never`.
         let never = |expr: &ast::Expr| {
             let ast::Expr::Call(call) = expr else {
                 return false;
@@ -2630,12 +2625,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             {
                 return true;
             }
-            match expr_shape(self.model(), &*call.func) {
-                Some(Shape::Function(def) | Shape::BoundMethod(_, def)) => {
-                    self.never_returns.borrow().contains(&def)
-                }
-                _ => false,
-            }
+            matches!(
+                expr_shape(self.model(), &*call.func),
+                Some(Shape::Function(_) | Shape::BoundMethod(..))
+            ) && expr_shape(self.model(), call) == Some(Shape::Never)
         };
         // An `__exit__` of `None` never keeps an exception of the body from
         // going on.
