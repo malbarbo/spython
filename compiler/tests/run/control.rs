@@ -484,3 +484,32 @@ fn an_if_expression_of_a_list_and_another_type_runs() {
         "},
     );
 }
+
+#[test]
+fn a_local_that_a_while_updates_from_a_list_keeps_the_type_int() {
+    same_as_cpython(
+        "a_local_that_a_while_updates_from_a_list_keeps_the_type_int",
+        indoc! {"
+            def by_index(code: list[int], pc: int) -> int:
+                while True:
+                    pc += code[pc] + 1
+                    if pc > 10:
+                        return pc + 1
+
+
+            def ok(code: list[int], pc: int) -> bool:
+                return pc < len(code)
+
+
+            def by_call(code: list[int], pc: int) -> int:
+                while True:
+                    if not ok(code, pc + 2):
+                        return pc * 2
+                    pc = pc + max(code)
+
+
+            print(by_index([0] * 20, 0))
+            print(by_call([3] * 20, 0))
+        "},
+    );
+}

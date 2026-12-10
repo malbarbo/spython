@@ -6306,11 +6306,14 @@ antes do passo 21:
   without a return". O `never` só conhece as funções do `never_returns`,
   que ganha uma função quando a assinatura dela é baixada, e o `stop`
   nunca entra. A correção lê o `Never` do tipo de retorno pelo checker.
-- Locais atribuídos em ramos diferentes do mesmo `if` foram recusados
-  como "an argument of this type" e "this operator on a union", e
-  passaram com uma anotação `: int`. O commit começa reduzindo o caso do
-  protótipo a um programa mínimo, que diz o tipo que o checker dá ao nome
-  depois do `if`.
+- Um local que um laço atualiza a partir do `code` foi recusado como "an
+  argument of this type" e "this operator on a union", e passou com uma
+  anotação `: int`. O checker dava `int | Unknown` à variável do laço por
+  dois caminhos. O subscript de uma lista por um índice `int | Unknown`
+  separava a união e dava `Unknown` para o membro dinâmico. Uma chamada
+  genérica sobre um nome cujo estreitamento ainda estava pendente no
+  ciclo resolvia o `T` como `Unknown`. As duas correções ficam no fork do
+  ruff, e o teste do compilador tem um laço de cada caminho.
 
 #### Os inteiros de máquina
 
