@@ -601,7 +601,7 @@ def isalnum(s: str) -> bool:
     i = 0
     while i < n:
         c = code_point(s, i)
-        if not (is_alpha(c) or is_decimal(c) or is_digit(c) or is_numeric(c)):
+        if not is_alnum(c):
             return False
         i += 1
     return n > 0
@@ -720,6 +720,12 @@ def is_titlecase(c: int) -> bool:
         or c == 0x1FCC
         or c == 0x1FFC
     )
+
+
+def is_alnum(c: int) -> bool:
+    """Returns `True` if `str.isalnum` accepts `c`, `False` otherwise. A
+    decimal or a digit is also numeric."""
+    return is_alpha(c) or is_numeric(c)
 
 
 def is_space(c: int) -> bool:
