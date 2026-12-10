@@ -38,13 +38,18 @@ enum Special {
     SetIterable,
 }
 
-/// Each module of the prelude that the database of `file` has, by name.
-pub(super) fn load(db: &dyn Db, file: File) -> Vec<(&'static str, Loaded<'_>)> {
+/// Each module of the prelude that the database of `file` has, by name. The
+/// modules of `re` come only when `re` is true, because a program that does
+/// not import `re` never calls them.
+pub(super) fn load(db: &dyn Db, file: File, re: bool) -> Vec<(&'static str, Loaded<'_>)> {
     let importing = ImportingFile::ResolverFile(db.program_file(file).resolver_file(db));
     ::prelude::FILES
         .iter()
         .filter_map(|(path, _)| {
             let name = path.strip_suffix(".py")?;
+            if !re && (name == "re" || name.starts_with("re_")) {
+                return None;
+            }
             let module = ModuleName::new(&format!("{}.{name}", ::prelude::PACKAGE))?;
             let file = resolve_module(db, importing, &module)?.file(db)?;
             (name != "__init__").then(|| (name, Loaded::new(db, file)))

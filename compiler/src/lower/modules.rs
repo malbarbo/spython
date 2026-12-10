@@ -135,6 +135,19 @@ pub(super) fn sources<'db>(
     Ok(found)
 }
 
+/// Returns `true` if a statement of `loaded`, in a function or a class too,
+/// imports the module `name` itself or a name from it, `false` otherwise.
+pub(super) fn imports_module(loaded: &Loaded, name: &str) -> bool {
+    imports_in(loaded.module.suite())
+        .into_iter()
+        .any(|(alias, from)| match from {
+            Some(from) => {
+                from_module(&loaded.model, from).is_some_and(|module| module.as_str() == name)
+            }
+            None => alias.name.as_str() == name,
+        })
+}
+
 /// The file of `model`, as the file of an import.
 fn importing_file<'db>(model: &SemanticModel<'db>) -> ImportingFile<'db> {
     let db = model.db();

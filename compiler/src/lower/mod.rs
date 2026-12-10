@@ -99,12 +99,15 @@ fn lower_program(
     options: Options,
 ) -> Result<Program, Error> {
     let main = Loaded::new(db, file);
-    let prelude = prelude::load(db, file);
     let name = match tests {
         Some(_) => TESTED,
         None => MAIN,
     };
     let sources = modules::sources(db, &main, path, dir)?;
+    let re = std::iter::once(&main)
+        .chain(sources.iter().map(|source| &source.loaded))
+        .any(|loaded| modules::imports_module(loaded, "re"));
+    let prelude = prelude::load(db, file, re);
     let mut units = vec![Unit::new(&main, path, Module::Program(name))];
     units.extend((sources.iter()).map(|source| {
         let module = Module::Program(&source.name);
