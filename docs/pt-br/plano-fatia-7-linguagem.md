@@ -6595,6 +6595,39 @@ O que a implementação do 21 decidiu:
   `unicode_tolower` e os do ASCII em todos os code points. Com 100 mil
   padrões, nenhum diverge.
 
+O que a implementação do 22 decidiu:
+
+- O `re_engine.py` expõe o `State`, que faz o papel do `state_init` e
+  corta o `pos` e o `endpos`, o `reset`, o `match`, o `search` e o
+  `spans`, que lê as marcas com o filtro do `pattern_new_match`. O
+  `match_all` do `fullmatch` e o `must_advance` do `finditer` são campos
+  que o chamador liga, como o `sre.c` faz. O `Match` e o `Pattern` vêm
+  no 23, sobre essas funções.
+- As posições e as contagens são `int`. Uma palavra vira `int` pelo
+  `i32_int`, e só os bits do `CHARSET` e do `BIGCHARSET` ficam no `I32`,
+  com o `>>` e o `&`. Por isso o `I32` declara só o `&`, o `>>`, o
+  `i32_int` e o `i32_lt_u`, e não as comparações de ordem, o `-` e o `*`
+  que o plano supunha.
+- Os pontos de volta do `SRE(match)` viram valores de um `step`, num laço
+  só. Um contexto são 8 `int`s num `Array`, e os `SRE_REPEAT` ficam num
+  pool que cresce e encolhe como uma pilha, porque o `sre_lib.h` libera
+  cada um na ordem inversa da criação. O `count` chama o `_match` de novo
+  para um item de um caractere, como o original, com a pilha acima da do
+  chamador.
+- As operações do locale param com o `Limit`, porque só um padrão de
+  `bytes` aceita o `re.LOCALE`.
+- O `AT_END_LINE` com o `ptr` depois do `end`, num `match` com `pos >
+  endpos`, lê o NUL do fim do texto no CPython. O motor dá o mesmo sem ler
+  fora do texto.
+- O teste roda o `match_codes.py` sobre os códigos do CPython, com 4000
+  padrões do `patterns.py` por padrão. Com 40 mil, nenhum diverge. Ele
+  pula o resto de um padrão quando uma chamada do CPython passa de 0,1 ms,
+  como numa repetição de 65536 grupos vazios, e um timer para uma chamada
+  que faz backtracking exponencial. Cada mutação conferida do motor, como
+  o `lastindex`, a volta das marcas do `BRANCH`, do `ASSERT_NOT` e do
+  `POSSESSIVE_REPEAT`, a ordem dos bytes do `BIGCHARSET`, o
+  `RANGE_UNI_IGNORE` e a tabela de overlap, faz o teste falhar ou travar.
+
 #### A entrada e saída
 
 O programa escreve `import sys`, também no nível 5 e só com o `wasmgc`. O
