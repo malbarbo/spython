@@ -1544,7 +1544,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .flat_map(|params| &params.type_params)
             .map(|param| (param.name().to_string(), TypeArg { rep: Rep::Uniform }))
             .collect();
-        let form = self.in_context(unit, types.clone(), Vec::new(), || self.copy_form(def));
+        // The copy has its id before its form, because a field may hold
+        // the class itself, directly or not.
+        let id = {
+            let mut classes = self.classes.borrow_mut();
+            let id = ClassId::new(classes.list.len());
+            classes.list.push(Declared {
+                statement: Some(def),
+                unit: Some(unit),
+                copy: Some(ClassCopy {
+                    file: unit.file,
+                    types: types.clone(),
+                    extended: self.extended.contains(&(unit.file, name.to_owned())),
+                }),
+                ..Declared::new(Kind::Plain, Vec::new())
+            });
+            classes.copies.insert((unit.file, name.to_owned()), id);
+            id
+        };
+        let form = self.in_context(unit, types, Vec::new(), || self.copy_form(def));
         let CopyForm {
             base,
             checked,
@@ -1553,22 +1571,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             fields,
         } = form;
         let mut classes = self.classes.borrow_mut();
-        let id = ClassId::new(classes.list.len());
-        classes.list.push(Declared {
-            statement: Some(def),
-            unit: Some(unit),
-            base,
-            checked,
-            shapes,
-            methods,
-            copy: Some(ClassCopy {
-                file: unit.file,
-                types,
-                extended: self.extended.contains(&(unit.file, name.to_owned())),
-            }),
-            ..Declared::new(Kind::Plain, fields)
-        });
-        classes.copies.insert((unit.file, name.to_owned()), id);
+        let declared = classes.get_mut(id);
+        declared.base = base;
+        declared.checked = checked;
+        declared.shapes = shapes;
+        declared.methods = methods;
+        declared.fields = fields;
         Some(id)
     }
 
