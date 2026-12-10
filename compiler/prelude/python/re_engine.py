@@ -714,33 +714,32 @@ _CONTEXT = 8
 # The places where a context goes on when its inner context ends, the `jump` of `SRE(match)`, and
 # the places inside a loop of an operation, where the original stays in the loop.
 _JUMP_NONE = 0
-_JUMP_MAX_UNTIL_1 = 1
+_JUMP_UNTIL_1 = 1
 _JUMP_MAX_UNTIL_2 = 2
 _JUMP_MAX_UNTIL_3 = 3
-_JUMP_MIN_UNTIL_1 = 4
-_JUMP_MIN_UNTIL_2 = 5
-_JUMP_MIN_UNTIL_3 = 6
-_JUMP_REPEAT = 7
-_JUMP_REPEAT_ONE_1 = 8
-_JUMP_REPEAT_ONE_2 = 9
-_JUMP_MIN_REPEAT_ONE = 10
-_JUMP_BRANCH = 11
-_JUMP_ASSERT = 12
-_JUMP_ASSERT_NOT = 13
-_JUMP_POSS_REPEAT_1 = 14
-_JUMP_POSS_REPEAT_2 = 15
-_JUMP_ATOMIC_GROUP = 16
-_ENTRANCE = 17
-_DISPATCH = 18
-_EXIT = 19
-_BRANCH_NEXT = 20
-_REPEAT_ONE_1_NEXT = 21
-_REPEAT_ONE_2_NEXT = 22
-_MIN_REPEAT_ONE_NEXT = 23
-_MAX_UNTIL_TAIL = 24
-_POSS_REPEAT_MIN = 25
-_POSS_REPEAT_MORE = 26
-_POSS_REPEAT_DONE = 27
+_JUMP_MIN_UNTIL_2 = 4
+_JUMP_MIN_UNTIL_3 = 5
+_JUMP_REPEAT = 6
+_JUMP_REPEAT_ONE_1 = 7
+_JUMP_REPEAT_ONE_2 = 8
+_JUMP_MIN_REPEAT_ONE = 9
+_JUMP_BRANCH = 10
+_JUMP_ASSERT = 11
+_JUMP_ASSERT_NOT = 12
+_JUMP_POSS_REPEAT_1 = 13
+_JUMP_POSS_REPEAT_2 = 14
+_JUMP_ATOMIC_GROUP = 15
+_ENTRANCE = 16
+_DISPATCH = 17
+_EXIT = 18
+_BRANCH_NEXT = 19
+_REPEAT_ONE_1_NEXT = 20
+_REPEAT_ONE_2_NEXT = 21
+_MIN_REPEAT_ONE_NEXT = 22
+_MAX_UNTIL_TAIL = 23
+_POSS_REPEAT_MIN = 24
+_POSS_REPEAT_MORE = 25
+_POSS_REPEAT_DONE = 26
 
 
 def _match(state: State, pattern: int, toplevel: bool) -> bool:
@@ -1079,7 +1078,7 @@ def _match(state: State, pattern: int, toplevel: bool) -> bool:
                         jump,
                     )
                     pattern = body + 3
-                    jump = _JUMP_MAX_UNTIL_1
+                    jump = _JUMP_UNTIL_1
                     step = _ENTRANCE
                     continue
 
@@ -1140,7 +1139,7 @@ def _match(state: State, pattern: int, toplevel: bool) -> bool:
                         jump,
                     )
                     pattern = body + 3
-                    jump = _JUMP_MIN_UNTIL_1
+                    jump = _JUMP_UNTIL_1
                     step = _ENTRANCE
                     continue
 
@@ -1427,7 +1426,7 @@ def _match(state: State, pattern: int, toplevel: bool) -> bool:
             state.reps -= 1
             step = _EXIT
 
-        elif step == _JUMP_MAX_UNTIL_1 or step == _JUMP_MIN_UNTIL_1:
+        elif step == _JUMP_UNTIL_1:
             if ret:
                 step = _EXIT
                 continue
