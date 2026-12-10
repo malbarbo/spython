@@ -23,11 +23,10 @@ from __spython_prelude__.intrinsics import (
     i32_int,
     i32_lt_u,
     is_decimal,
-    lower_at,
     stop,
     upper_at,
 )
-from __spython_prelude__.re_compiler import ascii_tolower
+from __spython_prelude__.re_compiler import ascii_tolower, unicode_tolower
 from __spython_prelude__.re_constants import (
     ANY,
     ANY_ALL,
@@ -563,7 +562,7 @@ def _count(state: State, pattern: int, maxcount: int) -> int:
 
     elif op == LITERAL_UNI_IGNORE:
         c = _word(code, pattern + 1)
-        while ptr < end and lower_at(code_point(string, ptr), 0) == c:
+        while ptr < end and unicode_tolower(code_point(string, ptr)) == c:
             ptr += 1
 
     elif op == NOT_LITERAL:
@@ -578,7 +577,7 @@ def _count(state: State, pattern: int, maxcount: int) -> int:
 
     elif op == NOT_LITERAL_UNI_IGNORE:
         c = _word(code, pattern + 1)
-        while ptr < end and lower_at(code_point(string, ptr), 0) != c:
+        while ptr < end and unicode_tolower(code_point(string, ptr)) != c:
             ptr += 1
 
     else:
@@ -890,7 +889,7 @@ def _match(state: State, pattern: int, toplevel: bool) -> bool:
                 ptr += 1
 
             elif op == LITERAL_UNI_IGNORE:
-                if ptr >= end or lower_at(code_point(string, ptr), 0) != _word(
+                if ptr >= end or unicode_tolower(code_point(string, ptr)) != _word(
                     code, pattern
                 ):
                     ret = False
@@ -910,7 +909,7 @@ def _match(state: State, pattern: int, toplevel: bool) -> bool:
                 ptr += 1
 
             elif op == NOT_LITERAL_UNI_IGNORE:
-                if ptr >= end or lower_at(code_point(string, ptr), 0) == _word(
+                if ptr >= end or unicode_tolower(code_point(string, ptr)) == _word(
                     code, pattern
                 ):
                     ret = False
@@ -931,7 +930,7 @@ def _match(state: State, pattern: int, toplevel: bool) -> bool:
 
             elif op == IN_UNI_IGNORE:
                 if ptr >= end or not _charset(
-                    code, pattern + 1, lower_at(code_point(string, ptr), 0)
+                    code, pattern + 1, unicode_tolower(code_point(string, ptr))
                 ):
                     ret = False
                     step = _EXIT
@@ -1166,8 +1165,8 @@ def _match(state: State, pattern: int, toplevel: bool) -> bool:
                         a = ascii_tolower(a)
                         b = ascii_tolower(b)
                     elif op == GROUPREF_UNI_IGNORE:
-                        a = lower_at(a, 0)
-                        b = lower_at(b, 0)
+                        a = unicode_tolower(a)
+                        b = unicode_tolower(b)
                     if a != b:
                         break
                     p += 1
