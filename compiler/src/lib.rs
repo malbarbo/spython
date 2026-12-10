@@ -45,6 +45,12 @@ fn prelude_body(file: &str) -> ruff_python_ast::Suite {
         .body
 }
 
+/// The path of `file` of the prelude in an error, as
+/// `__spython_prelude__/int.py`.
+fn prelude_path(file: &str) -> String {
+    format!("{}/{file}", ::prelude::PACKAGE)
+}
+
 /// The text of `path`, the path of a module of the prelude in an error,
 /// and `None` for the path of a file of the program.
 pub fn prelude_source(path: &str) -> Option<&'static str> {
@@ -200,11 +206,12 @@ fn validate(bytes: &[u8]) -> Result<(), BinaryReaderError> {
 
 #[cfg(test)]
 mod tests {
-    use super::prelude_source;
+    use super::{prelude_path, prelude_source};
 
     #[test]
     fn the_path_of_a_module_of_the_prelude_gives_its_text() {
-        let dict = prelude_source("__spython_prelude__/dict.py").expect("the text of dict.py");
+        assert_eq!(prelude_path("dict.py"), "__spython_prelude__/dict.py");
+        let dict = prelude_source(&prelude_path("dict.py")).expect("the text of dict.py");
         assert!(dict.contains("class Dict"));
         assert!(prelude_source("dict.py").is_none());
         assert!(prelude_source("__spython_prelude__/absent.py").is_none());

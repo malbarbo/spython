@@ -201,7 +201,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 changed.extend(names.iter().map(|(name, _)| mangled(&def.name, name)));
                 // A `Protocol` and a `TypedDict` have no class of their own.
                 let class = (self.class_of(def)).map_err(|_| {
-                    unsupported(first, "a private name in this class").in_file(&unit.file_path())
+                    unsupported(first, "a private name in this class").in_file(unit.path)
                 })?;
                 owned.insert(class, names);
                 classes.push((*unit, *def, class));
@@ -221,7 +221,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 (attributes.names.iter()).find(|(name, _)| changed.contains(*name))
             {
                 let error = unsupported(range, "a name that a private attribute has in CPython");
-                return Err(error.in_file(&unit.file_path()));
+                return Err(error.in_file(unit.path));
             }
         }
         Ok(())

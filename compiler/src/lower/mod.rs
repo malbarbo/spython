@@ -43,7 +43,6 @@ mod vars;
 mod with;
 mod yields;
 
-use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -118,9 +117,11 @@ fn lower_program(
         names.rebound = rebound(unit.suite);
     }
     let unit = units.first().expect("the main file");
-    let prelude: Vec<Unit> = prelude
-        .iter()
-        .map(|(name, loaded)| Unit::new(loaded, name, Module::Prelude(name)))
+    let paths: Vec<String> = (prelude.iter())
+        .map(|(name, _)| crate::prelude_path(&format!("{name}.py")))
+        .collect();
+    let prelude: Vec<Unit> = (prelude.iter().zip(&paths))
+        .map(|((name, loaded), path)| Unit::new(loaded, path, Module::Prelude(name)))
         .collect();
     let extended = extended(&prelude);
     let mut vars = Vars::default();
@@ -436,20 +437,9 @@ impl<'a, 'db> Unit<'a, 'db> {
     }
 
     /// `result`, the lowering of code of the file. An error without a path
-    /// takes the one of the file. [`Lowering::at_node`] moves an error of
-    /// the prelude to the expression of the program that asked for it, if
-    /// one did.
+    /// takes the path of the file.
     fn name_file<T>(&self, result: Result<T, Error>) -> Result<T, Error> {
-        result.map_err(|error| error.in_file(&self.file_path()))
-    }
-
-    /// The path of the file in an error, which for a module of the prelude
-    /// is its path in the package of the prelude.
-    fn file_path(&self) -> Cow<'a, str> {
-        match self.module {
-            Module::Program(_) => Cow::Borrowed(self.path),
-            Module::Prelude(name) => Cow::Owned(format!("{}/{name}.py", ::prelude::PACKAGE)),
-        }
+        result.map_err(|error| error.in_file(self.path))
     }
 
     /// `result`, the lowering of the node of the file at `range`, with an

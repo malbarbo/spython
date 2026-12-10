@@ -1924,8 +1924,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return Err(match find_annotation(def, name) {
                 Some(node) if owner != class => unsupported(node, message),
                 _ => {
-                    let path = self.classes.borrow().get(owner).unit().file_path();
-                    unsupported(&method.def.name, message).in_file(&path)
+                    let path = self.classes.borrow().get(owner).unit().path;
+                    unsupported(&method.def.name, message).in_file(path)
                 }
             });
         }
@@ -2021,7 +2021,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .filter(|rep| *rep != Rep::None)
             .map(Some)
             .ok_or_else(|| {
-                unsupported(node, "an attribute of a class of this type").in_file(&unit.file_path())
+                unsupported(node, "an attribute of a class of this type").in_file(unit.path)
             })
     }
 
@@ -2237,7 +2237,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     .find_map(|class| Some((bound(class)?, class)));
                 if let Some((bound, class)) = hidden {
                     return Err(unsupported(bound, "an attribute with the name of a method")
-                        .in_file(&classes.get(class).unit().file_path()));
+                        .in_file(classes.get(class).unit().path));
                 }
                 continue;
             };
@@ -4568,7 +4568,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if sig.params.len() != 1 || sig.ret != Rep::Str {
             return Err(
                 unsupported(method.def, "a conversion with these parameters")
-                    .in_file(&sig.unit.file_path()),
+                    .in_file(sig.unit.path),
             );
         }
         Ok(Some(func))
