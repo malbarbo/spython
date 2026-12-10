@@ -225,7 +225,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         {
             return Err(
                 unsupported(protocol.def, "a Protocol that a class object satisfies")
-                    .in_file(protocol.unit.path),
+                    .in_file(&protocol.unit.file_path()),
             );
         }
         Ok(())

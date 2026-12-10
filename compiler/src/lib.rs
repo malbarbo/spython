@@ -42,6 +42,14 @@ fn prelude_body(file: &str) -> ruff_python_ast::Suite {
         .body
 }
 
+/// The text of `path`, the path of a module of the prelude in an error,
+/// and `None` for the path of a file of the program.
+pub fn prelude_source(path: &str) -> Option<&'static str> {
+    let file = path.strip_prefix(::prelude::PACKAGE)?.strip_prefix('/')?;
+    let (_, source) = ::prelude::FILES.iter().find(|(name, _)| *name == file)?;
+    Some(source)
+}
+
 /// Why a program did not compile.
 #[derive(Debug)]
 pub enum Error {
@@ -66,10 +74,12 @@ impl Error {
 /// Something in the program that the compiler does not cover yet.
 #[derive(Debug)]
 pub struct Unsupported {
-    /// The path of the file of `range`, as a traceback names it. It is
+    /// The path of the file of `range`, as a traceback names it, or the
+    /// path of a module of the prelude that [`prelude_source`] takes. It is
     /// empty until the error leaves the lowering of the file.
     pub path: String,
-    /// The code of the program that asks for it.
+    /// The code that asks for it, in the program when the program asked
+    /// for the code of the prelude.
     pub range: TextRange,
     pub what: String,
     /// Whether `range` is in a module of the prelude, which the lowering
@@ -185,4 +195,18 @@ fn validate(bytes: &[u8]) -> Result<(), BinaryReaderError> {
         | WasmFeatures::EXCEPTIONS;
     Validator::new_with_features(features).validate_all(bytes)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::prelude_source;
+
+    #[test]
+    fn the_path_of_a_module_of_the_prelude_gives_its_text() {
+        let dict = prelude_source("__spython_prelude__/dict.py").expect("the text of dict.py");
+        assert!(dict.contains("class Dict"));
+        assert!(prelude_source("dict.py").is_none());
+        assert!(prelude_source("__spython_prelude__/absent.py").is_none());
+        assert!(prelude_source("lib/__spython_prelude__/dict.py").is_none());
+    }
 }

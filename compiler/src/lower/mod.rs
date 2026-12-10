@@ -43,6 +43,7 @@ mod vars;
 mod with;
 mod yields;
 
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -435,12 +436,19 @@ impl<'a, 'db> Unit<'a, 'db> {
     }
 
     /// `result`, the lowering of code of the file. An error without a path
-    /// takes the one of the file, and an error of the prelude waits for
-    /// [`Lowering::at_node`].
+    /// takes the one of the file. [`Lowering::at_node`] moves an error of
+    /// the prelude to the expression of the program that asked for it, if
+    /// one did.
     fn name_file<T>(&self, result: Result<T, Error>) -> Result<T, Error> {
+        result.map_err(|error| error.in_file(&self.file_path()))
+    }
+
+    /// The path of the file in an error, which for a module of the prelude
+    /// is its path in the package of the prelude.
+    fn file_path(&self) -> Cow<'a, str> {
         match self.module {
-            Module::Program(_) => result.map_err(|error| error.in_file(self.path)),
-            Module::Prelude(_) => result,
+            Module::Program(_) => Cow::Borrowed(self.path),
+            Module::Prelude(name) => Cow::Owned(format!("{}/{name}.py", ::prelude::PACKAGE)),
         }
     }
 
