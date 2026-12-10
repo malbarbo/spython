@@ -6620,13 +6620,17 @@ O que a implementação do 22 decidiu:
   endpos`, lê o NUL do fim do texto no CPython. O motor dá o mesmo sem ler
   fora do texto.
 - O teste roda o `match_codes.py` sobre os códigos do CPython, com 4000
-  padrões do `patterns.py` por padrão. Com 40 mil, nenhum diverge. Ele
-  pula o resto de um padrão quando uma chamada do CPython passa de 0,1 ms,
-  como numa repetição de 65536 grupos vazios, e um timer para uma chamada
-  que faz backtracking exponencial. Cada mutação conferida do motor, como
-  o `lastindex`, a volta das marcas do `BRANCH`, do `ASSERT_NOT` e do
-  `POSSESSIVE_REPEAT`, a ordem dos bytes do `BIGCHARSET`, o
-  `RANGE_UNI_IGNORE` e a tabela de overlap, faz o teste falhar ou travar.
+  padrões do `patterns.py` por padrão. Com 40 mil, nenhum diverge. O
+  motor roda antes do CPython, e o teste pula o resto de um padrão quando
+  uma chamada lê mais de 20 mil palavras do código, como numa repetição de
+  65536 grupos vazios ou num backtracking exponencial. O `_sre` faz os
+  mesmos passos, então o limite vale para os dois, e o resultado não
+  depende da carga da máquina. Os padrões fixos nunca são pulados, e o
+  teste falha se pular mais de 5% dos outros. Cada mutação conferida do
+  motor, como o `lastindex`, a volta das marcas do `BRANCH`, do
+  `ASSERT_NOT` e do `POSSESSIVE_REPEAT`, a ordem dos bytes do
+  `BIGCHARSET`, o `RANGE_UNI_IGNORE` e a tabela de overlap, faz o teste
+  falhar ou travar.
 
 #### A entrada e saída
 
