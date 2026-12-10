@@ -71,6 +71,8 @@ pub(super) struct Classes<'a, 'db> {
     /// The copy of each generic class of the prelude, by the file and the
     /// name of the class.
     pub copies: HashMap<(File, String), ClassId>,
+    /// The copies whose form the lowering is still building.
+    pub forming: HashSet<ClassId>,
     /// The class of each tuple of a fixed length, by the rep of each item.
     pub tuples: HashMap<Vec<Rep>, ClassId>,
     /// The function that converts a tuple of a class to a tuple of another
@@ -1560,6 +1562,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 ..Declared::new(Kind::Plain, Vec::new())
             });
             classes.copies.insert((unit.file, name.to_owned()), id);
+            classes.forming.insert(id);
             id
         };
         let form = self.in_context(unit, types, Vec::new(), || self.copy_form(def));
@@ -1571,6 +1574,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             fields,
         } = form;
         let mut classes = self.classes.borrow_mut();
+        classes.forming.remove(&id);
         let declared = classes.get_mut(id);
         declared.base = base;
         declared.checked = checked;
@@ -1629,6 +1633,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Some(Rep::Object(base)) if self.copy_file(base).is_some() => Some(base),
             _ => None,
         };
+        // A subclass takes the fields of its base, so a field of the base
+        // cannot hold the subclass.
+        assert!(
+            base.is_none_or(|base| !self.classes.borrow().forming.contains(&base)),
+            "a class of the prelude whose base has its form"
+        );
         let PlainForm {
             checked,
             implicit,
