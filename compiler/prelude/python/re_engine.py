@@ -101,7 +101,8 @@ from __spython_prelude__.str import is_alnum, is_line_break, is_space
 
 
 class State:
-    """`SRE_STATE` of CPython: the text, the bounds, the marks and the stacks of one match."""
+    """`SRE_STATE` of CPython: the text, the bounds, the marks and the stacks of one match. The
+    stacks start empty and grow on their first push, as in `state_init`."""
 
     code: Array[I32]
     string: str
@@ -156,19 +157,19 @@ class State:
         self.repeat = -1
         self.match_all = False
         self.must_advance = False
-        rep_count: Array[int] = array_new(4)
+        rep_count: Array[int] = array_new(0)
         self.rep_count = rep_count
-        rep_pattern: Array[int] = array_new(4)
+        rep_pattern: Array[int] = array_new(0)
         self.rep_pattern = rep_pattern
-        rep_last_ptr: Array[int] = array_new(4)
+        rep_last_ptr: Array[int] = array_new(0)
         self.rep_last_ptr = rep_last_ptr
-        rep_prev: Array[int] = array_new(4)
+        rep_prev: Array[int] = array_new(0)
         self.rep_prev = rep_prev
         self.reps = 0
-        contexts: Array[int] = array_new(16 * _CONTEXT)
+        contexts: Array[int] = array_new(0)
         self.contexts = contexts
         self.depth = 0
-        data: Array[int] = array_new(64)
+        data: Array[int] = array_new(0)
         self.data = data
         self.data_top = 0
 
@@ -631,17 +632,18 @@ def _reserve(state: State, n: int) -> None:
     """Grows the data stack to hold `n` more ints."""
     size = array_len(state.data)
     if state.data_top + n > size:
-        state.data = resized(state.data, max(2 * size, state.data_top + n))
+        state.data = resized(state.data, max(2 * size, state.data_top + n, 64))
 
 
 def _repeat_new(state: State, pattern: int) -> int:
     """`repeat_pool_malloc`, with the fields that `REPEAT` gives a new repeat."""
     rep = state.reps
     if rep == array_len(state.rep_count):
-        state.rep_count = resized(state.rep_count, 2 * rep)
-        state.rep_pattern = resized(state.rep_pattern, 2 * rep)
-        state.rep_last_ptr = resized(state.rep_last_ptr, 2 * rep)
-        state.rep_prev = resized(state.rep_prev, 2 * rep)
+        size = max(2 * rep, 4)
+        state.rep_count = resized(state.rep_count, size)
+        state.rep_pattern = resized(state.rep_pattern, size)
+        state.rep_last_ptr = resized(state.rep_last_ptr, size)
+        state.rep_prev = resized(state.rep_prev, size)
     array_set(state.rep_count, rep, -1)
     array_set(state.rep_pattern, rep, pattern)
     array_set(state.rep_last_ptr, rep, -1)
@@ -664,7 +666,7 @@ def _save(
     """Pushes the context of `_match` that waits for an inner context."""
     at = state.depth * _CONTEXT
     if at + _CONTEXT > array_len(state.contexts):
-        state.contexts = resized(state.contexts, 2 * at)
+        state.contexts = resized(state.contexts, max(2 * at, 16 * _CONTEXT))
     contexts = state.contexts
     array_set(contexts, at, pattern)
     array_set(contexts, at + 1, ptr)
