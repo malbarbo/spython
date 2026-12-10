@@ -85,8 +85,7 @@ pub struct Unsupported {
     /// path of a module of the prelude that [`prelude_source`] takes. It is
     /// empty until the error leaves the lowering of the file.
     pub path: String,
-    /// The code that asks for it, in the program when the program asked
-    /// for the code of the prelude.
+    /// The code that asks for it.
     pub range: TextRange,
     pub what: String,
     /// Whether `range` is in a module of the prelude, which the lowering
