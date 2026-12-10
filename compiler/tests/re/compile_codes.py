@@ -66,24 +66,52 @@ def error(e):
     return ("error", type(e).__name__, str(e), e.args, fields)
 
 
+def parse_trace(pattern, flags):
+    """The deepest nesting that the parser of CPython reaches on the pattern, the counts of the
+    repeats it reads, up to its error if it has one, and whether it parses the whole pattern."""
+    deepest = 0
+    parsed = False
+    counts = []
+    parse_sub = _parser._parse_sub
+    setitem = _parser.SubPattern.__setitem__
+
+    def traced_parse_sub(source, state, verbose, nested):
+        nonlocal deepest
+        deepest = max(deepest, nested)
+        return parse_sub(source, state, verbose, nested)
+
+    def traced_setitem(self, index, code):
+        if code[0] in _parser._REPEATCODES:
+            counts.extend(code[1][:2])
+        setitem(self, index, code)
+
+    _parser._parse_sub = traced_parse_sub
+    _parser.SubPattern.__setitem__ = traced_setitem
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            _parser.parse(pattern, flags)
+        parsed = True
+    except Exception:
+        pass
+    finally:
+        _parser._parse_sub = parse_sub
+        _parser.SubPattern.__setitem__ = setitem
+    return deepest, counts, parsed
+
+
 def stop_is_expected(pattern, flags, reason, theirs):
     if "FutureWarning" in reason:
         return theirs == ("warning", "FutureWarning")
-    if "nested groups" in reason:
-        return pattern.count("(") >= 100
     if "unicodedata" in reason:
         return "\\N{" in pattern
-    if "repetition number" in reason:
-        for m in re.finditer(r"\{(\d*),?(\d*)\}", pattern):
-            lo, hi = m.groups()
-            if lo and hi and int(hi) < int(lo):
-                continue
-            for digits in m.groups():
-                if digits and (1 << 30) - 1 <= int(digits) < (1 << 32) - 1:
-                    return True
-        return False
     if "re.DEBUG" in reason:
         return flags & 128 != 0
+    deepest, counts, parsed = parse_trace(pattern, flags)
+    if "nested groups" in reason:
+        return deepest >= 200
+    if "repetition number" in reason:
+        return parsed and any((1 << 30) - 1 <= n < (1 << 32) - 1 for n in counts)
     return False
 
 
