@@ -14,6 +14,7 @@ import os
 import random
 import re
 import sys
+import unicodedata
 import warnings
 from re import _compiler, _parser
 
@@ -66,12 +67,15 @@ def error(e):
 
 def parse_trace(pattern, flags):
     """The deepest nesting that the parser of CPython reaches on the pattern, the counts of the
-    repeats it reads, up to its error if it has one, and whether it parses the whole pattern."""
+    repeats it reads, up to its error if it has one, whether it looks up the name of a
+    character, and whether it parses the whole pattern."""
     deepest = 0
     parsed = False
+    looked_up = False
     counts = []
     parse_sub = _parser._parse_sub
     setitem = _parser.SubPattern.__setitem__
+    lookup = unicodedata.lookup
 
     def traced_parse_sub(source, state, verbose, nested):
         nonlocal deepest
@@ -83,8 +87,14 @@ def parse_trace(pattern, flags):
             counts.extend(code[1][:2])
         setitem(self, index, code)
 
+    def traced_lookup(name):
+        nonlocal looked_up
+        looked_up = True
+        return lookup(name)
+
     _parser._parse_sub = traced_parse_sub
     _parser.SubPattern.__setitem__ = traced_setitem
+    unicodedata.lookup = traced_lookup
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -95,17 +105,18 @@ def parse_trace(pattern, flags):
     finally:
         _parser._parse_sub = parse_sub
         _parser.SubPattern.__setitem__ = setitem
-    return deepest, counts, parsed
+        unicodedata.lookup = lookup
+    return deepest, counts, looked_up, parsed
 
 
 def stop_is_expected(pattern, flags, reason, theirs):
     if "FutureWarning" in reason:
         return theirs == ("warning", "FutureWarning")
-    if "unicodedata" in reason:
-        return "\\N{" in pattern
     if "re.DEBUG" in reason:
         return flags & 128 != 0
-    deepest, counts, parsed = parse_trace(pattern, flags)
+    deepest, counts, looked_up, parsed = parse_trace(pattern, flags)
+    if "unicodedata" in reason:
+        return looked_up
     if "nested groups" in reason:
         return deepest >= 200
     if "repetition number" in reason:
@@ -167,6 +178,8 @@ FIXED = [
     r"\N{}",
     r"\N{LATIN SMALL LETTER A}",
     r"[\N{LATIN SMALL LETTER A}]",
+    r"\\N{x}",
+    r"[\\N{x}]",
     # The widths of a look-behind.
     r"(?<!(?:a{100000}){30000})",
     r"(?<!(?:a{100000}){50000})",
