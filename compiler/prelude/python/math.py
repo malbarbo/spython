@@ -58,7 +58,18 @@ def factorial(n: int) -> int:
 
 
 # The powers 2, 4, 16, ..., 2**512, whose exponents halve from the last one.
-POWERS = [2.0, 4.0, 16.0, 256.0, 65536.0, 2.0**32, 2.0**64, 2.0**128, 2.0**256, 2.0**512]
+POWERS = [
+    2.0,
+    4.0,
+    16.0,
+    256.0,
+    65536.0,
+    2.0**32,
+    2.0**64,
+    2.0**128,
+    2.0**256,
+    2.0**512,
+]
 
 
 def frexp(x: float) -> tuple[float, int]:
