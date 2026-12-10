@@ -52,6 +52,7 @@ mod probes;
 mod protocols;
 mod raise;
 mod raise_from;
+mod re_compile;
 mod recursion;
 mod repr;
 mod set;

@@ -50,6 +50,17 @@ def i64_shr_u(x: I64, k: I64) -> I64:
 def i64_rotl(x: I64, k: I64) -> I64:
     """`x` rotated left by `k` bits, for a `k` from 0 to 63."""
 
+class I32:
+    """An integer of 32 bits, which only the prelude holds. Its operators are the instructions of
+    WASM, which wrap around the width."""
+
+    def __or__(self, other: I32, /) -> I32: ...
+    def __lshift__(self, other: I32, /) -> I32: ...
+
+def i32(n: int) -> I32:
+    """`n` as an `I32`. A literal goes from -2^31 to 2^32 - 1, and one above 2^31 - 1 wraps to a
+    negative value."""
+
 def hash_of[T](x: T) -> I64:
     """The `hash` of `x`, as CPython gives it with `PYTHONHASHSEED=0`."""
 
