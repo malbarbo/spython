@@ -248,6 +248,28 @@ fn python_command(file: &Path) -> Command {
     command
 }
 
+/// Runs the script `tests/re/<script>` in CPython over the Python of the
+/// prelude, with a directory of its own for the test `name`, and asserts
+/// that the script passes.
+fn re_script_passes(name: &str, script: &str) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let work = path(name, "dir");
+    std::fs::create_dir_all(&work).expect("the directory of the package");
+    let mut command = cpython_command();
+    command
+        .arg("-I")
+        .arg(dir.join("tests/re").join(script))
+        .arg(dir.join("prelude/python"))
+        .arg(&work);
+    let output = python_output(command);
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 /// A command that runs the python3 on the `PATH`, or the one that `PYTHON`
 /// names, with the key of `hash` fixed, so
 /// the order of a `set` of `str` is the same in each run and in the
