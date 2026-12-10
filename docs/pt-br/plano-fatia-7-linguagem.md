@@ -6552,9 +6552,10 @@ O resto:
   `upper`, como o `_PyUnicode_ToLowercase` faz. Os intrínsecos
   `lower_at` e `upper_at` já dão isso. Os do ASCII ficam em Python.
 - O `iscased`, o `tolower` e o `fixup` seguem como valores de função.
-- O `re.PatternError` vai para o `exceptions.py`, com `msg`, `pattern`,
-  `pos`, `lineno` e `colno`, o `args` só com a mensagem e o texto do
-  CPython, com a linha e a coluna quando o padrão tem mais de uma linha.
+- O `re.PatternError` vai para o `re_constants.py`, como no CPython, com
+  `msg`, `pattern`, `pos`, `lineno` e `colno`, o `args` só com a mensagem
+  e o texto do CPython, com a linha e a coluna quando o padrão tem mais
+  de uma linha.
   O `re.` do nome no traceback entra no 23. O `raise ... from None`, o
   `IndexError` do `\g<nome>` desconhecido, o `OverflowError` e os dois
   `ValueError` do `fix_flags` são os do CPython.
@@ -6573,6 +6574,26 @@ O resto:
   `count` e o `rfind` do `str` já seguem o Unicode 15.1.
 - O cache do 23 guarda 512 padrões e tira o mais antigo, como o
   `_cache` do CPython.
+
+O que a implementação do 21 decidiu:
+
+- O `PatternError` ficou no `re_constants.py`, e não no `exceptions.py`.
+  Lá o `Exception` é a classe do prelude, e o ty só aceita o `raise` de
+  uma classe que desce do `BaseException` do typeshed.
+- O `Tokenizer` dá `""` no fim do padrão, onde o CPython dá `None`, para
+  que o `get` dê sempre um `str`. Nenhum token do padrão é vazio.
+- O `compile` devolve um `Compiled`, com o que o `_sre.compile` recebe:
+  as flags, o `Code`, o número de grupos, o `groupindex` e o
+  `indexgroup`. O `Code` tem o `emit`, que acrescenta um `int` como
+  palavra, e o `__setitem__` também recebe um `int`.
+- O `I32` declara só o `|` e o `<<`, que o `_mk_bitmap` e o
+  `_bytes_to_codes` usam, pela regra do primeiro uso.
+- O teste roda o `compile_codes.py`, em `compiler/tests/re/`, que monta
+  um pacote do prelude com o `intrinsics.py` de lá e compara com o
+  CPython os padrões fixos, 4000 padrões do `patterns.py` com todas as
+  flags, os modelos do `parse_template` e o `unicode_iscased`, o
+  `unicode_tolower` e os do ASCII em todos os code points. Com 100 mil
+  padrões, nenhum diverge.
 
 #### A entrada e saída
 
