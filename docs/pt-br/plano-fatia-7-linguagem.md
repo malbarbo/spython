@@ -6635,6 +6635,12 @@ O que a implementação do 22 decidiu:
   lê os módulos `re_*` em toda compilação, mesmo num programa sem `import
   re`. O passo 23 carrega esses módulos só quando o programa importa o
   `re`.
+- O laço do `_match` escolhe o braço por duas cadeias de `if` e `elif`,
+  uma sobre o `op`, com cerca de 30 braços, e outra sobre o `step`, com
+  cerca de 28. O compilador só emite `br_table` no `Stmt::Switch` e nos
+  geradores. O passo 23 mede no V8, com e sem o `wasm-opt`, se uma cadeia
+  de `==` sobre constantes pequenas pede um `br_table`, e se as constantes
+  do `re_constants` viram constantes ou leituras de global.
 
 #### A entrada e saída
 
