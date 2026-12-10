@@ -6870,19 +6870,22 @@ só aceita um default literal, então o `endpos` do `re.py` tem um literal
 no lugar do `sys.maxsize`.
 
 O `Pattern` compara pelo padrão, pelas flags e pelo código, como o
-`pattern_richcompare`. O `hash` é o do `pattern_hash`, que o teste
-conferiu com o `PYTHONHASHSEED=0`. Ele é o `hash` do texto, xor o
-`_Py_HashBytes` das palavras do código em little-endian, xor as flags,
-xor o tamanho do código, com -1 trocado por -2. O SipHash dos bytes é o
-mesmo do `hash` do `str` no crate `builtins`. Se um intrínseco sobre o
-`Array[I32]` não bastar, o `hash` de um `Pattern` para com o `Limit`.
+`pattern_richcompare`. O `hash` de um `Pattern` para com o `Limit`, e
+com ele um `Pattern` num `set` ou como chave de um `dict`. O CPython dá o
+`pattern_hash`, que o teste conferiu com o `PYTHONHASHSEED=0`. Ele é o
+`hash` do texto, xor o `_Py_HashBytes` das palavras do código em
+little-endian, xor as flags, xor o tamanho do código, com -1 trocado por
+-2. Igualar pede um intrínseco que passe o `Array[I32]` pelo SipHash do
+`hash` do `str`, e fica para quando um programa precisar. O cache do `re`
+não usa esse `hash`, porque a chave dele é o tipo, o texto e as flags.
 
 O `groupindex` fica de fora do stub. O CPython dá um `mappingproxy`, que
 escreve `mappingproxy({'x': 1})` e recusa a escrita, e o prelude não tem
 essa classe. O pygments não o usa. O iterador do `finditer` é um
 `callable_iterator` no CPython, com o `repr` `<callable_iterator object
-at 0x...>`. O `re.py` dá esse nome à classe dele, ou o `repr` e o `type`
-dele param com o `Limit`.
+at 0x...>`. O iterador do `re.py` é uma subclasse de `Iter[Match[T]]`
+cujo `type_name` dá `"callable_iterator"`, como o `list_iterator` do
+`list.py`.
 
 O `sub` e o `subn` recebem um `str | Callable[[Match[str]], str]`. O
 commit confere que o prelude aceita essa união num parâmetro. Se não
