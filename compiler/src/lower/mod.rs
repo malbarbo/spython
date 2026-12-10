@@ -2617,8 +2617,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         // The checker gives `Never` to a name in code that it sees as
         // unreachable, which may still run, so only a call of `assert_never`,
-        // of `exit`, of `quit` or of a function counts. A call of a function
-        // is `Never` when the function returns `Never`.
+        // of `exit`, of `quit`, or of a function or a method that the checker
+        // types `Never` counts.
         let never = |expr: &ast::Expr| {
             let ast::Expr::Call(call) = expr else {
                 return false;
