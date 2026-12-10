@@ -6631,6 +6631,10 @@ O que a implementação do 22 decidiu:
   `ASSERT_NOT` e do `POSSESSIVE_REPEAT`, a ordem dos bytes do
   `BIGCHARSET`, o `RANGE_UNI_IGNORE` e a tabela de overlap, faz o teste
   falhar ou travar.
+- O `prelude::load` carrega todo módulo do prelude, e com isso o checker
+  lê os módulos `re_*` em toda compilação, mesmo num programa sem `import
+  re`. O passo 23 carrega esses módulos só quando o programa importa o
+  `re`.
 
 #### A entrada e saída
 
