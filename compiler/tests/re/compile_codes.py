@@ -13,7 +13,6 @@ import io
 import os
 import random
 import re
-import shutil
 import sys
 import warnings
 from re import _compiler, _parser
@@ -22,24 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import patterns  # noqa: E402
-
-MODULES = ["arrays.py", "re_casefix.py", "re_compiler.py", "re_constants.py", "re_parser.py"]
-
-
-def install(prelude, work):
-    """Writes the package of the prelude into `work`, whose annotations CPython 3.13 does not
-    evaluate."""
-    package = os.path.join(work, "__spython_prelude__")
-    os.makedirs(package, exist_ok=True)
-    with open(os.path.join(package, "__init__.py"), "w") as f:
-        f.write("")
-    for name in MODULES:
-        with open(os.path.join(prelude, name), encoding="utf-8") as f:
-            source = f.read()
-        with open(os.path.join(package, name), "w", encoding="utf-8") as f:
-            f.write("from __future__ import annotations\n" + source)
-    shutil.copy(os.path.join(HERE, "intrinsics.py"), package)
-    sys.path.insert(0, work)
+from prelude import install  # noqa: E402
 
 
 def cpython(pattern, flags):
