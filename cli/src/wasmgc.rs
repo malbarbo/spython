@@ -92,12 +92,12 @@ fn compile_error(error: &compiler::Error) -> SpythonError {
         compiler::Error::Unsupported(compiler::Unsupported {
             path, range, what, ..
         }) => {
-            let source = match compiler::prelude_source(path) {
-                Some(source) => Some(source.to_owned()),
-                None => read_file(Path::new(path)).ok(),
+            let start = usize::from(range.start());
+            let place = match compiler::prelude_source(path) {
+                Some(source) => line_and_column(source, start),
+                None => (read_file(Path::new(path)).ok())
+                    .and_then(|source| line_and_column(&source, start)),
             };
-            let place =
-                source.and_then(|source| line_and_column(&source, usize::from(range.start())));
             match place {
                 Some((line, column)) => other(format!(
                     "{path}:{line}:{column}: the wasmgc backend does not support {what}"
