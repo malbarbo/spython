@@ -882,11 +882,11 @@ def set_like_contains(other: object, x: object) -> bool:
         return other.find_object(x, hash_of(x)) >= 0
     if isinstance(other, FrozenSet):
         return other.body().find_object(x, hash_of(x)) >= 0
-    if not isinstance(other, DictKeys):
-        # A pair of a view of the pairs is a `tuple` of two items, which the prelude cannot take
-        # apart in a value of any type.
-        stop("a comparison of a view of the keys and a view of the pairs of a dict")
-    return other.contains_object(x)
+    if isinstance(other, DictKeys):
+        return other.contains_object(x)
+    # A pair of a view of the pairs is a `tuple` of two items, which the prelude cannot take apart
+    # in a value of any type.
+    stop("a comparison of a view of the keys and a view of the pairs of a dict")
 
 
 def holds_all(view: object, other: object) -> bool:
