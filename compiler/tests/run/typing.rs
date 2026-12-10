@@ -461,6 +461,31 @@ fn assert_never_ends_the_body() {
 }
 
 #[test]
+fn a_call_of_an_object_whose_call_returns_never_ends_the_body() {
+    same_as_cpython(
+        "a_call_of_an_object_whose_call_returns_never_ends_the_body",
+        indoc! {"
+            from typing import NoReturn
+
+
+            class Fail:
+                def __call__(self) -> NoReturn:
+                    raise ValueError('stop')
+
+
+            def f(x: int, fail: Fail) -> int:
+                if x > 0:
+                    return x
+                fail()
+
+
+            print(f(1, Fail()))
+            print(f(0, Fail()))
+        "},
+    );
+}
+
+#[test]
 fn an_overload_of_none_gives_none() {
     same_as_cpython(
         "an_overload_of_none_gives_none",

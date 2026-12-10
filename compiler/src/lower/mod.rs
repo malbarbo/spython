@@ -2606,27 +2606,21 @@ impl<'a, 'db> Lowering<'a, 'db> {
             None => self.body(&def.body)?,
         };
         // The checker gives `Never` to a name in code that it sees as
-        // unreachable, which may still run, so only a call of `assert_never`,
-        // of `exit`, of `quit`, or of a function or a method that the checker
-        // types `Never` counts.
+        // unreachable, which may still run, so a call of `assert_never`, of
+        // `exit` or of `quit` counts there by its name, and any other call
+        // counts when the checker types the call `Never` and not its callee.
         let never = |expr: &ast::Expr| {
             let ast::Expr::Call(call) = expr else {
                 return false;
             };
-            if self
-                .member_of("typing", &call.func)
+            self.member_of("typing", &call.func)
                 .is_some_and(|(_, member)| member == "assert_never")
                 || matches!(
                     self.builtin_name(&call.func).as_deref(),
                     Some("exit" | "quit")
                 )
-            {
-                return true;
-            }
-            matches!(
-                expr_shape(self.model(), &*call.func),
-                Some(Shape::Function(_) | Shape::BoundMethod(..))
-            ) && expr_shape(self.model(), call) == Some(Shape::Never)
+                || expr_shape(self.model(), call) == Some(Shape::Never)
+                    && expr_shape(self.model(), &*call.func) != Some(Shape::Never)
         };
         // An `__exit__` of `None` never keeps an exception of the body from
         // going on.
