@@ -161,15 +161,22 @@ where
 /// own, out of reach of the source's own path, and are not included, so the
 /// checker reads them to resolve names and reports nothing about them.
 fn in_memory_project(source: &str, modules: &[(String, String)]) -> (ProjectDatabase, File) {
-    in_memory_project_at(SystemPath::new(USER_FILE), source, modules)
+    in_memory_project_at(
+        SystemPath::new(USER_FILE),
+        source,
+        modules,
+        Backend::RustPython,
+    )
 }
 /// The [`in_memory_project`] that holds `source` at `file_path`. A path under
 /// [`MODULE_ROOT`] makes `source` one of the modules, so its imports resolve
-/// as they do for the file it stands for, the relative ones included.
+/// as they do for the file it stands for, the relative ones included. The
+/// library has the modules of `backend`.
 fn in_memory_project_at(
     file_path: &SystemPath,
     source: &str,
     modules: &[(String, String)],
+    backend: Backend,
 ) -> (ProjectDatabase, File) {
     let cwd = SystemPathBuf::from(SOURCE_DIR);
     let system = InMemorySystem::from_memory_fs(MemoryFileSystem::with_current_directory(&cwd));
@@ -188,7 +195,8 @@ fn in_memory_project_at(
             )
             .expect("writing to in-memory filesystem should never fail");
     }
-    let lib_root = spython_lib::write_into(&system, SystemPath::new(LIB_PARENT));
+    let own_re = (modules.iter()).any(|(path, _)| path == "re.py" || path.starts_with("re/"));
+    let lib_root = spython_lib::write_into(&system, SystemPath::new(LIB_PARENT), (backend, own_re));
 
     let mut roots = Vec::new();
     if !modules.is_empty() || file_path.starts_with(MODULE_ROOT) {
@@ -427,7 +435,7 @@ pub fn check_file_doctests(
     }
 
     let (scratch, syn_file, syn_source, syn_map) =
-        synthetic_project(db, file, root, &extraction.snippets);
+        synthetic_project(db, file, root, &extraction.snippets, backend);
 
     let mut raw = annotation_check(&scratch, level, None, backend);
     raw.extend(type_check(&scratch));
@@ -450,12 +458,13 @@ pub fn check_file_doctests(
 /// file of the synthetic source in it, the source and its map.
 ///
 /// `root` is the directory of the main file, which the imports of every
-/// file resolve from.
+/// file resolve from, and `backend` runs the doctests.
 fn synthetic_project(
     db: &ProjectDatabase,
     file: File,
     root: &SystemPath,
     snippets: &[doctests::DoctestSnippet],
+    backend: Backend,
 ) -> (ProjectDatabase, File, String, doctests::SyntheticMap) {
     let source = ruff_db::source::source_text(db, file);
     let module_names: HashSet<&str> = place_table(db, global_scope(db, db.program_file(file)))
@@ -480,8 +489,9 @@ fn synthetic_project(
             &SystemPathBuf::from(format!("{MODULE_ROOT}/{relative}")),
             &syn_source,
             &modules,
+            backend,
         ),
-        None => in_memory_project(&syn_source, &modules),
+        None => in_memory_project_at(SystemPath::new(USER_FILE), &syn_source, &modules, backend),
     };
     (scratch, syn_file, syn_source, syn_map)
 }

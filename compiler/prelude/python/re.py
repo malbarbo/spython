@@ -1,0 +1,382 @@
+"""The module `re`: `re/__init__.py` of CPython 3.13.5 for patterns of `str`, with the `Pattern`
+and the `Match` of `_sre/sre.c` over the engine of `re_engine.py`.
+
+`Pattern` and `Match` take the type of the text as a parameter, whose default is `str`, so that
+`re.Match` alone is `re.Match[str]`. The fields hold `str`s, because the compiler gives a type
+variable of the prelude a uniform value."""
+
+from typing import Literal, overload
+
+from __spython_prelude__.intrinsics import I32, Array, array_get, exact, i32_int, stop
+from __spython_prelude__.re_compiler import Compiled
+from __spython_prelude__.re_compiler import compile as compile_code
+from __spython_prelude__.re_constants import (
+    PatternError,
+    SRE_FLAG_ASCII,
+    SRE_FLAG_DEBUG,
+    SRE_FLAG_DOTALL,
+    SRE_FLAG_IGNORECASE,
+    SRE_FLAG_LOCALE,
+    SRE_FLAG_MULTILINE,
+    SRE_FLAG_UNICODE,
+    SRE_FLAG_VERBOSE,
+)
+from __spython_prelude__.re_engine import State, spans
+from __spython_prelude__.re_engine import match as match_state
+from __spython_prelude__.re_engine import search as search_state
+
+
+def match(pattern: str, string: str, flags: int = 0) -> Match[str] | None:
+    """Try to apply the pattern at the start of the string, returning a Match object, or None if
+    no match was found."""
+    return _compile(pattern, flags).match(string)
+
+
+def fullmatch(pattern: str, string: str, flags: int = 0) -> Match[str] | None:
+    """Try to apply the pattern to all of the string, returning a Match object, or None if no
+    match was found."""
+    return _compile(pattern, flags).fullmatch(string)
+
+
+def search(pattern: str, string: str, flags: int = 0) -> Match[str] | None:
+    """Scan through string looking for a match to the pattern, returning a Match object, or None
+    if no match was found."""
+    return _compile(pattern, flags).search(string)
+
+
+def compile(pattern: str, flags: int = 0) -> Pattern[str]:
+    "Compile a regular expression pattern, returning a Pattern object."
+    return _compile(pattern, flags)
+
+
+# The keys are the text and the flags, without the type of the pattern of CPython, since a pattern
+# is always a `str`.
+_cache: dict[tuple[str, int], Pattern[str]] = {}  # LRU
+_cache2: dict[tuple[str, int], Pattern[str]] = {}  # FIFO
+_MAXCACHE = 512
+_MAXCACHE2 = 256
+
+
+def _compile(pattern: str, flags: int) -> Pattern[str]:
+    # internal: compile pattern
+    key = (pattern, flags)
+    found = _cache2.get(key)
+    if found is not None:
+        return found
+
+    # Item in _cache should be moved to the end if found.
+    p = _cache.pop(key, None)
+    if p is None:
+        p = Pattern(pattern, flags)
+        if len(_cache) >= _MAXCACHE:
+            # Drop the least recently used item.
+            for oldest in _cache:
+                del _cache[oldest]
+                break
+    # Append to the end.
+    _cache[key] = p
+
+    if len(_cache2) >= _MAXCACHE2:
+        # Drop the oldest item.
+        for oldest in _cache2:
+            del _cache2[oldest]
+            break
+    _cache2[key] = p
+    return p
+
+
+def _compiled(pattern: str, flags: int) -> Compiled:
+    """The code of `pattern`. The traceback of CPython has the frames of `_parser.py` and
+    `_compiler.py`, so their error stops the program when nothing catches it."""
+    try:
+        return compile_code(pattern, flags)
+    except PatternError as e:
+        e.parsed = True
+        raise
+
+
+# The names of the flags in the `repr` of a pattern, in the order of `pattern_repr` of `sre.c`.
+_FLAG_NAMES = [
+    ("re.IGNORECASE", SRE_FLAG_IGNORECASE),
+    ("re.LOCALE", SRE_FLAG_LOCALE),
+    ("re.MULTILINE", SRE_FLAG_MULTILINE),
+    ("re.DOTALL", SRE_FLAG_DOTALL),
+    ("re.UNICODE", SRE_FLAG_UNICODE),
+    ("re.VERBOSE", SRE_FLAG_VERBOSE),
+    ("re.DEBUG", SRE_FLAG_DEBUG),
+    ("re.ASCII", SRE_FLAG_ASCII),
+]
+
+
+class Pattern[T: str = str]:
+    """A compiled regular expression, `PatternObject` of `sre.c`. The default of `endpos` is the
+    largest `int` of the prelude, in place of `sys.maxsize`."""
+
+    _pattern: str
+    _flags: int
+    _groups: int
+    _code: Array[I32]
+    _codesize: int
+    _groupindex: dict[str, int]
+    _indexgroup: list[str | None]
+
+    def __init__(self, pattern: str, flags: int) -> None:
+        compiled = _compiled(pattern, flags)
+        self._pattern = pattern
+        self._flags = compiled.flags
+        self._groups = compiled.groups
+        self._code = compiled.code.words
+        self._codesize = len(compiled.code)
+        self._groupindex = compiled.groupindex
+        self._indexgroup = compiled.indexgroup
+
+    def type_name(self) -> str:
+        return "re.Pattern"
+
+    @property
+    def pattern(self) -> str:
+        """The pattern string from which the RE object was compiled."""
+        return self._pattern
+
+    @property
+    def flags(self) -> int:
+        """The regex matching flags."""
+        return self._flags
+
+    @property
+    def groups(self) -> int:
+        """The number of capturing groups in the pattern."""
+        return self._groups
+
+    def match(
+        self, string: str, pos: int = 0, endpos: int = 1073741823
+    ) -> Match[T] | None:
+        """Matches zero or more characters at the beginning of the string."""
+        state = State(self._code, self._groups + 1, string, pos, endpos)
+        if not match_state(state):
+            return None
+        return Match(self, string, state)
+
+    def fullmatch(
+        self, string: str, pos: int = 0, endpos: int = 1073741823
+    ) -> Match[T] | None:
+        """Matches against all of the string."""
+        state = State(self._code, self._groups + 1, string, pos, endpos)
+        state.match_all = True
+        if not match_state(state):
+            return None
+        return Match(self, string, state)
+
+    def search(
+        self, string: str, pos: int = 0, endpos: int = 1073741823
+    ) -> Match[T] | None:
+        """Scan through string looking for a match, and return a corresponding match object
+        instance. Return None if no position in the string matches."""
+        state = State(self._code, self._groups + 1, string, pos, endpos)
+        if not search_state(state):
+            return None
+        return Match(self, string, state)
+
+    def __copy__(self) -> Pattern[T]:
+        return self
+
+    def __deepcopy__(self, memo: object, /) -> Pattern[T]:
+        return self
+
+    def __eq__(self, other: object) -> bool:
+        """`pattern_richcompare`: Returns `True` if `other` is a pattern with the flags, the code
+        and the text of this one, `False` otherwise."""
+        o = exact(self, other)
+        if o is None:
+            return False
+        if self is o:
+            return True
+        if self._flags != o._flags or self._codesize != o._codesize:
+            return False
+        for i in range(self._codesize):
+            if i32_int(array_get(self._code, i)) != i32_int(array_get(o._code, i)):
+                return False
+        return self._pattern == o._pattern
+
+    def __hash__(self) -> int:
+        stop("the hash of a re.Pattern")
+
+    def __repr__(self) -> str:
+        """`pattern_repr`, which leaves out `re.UNICODE` when it is the only flag of the locale,
+        as it is for every pattern of `str` without `re.ASCII`."""
+        flags = self._flags
+        locale = SRE_FLAG_LOCALE | SRE_FLAG_UNICODE | SRE_FLAG_ASCII
+        if flags & locale == SRE_FLAG_UNICODE:
+            flags &= ~SRE_FLAG_UNICODE
+        names: list[str] = []
+        for name, value in _FLAG_NAMES:
+            if flags & value:
+                names.append(name)
+                flags &= ~value
+        if flags:
+            names.append("0x%x" % flags)
+        text = repr(self._pattern)[:200]
+        if names:
+            return "re.compile(" + text + ", " + "|".join(names) + ")"
+        return "re.compile(" + text + ")"
+
+
+class Match[T: str = str]:
+    """The result of a match, `MatchObject` of `sre.c`. `marks` has the start and the end of the
+    match and of each group, -1 for a group without a match."""
+
+    _string: str
+    _re: Pattern[T]
+    _pos: int
+    _endpos: int
+    _lastindex: int
+    _marks: list[int]
+
+    def __init__(self, pattern: Pattern[T], string: str, state: State) -> None:
+        self._string = string
+        self._re = pattern
+        self._pos = state.pos
+        self._endpos = state.endpos
+        self._lastindex = state.lastindex
+        self._marks = spans(state, pattern._groups)
+
+    def type_name(self) -> str:
+        return "re.Match"
+
+    @property
+    def pos(self) -> int:
+        """The index into the string at which the RE engine started looking for a match."""
+        return self._pos
+
+    @property
+    def endpos(self) -> int:
+        """The index into the string beyond which the RE engine will not go."""
+        return self._endpos
+
+    @property
+    def lastindex(self) -> int | None:
+        """The integer index of the last matched capturing group."""
+        if self._lastindex >= 0:
+            return self._lastindex
+        return None
+
+    @property
+    def lastgroup(self) -> str | None:
+        """The name of the last matched capturing group."""
+        if self._lastindex >= 0:
+            return self._re._indexgroup[self._lastindex]
+        return None
+
+    @property
+    def string(self) -> str:
+        """The string passed to match() or search()."""
+        return self._string
+
+    @property
+    def re(self) -> Pattern[T]:
+        """The regular expression object."""
+        return self._re
+
+    @property
+    def regs(self) -> tuple[tuple[int, int], ...]:
+        regs: list[tuple[int, int]] = []
+        for i in range(self._re._groups + 1):
+            regs.append((self._marks[2 * i], self._marks[2 * i + 1]))
+        return tuple(regs)
+
+    def _index(self, group: int | str) -> int:
+        """`match_getindex`: The number of `group`, which raises `IndexError` for a group that
+        the pattern does not have."""
+        i = -1
+        if isinstance(group, int):
+            i = group
+        else:
+            found = self._re._groupindex.get(group)
+            if found is not None:
+                i = found
+        if i < 0 or i > self._re._groups:
+            raise IndexError("no such group")
+        return i
+
+    def _slice(self, i: int) -> str | None:
+        """`match_getslice_by_index` with the default `None`."""
+        start = self._marks[2 * i]
+        if start < 0:
+            return None
+        return self._string[start : self._marks[2 * i + 1]]
+
+    @overload
+    def group(self, group: Literal[0] = 0, /) -> str: ...
+    @overload
+    def group(self, group: str | int, /) -> str | None: ...
+    def group(self, group: str | int = 0, /) -> str | None:
+        """Return subgroup(s) of the match by indices or names. For 0 returns the entire
+        match."""
+        return self._slice(self._index(group))
+
+    @overload
+    def __getitem__(self, key: Literal[0], /) -> str: ...
+    @overload
+    def __getitem__(self, key: int | str, /) -> str | None: ...
+    def __getitem__(self, key: int | str, /) -> str | None:
+        """Return self[key]."""
+        return self._slice(self._index(key))
+
+    @overload
+    def groups(self) -> tuple[str | None, ...]: ...
+    @overload
+    def groups[D](self, default: D) -> tuple[str | D, ...]: ...
+    def groups(self, default: object = None) -> tuple[object, ...]:
+        """Return a tuple containing all the subgroups of the match, from 1. The default argument
+        is used for groups that did not participate in the match."""
+        items: list[object] = []
+        for i in range(1, self._re._groups + 1):
+            text = self._slice(i)
+            items.append(default if text is None else text)
+        return tuple(items)
+
+    @overload
+    def groupdict(self) -> dict[str, str | None]: ...
+    @overload
+    def groupdict[D](self, default: D) -> dict[str, str | D]: ...
+    def groupdict(self, default: object = None) -> dict[str, object]:
+        """Return a dictionary containing all the named subgroups of the match, keyed by the
+        subgroup name. The default argument is used for groups that did not participate in the
+        match."""
+        result: dict[str, object] = {}
+        for name, i in self._re._groupindex.items():
+            text = self._slice(i)
+            result[name] = default if text is None else text
+        return result
+
+    def start(self, group: int | str = 0, /) -> int:
+        """Return index of the start of the substring matched by group."""
+        return self._marks[2 * self._index(group)]
+
+    def end(self, group: int | str = 0, /) -> int:
+        """Return index of the end of the substring matched by group."""
+        return self._marks[2 * self._index(group) + 1]
+
+    def span(self, group: int | str = 0, /) -> tuple[int, int]:
+        """For match object m, return the 2-tuple (m.start(group), m.end(group))."""
+        i = self._index(group)
+        return (self._marks[2 * i], self._marks[2 * i + 1])
+
+    def __copy__(self) -> Match[T]:
+        return self
+
+    def __deepcopy__(self, memo: object, /) -> Match[T]:
+        return self
+
+    def __repr__(self) -> str:
+        """`match_repr`, which cuts the `repr` of the match at 50 characters."""
+        whole = self._string[self._marks[0] : self._marks[1]]
+        return (
+            "<re.Match object; span=("
+            + str(self._marks[0])
+            + ", "
+            + str(self._marks[1])
+            + "), match="
+            + repr(whole)[:50]
+            + ">"
+        )

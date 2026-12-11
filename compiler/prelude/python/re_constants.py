@@ -10,8 +10,10 @@ MAXGROUPS = 1073741823
 
 class PatternError(Exception):
     """The error of a regular expression. `msg` is the message without the place, which the text
-    adds when the error has a pattern and a position."""
+    adds when the error has a pattern and a position. `parsed` tells that the error left the parser
+    or the compiler, whose frames are in the traceback of CPython."""
 
+    parsed: bool
     msg: str
     pattern: str | None
     pos: int | None
@@ -21,6 +23,7 @@ class PatternError(Exception):
     def __init__(
         self, msg: str, pattern: str | None = None, pos: int | None = None
     ) -> None:
+        self.parsed = False
         self.msg = msg
         self.pattern = pattern
         self.pos = pos
@@ -33,7 +36,14 @@ class PatternError(Exception):
         else:
             self.lineno = None
             self.colno = None
-        super().__init__(msg)
+        # What `BaseException.__init__` does, which the prelude does not call with `super()`.
+        self.args = (msg,)
+
+    def type_name(self) -> str:
+        return "re.PatternError"
+
+    def __spython_stops__(self) -> bool:
+        return self.parsed
 
 
 # The codes of the operations.

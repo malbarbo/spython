@@ -18,6 +18,8 @@ use ruff_notebook::{Notebook, NotebookError};
 use std::any::Any;
 use std::sync::Arc;
 
+use crate::Backend;
+
 /// The synthetic mount point under which the embedded spython lib lives.
 /// Chosen so it can never collide with a real user path: on every supported
 /// host, a path under `__spython_embedded__` (relative to the OS cache dir)
@@ -44,9 +46,10 @@ struct Inner {
 
 impl OverlaySystem {
     /// Build an overlay rooted at `cwd` with the embedded spython lib mounted
-    /// at a synthetic path. Returns `(system, lib_root)`; pass `lib_root` to
-    /// ty's `extra-paths`.
-    pub fn new(cwd: &SystemPath) -> (Self, SystemPathBuf) {
+    /// at a synthetic path, with the modules of `backend` and `own_re`, as
+    /// [`crate::spython_lib::modules`] gives them. Returns `(system,
+    /// lib_root)`; pass `lib_root` to ty's `extra-paths`.
+    pub fn new(cwd: &SystemPath, (backend, own_re): (Backend, bool)) -> (Self, SystemPathBuf) {
         let os = OsSystem::new(cwd);
         let lib_root = synthetic_lib_root();
         let mem = MemoryFileSystem::new();
@@ -60,6 +63,9 @@ impl OverlaySystem {
             for (name, content) in files {
                 let _ = mem.write_file(pkg_dir.join(name), content);
             }
+        }
+        for (name, content) in crate::spython_lib::modules(backend, own_re) {
+            let _ = mem.write_file(lib_root.join(name), content);
         }
         let system = Self {
             inner: Arc::new(Inner {

@@ -55,16 +55,23 @@ class Builtins:
         self.by_name = Dict()
 
     def of(self, name: str) -> Type:
+        """The object of the class `name`. A name with a dot, as `re.Pattern`, is the `tp_name` of
+        a class of C, which has the module before the dot."""
         found = self.by_name.get(name)
         if found is not None:
             return found
         id = -2 - len(self.by_name)
         module = "builtins"
-        if name == "EnumType":
+        short = name
+        dot = name.rfind(".")
+        if dot >= 0:
+            module = name[:dot]
+            short = name[dot + 1 :]
+        elif name == "EnumType":
             module = "enum"
         elif name == "_TypedDictMeta":
             module = "typing"
-        made = Type(name, module, id, id)
+        made = Type(short, module, id, id)
         self.by_name[name] = made
         return made
 

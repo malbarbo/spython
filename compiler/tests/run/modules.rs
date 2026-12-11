@@ -66,6 +66,39 @@ fn a_module_gives_a_name_that_it_imports_from_the_library() {
     );
 }
 
+/// CPython evaluates the annotation of a parameter, of a return, of a
+/// global and of a class attribute.
+#[test]
+fn an_annotation_reads_a_class_of_re_through_a_module() {
+    same_as_cpython_files(
+        "re_through_module",
+        &[
+            (
+                "main.py",
+                indoc! {"
+                    import a
+                    import re
+
+                    m: a.re.Match[str] | None = a.PAT.match('xxy')
+
+
+                    def f(x: a.re.Match[str] | None, y: re.Match | None) -> a.re.Pattern[str]:
+                        print(x, y)
+                        return a.PAT
+
+
+                    class C:
+                        p: a.re.Pattern[str] = a.PAT
+
+
+                    print(m, f(a.PAT.match('x'), None), C.p)
+                "},
+            ),
+            ("a.py", "import re\n\nPAT = re.compile('x+')\n"),
+        ],
+    );
+}
+
 #[test]
 fn a_module_that_runs_still_lacks_a_name_that_it_imports_after() {
     for (i, read) in ["import m\nprint(m.pi)", "from m import pi"]

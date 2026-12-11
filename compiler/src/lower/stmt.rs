@@ -21,7 +21,7 @@ use crate::ir::{ArithOp, Binding, ClassId, CmpOp, Expr, FuncId, Place, Rep, Site
 
 /// The modules that a program may import. No import runs code in the
 /// compiled program.
-const MODULES: [&str; 4] = ["math", "enum", "dataclasses", "typing"];
+const MODULES: [&str; 5] = ["math", "enum", "dataclasses", "typing", "re"];
 
 /// Returns `true` if `module` is a module of the library that a program may
 /// import, `false` otherwise.

@@ -1,0 +1,209 @@
+//! The module `re` of the prelude, as a program sees it.
+
+use std::path::Path;
+use std::process::Output;
+
+use indoc::indoc;
+
+use super::{assert_same, compile_file, cpython_command, path, python, python_output, run_module};
+
+/// Runs `source` as the file of the test `name`, which the checker reads
+/// with the library of the wasmgc backend.
+fn run(name: &str, source: &str) -> Output {
+    let file = path(name, "py");
+    std::fs::write(&file, source).expect("the program written to disk");
+    let module = compile_file(&file).expect("the program to compile");
+    run_module(name, &module)
+}
+
+/// Asserts that [`run`] gives what CPython gives.
+fn same_as_cpython(name: &str, source: &str) {
+    let ours = run(name, source);
+    assert_same(&ours, &python(&path(name, "py")));
+}
+
+#[test]
+fn a_match_has_the_groups_and_the_places_of_cpython() {
+    same_as_cpython(
+        "re_match_object",
+        indoc! {r#"
+            import re
+
+            p = re.compile(r'(?P<first>\w+) (?P<last>\w+)(!)?')
+            m = p.match('Isaac Newton, physicist')
+            print(type(p), type(m))
+            print(m)
+            if m is not None:
+                print(m.group(), m.group(1), m.group('last'), m.group(3))
+                print(m[0], m['first'], m[3], m.group(True))
+                print(m.groups(), m.groups('-'), m.groupdict(), m.groupdict(0))
+                print(m.start(), m.end(), m.span(), m.start(2), m.end('last'), m.span(3))
+                print(m.pos, m.endpos, m.lastindex, m.lastgroup, m.string, m.re is p)
+                print(m.regs)
+                try:
+                    m.group(4)
+                except IndexError as e:
+                    print('IndexError', e)
+                try:
+                    m.start('nope')
+                except IndexError as e:
+                    print('IndexError', e)
+            x = re.match('(a)|(b)', 'b')
+            if x is not None:
+                print(x.lastindex, x.groups(), x.span(1), x.regs)
+        "#},
+    );
+}
+
+#[test]
+fn a_pattern_matches_searches_and_writes_as_cpython() {
+    same_as_cpython(
+        "re_pattern_object",
+        indoc! {r#"
+            import re
+
+            p = re.compile(r'(?P<first>\w+) (?P<last>\w+)(!)?')
+            print(repr(p), p.pattern, p.flags, p.groups)
+            print(repr(re.compile('a', 2 | 8)), repr(re.compile('(?i)a')))
+            print(repr(re.compile('a', 256)), repr(re.compile('a', 64 | 16)))
+            print(repr(re.compile('x' * 300)))
+            print(re.search('b+', 'a' + 'b' * 100))
+            print(re.fullmatch('a.c', 'abc'), re.fullmatch('a.c', 'abcd'))
+            print(p.search('  Ada Lovelace', 1, 9))
+            print(p.match('Ada Lovelace', pos=4))
+            print(p.fullmatch('Ada Lovelace', endpos=8))
+            print(re.compile('a') is re.compile('a'), re.compile('a') == re.compile('a'))
+            print(re.compile('a') == re.compile('b'), re.compile('a') == re.compile('a', 2))
+            print(re.compile('a') == 'a')
+        "#},
+    );
+}
+
+#[test]
+fn the_cache_keeps_the_patterns_that_cpython_keeps() {
+    same_as_cpython(
+        "re_cache",
+        indoc! {r#"
+            import re
+
+            first = re.compile('p0')
+            for i in range(600):
+                re.compile('p' + str(i))
+            print(re.compile('p0') is first, re.compile('p599') is re.compile('p599'))
+            kept = re.compile('k')
+            for i in range(300):
+                re.compile('q' + str(i))
+            print(re.compile('k') is kept)
+        "#},
+    );
+}
+
+#[test]
+fn a_caught_error_of_a_pattern_has_the_text_of_cpython() {
+    same_as_cpython(
+        "re_caught_error",
+        indoc! {r#"
+            import re
+
+            for pattern in ['(', 'a)b', '[a', 'a**', '(?P<1>x)', 'x{2,1}', '\\']:
+                try:
+                    re.compile(pattern)
+                except Exception as e:
+                    print(type(e).__name__, e)
+            try:
+                re.compile('(')
+            except Exception as e:
+                print(type(e), type(e).__module__, repr(e))
+        "#},
+    );
+}
+
+#[test]
+fn an_error_of_a_pattern_that_nothing_catches_stops_the_program() {
+    for (name, source) in [
+        (
+            "re_uncaught_error",
+            indoc! {r#"
+                import re
+
+                print('before')
+                re.compile('a)b')
+            "#},
+        ),
+        (
+            "re_error_in_a_chain",
+            indoc! {r#"
+                import re
+
+                print('before')
+                try:
+                    re.compile('(')
+                except Exception:
+                    raise ValueError('outer')
+            "#},
+        ),
+    ] {
+        let output = run(name, source);
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "before\n",
+            "stdout"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.ends_with("spython: an exception of the parser of re that nothing caught\n"),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
+fn the_hash_of_a_pattern_stops_the_program() {
+    let output = run(
+        "re_pattern_hash",
+        indoc! {r#"
+            import re
+
+            print('before')
+            print(hash(re.compile('a')))
+        "#},
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "before\n",
+        "stdout"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.ends_with("spython: the hash of a re.Pattern\n"),
+        "{stderr}"
+    );
+}
+
+/// The program of `tests/re/fuzz_program.py` with 300 patterns, or with the
+/// count that `RE_PROGRAM_PATTERNS` gives.
+#[test]
+fn the_compiled_engine_matches_random_patterns_as_cpython() {
+    let name = "re_fuzz_program";
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let program = path(name, "py");
+    let work = path(name, "dir");
+    std::fs::create_dir_all(&work).expect("the directory of the package");
+    let count = std::env::var("RE_PROGRAM_PATTERNS").unwrap_or_else(|_| "300".to_owned());
+    let mut command = cpython_command();
+    command
+        .arg("-I")
+        .arg(dir.join("tests/re/fuzz_program.py"))
+        .arg(dir.join("prelude/python"))
+        .arg(&work)
+        .arg(&program)
+        .arg(count);
+    let output = python_output(command);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let module = compile_file(&program).expect("the program to compile");
+    assert_same(&run_module(name, &module), &python(&program));
+}

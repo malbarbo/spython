@@ -583,6 +583,11 @@ impl<'a> Lowering<'a, '_> {
                 Some((read, module, member)) if module == "dataclasses" => {
                     self.dataclasses_call(call, read, &member)
                 }
+                Some((read, module, member)) if module == "re" => {
+                    let unit = self.prelude_unit("re").expect("the re of the prelude");
+                    let value = self.bound_call(call, (unit, &member), None)?;
+                    self.after_member(read, value)
+                }
                 _ => self.call(call),
             },
         }

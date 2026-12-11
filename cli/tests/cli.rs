@@ -317,17 +317,41 @@ fn the_wasmgc_backend_runs_the_doctests_of_a_file() {
     }
 }
 
-/// The check of the wasmgc backend lets `re` through, and the check of the
-/// interpreter turns it down.
+/// The wasmgc backend runs `re`, in a program and in its doctests, and the
+/// check of the interpreter turns it down.
 #[test]
-fn the_wasmgc_backend_checks_an_import_of_re() {
-    let files = [("main.py", "import re\n"), ("other.py", "import os\n")];
+fn the_wasmgc_backend_runs_an_import_of_re() {
+    let main = indoc! {r#"
+        import re
+
+
+        def inicio(s: str) -> int:
+            """
+            >>> inicio('  ab')
+            2
+            >>> print(re.match('a+', 'aab'))
+            <re.Match object; span=(0, 2), match='aa'>
+            """
+            m = re.search('[a-z]', s)
+            if m is None:
+                return -1
+            return m.start()
+
+
+        print(inicio('12'), re.fullmatch('a.c', 'abc'))
+    "#};
+    let files = [("main.py", main), ("other.py", "import os\n")];
     let dir = new_dir_with("wasmgc_re", &files);
-    let (_, err, success) = run_spython_native(&["--backend=wasmgc", "main.py"], dir.path());
-    assert!(!success);
-    assert_eq!(
-        err,
-        "spython: main.py:1:8: the wasmgc backend does not support an import of this module\n"
+    let (out, err, success) = run_spython_native(&["--backend=wasmgc", "main.py"], dir.path());
+    assert!(success, "{err}");
+    assert_eq!(out, "-1 <re.Match object; span=(0, 3), match='abc'>\n");
+    let (out, err, success) =
+        run_spython_native(&["test", "--backend=wasmgc", "main.py"], dir.path());
+    assert!(success, "{err}");
+    assert_eq!(out, "-1 <re.Match object; span=(0, 3), match='abc'>\n");
+    assert!(
+        err.ends_with("2 tests, 2 successes, 0 failures and 0 errors.\n"),
+        "{err}"
     );
     for args in [["main.py"].as_slice(), ["check", "main.py"].as_slice()] {
         let (_, err, success) = run_spython_native(args, dir.path());

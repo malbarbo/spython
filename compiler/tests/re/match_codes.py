@@ -239,4 +239,5 @@ def main():
     sys.exit(1 if failures or len(skipped) > MAX_SKIPPED * compared else 0)
 
 
-main()
+if __name__ == "__main__":
+    main()

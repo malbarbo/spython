@@ -54,6 +54,7 @@ mod raise;
 mod raise_from;
 mod re_compile;
 mod re_match;
+mod re_module;
 mod recursion;
 mod repr;
 mod set;

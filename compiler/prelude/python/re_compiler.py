@@ -183,7 +183,6 @@ def _emit_width(code: Code, width: float) -> None:
 
 def _compile(code: Code, pattern: list[Item], flags: int) -> None:
     # internal: compile a (sub)pattern
-    emit = code.emit
     iscased: Callable[[int], bool] | None = None
     tolower: Callable[[int], int] | None = None
     fixes: dict[int, tuple[int, ...]] | None = None
@@ -200,102 +199,102 @@ def _compile(code: Code, pattern: list[Item], flags: int) -> None:
         av = item.a
         if op in _LITERAL_CODES:
             if not flags & SRE_FLAG_IGNORECASE:
-                emit(op)
-                emit(av)
+                code.emit(op)
+                code.emit(av)
             elif flags & SRE_FLAG_LOCALE or iscased is None or tolower is None:
-                emit(OP_LOCALE_IGNORE[op])
-                emit(av)
+                code.emit(OP_LOCALE_IGNORE[op])
+                code.emit(av)
             elif not iscased(av):
-                emit(op)
-                emit(av)
+                code.emit(op)
+                code.emit(av)
             else:
                 lo = tolower(av)
                 if fixes is None:  # ascii
-                    emit(OP_IGNORE[op])
-                    emit(lo)
+                    code.emit(OP_IGNORE[op])
+                    code.emit(lo)
                 elif lo not in fixes:
-                    emit(OP_UNICODE_IGNORE[op])
-                    emit(lo)
+                    code.emit(OP_UNICODE_IGNORE[op])
+                    code.emit(lo)
                 else:
-                    emit(IN_UNI_IGNORE)
+                    code.emit(IN_UNI_IGNORE)
                     skip = len(code)
-                    emit(0)
+                    code.emit(0)
                     if op == NOT_LITERAL:
-                        emit(NEGATE)
+                        code.emit(NEGATE)
                     for k in (lo,) + fixes[lo]:
-                        emit(LITERAL)
-                        emit(k)
-                    emit(FAILURE)
+                        code.emit(LITERAL)
+                        code.emit(k)
+                    code.emit(FAILURE)
                     code[skip] = len(code) - skip
         elif op == IN:
             charset, hascased = _optimize_charset(item.items, iscased, tolower, fixes)
             if flags & SRE_FLAG_IGNORECASE and flags & SRE_FLAG_LOCALE:
-                emit(IN_LOC_IGNORE)
+                code.emit(IN_LOC_IGNORE)
             elif not hascased:
-                emit(IN)
+                code.emit(IN)
             elif fixes is None:  # ascii
-                emit(IN_IGNORE)
+                code.emit(IN_IGNORE)
             else:
-                emit(IN_UNI_IGNORE)
+                code.emit(IN_UNI_IGNORE)
             skip = len(code)
-            emit(0)
+            code.emit(0)
             _compile_charset(charset, flags, code)
             code[skip] = len(code) - skip
         elif op == ANY:
             if flags & SRE_FLAG_DOTALL:
-                emit(ANY_ALL)
+                code.emit(ANY_ALL)
             else:
-                emit(ANY)
+                code.emit(ANY)
         elif op in _REPEATING_CODES:
             codes = _REPEATING_CODES[op]
             if _simple(item.sub):
-                emit(codes[2])
+                code.emit(codes[2])
                 skip = len(code)
-                emit(0)
+                code.emit(0)
                 _emit_count(code, item.a)
                 _emit_count(code, item.b)
                 _compile(code, item.sub.data, flags)
-                emit(SUCCESS)
+                code.emit(SUCCESS)
                 code[skip] = len(code) - skip
             else:
-                emit(codes[0])
+                code.emit(codes[0])
                 skip = len(code)
-                emit(0)
+                code.emit(0)
                 _emit_count(code, item.a)
                 _emit_count(code, item.b)
                 _compile(code, item.sub.data, flags)
                 code[skip] = len(code) - skip
-                emit(codes[1])
+                code.emit(codes[1])
         elif op == SUBPATTERN:
             group = item.a
             if group != -1:
-                emit(MARK)
-                emit((group - 1) * 2)
+                code.emit(MARK)
+                code.emit((group - 1) * 2)
             # _compile_info(code, p, _combine_flags(flags, add_flags, del_flags))
             _compile(code, item.sub.data, _combine_flags(flags, item.b, item.c))
             if group != -1:
-                emit(MARK)
-                emit((group - 1) * 2 + 1)
+                code.emit(MARK)
+                code.emit((group - 1) * 2 + 1)
         elif op == ATOMIC_GROUP:
             # Atomic Groups are handled by starting with an Atomic
             # Group op code, then putting in the atomic group pattern
             # and finally a success op code to tell any repeat
             # operations within the Atomic Group to stop eating and
             # pop their stack if they reach it
-            emit(ATOMIC_GROUP)
+            code.emit(ATOMIC_GROUP)
             skip = len(code)
-            emit(0)
+            code.emit(0)
             _compile(code, item.sub.data, flags)
-            emit(SUCCESS)
+            code.emit(SUCCESS)
             code[skip] = len(code) - skip
         elif op in _SUCCESS_CODES:
-            emit(op)
+            code.emit(op)
         elif op in _ASSERT_CODES:
-            emit(op)
+            code.emit(op)
             skip = len(code)
-            emit(0)
+            code.emit(0)
             if av >= 0:
-                emit(0)  # look ahead
+                code.emit(0)  # look ahead
             else:
                 lo, hi = item.sub.getwidth()
                 if lo > MAXCODE:
@@ -304,59 +303,59 @@ def _compile(code: Code, pattern: list[Item], flags: int) -> None:
                     raise PatternError("look-behind requires fixed-width pattern")
                 _emit_width(code, lo)  # look behind
             _compile(code, item.sub.data, flags)
-            emit(SUCCESS)
+            code.emit(SUCCESS)
             code[skip] = len(code) - skip
         elif op == AT:
-            emit(op)
+            code.emit(op)
             if flags & SRE_FLAG_MULTILINE:
                 av = AT_MULTILINE.get(av, av)
             if flags & SRE_FLAG_LOCALE:
                 av = AT_LOCALE.get(av, av)
             elif flags & SRE_FLAG_UNICODE:
                 av = AT_UNICODE.get(av, av)
-            emit(av)
+            code.emit(av)
         elif op == BRANCH:
-            emit(op)
+            code.emit(op)
             tail: list[int] = []
             for sub in item.subs:
                 skip = len(code)
-                emit(0)
+                code.emit(0)
                 # _compile_info(code, av, flags)
                 _compile(code, sub.data, flags)
-                emit(JUMP)
+                code.emit(JUMP)
                 tail.append(len(code))
-                emit(0)
+                code.emit(0)
                 code[skip] = len(code) - skip
-            emit(FAILURE)  # end of branch
+            code.emit(FAILURE)  # end of branch
             for t in tail:
                 code[t] = len(code) - t
         elif op == CATEGORY:
-            emit(op)
+            code.emit(op)
             if flags & SRE_FLAG_LOCALE:
                 av = CH_LOCALE[av]
             elif flags & SRE_FLAG_UNICODE:
                 av = CH_UNICODE[av]
-            emit(av)
+            code.emit(av)
         elif op == GROUPREF:
             if not flags & SRE_FLAG_IGNORECASE:
-                emit(op)
+                code.emit(op)
             elif flags & SRE_FLAG_LOCALE:
-                emit(GROUPREF_LOC_IGNORE)
+                code.emit(GROUPREF_LOC_IGNORE)
             elif fixes is None:  # ascii
-                emit(GROUPREF_IGNORE)
+                code.emit(GROUPREF_IGNORE)
             else:
-                emit(GROUPREF_UNI_IGNORE)
-            emit(av - 1)
+                code.emit(GROUPREF_UNI_IGNORE)
+            code.emit(av - 1)
         elif op == GROUPREF_EXISTS:
-            emit(op)
-            emit(av - 1)
+            code.emit(op)
+            code.emit(av - 1)
             skipyes = len(code)
-            emit(0)
+            code.emit(0)
             _compile(code, item.subs[0].data, flags)
             if len(item.subs) == 2 and item.subs[1]:
-                emit(JUMP)
+                code.emit(JUMP)
                 skipno = len(code)
-                emit(0)
+                code.emit(0)
                 code[skipyes] = len(code) - skipyes + 1
                 _compile(code, item.subs[1].data, flags)
                 code[skipno] = len(code) - skipno
@@ -368,33 +367,32 @@ def _compile(code: Code, pattern: list[Item], flags: int) -> None:
 
 def _compile_charset(charset: list[Item], flags: int, code: Code) -> None:
     # compile charset subprogram
-    emit = code.emit
     for item in charset:
         op = item.op
-        emit(op)
+        code.emit(op)
         if op == NEGATE:
             pass
         elif op == LITERAL:
-            emit(item.a)
+            code.emit(item.a)
         elif op == RANGE or op == RANGE_UNI_IGNORE:
-            emit(item.a)
-            emit(item.b)
+            code.emit(item.a)
+            code.emit(item.b)
         elif op == CHARSET:
             _mk_bitmap(code, item.bits)
         elif op == BIGCHARSET:
-            emit(len(item.bits) // 256)
+            code.emit(len(item.bits) // 256)
             _bytes_to_codes(code, item.blocks)
             _mk_bitmap(code, item.bits)
         elif op == CATEGORY:
             if flags & SRE_FLAG_LOCALE:
-                emit(CH_LOCALE[item.a])
+                code.emit(CH_LOCALE[item.a])
             elif flags & SRE_FLAG_UNICODE:
-                emit(CH_UNICODE[item.a])
+                code.emit(CH_UNICODE[item.a])
             else:
-                emit(item.a)
+                code.emit(item.a)
         else:
             stop("an unsupported set operation in a pattern")
-    emit(FAILURE)
+    code.emit(FAILURE)
 
 
 def _optimize_charset(
@@ -716,14 +714,13 @@ def _compile_info(code: Code, pattern: SubPattern, flags: int) -> None:
     # internal: compile an info block.  in the current version,
     # this contains min/max pattern width, and an optional literal
     # prefix or a character map
-    emit = code.emit
     lo, hi = pattern.getwidth()
     if hi > MAXCODE:
         hi = MAXCODE
     if lo == 0:
-        emit(INFO)
-        emit(4)
-        emit(0)
+        code.emit(INFO)
+        code.emit(4)
+        code.emit(0)
         _emit_width(code, lo)
         _emit_width(code, hi)
         return
@@ -739,9 +736,9 @@ def _compile_info(code: Code, pattern: SubPattern, flags: int) -> None:
         if not prefix:
             charset = _get_charset_prefix(pattern, flags)
     # add an info block
-    emit(INFO)
+    code.emit(INFO)
     skip = len(code)
-    emit(0)
+    code.emit(0)
     # literal flag
     mask = 0
     if prefix:
@@ -750,7 +747,7 @@ def _compile_info(code: Code, pattern: SubPattern, flags: int) -> None:
             mask = mask | SRE_INFO_LITERAL
     elif charset:
         mask = mask | SRE_INFO_CHARSET
-    emit(mask)
+    code.emit(mask)
     # pattern length
     if lo < MAXCODE:
         _emit_width(code, lo)
@@ -759,15 +756,15 @@ def _compile_info(code: Code, pattern: SubPattern, flags: int) -> None:
     _emit_width(code, hi)
     # add literal prefix
     if prefix:
-        emit(len(prefix))  # length
+        code.emit(len(prefix))  # length
         if prefix_skip is None:
             prefix_skip = len(prefix)
-        emit(prefix_skip)  # skip
+        code.emit(prefix_skip)  # skip
         for c in prefix:
-            emit(c)
+            code.emit(c)
         # generate overlap table
         for c in _generate_overlap_table(prefix):
-            emit(c)
+            code.emit(c)
     elif charset:
         charset, _ = _optimize_charset(charset)
         _compile_charset(charset, flags, code)

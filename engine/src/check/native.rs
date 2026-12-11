@@ -75,7 +75,7 @@ pub fn check_file_keeping_db(
     // makes `spython test dir/main.py` disagree with `cd dir` for no reason
     // the student can see.
     let root = abs_sys.parent().unwrap_or(&abs_sys).to_path_buf();
-    let mut db = build_db(root.as_std_path())?;
+    let mut db = build_db(root.as_std_path(), backend)?;
     let main_file =
         system_path_to_file(&db, &abs_sys).map_err(|e| SpythonError::Database(e.to_string()))?;
 
@@ -126,12 +126,13 @@ pub fn check_file_keeping_db(
     })
 }
 
-/// Build a ty ProjectDatabase for the given file.
-fn build_db(cwd: &Path) -> Result<ProjectDatabase, SpythonError> {
+/// Build a ty ProjectDatabase for a program of `backend` in `cwd`.
+fn build_db(cwd: &Path, backend: Backend) -> Result<ProjectDatabase, SpythonError> {
     let cwd_sys = SystemPathBuf::from_path_buf(cwd.to_path_buf())
         .map_err(|path| SpythonError::NonUtf8Path { path })?;
 
-    let (system, lib_root) = overlay::OverlaySystem::new(&cwd_sys);
+    let own_re = cwd.join("re.py").exists() || cwd.join("re").exists();
+    let (system, lib_root) = overlay::OverlaySystem::new(&cwd_sys, (backend, own_re));
     project_database(cwd_sys.clone(), vec![cwd_sys], vec![lib_root], system)
         .map_err(SpythonError::Database)
 }

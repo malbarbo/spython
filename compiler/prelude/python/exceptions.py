@@ -5,7 +5,13 @@ program with the usual traceback, `SyntaxError` and the classes that derive from
 the place of the error, and the three errors of Unicode take five arguments."""
 
 from __spython_prelude__.format import default_repr
-from __spython_prelude__.intrinsics import arg_str, identity, traceback_name, type_name
+from __spython_prelude__.intrinsics import (
+    arg_str,
+    identity,
+    stop,
+    traceback_name,
+    type_name,
+)
 
 
 class Raisable:
@@ -26,10 +32,17 @@ class Raisable:
         return arg_str(self.args)
 
     def __repr__(self) -> str:
+        """`BaseException_repr`, which writes the name of the class without its module."""
         name = type_name(self)
+        name = name[name.rfind(".") + 1 :]
         if len(self.args) == 1:
             return name + "(" + repr(self.args[0]) + ")"
         return name + repr(self.args)
+
+    def __spython_stops__(self) -> bool:
+        """Returns `True` if the exception stops the program when nothing catches it, since
+        spython cannot write its traceback, `False` otherwise."""
+        return False
 
 
 class BaseException(Raisable):
@@ -313,6 +326,8 @@ def last_line(e: Raisable) -> str:
     """The last line of the traceback of `e`, which is the name of its class alone when its text
     is empty. A `str` that raises gives the text of `_safe_string` of CPython, and an exception
     of `spython`, which no `except` catches, goes on."""
+    if e.__spython_stops__():
+        stop("an exception of the parser of re that nothing caught")
     name = traceback_name(e)
     try:
         text = str(e)

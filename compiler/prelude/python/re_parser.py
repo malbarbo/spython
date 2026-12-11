@@ -120,7 +120,9 @@ class Item:
         return self.items == o.items and self.bits == o.bits and self.blocks == o.blocks
 
     def __hash__(self) -> int:
-        return hash((self.op, self.a, self.b, self.c))
+        """A hash that agrees with `__eq__`. The `hash` of a tuple does not fit in an `int`, and
+        `_uniq` keeps the order of the items whatever their hash."""
+        return self.op ^ self.a ^ self.b ^ self.c
 
 
 def _repeat(op: int, min: int, max: int, item: SubPattern) -> Item:
@@ -756,14 +758,8 @@ def _parse(
                     continue
 
                 min, max = 0, MAXREPEAT
-                lo = hi = ""
-                while source.next in DIGITS:
-                    lo += source.get()
-                if source.match(","):
-                    while source.next in DIGITS:
-                        hi += source.get()
-                else:
-                    hi = lo
+                lo = _digits(source)
+                hi = _digits(source) if source.match(",") else lo
                 if not source.match("}"):
                     subpattern.append(Item(LITERAL, ord(this)))
                     source.seek(here)
@@ -782,7 +778,7 @@ def _parse(
             else:
                 stop("an unsupported quantifier")
             # figure out which item to repeat
-            if not subpattern or subpattern.data[-1].op == AT:
+            if not subpattern or subpattern[-1].op == AT:
                 raise source.error(
                     "nothing to repeat", source.tell() - here + len(this)
                 )
@@ -872,7 +868,7 @@ def _parse(
                                 "unknown extension ?<" + char, len(char) + 2
                             )
                         dir = -1  # lookbehind
-                        lookbehindgroups = state.lookbehindgroups
+                        lookbehindgroups = _lookbehindgroups(state)
                         if lookbehindgroups is None:
                             state.lookbehindgroups = state.groups
                     p = _parse_sub(source, state, verbose, nested + 1)
@@ -959,7 +955,7 @@ def _parse(
                     raise source.error(err.msg, len(name or "") + 1) from None
             else:
                 group = -1
-            sub_verbose = (verbose or add_flags & SRE_FLAG_VERBOSE != 0) and not (
+            sub_verbose: bool = (verbose or add_flags & SRE_FLAG_VERBOSE != 0) and not (
                 del_flags & SRE_FLAG_VERBOSE
             )
             p = _parse_sub(source, state, sub_verbose, nested + 1)
@@ -991,6 +987,22 @@ def _parse(
                 subpattern.data[i : i + 1] = item.sub.data
 
     return subpattern
+
+
+def _lookbehindgroups(state: State) -> int | None:
+    """The `lookbehindgroups` of `state`, for `_parse`. A read in the loop of `_parse` would have
+    the type `int | None | Unknown`, because the checker does not find the type of the places that
+    the loop assigns."""
+    return state.lookbehindgroups
+
+
+def _digits(source: Tokenizer) -> str:
+    """The digits at the position of `source`, which it skips. A function of its own, because
+    the checker gives up on the type of a string that grows in the loop of `_parse`."""
+    digits = ""
+    while source.next in DIGITS:
+        digits += source.get()
+    return digits
 
 
 def _parse_flags(source: Tokenizer, state: State, char: str) -> tuple[int, int] | None:

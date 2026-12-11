@@ -7,6 +7,8 @@
 
 use ruff_db::system::{SystemPath, SystemPathBuf, WritableSystem};
 
+use crate::Backend;
+
 /// Name of the directory we add to `extra-paths`. Its sole child is `spython/`.
 pub const LIB_DIR: &str = "_spython_lib";
 
@@ -28,9 +30,25 @@ pub fn packages() -> [(&'static str, &'static [(&'static str, &'static str)]); 2
     [("spython", FILES), (prelude::PACKAGE, prelude::FILES)]
 }
 
-/// Write the embedded packages into `system` under `root/_spython_lib/`.
-/// Returns the path to add to `extra-paths` (i.e. `root/_spython_lib`).
-pub fn write_into<S: WritableSystem>(system: &S, root: &SystemPath) -> SystemPathBuf {
+/// Each module that goes in the directory of the library itself, for a
+/// program of `backend`. The stub of `re` gives a program of the wasmgc
+/// backend the `re` of the prelude. A program with its own `re` beside it,
+/// as `own_re` says, imports that one, as in CPython.
+pub fn modules(backend: Backend, own_re: bool) -> &'static [(&'static str, &'static str)] {
+    match backend {
+        Backend::WasmGc if !own_re => &[("re.pyi", include_str!("re.pyi"))],
+        _ => &[],
+    }
+}
+
+/// Write the embedded packages into `system` under `root/_spython_lib/`,
+/// with the [`modules`] of `backend` and `own_re`. Returns the path to add
+/// to `extra-paths` (i.e. `root/_spython_lib`).
+pub fn write_into<S: WritableSystem>(
+    system: &S,
+    root: &SystemPath,
+    (backend, own_re): (Backend, bool),
+) -> SystemPathBuf {
     let lib_root = root.join(LIB_DIR);
     for (package, files) in packages() {
         let pkg_dir = lib_root.join(package);
@@ -38,6 +56,9 @@ pub fn write_into<S: WritableSystem>(system: &S, root: &SystemPath) -> SystemPat
         for (name, content) in files {
             let _ = system.write_file(&pkg_dir.join(name), content);
         }
+    }
+    for (name, content) in modules(backend, own_re) {
+        let _ = system.write_file(&lib_root.join(name), content);
     }
     lib_root
 }

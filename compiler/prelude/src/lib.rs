@@ -26,6 +26,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("operators.py", include_str!("../python/operators.py")),
     ("percent.py", include_str!("../python/percent.py")),
     ("range.py", include_str!("../python/range.py")),
+    ("re.py", include_str!("../python/re.py")),
     ("re_casefix.py", include_str!("../python/re_casefix.py")),
     ("re_compiler.py", include_str!("../python/re_compiler.py")),
     ("re_constants.py", include_str!("../python/re_constants.py")),
