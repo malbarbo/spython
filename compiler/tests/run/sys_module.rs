@@ -76,11 +76,25 @@ fn a_module_imports_only_the_functions_of_wasi_that_it_calls() {
         let file = path(name, "py");
         std::fs::write(&file, source).expect("the program written to disk");
         let module = compile_file(&file).expect("the program to compile");
-        let has = |import: &[u8]| (module.bytes.windows(import.len())).any(|bytes| bytes == import);
-        assert_eq!(has(b"args_get"), args, "{source}");
-        assert_eq!(has(b"args_sizes_get"), args, "{source}");
-        assert_eq!(has(b"fd_read"), stdin, "{source}");
+        let imports = imports(&module.bytes);
+        let has = |name: &str| imports.iter().any(|import| import == name);
+        assert_eq!(has("args_get"), args, "{source}");
+        assert_eq!(has("args_sizes_get"), args, "{source}");
+        assert_eq!(has("fd_read"), stdin, "{source}");
     }
+}
+
+/// The names of the functions that `module` imports.
+fn imports(module: &[u8]) -> Vec<String> {
+    let mut names = Vec::new();
+    for payload in wasmparser::Parser::new(0).parse_all(module) {
+        if let wasmparser::Payload::ImportSection(section) = payload.expect("a valid module") {
+            for import in section.into_imports() {
+                names.push(import.expect("an import").name.to_owned());
+            }
+        }
+    }
+    names
 }
 
 #[test]
