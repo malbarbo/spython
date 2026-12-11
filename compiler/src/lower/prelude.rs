@@ -1523,12 +1523,18 @@ impl<'a, 'db> Lowering<'a, 'db> {
             "builder_done" => arg().map(|builder| *builder),
             "args_bytes" => {
                 let array = self.annotated_array(call)?;
-                self.ask_wasi(|wasi| wasi.args = true);
+                self.wasi.set(Wasi {
+                    args: true,
+                    ..self.wasi.get()
+                });
                 Some(Expr::ArgsBytes(array))
             }
             "read_stdin_bytes" => {
                 let array = self.annotated_array(call)?;
-                self.ask_wasi(|wasi| wasi.stdin = true);
+                self.wasi.set(Wasi {
+                    stdin: true,
+                    ..self.wasi.get()
+                });
                 Some(Expr::ReadStdin {
                     array,
                     site: self.site(call.range()),
@@ -1812,14 +1818,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
             _ => None,
         };
         lowered.ok_or_else(|| unsupported(call, "this call of an intrinsic"))
-    }
-
-    /// Records in [`Program::wasi`](crate::ir::Program::wasi) what `ask`
-    /// sets, a function of WASI that the module calls.
-    fn ask_wasi(&self, ask: impl FnOnce(&mut Wasi)) {
-        let mut wasi = self.wasi.get();
-        ask(&mut wasi);
-        self.wasi.set(wasi);
     }
 
     /// The type of the array of `call`, a call of an intrinsic that gives a
