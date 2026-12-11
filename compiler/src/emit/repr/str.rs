@@ -679,32 +679,8 @@ fn add_from_scratch(m: &mut ModuleState, array: TypeIdx, scratch: i32) -> FuncId
     let ty = m.func_type(&[ValType::I32], &[array.ref_to(false)]);
     let mut f = FuncState::new(1);
     let len = f.param(0);
-    let i = f.local(ValType::I32);
-    let s = f.local(array.ref_to(true));
-    f.ins().local_get(len).array_new_default(array).local_set(s);
-    let exit = f.block(BlockType::Empty);
-    let again = f.loop_(BlockType::Empty);
-    f.ins().local_get(i).local_get(len).i32_ge_u();
-    f.br_if(exit);
-    f.ins()
-        .local_get(s)
-        .local_get(i)
-        .local_get(i)
-        .i32_load8_u(MemArg {
-            offset: u64::try_from(scratch).expect("a positive address"),
-            align: 0,
-            target: MemArgTarget::Memory(0),
-            ordering: None,
-        })
-        .array_set(array)
-        .local_get(i)
-        .i32_const(1)
-        .i32_add()
-        .local_set(i);
-    f.br(again);
-    f.end();
-    f.end();
-    f.ins().local_get(s).ref_as_non_null();
+    f.ins().i32_const(scratch).local_get(len);
+    super::bytes_from_memory(&mut f, array);
     m.add_func(ty, f.finish())
 }
 

@@ -2147,49 +2147,7 @@ impl Reprs {
     /// and pushes a new array of the type `rep`, of `i32` items, with one
     /// of the bytes in each item.
     pub fn bytes_array(&self, f: &mut FuncState, rep: Rep) {
-        let ty = self.array.array_type(array_index(rep));
-        let (address, len, array, i) = (
-            f.temp(ValType::I32),
-            f.temp(ValType::I32),
-            f.temp(ty.ref_to(true)),
-            f.temp(ValType::I32),
-        );
-        f.ins()
-            .local_set(len)
-            .local_set(address)
-            .local_get(len)
-            .array_new_default(ty)
-            .local_set(array)
-            .i32_const(0)
-            .local_set(i);
-        let done = f.block(BlockType::Empty);
-        let again = f.loop_(BlockType::Empty);
-        f.ins().local_get(i).local_get(len).i32_ge_u();
-        f.br_if(done);
-        f.ins()
-            .local_get(array)
-            .local_get(i)
-            .local_get(address)
-            .local_get(i)
-            .i32_add()
-            .i32_load8_u(MemArg {
-                offset: 0,
-                align: 0,
-                target: MemArgTarget::Memory(0),
-                ordering: None,
-            })
-            .array_set(ty)
-            .local_get(i)
-            .i32_const(1)
-            .i32_add()
-            .local_set(i);
-        f.br(again);
-        f.end();
-        f.end();
-        f.ins().local_get(array).ref_as_non_null();
-        for local in [address, len, array, i] {
-            f.free(local);
-        }
+        bytes_from_memory(f, self.array.array_type(array_index(rep)));
     }
 
     /// Pops an array of `rep`, an `int` start and an `int` count, and drops
@@ -2972,5 +2930,53 @@ fn zero(ins: &mut Ins, ty: ValType, str: TypeIdx) {
 fn non_null(f: &mut FuncState, rep: Rep) {
     if rep == Rep::Str {
         f.ins().ref_as_non_null();
+    }
+}
+
+/// Pops the `i32` address and the `i32` length of bytes in the memory, and
+/// pushes a new array of the type `ty`, of `i32` items, with one of the
+/// bytes in each item.
+pub(super) fn bytes_from_memory(f: &mut FuncState, ty: TypeIdx) {
+    let (address, len, array, i) = (
+        f.temp(ValType::I32),
+        f.temp(ValType::I32),
+        f.temp(ty.ref_to(true)),
+        f.temp(ValType::I32),
+    );
+    f.ins()
+        .local_set(len)
+        .local_set(address)
+        .local_get(len)
+        .array_new_default(ty)
+        .local_set(array)
+        .i32_const(0)
+        .local_set(i);
+    let done = f.block(BlockType::Empty);
+    let again = f.loop_(BlockType::Empty);
+    f.ins().local_get(i).local_get(len).i32_ge_u();
+    f.br_if(done);
+    f.ins()
+        .local_get(array)
+        .local_get(i)
+        .local_get(address)
+        .local_get(i)
+        .i32_add()
+        .i32_load8_u(MemArg {
+            offset: 0,
+            align: 0,
+            target: MemArgTarget::Memory(0),
+            ordering: None,
+        })
+        .array_set(ty)
+        .local_get(i)
+        .i32_const(1)
+        .i32_add()
+        .local_set(i);
+    f.br(again);
+    f.end();
+    f.end();
+    f.ins().local_get(array).ref_as_non_null();
+    for local in [address, len, array, i] {
+        f.free(local);
     }
 }
