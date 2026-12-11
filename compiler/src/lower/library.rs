@@ -4,30 +4,62 @@
 use ruff_python_ast as ast;
 
 use super::Lowering;
-use crate::cpython::re::{FRAMES, INIT};
+use crate::cpython::re::{FRAMES, INIT, PARSE_TEMPLATE, PARSER, PATTERN_CALLS};
 use crate::ir::Site;
 
+/// The frame of a function of the prelude that a traceback shows as a
+/// function of the standard library.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct LibraryFrame {
+    /// The site of every instruction of the function.
+    pub site: Site,
+    /// The text of a call in the code of the function, with the site of
+    /// an instruction of the call, whose line has other marks.
+    pub call: Option<(&'static str, Site)>,
+}
+
 impl Lowering<'_, '_> {
-    /// The site of every instruction of `def` when a traceback shows it as
-    /// a function of the standard library, and `None` otherwise.
-    pub(super) fn library_frame(&self, def: &ast::StmtFunctionDef) -> Option<Site> {
-        self.enum_frame(def).or_else(|| self.re_frame(def))
+    /// The frame of `def` when a traceback shows it as a function of the
+    /// standard library, and `None` otherwise.
+    pub(super) fn library_frame(&self, def: &ast::StmtFunctionDef) -> Option<LibraryFrame> {
+        if let Some(site) = self.enum_frame(def) {
+            return Some(LibraryFrame { site, call: None });
+        }
+        self.re_frame(def)
     }
 
-    /// The site of every instruction of `def` when it is a function of
-    /// `re.py` that a traceback shows as a function of `re/__init__.py`,
-    /// and `None` otherwise.
-    fn re_frame(&self, def: &ast::StmtFunctionDef) -> Option<Site> {
+    /// The frame of `def` when it is a function of `re.py` that a traceback
+    /// shows as a function of `re/__init__.py`, or `parse_template` of
+    /// `re_parser.py`, and `None` otherwise.
+    fn re_frame(&self, def: &ast::StmtFunctionDef) -> Option<LibraryFrame> {
         let unit = self.unit.get();
         // A method of `Pattern` may have the name of a function of the module.
         let own = unit.defs.get(def.name.as_str())?;
-        if unit.prelude() != Some("re") || !std::ptr::eq(*own, def) {
+        if !std::ptr::eq(*own, def) {
             return None;
         }
-        let (name, line, code) = FRAMES
-            .iter()
-            .find(|(name, ..)| *name == def.name.as_str())?;
-        Some(self.library_site(INIT, name, *line, code))
+        match unit.prelude()? {
+            "re" => {
+                let (name, line, code) = FRAMES
+                    .iter()
+                    .find(|(name, ..)| *name == def.name.as_str())?;
+                let call = (PATTERN_CALLS.iter())
+                    .find(|(own, ..)| own == name)
+                    .map(|(_, text, code)| (*text, self.library_site(INIT, name, *line, code)));
+                Some(LibraryFrame {
+                    site: self.library_site(INIT, name, *line, code),
+                    call,
+                })
+            }
+            "re_parser" if def.name.as_str() == "parse_template" => {
+                let (line, code) = PARSE_TEMPLATE;
+                Some(LibraryFrame {
+                    site: self.library_site(PARSER, "parse_template", line, code),
+                    call: None,
+                })
+            }
+            _ => None,
+        }
     }
 
     /// The site of the line `line` of the function `name` of the file

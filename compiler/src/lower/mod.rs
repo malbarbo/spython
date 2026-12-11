@@ -76,6 +76,7 @@ use flow::{
     Assigned, Bindings, Declared, always_returns, global_names, has_annotation, is_pattern,
     pattern_elts,
 };
+use library::LibraryFrame;
 use name_error::{RESERVED_PREFIX, Suggestion, unbound_local};
 use special::{Op, Side};
 use yields::qualified_name;
@@ -1263,10 +1264,9 @@ struct Scope {
     /// The name of `cls` in the copy of a `classmethod`, which has no
     /// variable, and the class that it stands for.
     cls: Option<(String, ClassId)>,
-    /// The site of every instruction of a function of the prelude that
-    /// stands for a function of the standard library, whose frame a
-    /// traceback shows.
-    frame: Option<Site>,
+    /// The frame of a function of the prelude that stands for a function
+    /// of the standard library, which a traceback shows.
+    frame: Option<LibraryFrame>,
     /// Whether a `return NotImplemented` of the body gives the singleton,
     /// in a method of an operator that may give it.
     not_implemented: bool,
@@ -3426,11 +3426,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn site(&self, range: TextRange) -> Site {
         if self.in_prelude() {
             self.raises.set(true);
-            let scope = self.scope.borrow();
-            return scope
-                .as_ref()
-                .and_then(|scope| scope.frame)
-                .unwrap_or(Site::NONE);
+            let frame = self.scope.borrow().as_ref().and_then(|scope| scope.frame);
+            return match frame {
+                Some(LibraryFrame {
+                    call: Some((text, site)),
+                    ..
+                }) if &self.source()[range] == text => site,
+                Some(frame) => frame.site,
+                None => Site::NONE,
+            };
         }
         let unit = self.unit.get();
         let range = unit.attr_ranges.get(&range).copied().unwrap_or(range);

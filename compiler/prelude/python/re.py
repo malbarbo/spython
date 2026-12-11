@@ -7,8 +7,8 @@ variable of the prelude a uniform value."""
 
 from enum import IntFlag, global_enum
 
-# The checker of spython takes `Iterator` from `typing` alone.
-from typing import Iterator, Literal, overload  # noqa: UP035
+# The checker of spython takes `Callable` and `Iterator` from `typing` alone.
+from typing import Callable, Iterator, Literal, overload  # noqa: UP035
 
 from __spython_prelude__.intrinsics import (
     I32,
@@ -36,6 +36,7 @@ from __spython_prelude__.re_constants import (
 from __spython_prelude__.re_engine import State, reset, spans
 from __spython_prelude__.re_engine import match as match_state
 from __spython_prelude__.re_engine import search as search_state
+from __spython_prelude__.re_parser import parse_template
 
 
 @global_enum
@@ -104,6 +105,37 @@ def search(
     """Scan through string looking for a match to the pattern, returning a Match object, or None
     if no match was found."""
     return _compile(pattern, flags).search(string)
+
+
+def sub(
+    pattern: str | Pattern[str],
+    repl: str | Callable[[Match[str]], str],
+    string: str,
+    *,
+    count: int = 0,
+    flags: int = 0,
+) -> str:
+    """Return the string obtained by replacing the leftmost non-overlapping occurrences of the
+    pattern in string by the replacement repl. repl can be either a string or a callable; if a
+    string, backslash escapes in it are processed. If it is a callable, it's passed the Match
+    object and must return a replacement string to be used."""
+    return _compile(pattern, flags).sub(repl, string, count)
+
+
+def subn(
+    pattern: str | Pattern[str],
+    repl: str | Callable[[Match[str]], str],
+    string: str,
+    *,
+    count: int = 0,
+    flags: int = 0,
+) -> tuple[str, int]:
+    """Return a 2-tuple containing (new_string, number). new_string is the string obtained by
+    replacing the leftmost non-overlapping occurrences of the pattern in the source string by the
+    replacement repl. number is the number of substitutions that were made. repl can be either a
+    string or a callable; if a string, backslash escapes in it are processed. If it is a
+    callable, it's passed the Match object and must return a replacement string to be used."""
+    return _compile(pattern, flags).subn(repl, string, count)
 
 
 def split(
@@ -182,6 +214,30 @@ def _compile(pattern: str | Pattern[str], flags: int) -> Pattern[str]:
             break
     _cache2[key] = p
     return p
+
+
+def _compile_template(pattern: Pattern[str], repl: str) -> list[str | int]:
+    # internal: compile replacement pattern
+    # A pattern has no `hash`, so the templates have no cache.
+    try:
+        return parse_template(repl, pattern._groups, pattern._groupindex)
+    except PatternError as e:
+        e.parsed = True
+        raise
+
+
+def _expand(template: list[str | int], match: Match[str]) -> str:
+    """`expand_template` of `sre.c`: the literals of `template` with the text of each group in
+    place of its number, and nothing for a group without a match."""
+    parts: list[str] = []
+    for item in template:
+        if isinstance(item, int):
+            group = match._slice(item)
+            if group is not None:
+                parts.append(group)
+        else:
+            parts.append(item)
+    return "".join(parts)
 
 
 def _compiled(pattern: str, flags: int) -> Compiled:
@@ -332,6 +388,51 @@ class Pattern[T: str = str]:
             state.start = state.ptr
         parts.append(string[last : state.endpos])
         return parts
+
+    def sub(
+        self, repl: str | Callable[[Match[str]], str], string: str, count: int = 0
+    ) -> str:
+        """Return the string obtained by replacing the leftmost non-overlapping occurrences of
+        pattern in string by the replacement repl."""
+        return self._subx(repl, string, count)[0]
+
+    def subn(
+        self, repl: str | Callable[[Match[str]], str], string: str, count: int = 0
+    ) -> tuple[str, int]:
+        """Return the tuple (new_string, number_of_subs_made) found by replacing the leftmost
+        non-overlapping occurrences of pattern with the replacement repl."""
+        return self._subx(repl, string, count)
+
+    def _subx(
+        self, repl: str | Callable[[Match[str]], str], string: str, count: int
+    ) -> tuple[str, int]:
+        """`pattern_subx` of `sre.c`. A `str` without a backslash is the replacement as it is,
+        and any other `str` is a template, which the search compiles first."""
+        template: list[str | int] = []
+        if isinstance(repl, str):
+            template = [repl] if "\\" not in repl else _compile_template(self, repl)
+        groups = self._groups
+        state = State(self._code, groups + 1, string, 0, 1073741823)
+        parts: list[str] = []
+        n = 0
+        last = 0
+        while count == 0 or n < count:
+            reset(state)
+            state.ptr = state.start
+            if not search_state(state):
+                break
+            parts.append(string[last : state.start])
+            found = Match(self, string, state)
+            if isinstance(repl, str):
+                parts.append(_expand(template, found))
+            else:
+                parts.append(repl(found))
+            last = state.ptr
+            n += 1
+            state.must_advance = state.ptr == state.start
+            state.start = state.ptr
+        parts.append(string[last : state.endpos])
+        return "".join(parts), n
 
     def __copy__(self) -> Pattern[T]:
         return self
@@ -517,6 +618,11 @@ class Match[T: str = str]:
         """For match object m, return the 2-tuple (m.start(group), m.end(group))."""
         i = self._index(group)
         return (self._marks[2 * i], self._marks[2 * i + 1])
+
+    def expand(self, template: str) -> str:
+        """Return the string obtained by doing backslash substitution on the string template, as
+        done by the sub() method."""
+        return _expand(_compile_template(self._re, template), self)
 
     def __copy__(self) -> Match[T]:
         return self

@@ -20,6 +20,8 @@ from __spython_prelude__.re import Pattern as Pattern
 from __spython_prelude__.re import compile as compile
 from __spython_prelude__.re import fullmatch as fullmatch
 from __spython_prelude__.re import split as split
+from __spython_prelude__.re import sub as sub
+from __spython_prelude__.re import subn as subn
 from __spython_prelude__.re import finditer as finditer
 from __spython_prelude__.re import findall as findall
 from __spython_prelude__.re import match as match

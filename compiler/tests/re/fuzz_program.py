@@ -37,6 +37,7 @@ for pattern, flags, cases in PATTERNS:
         show(p.search(text, pos, endpos))
         show(p.fullmatch(text, pos, endpos))
         print([m.span() for m in p.finditer(text, pos, endpos)], p.split(text))
+        print(ascii(p.sub(r'<\\g<0>>', text)))
 '''
 
 

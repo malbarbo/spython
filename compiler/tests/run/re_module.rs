@@ -222,6 +222,15 @@ fn an_error_of_a_pattern_that_nothing_catches_stops_the_program() {
             "#},
         ),
         (
+            "re_error_in_a_template",
+            indoc! {r#"
+                import re
+
+                print('before')
+                re.sub('(x)', r'\2', 'x')
+            "#},
+        ),
+        (
             "re_error_in_a_chain",
             indoc! {r#"
                 import re
@@ -325,6 +334,55 @@ fn findall_finditer_and_split_give_the_matches_of_cpython() {
 
 /// CPython gives a tuple of the groups for each match, which the type
 /// `list[str]` of the result does not hold.
+/// `sub`, `subn` and `expand` give the text of CPython, and an exception
+/// of a template or of the function of the replacement has the frames of
+/// CPython.
+#[test]
+fn sub_subn_and_expand_give_the_text_of_cpython() {
+    same_as_cpython(
+        "re_sub",
+        indoc! {r#"
+            import re
+
+
+            def up(m: re.Match[str]) -> str:
+                return m.group().upper()
+
+
+            def fail(m: re.Match[str]) -> str:
+                raise KeyError(m.group())
+
+
+            print(re.sub('a(b)?', r'<\1>', 'xabyaz'), re.sub('a', 'x', 'aaa', count=2))
+            print(re.sub('a', 'x', 'aaa', count=-1), re.sub('x*', '-', 'abxd'))
+            print(re.subn('(?P<n>a)', r'\g<n>\g<0>\n', 'aba'), re.sub('a', up, 'banana'))
+            p = re.compile(r'(\w+)@(\w+)')
+            print(p.sub(r'\2 at \1', 'joe@home and ann@work'), p.subn(up, 'a@b', 1))
+            m = p.search('x joe@home')
+            if m:
+                print(ascii(m.expand(r'[\2] \1 \g<1> \101 \0 \t')))
+            for repl in [r'\g<b>', r'\g<a>']:
+                try:
+                    print(re.sub('(?P<a>x)', repl, 'x'))
+                except IndexError as e:
+                    print('caught', repr(e))
+            try:
+                re.sub('b', fail, 'abc')
+            except KeyError as e:
+                print('caught', repr(e))
+            re.compile('b').subn(fail, 'abc')
+        "#},
+    );
+    same_as_cpython(
+        "re_template_index_error",
+        indoc! {r#"
+            import re
+
+            re.subn('(?P<a>x)', r'\g<b>', 'x')
+        "#},
+    );
+}
+
 #[test]
 fn findall_with_more_than_one_group_stops_the_program() {
     let output = run(
