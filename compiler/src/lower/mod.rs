@@ -3430,9 +3430,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let frame = self.scope.borrow().as_ref().and_then(|scope| scope.frame);
             return match frame {
                 Some(LibraryFrame {
-                    call: Some((text, site)),
+                    call: Some((call, site)),
                     ..
-                }) if &self.source()[range] == text => site,
+                }) if range == call => site,
                 Some(frame) => frame.site,
                 None => Site::NONE,
             };

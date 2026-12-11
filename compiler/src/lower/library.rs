@@ -2,6 +2,7 @@
 //! the standard library of CPython.
 
 use ruff_python_ast as ast;
+use ruff_text_size::{Ranged, TextRange, TextSize};
 
 use super::Lowering;
 use crate::cpython::re::{CALLS, FRAMES, INIT, PARSE_TEMPLATE, PARSER};
@@ -13,9 +14,9 @@ use crate::ir::Site;
 pub(super) struct LibraryFrame {
     /// The site of every instruction of the function.
     pub site: Site,
-    /// The text of a call in the code of the function, with the site of
+    /// The range of a call in the code of the function, with the site of
     /// an instruction of the call, whose line has other marks.
-    pub call: Option<(&'static str, Site)>,
+    pub call: Option<(TextRange, Site)>,
 }
 
 impl Lowering<'_, '_> {
@@ -47,7 +48,8 @@ impl Lowering<'_, '_> {
                     (CALLS.iter())
                         .find(|(own, ..)| own == name)
                         .map(|(_, line, text, code)| {
-                            (*text, self.library_site(INIT, name, *line, code))
+                            let range = self.text_range(def.range(), text);
+                            (range, self.library_site(INIT, name, *line, code))
                         });
                 Some(LibraryFrame {
                     site: self.library_site(INIT, name, *line, code),
@@ -63,6 +65,13 @@ impl Lowering<'_, '_> {
             }
             _ => None,
         }
+    }
+
+    /// The range of the first `text` inside `range` of the source.
+    fn text_range(&self, range: TextRange, text: &str) -> TextRange {
+        let start = (self.source()[range].find(text)).expect("the text in the code");
+        let start = TextSize::try_from(start).expect("an offset in the source");
+        TextRange::at(range.start() + start, TextSize::of(text))
     }
 
     /// The site of the line `line` of the function `name` of the file
