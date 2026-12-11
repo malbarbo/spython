@@ -55,6 +55,28 @@ fn a_match_has_the_groups_and_the_places_of_cpython() {
     );
 }
 
+/// The group 0 of a match is a `str`, by an overload of `group`, whose
+/// implementation gives a `str` or `None`.
+#[test]
+fn the_group_0_of_a_match_is_a_str() {
+    same_as_cpython(
+        "re_group_0",
+        indoc! {r#"
+            import re
+
+
+            def first(m: re.Match[str]) -> str:
+                return m.group(0)
+
+
+            m = re.match('a(b)?', 'ac')
+            if m:
+                s: str = m.group()
+                print(s.upper(), m[0].upper(), first(m).upper(), m.group(1))
+        "#},
+    );
+}
+
 #[test]
 fn a_pattern_matches_searches_and_writes_as_cpython() {
     same_as_cpython(

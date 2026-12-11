@@ -210,20 +210,30 @@ impl<'a> Lowering<'a, '_> {
 
     /// `value`, the value of `expr`, as a value of the rep of the type that
     /// the checker gives `expr`. A generic of the prelude gives a uniform
-    /// value for each value of a type variable.
+    /// value for each value of a type variable, and an overload of the
+    /// prelude gives a value of the type of its implementation.
     pub(super) fn read_as_checked(&self, expr: &ast::Expr, value: Expr) -> Expr {
         // A member of an `IntEnum` or of a `StrEnum` and `self` in one of
         // its methods are objects of the class, and the program reads them
         // as `int`s and `str`s.
-        if let Rep::Object(class) = value.rep() {
+        let rep = value.rep();
+        if let Rep::Object(class) = rep {
             return self.member_view(value, class);
         }
-        if value.rep() != Rep::Uniform {
+        if !matches!(rep, Rep::Uniform | Rep::StrOrNone | Rep::ObjectOrNone(_)) {
             return value;
         }
-        match self.rep_of(expr_shape(self.model(), expr)) {
-            Some(rep) if self.narrows_to(rep) => self.narrow(value, rep, self.site(expr.range())),
-            _ => value,
+        let Some(narrowed) = self.rep_of(expr_shape(self.model(), expr)) else {
+            return value;
+        };
+        let narrows = match rep {
+            Rep::Uniform => self.narrows_to(narrowed),
+            _ => narrowed != rep && self.holds(rep, narrowed),
+        };
+        if narrows {
+            self.narrow(value, narrowed, self.site(expr.range()))
+        } else {
+            value
         }
     }
 
