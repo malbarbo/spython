@@ -170,6 +170,8 @@ pub(in crate::emit) struct Raisable {
     pub limit: i32,
     /// `last_line(e: Raisable) -> str`.
     pub last_line: FuncIdx,
+    /// `uncaught_line(e: Raisable) -> str`.
+    pub uncaught_line: FuncIdx,
     /// What the end of the program needs of `SystemExit`, when the program
     /// creates one.
     pub exit: Option<SystemExit>,
@@ -290,6 +292,7 @@ impl Exceptions {
             cycles,
             limit,
             last_line,
+            uncaught_line,
             exit,
             hint_call,
             news,
@@ -439,7 +442,7 @@ impl Exceptions {
         let listed = f.block(BlockType::Empty);
         let contexts = f.loop_(BlockType::Empty);
         f.ins().local_get(object);
-        safe_last_line(&mut f, str, (object, last_line), self.tag, |f| {
+        safe_last_line(&mut f, str, (object, uncaught_line), self.tag, |f| {
             f.ins().i32_const(-1).call(self.uncaught);
         });
         // The hint goes after the text, which a doctest compares without it.

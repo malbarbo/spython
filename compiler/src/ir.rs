@@ -68,6 +68,10 @@ pub(crate) struct Raising {
     pub limit: ClassId,
     /// `last_line(e: Raisable) -> str`, the last line of the traceback.
     pub last_line: FuncId,
+    /// `uncaught_line(e: Raisable) -> str`, the `last_line` of an exception
+    /// that nothing caught, which stops for an exception of the parser of
+    /// `re`.
+    pub uncaught_line: FuncId,
     /// `SystemExit` together with `exit_code(e: SystemExit) -> tuple[int,
     /// str]`, for a program that creates an exception of a class that
     /// descends from `SystemExit`.

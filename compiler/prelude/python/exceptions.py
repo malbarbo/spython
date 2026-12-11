@@ -322,12 +322,18 @@ class traceback:
         return default_repr("traceback", identity(self))
 
 
+def uncaught_line(e: Raisable) -> str:
+    """The `last_line` of `e`, which nothing caught. An exception whose traceback has frames that
+    the prelude does not keep stops the program."""
+    if e.__spython_stops__():
+        stop("an exception of the parser of re that nothing caught")
+    return last_line(e)
+
+
 def last_line(e: Raisable) -> str:
     """The last line of the traceback of `e`, which is the name of its class alone when its text
     is empty. A `str` that raises gives the text of `_safe_string` of CPython, and an exception
     of `spython`, which no `except` catches, goes on."""
-    if e.__spython_stops__():
-        stop("an exception of the parser of re that nothing caught")
     name = traceback_name(e)
     try:
         text = str(e)

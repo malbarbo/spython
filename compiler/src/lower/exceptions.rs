@@ -25,10 +25,14 @@ impl<'a> Lowering<'a, '_> {
         let last_line = self
             .prelude_named("exceptions", "last_line")?
             .expect("last_line in exceptions.py");
+        let uncaught_line = self
+            .prelude_named("exceptions", "uncaught_line")?
+            .expect("uncaught_line in exceptions.py");
         Ok(Raising {
             root: self.raisable(),
             limit: self.exception_class(Class::Limit),
             last_line,
+            uncaught_line,
             exit: None,
             chained: false,
             context_written: false,

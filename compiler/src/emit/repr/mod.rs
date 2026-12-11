@@ -1744,6 +1744,7 @@ impl Reprs {
             cycles: raising.context_written,
             limit: self.layout.id(raising.limit),
             last_line: index(raising.last_line),
+            uncaught_line: index(raising.uncaught_line),
             exit: (raising.exit).map(|(class, code)| SystemExit {
                 ids: self.layout.ids(class),
                 ty: self.layout.class(class),
