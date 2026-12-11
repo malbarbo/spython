@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{Input, compile_file, merges_as_cpython_file, path, same_as_cpython_with};
+use super::{Input, compile_file, merges_as_cpython_file, path, refused, same_as_cpython_with};
 
 #[test]
 fn argv_has_the_path_of_the_program_and_its_arguments() {
@@ -282,8 +282,8 @@ fn the_object_of_a_unicode_decode_error_is_refused() {
     "};
     let file = path("sys_stdin_object", "py");
     std::fs::write(&file, source).expect("the program written to disk");
-    let Err(error) = compile_file(&file) else {
-        panic!("the compiler takes e.object");
-    };
-    assert!(format!("{error:?}").contains("Unsupported"), "{error:?}");
+    assert_eq!(
+        refused(compile_file(&file)).what,
+        "this attribute of an object"
+    );
 }
