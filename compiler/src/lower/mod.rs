@@ -275,12 +275,11 @@ fn lower_program(
         lowering.lowered.borrow().is_empty(),
         "a function without code"
     );
-    // A module of the prelude reads the globals of the modules before it
-    // alone, and its code has no effect that the program sees, so it runs
-    // before the program.
+    // The code of a module of the prelude has no effect that the program
+    // sees, so it runs before the program, after the modules whose globals
+    // it reads.
     let mut body = body;
-    let mut loads = lowering.prelude_loads.take();
-    loads.sort_by_key(|(place, _)| *place);
+    let loads = lowering.prelude_loads.take();
     let site = lowering.hidden_site();
     let calls = (loads.into_iter())
         .map(|(_, func)| Stmt::Expr(class::generated_call(func, Vec::new(), Rep::None, site)));
@@ -683,7 +682,7 @@ struct Lowering<'a, 'db> {
     inner_defs: RefCell<HashMap<DefId, FuncTypeId>>,
     /// The function that runs the assignments of each module of the
     /// prelude whose globals the program reads, with the place of the
-    /// module in the prelude.
+    /// module in the prelude, in the order that they run.
     prelude_loads: RefCell<Vec<(usize, FuncId)>>,
     /// The number of handlers of a `try` around the code of the module.
     module_handlers: Cell<usize>,

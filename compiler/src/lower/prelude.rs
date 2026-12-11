@@ -2673,6 +2673,14 @@ impl<'a, 'db> Lowering<'a, 'db> {
         });
         *self.scope.borrow_mut() = scope;
         self.define(func, false, self.mark_prelude_error(body)?);
+        // The lowering of the assignments loads the modules whose globals
+        // they read, so the module goes after them.
+        let mut loads = self.prelude_loads.borrow_mut();
+        let at = (loads.iter())
+            .position(|(other, _)| *other == place)
+            .expect("the load of the module");
+        let load = loads.remove(at);
+        loads.push(load);
         Ok(())
     }
 }
