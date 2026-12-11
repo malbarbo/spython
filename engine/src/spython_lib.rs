@@ -42,12 +42,12 @@ pub fn modules(backend: Backend, own_re: bool) -> &'static [(&'static str, &'sta
 }
 
 /// Write the embedded packages into `system` under `root/_spython_lib/`,
-/// with the [`modules`] of `backend` and `own_re`. Returns the path to add
-/// to `extra-paths` (i.e. `root/_spython_lib`).
+/// with `modules`, as [`modules`] gives them. Returns the path to add to
+/// `extra-paths` (i.e. `root/_spython_lib`).
 pub fn write_into<S: WritableSystem>(
     system: &S,
     root: &SystemPath,
-    (backend, own_re): (Backend, bool),
+    modules: &[(&str, &str)],
 ) -> SystemPathBuf {
     let lib_root = root.join(LIB_DIR);
     for (package, files) in packages() {
@@ -57,7 +57,7 @@ pub fn write_into<S: WritableSystem>(
             let _ = system.write_file(&pkg_dir.join(name), content);
         }
     }
-    for (name, content) in modules(backend, own_re) {
+    for (name, content) in modules {
         let _ = system.write_file(&lib_root.join(name), content);
     }
     lib_root

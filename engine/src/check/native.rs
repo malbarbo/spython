@@ -132,7 +132,8 @@ fn build_db(cwd: &Path, backend: Backend) -> Result<ProjectDatabase, SpythonErro
         .map_err(|path| SpythonError::NonUtf8Path { path })?;
 
     let own_re = cwd.join("re.py").exists() || cwd.join("re").exists();
-    let (system, lib_root) = overlay::OverlaySystem::new(&cwd_sys, (backend, own_re));
+    let (system, lib_root) =
+        overlay::OverlaySystem::new(&cwd_sys, crate::spython_lib::modules(backend, own_re));
     project_database(cwd_sys.clone(), vec![cwd_sys], vec![lib_root], system)
         .map_err(SpythonError::Database)
 }

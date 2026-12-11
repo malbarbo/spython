@@ -200,7 +200,11 @@ fn in_memory_project_at(
         let first = SystemPath::new(path).components().next();
         matches!(first.map(|part| part.as_str()), Some("re.py" | "re"))
     });
-    let lib_root = spython_lib::write_into(&system, SystemPath::new(LIB_PARENT), (backend, own_re));
+    let lib_root = spython_lib::write_into(
+        &system,
+        SystemPath::new(LIB_PARENT),
+        spython_lib::modules(backend, own_re),
+    );
 
     let mut roots = Vec::new();
     if !modules.is_empty() || file_path.starts_with(MODULE_ROOT) {
