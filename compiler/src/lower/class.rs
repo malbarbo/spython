@@ -29,6 +29,7 @@ use super::closure::return_body;
 use super::enums::{NAME, StrTest, VALUE};
 use super::expr::int_literal;
 use super::flow::{imported_name, names_in, reads_in};
+use super::imported::LibraryRead;
 use super::init::{
     Base, Init, SetterCall, check_enum_init, check_init, check_post_init, may_override,
 };
@@ -5685,7 +5686,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn dataclasses_call(
         &self,
         call: &ast::ExprCall,
-        read: ast::ExprRef,
+        read: LibraryRead,
         member: &str,
     ) -> Result<Expr, Error> {
         let value = match member {

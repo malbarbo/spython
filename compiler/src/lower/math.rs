@@ -6,6 +6,7 @@ use ty_python_semantic::types::lowering::expr_shape;
 
 use super::consumer::start_keyword;
 use super::expr::float_value;
+use super::imported::LibraryRead;
 use super::{Lowering, read, unsupported};
 use crate::Error;
 use crate::ir::{Choice, Expr, FloatFunc2, MathFunc, MathFunc2, Rep, Tolerance};
@@ -15,7 +16,7 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn math_constant(
         &self,
         expr: &ast::Expr,
-        read: ast::ExprRef,
+        read: LibraryRead,
         member: &str,
     ) -> Result<Expr, Error> {
         let value = match member {
@@ -36,7 +37,7 @@ impl<'a> Lowering<'a, '_> {
     pub(super) fn math_call(
         &self,
         call: &ast::ExprCall,
-        read: ast::ExprRef,
+        read: LibraryRead,
         member: &str,
     ) -> Result<Expr, Error> {
         let known = matches!(

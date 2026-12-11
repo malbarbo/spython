@@ -3,6 +3,7 @@
 use ruff_python_ast as ast;
 use ruff_text_size::Ranged;
 
+use super::imported::LibraryRead;
 use super::{Lowering, unsupported};
 use crate::Error;
 use crate::cpython::Class;
@@ -13,7 +14,7 @@ impl Lowering<'_, '_> {
     pub(super) fn typing_call(
         &self,
         call: &ast::ExprCall,
-        read: ast::ExprRef,
+        read: LibraryRead,
         member: &str,
     ) -> Result<Expr, Error> {
         let value = match member {

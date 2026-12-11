@@ -8,6 +8,14 @@ use super::{Imported, Lowering, params_of, unsupported};
 use crate::Error;
 use crate::ir::{Binding, Check, Expr, Place, Stmt};
 
+/// A read of a name of a module of the library, with the binding that
+/// tells whether the import ran.
+#[derive(Clone, Copy)]
+pub(super) struct LibraryRead<'e> {
+    binding: Binding,
+    read: ast::ExprRef<'e>,
+}
+
 impl Lowering<'_, '_> {
     /// What `name` stands for where the lowering is, when an import of the
     /// function or of the module binds it, with the binding that tells
@@ -101,20 +109,29 @@ impl Lowering<'_, '_> {
     pub(super) fn library_member<'e>(
         &self,
         expr: &'e ast::Expr,
-    ) -> Option<(ast::ExprRef<'e>, String, String)> {
+    ) -> Option<(LibraryRead<'e>, String, String)> {
         if let ast::Expr::Attribute(attr) = expr
             && let Some(module) = self.module_of(&attr.value)
         {
             let names = self.module_unit(module).names.borrow();
-            let (_, Imported::Library { module, member }) =
+            let (import, Imported::Library { module, member }) =
                 names.imports.get(attr.attr.as_str())?
             else {
                 return None;
             };
-            return Some((attr.into(), module.clone(), member.clone()?));
+            let read = LibraryRead {
+                binding: Binding::Import(*import),
+                read: attr.into(),
+            };
+            return Some((read, module.clone(), member.clone()?));
         }
         let (imported, module, member) = self.imported_member(expr)?;
-        Some((imported.into(), module, member))
+        let (binding, _) = (self.import_of(&imported.id)).expect("a declared import");
+        let read = LibraryRead {
+            binding,
+            read: imported.into(),
+        };
+        Some((read, module, member))
     }
 
     /// The value of `expr` when it reads a global of `math`, `typing` or
@@ -134,7 +151,7 @@ impl Lowering<'_, '_> {
     pub(super) fn re_global(
         &self,
         expr: &ast::Expr,
-        read: ast::ExprRef,
+        read: LibraryRead,
         member: &str,
     ) -> Result<Expr, Error> {
         // A class of `re` other than `RegexFlag` is a class of C in CPython,
@@ -162,21 +179,8 @@ impl Lowering<'_, '_> {
 
     /// `value`, which runs after `read`, the read of a name of a module of
     /// the library that [`Self::library_member`] gives.
-    pub(super) fn after_member(&self, read: ast::ExprRef, value: Expr) -> Result<Expr, Error> {
-        let binding = match read {
-            ast::ExprRef::Name(name) => (self.import_of(&name.id))
-                .map(|(binding, _)| binding)
-                .expect("a declared import"),
-            ast::ExprRef::Attribute(attr) => {
-                let module = self.module_of(&attr.value).expect("a read of a module");
-                let names = self.module_unit(module).names.borrow();
-                let (import, _) =
-                    (names.imports.get(attr.attr.as_str())).expect("an import of the module");
-                Binding::Import(*import)
-            }
-            _ => unreachable!("a read of a name of a module"),
-        };
-        self.after(binding, read, value)
+    pub(super) fn after_member(&self, read: LibraryRead, value: Expr) -> Result<Expr, Error> {
+        self.after(read.binding, read.read, value)
     }
 
     /// The module of the library of the import that binds `name`, and the
