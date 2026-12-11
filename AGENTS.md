@@ -62,9 +62,10 @@ change is more than one, and it becomes more than one commit.
   `key=value` line. The level comes from `--level` alone, and is 5 without
   it. See `cli/src/config.rs`.
 - A program can import `dataclasses`, `enum`, `math`, `typing`, `spython`,
-  and the modules beside it. `AVAILABLE_MODULES` in `engine/src/checker.rs`
-  holds the four from the standard library, and the `unavailable-module`
-  lint rejects the rest. The freeze filter and `typeshed_allowlist.txt` let
+  and the modules beside it, and also `re` with the wasmgc backend.
+  `available_modules` in `engine/src/checker.rs` gives the modules of the
+  standard library for each backend, and the `unavailable-module` lint
+  rejects the rest. The freeze filter and `typeshed_allowlist.txt` let
   through more, which the interpreter and the stubs need for themselves.
 - Colour is decided by `color_stderr` and `color_stdout` in
   `engine/src/error.rs`, and nowhere else. A non-empty `NO_COLOR` keeps the
