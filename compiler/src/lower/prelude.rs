@@ -1150,7 +1150,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// What `leaf` gives for `class`, the exact class of `object`.
     fn leaf_class(&self, leaf: Leaf, class: ClassId, object: Expr) -> Expr {
         match leaf {
+            // The last line of CPython writes the `tp_name` of a class of C,
+            // which is `re.PatternError` for the error of `re`.
             Leaf::Name => self.type_name_of(class, object),
+            Leaf::Traceback if self.copy_file(class).is_some() => self.type_name_of(class, object),
             Leaf::Traceback => {
                 let name = {
                     let classes = self.classes.borrow();

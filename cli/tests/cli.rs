@@ -317,8 +317,9 @@ fn the_wasmgc_backend_runs_the_doctests_of_a_file() {
     }
 }
 
-/// The wasmgc backend runs `re`, in a program and in its doctests, and the
-/// check of the interpreter turns it down.
+/// The wasmgc backend runs `re`, in a program and in its doctests, where an
+/// example may expect the error of a pattern, and the check of the
+/// interpreter turns it down.
 #[test]
 fn the_wasmgc_backend_runs_an_import_of_re() {
     let main = indoc! {r#"
@@ -331,6 +332,10 @@ fn the_wasmgc_backend_runs_an_import_of_re() {
             2
             >>> print(re.match('a+', 'aab'))
             <re.Match object; span=(0, 2), match='aa'>
+            >>> re.compile('(')
+            Traceback (most recent call last):
+            ...
+            re.PatternError: missing ), unterminated subpattern at position 0
             """
             m = re.search('[a-z]', s)
             if m is None:
@@ -350,7 +355,7 @@ fn the_wasmgc_backend_runs_an_import_of_re() {
     assert!(success, "{err}");
     assert_eq!(out, "-1 <re.Match object; span=(0, 3), match='abc'>\n");
     assert!(
-        err.ends_with("2 tests, 2 successes, 0 failures and 0 errors.\n"),
+        err.ends_with("3 tests, 3 successes, 0 failures and 0 errors.\n"),
         "{err}"
     );
     for args in [["main.py"].as_slice(), ["check", "main.py"].as_slice()] {
