@@ -3784,9 +3784,11 @@ fn bindings_within<'a>(
 }
 
 /// Returns `true` if `def`, in the file of `model`, is an `Enum`, `false`
-/// otherwise.
+/// otherwise. A class without bases is not one, which saves the checker a
+/// look at most classes of the prelude.
 pub(super) fn is_enum_def(model: &SemanticModel, def: &ast::StmtClassDef) -> bool {
-    class_info(model, def).is_some_and(|info| info.enum_members.is_some())
+    !def.bases().is_empty()
+        && class_info(model, def).is_some_and(|info| info.enum_members.is_some())
 }
 
 /// Refuses a variable `self` of a union or of a class, for which a
