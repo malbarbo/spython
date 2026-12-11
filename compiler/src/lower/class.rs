@@ -4544,19 +4544,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 (Expr::Str(declared.name().to_owned()), declared.global_enum)
             };
             let value = self.own_field(class, VALUE);
-            let text = match global_enum {
-                true => self.prelude_call_at(
-                    "enum",
-                    "global_flag_format",
-                    vec![text, value, spec, name],
-                    Site::NONE,
-                )?,
-                false => self.prelude_call_at(
-                    "format",
-                    "format_int_of",
-                    vec![value, spec, name],
-                    Site::NONE,
-                )?,
+            let text = if global_enum {
+                let args = vec![text, value, spec, name];
+                self.prelude_call_at("enum", "global_flag_format", args, Site::NONE)?
+            } else {
+                let args = vec![value, spec, name];
+                self.prelude_call_at("format", "format_int_of", args, Site::NONE)?
             };
             vec![Stmt::Return(Some(text))]
         } else if kind == Kind::Enum {
