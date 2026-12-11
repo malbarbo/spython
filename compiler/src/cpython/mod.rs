@@ -6,6 +6,7 @@ pub(crate) mod dataclasses;
 pub(crate) mod enums;
 pub(crate) mod exception;
 pub(crate) mod names;
+pub(crate) mod re;
 pub(crate) mod suggest;
 pub(crate) mod traceback;
 

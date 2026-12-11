@@ -249,6 +249,29 @@ fn the_hash_of_a_pattern_stops_the_program() {
     );
 }
 
+/// A function of `re` takes a compiled pattern, and the `ValueError` of
+/// the flags with it has the frames of `re/__init__.py`.
+#[test]
+fn a_function_of_re_takes_a_pattern() {
+    same_as_cpython(
+        "re_pattern_argument",
+        indoc! {r#"
+            import re
+
+            p = re.compile('a(b)?')
+            print(re.match(p, 'ab'), re.search(p, 'xab'), re.fullmatch(p, 'a'), re.compile(p) is p)
+            print(re.findall(p, 'abab'), [m.span() for m in re.finditer(p, 'aa')], re.split(p, 'xaby'))
+            for flags in [re.I, 0]:
+                try:
+                    print(re.compile(p, flags))
+                    re.split(p, 'a', flags=re.I)
+                except ValueError as e:
+                    print('caught', e)
+            re.match(p, 'a', flags=re.M)
+        "#},
+    );
+}
+
 /// An empty match right after a match moves one character on, as the
 /// `must_advance` of `sre.c` says.
 #[test]

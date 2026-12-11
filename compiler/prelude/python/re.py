@@ -82,26 +82,32 @@ X = RegexFlag.X
 DEBUG = RegexFlag.DEBUG
 
 
-def match(pattern: str, string: str, flags: int = 0) -> Match[str] | None:
+def match(
+    pattern: str | Pattern[str], string: str, flags: int = 0
+) -> Match[str] | None:
     """Try to apply the pattern at the start of the string, returning a Match object, or None if
     no match was found."""
     return _compile(pattern, flags).match(string)
 
 
-def fullmatch(pattern: str, string: str, flags: int = 0) -> Match[str] | None:
+def fullmatch(
+    pattern: str | Pattern[str], string: str, flags: int = 0
+) -> Match[str] | None:
     """Try to apply the pattern to all of the string, returning a Match object, or None if no
     match was found."""
     return _compile(pattern, flags).fullmatch(string)
 
 
-def search(pattern: str, string: str, flags: int = 0) -> Match[str] | None:
+def search(
+    pattern: str | Pattern[str], string: str, flags: int = 0
+) -> Match[str] | None:
     """Scan through string looking for a match to the pattern, returning a Match object, or None
     if no match was found."""
     return _compile(pattern, flags).search(string)
 
 
 def split(
-    pattern: str, string: str, *, maxsplit: int = 0, flags: int = 0
+    pattern: str | Pattern[str], string: str, *, maxsplit: int = 0, flags: int = 0
 ) -> list[str | None]:
     """Split the source string by the occurrences of the pattern, returning a list containing the
     resulting substrings. If capturing parentheses are used in pattern, then the text of all
@@ -111,7 +117,7 @@ def split(
     return _compile(pattern, flags).split(string, maxsplit)
 
 
-def findall(pattern: str, string: str, flags: int = 0) -> list[str]:
+def findall(pattern: str | Pattern[str], string: str, flags: int = 0) -> list[str]:
     """Return a list of all non-overlapping matches in the string.
 
     If one or more capturing groups are present in the pattern, return a list of groups; this will
@@ -121,7 +127,9 @@ def findall(pattern: str, string: str, flags: int = 0) -> list[str]:
     return _compile(pattern, flags).findall(string)
 
 
-def finditer(pattern: str, string: str, flags: int = 0) -> Iterator[Match[str]]:
+def finditer(
+    pattern: str | Pattern[str], string: str, flags: int = 0
+) -> Iterator[Match[str]]:
     """Return an iterator over all non-overlapping matches in the string. For each match, the
     iterator returns a Match object.
 
@@ -129,7 +137,7 @@ def finditer(pattern: str, string: str, flags: int = 0) -> Iterator[Match[str]]:
     return _compile(pattern, flags).finditer(string)
 
 
-def compile(pattern: str, flags: int = 0) -> Pattern[str]:
+def compile(pattern: str | Pattern[str], flags: int = 0) -> Pattern[str]:
     "Compile a regular expression pattern, returning a Pattern object."
     return _compile(pattern, flags)
 
@@ -142,8 +150,14 @@ _MAXCACHE = 512
 _MAXCACHE2 = 256
 
 
-def _compile(pattern: str, flags: int) -> Pattern[str]:
+def _compile(pattern: str | Pattern[str], flags: int) -> Pattern[str]:
     # internal: compile pattern
+    # A pattern never enters the caches, so the lookups that CPython makes before this test find
+    # nothing.
+    if isinstance(pattern, Pattern):
+        if flags:
+            raise ValueError("cannot process flags argument with a compiled pattern")
+        return pattern
     key = (pattern, flags)
     found = _cache2.get(key)
     if found is not None:
