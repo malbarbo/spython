@@ -169,6 +169,26 @@ def finditer(
     return _compile(pattern, flags).finditer(string)
 
 
+def purge() -> None:
+    "Clear the regular expression caches"
+    _cache.clear()
+    _cache2.clear()
+
+
+# The keys of `_special_chars_map` of CPython, whose characters `escape` writes after a backslash.
+_special_chars = "()[]{}?*+-|^$\\.&~# \t\n\r\v\f"
+
+
+def escape(pattern: str) -> str:
+    """Escape special characters in a string."""
+    parts: list[str] = []
+    for c in pattern:
+        if c in _special_chars:
+            parts.append("\\")
+        parts.append(c)
+    return "".join(parts)
+
+
 def compile(pattern: str | Pattern[str], flags: int = 0) -> Pattern[str]:
     "Compile a regular expression pattern, returning a Pattern object."
     return _compile(pattern, flags)

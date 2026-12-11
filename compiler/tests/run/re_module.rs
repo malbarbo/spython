@@ -383,6 +383,26 @@ fn sub_subn_and_expand_give_the_text_of_cpython() {
     );
 }
 
+/// `escape` writes a backslash before each special character, and
+/// `purge` empties the caches, so `compile` makes a new pattern.
+#[test]
+fn escape_and_purge_do_as_cpython() {
+    same_as_cpython(
+        "re_escape_purge",
+        indoc! {r#"
+            import re
+
+            text = 'a.b*c (d) [e] {f} ?+-|^$\\&~# \t\n\r\v\f é_1'
+            print(ascii(re.escape(text)), re.escape(''))
+            print(re.fullmatch(re.escape(text), text) is not None)
+            p = re.compile('x+')
+            print(re.compile('x+') is p)
+            re.purge()
+            print(re.compile('x+') is p, re.compile('x+') == p)
+        "#},
+    );
+}
+
 #[test]
 fn findall_with_more_than_one_group_stops_the_program() {
     let output = run(
