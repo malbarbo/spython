@@ -597,6 +597,9 @@ impl<'a> Lowering<'a, '_> {
                 Some((read, module, member)) if module == "re" => {
                     let value = match self.enum_class_of(&call.func) {
                         Some(class) => self.enum_call(call, class)?,
+                        None if let Some(class) = self.prelude_exception_call(call) => {
+                            self.construct_exception(call, class)?
+                        }
                         None => {
                             let unit = self.prelude_unit("re").expect("the re of the prelude");
                             self.bound_call(call, (unit, &member), None)?

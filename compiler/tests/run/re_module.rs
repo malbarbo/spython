@@ -189,6 +189,29 @@ fn re_error_is_the_class_of_the_error() {
     );
 }
 
+/// A program creates and raises a `re.error` of its own, which does not
+/// stop the program as an error of the parser does.
+#[test]
+fn a_program_raises_an_error_of_re() {
+    same_as_cpython(
+        "re_error_raised",
+        indoc! {r#"
+            import re
+            from re import PatternError
+
+            e = PatternError('x')
+            print(e, e.args, e.msg, e.pattern, e.pos, repr(e))
+            f = re.error('bad', 'a\nb', 2)
+            print(f, f.args, f.lineno, f.colno, repr(f), type(f))
+            try:
+                raise re.error('mine')
+            except re.error as g:
+                print('caught', g)
+            raise re.PatternError('end')
+        "#},
+    );
+}
+
 #[test]
 fn a_caught_error_of_a_pattern_has_the_text_of_cpython() {
     same_as_cpython(
