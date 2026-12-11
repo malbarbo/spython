@@ -329,25 +329,31 @@ def search(state: State) -> bool:
 
 
 def spans(state: State, groups: int) -> list[int]:
-    """The start and the end of the match and of each of its `groups` groups, -1 for a group
-    without a match, as `pattern_new_match` takes them from the marks."""
-    result = [state.start, state.ptr]
-    marks = state.marks
-    for i in range(groups):
-        j = 2 * i
-        start = -1
-        end = -1
-        if j + 1 <= state.lastmark:
-            start = array_get(marks, j)
-            end = array_get(marks, j + 1)
-            if start == -1 or end == -1:
-                start = -1
-                end = -1
-            elif start > end:
-                stop("the span of a group of a regular expression is wrong")
+    """The start and the end of the match and of each of its `groups` groups, as
+    `pattern_new_match` takes them from the marks."""
+    result: list[int] = []
+    for i in range(groups + 1):
+        start, end = span(state, i)
         result.append(start)
         result.append(end)
     return result
+
+
+def span(state: State, group: int) -> tuple[int, int]:
+    """The start and the end of `group` in the match, with 0 for the whole match, and -1 for a
+    group without a match."""
+    if group == 0:
+        return state.start, state.ptr
+    j = 2 * (group - 1)
+    if j + 1 > state.lastmark:
+        return -1, -1
+    start = array_get(state.marks, j)
+    end = array_get(state.marks, j + 1)
+    if start == -1 or end == -1:
+        return -1, -1
+    if start > end:
+        stop("the span of a group of a regular expression is wrong")
+    return start, end
 
 
 def _word(code: Array[I32], index: int) -> int:

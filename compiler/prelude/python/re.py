@@ -33,7 +33,7 @@ from __spython_prelude__.re_constants import (
     SRE_FLAG_UNICODE,
     SRE_FLAG_VERBOSE,
 )
-from __spython_prelude__.re_engine import State, reset, spans
+from __spython_prelude__.re_engine import State, reset, span, spans
 from __spython_prelude__.re_engine import match as match_state
 from __spython_prelude__.re_engine import search as search_state
 from __spython_prelude__.re_parser import parse_template
@@ -385,11 +385,9 @@ class Pattern[T: str = str]:
         while state.start <= state.end:
             if not _search_next(state):
                 break
-            spanned = spans(state, groups)
+            start, end = span(state, groups)
             # A group without a match gives an empty `str`.
-            found.append(
-                string[max(spanned[2 * groups], 0) : max(spanned[2 * groups + 1], 0)]
-            )
+            found.append(string[max(start, 0) : max(end, 0)])
             _advance(state)
         return found
 
@@ -413,12 +411,9 @@ class Pattern[T: str = str]:
             if not _search_next(state):
                 break
             parts.append(string[last : state.start])
-            spanned = spans(state, groups)
             for i in range(1, groups + 1):
-                start = spanned[2 * i]
-                parts.append(
-                    None if start == -1 else string[start : spanned[2 * i + 1]]
-                )
+                start, end = span(state, i)
+                parts.append(None if start == -1 else string[start:end])
             n += 1
             last = state.ptr
             _advance(state)
