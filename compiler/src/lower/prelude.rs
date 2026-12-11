@@ -1570,7 +1570,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 arg().map(|operand| Expr::CodePointIs { set, operand })
             }
             "write_err" => arg().map(Expr::WriteErr),
-            "write_err_line" => arg().map(Expr::WriteErrLine),
             "write" => arg().map(|value| Expr::Write {
                 value,
                 site: self.site(call.range()),

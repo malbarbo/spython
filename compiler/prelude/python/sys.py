@@ -15,7 +15,7 @@ from __spython_prelude__.intrinsics import (
     i32_int,
     read_stdin_bytes,
     write,
-    write_err_line,
+    write_err,
 )
 
 
@@ -117,7 +117,7 @@ def write_stdout(s: str) -> int:
 
 def write_stderr(s: str) -> int:
     """`sys.stderr.write(s)`, with the line buffering of `sys.stderr`."""
-    write_err_line(s)
+    write_err(s)
     return len(s)
 
 

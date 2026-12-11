@@ -2173,12 +2173,6 @@ impl<'a> Emitter<'a> {
                 self.reprs.str_write(f);
                 f.ins().call(self.host.to_stdout);
             }
-            Expr::WriteErrLine(text) => {
-                self.expr(f, text);
-                f.ins().call(self.host.to_stderr);
-                self.reprs.str_write(f);
-                f.ins().call(self.host.to_stdout_line);
-            }
             Expr::StrNew { len, site } => {
                 self.expr(f, len);
                 self.at(f, *site, |e, f| e.reprs.str_new(f));

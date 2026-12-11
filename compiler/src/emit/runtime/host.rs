@@ -89,13 +89,10 @@ pub(crate) struct Host {
     pub flush_io: FuncIdx,
     /// `(func)`, which sends what comes after it to the standard error.
     pub to_stderr: FuncIdx,
-    /// `(func)`, which flushes the standard error and sends what comes after
-    /// it to the standard output again.
-    pub to_stdout: FuncIdx,
     /// `(func)`, which flushes the standard error when what went to it has
     /// a `\n` or a `\r`, and sends what comes after it to the standard
     /// output again.
-    pub to_stdout_line: FuncIdx,
+    pub to_stdout: FuncIdx,
     /// What a program that captures its output has for it.
     pub capture: Option<Capture>,
     /// `(func (param i32))`, which flushes the standard error and ends the
@@ -238,7 +235,6 @@ impl Host {
             flush_io: add_flush_io(m, &funcs, flush),
             to_stderr: add_to_stderr(m, &s),
             to_stdout: add_to_stdout(m, &s, &funcs),
-            to_stdout_line: add_to_stdout_line(m, &s, &funcs),
             capture,
             exit: add_exit(m, &funcs, proc_exit),
             args: args_imports.map(|(sizes_get, get)| add_args_bytes(m, sizes_get, get)),
@@ -832,16 +828,6 @@ fn add_to_stderr(m: &mut ModuleState, s: &State) -> FuncIdx {
     m.add_func(ty, f.finish())
 }
 
-fn add_to_stdout(m: &mut ModuleState, s: &State, funcs: &Funcs) -> FuncIdx {
-    let ty = m.func_type(&[], &[]);
-    let mut f = FuncState::new(0);
-    f.ins()
-        .call(funcs.flush_stderr)
-        .i32_const(0)
-        .global_set(s.to_stderr);
-    m.add_func(ty, f.finish())
-}
-
 /// The function of [`Host::args`]. WASI writes the address of each
 /// argument at the free memory, and the bytes of the arguments after the
 /// addresses.
@@ -879,7 +865,7 @@ fn add_args_bytes(m: &mut ModuleState, sizes_get: FuncIdx, get: FuncIdx) -> Func
     m.add_func(ty, f.finish())
 }
 
-fn add_to_stdout_line(m: &mut ModuleState, s: &State, funcs: &Funcs) -> FuncIdx {
+fn add_to_stdout(m: &mut ModuleState, s: &State, funcs: &Funcs) -> FuncIdx {
     let ty = m.func_type(&[], &[]);
     let mut f = FuncState::new(0);
     f.ins().global_get(s.stderr_newline);

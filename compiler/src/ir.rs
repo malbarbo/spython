@@ -1086,11 +1086,9 @@ pub(crate) enum Expr {
     /// The exception of the handler of the innermost [`Stmt::Try`] around
     /// the expression, an object of `class`, the root of every exception.
     Caught(ClassId),
-    /// Writes a `str` to the standard error, and flushes it.
-    WriteErr(Box<Expr>),
     /// Writes a `str` to the standard error, and flushes it when the text
     /// has a `\n` or a `\r`, as `sys.stderr` does with its line buffering.
-    WriteErrLine(Box<Expr>),
+    WriteErr(Box<Expr>),
     /// Writes a value as `str` gives it, as one call of `write` of the
     /// standard output. The conversion of an object, and a write that
     /// fails, raise at the site.
@@ -2024,7 +2022,6 @@ impl Expr {
             | Expr::NotNone { value, .. } => value.rep(),
             Expr::MinMax { args, .. } => args.first().expect("min or max has values").rep(),
             Expr::WriteErr(_)
-            | Expr::WriteErrLine(_)
             | Expr::Write { .. }
             | Expr::Flush(_)
             | Expr::Stop { .. }
@@ -2287,7 +2284,6 @@ impl Expr {
             | Expr::UniformRepr { value, .. }
             | Expr::UniformStr { value, .. }
             | Expr::WriteErr(value)
-            | Expr::WriteErrLine(value)
             | Expr::Write { value, .. }
             | Expr::Stop { text: value, .. }
             | Expr::StrNew { len: value, .. }
