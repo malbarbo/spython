@@ -7029,8 +7029,8 @@ O `module_type_check` segue o import até o nome da biblioteca no commit
 ##### Os commits
 
 1. `compiler: load the re modules of the prelude only on import re`
-2. `compiler: read a name of the library through a module that imports
-   it`, com o `m.sqrt`, o `m.sqrt(4)`, o `m.pi` e o `from m import sqrt`.
+2. `compiler: read a library name through a module that imports it`,
+   com o `m.sqrt`, o `m.sqrt(4)`, o `m.pi` e o `from m import sqrt`.
 3. `engine: accept import re in the check of the wasmgc backend`. O
    backend chega ao `check_file_keeping_db`, ao `check_file_doctests` e
    ao `annotation_check`, e com o `WasmGc` o checker deixa passar o
@@ -7050,12 +7050,10 @@ O `module_type_check` segue o import até o nome da biblioteca no commit
    compilador precisava para o `re.py` veio antes, em nove commits:
    1. `compiler: pass keyword arguments to a method of a prelude copy`
    2. `compiler: raise an exception class of a module of the prelude`
-   3. `compiler: call a class of the prelude with the defaults of its
-      __init__`
-   4. `compiler: lower the __hash__ of a prelude class when hash needs it`
+   3. `compiler: call a prelude class with the defaults of its __init__`
+   4. `compiler: lower the __hash__ of a prelude class for hash`
    5. `compiler: read a function of a prelude module as a value`
-   6. `compiler: load a prelude module after the modules whose globals it
-      reads`
+   6. `compiler: load a prelude module after the globals it reads`
    7. `compiler: read typing.overload in a module of the prelude`
    8. `compiler: let a file of the program hide a module of the library`
    9. `compiler: lower the I32 of the intrinsics as a wasm i32`
@@ -7119,14 +7117,14 @@ O `module_type_check` segue o import até o nome da biblioteca no commit
 
 ##### O que os commits 5 a 10 decidiram
 
-O commit 5 virou três. O `74f077c6` dá ao prelude o `prelude_imports`
-para um `from` de um módulo do prelude, o `93734eb6` declara o
-`RegexFlag`, e o `8c284e6f` lê o `re.error`, o `re.PatternError`, o
+O commit 5 virou três. O `1a18fcf7` dá ao prelude o `prelude_imports`
+para um `from` de um módulo do prelude, o `0af361ff` declara o
+`RegexFlag`, e o `a9aff7b8` lê o `re.error`, o `re.PatternError`, o
 `re.Pattern` e o `re.Match` como valores. O commit 7 virou quatro. O
-`bdf36813` aceita um `Pattern` como padrão das funções do `re`, com os
-quadros do `re/__init__.py`, o `714afe5b` move o `library_frame` para o
-`lower/library.rs`, o `d6ee6e90` estreita o resultado de uma sobrecarga do
-prelude, e o `75f52580` traz o `sub`, o `subn` e o `Match.expand`.
+`76edc3e5` aceita um `Pattern` como padrão das funções do `re`, com os
+quadros do `re/__init__.py`, o `849d9b64` move o `library_frame` para o
+`lower/library.rs`, o `05e49a7f` estreita o resultado de uma sobrecarga do
+prelude, e o `d1add481` traz o `sub`, o `subn` e o `Match.expand`.
 
 - Os membros do `RegexFlag` têm os valores do `SRE_FLAG_*` como
   literais, porque o compilador toma um literal como valor de um membro. O
@@ -7145,7 +7143,7 @@ prelude, e o `75f52580` traz o `sub`, o `subn` e o `Match.expand`.
 - O `split` dá `list[str | None]`, como o typeshed, por escolha do
   usuário.
 - O `Match.group` com um grupo dá `str | None` na implementação, e o
-  `read_as_checked` estreitava só um valor uniforme. Com o `d6ee6e90`, ele
+  `read_as_checked` estreitava só um valor uniforme. Com o `05e49a7f`, ele
   estreita também um `str | None` e um `object | None` para o tipo que o
   checker dá à chamada, e `m.group().upper()` passa.
 - O `_compile_template` não tem o `lru_cache` do CPython, porque a chave
