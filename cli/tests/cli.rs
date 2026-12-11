@@ -478,6 +478,27 @@ fn a_file_name_that_is_not_utf8_is_an_error() {
     }
 }
 
+/// An argument of the program that is not utf-8 is an error before the
+/// run.
+#[cfg(unix)]
+#[test]
+fn the_wasmgc_backend_turns_down_an_argument_that_is_not_utf8() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let dir = new_dir_with("non_utf8_arg", &[("main.py", "print(1)\n")]);
+    let output = spython()
+        .current_dir(dir.path())
+        .args(["--backend=wasmgc", "main.py", "a"])
+        .arg(std::ffi::OsStr::from_bytes(b"caf\xe9"))
+        .output()
+        .expect("failed to run spython");
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.stdout, b"");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "spython: the argument \"caf\\xE9\" of the program is not UTF-8\n"
+    );
+}
+
 /// The level comes before the file, and an option after the file is not
 /// the level.
 #[test]

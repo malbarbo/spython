@@ -11,8 +11,15 @@ use engine::run::import_dir;
 use engine::{Backend, Level, SpythonError, read_file};
 
 /// Checks `file` at `level`, compiles it, and runs the module with `args`
-/// after the path of `file` in `sys.argv`.
+/// after the path of `file` in `sys.argv`. An argument that is not UTF-8
+/// is an error, because a `str` of the compiler cannot hold the bytes that
+/// CPython keeps with `surrogateescape`.
 pub fn run(file: &Path, level: Level, args: &[OsString]) -> Result<(), SpythonError> {
+    if let Some(arg) = args.iter().find(|arg| arg.to_str().is_none()) {
+        return Err(other(format!(
+            "the argument {arg:?} of the program is not UTF-8"
+        )));
+    }
     let checked = check_file_keeping_db(file, level, Backend::WasmGc)?;
     let name = file.to_string_lossy();
     let main = compiler::MainFile {
