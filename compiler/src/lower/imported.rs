@@ -182,22 +182,23 @@ impl Lowering<'_, '_> {
             let ast::Expr::Name(name) = &decorator.expression else {
                 return None;
             };
-            let imported = |stmt: &ast::Stmt| match stmt {
-                ast::Stmt::ImportFrom(from) => {
-                    from.module
-                        .as_ref()
-                        .is_some_and(|module| module == "typing")
-                        && (from.names.iter()).any(|alias| {
-                            alias.name.as_str() == name.id.as_str() && alias.asname.is_none()
-                        })
-                }
-                _ => false,
-            };
-            return (self.unit.get().suite.iter())
-                .any(imported)
-                .then(|| name.id.to_string());
+            return (self.prelude_imports("typing", name.id.as_str())).then(|| name.id.to_string());
         }
         self.member_before("typing", &decorator.expression, decorator.start())
+    }
+
+    /// Returns `true` if a `from module import name` of the module of the
+    /// prelude where the lowering is binds `name`, `false` otherwise.
+    pub(super) fn prelude_imports(&self, module: &str, name: &str) -> bool {
+        let imports = |stmt: &ast::Stmt| match stmt {
+            ast::Stmt::ImportFrom(from) => {
+                from.module.as_ref().is_some_and(|from| from == module)
+                    && (from.names.iter())
+                        .any(|alias| alias.name.as_str() == name && alias.asname.is_none())
+            }
+            _ => false,
+        };
+        self.unit.get().suite.iter().any(imports)
     }
 
     /// Returns `true` if `decorator` reads `final` or `override` of
