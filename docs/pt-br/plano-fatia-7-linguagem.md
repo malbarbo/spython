@@ -7190,6 +7190,160 @@ as chamadas diretas `sys.stdin.read()`, `sys.stdout.write(s)` e
 
 Os arquivos do `latexminted` ficam para depois.
 
+#### O passo 24
+
+O desenho segue o do `re`. Um `sys.py` no prelude tem o que o programa
+usa, e carrega só quando o programa tem `import sys`. O compilador leva
+cada uma das quatro formas a um nome desse módulo:
+
+- `sys.argv` é a global `argv` do `sys.py`, uma `list[str]` montada no
+  `_start` do módulo. A lista é uma só, como no CPython, então
+  `sys.argv.pop(0)` muda a lista que a próxima leitura vê.
+- `sys.stdin.read()` chama a função `read_stdin` do `sys.py`.
+- `sys.stdout.write(s)` e `sys.stderr.write(s)` chamam `write_stdout(s)` e
+  `write_stderr(s)`, que devolvem `len(s)`, como o `TextIOWrapper.write`.
+
+O ty dá aos três fluxos o `TextIO` do typeshed, e o compilador não baixa
+esse tipo. Por isso o braço do `sys` olha a forma da expressão, e não o
+tipo dela. O tipo do resultado bate com o do typeshed: `list[str]`, `str`
+e `int`.
+
+##### O checker
+
+Com o `WasmGc`, o `available_modules` ganha o `sys`. Um lint novo do
+engine, `unsupported-sys-member`, só com o `WasmGc`, recusa todo uso do
+nome `sys` que não seja uma das quatro formas: `sys.exit`, `sys.stdout`
+como valor, `sys.stdin.readline()`, `print(..., file=sys.stderr)` e
+`import sys as s`. O `from sys import argv` também é recusado. A mensagem
+lista as quatro formas. Com o `RustPython`, o `sys` segue no
+`unavailable-module`.
+
+O compilador recusa as mesmas formas, com um `Unsupported`, para o caso de
+um programa que chegue sem o checker, como nos testes do compilador.
+
+##### A saída
+
+O `write_stdout` chama o intrínseco `write`, o mesmo do `print`, então o
+`print` e o `sys.stdout.write` dividem o buffer, como dividem o
+`TextIOWrapper` no CPython. O `sys.stderr` do CPython tem
+`line_buffering`: a escrita vai ao descritor quando o texto tem um `\n`, e
+o resto espera o fim do programa ou a próxima linha. O `write_stderr`
+escreve no buffer do `stderr` que o traceback já usa e esvazia o buffer só
+quando o texto tem `\n`. O fim do programa já esvazia esse buffer.
+
+##### A entrada
+
+Um intrínseco novo, `read_stdin_bytes() -> Array[I32]`, lê o descritor 0
+com o `fd_read` até o fim, um byte em cada item. O `read_stdin` do
+`sys.py` decodifica o UTF-8 em Python, pelo `builder_new`, e devolve o
+texto. Uma segunda leitura dá `""`, como no CPython. O `stdin` do CPython
+no Linux não traduz `\r\n`, e o `sys.py` também não.
+
+O decodificador segue o `utf-8` do CPython, que marca o maior prefixo
+válido de uma sequência, como o Unicode recomenda. Os erros e as
+mensagens, conferidos no CPython 3.13.5:
+
+- `ab\xff` dá `'utf-8' codec can't decode byte 0xff in position 2:
+  invalid start byte`;
+- `ab\xe0\x80z` dá `byte 0xe0 in position 2: invalid continuation byte`;
+- `ab\xed\xa0\x80`, um surrogate, dá o mesmo `invalid continuation byte`;
+- `ab\xe2\x82` no fim dá `bytes in position 2-3: unexpected end of data`.
+
+A posição conta bytes desde o começo da entrada, porque o `read()` sem
+argumento decodifica tudo de uma vez. A medida vem do CPython com
+`LANG=C.UTF-8`. Com o locale `C`, o CPython troca o byte por um surrogate,
+e o spython segue o `C.UTF-8`. Os testes fixam o locale.
+
+##### O `UnicodeDecodeError`
+
+O `exceptions.py` ganha o `UnicodeDecodeError(UnicodeError)`, com
+`encoding`, `start`, `end` e `reason`. O `object` do CPython é um `bytes`,
+que o compilador não baixa. O `args` guarda no lugar dele um `Bytes` do
+prelude, com o `type_name` `bytes` e o `__repr__` do `bytes` do CPython,
+então `repr(e)` e `e.args` saem iguais:
+`UnicodeDecodeError('utf-8', b'ab\xff', 2, 3, 'invalid start byte')`. Ler
+`e.object` é recusado, porque o tipo dele é `bytes`.
+
+O traceback do CPython tem um quadro `File "<frozen codecs>", line 325,
+in decode`, sem a linha do fonte, abaixo do quadro do programa. O
+`read_stdin` lança o erro sob esse quadro, por uma entrada nova nos
+`FRAMES` do `library.rs`, como os quadros do `re`.
+
+##### O WASI
+
+O `Host::new` passa a receber o que o programa usa. Os imports têm que vir
+antes de toda função, então o lowering diz antes, num campo do `Program`,
+se o programa lê `sys.argv` e se lê `sys.stdin`. Só então o módulo importa
+`args_sizes_get` e `args_get`, ou `fd_read`. O `fd_write`, o
+`fd_fdstat_get` e o `proc_exit` seguem sempre.
+
+##### O CLI
+
+O `spython run` e a forma curta aceitam argumentos depois do arquivo, com
+o `trailing_var_arg` do clap, e um argumento que começa com `-` depois do
+arquivo vai ao programa. O CLI passa ao wasmtime o `--argv0` com o caminho
+do arquivo como o usuário escreveu, e os argumentos depois do módulo. O
+wasmtime 48 entrega esses argumentos ao `args_get` também com o
+`--invoke _start`, o que foi conferido numa sonda. O `argv[0]` do CPython
+é o caminho como foi escrito, e o do spython também.
+
+Com o `rustpython`, o `import sys` é recusado, então os argumentos não têm
+efeito. O CLI os recusa com uma mensagem que pede o `--backend wasmgc`,
+para o usuário não achar que o programa os leu.
+
+##### Os testes
+
+- O `compiler/tests/wasi.ts` ganha o `args_sizes_get` e o `args_get`, com
+  o `Deno.args` depois do módulo, e o `fd_read` do descritor 0 pelo
+  `Deno.stdin.readSync`.
+- O `main.rs` dos testes de `run` ganha um `Input { args, stdin }`, que
+  vai ao CPython, ao wasmtime e ao deno. O `same_as_cpython_with` compara
+  as três saídas com a mesma entrada, com `LANG=C.UTF-8` no CPython.
+- Um arquivo `compiler/tests/run/sys_module.rs`:
+  - `sys.argv` com zero e com dois argumentos, um deles com acento, e com
+    `pop(0)`;
+  - `sys.stdin.read()` com texto ASCII, com acentos, com `\r\n`, vazio, e
+    lido duas vezes;
+  - os quatro erros de UTF-8 acima, sem captura e capturados, com
+    `repr(e)`, `e.start`, `e.end` e `e.reason`;
+  - `sys.stdout.write` misturado com `print` e com o `end=""`, e o valor
+    que ele devolve;
+  - `sys.stderr.write` com e sem `\n`, seguido de uma exceção sem captura;
+  - um módulo sem `import sys` que não importa o `fd_read` nem o
+    `args_get`, conferido na lista de imports do módulo.
+- Os testes do engine: o lint em cada forma recusada e o `sys` recusado
+  com o `rustpython`.
+- Um teste do CLI em `cli/tests/inputs` com argumentos e entrada, se o
+  `integration.rs` aceitar argumentos; se não, um teste próprio no
+  `cli/tests`.
+
+##### Os commits
+
+1. `compiler: pass arguments and standard input to the run tests`, com o
+   `wasi.ts` e o `Input`.
+2. `engine: accept import sys with the wasmgc backend`, com o lint.
+3. `compiler: import the WASI functions of a module by its uses`, com o
+   campo do `Program` e o `Host::new`.
+4. `compiler: read sys.argv in a program`, com o `sys.py` e o braço do
+   `sys`.
+5. `compiler: add sys.stdout.write and sys.stderr.write`
+6. `compiler: add sys.stdin.read with a utf-8 decoder`
+7. `compiler: raise UnicodeDecodeError for invalid utf-8 in stdin`, com o
+   `Bytes` e o quadro do `codecs`.
+8. `cli: pass the arguments after the file to the program`
+9. `docs`, com o guia do usuário, o `AGENTS.md` e o que o passo decidiu.
+10. No porte: `pygments/__main_spython__.py`, que chama o `main` do
+    `pygmentize` com `sys.argv[1:]`, a entrada e dois `Writer` sobre o
+    `sys.stdout.write` e o `sys.stderr.write`, e termina com `raise
+    SystemExit(code)`.
+
+##### As decisões em aberto
+
+- O CLI recusa argumentos com o `rustpython`, em vez de passá-los ao
+  `sys.argv` do interpretador.
+- O `from sys import argv` é recusado. Aceitar o `from` pede o braço do
+  `from` além do braço do atributo.
+
 #### No porte
 
 - Os `__init__.py` de `styles`, `formatters` e `lexers` deixam de importar
