@@ -1230,6 +1230,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .expect("a module of the prelude")
     }
 
+    /// The copy of `class` when it is a class of the prelude, and `None`
+    /// otherwise.
+    pub(super) fn prelude_copy_of(&self, class: &CheckerClass) -> Option<ClassId> {
+        let unit = self.prelude.iter().find(|unit| unit.file == class.file)?;
+        self.prelude_class_of(unit, &class.name)
+    }
+
     /// The module `module` of the prelude.
     pub(super) fn prelude_unit(&self, module: &str) -> Option<&'a Unit<'a, 'db>> {
         self.prelude
@@ -2027,6 +2034,19 @@ fn takes_int(shape: &Shape) -> bool {
     }
 }
 
+/// How a call fills each parameter of `def`, a function or a method of the
+/// prelude. A parameter with a default takes the literal of the default.
+pub(super) fn prelude_fills(def: &ast::StmtFunctionDef) -> Vec<Fill> {
+    params_of(def)
+        .map(|param| match (param.kind, param.default()) {
+            (ParamKind::Args, _) => Fill::Rest,
+            (ParamKind::Kwargs, _) => Fill::Keywords,
+            (_, Some(_)) => Fill::Literal,
+            (_, None) => Fill::Required,
+        })
+        .collect()
+}
+
 /// The signature of `def`, a function of `unit` of the prelude, with
 /// `params` and `ret`, for the reps of the type variables and the operators
 /// of `types` and `ops`.
@@ -2036,14 +2056,7 @@ fn prelude_sig_of<'a, 'db>(
     (params, ret): (Vec<Rep>, Rep),
     (types, ops): CopyArgs,
 ) -> Sig<'a, 'db> {
-    let fills = params_of(def)
-        .map(|param| match (param.kind, param.default()) {
-            (ParamKind::Args, _) => Fill::Rest,
-            (ParamKind::Kwargs, _) => Fill::Keywords,
-            (_, Some(_)) => Fill::Literal,
-            (_, None) => Fill::Required,
-        })
-        .collect();
+    let fills = prelude_fills(def);
     Sig {
         types,
         ops,

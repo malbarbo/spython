@@ -33,6 +33,7 @@ use super::init::{
     Base, Init, SetterCall, check_enum_init, check_init, check_post_init, may_override,
 };
 use super::modules::without_literals;
+use super::prelude::prelude_fills;
 use super::resolve::Named;
 use super::special::{COMPARE, order_methods};
 use super::tuple::is_literal;
@@ -2750,8 +2751,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 
     /// Declares `def`, a method of `class`, a copy of a generic class of
-    /// the prelude, with the types of the copy. A parameter with a default
-    /// holds `None` for it, as in a function of the prelude.
+    /// the prelude, with the types of the copy. A call gives a parameter
+    /// with a default the value of the default.
     fn declare_copy_method(
         &self,
         class: ClassId,
@@ -2772,8 +2773,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
 
     /// The function of `def`, a method of `class`, a copy of a generic
     /// class of the prelude in `file`, with `types` for its type variables.
-    /// A parameter with a default holds `None` for it, as in a function of
-    /// the prelude.
     fn copy_method_func(
         &self,
         class: ClassId,
@@ -2789,14 +2788,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         // rep joins, or with another type variable.
         let (_, params, ret) = signature.expect("a method of the prelude with a signature");
         // A call through the program, as of the `__init__` of an
-        // exception, binds the arguments of `*args`.
-        let fills = params_of(def)
-            .map(|param| match param.kind {
-                ParamKind::Args => Fill::Rest,
-                ParamKind::Kwargs => Fill::Keywords,
-                _ => Fill::Required,
-            })
-            .collect();
+        // exception, binds the arguments of `*args` and takes the defaults.
+        let fills = prelude_fills(def);
         let sig = Sig {
             types,
             ..Sig::new(unit, Some(def), (params, fills, ret))

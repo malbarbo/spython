@@ -87,6 +87,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 && let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), call))
                 && self.copy_file(class).is_some()
             {
+                // An exception of a module of the prelude, as `PatternError`,
+                // keeps the arguments in `args` as one of the program does.
+                if self.is_program_exception(class) {
+                    return self.construct_exception(call, class);
+                }
                 let args = call
                     .arguments
                     .args
@@ -736,8 +741,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn literal_default(&self, sig: &Sig<'a, '_>, param: usize) -> Expr {
         let def = sig.def.expect("a function of the prelude with a def");
         let rep = *sig.params.get(param).expect("a parameter of the function");
+        // The function of `plain_init` for an `__init__` has no `self`.
+        let skip = params_of(def).count().saturating_sub(sig.params.len());
         params_of(def)
-            .nth(param)
+            .nth(param + skip)
             .and_then(|param| super::prelude::literal(param.default()?))
             .and_then(|value| self.coerce(value, rep))
             .expect("a literal default of the rep of its parameter")

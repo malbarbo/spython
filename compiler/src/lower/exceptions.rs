@@ -81,7 +81,7 @@ impl<'a> Lowering<'a, '_> {
     /// other than `Raisable`, a builtin class of CPython, `false` otherwise.
     pub(super) fn is_exception_copy(&self, class: ClassId) -> bool {
         let root = self.raisable();
-        class != root && self.copy_file(class).is_some() && self.descends(class, root)
+        class != root && self.is_exceptions_class(class) && self.descends(class, root)
     }
 
     /// `call`, a call of a value of `class`, a copy of a class of
@@ -323,6 +323,7 @@ impl<'a> Lowering<'a, '_> {
                 }
                 None => {
                     let target = (self.class_named(class))
+                        .or_else(|| self.prelude_copy_of(&id))
                         .filter(|target| self.is_program_exception(*target))
                         .ok_or_else(refused)?;
                     reads.extend(self.name_check(Binding::Class(target), class)?);
@@ -371,10 +372,18 @@ impl<'a> Lowering<'a, '_> {
         Ok((place, assign))
     }
 
-    /// Returns `true` if `class` is a class of the program that descends
-    /// from a class of `exceptions.py`, `false` otherwise.
+    /// Returns `true` if `class` is a class of the program, or of a module
+    /// of the prelude other than `exceptions.py`, that descends from a class
+    /// of `exceptions.py`, `false` otherwise.
     pub(super) fn is_program_exception(&self, class: ClassId) -> bool {
-        self.copy_file(class).is_none() && self.descends(class, self.raisable())
+        !self.is_exceptions_class(class) && self.descends(class, self.raisable())
+    }
+
+    /// Returns `true` if `class` is the copy of a class of `exceptions.py`,
+    /// `false` otherwise.
+    fn is_exceptions_class(&self, class: ClassId) -> bool {
+        self.copy_file(class)
+            .is_some_and(|file| self.is_exceptions_file(file))
     }
 
     /// The statement that sets `args` of `object`, an object of `class`,
@@ -437,6 +446,8 @@ impl<'a> Lowering<'a, '_> {
             let mut sig = self.funcs.borrow().get(init).clone();
             sig.params.pop();
             sig.fills.pop();
+            // A default of an `__init__` of the prelude is a literal of the `def`.
+            sig.def = Some(def);
             let (mut values, order) = self.arguments(call, &sig, Some(&bindings))?;
             let order = order.map(|mut order| {
                 order.push(u32::try_from(values.len()).expect("fewer than 2^32 arguments"));
@@ -537,7 +548,7 @@ impl<'a> Lowering<'a, '_> {
     /// `exceptions.py`, defines `__init__`, `false` otherwise.
     pub(super) fn has_own_init(&self, class: ClassId) -> bool {
         (self.classes.borrow().find_method(class, "__init__"))
-            .is_some_and(|(owner, _)| self.copy_file(owner).is_none())
+            .is_some_and(|(owner, _)| !self.is_exceptions_class(owner))
     }
 
     /// Checks `call`, a call of `method` through an object of `class` or
