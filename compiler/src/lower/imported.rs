@@ -174,8 +174,29 @@ impl Lowering<'_, '_> {
     }
 
     /// The member of `typing` that `decorator` reads, if an import binds it
-    /// before the decorator.
+    /// before the decorator. A module of the prelude declares no imports, so
+    /// its decorator is a name that a `from typing import` of the module
+    /// binds.
     fn typing_decorator(&self, decorator: &ast::Decorator) -> Option<String> {
+        if self.in_prelude() {
+            let ast::Expr::Name(name) = &decorator.expression else {
+                return None;
+            };
+            let imported = |stmt: &ast::Stmt| match stmt {
+                ast::Stmt::ImportFrom(from) => {
+                    from.module
+                        .as_ref()
+                        .is_some_and(|module| module == "typing")
+                        && (from.names.iter()).any(|alias| {
+                            alias.name.as_str() == name.id.as_str() && alias.asname.is_none()
+                        })
+                }
+                _ => false,
+            };
+            return (self.unit.get().suite.iter())
+                .any(imported)
+                .then(|| name.id.to_string());
+        }
         self.member_before("typing", &decorator.expression, decorator.start())
     }
 
