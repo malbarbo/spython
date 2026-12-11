@@ -1183,8 +1183,10 @@ enum Fill {
     /// name, as `**kwargs` takes them.
     Keywords,
     /// The literal default of a function of the prelude, whose `def` does
-    /// not run, so the call gives the literal itself.
-    Literal,
+    /// not run, so the call gives the literal itself. The index is the one
+    /// of the parameter in the `def`, whose `self` the function of
+    /// `plain_init` lacks.
+    Literal(usize),
 }
 
 impl From<Option<VarId>> for Fill {
@@ -1199,7 +1201,7 @@ impl Fill {
     fn default(self) -> Option<VarId> {
         match self {
             Fill::Default(var) => Some(var),
-            Fill::Required | Fill::Rest | Fill::Keywords | Fill::Literal => None,
+            Fill::Required | Fill::Rest | Fill::Keywords | Fill::Literal(_) => None,
         }
     }
 

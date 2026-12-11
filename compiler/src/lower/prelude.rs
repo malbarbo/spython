@@ -2072,11 +2072,11 @@ fn takes_int(shape: &Shape) -> bool {
 /// How a call fills each parameter of `def`, a function or a method of the
 /// prelude. A parameter with a default takes the literal of the default.
 pub(super) fn prelude_fills(def: &ast::StmtFunctionDef) -> Vec<Fill> {
-    params_of(def)
-        .map(|param| match (param.kind, param.default()) {
+    (params_of(def).enumerate())
+        .map(|(index, param)| match (param.kind, param.default()) {
             (ParamKind::Args, _) => Fill::Rest,
             (ParamKind::Kwargs, _) => Fill::Keywords,
-            (_, Some(_)) => Fill::Literal,
+            (_, Some(_)) => Fill::Literal(index),
             (_, None) => Fill::Required,
         })
         .collect()

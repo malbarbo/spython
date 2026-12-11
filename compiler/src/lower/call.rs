@@ -585,7 +585,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let value = match fill {
                 Fill::Required => continue,
                 Fill::Default(_) => fill.load(*rep).expect("a default"),
-                Fill::Literal => self.literal_default(sig, param),
+                Fill::Literal(_) => self.literal_default(sig, param),
                 Fill::Rest => {
                     push_rest(&mut order, param, &mut args, take(&mut items));
                     continue;
@@ -750,10 +750,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn literal_default(&self, sig: &Sig<'a, '_>, param: usize) -> Expr {
         let def = sig.def.expect("a function of the prelude with a def");
         let rep = *sig.params.get(param).expect("a parameter of the function");
-        // The function of `plain_init` for an `__init__` has no `self`.
-        let skip = params_of(def).count().saturating_sub(sig.params.len());
+        let Some(Fill::Literal(index)) = sig.fills.get(param) else {
+            unreachable!("a parameter with a literal default")
+        };
         params_of(def)
-            .nth(param + skip)
+            .nth(*index)
             .and_then(|param| super::prelude::literal(param.default()?))
             .and_then(|value| self.coerce(value, rep))
             .expect("a literal default of the rep of its parameter")
