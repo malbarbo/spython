@@ -570,9 +570,24 @@ fn merges_as_cpython(name: &str, source: &str) {
     let file = path(name, "py");
     let module = compile(source, &file).expect("the program to compile");
     std::fs::write(&file, source).expect("the program written to disk");
-    let theirs = merged_output(python_command(&file));
+    merges_as(name, &file, &module);
+}
+
+/// [`merges_as_cpython`] for a program that the checker reads with the
+/// library of the wasmgc backend.
+fn merges_as_cpython_file(name: &str, source: &str) {
+    let file = path(name, "py");
+    std::fs::write(&file, source).expect("the program written to disk");
+    let module = compile_file(&file).expect("the program to compile");
+    merges_as(name, &file, &module);
+}
+
+/// Asserts that `module`, run in wasmtime and in deno with both outputs in
+/// one pipe, writes there what CPython writes for `file`.
+fn merges_as(name: &str, file: &Path, module: &compiler::Module) {
+    let theirs = merged_output(python_command(file));
     assert_eq!(
-        merged_output(wasmtime_command(name, &module, None)),
+        merged_output(wasmtime_command(name, module, None)),
         theirs,
         "wasmtime"
     );

@@ -602,7 +602,10 @@ impl<'a> Lowering<'a, '_> {
                     };
                     self.after_member(read, value)
                 }
-                _ => self.call(call),
+                _ => match self.sys_stream_call(call) {
+                    Some(value) => value,
+                    None => self.call(call),
+                },
             },
         }
     }

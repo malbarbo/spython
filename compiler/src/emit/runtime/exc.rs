@@ -88,9 +88,8 @@ pub(in crate::emit) struct Exceptions {
     /// to the standard error, and ends the program with 1. [`Self::link`]
     /// defines it.
     uncaught: FuncIdx,
-    /// `(func (result i32))`, which flushes the standard output and returns
-    /// the error of WASI, or 0.
-    flush: FuncIdx,
+    /// The [`Host::flush_io`] of the end of the module.
+    flush_io: FuncIdx,
     /// `(func (param i32))`, which ends the program with the exit code, as
     /// `Py_Finalize` does.
     exit: FuncIdx,
@@ -252,7 +251,7 @@ impl Exceptions {
             add_frame: m.reserve(frame_type),
             os_error,
             uncaught: m.reserve(frame_type),
-            flush: host.flush,
+            flush_io: host.flush_io,
             exit,
             reraise: m.reserve(frame_type),
             sites,
@@ -521,7 +520,7 @@ impl Exceptions {
         f.br(contexts);
         f.end();
         f.end();
-        f.ins().call(host.flush).drop().call(host.to_stderr);
+        f.ins().call(host.flush_io).drop().call(host.to_stderr);
         // As `StackSummary.format` of CPython, a frame on the line of the
         // frame before it adds to the count of the run, and the traceback
         // writes the count at the end of the run.
@@ -724,7 +723,7 @@ impl Exceptions {
         f.ins().i32_const(-1).call(self.uncaught).unreachable();
         f.end();
         f.ins()
-            .call(host.flush)
+            .call(host.flush_io)
             .drop()
             .call(host.to_stderr)
             .local_get(text)
@@ -798,16 +797,16 @@ impl Exceptions {
         f.ins().global_get(self.tests().raised).ref_as_non_null();
     }
 
-    /// Pops an `i32`, flushes the standard output as the end of a module
-    /// does, and ends the program with the exit code 1 when the `i32` is not
-    /// 0, and with 0 otherwise.
+    /// Pops an `i32`, flushes the two outputs as the end of a module does,
+    /// and ends the program with the exit code 1 when the `i32` is not 0,
+    /// and with 0 otherwise.
     pub fn exit(&self, f: &mut FuncState) {
         let code = f.temp(ValType::I32);
         f.ins()
             .i32_const(0)
             .i32_ne()
             .local_set(code)
-            .call(self.flush)
+            .call(self.flush_io)
             .drop()
             .local_get(code)
             .call(self.exit)
@@ -895,12 +894,13 @@ impl Exceptions {
     /// Closes what [`Self::begin`] opened in the module, where an exception
     /// that nothing catches ends the program. `site` is the local that holds
     /// the site of the instruction that may raise. As in CPython, the
-    /// standard output gets a flush that ignores an error at the end of the
-    /// module, and the exit flushes it again.
+    /// standard error and the standard output get a flush that ignores an
+    /// error at the end of the module, and the exit flushes the output
+    /// again.
     pub fn end_module(&self, f: &mut FuncState, site: LocalIdx) {
         f.end();
         f.ins()
-            .call(self.flush)
+            .call(self.flush_io)
             .drop()
             .i32_const(0)
             .call(self.exit)

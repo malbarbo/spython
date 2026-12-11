@@ -2,7 +2,7 @@
 
 use indoc::indoc;
 
-use super::{Input, compile_file, path, same_as_cpython_with};
+use super::{Input, compile_file, merges_as_cpython_file, path, same_as_cpython_with};
 
 #[test]
 fn argv_has_the_path_of_the_program_and_its_arguments() {
@@ -53,5 +53,67 @@ fn a_program_that_does_not_read_argv_does_not_import_args_get() {
         let has = |import: &[u8]| (module.bytes.windows(import.len())).any(|bytes| bytes == import);
         assert_eq!(has(b"args_get"), imports, "{source}");
         assert_eq!(has(b"args_sizes_get"), imports, "{source}");
+    }
+}
+
+#[test]
+fn a_write_to_stdout_shares_the_buffer_of_print() {
+    let source = indoc! {r"
+        import sys
+
+        n = sys.stdout.write('a')
+        print('b', end='')
+        m = sys.stdout.write('c\n')
+        print(n, m, sys.stdout.write(''), sys.stdout.write('ação\r\n'))
+    "};
+    same_as_cpython_with("sys_stdout_write", source, Input::default());
+}
+
+#[test]
+fn a_write_to_stderr_goes_before_the_traceback() {
+    let source = indoc! {r"
+        import sys
+
+        print(sys.stderr.write('x'), sys.stderr.write('y\n'))
+        sys.stderr.write('z\r')
+        sys.stderr.write('w')
+        raise ValueError('v')
+    "};
+    same_as_cpython_with("sys_stderr_write", source, Input::default());
+}
+
+/// `sys.stderr` flushes at a write with a `\n` or a `\r`, and the standard
+/// output of a pipe waits for the end of the program.
+#[test]
+fn a_write_to_stderr_flushes_at_a_line() {
+    let source = indoc! {r"
+        import sys
+
+        sys.stderr.write('x')
+        print('p')
+        sys.stderr.write('y\n')
+        print('q')
+        sys.stderr.write('z')
+        sys.stderr.write('\r')
+        sys.stderr.write('w')
+        print('r')
+        sys.stderr.write('end')
+    "};
+    merges_as_cpython_file("sys_stderr_lines", source);
+}
+
+/// CPython flushes the standard error and then the standard output after
+/// the code of the module, before it writes the traceback or the text of a
+/// `SystemExit`.
+#[test]
+fn the_end_of_the_module_flushes_stderr_first() {
+    for (name, end) in [
+        ("sys_end_normal", "print('q')"),
+        ("sys_end_raise", "raise ValueError('v')"),
+        ("sys_end_exit", "raise SystemExit('bye')"),
+        ("sys_end_exit_code", "raise SystemExit(3)"),
+    ] {
+        let source = format!("import sys\n\nprint('p')\nsys.stderr.write('w')\n{end}\n");
+        merges_as_cpython_file(name, &source);
     }
 }

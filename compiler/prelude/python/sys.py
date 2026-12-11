@@ -1,4 +1,5 @@
-"""The module `sys`: the arguments of the program."""
+"""The module `sys`: the arguments of the program, and the writes of `sys.stdout` and
+`sys.stderr`."""
 
 from __spython_prelude__.intrinsics import (
     I32,
@@ -10,6 +11,8 @@ from __spython_prelude__.intrinsics import (
     builder_done,
     builder_new,
     i32_int,
+    write,
+    write_err_line,
 )
 
 
@@ -47,6 +50,18 @@ def arguments() -> list[str]:
         data: Array[I32] = arg_bytes(i)
         args.append(decode(data))
     return args
+
+
+def write_stdout(s: str) -> int:
+    """`sys.stdout.write(s)`, which shares the buffer of `print`."""
+    write(s)
+    return len(s)
+
+
+def write_stderr(s: str) -> int:
+    """`sys.stderr.write(s)`, with the line buffering of `sys.stderr`."""
+    write_err_line(s)
+    return len(s)
 
 
 argv = arguments()

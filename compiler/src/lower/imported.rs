@@ -198,6 +198,27 @@ impl Lowering<'_, '_> {
         self.after_member(read, load)
     }
 
+    /// The value of `call` when it calls a method of `sys.stdout`,
+    /// `sys.stderr` or `sys.stdin`, and `None` otherwise. The methods are
+    /// functions of the module `sys` of the prelude.
+    pub(super) fn sys_stream_call(&self, call: &ast::ExprCall) -> Option<Result<Expr, Error>> {
+        let ast::Expr::Attribute(method) = &*call.func else {
+            return None;
+        };
+        let (read, module, member) = self.library_member(&method.value)?;
+        if module != "sys" || !["stdin", "stdout", "stderr"].contains(&member.as_str()) {
+            return None;
+        }
+        let name = match (member.as_str(), method.attr.as_str()) {
+            ("stdout", "write") => "write_stdout",
+            ("stderr", "write") => "write_stderr",
+            _ => return Some(Err(unsupported(call, "this method of sys"))),
+        };
+        let unit = self.prelude_unit("sys").expect("the sys of the prelude");
+        let value = self.bound_call(call, (unit, name), None);
+        Some(value.and_then(|value| self.after_member(read, value)))
+    }
+
     /// `value`, which runs after `read`, the read of a name of a module of
     /// the library that [`Self::library_member`] gives.
     pub(super) fn after_member(&self, read: LibraryRead, value: Expr) -> Result<Expr, Error> {

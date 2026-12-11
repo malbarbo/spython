@@ -81,11 +81,19 @@ pub(crate) struct Host {
     /// `(func (result i32))`, which flushes the standard output and returns
     /// the error of WASI, or 0.
     pub flush: FuncIdx,
+    /// `(func (result i32))`, the `flush_io` of CPython after the code of
+    /// the module, which flushes the standard error and then the standard
+    /// output, and returns the error of WASI of the standard output, or 0.
+    pub flush_io: FuncIdx,
     /// `(func)`, which sends what comes after it to the standard error.
     pub to_stderr: FuncIdx,
     /// `(func)`, which flushes the standard error and sends what comes after
     /// it to the standard output again.
     pub to_stdout: FuncIdx,
+    /// `(func)`, which flushes the standard error when what went to it has
+    /// a `\n` or a `\r`, and sends what comes after it to the standard
+    /// output again.
+    pub to_stdout_line: FuncIdx,
     /// What a program that captures its output has for it.
     pub capture: Option<Capture>,
     /// `(func (param i32))`, which flushes the standard error and ends the
@@ -141,6 +149,8 @@ struct State {
     capture: Option<Capture>,
     /// The bytes of `STDERR_BUFFER`.
     stderr_end: GlobalIdx,
+    /// 1 when `STDERR_BUFFER` has a `\n` or a `\r`.
+    stderr_newline: GlobalIdx,
 }
 
 /// The functions that the others call.
@@ -195,6 +205,7 @@ impl Host {
             to_stderr: global(0),
             capture,
             stderr_end: global(0),
+            stderr_newline: global(0),
         };
         let write_once = add_write_once(m, fd_write);
         let write_all = add_write_all(m, write_once);
@@ -219,8 +230,10 @@ impl Host {
             end_write: add_end_write(m, &s, &funcs),
             error: s.error,
             flush: add_flush(m, &funcs),
+            flush_io: add_flush_io(m, &funcs),
             to_stderr: add_to_stderr(m, &s),
             to_stdout: add_to_stdout(m, &s, &funcs),
+            to_stdout_line: add_to_stdout_line(m, &s, &funcs),
             capture,
             exit: add_exit(m, &funcs, proc_exit),
             args: args_imports.map(|(sizes_get, get)| Args {
@@ -553,7 +566,9 @@ fn add_flush_stderr(m: &mut ModuleState, s: &State, write_all: FuncIdx) -> FuncI
         .call(write_all)
         .drop()
         .i32_const(0)
-        .global_set(s.stderr_end);
+        .global_set(s.stderr_end)
+        .i32_const(0)
+        .global_set(s.stderr_newline);
     m.add_func(ty, f.finish())
 }
 
@@ -586,6 +601,19 @@ fn encode(f: &mut FuncState, c: LocalIdx, addr: LocalIdx, n: LocalIdx) {
     f.end();
 }
 
+/// Pushes 1 when the code point in `c` is a `\n` or a `\r`, and 0
+/// otherwise.
+fn is_newline(f: &mut FuncState, c: LocalIdx) {
+    f.ins()
+        .local_get(c)
+        .i32_const('\n' as i32)
+        .i32_eq()
+        .local_get(c)
+        .i32_const('\r' as i32)
+        .i32_eq()
+        .i32_or();
+}
+
 /// The function that adds a code point to the write that is going on.
 fn add_write_char(m: &mut ModuleState, s: &State, funcs: &Funcs) -> FuncIdx {
     let ty = m.func_type(&[ValType::I32], &[]);
@@ -612,6 +640,10 @@ fn add_write_char(m: &mut ModuleState, s: &State, funcs: &Funcs) -> FuncIdx {
     encode(&mut f, c, addr, n);
     f.ins().local_get(n);
     add_to(&mut f, s.stderr_end);
+    is_newline(&mut f, c);
+    f.if_(BlockType::Empty);
+    f.ins().i32_const(1).global_set(s.stderr_newline);
+    f.end();
     f.ins().return_();
     f.end();
 
@@ -633,14 +665,7 @@ fn add_write_char(m: &mut ModuleState, s: &State, funcs: &Funcs) -> FuncIdx {
     encode(&mut f, c, addr, n);
     f.ins().local_get(n);
     add_to(&mut f, s.end);
-    f.ins()
-        .local_get(c)
-        .i32_const('\n' as i32)
-        .i32_eq()
-        .local_get(c)
-        .i32_const('\r' as i32)
-        .i32_eq()
-        .i32_or();
+    is_newline(&mut f, c);
     f.if_(BlockType::Empty);
     f.ins().i32_const(1).global_set(s.newline);
     f.end();
@@ -790,6 +815,22 @@ fn add_flush(m: &mut ModuleState, funcs: &Funcs) -> FuncIdx {
     m.add_func(ty, f.finish())
 }
 
+fn add_flush_io(m: &mut ModuleState, funcs: &Funcs) -> FuncIdx {
+    let ty = m.func_type(&[], &[ValType::I32]);
+    let mut f = FuncState::new(0);
+    let error = f.local(ValType::I32);
+    f.ins()
+        .call(funcs.flush_stderr)
+        .call(funcs.flush_pending)
+        .local_tee(error)
+        .i32_eqz();
+    f.if_(BlockType::Empty);
+    f.ins().call(funcs.flush_buffered).local_set(error);
+    f.end();
+    f.ins().local_get(error);
+    m.add_func(ty, f.finish())
+}
+
 fn add_to_stderr(m: &mut ModuleState, s: &State) -> FuncIdx {
     let ty = m.func_type(&[], &[]);
     let mut f = FuncState::new(0);
@@ -874,6 +915,17 @@ fn add_arg_bytes(m: &mut ModuleState, sizes_get: FuncIdx, get: FuncIdx) -> FuncI
         .local_get(end)
         .local_get(start)
         .i32_sub();
+    m.add_func(ty, f.finish())
+}
+
+fn add_to_stdout_line(m: &mut ModuleState, s: &State, funcs: &Funcs) -> FuncIdx {
+    let ty = m.func_type(&[], &[]);
+    let mut f = FuncState::new(0);
+    f.ins().global_get(s.stderr_newline);
+    f.if_(BlockType::Empty);
+    f.ins().call(funcs.flush_stderr);
+    f.end();
+    f.ins().i32_const(0).global_set(s.to_stderr);
     m.add_func(ty, f.finish())
 }
 

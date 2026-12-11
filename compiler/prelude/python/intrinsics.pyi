@@ -170,6 +170,9 @@ def is_printable(code_point: int) -> bool:
 def write_err(text: str) -> None:
     """Writes `text` to the standard error, and flushes it."""
 
+def write_err_line(text: str) -> None:
+    """Writes `text` to the standard error, and flushes it when `text` has a `\\n` or a `\\r`."""
+
 def write[T](x: T) -> None:
     """Writes `x` to the standard output as `str` gives it, as one call of `write` of the file."""
 
