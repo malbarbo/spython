@@ -57,7 +57,7 @@ pub(super) fn load<'db>(
         .iter()
         .filter_map(|(path, _)| {
             let name = path.strip_suffix(".py")?;
-            let library = name.split('_').next().unwrap_or(name);
+            let library = name.split_once('_').map_or(name, |(library, _)| library);
             if LIBRARIES.contains(&library) && !imported.contains(&library) {
                 return None;
             }
