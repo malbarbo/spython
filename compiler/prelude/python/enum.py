@@ -26,10 +26,11 @@ class EnumType[M](Type):
 
     `flag` is `True` for a `Flag` and an `IntFlag`, and `keep` is `True` for an `IntFlag`, which
     keeps a bit of no member where a `Flag` raises. `hex` is `True` for the `RegexFlag` of `re`,
-    whose `_numeric_repr_` is `hex`, so the name of a pseudo-member writes those bits in hex. A flag has the value of each member in `bits`
-    and its own name in `canonical`, and `by_value` keeps each pseudo-member that a value makes.
-    The iteration of the class gives the members of `singles`, which have a single bit, with their
-    values in `single_bits` and their own names in `single_names`."""
+    whose `_numeric_repr_` is `hex`, so the name of a pseudo-member writes those bits in hex. A
+    flag has the value of each member in `bits` and its own name in `canonical`, and `by_value`
+    keeps each pseudo-member that a value makes. The iteration of the class gives the members of
+    `singles`, which have a single bit, with their values in `single_bits` and their own names in
+    `single_names`."""
 
     members: List[M]
     values: List[object]
