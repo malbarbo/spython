@@ -7042,17 +7042,61 @@ O `module_type_check` segue o import até o nome da biblioteca no commit
 4. `all: accept import re with the wasmgc backend`, com o `re.py` do
    prelude, o `compile`, o `match`, o `search` e o `fullmatch`, o `Pattern`
    e o `Match` sem o `expand`, o cache, a exceção do `re_parser.py` e do
-   `re_compiler.py` que para com o `Limit`, o stub, o `re` no engine e no `MODULES`, e o `I32` no WASM. As
-   flags ainda não entram no stub, e o fuzz compilado usa o `(?i)` dentro
-   do padrão. Entram também o braço do `re` no `expr.rs`, o `is_library`
-   que só vale para o import que resolve ao stub, com o teste de um
-   `re.py` ao lado do programa, os argumentos por nome e os defaults no
-   `copy_method_call`, o `type_name` e o módulo `re` no `Builtins.of`, o
-   stub no projeto dos doctests, com um teste do `spython test --backend
-   wasmgc` de um arquivo com `import re`, e o `module_type_check` que segue o import, com
-   o `re.Match` numa anotação lida por um módulo do programa. Uma sonda antes do commit confere que
-   o ty resolve o ciclo do `typing.pyi`, que importa do `re`, pelo stub e
-   pelo `re.py` do prelude, que importa o `typing`.
+   `re_compiler.py` que para com o `Limit`, o stub, o `re` no engine e no
+   `MODULES`, o braço do `re` no `expr.rs`, o `type_name` e o módulo `re`
+   no `Builtins.of`, o stub no projeto dos doctests, com um teste do
+   `spython test --backend wasmgc` de um arquivo com `import re`, e o
+   `re.Match` numa anotação lida por um módulo do programa. O que o
+   compilador precisava para o `re.py` veio antes, em nove commits:
+   1. `compiler: pass keyword arguments to a method of a prelude copy`
+   2. `compiler: raise an exception class of a module of the prelude`
+   3. `compiler: call a class of the prelude with the defaults of its
+      __init__`
+   4. `compiler: lower the __hash__ of a prelude class when hash needs it`
+   5. `compiler: read a function of a prelude module as a value`
+   6. `compiler: load a prelude module after the modules whose globals it
+      reads`
+   7. `compiler: read typing.overload in a module of the prelude`
+   8. `compiler: let a file of the program hide a module of the library`
+   9. `compiler: lower the I32 of the intrinsics as a wasm i32`
+
+   O que a implementação decidiu:
+   - O `T` de `Pattern[T]` e `Match[T]` é apagado para o valor uniforme,
+     como toda variável de tipo de classe genérica do prelude. O `groups`
+     e o `groupdict` têm sobrecargas genéricas, mas a implementação de
+     cada um não é genérica (`default: object = None`), porque um método
+     genérico chamado sem o argumento que liga a variável para o
+     compilador.
+   - O `type_name` dá `re.Pattern`, `re.Match` e `re.PatternError`, e o
+     `__repr__` do `Raisable` tira o módulo do nome, como o
+     `BaseException_repr` do CPython.
+   - A exceção do parser que nada pega para pelo método
+     `__spython_stops__` do `Raisable`, que dá `False`, e que o
+     `PatternError` troca pelo seu campo `parsed`. Um campo novo no
+     `Raisable` mudava a forma de toda exceção, e o prefixo `__spython_`
+     já é reservado, então nenhum método do aluno o encontra.
+   - O `Item` do `re_parser.py` ganha um `__hash__` com o `^` dos campos.
+     O `hash` de uma tupla não cabe no `int` de 31 bits, e todo `[a-z]`
+     parava o programa.
+   - Um arquivo do programa com o nome de um módulo da biblioteca, de
+     qualquer módulo e não só do `re`, esconde o módulo, como o checker o
+     lê, e cai na recusa de um arquivo com o nome de um módulo do
+     CPython.
+   - O fuzz compilado passa as flags como `int`, não como `(?i)` no
+     padrão.
+   - O `pattern` do `match`, do `search`, do `fullmatch` e do `compile` é
+     só um `str`. Um `Pattern` como argumento entra no commit 7.
+   - O `_digits` e o `_lookbehindgroups` do `re_parser.py` saem do laço
+     do `_parse` porque o checker dá `Unknown` ao tipo de um lugar que o
+     laço atribui, e o lint `dynamic-type` recusava a leitura. O
+     `PENDING.md` guarda o caso.
+   - O `re.error` passa no check pelo `error = PatternError` do stub, mas
+     o compilador o recusa até o commit 5, que lê uma global do `re.py` a
+     partir do programa.
+   - O `a.re.compile(...)`, com o `re` lido por outro módulo, e o `from
+     typing import Pattern` são recusados. A sonda confirmou que o ty
+     resolve o ciclo do `typing.pyi`: `p: Pattern[str] = re.compile('a')`
+     passa no check.
 5. `compiler: declare the RegexFlag of re as an IntFlag`, com o
    `@global_enum` e as globais das flags no stub. Entram também o braço do
    `lower_expr` que lê uma global do `re.py` a partir do programa, e o
