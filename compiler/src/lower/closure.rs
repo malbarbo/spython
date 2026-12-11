@@ -950,7 +950,7 @@ impl<'a> Lowering<'a, '_> {
 
     /// The value of `func`, a function of the module, whose code calls the
     /// function with the arguments of the call of the value.
-    fn value_of(&self, func: FuncId) -> Expr {
+    pub(super) fn value_of(&self, func: FuncId) -> Expr {
         let (params, ret) = {
             let funcs = self.funcs.borrow();
             let sig = funcs.get(func);

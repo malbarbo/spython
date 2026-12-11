@@ -1793,6 +1793,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
         lowered.ok_or_else(|| unsupported(call, "this call of an intrinsic"))
     }
 
+    /// The value of the function `name` of the module of the prelude that
+    /// the lowering is in, and `None` when the module has no such function
+    /// without type variables and defaults.
+    pub(super) fn prelude_def_value(&self, name: &str) -> Result<Option<Expr>, Error> {
+        let unit = self.unit.get();
+        let plain = unit.defs.get(name).is_some_and(|def| {
+            def.type_params.is_none() && params_of(def).all(|param| param.default().is_none())
+        });
+        if !plain {
+            return Ok(None);
+        }
+        Ok(self
+            .prelude_func(unit.file, name)?
+            .map(|func| self.value_of(func)))
+    }
+
     /// Returns `true` if the lowering is in the code of the prelude,
     /// `false` in the code of the program.
     pub(super) fn in_prelude(&self) -> bool {

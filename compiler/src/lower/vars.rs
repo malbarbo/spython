@@ -329,6 +329,11 @@ impl<'a> Lowering<'a, '_> {
             if self.builtin_name_of(name).is_some() {
                 return Err(unsupported(name, "this builtin as a value"));
             }
+            if self.in_prelude()
+                && let Some(value) = self.prelude_def_value(name.id.as_str())?
+            {
+                return Ok(value);
+            }
             return Err(unsupported(name, "a name that the module does not assign"));
         };
         let check = self.global_check(name)?;
