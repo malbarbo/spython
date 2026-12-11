@@ -44,8 +44,22 @@ use crate::lints::{
 /// The start of the names that spython gives to the code it generates.
 pub(crate) const RESERVED_PREFIX: &str = "__spython_";
 
-/// The modules of the standard library the interpreter has.
-const AVAILABLE_MODULES: &[&str] = &["dataclasses", "enum", "math", "typing"];
+/// The modules of the standard library that a program of `backend` can
+/// import.
+fn available_modules(backend: Backend) -> &'static [&'static str] {
+    match backend {
+        Backend::RustPython => &["dataclasses", "enum", "math", "typing"],
+        Backend::WasmGc => &["dataclasses", "enum", "math", "re", "typing"],
+    }
+}
+
+/// What runs a program that passed the check.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Backend {
+    RustPython,
+    /// The compiler to WasmGC, which has `re` too.
+    WasmGc,
+}
 
 /// Teaching level that controls which Python constructs are allowed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -103,6 +117,7 @@ pub fn check_file_annotations(
     file: File,
     level: Level,
     repl_input: Option<TextSize>,
+    backend: Backend,
 ) -> Vec<Diagnostic> {
     let program_file = db.program_file(file);
     let parsed = parsed_module(db, program_file.python_file(db));
@@ -113,6 +128,7 @@ pub fn check_file_annotations(
         model: &model,
         level,
         repl_input,
+        backend,
         in_class: false,
         in_function: false,
         in_doctest: false,
@@ -174,6 +190,7 @@ struct Checker<'a> {
     model: &'a SemanticModel<'a>,
     level: Level,
     repl_input: Option<TextSize>,
+    backend: Backend,
     in_class: bool,
     in_function: bool,
     in_doctest: bool,
@@ -705,14 +722,17 @@ impl Checker<'_> {
         // library has none, so it is a directory beside the file.
         match resolved.search_path(db) {
             Some(path) if path.is_standard_library() => {
-                if !AVAILABLE_MODULES.contains(&package) {
+                let available = available_modules(self.backend);
+                if !available.contains(&package) {
+                    let names: Vec<String> =
+                        (available.iter()).map(|name| format!("`{name}`")).collect();
                     self.push(
                         &UNAVAILABLE_MODULE,
                         range,
                         format!(
                             "Module `{package}` is not available; a program can import \
-                             `dataclasses`, `enum`, `math`, `typing`, `spython` and the \
-                             modules beside it"
+                             {}, `spython` and the modules beside it",
+                            names.join(", ")
                         ),
                     );
                 }
@@ -2723,7 +2743,7 @@ mod tests {
             crate::check::project_database(cwd.clone(), vec![cwd], vec![], system).expect("db");
         let file = system_path_to_file(&db, &path).expect("file");
         db.project().set_included_paths(&mut db, vec![path]);
-        check_file_annotations(&db, file, level, None)
+        check_file_annotations(&db, file, level, None, Backend::RustPython)
             .into_iter()
             .map(|d| d.id().as_str().to_string())
             .collect()

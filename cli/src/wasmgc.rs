@@ -7,11 +7,11 @@ use std::process::{Command, Stdio};
 
 use engine::check::check_file_keeping_db;
 use engine::run::import_dir;
-use engine::{Level, SpythonError, read_file};
+use engine::{Backend, Level, SpythonError, read_file};
 
 /// Checks `file` at `level`, compiles it, and runs the module.
 pub fn run(file: &Path, level: Level) -> Result<(), SpythonError> {
-    let checked = check_file_keeping_db(file, level)?;
+    let checked = check_file_keeping_db(file, level, Backend::WasmGc)?;
     let name = file.to_string_lossy();
     let main = compiler::MainFile {
         file: checked.file,
@@ -34,7 +34,7 @@ pub fn test(files: &[PathBuf], level: Level, verbose: bool) -> Result<(), Spytho
     // No file runs before the checker accepts every file.
     let checked = files
         .iter()
-        .map(|file| check_file_keeping_db(file, level))
+        .map(|file| check_file_keeping_db(file, level, Backend::WasmGc))
         .collect::<Result<Vec<_>, _>>()?;
     let mut passed = true;
     for (file, checked) in files.iter().zip(checked) {

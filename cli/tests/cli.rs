@@ -317,6 +317,34 @@ fn the_wasmgc_backend_runs_the_doctests_of_a_file() {
     }
 }
 
+/// The check of the wasmgc backend lets `re` through, and the check of the
+/// interpreter turns it down.
+#[test]
+fn the_wasmgc_backend_checks_an_import_of_re() {
+    let files = [("main.py", "import re\n"), ("other.py", "import os\n")];
+    let dir = new_dir_with("wasmgc_re", &files);
+    let (_, err, success) = run_spython_native(&["--backend=wasmgc", "main.py"], dir.path());
+    assert!(!success);
+    assert_eq!(
+        err,
+        "spython: main.py:1:8: the wasmgc backend does not support an import of this module\n"
+    );
+    for args in [["main.py"].as_slice(), ["check", "main.py"].as_slice()] {
+        let (_, err, success) = run_spython_native(args, dir.path());
+        assert!(!success, "{args:?}");
+        assert!(
+            err.contains("Module `re` is not available; a program can import `dataclasses`, `enum`, `math`, `typing`, `spython`"),
+            "{args:?}: {err}"
+        );
+    }
+    let (_, err, success) = run_spython_native(&["--backend=wasmgc", "other.py"], dir.path());
+    assert!(!success);
+    assert!(
+        err.contains("Module `os` is not available; a program can import `dataclasses`, `enum`, `math`, `re`, `typing`, `spython`"),
+        "{err}"
+    );
+}
+
 /// A `str` of 4.8 GB is more than the GC heap of wasmtime holds.
 #[test]
 fn the_wasmgc_backend_writes_the_traceback_of_a_memory_error() {

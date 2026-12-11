@@ -31,7 +31,7 @@ use ty_python_semantic::lint::Level as TyLevel;
 use ty_python_semantic::types::Type;
 use ty_python_semantic::{HasType, SemanticModel};
 
-use crate::{Level, checker, doctests, spython_lib};
+use crate::{Backend, Level, checker, doctests, spython_lib};
 
 /// What only a check over the file system needs, which the page never runs.
 #[cfg(not(target_arch = "wasm32"))]
@@ -299,15 +299,20 @@ fn check_project(
     level: Level,
     repl_input: Option<TextSize>,
 ) -> (Vec<Diagnostic>, Option<DoctestProgram>) {
-    let mut diagnostics = annotation_check(db, level, repl_input);
+    let mut diagnostics = annotation_check(db, level, repl_input, Backend::RustPython);
     diagnostics.extend(type_check(db));
     // Doctests are code too, so validate the prompts and type-check the
     // snippets.
     // Skip in REPL context, where incremental input doesn't have docstrings.
     let mut doctests = None;
     if repl_input.is_none() {
-        let (found, program) =
-            check_file_doctests(db, user_file, SystemPath::new(SOURCE_DIR), level);
+        let (found, program) = check_file_doctests(
+            db,
+            user_file,
+            SystemPath::new(SOURCE_DIR),
+            level,
+            Backend::RustPython,
+        );
         diagnostics.extend(found);
         doctests = program;
     }
@@ -325,10 +330,13 @@ pub fn annotation_check(
     db: &ProjectDatabase,
     level: Level,
     repl_input: Option<TextSize>,
+    backend: Backend,
 ) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     for file in user_files(db, db.project().files(db).into_iter()) {
-        diagnostics.extend(checker::check_file_annotations(db, file, level, repl_input));
+        diagnostics.extend(checker::check_file_annotations(
+            db, file, level, repl_input, backend,
+        ));
     }
     diagnostics
 }
@@ -397,6 +405,7 @@ pub fn check_file_doctests(
     file: File,
     root: &SystemPath,
     level: Level,
+    backend: Backend,
 ) -> (Vec<Diagnostic>, Option<DoctestProgram>) {
     let parsed = parsed_module(db, db.program_file(file).python_file(db));
     let module = parsed.load(db);
@@ -420,7 +429,7 @@ pub fn check_file_doctests(
     let (scratch, syn_file, syn_source, syn_map) =
         synthetic_project(db, file, root, &extraction.snippets);
 
-    let mut raw = annotation_check(&scratch, level, None);
+    let mut raw = annotation_check(&scratch, level, None, backend);
     raw.extend(type_check(&scratch));
 
     let remapped = doctests::remap_diagnostics(

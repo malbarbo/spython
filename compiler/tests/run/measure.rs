@@ -696,7 +696,9 @@ fn measure_corpus() {
     let mut size = 0;
     let mut time = Duration::ZERO;
     for file in corpus() {
-        let Ok(checked) = engine::check::check_file_keeping_db(&file, level(&file)) else {
+        let Ok(checked) =
+            engine::check::check_file_keeping_db(&file, level(&file), engine::Backend::WasmGc)
+        else {
             continue;
         };
         let path = file.to_str().expect("a path in utf-8");

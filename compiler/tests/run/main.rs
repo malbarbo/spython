@@ -89,7 +89,7 @@ fn compile(source: &str, path: &Path) -> Result<compiler::Module, compiler::Erro
 fn compile_file(file: &Path) -> Result<compiler::Module, compiler::Error> {
     let path = file.to_str().expect("a path in utf-8");
     let dir = program_dir(file);
-    match check_file_keeping_db(file, Level::Full) {
+    match check_file_keeping_db(file, Level::Full, engine::Backend::WasmGc) {
         Ok(checked) => compile_main(
             &checked.db,
             (checked.file, path, &dir),

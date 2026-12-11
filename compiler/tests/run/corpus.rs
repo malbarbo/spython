@@ -206,7 +206,9 @@ pub(super) enum Outcome {
 /// Checks `file`, compiles its doctests and runs them, and runs them with
 /// the runner of spython too, in each mode of [`modes`].
 fn tests_from_corpus(file: &Path) -> Outcome {
-    let Ok(checked) = engine::check::check_file_keeping_db(file, level(file)) else {
+    let Ok(checked) =
+        engine::check::check_file_keeping_db(file, level(file), engine::Backend::WasmGc)
+    else {
         return Outcome::Rejected;
     };
     let path = file.to_str().expect("a path in utf-8");
@@ -267,7 +269,8 @@ fn run_from_corpus(file: &Path) -> Outcome {
 /// Checks `file` at `level`, compiles and runs it, and runs it in CPython
 /// too, in each mode of [`modes`].
 pub(super) fn run_at(file: &Path, level: Level) -> Outcome {
-    let Ok(checked) = engine::check::check_file_keeping_db(file, level) else {
+    let Ok(checked) = engine::check::check_file_keeping_db(file, level, engine::Backend::WasmGc)
+    else {
         return Outcome::Rejected;
     };
     let path = file.to_str().expect("a path in utf-8");

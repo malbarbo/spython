@@ -9,7 +9,7 @@ use ruff_db::system::SystemPathBuf;
 use ty_project::{Db as _, ProjectDatabase};
 
 use crate::error::color_stderr;
-use crate::{Level, SpythonError, checker};
+use crate::{Backend, Level, SpythonError, checker};
 
 use super::{
     DoctestProgram, TypeErrors, annotation_check, check_file_doctests, collect_import_files,
@@ -45,12 +45,16 @@ impl CheckedFile {
 /// Returns the first-party files it imports, each a path relative to its own
 /// directory and its text, for a REPL that has to keep checking against them.
 pub fn check_file(file: &Path, level: Level) -> Result<Vec<(String, String)>, SpythonError> {
-    check_file_keeping_db(file, level).map(|checked| checked.modules)
+    check_file_keeping_db(file, level, Backend::RustPython).map(|checked| checked.modules)
 }
 
-/// What [`check_file`] checks, with the database that a compiler of the
-/// file reads.
-pub fn check_file_keeping_db(file: &Path, level: Level) -> Result<CheckedFile, SpythonError> {
+/// What [`check_file`] checks, for a program of `backend`, with the database
+/// that a compiler of the file reads.
+pub fn check_file_keeping_db(
+    file: &Path,
+    level: Level,
+    backend: Backend,
+) -> Result<CheckedFile, SpythonError> {
     use ruff_db::diagnostic::Severity;
 
     let abs_file = dunce::canonicalize(file).map_err(|err| SpythonError::FileRead {
@@ -85,13 +89,13 @@ pub fn check_file_keeping_db(file: &Path, level: Level) -> Result<CheckedFile, S
         .collect();
     db.project().set_included_paths(&mut db, sys_files);
 
-    let mut diagnostics = annotation_check(&db, level, None);
+    let mut diagnostics = annotation_check(&db, level, None, backend);
     diagnostics.extend(type_check(&db));
     // Validate and type-check doctests inside each user file's docstrings.
     let user_files = user_files(&db, files.iter().copied());
     let mut doctests = None;
     for f in &user_files {
-        let (found, program) = check_file_doctests(&db, *f, &root, level);
+        let (found, program) = check_file_doctests(&db, *f, &root, level, backend);
         diagnostics.extend(found);
         if *f == main_file {
             doctests = program;
