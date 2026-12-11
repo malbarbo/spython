@@ -249,6 +249,56 @@ fn the_hash_of_a_pattern_stops_the_program() {
     );
 }
 
+/// An empty match right after a match moves one character on, as the
+/// `must_advance` of `sre.c` says.
+#[test]
+fn findall_finditer_and_split_give_the_matches_of_cpython() {
+    same_as_cpython(
+        "re_findall",
+        indoc! {r#"
+            import re
+            from typing import Iterator
+
+            print(re.findall(r'\w+', 'ab cd e'), re.findall(r'(a)|b', 'ab'), re.findall('', 'ab'))
+            print(re.findall(r'\b|a', 'a ba'), re.findall('a*', 'baaa'), re.findall('a*?', 'baa'))
+            print(re.findall('^', 'a\nb', re.M))
+            print(re.split(r'\W+', 'a, b,c'), re.split(r'(,)|;', 'a,b;c'), re.split('x*', 'axbc'))
+            print(re.split(r'\b', 'a b'), re.split('a*', 'baab'), re.split('(a*)', 'ba'))
+            print(re.split('a', 'bab', maxsplit=-1), re.split(',', 'a,b,c', maxsplit=1))
+            print(re.split(',', 'a,b,c', maxsplit=0, flags=re.I))
+            for m in re.finditer(r'\d+', 'a1b22c333'):
+                print(m.span(), m.group())
+            it: Iterator[re.Match[str]] = re.finditer('', 'ab')
+            print(type(it), next(it).span(), [m.span() for m in it], list(it))
+            print([m.span() for m in re.finditer(r'\b|x', 'ax bx')])
+            p = re.compile(r'(\d)')
+            print(p.findall('a1b2', 2), [m.group(1) for m in p.finditer('1 2 3', 1, 4)])
+            print(p.split('a1b2c'), re.compile(',').split('a,b,c', 1))
+        "#},
+    );
+}
+
+/// CPython gives a tuple of the groups for each match, which the type
+/// `list[str]` of the result does not hold.
+#[test]
+fn findall_with_more_than_one_group_stops_the_program() {
+    let output = run(
+        "re_findall_groups",
+        indoc! {r#"
+            import re
+
+            print(re.findall('(a)', 'a'))
+            print(re.findall('(a)(b)', 'ab'))
+        "#},
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "['a']\n", "stdout");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.ends_with("spython: the findall of a pattern with more than one group\n"),
+        "{stderr}"
+    );
+}
+
 /// The program of `tests/re/fuzz_program.py` with 300 patterns, or with the
 /// count that `RE_PROGRAM_PATTERNS` gives.
 #[test]

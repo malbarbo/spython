@@ -36,6 +36,7 @@ for pattern, flags, cases in PATTERNS:
         show(p.match(text, pos, endpos))
         show(p.search(text, pos, endpos))
         show(p.fullmatch(text, pos, endpos))
+        print([m.span() for m in p.finditer(text, pos, endpos)], p.split(text))
 '''
 
 

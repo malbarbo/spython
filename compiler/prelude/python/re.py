@@ -6,9 +6,20 @@ and the `Match` of `_sre/sre.c` over the engine of `re_engine.py`.
 variable of the prelude a uniform value."""
 
 from enum import IntFlag, global_enum
-from typing import Literal, overload
 
-from __spython_prelude__.intrinsics import I32, Array, array_get, exact, i32_int, stop
+# The checker of spython takes `Iterator` from `typing` alone.
+from typing import Iterator, Literal, overload  # noqa: UP035
+
+from __spython_prelude__.intrinsics import (
+    I32,
+    Array,
+    array_get,
+    exact,
+    i32_int,
+    stop,
+    unset,
+)
+from __spython_prelude__.iterators import Iter
 from __spython_prelude__.re_compiler import Compiled
 from __spython_prelude__.re_compiler import compile as compile_code
 from __spython_prelude__.re_constants import (
@@ -22,7 +33,7 @@ from __spython_prelude__.re_constants import (
     SRE_FLAG_UNICODE,
     SRE_FLAG_VERBOSE,
 )
-from __spython_prelude__.re_engine import State, spans
+from __spython_prelude__.re_engine import State, reset, spans
 from __spython_prelude__.re_engine import match as match_state
 from __spython_prelude__.re_engine import search as search_state
 
@@ -87,6 +98,35 @@ def search(pattern: str, string: str, flags: int = 0) -> Match[str] | None:
     """Scan through string looking for a match to the pattern, returning a Match object, or None
     if no match was found."""
     return _compile(pattern, flags).search(string)
+
+
+def split(
+    pattern: str, string: str, *, maxsplit: int = 0, flags: int = 0
+) -> list[str | None]:
+    """Split the source string by the occurrences of the pattern, returning a list containing the
+    resulting substrings. If capturing parentheses are used in pattern, then the text of all
+    groups in the pattern are also returned as part of the resulting list. If maxsplit is nonzero,
+    at most maxsplit splits occur, and the remainder of the string is returned as the final
+    element of the list."""
+    return _compile(pattern, flags).split(string, maxsplit)
+
+
+def findall(pattern: str, string: str, flags: int = 0) -> list[str]:
+    """Return a list of all non-overlapping matches in the string.
+
+    If one or more capturing groups are present in the pattern, return a list of groups; this will
+    be a list of tuples if the pattern has more than one group.
+
+    Empty matches are included in the result."""
+    return _compile(pattern, flags).findall(string)
+
+
+def finditer(pattern: str, string: str, flags: int = 0) -> Iterator[Match[str]]:
+    """Return an iterator over all non-overlapping matches in the string. For each match, the
+    iterator returns a Match object.
+
+    Empty matches are included in the result."""
+    return _compile(pattern, flags).finditer(string)
 
 
 def compile(pattern: str, flags: int = 0) -> Pattern[str]:
@@ -221,6 +261,63 @@ class Pattern[T: str = str]:
         if not search_state(state):
             return None
         return Match(self, string, state)
+
+    def findall(self, string: str, pos: int = 0, endpos: int = 1073741823) -> list[str]:
+        """Return a list of all non-overlapping matches of pattern in string. A pattern with more
+        than one group stops the program, since CPython gives a tuple for each match."""
+        groups = self._groups
+        if groups > 1:
+            stop("the findall of a pattern with more than one group")
+        state = State(self._code, groups + 1, string, pos, endpos)
+        found: list[str] = []
+        while state.start <= state.end:
+            reset(state)
+            state.ptr = state.start
+            if not search_state(state):
+                break
+            spanned = spans(state, groups)
+            # A group without a match gives an empty `str`.
+            found.append(
+                string[max(spanned[2 * groups], 0) : max(spanned[2 * groups + 1], 0)]
+            )
+            state.must_advance = state.ptr == state.start
+            state.start = state.ptr
+        return found
+
+    def finditer(
+        self, string: str, pos: int = 0, endpos: int = 1073741823
+    ) -> Iterator[Match[T]]:
+        """Return an iterator over all non-overlapping matches for the RE pattern in string. For
+        each match, the iterator returns a match object."""
+        return _Matches(self, State(self._code, self._groups + 1, string, pos, endpos))
+
+    def split(self, string: str, maxsplit: int = 0) -> list[str | None]:
+        """Split string by the occurrences of pattern."""
+        if maxsplit < 0:
+            return [string]
+        groups = self._groups
+        state = State(self._code, groups + 1, string, 0, 1073741823)
+        parts: list[str | None] = []
+        n = 0
+        last = state.start
+        while maxsplit == 0 or n < maxsplit:
+            reset(state)
+            state.ptr = state.start
+            if not search_state(state):
+                break
+            parts.append(string[last : state.start])
+            spanned = spans(state, groups)
+            for i in range(1, groups + 1):
+                start = spanned[2 * i]
+                parts.append(
+                    None if start == -1 else string[start : spanned[2 * i + 1]]
+                )
+            n += 1
+            state.must_advance = state.ptr == state.start
+            last = state.ptr
+            state.start = state.ptr
+        parts.append(string[last : state.endpos])
+        return parts
 
     def __copy__(self) -> Pattern[T]:
         return self
@@ -425,3 +522,38 @@ class Match[T: str = str]:
             + repr(whole)[:50]
             + ">"
         )
+
+
+class _Matches[T: str = str](Iter[Match[T]]):
+    """The iterator of `finditer`, `ScannerObject` of `sre.c` with the `search` of its `next`.
+    CPython writes it as a `callable_iterator`."""
+
+    _pattern: Pattern[T]
+    _state: State
+    _done: bool
+
+    def __init__(self, pattern: Pattern[T], state: State) -> None:
+        self._pattern = pattern
+        self._state = state
+        self._done = False
+
+    def type_name(self) -> str:
+        return "callable_iterator"
+
+    def __iter__(self) -> _Matches[T]:
+        return self
+
+    def next(self) -> tuple[bool, Match[T]]:
+        """`_sre_SRE_Scanner_search_impl`: the next match, and `False` once a search failed."""
+        state = self._state
+        if self._done:
+            return False, unset()
+        reset(state)
+        state.ptr = state.start
+        if not search_state(state):
+            self._done = True
+            return False, unset()
+        found = Match(self._pattern, state.string, state)
+        state.must_advance = state.ptr == state.start
+        state.start = state.ptr
+        return True, found
