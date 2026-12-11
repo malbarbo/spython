@@ -226,6 +226,7 @@ impl Host {
             fail,
             flush_stderr,
         };
+        let flush = add_flush(m, &funcs);
         Host {
             start: add_start(m, &s, fd_fdstat_get),
             write_char: add_write_char(m, &s, &funcs),
@@ -233,8 +234,8 @@ impl Host {
             free: at(STDERR_BUFFER_END),
             end_write: add_end_write(m, &s, &funcs),
             error: s.error,
-            flush: add_flush(m, &funcs),
-            flush_io: add_flush_io(m, &funcs),
+            flush,
+            flush_io: add_flush_io(m, &funcs, flush),
             to_stderr: add_to_stderr(m, &s),
             to_stdout: add_to_stdout(m, &s, &funcs),
             to_stdout_line: add_to_stdout_line(m, &s, &funcs),
@@ -817,19 +818,10 @@ fn add_flush(m: &mut ModuleState, funcs: &Funcs) -> FuncIdx {
     m.add_func(ty, f.finish())
 }
 
-fn add_flush_io(m: &mut ModuleState, funcs: &Funcs) -> FuncIdx {
+fn add_flush_io(m: &mut ModuleState, funcs: &Funcs, flush: FuncIdx) -> FuncIdx {
     let ty = m.func_type(&[], &[ValType::I32]);
     let mut f = FuncState::new(0);
-    let error = f.local(ValType::I32);
-    f.ins()
-        .call(funcs.flush_stderr)
-        .call(funcs.flush_pending)
-        .local_tee(error)
-        .i32_eqz();
-    f.if_(BlockType::Empty);
-    f.ins().call(funcs.flush_buffered).local_set(error);
-    f.end();
-    f.ins().local_get(error);
+    f.ins().call(funcs.flush_stderr).call(flush);
     m.add_func(ty, f.finish())
 }
 
