@@ -1073,6 +1073,11 @@ def put_hex_escape(b: StrBuilder, at: int, c: int, k: int) -> None:
         j -= 1
 
 
+def hex_byte(b: int) -> str:
+    """The two hexadecimal digits of the byte `b`, without the format machinery of `:02x`."""
+    return chr_of(hex_digit(b // 16)) + chr_of(hex_digit(b % 16))
+
+
 def hex_digit(d: int) -> int:
     if d < 10:
         return 48 + d

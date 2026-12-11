@@ -6,18 +6,13 @@ the place of the error, and the three errors of Unicode take five arguments."""
 
 from __spython_prelude__.format import default_repr
 from __spython_prelude__.intrinsics import (
-    I32,
-    Array,
     arg_str,
-    array_get,
-    array_len,
-    i32_int,
     identity,
     stop,
     traceback_name,
     type_name,
 )
-from __spython_prelude__.str import escape_letter, hex_digit
+from __spython_prelude__.str import hex_byte
 
 
 class Raisable:
@@ -264,49 +259,9 @@ class UnicodeError(ValueError):
     pass
 
 
-class Bytes:
-    """The `bytes` in the `args` of a `UnicodeDecodeError`, which a program sees only through the
-    `repr` of the exception. The compiler has no `bytes`."""
-
-    data: Array[I32]
-
-    def __init__(self, data: Array[I32]) -> None:
-        self.data = data
-
-    def __repr__(self) -> str:
-        """`PyBytes_Repr` of CPython, which takes `"` as the quote only when the bytes have a `'`
-        and no `"`."""
-        n = array_len(self.data)
-        single = False
-        double = False
-        for i in range(n):
-            b = i32_int(array_get(self.data, i))
-            single = single or b == 39
-            double = double or b == 34
-        quote = 34 if single and not double else 39
-        parts = ["b", chr(quote)]
-        for i in range(n):
-            b = i32_int(array_get(self.data, i))
-            if b == quote or b == 92:
-                parts.append("\\" + chr(b))
-            elif b == 9 or b == 10 or b == 13:
-                parts.append("\\" + chr(escape_letter(b)))
-            elif b < 32 or b >= 127:
-                parts.append("\\x" + hex_byte(b))
-            else:
-                parts.append(chr(b))
-        parts.append(chr(quote))
-        return "".join(parts)
-
-
-def hex_byte(b: int) -> str:
-    """The two hexadecimal digits of the byte `b`, without the format machinery of `:02x`."""
-    return chr(hex_digit(b // 16)) + chr(hex_digit(b % 16))
-
-
 class UnicodeDecodeError(UnicodeError):
     """An error of a decoder, which only the prelude makes. The class has no `object`, the `bytes`
-    of CPython, so the compiler refuses to read it, and `args` has a `Bytes` in its place. `byte`
+    of CPython, so the compiler refuses to read it, and `args` has a `Bytes` of `sys.py` in its place. `byte`
     is the byte at `start`. The prelude sets the fields after it makes the exception."""
 
     encoding: str
