@@ -197,6 +197,16 @@ against the tree on 2026-11-27, at the commit that edits this line.
 - CPython 3.13.15 deletes `__file__` and `__cached__` before the
   traceback, so the NameError candidates change; when Debian moves past
   3.13.5, the two tests of the 750 limit and the table of globals change.
+- The checker gives the type `Unknown` to a read of a place that a big
+  loop assigns, as in `_parse` of `re_parser.py`, and the
+  `dynamic-type` lint refuses the read. `_digits` and
+  `_lookbehindgroups` take the code out of the loop (step 23 of slice 7).
+- A `__hash__` of the program that returns the `hash` of a tuple stops
+  the program, because the hash does not fit in the `int` of 31 bits
+  (step 23 of slice 7, the `__hash__` of `Item` in `re_parser.py`).
+- `a.re.compile(...)`, with the `re` that a module `a` imports, is
+  refused as a name that a module imports, where CPython runs it (step
+  23 of slice 7).
 
 ## The image library, left for later
 
