@@ -79,10 +79,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let list = self.prelude_class_named("list", "List");
         let lists =
             [members, values, names, named].map(|items| self.list_from(list, items, Site::NONE));
-        let flag = self.classes.borrow().get(class).flag;
+        let (flag, global_enum) = {
+            let classes = self.classes.borrow();
+            let declared = classes.get(class);
+            (declared.flag, declared.global_enum)
+        };
         let flags = [
             Expr::Bool(flag.is_some()),
             Expr::Bool(flag == Some(Boundary::Keep)),
+            Expr::Bool(global_enum),
             Expr::ClassId { class, last: false },
             Expr::ClassId { class, last: true },
         ];

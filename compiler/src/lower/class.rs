@@ -718,6 +718,13 @@ pub(super) struct Declared<'a, 'db> {
     /// How a `Flag` or an `IntFlag` takes a value with a bit of no member,
     /// and `None` for another class.
     pub flag: Option<Boundary>,
+    /// Returns `true` for the `IntFlag` of the prelude with `global_enum`,
+    /// the `RegexFlag` of `re`. A member has the `repr` of
+    /// `global_flag_repr`, a `str` that is its `repr`, as the
+    /// `__str__ = object.__str__` of the class says, and a pseudo-member
+    /// writes the bits of no member in hex, as its `_numeric_repr_ = hex`
+    /// says.
+    pub global_enum: bool,
     /// The function that gives an `Enum` as a value, once a read of the
     /// class needs it.
     pub value: Option<FuncId>,
@@ -798,6 +805,7 @@ impl Declared<'_, '_> {
             fields,
             members: Vec::new(),
             flag: None,
+            global_enum: false,
             value: None,
             own_str: None,
             own_repr: None,
@@ -1325,12 +1333,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
         {
             return Err(unsupported(unique, "this decorator of a class"));
         }
+        // The prelude writes `global_enum` only on the `IntFlag` of `re`.
+        let global_enum = (def.decorator_list.iter()).find(|d| self.is_global_enum(d));
+        if let Some(decorator) = global_enum
+            && flag != Some(Boundary::Keep)
+        {
+            return Err(unsupported(decorator, "this decorator of a class"));
+        }
         let mut classes = self.classes.borrow_mut();
         let id = ClassId::new(classes.list.len());
         classes.list.push(Declared {
             statement: Some(def),
             unit: Some(self.unit.get()),
             flag,
+            global_enum: global_enum.is_some(),
             base,
             init_escapes,
             init_calls,
@@ -4442,7 +4458,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let declared = classes.get(class);
             (declared.name().to_owned(), declared.kind, declared.own_str)
         };
-        if kind != Kind::Enum {
+        if kind != Kind::Enum || self.classes.borrow().get(class).global_enum {
             return self.exact_repr(class);
         }
         if let Some(func) = own_str {
@@ -4525,14 +4541,26 @@ impl<'a, 'db> Lowering<'a, 'db> {
         );
         let spec = param(1, Rep::Str);
         let body = if self.is_int_enum(class) {
-            let name = Expr::Str(self.classes.borrow().get(class).name().to_owned());
+            let (name, global_enum) = {
+                let classes = self.classes.borrow();
+                let declared = classes.get(class);
+                (Expr::Str(declared.name().to_owned()), declared.global_enum)
+            };
             let value = self.own_field(class, VALUE);
-            let text = self.prelude_call_at(
-                "format",
-                "format_int_of",
-                vec![value, spec, name],
-                Site::NONE,
-            )?;
+            let text = match global_enum {
+                true => self.prelude_call_at(
+                    "enum",
+                    "global_flag_format",
+                    vec![text, value, spec, name],
+                    Site::NONE,
+                )?,
+                false => self.prelude_call_at(
+                    "format",
+                    "format_int_of",
+                    vec![value, spec, name],
+                    Site::NONE,
+                )?,
+            };
             vec![Stmt::Return(Some(text))]
         } else if kind == Kind::Enum {
             let text =
@@ -4705,6 +4733,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
             self.classes.borrow_mut().get_mut(class).own_repr = Some(func);
             return Ok(func);
         }
+        if self.classes.borrow().get(class).global_enum {
+            return self.global_flag_repr(class);
+        }
         // The local after the object holds the `repr` of the value, which
         // both texts write.
         let value = self.repr_at(self.own_field(class, VALUE), Site::NONE, def.range())?;
@@ -4736,6 +4767,33 @@ impl<'a, 'db> Lowering<'a, 'db> {
         ];
         let func = self.reserve(vec![Rep::Object(class)], Rep::Str);
         self.define_with(func, false, &[held.1], body);
+        self.classes.borrow_mut().get_mut(class).own_repr = Some(func);
+        Ok(func)
+    }
+
+    /// The function that gives the `repr` of a member of `class`, the
+    /// `IntFlag` with `global_enum`, as `re.IGNORECASE|re.MULTILINE`.
+    fn global_flag_repr(&self, class: ClassId) -> Result<FuncId, Error> {
+        let (name, module) = {
+            let classes = self.classes.borrow();
+            let declared = classes.get(class);
+            (
+                declared.name().to_owned(),
+                declared.unit().name().to_owned(),
+            )
+        };
+        let args = vec![
+            Expr::Str(module),
+            Expr::Str(name),
+            self.own_field(class, NAME),
+            self.own_field(class, VALUE),
+        ];
+        let repr = self.prelude_call_at("enum", "global_flag_repr", args, Site::NONE)?;
+        let func = self.generated(
+            vec![Rep::Object(class)],
+            Rep::Str,
+            vec![Stmt::Return(Some(repr))],
+        );
         self.classes.borrow_mut().get_mut(class).own_repr = Some(func);
         Ok(func)
     }
@@ -7112,7 +7170,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     fn dataclass<'d>(&self, def: &'d ast::StmtClassDef) -> Option<&'d ast::Decorator> {
         def.decorator_list
             .iter()
-            .find(|decorator| !self.is_marker(decorator) && !self.is_unique(def, decorator))
+            .find(|decorator| !self.is_class_marker(def, decorator))
     }
 
     /// Checks that the one decorator of `def` other than the markers of
@@ -7124,7 +7182,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut decorators = def
             .decorator_list
             .iter()
-            .filter(|decorator| !self.is_marker(decorator) && !self.is_unique(def, decorator));
+            .filter(|decorator| !self.is_class_marker(def, decorator));
         let decorator = match (decorators.next(), decorators.next()) {
             (None, _) => return Ok(None),
             (Some(decorator), None) => &decorator.expression,
@@ -7835,6 +7893,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 given: given.iter().map(|name| (*name).to_owned()).collect(),
             },
         })
+    }
+
+    /// Returns `true` if `decorator` of `def` is a marker of `typing`,
+    /// `unique` of `enum` or the `global_enum` of a class of the prelude,
+    /// `false` otherwise.
+    fn is_class_marker(&self, def: &ast::StmtClassDef, decorator: &ast::Decorator) -> bool {
+        self.is_marker(decorator)
+            || self.is_unique(def, decorator)
+            || self.is_global_enum(decorator)
+    }
+
+    /// Returns `true` if `decorator` of a class of the prelude is
+    /// `global_enum` of `enum`, which gives each member the `repr` of a
+    /// global of the module, `false` otherwise.
+    pub(super) fn is_global_enum(&self, decorator: &ast::Decorator) -> bool {
+        self.in_prelude()
+            && matches!(&decorator.expression, ast::Expr::Name(name)
+                if name.id.as_str() == "global_enum" && self.prelude_imports("enum", "global_enum"))
     }
 
     /// Returns `true` if `decorator` of `def` is `unique` of `enum`, which

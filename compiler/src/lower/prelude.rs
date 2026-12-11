@@ -19,7 +19,7 @@ use super::expr::machine;
 use super::special::{class_pairs_body, same_pairs};
 use super::{
     Bindings, CopyArgs, Fill, Loaded, Lowering, Op, Param, ParamKind, PreludeParams, Side, Sig,
-    TypeArg, Unit, arg_rep, is_plain, params_of, read, unsupported,
+    TypeArg, Unit, arg_rep, is_enum_def, is_plain, params_of, read, unsupported,
 };
 use crate::Error;
 use crate::cpython::{Class, names};
@@ -2672,8 +2672,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let nones = self.declare_bound(&Bindings::of(unit.suite), |_| true)?;
             self.declare_nones(nones)?;
             let mut body = Vec::new();
-            for stmt in unit.suite.iter().filter(|stmt| is_assignment(stmt)) {
-                body.extend(self.body(std::slice::from_ref(stmt))?);
+            for stmt in unit.suite.iter() {
+                match stmt {
+                    ast::Stmt::ClassDef(def) if is_enum_def(unit.model, def) => {
+                        body.extend(self.class_body(def)?);
+                    }
+                    stmt if is_assignment(stmt) => {
+                        body.extend(self.body(std::slice::from_ref(stmt))?);
+                    }
+                    _ => {}
+                }
             }
             Ok(body)
         });

@@ -247,10 +247,11 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::NoneLiteral(_) => Ok(Expr::None),
             ast::Expr::Name(_) | ast::Expr::Attribute(_)
                 if let Some((read, module, member)) = self.library_member(expr)
-                    && matches!(module.as_str(), "math" | "typing") =>
+                    && matches!(module.as_str(), "math" | "typing" | "re") =>
             {
                 match module.as_str() {
                     "math" => self.math_constant(expr, read, &member),
+                    "re" => self.re_global(expr, read, &member),
                     _ => Err(unsupported(expr, "this name of typing")),
                 }
             }
@@ -584,8 +585,13 @@ impl<'a> Lowering<'a, '_> {
                     self.dataclasses_call(call, read, &member)
                 }
                 Some((read, module, member)) if module == "re" => {
-                    let unit = self.prelude_unit("re").expect("the re of the prelude");
-                    let value = self.bound_call(call, (unit, &member), None)?;
+                    let value = match self.enum_class_of(&call.func) {
+                        Some(class) => self.enum_call(call, class)?,
+                        None => {
+                            let unit = self.prelude_unit("re").expect("the re of the prelude");
+                            self.bound_call(call, (unit, &member), None)?
+                        }
+                    };
                     self.after_member(read, value)
                 }
                 _ => self.call(call),

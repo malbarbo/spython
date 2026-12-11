@@ -98,6 +98,52 @@ fn the_cache_keeps_the_patterns_that_cpython_keeps() {
     );
 }
 
+/// A member of `RegexFlag` has the `repr` of `global_flag_repr`, and its
+/// `str` is its `repr`. The bits of no member come in hex.
+#[test]
+fn a_flag_of_re_writes_as_cpython() {
+    same_as_cpython(
+        "re_flag_repr",
+        indoc! {r#"
+            import re
+
+            print(repr(re.I), str(re.I), repr(re.I | re.M), repr(re.I | re.A))
+            print(repr(~re.I))
+            print(repr(re.RegexFlag(1024)), repr(re.RegexFlag(0)), repr(re.I | 1024))
+            print(type(re.I), f"{re.I:>3}", f"{re.I}", format(re.I), re.I)
+            print(re.I == 2, re.I | 4, int(re.M), re.I.value, re.I.name, (re.I | 1024).name)
+            print([f for f in re.RegexFlag], list(re.I | re.M))
+            print(re.RegexFlag, re.RegexFlag.__name__, re.RegexFlag.__module__)
+        "#},
+    );
+}
+
+/// A member passes to a parameter `int`, of the program or of `re`, and
+/// stays a member, the same object as the global of `re`.
+#[test]
+fn a_flag_of_re_is_an_int_and_a_member() {
+    same_as_cpython(
+        "re_flag_value",
+        indoc! {r#"
+            import re
+            from re import IGNORECASE, M
+
+
+            def f(text: str, flags: int = re.MULTILINE) -> bool:
+                return re.search('^b', text, flags) is not None
+
+
+            print(f('a\nb'), f('a\nb', 0), f('A\nB', re.M | re.I))
+            print(re.I is re.IGNORECASE, re.I == re.IGNORECASE, hash(re.I) == hash(2))
+            print(re.I in {re.I: 1}, bool(re.NOFLAG), bool(re.I), IGNORECASE, M)
+            print(re.RegexFlag.I, re.RegexFlag['DOTALL'], len(re.RegexFlag), re.I in re.I | re.M)
+            p = re.compile('a', re.I | re.M)
+            print(p, p.flags, re.compile('a', re.NOFLAG))
+            print(re.I + 1, re.I * 2, -re.I, re.I < re.M)
+        "#},
+    );
+}
+
 #[test]
 fn a_caught_error_of_a_pattern_has_the_text_of_cpython() {
     same_as_cpython(

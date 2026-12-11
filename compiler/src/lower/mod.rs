@@ -1503,6 +1503,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Ok(())
         })?;
         self.declare_classes(&modules)?;
+        self.declare_prelude_enums()?;
         self.check_private()?;
         self.declare_fields()?;
         self.declare_methods()?;
@@ -1566,6 +1567,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     true => self.declare_typed_dict(class),
                     false => self.declare_class(class),
                 })?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Declares each `Enum` of the modules of the prelude as the `Enum` of a
+    /// module of the program. The copy of a class of the prelude has no
+    /// members.
+    fn declare_prelude_enums(&self) -> Result<(), Error> {
+        for unit in self.prelude {
+            for stmt in unit.suite.iter() {
+                if let ast::Stmt::ClassDef(def) = stmt
+                    && is_enum_def(unit.model, def)
+                {
+                    self.in_unit(unit, || self.declare_class(def))?;
+                }
             }
         }
         Ok(())
@@ -3128,8 +3145,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Shape::Instance(class, _) if self.is_structural(&class) || self.is_protocol(&class) => {
                 Some(Rep::Uniform)
             }
+            // An `Enum` of the prelude is an `Enum` of the program.
             Shape::Instance(class, args)
-                if let Some(unit) = self.prelude.iter().find(|unit| unit.file == class.file) =>
+                if !self.classes.borrow().ids.contains_key(&class)
+                    && let Some(unit) =
+                        self.prelude.iter().find(|unit| unit.file == class.file) =>
             {
                 self.prelude_class(unit, &class.name, args).map(Rep::Object)
             }
@@ -3139,6 +3159,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Some(Rep::Object(copy))
             }
             Shape::Instance(class, _) if self.is_object(&class) => Some(Rep::Uniform),
+            // An `int` of the prelude is a `Rep::Int`, which holds the value
+            // of a member of an `IntEnum` and not the member.
+            shape if self.in_prelude() && self.int_enum_of(&shape).is_some() => Some(Rep::Uniform),
             // A member of an `IntEnum` is an `int` of the program, and a
             // member of a `StrEnum` is a `str`.
             shape if self.primitive_enum_of(&shape).is_some() => {
@@ -3752,6 +3775,12 @@ fn bindings_within<'a>(
         all.push(bindings);
     }
     all
+}
+
+/// Returns `true` if `def`, in the file of `model`, is an `Enum`, `false`
+/// otherwise.
+pub(super) fn is_enum_def(model: &SemanticModel, def: &ast::StmtClassDef) -> bool {
+    class_info(model, def).is_some_and(|info| info.enum_members.is_some())
 }
 
 /// Refuses a variable `self` of a union or of a class, for which a

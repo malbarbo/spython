@@ -5,6 +5,7 @@ and the `Match` of `_sre/sre.c` over the engine of `re_engine.py`.
 `re.Match` alone is `re.Match[str]`. The fields hold `str`s, because the compiler gives a type
 variable of the prelude a uniform value."""
 
+from enum import IntFlag, global_enum
 from typing import Literal, overload
 
 from __spython_prelude__.intrinsics import I32, Array, array_get, exact, i32_int, stop
@@ -24,6 +25,50 @@ from __spython_prelude__.re_constants import (
 from __spython_prelude__.re_engine import State, spans
 from __spython_prelude__.re_engine import match as match_state
 from __spython_prelude__.re_engine import search as search_state
+
+
+@global_enum
+class RegexFlag(IntFlag):
+    """The flags of a pattern, with the values of `SRE_FLAG_*` as literals, the values that the
+    compiler takes for a member. The class of CPython also has `__str__ = object.__str__` and
+    `_numeric_repr_ = hex`, which the compiler reads from `global_enum`: a member has the `repr`
+    `re.IGNORECASE`, a `str` that is its `repr`, and a pseudo-member writes in hex the bits of no
+    member."""
+
+    NOFLAG = 0
+    ASCII = 256
+    A = 256
+    IGNORECASE = 2
+    I = 2
+    LOCALE = 4
+    L = 4
+    UNICODE = 32
+    U = 32
+    MULTILINE = 8
+    M = 8
+    DOTALL = 16
+    S = 16
+    VERBOSE = 64
+    X = 64
+    DEBUG = 128
+
+
+NOFLAG = RegexFlag.NOFLAG
+ASCII = RegexFlag.ASCII
+A = RegexFlag.A
+IGNORECASE = RegexFlag.IGNORECASE
+I = RegexFlag.I
+LOCALE = RegexFlag.LOCALE
+L = RegexFlag.L
+UNICODE = RegexFlag.UNICODE
+U = RegexFlag.U
+MULTILINE = RegexFlag.MULTILINE
+M = RegexFlag.M
+DOTALL = RegexFlag.DOTALL
+S = RegexFlag.S
+VERBOSE = RegexFlag.VERBOSE
+X = RegexFlag.X
+DEBUG = RegexFlag.DEBUG
 
 
 def match(pattern: str, string: str, flags: int = 0) -> Match[str] | None:

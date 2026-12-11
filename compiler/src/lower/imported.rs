@@ -2,10 +2,11 @@
 
 use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextSize};
+use ty_python_semantic::types::lowering::{Shape, expr_shape};
 
 use super::{Imported, Lowering, params_of, unsupported};
 use crate::Error;
-use crate::ir::{Binding, Check, Expr, Stmt};
+use crate::ir::{Binding, Check, Expr, Place, Stmt};
 
 impl Lowering<'_, '_> {
     /// What `name` stands for where the lowering is, when an import of the
@@ -114,6 +115,32 @@ impl Lowering<'_, '_> {
         }
         let (imported, module, member) = self.imported_member(expr)?;
         Some((imported.into(), module, member))
+    }
+
+    /// The value of the global `member` of the module `re` of the prelude,
+    /// or of its class `RegexFlag`, which `expr` reads after `read`.
+    pub(super) fn re_global(
+        &self,
+        expr: &ast::Expr,
+        read: ast::ExprRef,
+        member: &str,
+    ) -> Result<Expr, Error> {
+        if let Some(Shape::Class(class)) = expr_shape(self.model(), expr) {
+            let id = self.classes.borrow().ids.get(&class).copied();
+            if let Some(id) = id {
+                return self.after_member(read, self.enum_value(id, self.site(expr.range())));
+            }
+        }
+        let unit = self.prelude_unit("re").expect("the re of the prelude");
+        let Some((var, rep)) = self.in_unit(unit, || self.prelude_global(member))? else {
+            return Err(unsupported(expr, "this name of re"));
+        };
+        let load = Expr::Load {
+            place: Place::Global(var),
+            rep,
+            check: None,
+        };
+        self.after_member(read, load)
     }
 
     /// `value`, which runs after `read`, the read of a name of a module of

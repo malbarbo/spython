@@ -1,7 +1,8 @@
 """The class of an `Enum` as a value, which follows `EnumType` of `enum.py` in CPython 3.13."""
 
-from __spython_prelude__.builtins import bin
+from __spython_prelude__.builtins import bin, hex
 from __spython_prelude__.dict import Dict
+from __spython_prelude__.format import format_int_of
 from __spython_prelude__.int import bit_count, bit_length
 from __spython_prelude__.intrinsics import (
     as_int,
@@ -24,7 +25,8 @@ class EnumType[M](Type):
     come together in `names`, its own name first.
 
     `flag` is `True` for a `Flag` and an `IntFlag`, and `keep` is `True` for an `IntFlag`, which
-    keeps a bit of no member where a `Flag` raises. A flag has the value of each member in `bits`
+    keeps a bit of no member where a `Flag` raises. `hex` is `True` for the `RegexFlag` of `re`,
+    whose `_numeric_repr_` is `hex`, so the name of a pseudo-member writes those bits in hex. A flag has the value of each member in `bits`
     and its own name in `canonical`, and `by_value` keeps each pseudo-member that a value makes.
     The iteration of the class gives the members of `singles`, which have a single bit, with their
     values in `single_bits` and their own names in `single_names`."""
@@ -35,6 +37,7 @@ class EnumType[M](Type):
     by_value: Dict[object, M]
     flag: bool
     keep: bool
+    hex: bool
     bits: List[int]
     canonical: List[str]
     singles: List[M]
@@ -54,6 +57,7 @@ class EnumType[M](Type):
         named: List[M],
         flag: bool,
         keep: bool,
+        hex: bool,
         first: int,
         last: int,
     ) -> None:
@@ -74,6 +78,7 @@ class EnumType[M](Type):
         self.by_value = by_value
         self.flag = flag
         self.keep = keep
+        self.hex = hex
         bits: List[int] = List()
         canonical: List[str] = List()
         singles: List[M] = List()
@@ -281,7 +286,7 @@ class EnumType[M](Type):
         text = "|".join(names)
         unknown = value ^ combined
         if unknown != 0:
-            return text + "|" + str(unknown)
+            return text + "|" + (hex(unknown) if self.hex else str(unknown))
         return text
 
     def flag_iter(self, value: int) -> ListIter[M]:
@@ -292,6 +297,30 @@ class EnumType[M](Type):
             if value & self.single_bits[i] != 0:
                 members.append(self.singles[i])
         return members.iter()
+
+
+def global_flag_repr(module: str, name: str, member: str | None, value: int) -> str:
+    """`global_flag_repr` of `enum.py` of CPython, the `repr` of a member of the `IntFlag` `name`
+    of `module` with `global_enum`, whose name is `member` and whose value is `value`."""
+    if member is None:
+        return module + "." + name + "(" + str(value) + ")"
+    if value & (value - 1) == 0:
+        return module + "." + member
+    names: list[str] = []
+    for part in member.split("|"):
+        if part[0].isdigit():
+            names.append(part)
+        else:
+            names.append(module + "." + part)
+    return "|".join(names)
+
+
+def global_flag_format(text: str, value: int, spec: str, name: str) -> str:
+    """`int.__format__` of a member of the `IntFlag` `name` with `global_enum`, whose `str` is
+    `text`, its `repr`: the `str` for an empty `spec`, and the format of `value` otherwise."""
+    if len(spec) == 0:
+        return text
+    return format_int_of(value, spec, name)
 
 
 def exact_int(x: object) -> bool:
