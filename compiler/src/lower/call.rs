@@ -92,13 +92,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 if self.is_program_exception(class) {
                     return self.construct_exception(call, class);
                 }
-                let args = call
-                    .arguments
-                    .args
-                    .iter()
-                    .map(|arg| self.expr(arg))
-                    .collect::<Result<_, _>>()?;
-                return Ok(self.new_copy(class, args, self.site(call.range())));
+                return self.prelude_construct(call, class);
             }
         }
         // A name with more than one `def` has the function of the last `def`

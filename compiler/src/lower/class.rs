@@ -2839,6 +2839,30 @@ impl<'a, 'db> Lowering<'a, 'db> {
             .expect("an argument of the rep of its parameter")
     }
 
+    /// The object of `class`, a copy of a class of the prelude, that `call`
+    /// in the code of the prelude makes. A parameter without an argument
+    /// takes the literal of its default.
+    pub(super) fn prelude_construct(
+        &self,
+        call: &ast::ExprCall,
+        class: ClassId,
+    ) -> Result<Expr, Error> {
+        self.classes.borrow_mut().instantiated.insert(class);
+        let (def, init) = self.plain_init(class).expect("a copy with __init__");
+        let bindings = self.param_bindings(call, (def, 1), true)?;
+        let mut sig = self.funcs.borrow().get(init).clone();
+        sig.def = Some(def);
+        let (args, order) = self.arguments(call, &sig, Some(&bindings))?;
+        Ok(Expr::Call {
+            func: init,
+            args,
+            order,
+            rep: Rep::Object(class),
+            site: Some(self.site(call.range())),
+            check: None,
+        })
+    }
+
     /// [`Self::new_copy`], and the index of the first argument that the
     /// parameter of `__init__` cannot hold, when there is one.
     pub(super) fn try_new_copy(
