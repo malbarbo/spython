@@ -5,10 +5,11 @@ from __spython_prelude__.exceptions import Bytes, UnicodeDecodeError
 from __spython_prelude__.intrinsics import (
     I32,
     Array,
-    arg_bytes,
-    arg_count,
+    args_bytes,
+    array_copy,
     array_get,
     array_len,
+    array_new,
     builder_done,
     builder_new,
     i32_int,
@@ -89,10 +90,15 @@ def decode_error(
 
 def arguments() -> list[str]:
     """The arguments of the program, its path first."""
+    data: Array[I32] = args_bytes()
     args: list[str] = []
-    for i in range(arg_count()):
-        data: Array[I32] = arg_bytes(i)
-        args.append(decode(data))
+    start = 0
+    for end in range(array_len(data)):
+        if i32_int(array_get(data, end)) == 0:
+            arg: Array[I32] = array_new(end - start)
+            array_copy(arg, 0, data, start, end - start)
+            args.append(decode(arg))
+            start = end + 1
     return args
 
 

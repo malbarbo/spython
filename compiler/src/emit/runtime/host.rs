@@ -101,24 +101,16 @@ pub(crate) struct Host {
     /// `(func (param i32))`, which flushes the standard error and ends the
     /// program with the exit code.
     pub exit: FuncIdx,
-    /// The functions of the arguments, when the program reads them.
-    pub args: Option<Args>,
+    /// `(func (result i32 i32))`, when the program reads its arguments,
+    /// which gives the address and the length of their bytes, each
+    /// argument followed by a 0. The bytes are in the free memory, where
+    /// the next use of it writes.
+    pub args: Option<FuncIdx>,
     /// `(func (result i32 i32))`, when the program reads the standard
     /// input, which reads it to its end and gives the address and the
     /// length of its bytes. The bytes are in the free memory, where the next
     /// use of it writes.
     pub read_stdin: Option<FuncIdx>,
-}
-
-/// The functions that give the arguments of the program.
-#[derive(Clone, Copy)]
-pub(crate) struct Args {
-    /// `(func (result i32))`, which gives the number of arguments.
-    pub count: FuncIdx,
-    /// `(func (param $index i32) (result i32 i32))`, which gives the
-    /// address and the length of the bytes of the argument at the index.
-    /// The bytes are in the free memory, where the next use of it writes.
-    pub bytes: FuncIdx,
 }
 
 /// How a program sends what it writes to the standard output to a buffer.
@@ -247,10 +239,7 @@ impl Host {
             to_stdout_line: add_to_stdout_line(m, &s, &funcs),
             capture,
             exit: add_exit(m, &funcs, proc_exit),
-            args: args_imports.map(|(sizes_get, get)| Args {
-                count: add_arg_count(m, sizes_get),
-                bytes: add_arg_bytes(m, sizes_get, get),
-            }),
+            args: args_imports.map(|(sizes_get, get)| add_args_bytes(m, sizes_get, get)),
             read_stdin: fd_read.map(|fd_read| add_read_stdin(m, fd_read)),
         }
     }
@@ -860,38 +849,19 @@ fn add_to_stdout(m: &mut ModuleState, s: &State, funcs: &Funcs) -> FuncIdx {
     m.add_func(ty, f.finish())
 }
 
-/// Asks WASI for the sizes of the arguments, at `ARGS_SIZES`.
-fn args_sizes(f: &mut FuncState, sizes_get: FuncIdx) {
+/// The function of [`Host::args`]. WASI writes the address of each
+/// argument at the free memory, and the bytes of the arguments after the
+/// addresses.
+fn add_args_bytes(m: &mut ModuleState, sizes_get: FuncIdx, get: FuncIdx) -> FuncIdx {
+    let ty = m.func_type(&[], &[ValType::I32, ValType::I32]);
+    let mut f = FuncState::new(0);
+    let addresses = f.local(ValType::I32);
+    let free = at(STDERR_BUFFER_END);
     f.ins()
         .i32_const(at(ARGS_SIZES))
         .i32_const(at(ARGS_SIZES) + 4)
         .call(sizes_get)
-        .drop();
-}
-
-fn add_arg_count(m: &mut ModuleState, sizes_get: FuncIdx) -> FuncIdx {
-    let ty = m.func_type(&[], &[ValType::I32]);
-    let mut f = FuncState::new(0);
-    args_sizes(&mut f, sizes_get);
-    f.ins().i32_const(0).i32_load(mem(at(ARGS_SIZES), 2));
-    m.add_func(ty, f.finish())
-}
-
-/// The function of [`Args::bytes`]. WASI writes the address of each
-/// argument at the free memory, and the bytes of the arguments after the
-/// addresses, each one with a 0 at the end.
-fn add_arg_bytes(m: &mut ModuleState, sizes_get: FuncIdx, get: FuncIdx) -> FuncIdx {
-    let ty = m.func_type(&[ValType::I32], &[ValType::I32, ValType::I32]);
-    let mut f = FuncState::new(1);
-    let index = f.param(0);
-    let (addresses, start, end) = (
-        f.local(ValType::I32),
-        f.local(ValType::I32),
-        f.local(ValType::I32),
-    );
-    let free = at(STDERR_BUFFER_END);
-    args_sizes(&mut f, sizes_get);
-    f.ins()
+        .drop()
         .i32_const(0)
         .i32_load(mem(at(ARGS_SIZES), 2))
         .i32_const(2)
@@ -908,25 +878,11 @@ fn add_arg_bytes(m: &mut ModuleState, sizes_get: FuncIdx, get: FuncIdx) -> FuncI
         .i32_add()
         .call(get)
         .drop()
-        .local_get(index)
-        .i32_const(2)
-        .i32_shl()
-        .i32_load(mem(free, 2))
-        .local_tee(start)
-        .local_set(end);
-    let done = f.block(BlockType::Empty);
-    let again = f.loop_(BlockType::Empty);
-    f.ins().local_get(end).i32_load8_u(mem(0, 0)).i32_eqz();
-    f.br_if(done);
-    f.ins().local_get(end).i32_const(1).i32_add().local_set(end);
-    f.br(again);
-    f.end();
-    f.end();
-    f.ins()
-        .local_get(start)
-        .local_get(end)
-        .local_get(start)
-        .i32_sub();
+        .i32_const(free)
+        .local_get(addresses)
+        .i32_add()
+        .i32_const(0)
+        .i32_load(mem(at(ARGS_SIZES) + 4, 2));
     m.add_func(ty, f.finish())
 }
 

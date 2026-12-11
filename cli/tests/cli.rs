@@ -440,6 +440,10 @@ fn the_wasmgc_backend_passes_the_arguments_after_the_file() {
         ),
         (["--backend=wasmgc", "main.py"].as_slice(), "['main.py']"),
         (
+            ["--backend=wasmgc", "main.py", "", "x y", ""].as_slice(),
+            "['main.py', '', 'x y', '']",
+        ),
+        (
             ["--backend=wasmgc", "main.py", "--test-panic"].as_slice(),
             "['main.py', '--test-panic']",
         ),

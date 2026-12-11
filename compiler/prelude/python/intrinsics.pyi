@@ -154,12 +154,9 @@ def builder_new(length: int) -> StrBuilder:
 def builder_done(builder: StrBuilder) -> str:
     """The `str` of the builder, which nothing writes from here on."""
 
-def arg_count() -> int:
-    """The number of arguments of the program, with its path first."""
-
-def arg_bytes(index: int) -> Array[I32]:
-    """The UTF-8 bytes of the argument of the program at `index`, which is not negative and is
-    below `arg_count()`, one in each item. The type of the target of the call gives the array."""
+def args_bytes() -> Array[I32]:
+    """The UTF-8 bytes of the arguments of the program, its path first, one in each item. A 0
+    ends each argument. The type of the target of the call gives the array."""
 
 def read_stdin_bytes() -> Array[I32]:
     """The bytes of the standard input up to its end, one in each item. The type of the target of

@@ -1116,15 +1116,9 @@ pub(crate) enum Expr {
     },
     /// The length of an array, as an `int`.
     ArrayLen(Box<Expr>),
-    /// The number of arguments of the program, as an `int`, with the path
-    /// of the program first.
-    ArgCount,
-    /// A new array of the type with the UTF-8 bytes of the argument of the
-    /// program at an `int` index, which is below [`Expr::ArgCount`].
-    ArgBytes {
-        array: ArrayId,
-        index: Box<Expr>,
-    },
+    /// A new array of the type with the UTF-8 bytes of the arguments of
+    /// the program, its path first, each of them followed by a 0.
+    ArgsBytes(ArrayId),
     /// A new array of the type with the bytes that the standard input has
     /// up to its end.
     ReadStdin(ArrayId),
@@ -1940,7 +1934,6 @@ impl Expr {
             | Expr::DecimalValue(_)
             | Expr::MachineInt { .. }
             | Expr::ArrayLen(_)
-            | Expr::ArgCount
             | Expr::Len { .. } => Rep::Int,
             Expr::Float(_)
             | Expr::IntAsFloat(_)
@@ -2016,7 +2009,7 @@ impl Expr {
             | Expr::Generator(class) => Rep::Object(*class),
             Expr::Array { array, .. }
             | Expr::ArrayNew { array, .. }
-            | Expr::ArgBytes { array, .. }
+            | Expr::ArgsBytes(array)
             | Expr::ReadStdin(array) => Rep::Array(*array),
             Expr::Closure { ty, .. } => Rep::Func(*ty),
             Expr::ChainLeft(rep) | Expr::ChainRight(rep) | Expr::LogicLeft(rep) => *rep,
@@ -2248,7 +2241,7 @@ impl Expr {
             | Expr::Member { .. }
             | Expr::Captured
             | Expr::CapturedException
-            | Expr::ArgCount
+            | Expr::ArgsBytes(_)
             | Expr::ReadStdin(_)
             | Expr::MachineConst { .. }
             | Expr::Unset(_)
@@ -2297,7 +2290,6 @@ impl Expr {
             | Expr::StrNew { len: value, .. }
             | Expr::ArrayLen(value)
             | Expr::ArrayNew { len: value, .. }
-            | Expr::ArgBytes { index: value, .. }
             | Expr::DecimalValue(value)
             | Expr::ParseFloat(value)
             | Expr::Hash(value)

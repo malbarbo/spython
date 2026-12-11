@@ -2187,14 +2187,10 @@ impl<'a> Emitter<'a> {
                 self.expr(f, array);
                 self.reprs.array_len(f);
             }
-            Expr::ArgCount => {
+            Expr::ArgsBytes(array) => {
                 let args = self.host.args.expect("the arguments in the host");
-                self.reprs.arg_count(f, args.count);
-            }
-            Expr::ArgBytes { array, index } => {
-                let args = self.host.args.expect("the arguments in the host");
-                self.expr(f, index);
-                self.reprs.arg_bytes(f, args.bytes, Rep::Array(*array));
+                f.ins().call(args);
+                self.reprs.bytes_array(f, Rep::Array(*array));
             }
             Expr::ReadStdin(array) => {
                 let read = self.host.read_stdin.expect("the input in the host");

@@ -1521,14 +1521,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 site: self.site(call.range()),
             }),
             "builder_done" => arg().map(|builder| *builder),
-            "arg_count" => {
-                self.ask_wasi(|wasi| wasi.args = true);
-                Some(Expr::ArgCount)
-            }
-            "arg_bytes" => {
+            "args_bytes" => {
                 let array = self.annotated_array(call)?;
                 self.ask_wasi(|wasi| wasi.args = true);
-                arg().map(|index| Expr::ArgBytes { array, index })
+                Some(Expr::ArgsBytes(array))
             }
             "read_stdin_bytes" => {
                 let array = self.annotated_array(call)?;

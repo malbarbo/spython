@@ -2143,22 +2143,6 @@ impl Reprs {
             .array_new_default(self.array.array_type(array_index(rep)));
     }
 
-    /// Pushes the number of arguments of the program, as an `int`, which
-    /// the function `count` of the host gives.
-    pub fn arg_count(&self, f: &mut FuncState, count: FuncIdx) {
-        f.ins().call(count);
-        self.int.small_as_int(f);
-    }
-
-    /// Pops an `int` index and pushes a new array of the type `rep`, of
-    /// `i32` items, with one byte of the argument at the index in each
-    /// item, from the address and the length that `bytes` gives.
-    pub fn arg_bytes(&self, f: &mut FuncState, bytes: FuncIdx, rep: Rep) {
-        self.int.as_i32(f);
-        f.ins().call(bytes);
-        self.bytes_array(f, rep);
-    }
-
     /// Pops the `i32` address and the `i32` length of bytes in the memory,
     /// and pushes a new array of the type `rep`, of `i32` items, with one
     /// of the bytes in each item.
