@@ -5,15 +5,16 @@ use std::process::Output;
 
 use indoc::{formatdoc, indoc};
 
-use super::{assert_same, compile_file, cpython_command, path, python, python_output, run_module};
+use super::{
+    assert_same, compile_file, cpython_command, path, python, python_output, run_file, run_module,
+};
 
 /// Runs `source` as the file of the test `name`, which the checker reads
 /// with the library of the wasmgc backend.
 fn run(name: &str, source: &str) -> Output {
     let file = path(name, "py");
     std::fs::write(&file, source).expect("the program written to disk");
-    let module = compile_file(&file).expect("the program to compile");
-    run_module(name, &module)
+    run_file(name, &file)
 }
 
 /// Asserts that [`run`] gives what CPython gives.

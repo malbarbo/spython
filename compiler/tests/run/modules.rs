@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use indoc::{formatdoc, indoc};
 
-use crate::{assert_same, compile_file, path, python, python_314, refused, run_module};
+use crate::{assert_same, compile_file, path, python, python_314, refused, run_file, run_module};
 
 /// Writes `files`, each a path and its text, to an empty directory of the
 /// test `name`, and returns the path of the first one, the main file.
@@ -27,15 +27,13 @@ fn write_files(name: &str, files: &[(&str, &str)]) -> PathBuf {
 /// prints what CPython prints, and exits as CPython exits.
 fn same_as_cpython_files(name: &str, files: &[(&str, &str)]) {
     let main = write_files(name, files);
-    let module = compile_file(&main).expect("the program to compile");
-    assert_same(&run_module(name, &module), &python(&main));
+    assert_same(&run_file(name, &main), &python(&main));
 }
 
 /// [`same_as_cpython_files`] with CPython 3.14, as [`python_314`] says.
 fn same_as_cpython_314_files(name: &str, files: &[(&str, &str)]) {
     let main = write_files(name, files);
-    let module = compile_file(&main).expect("the program to compile");
-    assert_same(&run_module(name, &module), &python_314(&main));
+    assert_same(&run_file(name, &main), &python_314(&main));
 }
 
 /// What the compiler refuses in the program of `files`, whose first file is

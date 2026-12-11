@@ -454,6 +454,13 @@ fn run(name: &str, source: &str) -> Output {
     run_module(name, &module)
 }
 
+/// Compiles the program in `file`, as [`compile_file`] says, and runs it
+/// as [`run`] does.
+fn run_file(name: &str, file: &Path) -> Output {
+    let module = compile_file(file).expect("the program to compile");
+    run_module(name, &module)
+}
+
 /// Runs `module` in wasmtime and in deno, as [`run`] says.
 fn run_module(name: &str, module: &compiler::Module) -> Output {
     let output = wasmtime(name, module, None);
