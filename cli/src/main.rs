@@ -162,11 +162,7 @@ fn split_at_the_file(mut args: Vec<OsString>) -> (Vec<OsString>, Vec<OsString>) 
             Some(_) => break i,
         }
     };
-    let program = if file < args.len() {
-        args.split_off(file + 1)
-    } else {
-        Vec::new()
-    };
+    let program = args.split_off((file + 1).min(args.len()));
     (args, program)
 }
 
@@ -199,7 +195,6 @@ fn main() -> ExitCode {
     die_on_a_closed_pipe();
     engine::panic::add_handler();
 
-    // The name of the executable ends in .exe on Windows.
     let (args, program_args) = split_at_the_file(std::env::args_os().skip(1).collect());
 
     // Hidden flag for testing the panic handler
@@ -207,6 +202,7 @@ fn main() -> ExitCode {
         panic!("test panic");
     }
 
+    // The name of the executable ends in .exe on Windows.
     let command = match cli().run_inner(bpaf::Args::from(args.as_slice()).set_name("spython")) {
         Ok(cmd) => cmd,
         Err(err) => {
