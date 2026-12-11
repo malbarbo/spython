@@ -382,6 +382,7 @@ fn sub_subn_and_expand_give_the_text_of_cpython() {
 
             print(re.sub('a(b)?', r'<\1>', 'xabyaz'), re.sub('a', 'x', 'aaa', count=2))
             print(re.sub('a', 'x', 'aaa', count=-1), re.sub('x*', '-', 'abxd'))
+            print(ascii(re.sub('a', r'\t\101', 'banana')), re.subn('', r'\\', 'ab'))
             print(re.subn('(?P<n>a)', r'\g<n>\g<0>\n', 'aba'), re.sub('a', up, 'banana'))
             p = re.compile(r'(\w+)@(\w+)')
             print(p.sub(r'\2 at \1', 'joe@home and ann@work'), p.subn(up, 'a@b', 1))

@@ -247,9 +247,17 @@ def _compile_template(pattern: Pattern[str], repl: str) -> list[str | int]:
 
 
 def _expand(template: list[str | int], match: Match[str]) -> str:
-    """`expand_template` of `sre.c`: the literals of `template` with the text of each group in
-    place of its number, and nothing for a group without a match."""
+    """`expand_template` of `sre.c`."""
     parts: list[str] = []
+    _expand_into(parts, template, match)
+    return "".join(parts)
+
+
+def _expand_into(
+    parts: list[str], template: list[str | int], match: Match[str]
+) -> None:
+    """Appends to `parts` the literals of `template` with the text of each group in place of its
+    number, and nothing for a group without a match."""
     for item in template:
         if isinstance(item, int):
             group = match._slice(item)
@@ -257,7 +265,6 @@ def _expand(template: list[str | int], match: Match[str]) -> str:
                 parts.append(group)
         else:
             parts.append(item)
-    return "".join(parts)
 
 
 def _search_next(state: State) -> bool:
@@ -436,10 +443,15 @@ class Pattern[T: str = str]:
         self, repl: str | Callable[[Match[str]], str], string: str, count: int
     ) -> tuple[str, int]:
         """`pattern_subx` of `sre.c`. A `str` without a backslash is the replacement as it is,
-        and any other `str` is a template, which the search compiles first."""
+        and any other `str` is a template, which the search compiles first. A template without
+        a group is a literal, which needs no match."""
         template: list[str | int] = []
+        literal: str | None = None
         if isinstance(repl, str):
             template = [repl] if "\\" not in repl else _compile_template(self, repl)
+            first = template[0]
+            if len(template) == 1 and isinstance(first, str):
+                literal = first
         state = self._state(string, 0, 1073741823)
         parts: list[str] = []
         n = 0
@@ -448,11 +460,12 @@ class Pattern[T: str = str]:
             if not _search_next(state):
                 break
             parts.append(string[last : state.start])
-            found = Match(self, string, state)
-            if isinstance(repl, str):
-                parts.append(_expand(template, found))
+            if literal is not None:
+                parts.append(literal)
+            elif isinstance(repl, str):
+                _expand_into(parts, template, Match(self, string, state))
             else:
-                parts.append(repl(found))
+                parts.append(repl(Match(self, string, state)))
             last = state.ptr
             n += 1
             _advance(state)
