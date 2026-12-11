@@ -198,6 +198,29 @@ declare_lint! {
 
 declare_lint! {
     /// ## What it does
+    /// Rejects a use of `sys` other than `sys.argv`, `sys.stdin.read()`,
+    /// `sys.stdout.write(s)` and `sys.stderr.write(s)`, with the wasmgc
+    /// backend.
+    ///
+    /// ## Why is this bad?
+    /// The compiler has only these four parts of `sys`. A `from sys import`
+    /// or an `import sys as` gives the module or its parts another name,
+    /// which the compiler does not follow.
+    ///
+    /// ## Example
+    /// ```python
+    /// import sys
+    /// sys.exit(1)    # error: not available
+    /// ```
+    pub(crate) static UNSUPPORTED_SYS_MEMBER = {
+        summary: "use of a part of `sys` the compiler does not have",
+        status: LintStatus::stable("0.0.0"),
+        default_level: Level::Error,
+    }
+}
+
+declare_lint! {
+    /// ## What it does
     /// Rejects an import of a module beside the file whose name is also the
     /// name of a module the interpreter has, such as `enum` or `copy`.
     ///

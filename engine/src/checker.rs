@@ -18,7 +18,7 @@ use ruff_python_ast::{
 };
 use ruff_python_stdlib::str as stdlib_str;
 use ruff_text_size::{Ranged, TextRange, TextSize};
-use ty_module_resolver::{ImportingFile, ModuleName, file_to_module, resolve_module};
+use ty_module_resolver::{ImportingFile, KnownModule, ModuleName, file_to_module, resolve_module};
 use ty_project::Db;
 use ty_python_semantic::lint::LintMetadata;
 use ty_python_semantic::types::lowering::{
@@ -38,7 +38,8 @@ use crate::lints::{
     MISSING_TYPE_PARAMETER, NEEDLESS_BOOL, NON_BOOLEAN_CONDITION,
     NON_LOWERCASE_VARIABLE_IN_FUNCTION, NON_UPPERCASE_ENUM_MEMBER, NONE_COMPARISON, NOT_IN_TEST,
     NOT_IS_TEST, REDEFINED_FUNCTION_OR_CLASS, RESERVED_NAME, SHADOWED_MODULE,
-    TRUE_FALSE_COMPARISON, UNAVAILABLE_MODULE, UNCHECKED_CODE, UNNECESSARY_PASS, UNUSED_VARIABLE,
+    TRUE_FALSE_COMPARISON, UNAVAILABLE_MODULE, UNCHECKED_CODE, UNNECESSARY_PASS,
+    UNSUPPORTED_SYS_MEMBER, UNUSED_VARIABLE,
 };
 
 /// The start of the names that spython gives to the code it generates.
@@ -49,7 +50,7 @@ pub(crate) const RESERVED_PREFIX: &str = "__spython_";
 fn available_modules(backend: Backend) -> &'static [&'static str] {
     match backend {
         Backend::RustPython => &["dataclasses", "enum", "math", "typing"],
-        Backend::WasmGc => &["dataclasses", "enum", "math", "re", "typing"],
+        Backend::WasmGc => &["dataclasses", "enum", "math", "re", "sys", "typing"],
     }
 }
 
@@ -57,7 +58,7 @@ fn available_modules(backend: Backend) -> &'static [&'static str] {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Backend {
     RustPython,
-    /// The compiler to WasmGC, which has `re` too.
+    /// The compiler to WasmGC, which has `re` and `sys` too.
     WasmGc,
 }
 
@@ -137,6 +138,9 @@ pub fn check_file_annotations(
     };
     checker.visit_body(module.suite());
     checker.check_type_checking_names(module.suite());
+    if backend == Backend::WasmGc {
+        checker.check_sys_names(module.suite());
+    }
     let source = source_text(db, file);
     checker.check_tokens(module.tokens(), &source);
     checker.diagnostics
@@ -179,6 +183,91 @@ impl<'a> Visitor<'a> for TypeCheckingNames<'_> {
             _ => {}
         }
         walk_expr(self, expr);
+    }
+}
+
+/// The range of each use of `sys` that the compiler does not have, for
+/// [`Checker::check_sys_names`].
+struct SysNames<'a> {
+    model: &'a SemanticModel<'a>,
+    found: Vec<TextRange>,
+}
+
+impl SysNames<'_> {
+    /// Returns `true` if `expr` reads a name of the module `sys`, `false`
+    /// otherwise. The type finds the module, so a variable `sys` of the
+    /// program stays out.
+    fn is_sys(&self, expr: &Expr) -> bool {
+        matches!(expr, Expr::Name(name) if name.ctx == ExprContext::Load)
+            && matches!(
+                expr.inferred_type(self.model),
+                Some(Type::ModuleLiteral(module))
+                    if module.module(self.model.db()).is_known(self.model.db(), KnownModule::Sys)
+            )
+    }
+
+    /// Returns `true` if `expr` is `sys.<attr>`, `false` otherwise.
+    fn is_sys_member(&self, expr: &Expr, attrs: &[&str]) -> bool {
+        matches!(expr, Expr::Attribute(attribute)
+            if attrs.contains(&attribute.attr.as_str()) && self.is_sys(&attribute.value))
+    }
+
+    /// The arguments of `expr` if it is one of the forms the compiler has,
+    /// and `None` otherwise.
+    fn form<'e>(&self, expr: &'e Expr) -> Option<&'e [Expr]> {
+        match expr {
+            Expr::Attribute(attribute) if attribute.ctx == ExprContext::Load => {
+                self.is_sys_member(expr, &["argv"]).then_some(&[][..])
+            }
+            Expr::Call(call) if call.arguments.keywords.is_empty() => {
+                let Expr::Attribute(method) = &*call.func else {
+                    return None;
+                };
+                let args = &call.arguments.args;
+                let accepted = match method.attr.as_str() {
+                    "read" => args.is_empty() && self.is_sys_member(&method.value, &["stdin"]),
+                    "write" => {
+                        matches!(&args[..], [arg] if !arg.is_starred_expr())
+                            && self.is_sys_member(&method.value, &["stdout", "stderr"])
+                    }
+                    _ => false,
+                };
+                accepted.then_some(&args[..])
+            }
+            _ => None,
+        }
+    }
+}
+
+impl<'a> Visitor<'a> for SysNames<'_> {
+    fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        match stmt {
+            Stmt::Import(import) => self.found.extend(
+                (import.names.iter())
+                    .filter(|alias| alias.name.as_str() == "sys" && alias.asname.is_some())
+                    .map(Ranged::range),
+            ),
+            Stmt::ImportFrom(import)
+                if import.level == 0
+                    && import.module.as_ref().is_some_and(|m| m.as_str() == "sys") =>
+            {
+                self.found.push(import.range());
+            }
+            _ => {}
+        }
+        walk_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        if let Some(args) = self.form(expr) {
+            for arg in args {
+                self.visit_expr(arg);
+            }
+        } else if self.is_sys(expr) {
+            self.found.push(expr.range());
+        } else {
+            walk_expr(self, expr);
+        }
     }
 }
 
@@ -262,6 +351,29 @@ impl Checker<'_> {
                 range,
                 "`TYPE_CHECKING` makes the checker read code that does not run; spython \
                  checks the code that runs"
+                    .to_owned(),
+            );
+        }
+    }
+
+    /// Report every use of `sys` in `suite` other than `sys.argv`,
+    /// `sys.stdin.read()`, `sys.stdout.write(s)` and `sys.stderr.write(s)`,
+    /// and every `import sys as` and `from sys import`.
+    fn check_sys_names(&mut self, suite: &[Stmt]) {
+        let mut names = SysNames {
+            model: self.model,
+            found: Vec::new(),
+        };
+        names.visit_body(suite);
+        for range in names.found {
+            if self.is_earlier_input(range.start()) {
+                continue;
+            }
+            self.push(
+                &UNSUPPORTED_SYS_MEMBER,
+                range,
+                "After `import sys`, a program can use `sys.argv`, `sys.stdin.read()`, \
+                 `sys.stdout.write(s)` and `sys.stderr.write(s)`, and no other part of `sys`"
                     .to_owned(),
             );
         }
@@ -2733,6 +2845,11 @@ mod tests {
     /// Run the annotation checker on `source` and return the diagnostic IDs
     /// in the order they were emitted.
     fn check(source: &str, level: Level) -> Vec<String> {
+        check_with(source, level, Backend::RustPython)
+    }
+
+    /// [`check`] with `backend`.
+    fn check_with(source: &str, level: Level, backend: Backend) -> Vec<String> {
         let cwd = SystemPathBuf::from("/");
         let system = InMemorySystem::from_memory_fs(MemoryFileSystem::with_current_directory(&cwd));
         let path = SystemPathBuf::from("/test.py");
@@ -2743,7 +2860,7 @@ mod tests {
             crate::check::project_database(cwd.clone(), vec![cwd], vec![], system).expect("db");
         let file = system_path_to_file(&db, &path).expect("file");
         db.project().set_included_paths(&mut db, vec![path]);
-        check_file_annotations(&db, file, level, None, Backend::RustPython)
+        check_file_annotations(&db, file, level, None, backend)
             .into_iter()
             .map(|d| d.id().as_str().to_string())
             .collect()
@@ -2932,6 +3049,75 @@ mod tests {
             let diags = check(source, Level::Full);
             assert_eq!(count(&diags, "unavailable-module"), 0, "{source}");
         }
+    }
+
+    #[test]
+    fn the_wasmgc_backend_has_four_parts_of_sys_at_every_level() {
+        let source = indoc! {"
+            import sys
+
+            def main() -> None:
+                args: list[str] = sys.argv
+                sys.argv.pop(0)
+                text = sys.stdin.read()
+                words = text.split()
+                n: int = sys.stdout.write(words[0] + sys.argv[0])
+                sys.stderr.write(str(n))
+        "};
+        for level in [Level::Functions, Level::Full] {
+            let diags = check_with(source, level, Backend::WasmGc);
+            for id in [
+                "unsupported-sys-member",
+                "unavailable-module",
+                "dynamic-type",
+            ] {
+                assert_eq!(count(&diags, id), 0, "{id} {diags:?}");
+            }
+        }
+        let diags = check_with(
+            "def f() -> str:\n    import sys\n    return sys.stdin.read()\n",
+            Level::Full,
+            Backend::WasmGc,
+        );
+        assert_eq!(count(&diags, "unsupported-sys-member"), 0, "{diags:?}");
+    }
+
+    #[test]
+    fn the_other_uses_of_sys_are_errors_with_the_wasmgc_backend() {
+        for (source, errors) in [
+            ("import sys\nsys.exit(1)\n", 1),
+            ("import sys\nprint(1, file=sys.stderr)\n", 1),
+            ("import sys\nsys.stdin.readline()\n", 1),
+            ("import sys\nsys.stdin.read(3)\n", 1),
+            ("import sys\nsys.stdout.write(*['a'])\n", 1),
+            ("import sys\nsys.argv = []\n", 1),
+            ("import sys\ns = sys\n", 1),
+            ("import sys\nprint(sys.stdout.write(sys.version))\n", 1),
+            ("import sys as s\ns.argv\n", 1),
+            ("from sys import argv\n", 1),
+            ("def f() -> None:\n    import sys\n    sys.exit(0)\n", 1),
+        ] {
+            let diags = check_with(source, Level::Full, Backend::WasmGc);
+            assert_eq!(
+                count(&diags, "unsupported-sys-member"),
+                errors,
+                "{source} {diags:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_variable_named_sys_is_not_the_module() {
+        let source = "sys = [1]\nsys.append(2)\nprint(sys)\n";
+        let diags = check_with(source, Level::Full, Backend::WasmGc);
+        assert_eq!(count(&diags, "unsupported-sys-member"), 0, "{diags:?}");
+    }
+
+    #[test]
+    fn sys_is_not_available_with_the_rustpython_backend() {
+        let diags = check("import sys\nsys.argv\n", Level::Full);
+        assert_eq!(count(&diags, "unavailable-module"), 1, "{diags:?}");
+        assert_eq!(count(&diags, "unsupported-sys-member"), 0, "{diags:?}");
     }
 
     // -- The parameter defaults of a def are visited -------------------------

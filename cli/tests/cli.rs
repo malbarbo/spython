@@ -369,7 +369,7 @@ fn the_wasmgc_backend_runs_an_import_of_re() {
     let (_, err, success) = run_spython_native(&["--backend=wasmgc", "other.py"], dir.path());
     assert!(!success);
     assert!(
-        err.contains("Module `os` is not available; a program can import `dataclasses`, `enum`, `math`, `re`, `typing`, `spython`"),
+        err.contains("Module `os` is not available; a program can import `dataclasses`, `enum`, `math`, `re`, `sys`, `typing`, `spython`"),
         "{err}"
     );
 }
