@@ -7117,6 +7117,63 @@ O `module_type_check` segue o import até o nome da biblioteca no commit
     `group(2)`.
 11. `docs: record what step 23 decided`, no fim desta seção.
 
+##### O que os commits 5 a 10 decidiram
+
+O commit 5 virou três. O `74f077c6` dá ao prelude o `prelude_imports`
+para um `from` de um módulo do prelude, o `93734eb6` declara o
+`RegexFlag`, e o `8c284e6f` lê o `re.error`, o `re.PatternError`, o
+`re.Pattern` e o `re.Match` como valores. O commit 7 virou quatro. O
+`bdf36813` aceita um `Pattern` como padrão das funções do `re`, com os
+quadros do `re/__init__.py`, o `714afe5b` move o `library_frame` para o
+`lower/library.rs`, o `d6ee6e90` estreita o resultado de uma sobrecarga do
+prelude, e o `75f52580` traz o `sub`, o `subn` e o `Match.expand`.
+
+- Os membros do `RegexFlag` têm os valores do `SRE_FLAG_*` como
+  literais, porque o compilador toma um literal como valor de um membro. O
+  `@global_enum` do prelude faz o papel do `__str__ = object.__str__` e do
+  `_numeric_repr_ = hex` da classe do CPython. O `str` de um membro é o
+  `repr`, e os bits sem membro saem em hexadecimal.
+- Um membro de um `Enum` de um módulo do prelude é um valor uniforme
+  também no prelude, como no programa. Uma conta com uma flag que passou
+  por um parâmetro `int` dá o resultado do CPython, e a linha
+  `isinstance(flags, RegexFlag)` do `_compile` não faz falta.
+- O `re.error` e o `re.PatternError` são o objeto que o `type` dá para a
+  exceção, achado pelo nome que o `type_name` da classe dá, como uma
+  classe de C tem um objeto só no CPython. O `except re.error` funciona,
+  mas o `isinstance(e, re.error)` é recusado, como o `isinstance` com
+  outra classe que não tem lowering.
+- O `split` dá `list[str | None]`, como o typeshed, por escolha do
+  usuário.
+- O `Match.group` com um grupo dá `str | None` na implementação, e o
+  `read_as_checked` estreitava só um valor uniforme. Com o `d6ee6e90`, ele
+  estreita também um `str | None` e um `object | None` para o tipo que o
+  checker dá à chamada, e `m.group().upper()` passa.
+- O `_compile_template` não tem o `lru_cache` do CPython, porque a chave
+  dele é o `Pattern`, que não tem `hash`. Cada `sub` com `\` no modelo lê
+  o modelo de novo. Um `sub` sem `\` usa o modelo como texto, sem passar
+  pelo parser.
+- Um `PatternError` do modelo que ninguém pega para o programa, como as
+  outras exceções do `re_parser.py`. O `IndexError` do `\g<nome>` e a
+  exceção da função do `sub` têm os quadros do CPython.
+- O fuzz com 3000 padrões passa dos 10 s que o teste dá ao wasmtime, e
+  as rodadas de 3000 do commit 6 e do fim do passo, já com o `sub`,
+  foram comparadas à mão. A do fim do passo deu 144000 linhas iguais às
+  do CPython, em 23 s no wasmtime.
+- O commit 10 foi feito pela metade. O `markup.py` troca o `findall` pelo
+  laço sobre o `finditer`, mas o `regex.pyi` e o `tests/test_regex.py`
+  ficam. O portão 2 do porte roda o `spython check`, que usa o
+  backend RustPython e recusa o `import re`. Sem o `.pyi`, o `regex.py`
+  falha no portão. O usuário escolheu em 11/dez manter o `.pyi` até o
+  portão checar com o backend wasmgc.
+
+As medidas do `measure_re`, com o lexer de 24 regras sobre 4000 cópias da
+amostra, deram cerca de 475 ms no deno, 560 ms no deno depois do
+`wasm-opt` e 655 ms no CPython. O `wasm-opt` deixa o lexer mais lento. Uma
+cópia à mão do `re_engine.py` com literais no lugar das globais do
+`re_constants` deu de 463 a 474 ms, uma diferença de cerca de 2%, abaixo
+dos 10% do plano, e o motor ficou como está. O módulo de `import re;
+print(re.match('a', 'a'))` tem 198558 bytes.
+
 #### A entrada e saída
 
 O programa escreve `import sys`, também no nível 5 e só com o `wasmgc`. O
