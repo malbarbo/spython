@@ -7837,9 +7837,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         })
     }
 
-    /// Returns `true` if `expr` reads the function `dataclass` of the
-    /// standard library through a name that an import binds before `def`,
-    /// as `dataclass` or `dataclasses.dataclass` does, `false` otherwise.
     /// Returns `true` if `decorator` of `def` is `unique` of `enum`, which
     /// raises for an `Enum` with an alias, `false` otherwise.
     pub(super) fn is_unique(&self, def: &ast::StmtClassDef, decorator: &ast::Decorator) -> bool {
@@ -7851,6 +7848,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
         )
     }
 
+    /// Returns `true` if `expr` reads the function `dataclass` of the
+    /// standard library through a name that an import binds before `def`,
+    /// as `dataclass` or `dataclasses.dataclass` does, `false` otherwise.
     fn names_dataclass(&self, def: &ast::StmtClassDef, expr: &ast::Expr) -> bool {
         matches!(
             self.imported_shape(def, expr),
