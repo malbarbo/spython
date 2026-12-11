@@ -7031,12 +7031,14 @@ O `module_type_check` segue o import até o nome da biblioteca no commit
 1. `compiler: load the re modules of the prelude only on import re`
 2. `compiler: read a name of the library through a module that imports
    it`, com o `m.sqrt`, o `m.sqrt(4)`, o `m.pi` e o `from m import sqrt`.
-3. `engine: pass the backend to the check of a file`, sem mudar o que o
-   check faz. O backend chega ao `check_file_keeping_db`, ao
-   `check_file`, ao `check_file_doctests`, ao `in_memory_project_at`, ao
-   `OverlaySystem::new`, ao `write_into` e ao `annotation_check`, e os
-   chamadores do CLI, do REPL, do `wasm/`, do `spython check` e dos testes
-   do compilador passam o seu.
+3. `engine: accept import re in the check of the wasmgc backend`. O
+   backend chega ao `check_file_keeping_db`, ao `check_file_doctests` e
+   ao `annotation_check`, e com o `WasmGc` o checker deixa passar o
+   `import re` do typeshed, que o compilador recusa até o commit 4. Um
+   backend que só passasse pelas funções seria um parâmetro que nada lê.
+   O `check_file` e o check em memória passam o `RustPython`. O
+   `in_memory_project_at`, o `OverlaySystem::new` e o `write_into`
+   recebem o backend no commit 4, com o stub.
 4. `all: accept import re with the wasmgc backend`, com o `re.py` do
    prelude, o `compile`, o `match`, o `search` e o `fullmatch`, o `Pattern`
    e o `Match` sem o `expand`, o cache, a exceção do `re_parser.py` e do
