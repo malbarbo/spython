@@ -242,10 +242,16 @@ impl Lowering<'_, '_> {
     fn hash_source(&self, class: ClassId) -> Source {
         let chain: Vec<ClassId> = self.classes.borrow().chain(class).collect();
         for class in chain {
-            let classes = self.classes.borrow();
-            if let Some(method) = classes.own_method(class, "__hash__") {
+            if self
+                .classes
+                .borrow()
+                .own_method(class, "__hash__")
+                .is_some()
+            {
+                let method = self.method(class, "__hash__").expect("a method __hash__");
                 return Source::Method(method.func());
             }
+            let classes = self.classes.borrow();
             if classes.get(class).copy.is_some() && classes.own_method(class, "hash").is_some() {
                 return Source::Copy(class);
             }
