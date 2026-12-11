@@ -7226,7 +7226,8 @@ O tipo que o ty dá ao resultado não é o do `TextIO`. O typeshed declara
 `sys.stdout.write("a")` é `int | Any` e `sys.argv` é `list[str]`. Sem
 anotação, `y = sys.stdin.read()` faz `y.split()` ser `list[str] | Any`, e
 o `Any` passa a todo valor que vem de `y`. Com `x: str =
-sys.stdin.read()`, o `x` é `str`. Ver as decisões em aberto.
+sys.stdin.read()`, o `x` é `str`. O fork tira o `MaybeNone`, como diz a
+seção das decisões, e os tipos passam a ser `str` e `int`.
 
 ##### O checker
 
@@ -7250,13 +7251,13 @@ visitor não dá o pai de uma expressão, então o lint olha de cima. Num
 o nome `sys` de dentro, e todo outro `Expr::Name` com o tipo do módulo é
 recusado.
 
-O `dynamic-type` também age nas quatro formas. Numa sonda com um stub
-`out: TextIO | Any` ao lado do programa, o checker do spython recusou
-`m.out.write("a")` no `m.out`, com `Expression has type TextIO | Any`, e
-recusou `s: str = m.read()` com `read() -> str | Any`. Então o
-`sys.stdin` e o `sys.stdout` das formas aceitas caem no `dynamic-type`,
-com anotação ou sem. O lint novo não resolve isso sozinho. Ver as
-decisões em aberto.
+Sem a mudança no fork, o `dynamic-type` também age nas quatro formas.
+Numa sonda com um stub `out: TextIO | Any` ao lado do programa, o
+checker do spython recusou `m.out.write("a")` no `m.out`, com
+`Expression has type TextIO | Any`, e recusou `s: str = m.read()` com
+`read() -> str | Any`. Então o `sys.stdin` e o `sys.stdout` das formas
+aceitas caem no `dynamic-type`, com anotação ou sem. Por isso o fork
+tira o `| MaybeNone` dos três fluxos, como diz a seção das decisões.
 
 O compilador recusa as mesmas formas, com um `Unsupported`, para o caso de
 um programa que chegue sem o lint. Os testes do compilador não são esse
@@ -7456,7 +7457,7 @@ para o usuário não achar que o programa os leu.
     `merges_as_cpython` compila pelo `compile` e passa a ter uma variante
     pelo `compile_file`;
   - `x = sys.stdin.read()` sem anotação, seguido de `x.split()`, que
-    mostra o caminho que a decisão sobre o `Any` escolheu;
+    confere que o tipo é `str`;
   - um módulo sem `import sys` que não importa o `fd_read` nem o
     `args_get`, conferido na lista de imports do módulo.
 - Os testes do engine: o lint em cada forma recusada, com `sys` local,
@@ -7472,6 +7473,9 @@ para o usuário não achar que o programa os leu.
 
 ##### Os commits
 
+0. No fork do ruff, o typeshed sem o `| MaybeNone` dos três fluxos, e
+   aqui `all: take the ruff fork with the sys streams as TextIO`, com o
+   `cargo update -p`.
 1. `engine: accept import sys with the wasmgc backend`, com o lint. Ele
    vem antes dos commits do compilador, porque os testes do `sys` checam
    pelo `compile_file`, com o `WasmGc`. Depois dele, um `import sys` passa
@@ -7508,25 +7512,20 @@ uso até o commit seguinte, e o `make check` roda o clippy com
 `--all-targets -- -D warnings`, que recusa o `dead_code`. Cada parte entra
 no primeiro commit que a usa.
 
-##### As decisões em aberto
+##### As decisões
 
-- O CLI recusa argumentos com o `rustpython`, em vez de passá-los ao
-  `sys.argv` do interpretador.
-- O `from sys import argv` é recusado. Aceitar o `from` pede o braço do
-  `from` além do braço do atributo.
-- O `Any` do `MaybeNone` nos três fluxos. Um valor `str | Any` tem no
-  `rep_of` a junção do `Str` com o `Uniform` do `Any`, e o `Any` passa a
-  tudo que vem dele, o que também tira a checagem do aluno. O
-  `dynamic-type` recusa hoje o `sys.stdin` e o `sys.stdout` das formas
-  aceitas, e o resultado de `sys.stdin.read()` é `str | Any`. Um caminho
-  é tirar o `| MaybeNone` dos três fluxos no typeshed do fork do ruff, e
-  então o tipo vira `TextIO`, o resultado vira `str` e `int`, e o `Any`
-  não passa a nada. O outro é o engine pular o `dynamic-type` nas quatro
-  formas e recusar uma variável sem anotação que recebe o resultado. O
-  primeiro é uma mudança no fork, que o `AGENTS.md` evita quando dá, e o
-  segundo deixa o `Any` no tipo que o compilador recebe.
-- O `import sys` vale em todo nível, como o `re`. A seção "A entrada e
-  saída" diz "também no nível 5", o que pode querer dizer só no nível 5.
+O usuário decidiu em 11/dez:
+
+- O fork do ruff tira o `| MaybeNone` de `stdin`, `stdout` e `stderr` no
+  `sys/__init__.pyi` do typeshed. O tipo dos três vira `TextIO`, o
+  `sys.stdin.read()` dá `str`, o `write` dá `int`, e o `dynamic-type` não
+  age mais nas quatro formas. Isso entra como o commit 0, antes do
+  commit do engine, com o `cargo update -p` do fork.
+- O CLI recusa argumentos depois do arquivo com o `rustpython`, com uma
+  mensagem que pede o `--backend wasmgc`.
+- O `from sys import argv` é recusado, e só o `import sys` vale.
+- O `import sys` vale em todo nível, como o `re` e o `math`. O "também
+  no nível 5" da seção "A entrada e saída" quer dizer isso.
 
 #### No porte
 
