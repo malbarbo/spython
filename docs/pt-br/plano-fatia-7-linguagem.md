@@ -7515,7 +7515,8 @@ no primeiro commit que a usa.
 ##### O que os commits 0 a 6 decidiram
 
 Os commits são o `aaf259c4` (0), o `3821cf5d` (1), o `14b6bcd1` (2), o
-`56f4582f` (3), o `a81316bc` (4), o `36bd147e` (5) e o `13bfb6a1` (6).
+`56f4582f` (3), o `a81316bc` (4), o `e93f28f3` e o `51304bcc` (5) e o
+`ef40f606` (6).
 
 - O CPython esvazia o `stderr` e depois o `stdout` no fim do módulo,
   antes do traceback e do texto do `SystemExit`. O `Host` ganhou o
@@ -7525,7 +7526,7 @@ Os commits são o `aaf259c4` (0), o `3821cf5d` (1), o `14b6bcd1` (2), o
 - O `read_stdin_bytes` não lê em pedaços na `SCRATCH`. Ele lê em blocos
   de `BLOCK` bytes na memória a partir do `free`, que cresce pelo
   `reserve`, e o `bytes_array` converte os bytes no fim, como o
-  `arg_bytes`. Um erro do `fd_read` conta como o fim da entrada.
+  `args_bytes`.
 - O compilador chama o `__init__` de uma classe do `exceptions.py` com a
   tupla dos argumentos, e o prelude não aceita `isinstance` de um
   `object` com `int` nem com uma classe do prelude. Então o `__init__`
@@ -7542,10 +7543,46 @@ Os commits são o `aaf259c4` (0), o `3821cf5d` (1), o `14b6bcd1` (2), o
   `repr(e)` mostra o mesmo conteúdo.
 - Uma chamada de uma classe do `exceptions.py` que não é exceção, como o
   `Bytes`, criava uma exceção. O braço do construtor no `call.rs` passou
-  a filtrar o `exception_copy` pelo `is_exception_copy`.
+  a filtrar o `exception_copy` pelo `is_exception_copy`, num commit
+  próprio antes do 5.
 - O `bare_file_shorthand_passes_level` do `cli.rs` passava o `--level`
   depois do arquivo. Ele passou a ir antes, porque depois do arquivo o
   `--level` vai ao programa.
+
+##### O que a revisão mudou
+
+O `/code-review` do passo achou 9 problemas, e cada correção é um commit
+próprio:
+
+- O `main` da CLI procurava o `--test-panic` com o `env::args` na linha
+  toda. Um argumento do programa com esse nome entrava em pânico, e
+  também um argumento ou um nome de arquivo que não é UTF-8. O `main`
+  passou a ler a linha uma vez com o `args_os`, e a procurar a flag só
+  antes do arquivo (`bc5351a1`).
+- O `arg_bytes` chamava o `args_get` para cada argumento, e ler o
+  `sys.argv` era quadrático: 20000 argumentos levavam 24 s. O
+  intrínseco `args_bytes` dá os bytes de todos os argumentos numa
+  chamada só, e o `sys.py` os separa em cada 0. Os mesmos 20000
+  argumentos levam 0,22 s (`bf87b790`).
+- O wasmtime recusa um argumento que não é UTF-8 com um erro dele, e o
+  CPython guardaria os bytes com o `surrogateescape`, que uma `str` do
+  compilador não guarda. A CLI recusa esse argumento antes do check, com
+  um erro do spython (`359890eb`).
+- O lint do `sys` só via um nome, e o `helper.sys.exit(3)` passava pelo
+  check e parava no compilador com um erro sem lint. O lint acha agora
+  toda leitura do módulo `sys` pelo tipo (`c2018708`).
+- Um erro do `fd_read` contava como o fim da entrada. O `read_stdin` dá
+  agora o erro do WASI, e o `sys.stdin.read()` lança o `OSError` dele na
+  chamada, como uma escrita que falha. Com um diretório na entrada, o
+  wasmtime dá `EISDIR` e o programa recebe o `IsADirectoryError`. O
+  CPython para antes do programa, com um `Fatal Python error`. Uma
+  entrada aberta só para escrita dá 0 bytes no wasmtime, sem erro, e o
+  CPython lança `OSError` com o `EBADF`. As duas diferenças vêm do
+  wasmtime e ficam (`5f17ec2f`).
+- No pygments, o exemplo do `spython_pygmentize.py` ganhou o `-f latex`
+  (`79c8cf86`). O `main` do `pygmentize` recebe agora uma função que lê
+  a entrada e só a chama quando há código para colorir, e o `-S` e um
+  erro de uso não esperam mais o fim da entrada (`12cba4d8`).
 
 ##### As decisões
 
