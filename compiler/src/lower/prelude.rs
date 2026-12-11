@@ -2658,9 +2658,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Declares the globals of `unit`, a module of the prelude, and gives
     /// the function that assigns them its code, once.
     fn load_prelude_globals(&self, unit: &'a Unit<'a, 'db>) -> Result<(), Error> {
-        let place = (self.prelude.iter())
-            .position(|other| std::ptr::eq(other, unit))
-            .expect("a module of the prelude");
+        let place = self.prelude_place(unit);
         if self
             .prelude_loads
             .borrow()
@@ -2692,6 +2690,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         *self.scope.borrow_mut() = scope;
         self.define(func, false, self.mark_prelude_error(body)?);
         Ok(())
+    }
+
+    /// The index of `unit`, a module of the prelude, in `prelude`.
+    fn prelude_place(&self, unit: &Unit<'a, 'db>) -> usize {
+        (self.prelude.iter())
+            .position(|other| std::ptr::eq(other, unit))
+            .expect("a module of the prelude")
     }
 
     /// The functions of [`Self::load_prelude_globals`], each after the
@@ -2726,11 +2731,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let unit = self.prelude.get(place).expect("a module of the prelude");
         for module in prelude_modules(unit.suite) {
-            let unit = self.prelude_unit(module);
-            if let Some(other) = unit
-                .and_then(|unit| (self.prelude.iter()).position(|other| std::ptr::eq(other, unit)))
-            {
-                self.order_load(other, loads, seen, ordered);
+            if let Some(unit) = self.prelude_unit(module) {
+                self.order_load(self.prelude_place(unit), loads, seen, ordered);
             }
         }
         ordered.push(*func);
