@@ -7512,6 +7512,41 @@ uso até o commit seguinte, e o `make check` roda o clippy com
 `--all-targets -- -D warnings`, que recusa o `dead_code`. Cada parte entra
 no primeiro commit que a usa.
 
+##### O que os commits 0 a 6 decidiram
+
+Os commits são o `aaf259c4` (0), o `3821cf5d` (1), o `14b6bcd1` (2), o
+`56f4582f` (3), o `a81316bc` (4), o `36bd147e` (5) e o `13bfb6a1` (6).
+
+- O CPython esvazia o `stderr` e depois o `stdout` no fim do módulo,
+  antes do traceback e do texto do `SystemExit`. O `Host` ganhou o
+  `flush_io`, que faz o mesmo, e o `exc.rs` o chama nesses lugares, onde
+  antes chamava só o `flush` do `stdout`. Sem isso, um `sys.stderr.write`
+  sem `\n` saía depois do `stdout` e não antes, como no CPython.
+- O `read_stdin_bytes` não lê em pedaços na `SCRATCH`. Ele lê em blocos
+  de `BLOCK` bytes na memória a partir do `free`, que cresce pelo
+  `reserve`, e o `bytes_array` converte os bytes no fim, como o
+  `arg_bytes`. Um erro do `fd_read` conta como o fim da entrada.
+- O compilador chama o `__init__` de uma classe do `exceptions.py` com a
+  tupla dos argumentos, e o prelude não aceita `isinstance` de um
+  `object` com `int` nem com uma classe do prelude. Então o `__init__`
+  do `UnicodeDecodeError` guarda o `args` e põe valores iniciais nos
+  campos, e o `decode_error` do `sys.py` cria a exceção e põe os campos
+  depois. A classe ganhou o campo `byte`, o byte em `start`, que o
+  `__str__` escreve. O `__str__` não confere se `start` está dentro dos
+  bytes, porque só o prelude cria a exceção.
+- A classe não tem o campo `object`, então ler `e.object` é recusado
+  como um atributo que o objeto não tem. O `Bytes` não tem o
+  `type_name`, porque o programa só o vê pelo `repr(e)`.
+- O checker recusa o `e.args` de toda exceção no `dynamic-type`, porque
+  o typeshed dá `tuple[Any, ...]`. O teste não lê o `e.args`, e o
+  `repr(e)` mostra o mesmo conteúdo.
+- Uma chamada de uma classe do `exceptions.py` que não é exceção, como o
+  `Bytes`, criava uma exceção. O braço do construtor no `call.rs` passou
+  a filtrar o `exception_copy` pelo `is_exception_copy`.
+- O `bare_file_shorthand_passes_level` do `cli.rs` passava o `--level`
+  depois do arquivo. Ele passou a ir antes, porque depois do arquivo o
+  `--level` vai ao programa.
+
 ##### As decisões
 
 O usuário decidiu em 11/dez:

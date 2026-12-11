@@ -376,3 +376,5 @@ spython format < file.py
 | `--level N` | Teaching level (0-5, default: 5) |
 | `--verbose` | Show all tests (with `test`) |
 | `--version` | Print version |
+
+The options come before the file, as in `spython run --level 2 file.py`.

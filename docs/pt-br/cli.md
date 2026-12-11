@@ -375,3 +375,5 @@ spython format < arquivo.py
 | `--level N` | Nível de ensino (0-5, padrão: 5) |
 | `--verbose` | Mostra todos os testes (com `test`) |
 | `--version` | Exibe versão |
+
+As opções vêm antes do arquivo, como em `spython run --level 2 arquivo.py`.

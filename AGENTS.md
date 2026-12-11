@@ -58,11 +58,15 @@ change is more than one, and it becomes more than one commit.
 
 - A bare file on the command line means `run`, and bare options mean `repl`.
   `cli()` in `cli/src/main.rs` reads the three as alternatives.
+- Every argument after the file of a run goes to the program, as in
+  CPython. `split_at_the_file` in `cli/src/main.rs` cuts the line before
+  the parser sees it, and the rustpython backend turns the arguments down.
 - The CLI saves the theme in `config_dir()/spython/config`, as a
   `key=value` line. The level comes from `--level` alone, and is 5 without
   it. See `cli/src/config.rs`.
 - A program can import `dataclasses`, `enum`, `math`, `typing`, `spython`,
-  and the modules beside it, and also `re` with the wasmgc backend.
+  and the modules beside it, and also `re` and `sys` with the wasmgc
+  backend.
   `available_modules` in `engine/src/checker.rs` gives the modules of the
   standard library for each backend, and the `unavailable-module` lint
   rejects the rest. The freeze filter and `typeshed_allowlist.txt` let
