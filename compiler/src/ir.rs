@@ -1181,9 +1181,9 @@ pub(crate) enum Expr {
     },
     /// The `hash` of the value, as CPython gives it.
     Hash(Box<Expr>),
-    /// An `I64` as an `int`. A value outside 31 bits stops the program at
-    /// the site.
-    I64Int {
+    /// An `I64` or an `I32` as an `int`. A value outside 31 bits stops the
+    /// program at the site.
+    MachineInt {
         value: Box<Expr>,
         site: Site,
     },
@@ -1647,12 +1647,15 @@ pub(crate) enum MachineOp {
     Add,
     Mul,
     And,
+    Or,
     Xor,
     Shl,
+    ShrS,
     ShrU,
     Rotl,
     Eq,
     Ne,
+    LtU,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1717,6 +1720,8 @@ pub(crate) enum Rep {
     Array(ArrayId),
     /// An integer of 64 bits, which only the prelude holds.
     I64,
+    /// An integer of 32 bits, which only the prelude holds.
+    I32,
     /// A value of the type of function.
     Func(FuncTypeId),
 }
@@ -1772,6 +1777,7 @@ impl Rep {
     pub fn machine_bits(self) -> Option<u32> {
         match self {
             Rep::I64 => Some(64),
+            Rep::I32 => Some(32),
             _ => None,
         }
     }
@@ -1901,7 +1907,7 @@ impl Expr {
             | Expr::CodePoint { .. }
             | Expr::CaseAt { .. }
             | Expr::DecimalValue(_)
-            | Expr::I64Int { .. }
+            | Expr::MachineInt { .. }
             | Expr::ArrayLen(_)
             | Expr::Len { .. } => Rep::Int,
             Expr::Float(_)
@@ -1927,12 +1933,14 @@ impl Expr {
             Expr::Hash(_) => Rep::I64,
             Expr::MachineConst { rep, .. } | Expr::MachineOfInt { rep, .. } => *rep,
             Expr::Machine { op, left, .. } => match op {
-                MachineOp::Eq | MachineOp::Ne => Rep::Bool,
+                MachineOp::Eq | MachineOp::Ne | MachineOp::LtU => Rep::Bool,
                 MachineOp::Add
                 | MachineOp::Mul
                 | MachineOp::And
+                | MachineOp::Or
                 | MachineOp::Xor
                 | MachineOp::Shl
+                | MachineOp::ShrS
                 | MachineOp::ShrU
                 | MachineOp::Rotl => left.rep(),
             },
@@ -2257,7 +2265,7 @@ impl Expr {
             | Expr::IsOwnStr(value)
             | Expr::ClassIdOf(value)
             | Expr::Identity { object: value, .. }
-            | Expr::I64Int { value, .. }
+            | Expr::MachineInt { value, .. }
             | Expr::MachineOfInt { value, .. }
             | Expr::CodePointIs { operand: value, .. }
             | Expr::Len { operand: value, .. }

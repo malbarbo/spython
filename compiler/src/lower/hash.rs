@@ -135,7 +135,7 @@ impl Lowering<'_, '_> {
                 .classes_in(Some(shape.clone()))
                 .into_iter()
                 .all(|class| self.class_hashable(class, seen)),
-            Some(Rep::Array(_) | Rep::I64 | Rep::Func(_)) | None => false,
+            Some(Rep::Array(_) | Rep::I64 | Rep::I32 | Rep::Func(_)) | None => false,
         }
     }
 
@@ -182,7 +182,7 @@ impl Lowering<'_, '_> {
                 .descendants(class)
                 .into_iter()
                 .all(|class| self.class_hashable(class, seen)),
-            Rep::Array(_) | Rep::I64 | Rep::Func(_) => false,
+            Rep::Array(_) | Rep::I64 | Rep::I32 | Rep::Func(_) => false,
         }
     }
 
@@ -400,5 +400,5 @@ impl Lowering<'_, '_> {
 /// Returns `true` if [`Lowering::hash_value`] writes the `hash` of a value
 /// of `rep`, `false` otherwise.
 fn has_hash(rep: Rep) -> bool {
-    !matches!(rep, Rep::Array(_) | Rep::I64 | Rep::Func(_))
+    !matches!(rep, Rep::Array(_) | Rep::I64 | Rep::I32 | Rep::Func(_))
 }

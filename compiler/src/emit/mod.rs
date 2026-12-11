@@ -2275,8 +2275,11 @@ impl<'a> Emitter<'a> {
                 self.expr(f, value);
                 self.reprs.plain(&mut self.m, f);
             }
-            Expr::I64Int { value, site } => {
+            Expr::MachineInt { value, site } => {
                 self.expr(f, value);
+                if value.rep() == Rep::I32 {
+                    f.ins().i64_extend_i32_s();
+                }
                 self.at(f, *site, |e, f| e.reprs.i64_as_int(f));
             }
             Expr::Machine { op, left, right } => {
@@ -2288,12 +2291,17 @@ impl<'a> Emitter<'a> {
                 Rep::I64 => {
                     f.ins().i64_const(*value);
                 }
+                Rep::I32 => {
+                    let value = i32::try_from(*value).expect("a constant of 32 bits");
+                    f.ins().i32_const(value);
+                }
                 _ => unreachable!("a constant of {rep:?}"),
             },
             Expr::MachineOfInt { value, rep } => {
                 self.expr(f, value);
                 match rep {
                     Rep::I64 => self.reprs.int_as_i64(f),
+                    Rep::I32 => self.reprs.int_as_i32(f),
                     _ => unreachable!("an int as {rep:?}"),
                 }
             }
@@ -2747,6 +2755,11 @@ fn machine_op(f: &mut FuncState, op: MachineOp, rep: Rep) {
         (MachineOp::Rotl, Rep::I64) => ins.i64_rotl(),
         (MachineOp::Eq, Rep::I64) => ins.i64_eq(),
         (MachineOp::Ne, Rep::I64) => ins.i64_ne(),
+        (MachineOp::And, Rep::I32) => ins.i32_and(),
+        (MachineOp::Or, Rep::I32) => ins.i32_or(),
+        (MachineOp::Shl, Rep::I32) => ins.i32_shl(),
+        (MachineOp::ShrS, Rep::I32) => ins.i32_shr_s(),
+        (MachineOp::LtU, Rep::I32) => ins.i32_lt_u(),
         _ => unreachable!("{op:?} on {rep:?}"),
     };
 }

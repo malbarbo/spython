@@ -345,6 +345,7 @@ impl<'a> Lowering<'a, '_> {
             | Rep::ObjectOrNone(_)
             | Rep::Array(_)
             | Rep::I64
+            | Rep::I32
             | Rep::Func(_) => Err(unsupported(arg, "a function of math of this type")),
         }
     }
@@ -364,6 +365,7 @@ impl<'a> Lowering<'a, '_> {
             | Rep::ObjectOrNone(_)
             | Rep::Array(_)
             | Rep::I64
+            | Rep::I32
             | Rep::Func(_) => Err(unsupported(arg, "a function of math of this type")),
         }
     }

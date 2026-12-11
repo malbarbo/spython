@@ -1858,7 +1858,7 @@ impl<'a> Lowering<'a, '_> {
                 let value = self.coerce(lowered, Rep::StrOrNone).expect("a str or None");
                 self.prelude_call_at("str", "str_or_none", vec![value], self.site(range))
             }
-            Rep::I64 | Rep::Array(_) => Err(unsupported(node, "str of this type")),
+            Rep::I64 | Rep::I32 | Rep::Array(_) => Err(unsupported(node, "str of this type")),
             Rep::Func(_) => Err(unsupported(node, "str of a function")),
             Rep::Uniform => {
                 let shape = self.uniform_shape(node, range)?;
@@ -3216,6 +3216,7 @@ pub(super) fn int_of(lowered: Expr, operand: &impl Ranged) -> Result<Expr, Error
         | Rep::ObjectOrNone(_)
         | Rep::Array(_)
         | Rep::I64
+        | Rep::I32
         | Rep::Func(_) => Err(unsupported(
             operand,
             "an operator on a value that is not an int",
@@ -3239,6 +3240,7 @@ pub(super) fn float_value(lowered: Expr, operand: &impl Ranged) -> Result<Expr, 
         | Rep::ObjectOrNone(_)
         | Rep::Array(_)
         | Rep::I64
+        | Rep::I32
         | Rep::Func(_) => Err(unsupported(
             operand,
             "an operator on a value that is not a number",
@@ -3286,8 +3288,10 @@ fn machine_binary(
         ast::Operator::Add => MachineOp::Add,
         ast::Operator::Mult => MachineOp::Mul,
         ast::Operator::BitAnd => MachineOp::And,
+        ast::Operator::BitOr => MachineOp::Or,
         ast::Operator::BitXor => MachineOp::Xor,
         ast::Operator::LShift => MachineOp::Shl,
+        ast::Operator::RShift => MachineOp::ShrS,
         _ => return Err(unsupported(node, "this operator on a machine integer")),
     };
     machine(node, op, left, right)
@@ -3328,7 +3332,10 @@ pub(super) fn machine(
             "a machine integer with a value of another type",
         ));
     }
-    let shift = matches!(op, MachineOp::Shl | MachineOp::ShrU | MachineOp::Rotl);
+    let shift = matches!(
+        op,
+        MachineOp::Shl | MachineOp::ShrS | MachineOp::ShrU | MachineOp::Rotl
+    );
     if shift && !count_in_width(&right) {
         return Err(unsupported(node, "a shift outside the width of the type"));
     }
@@ -3355,7 +3362,7 @@ fn count_in_width(count: &Expr) -> bool {
 fn truth(lowered: Expr, node: &impl Ranged) -> Result<Expr, Error> {
     match lowered.rep() {
         Rep::Bool => Ok(lowered),
-        Rep::I64 | Rep::Array(_) => Err(unsupported(node, "the truth of this type")),
+        Rep::I64 | Rep::I32 | Rep::Array(_) => Err(unsupported(node, "the truth of this type")),
         // An object of a class without `__bool__` and `__len__` is true,
         // and an object or `None` is true when it is an object. A list or
         // `None` is true when it is a list with items.

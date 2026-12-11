@@ -1158,6 +1158,7 @@ fn has_attribute(rep: Option<Rep>, name: &str) -> bool {
             | Rep::ObjectOrNone(_)
             | Rep::Array(_)
             | Rep::I64
+            | Rep::I32
             | Rep::Func(_),
         ) => {
             unreachable!("a self of a union, of a class, of an I64 or of a function")

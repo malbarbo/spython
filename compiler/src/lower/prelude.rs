@@ -1494,8 +1494,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
     pub(super) fn intrinsic(&self, call: &ast::ExprCall, name: &str) -> Result<Expr, Error> {
         // A literal of `i64` may not fit in an `int`, so it does not go
         // through `expr`.
-        if name == "i64" {
-            return self.machine_of_int(call, Rep::I64);
+        match name {
+            "i64" => return self.machine_of_int(call, Rep::I64),
+            "i32" => return self.machine_of_int(call, Rep::I32),
+            _ => {}
         }
         let mut args = call
             .arguments
@@ -1686,13 +1688,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
             "during_repr" => arg()
                 .zip(arg())
                 .map(|(object, value)| Expr::DuringRepr { object, value }),
-            "i64_int" => arg().map(|value| Expr::I64Int {
+            "i64_int" | "i32_int" => arg().map(|value| Expr::MachineInt {
                 value,
                 site: self.site(call.range()),
             }),
             "i64_shr_u" => {
                 let (value, count) = arg().zip(arg()).expect("a shift has two arguments");
                 return machine(call, MachineOp::ShrU, *value, *count);
+            }
+            "i32_lt_u" => {
+                let (left, right) = arg().zip(arg()).expect("a comparison has two arguments");
+                return machine(call, MachineOp::LtU, *left, *right);
             }
             "i64_rotl" => {
                 let (value, count) = arg().zip(arg()).expect("a rotation has two arguments");

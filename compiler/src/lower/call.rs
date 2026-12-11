@@ -923,6 +923,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             | Rep::ObjectOrNone(_)
             | Rep::Array(_)
             | Rep::I64
+            | Rep::I32
             | Rep::Func(_) => Err(unsupported(arg, "abs of this type")),
         }
     }
@@ -937,7 +938,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let value = self.expr(arg)?;
         let site = self.site(call.range());
-        Ok(Expr::I64Int {
+        Ok(Expr::MachineInt {
             value: Box::new(self.hash_value(arg, value, site)?),
             site,
         })
@@ -1091,6 +1092,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 | Rep::ObjectOrNone(_)
                 | Rep::Array(_)
                 | Rep::I64
+                | Rep::I32
                 | Rep::Func(_),
                 _,
             ) => Err(unsupported(arg, "round of this type")),
@@ -1144,6 +1146,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             | Rep::ObjectOrNone(_)
             | Rep::Array(_)
             | Rep::I64
+            | Rep::I32
             | Rep::Func(_) => Err(unsupported(digits, "round to this number of digits")),
         }
     }
@@ -1448,6 +1451,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     | Rep::ObjectOrNone(_)
                     | Rep::Array(_)
                     | Rep::I64
+                    | Rep::I32
                     | Rep::Func(_) => Err(unsupported(arg, "float of this type")),
                 }
             }
@@ -1577,7 +1581,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     site,
                 }
             }
-            Rep::I64 | Rep::Array(_) => unreachable!("the prelude writes no {:?}", value.rep()),
+            Rep::I64 | Rep::I32 | Rep::Array(_) => {
+                unreachable!("the prelude writes no {:?}", value.rep())
+            }
             // CPython writes the address of the function too, which changes
             // from one run to the next.
             Rep::Func(_) => {
@@ -1615,6 +1621,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                     | Rep::ObjectOrNone(_)
                     | Rep::Array(_)
                     | Rep::I64
+                    | Rep::I32
                     | Rep::Func(_) => Err(unsupported(arg, "int of this type")),
                 }
             }
