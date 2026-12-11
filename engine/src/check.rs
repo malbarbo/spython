@@ -195,7 +195,11 @@ fn in_memory_project_at(
             )
             .expect("writing to in-memory filesystem should never fail");
     }
-    let own_re = (modules.iter()).any(|(path, _)| path == "re.py" || path.starts_with("re/"));
+    // A path has the separator of the system, `\` on Windows.
+    let own_re = (modules.iter()).any(|(path, _)| {
+        let first = SystemPath::new(path).components().next();
+        matches!(first.map(|part| part.as_str()), Some("re.py" | "re"))
+    });
     let lib_root = spython_lib::write_into(&system, SystemPath::new(LIB_PARENT), (backend, own_re));
 
     let mut roots = Vec::new();
