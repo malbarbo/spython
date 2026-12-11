@@ -43,7 +43,7 @@ pub use native::{CheckedFile, check_file, check_file_keeping_db};
 /// in the REPL and on the page is not a module at run time, so no import
 /// may find it, and the directory holds nothing else an import could find.
 const SOURCE_DIR: &str = "/source";
-const USER_FILE: &str = "/source/user.py";
+pub(crate) const USER_FILE: &str = "/source/user.py";
 /// The REPL input alone, which a type error of the REPL points into.
 const INPUT_FILE: &str = "/source/<repl>";
 /// Where the modules a session started from go. A root of their own, so no
@@ -172,7 +172,7 @@ fn in_memory_project(source: &str, modules: &[(String, String)]) -> (ProjectData
 /// [`MODULE_ROOT`] makes `source` one of the modules, so its imports resolve
 /// as they do for the file it stands for, the relative ones included. The
 /// library has the modules of `backend`.
-fn in_memory_project_at(
+pub(crate) fn in_memory_project_at(
     file_path: &SystemPath,
     source: &str,
     modules: &[(String, String)],

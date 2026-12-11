@@ -2851,10 +2851,7 @@ pub(crate) fn make_lint_diagnostic(
 mod tests {
     use super::*;
     use indoc::indoc;
-    use ruff_db::files::system_path_to_file;
-    use ruff_db::system::{
-        InMemorySystem, MemoryFileSystem, SystemPath, SystemPathBuf, WritableSystem,
-    };
+    use ruff_db::system::SystemPath;
 
     /// Run the annotation checker on `source` and return the diagnostic IDs
     /// in the order they were emitted.
@@ -2875,21 +2872,15 @@ mod tests {
         level: Level,
         backend: Backend,
     ) -> Vec<String> {
-        let cwd = SystemPathBuf::from("/");
-        let system = InMemorySystem::from_memory_fs(MemoryFileSystem::with_current_directory(&cwd));
-        let path = SystemPathBuf::from("/test.py");
-        system
-            .write_file(SystemPath::new("/test.py"), source)
-            .expect("write");
-        for (name, other) in others {
-            system
-                .write_file(&cwd.join(format!("{name}.py")), other)
-                .expect("write");
-        }
-        let mut db =
-            crate::check::project_database(cwd.clone(), vec![cwd], vec![], system).expect("db");
-        let file = system_path_to_file(&db, &path).expect("file");
-        db.project().set_included_paths(&mut db, vec![path]);
+        let modules: Vec<_> = (others.iter())
+            .map(|(name, other)| (format!("{name}.py"), (*other).to_owned()))
+            .collect();
+        let (db, file) = crate::check::in_memory_project_at(
+            SystemPath::new(crate::check::USER_FILE),
+            source,
+            &modules,
+            backend,
+        );
         check_file_annotations(&db, file, level, None, backend)
             .into_iter()
             .map(|d| d.id().as_str().to_string())
