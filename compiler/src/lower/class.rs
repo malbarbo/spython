@@ -718,12 +718,8 @@ pub(super) struct Declared<'a, 'db> {
     /// How a `Flag` or an `IntFlag` takes a value with a bit of no member,
     /// and `None` for another class.
     pub flag: Option<Boundary>,
-    /// Returns `true` for the `IntFlag` of the prelude with `global_enum`,
-    /// the `RegexFlag` of `re`. A member has the `repr` of
-    /// `global_flag_repr`, a `str` that is its `repr`, as the
-    /// `__str__ = object.__str__` of the class says, and a pseudo-member
-    /// writes the bits of no member in hex, as its `_numeric_repr_ = hex`
-    /// says.
+    /// Whether the class has `global_enum`, as the `RegexFlag` of `re`
+    /// does. Its members use `global_flag_repr`.
     pub global_enum: bool,
     /// The function that gives an `Enum` as a value, once a read of the
     /// class needs it.
