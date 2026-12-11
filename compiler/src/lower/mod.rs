@@ -23,6 +23,7 @@ mod index;
 mod init;
 mod iterators;
 mod late;
+mod library;
 mod math;
 mod module_names;
 mod modules;

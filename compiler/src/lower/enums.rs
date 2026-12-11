@@ -21,17 +21,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// The site of every instruction of `def` when it is a method of
     /// `EnumType` that a traceback shows as a function of `enum.py`, and
     /// `None` otherwise.
-    pub(super) fn library_frame(&self, def: &ast::StmtFunctionDef) -> Option<Site> {
+    pub(super) fn enum_frame(&self, def: &ast::StmtFunctionDef) -> Option<Site> {
         let unit = self.prelude_unit("enum")?;
         if unit.file != self.unit.get().file {
             return None;
         }
         let (_, name, line, code) = FRAMES.iter().find(|(own, ..)| *own == def.name.as_str())?;
-        Some(self.add_site(
-            format!("{ENUM}\n{name}"),
-            *line,
-            format!("  File \"{ENUM}\", line {line}, in {name}\n{code}"),
-        ))
+        Some(self.library_site(ENUM, name, *line, code))
     }
 
     /// The call of the method `name` of `EnumType` on `receiver`, the value
