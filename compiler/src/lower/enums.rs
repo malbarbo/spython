@@ -8,7 +8,7 @@ use ty_python_semantic::types::lowering::{ClassId as CheckerClass, Shape, expr_s
 use super::class::{Boundary, generated_call, param, widen};
 use super::{Error, Lowering, read, unsupported};
 use crate::cpython::Class;
-use crate::cpython::enums::{ENUM, FRAMES, INIT_FRAMES, UNIQUE_FRAME};
+use crate::cpython::enums::{INIT_FRAMES, UNIQUE_FRAME};
 use crate::ir::{BitOp, ClassId, CmpOp, Expr, FuncId, Literal, LogicOp, Place, Rep, Site, Stmt};
 
 impl<'a, 'db> Lowering<'a, 'db> {
@@ -16,18 +16,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// `Enum`.
     pub(super) fn enum_type(&self) -> ClassId {
         self.prelude_class_named("enum", "EnumType")
-    }
-
-    /// The site of every instruction of `def` when it is a method of
-    /// `EnumType` that a traceback shows as a function of `enum.py`, and
-    /// `None` otherwise.
-    pub(super) fn enum_frame(&self, def: &ast::StmtFunctionDef) -> Option<Site> {
-        let unit = self.prelude_unit("enum")?;
-        if unit.file != self.unit.get().file {
-            return None;
-        }
-        let (_, name, line, code) = FRAMES.iter().find(|(own, ..)| *own == def.name.as_str())?;
-        Some(self.library_site(ENUM, name, *line, code))
     }
 
     /// The call of the method `name` of `EnumType` on `receiver`, the value

@@ -4,12 +4,12 @@
 pub(crate) const ENUM: &str = "/usr/lib/python3.13/enum.py";
 
 /// Each method of `EnumType` of the prelude that a traceback shows as a
-/// function of `enum.py`, by its name in the prelude, with the name of the
-/// function of `enum.py`, the line of the frame and the code of the line.
-/// A method of the prelude raises only at that line.
+/// function of `enum.py`, by its qualified name in the prelude, with the
+/// name of the function of `enum.py`, the line of the frame and the code
+/// of the line. A method of the prelude raises only at that line.
 pub(crate) const FRAMES: [(&str, &str, usize, &str); 6] = [
     (
-        "call",
+        "EnumType.call",
         "__call__",
         726,
         concat!(
@@ -17,11 +17,11 @@ pub(crate) const FRAMES: [(&str, &str, usize, &str); 6] = [
             "           ~~~~~~~~~~~^^^^^^^^^^^^\n",
         ),
     ),
-    ("new", "__new__", 1203, "    raise ve_exc\n"),
+    ("EnumType.new", "__new__", 1203, "    raise ve_exc\n"),
     // `__new__` catches the exception of `_missing_` and raises it again,
     // and the traceback has a frame for each line.
     (
-        "flag_new",
+        "EnumType.flag_new",
         "__new__",
         1211,
         concat!(
@@ -31,7 +31,7 @@ pub(crate) const FRAMES: [(&str, &str, usize, &str); 6] = [
         ),
     ),
     (
-        "missing",
+        "EnumType.missing",
         "_missing_",
         1484,
         concat!(
@@ -41,7 +41,7 @@ pub(crate) const FRAMES: [(&str, &str, usize, &str); 6] = [
         ),
     ),
     (
-        "not_int",
+        "EnumType.not_int",
         "_missing_",
         1467,
         concat!(
@@ -51,7 +51,7 @@ pub(crate) const FRAMES: [(&str, &str, usize, &str); 6] = [
         ),
     ),
     (
-        "__getitem__",
+        "EnumType.__getitem__",
         "__getitem__",
         793,
         concat!(

@@ -7,14 +7,16 @@ pub(crate) const INIT: &str = "/usr/lib/python3.13/re/__init__.py";
 pub(crate) const PARSER: &str = "/usr/lib/python3.13/re/_parser.py";
 
 /// Each function of `re.py` of the prelude that a traceback shows as the
-/// function of the same name of `re/__init__.py`, with the line of the
-/// frame and the code of the line. The public functions raise through
+/// function of the same name of `re/__init__.py`, and `parse_template` of
+/// `re_parser.py` as the one of `re/_parser.py`, with the path, the line of
+/// the frame and the code of the line. The public functions raise through
 /// their call of `_compile`, and `sub` and `subn` also through the call in
 /// [`CALLS`]. `_compile` raises at its line, and stops through the call in
 /// [`CALLS`]. `_compile_template` raises only through its call of
 /// `parse_template`.
-pub(crate) const FRAMES: [(&str, usize, &str); 11] = [
+pub(crate) const FRAMES: [(&str, &str, usize, &str); 12] = [
     (
+        INIT,
         "match",
         167,
         concat!(
@@ -23,6 +25,7 @@ pub(crate) const FRAMES: [(&str, usize, &str); 11] = [
         ),
     ),
     (
+        INIT,
         "fullmatch",
         172,
         concat!(
@@ -31,6 +34,7 @@ pub(crate) const FRAMES: [(&str, usize, &str); 11] = [
         ),
     ),
     (
+        INIT,
         "search",
         177,
         concat!(
@@ -39,6 +43,7 @@ pub(crate) const FRAMES: [(&str, usize, &str); 11] = [
         ),
     ),
     (
+        INIT,
         "sub",
         208,
         concat!(
@@ -47,6 +52,7 @@ pub(crate) const FRAMES: [(&str, usize, &str); 11] = [
         ),
     ),
     (
+        INIT,
         "subn",
         238,
         concat!(
@@ -55,6 +61,7 @@ pub(crate) const FRAMES: [(&str, usize, &str); 11] = [
         ),
     ),
     (
+        INIT,
         "split",
         267,
         concat!(
@@ -63,6 +70,7 @@ pub(crate) const FRAMES: [(&str, usize, &str); 11] = [
         ),
     ),
     (
+        INIT,
         "findall",
         278,
         concat!(
@@ -71,6 +79,7 @@ pub(crate) const FRAMES: [(&str, usize, &str); 11] = [
         ),
     ),
     (
+        INIT,
         "finditer",
         285,
         concat!(
@@ -79,8 +88,14 @@ pub(crate) const FRAMES: [(&str, usize, &str); 11] = [
         ),
     ),
     // The call covers the line, which then has no marks.
-    ("compile", 289, "    return _compile(pattern, flags)\n"),
     (
+        INIT,
+        "compile",
+        289,
+        "    return _compile(pattern, flags)\n",
+    ),
+    (
+        INIT,
         "_compile",
         345,
         concat!(
@@ -89,12 +104,22 @@ pub(crate) const FRAMES: [(&str, usize, &str); 11] = [
         ),
     ),
     (
+        INIT,
         "_compile_template",
         377,
         concat!(
             "    return _sre.template(pattern, _parser.parse_template(repl, pattern))\n",
             "                                  ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^\n",
         ),
+    ),
+    // The `IndexError` of a group name that the pattern lacks. The other
+    // exceptions of `parse_template` are a `PatternError`, which stops the
+    // program.
+    (
+        PARSER,
+        "parse_template",
+        1035,
+        "    raise IndexError(\"unknown group name %r\" % name) from None\n",
     ),
 ];
 
@@ -132,11 +157,3 @@ pub(crate) const CALLS: [(&str, usize, &str, &str); 3] = [
         "    p = _compiler.compile(pattern, flags)\n",
     ),
 ];
-
-/// The frame of `parse_template` of `re/_parser.py`, at the line of the
-/// `IndexError` of a group name that the pattern lacks. Its other
-/// exceptions are a `PatternError`, which stops the program.
-pub(crate) const PARSE_TEMPLATE: (usize, &str) = (
-    1035,
-    "    raise IndexError(\"unknown group name %r\" % name) from None\n",
-);

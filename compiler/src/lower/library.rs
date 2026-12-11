@@ -5,7 +5,9 @@ use ruff_python_ast as ast;
 use ruff_text_size::{Ranged, TextRange, TextSize};
 
 use super::Lowering;
-use crate::cpython::re::{CALLS, FRAMES, INIT, PARSE_TEMPLATE, PARSER};
+use super::yields::qualified_name;
+use crate::cpython::enums::{self, ENUM};
+use crate::cpython::re::{self, CALLS, INIT, PARSER};
 use crate::ir::Site;
 
 /// The frame of a function of the prelude that a traceback shows as a
@@ -21,50 +23,36 @@ pub(super) struct LibraryFrame {
 
 impl Lowering<'_, '_> {
     /// The frame of `def` when a traceback shows it as a function of the
-    /// standard library, and `None` otherwise.
+    /// standard library, and `None` otherwise. A method of `Pattern` may
+    /// have the name of a function of `re.py`, so the tables take the
+    /// qualified name.
     pub(super) fn library_frame(&self, def: &ast::StmtFunctionDef) -> Option<LibraryFrame> {
-        if let Some(site) = self.enum_frame(def) {
+        let unit = self.unit.get();
+        let path = match unit.prelude()? {
+            "enum" => ENUM,
+            "re" => INIT,
+            "re_parser" => PARSER,
+            _ => return None,
+        };
+        let qualname = qualified_name(unit.suite, def);
+        if path == ENUM {
+            let (_, name, line, code) =
+                (enums::FRAMES.iter()).find(|(own, ..)| *own == qualname)?;
+            let site = self.library_site(ENUM, name, *line, code);
             return Some(LibraryFrame { site, call: None });
         }
-        self.re_frame(def)
-    }
-
-    /// The frame of `def` when it is a function of `re.py` that a traceback
-    /// shows as a function of `re/__init__.py`, or `parse_template` of
-    /// `re_parser.py`, and `None` otherwise.
-    fn re_frame(&self, def: &ast::StmtFunctionDef) -> Option<LibraryFrame> {
-        let unit = self.unit.get();
-        // A method of `Pattern` may have the name of a function of the module.
-        let own = unit.defs.get(def.name.as_str())?;
-        if !std::ptr::eq(*own, def) {
-            return None;
-        }
-        match unit.prelude()? {
-            "re" => {
-                let (name, line, code) = FRAMES
-                    .iter()
-                    .find(|(name, ..)| *name == def.name.as_str())?;
-                let call =
-                    (CALLS.iter())
-                        .find(|(own, ..)| own == name)
-                        .map(|(_, line, text, code)| {
-                            let range = self.text_range(def.range(), text);
-                            (range, self.library_site(INIT, name, *line, code))
-                        });
-                Some(LibraryFrame {
-                    site: self.library_site(INIT, name, *line, code),
-                    call,
-                })
-            }
-            "re_parser" if def.name.as_str() == "parse_template" => {
-                let (line, code) = PARSE_TEMPLATE;
-                Some(LibraryFrame {
-                    site: self.library_site(PARSER, "parse_template", line, code),
-                    call: None,
-                })
-            }
-            _ => None,
-        }
+        let (_, name, line, code) = (re::FRAMES.iter())
+            .find(|(own_path, own, ..)| *own_path == path && *own == qualname)?;
+        let call = (CALLS.iter())
+            .find(|(own, ..)| own == name)
+            .map(|(_, line, text, code)| {
+                let range = self.text_range(def.range(), text);
+                (range, self.library_site(path, name, *line, code))
+            });
+        Some(LibraryFrame {
+            site: self.library_site(path, name, *line, code),
+            call,
+        })
     }
 
     /// The range of the first `text` inside `range` of the source.
