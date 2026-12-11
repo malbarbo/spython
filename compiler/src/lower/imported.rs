@@ -166,29 +166,33 @@ impl Lowering<'_, '_> {
             };
             return self.after_member(read, value);
         }
-        let unit = self.prelude_unit("re").expect("the re of the prelude");
-        let Some((var, rep)) = self.in_unit(unit, || self.prelude_global(member))? else {
-            return Err(unsupported(expr, "this name of re"));
-        };
-        let load = Expr::Load {
-            place: Place::Global(var),
-            rep,
-            check: None,
-        };
-        self.after_member(read, load)
+        self.module_global(expr, read, "re", member)
     }
 
     /// The value of `sys.argv`, the global `argv` of the module `sys` of the
     /// prelude, which `expr` reads after `read`. Every other name of `sys`
     /// is not a value that the compiler has.
     fn sys_global(&self, expr: &ast::Expr, read: LibraryRead, member: &str) -> Result<Expr, Error> {
-        let unit = self.prelude_unit("sys").expect("the sys of the prelude");
-        let global = match member {
-            "argv" => self.in_unit(unit, || self.prelude_global(member))?,
-            _ => None,
-        };
-        let Some((var, rep)) = global else {
+        if member != "argv" {
             return Err(unsupported(expr, "this name of sys"));
+        }
+        self.module_global(expr, read, "sys", member)
+    }
+
+    /// The value of the global `member` of the module `module` of the
+    /// prelude, which `expr` reads after `read`.
+    fn module_global(
+        &self,
+        expr: &ast::Expr,
+        read: LibraryRead,
+        module: &str,
+        member: &str,
+    ) -> Result<Expr, Error> {
+        let unit = self
+            .prelude_unit(module)
+            .expect("the module in the prelude");
+        let Some((var, rep)) = self.in_unit(unit, || self.prelude_global(member))? else {
+            return Err(unsupported(expr, &format!("this name of {module}")));
         };
         let load = Expr::Load {
             place: Place::Global(var),
