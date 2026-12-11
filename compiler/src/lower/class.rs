@@ -4449,12 +4449,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
         if let Some(func) = self.conversion(class, "__str__")? {
             return Ok(func);
         }
-        let (name, kind, own_str) = {
+        let (name, kind, own_str, global_enum) = {
             let classes = self.classes.borrow();
             let declared = classes.get(class);
-            (declared.name().to_owned(), declared.kind, declared.own_str)
+            let name = declared.name().to_owned();
+            (name, declared.kind, declared.own_str, declared.global_enum)
         };
-        if kind != Kind::Enum || self.classes.borrow().get(class).global_enum {
+        if kind != Kind::Enum || global_enum {
             return self.exact_repr(class);
         }
         if let Some(func) = own_str {
