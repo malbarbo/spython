@@ -17,6 +17,7 @@ from __spython_prelude__.intrinsics import (
     traceback_name,
     type_name,
 )
+from __spython_prelude__.str import escape_letter, hex_digit
 
 
 class Raisable:
@@ -288,18 +289,19 @@ class Bytes:
             b = i32_int(array_get(self.data, i))
             if b == quote or b == 92:
                 parts.append("\\" + chr(b))
-            elif b == 9:
-                parts.append("\\t")
-            elif b == 10:
-                parts.append("\\n")
-            elif b == 13:
-                parts.append("\\r")
+            elif b == 9 or b == 10 or b == 13:
+                parts.append("\\" + chr(escape_letter(b)))
             elif b < 32 or b >= 127:
-                parts.append(f"\\x{b:02x}")
+                parts.append("\\x" + hex_byte(b))
             else:
                 parts.append(chr(b))
         parts.append(chr(quote))
         return "".join(parts)
+
+
+def hex_byte(b: int) -> str:
+    """The two hexadecimal digits of the byte `b`, without the format machinery of `:02x`."""
+    return chr(hex_digit(b // 16)) + chr(hex_digit(b % 16))
 
 
 class UnicodeDecodeError(UnicodeError):
@@ -327,8 +329,9 @@ class UnicodeDecodeError(UnicodeError):
         inside the bytes."""
         if self.end == self.start + 1:
             return (
-                f"'{self.encoding}' codec can't decode byte 0x{self.byte:02x} in position "
-                + f"{self.start}: {self.reason}"
+                f"'{self.encoding}' codec can't decode byte 0x"
+                + hex_byte(self.byte)
+                + f" in position {self.start}: {self.reason}"
             )
         return (
             f"'{self.encoding}' codec can't decode bytes in position {self.start}-{self.end - 1}: "
