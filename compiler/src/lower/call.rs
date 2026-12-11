@@ -67,15 +67,22 @@ impl<'a, 'db> Lowering<'a, 'db> {
         self.named_call(call)
     }
 
+    /// The class of the object that `call` makes, when it is a copy of a
+    /// class of the prelude, and `None` otherwise.
+    fn prelude_copy_call(&self, call: &ast::ExprCall) -> Option<ClassId> {
+        let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), call)) else {
+            return None;
+        };
+        self.copy_file(class).is_some().then_some(class)
+    }
+
     /// The class of the object that `call` makes, when it is an exception
     /// of a module of the prelude, as `PatternError`, and `None` otherwise.
     /// Such an exception keeps the arguments in `args` as one of the
     /// program does.
     pub(super) fn prelude_exception_call(&self, call: &ast::ExprCall) -> Option<ClassId> {
-        let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), call)) else {
-            return None;
-        };
-        (self.copy_file(class).is_some() && self.is_program_exception(class)).then_some(class)
+        self.prelude_copy_call(call)
+            .filter(|&class| self.is_program_exception(class))
     }
 
     /// `call` of a class or a function by its name, or of a function
@@ -92,16 +99,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
             if let Some(copy) = self.exception_copy(checker) {
                 return self.new_exception(call, copy);
             }
-            if let Some(class) = self.prelude_exception_call(call) {
-                return self.construct_exception(call, class);
-            }
-            // The prelude makes an object of a copy of its own generic
-            // class, whose type gives the copy.
-            if self.in_prelude()
-                && let Some(Rep::Object(class)) = self.rep_of(expr_shape(self.model(), call))
-                && self.copy_file(class).is_some()
-            {
-                return self.prelude_construct(call, class);
+            if let Some(class) = self.prelude_copy_call(call) {
+                if self.is_program_exception(class) {
+                    return self.construct_exception(call, class);
+                }
+                // The prelude makes an object of a copy of its own generic
+                // class, whose type gives the copy.
+                if self.in_prelude() {
+                    return self.prelude_construct(call, class);
+                }
             }
         }
         // A name with more than one `def` has the function of the last `def`
