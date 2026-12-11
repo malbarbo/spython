@@ -2730,7 +2730,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             return;
         }
         let unit = self.prelude.get(place).expect("a module of the prelude");
-        for module in prelude_modules(unit.suite) {
+        for (module, _) in imports_from_prelude(unit.suite) {
             if let Some(unit) = self.prelude_unit(module) {
                 self.order_load(self.prelude_place(unit), loads, seen, ordered);
             }
@@ -2739,17 +2739,16 @@ impl<'a, 'db> Lowering<'a, 'db> {
     }
 }
 
-/// The modules of the prelude that `suite` imports from.
-fn prelude_modules(suite: &[ast::Stmt]) -> impl Iterator<Item = &str> {
+/// The imports of `suite` from a module of the prelude, with the name of
+/// the module in the prelude.
+fn imports_from_prelude(suite: &[ast::Stmt]) -> impl Iterator<Item = (&str, &ast::StmtImportFrom)> {
     suite.iter().filter_map(|stmt| {
         let ast::Stmt::ImportFrom(import) = stmt else {
             return None;
         };
-        import
-            .module
-            .as_ref()?
-            .as_str()
-            .strip_prefix("__spython_prelude__.")
+        let module = import.module.as_ref()?.as_str();
+        let module = module.strip_prefix(::prelude::PACKAGE)?.strip_prefix('.')?;
+        Some((module, import))
     })
 }
 
@@ -2777,12 +2776,7 @@ fn module_assigns(suite: &[ast::Stmt]) -> impl Iterator<Item = &str> {
 /// The module of the prelude that an import of `suite` takes `name` from,
 /// with the name in that module.
 fn prelude_import<'s>(suite: &'s [ast::Stmt], name: &str) -> Option<(&'s str, &'s str)> {
-    suite.iter().find_map(|stmt| {
-        let ast::Stmt::ImportFrom(import) = stmt else {
-            return None;
-        };
-        let module = import.module.as_ref()?.as_str();
-        let module = module.strip_prefix("__spython_prelude__.")?;
+    imports_from_prelude(suite).find_map(|(module, import)| {
         let alias = (import.names.iter())
             .find(|alias| alias.asname.as_ref().unwrap_or(&alias.name).as_str() == name)?;
         Some((module, alias.name.as_str()))
