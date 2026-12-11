@@ -3425,6 +3425,14 @@ fn an_import_outside_what_the_compiler_covers_has_its_own_message() {
             &[("main.py", "import __doctest__\n"), ("__doctest__.py", "")],
             "an import of a file with the name of a module of CPython",
         ),
+        // The file hides the module of the library, as the checker reads it.
+        (
+            &[
+                ("main.py", "import re\n\nprint(re.compile('a'))\n"),
+                ("re.py", "def compile(p: str) -> str:\n    return p\n"),
+            ],
+            "an import of a file with the name of a module of CPython",
+        ),
         (
             &[
                 ("main.py", "import a as m\nimport b as m\n"),

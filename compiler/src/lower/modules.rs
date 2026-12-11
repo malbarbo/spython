@@ -148,6 +148,15 @@ pub(super) fn imports_module(loaded: &Loaded, name: &str) -> bool {
         })
 }
 
+/// Returns `true` if a file of the program has the module `name`, which an
+/// import in the file of `model` reads, `false` otherwise.
+fn is_first_party(model: &SemanticModel, name: &ModuleName) -> bool {
+    let db = model.db();
+    resolve_module(db, importing_file(model), name)
+        .and_then(|module| module.search_path(db))
+        .is_some_and(|path| path.is_first_party())
+}
+
 /// The file of `model`, as the file of an import.
 fn importing_file<'db>(model: &SemanticModel<'db>) -> ImportingFile<'db> {
     let db = model.db();
@@ -162,7 +171,9 @@ fn from_module(model: &SemanticModel, from: &ast::StmtImportFrom) -> Option<Modu
 
 /// The modules that `alias`, in the file of `model`, may load, in the
 /// statement `from` for a `from` import, each one after the package that it
-/// is in. None of them is a module of the library.
+/// is in. None of them is a module of the library, and a file of the program
+/// with the name of a module of the library hides it, as the checker reads
+/// it.
 fn imported_modules(
     model: &SemanticModel,
     alias: &ast::Alias,
@@ -175,7 +186,7 @@ fn imported_modules(
     let Some(module) = module else {
         return Vec::new();
     };
-    if is_library(&module) {
+    if is_library(&module) && !is_first_party(model, &module) {
         return Vec::new();
     }
     // CPython looks for a module when the package lacks the name.
