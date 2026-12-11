@@ -1814,14 +1814,14 @@ fn collapse_rest(
 
 /// `order`, or `None` when each parameter takes the argument in its place
 /// among `len` arguments.
-fn in_place(order: Vec<u32>, len: usize) -> Option<Vec<u32>> {
+pub(super) fn in_place(order: Vec<u32>, len: usize) -> Option<Vec<u32>> {
     let in_place = order.iter().map(|arg| *arg as usize).eq(0..len);
     (!in_place).then_some(order)
 }
 
 /// Pushes `value`, the argument of the parameter `param`, to `args`, and
 /// its place to `order`.
-fn push_arg(order: &mut [Option<u32>], param: usize, args: &mut Vec<Expr>, value: Expr) {
+pub(super) fn push_arg(order: &mut [Option<u32>], param: usize, args: &mut Vec<Expr>, value: Expr) {
     if let Some(slot) = order.get_mut(param) {
         *slot = Some(u32::try_from(args.len()).expect("fewer than 2^32 arguments"));
     }

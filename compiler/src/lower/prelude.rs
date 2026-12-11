@@ -13,7 +13,7 @@ use ty_python_semantic::types::lowering::{
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use super::call::one_arg;
+use super::call::{in_place, one_arg, push_arg};
 use super::class::{MethodKind, generated_call, if_exact, param, switch};
 use super::enums::StrTest;
 use super::expr::machine;
@@ -598,7 +598,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         let refused = || unsupported(call, "a call of this method with these arguments");
         let params: Vec<Param> = params_of(method.def).collect();
-        if args.len() >= params.len() {
+        // A generic method takes its type variables from the arguments by
+        // place.
+        let keywords = !call.arguments.keywords.is_empty();
+        if args.len() >= params.len() || (method.func.is_none() && keywords) {
             return Err(refused());
         }
         let text = format!("'NoneType' object has no attribute '{name}'");
@@ -610,36 +613,36 @@ impl<'a, 'db> Lowering<'a, 'db> {
         }
         // The argument of each parameter, by its place in `given`, which
         // keeps the order of the source.
-        let mut slots: Vec<Option<usize>> = (0..params.len())
-            .map(|param| (param < given.len()).then_some(param))
+        let mut slots: Vec<Option<u32>> = (0..params.len())
+            .map(|param| {
+                (param < given.len())
+                    .then(|| u32::try_from(param).expect("fewer than 2^32 arguments"))
+            })
             .collect();
         for keyword in &call.arguments.keywords {
-            let slot = (keyword.arg.as_ref())
+            let param = (keyword.arg.as_ref())
                 .and_then(|bound| {
                     params.iter().position(|param| {
                         param.kind.takes_name() && param.name().as_str() == bound.as_str()
                     })
                 })
-                .and_then(|param| slots.get_mut(param))
-                .filter(|slot| slot.is_none())
+                .filter(|param| slots.get(*param).is_some_and(Option::is_none))
                 .ok_or_else(refused)?;
-            *slot = Some(given.len());
-            given.push(self.expr(&keyword.value)?);
+            push_arg(&mut slots, param, &mut given, self.expr(&keyword.value)?);
             kinds.push(self.arg_kind(&keyword.value));
         }
         // A missing argument takes the default of its parameter, and `None`
         // stands for a default that is not a literal.
-        for (slot, param) in slots.iter_mut().zip(&params) {
-            if slot.is_none() {
-                *slot = Some(given.len());
-                given.push(param.default().and_then(literal).unwrap_or(Expr::None));
+        for (i, param) in params.iter().enumerate() {
+            if slots.get(i).is_some_and(Option::is_none) {
+                let default = param.default().and_then(literal).unwrap_or(Expr::None);
+                push_arg(&mut slots, i, &mut given, default);
                 kinds.push(ArgKind::Other);
             }
         }
-        let order: Vec<usize> = slots.into_iter().flatten().collect();
+        let order: Vec<u32> = slots.into_iter().flatten().collect();
         let func = match method.func {
             Some(_) => self.dispatched(class, method),
-            None if !call.arguments.keywords.is_empty() => return Err(refused()),
             None => {
                 let args = self.method_type_args(args, method.def)?;
                 self.generic_copy_method(class, method.def, args)
@@ -652,7 +655,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
             given.into_iter().zip(kinds).map(Some).collect();
         let (by_param, kinds): (Vec<Expr>, Vec<ArgKind>) = (order.iter())
             .map(|arg| {
-                (given.get_mut(*arg))
+                (given.get_mut(*arg as usize))
                     .and_then(Option::take)
                     .expect("one parameter for each argument")
             })
@@ -663,26 +666,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
             (by_param, &kinds),
             "a call of this method with these arguments",
         )?;
-        let site = self.call_site(func, call);
-        if order.iter().copied().eq(0..order.len()) {
-            return Ok(self.prelude_call_of(func, args, site));
-        }
         // The arguments go in the order of the source, and `order` gives the
         // argument of each parameter.
-        let mut in_source: Vec<(usize, Expr)> = order.iter().copied().zip(args).collect();
+        let mut in_source: Vec<(u32, Expr)> = order.iter().copied().zip(args).collect();
         in_source.sort_by_key(|(place, _)| *place);
-        let rep = self.funcs.borrow().get(func).ret;
+        let args: Vec<Expr> = in_source.into_iter().map(|(_, arg)| arg).collect();
         Ok(Expr::Call {
             func,
-            args: in_source.into_iter().map(|(_, arg)| arg).collect(),
-            order: Some(
-                order
-                    .iter()
-                    .map(|arg| u32::try_from(*arg).expect("fewer than 2^32 arguments"))
-                    .collect(),
-            ),
-            rep,
-            site,
+            order: in_place(order, args.len()),
+            args,
+            rep: self.funcs.borrow().get(func).ret,
+            site: self.call_site(func, call),
             check: None,
         })
     }
