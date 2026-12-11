@@ -6,7 +6,7 @@ use ruff_text_size::{Ranged, TextRange, TextSize};
 
 use super::Lowering;
 use super::yields::qualified_name;
-use crate::cpython::codecs::{CODECS, DECODE};
+use crate::cpython::codecs::{self, CODECS};
 use crate::cpython::enums::{self, ENUM};
 use crate::cpython::re::{self, CALLS, INIT, PARSER};
 use crate::ir::Site;
@@ -29,25 +29,14 @@ impl Lowering<'_, '_> {
     /// qualified name.
     pub(super) fn library_frame(&self, def: &ast::StmtFunctionDef) -> Option<LibraryFrame> {
         let unit = self.unit.get();
+        let qualname = qualified_name(unit.suite, def);
         let path = match unit.prelude()? {
-            "sys" => {
-                let (name, line) = DECODE;
-                let own = qualified_name(unit.suite, def) == name;
-                let site = own.then(|| self.library_site(CODECS, name, line, ""))?;
-                return Some(LibraryFrame { site, call: None });
-            }
-            "enum" => ENUM,
+            "sys" => return self.own_frame(CODECS, &codecs::FRAMES, &qualname),
+            "enum" => return self.own_frame(ENUM, &enums::FRAMES, &qualname),
             "re" => INIT,
             "re_parser" => PARSER,
             _ => return None,
         };
-        let qualname = qualified_name(unit.suite, def);
-        if path == ENUM {
-            let (_, name, line, code) =
-                (enums::FRAMES.iter()).find(|(own, ..)| *own == qualname)?;
-            let site = self.library_site(ENUM, name, *line, code);
-            return Some(LibraryFrame { site, call: None });
-        }
         let (_, name, line, code) = (re::FRAMES.iter())
             .find(|(own_path, own, ..)| *own_path == path && *own == qualname)?;
         let call = (CALLS.iter())
@@ -60,6 +49,19 @@ impl Lowering<'_, '_> {
             site: self.library_site(path, name, *line, code),
             call,
         })
+    }
+
+    /// The frame of the function `qualname` of the table `frames` of the
+    /// module at `path`, and `None` when the table does not have it.
+    fn own_frame(
+        &self,
+        path: &str,
+        frames: &[(&str, &str, usize, &str)],
+        qualname: &str,
+    ) -> Option<LibraryFrame> {
+        let (_, name, line, code) = frames.iter().find(|(own, ..)| *own == qualname)?;
+        let site = self.library_site(path, name, *line, code);
+        Some(LibraryFrame { site, call: None })
     }
 
     /// The range of the first `text` inside `range` of the source.
