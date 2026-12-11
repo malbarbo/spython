@@ -359,8 +359,6 @@ fn findall_finditer_and_split_give_the_matches_of_cpython() {
     );
 }
 
-/// CPython gives a tuple of the groups for each match, which the type
-/// `list[str]` of the result does not hold.
 /// `sub`, `subn` and `expand` give the text of CPython, and an exception
 /// of a template or of the function of the replacement has the frames of
 /// CPython.
@@ -431,6 +429,8 @@ fn escape_and_purge_do_as_cpython() {
     );
 }
 
+/// CPython gives a tuple of the groups for each match, which the type
+/// `list[str]` of the result does not hold.
 #[test]
 fn findall_with_more_than_one_group_stops_the_program() {
     let output = run(
