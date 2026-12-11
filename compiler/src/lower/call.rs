@@ -96,7 +96,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
             if let Some(class) = class {
                 return self.construct(call, class);
             }
-            if let Some(copy) = self.exception_copy(checker) {
+            // `exceptions.py` may have a class that is not an exception.
+            if let Some(copy) = self
+                .exception_copy(checker)
+                .filter(|&copy| self.is_exception_copy(copy))
+            {
                 return self.new_exception(call, copy);
             }
             if let Some(class) = self.prelude_copy_call(call) {
