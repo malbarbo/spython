@@ -55,13 +55,13 @@ class Bytes:
         return "".join(parts)
 
 
-def decode(data: Array[I32]) -> str:
-    """The text of `data`, bytes of UTF-8, as `bytes.decode` gives it. An invalid sequence raises
-    `UnicodeDecodeError` at its longest valid start, as the decoder of CPython does. A traceback
-    shows this function as the `decode` of `codecs.py`, so the `raise` is in its body."""
-    n = array_len(data)
+def decode(data: Array[I32], first: int, n: int) -> str:
+    """The text of the bytes of `data` from `first` to `n`, bytes of UTF-8, as `bytes.decode`
+    gives it. An invalid sequence raises `UnicodeDecodeError` at its longest valid start, as the
+    decoder of CPython does. A traceback shows this function as the `decode` of `codecs.py`, so the
+    `raise` is in its body."""
     count = 0
-    i = 0
+    i = first
     while i < n:
         c = i32_int(array_get(data, i))
         # The size of the sequence, and the range of its second byte.
@@ -81,19 +81,21 @@ def decode(data: Array[I32]) -> str:
             elif c == 0xF4:
                 high = 0x8F
         elif c >= 0x80:
-            raise decode_error(data, i, i + 1, "invalid start byte")  # ty: ignore[invalid-raise]
+            raise decode_error(data, first, n, i, i + 1, "invalid start byte")  # ty: ignore[invalid-raise]
         for k in range(1, size):
             if i + k == n:
-                raise decode_error(data, i, n, "unexpected end of data")  # ty: ignore[invalid-raise]
+                raise decode_error(data, first, n, i, n, "unexpected end of data")  # ty: ignore[invalid-raise]
             b = i32_int(array_get(data, i + k))
             if not low <= b <= high:
-                raise decode_error(data, i, i + k, "invalid continuation byte")  # ty: ignore[invalid-raise]
+                raise decode_error(
+                    data, first, n, i, i + k, "invalid continuation byte"
+                )  # ty: ignore[invalid-raise]
             low, high = 0x80, 0xBF
         count += 1
         i += size
     text = builder_new(count)
     at = 0
-    i = 0
+    i = first
     while i < n:
         c = i32_int(array_get(data, i))
         size = 1
@@ -112,13 +114,16 @@ def decode(data: Array[I32]) -> str:
 
 
 def decode_error(
-    data: Array[I32], start: int, end: int, reason: str
+    data: Array[I32], first: int, n: int, start: int, end: int, reason: str
 ) -> UnicodeDecodeError:
-    """The error of the bytes of `data` from `start` to `end`."""
-    e = UnicodeDecodeError("utf-8", Bytes(data), start, end, reason)
+    """The error of the bytes of `data` from `start` to `end`, in the bytes from `first` to `n`
+    that `decode` reads."""
+    part: Array[I32] = array_new(n - first)
+    array_copy(part, 0, data, first, n - first)
+    e = UnicodeDecodeError("utf-8", Bytes(part), start - first, end - first, reason)
     e.encoding = "utf-8"
-    e.start = start
-    e.end = end
+    e.start = start - first
+    e.end = end - first
     e.reason = reason
     e.byte = i32_int(array_get(data, start))
     return e
@@ -131,9 +136,7 @@ def arguments() -> list[str]:
     start = 0
     for end in range(array_len(data)):
         if i32_int(array_get(data, end)) == 0:
-            arg: Array[I32] = array_new(end - start)
-            array_copy(arg, 0, data, start, end - start)
-            args.append(decode(arg))
+            args.append(decode(data, start, end))
             start = end + 1
     return args
 
@@ -142,7 +145,7 @@ def read_stdin() -> str:
     """`sys.stdin.read()`, which reads up to the end of the input. The text keeps each `\\r\\n`,
     as the standard input of CPython on Linux."""
     data: Array[I32] = read_stdin_bytes()
-    return decode(data)
+    return decode(data, 0, array_len(data))
 
 
 def write_stdout(s: str) -> int:
