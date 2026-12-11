@@ -1,6 +1,6 @@
 //! Measures of the time of `print`, of a `try`, of a sort, of a `dict` and
-//! a `set`, of the iterators and of a doctest that raises, of the size of a
-//! module and of the time of a compile. They write numbers and assert
+//! a `set`, of the iterators, of a doctest that raises and of `re`, of the
+//! size of a module and of the time of a compile. They write numbers and assert
 //! nothing, so they are ignored. Run them in release, one at a time:
 //!
 //! ```sh
@@ -16,7 +16,7 @@ use indoc::{formatdoc, indoc};
 
 use super::corpus::{corpus, level};
 use super::doctests::compile_tests;
-use super::{compile, compile_main, deno_command, path, program_dir, python_command};
+use super::{compile, compile_file, compile_main, deno_command, path, program_dir, python_command};
 
 /// How many times the program calls the function that prints.
 const CALLS: usize = 10;
@@ -840,3 +840,135 @@ fn measure_table(name: &str, label: &str, source: &str) {
         theirs.as_millis()
     );
 }
+
+/// How many copies of the sample the lexer of [`measure_re`] reads.
+const COPIES: usize = 4_000;
+
+/// The time of a lexer of Python that tries each of a few dozen patterns of
+/// `re` at each place of [`COPIES`] copies of a sample of code, in deno,
+/// in deno after `wasm-opt`, and in CPython, in milliseconds. The time of
+/// a run over no copies, which has the compile of the patterns, comes out
+/// of each. The `wasm-opt` comes from `WASM_OPT`, or from the `PATH`. The
+/// size of the module of the shortest program with `re` comes first.
+#[test]
+#[ignore = "a measure"]
+fn measure_re() {
+    let file = path("measure_re_size", "py");
+    std::fs::write(&file, "import re\nprint(re.match('a', 'a'))\n")
+        .expect("the program written to disk");
+    let module = compile_file(&file).expect("the program to compile");
+    eprintln!("import re: {} bytes", module.bytes.len());
+    let empty = re_run("measure_re_empty", 0);
+    let full = re_run("measure_re", COPIES);
+    let time = |full: Duration, empty: Duration| full.saturating_sub(empty).as_millis();
+    eprintln!(
+        "re lexer: {} ms, after wasm-opt {} ms, CPython {} ms",
+        time(full.0, empty.0),
+        time(full.1, empty.1),
+        time(full.2, empty.2)
+    );
+}
+
+/// The shortest of [`RUNS`] runs of the lexer of [`measure_re`] over
+/// `copies` copies, in deno, in deno after `wasm-opt`, and in CPython.
+fn re_run(name: &str, copies: usize) -> (Duration, Duration, Duration) {
+    let source = RE_LEXER.replace("COPIES", &copies.to_string());
+    let file = path(name, "py");
+    std::fs::write(&file, &source).expect("the program written to disk");
+    // The checker reads `re` with the library of the wasmgc backend alone.
+    let module = compile_file(&file).expect("the program to compile");
+    std::fs::write(path(name, "wasm"), &module.bytes).expect("the module written to disk");
+    let ours = shortest_deno_run(name);
+    let theirs = shortest(name, || python_command(&file));
+    let optimized = format!("{name}_opt");
+    let wasm_opt = std::env::var("WASM_OPT").unwrap_or_else(|_| "wasm-opt".to_owned());
+    let status = Command::new(wasm_opt)
+        // V8 15.0 has neither of the two features.
+        .args([
+            "-all",
+            "--disable-custom-descriptors",
+            "--disable-compact-imports",
+        ])
+        .args(["--closed-world", "-O3"])
+        .arg(path(name, "wasm"))
+        .arg("-o")
+        .arg(path(&optimized, "wasm"))
+        .status()
+        .expect("wasm-opt to run");
+    assert!(status.success(), "wasm-opt fails on {name}");
+    (ours, shortest_deno_run(&optimized), theirs)
+}
+
+/// The program of [`measure_re`], where `COPIES` stands for the count of
+/// copies of the sample.
+const RE_LEXER: &str = indoc! {r##"
+        import re
+
+        SAMPLE = '''
+        class Point:
+            """A point in the plane, with x and y."""
+
+            def __init__(self, x: float, y: float = 0.0) -> None:
+                self.x = x  # the abscissa
+                self.y = y
+
+            def norm(self) -> float:
+                return (self.x ** 2 + self.y ** 2) ** 0.5
+
+
+        def total(points: list[Point], scale: int = 10) -> float:
+            s = 0
+            for i, p in enumerate(points):
+                if p.norm() > 1e-3 and i % 2 == 0:
+                    s += p.norm() * scale - 0x1F
+                elif not p.x:
+                    s -= 'abc'.count("b") + len(r'\\d+')
+            return s
+        '''
+
+        RULES = [
+            ('newline', r'\n'),
+            ('space', r'[ \t]+'),
+            ('comment', r'#.*$'),
+            ('docstring', r'"""(?:[^"\\]|\\.|"(?!""))*"""'),
+            ('raw', r"[rR]'[^'\n]*'"),
+            ('string', r"'(?:[^'\\\n]|\\.)*'"),
+            ('dstring', r'"(?:[^"\\\n]|\\.)*"'),
+            ('keyword', r'(?:and|as|class|def|elif|else|for|from|if|import|in|is|not|or|return|while|with|yield)\b'),
+            ('constant', r'(?:None|True|False)\b'),
+            ('builtin', r'(?:len|print|range|enumerate|int|float|str|list|dict|set|tuple)\b'),
+            ('self', r'self\b'),
+            ('decorator', r'@[A-Za-z_][\w.]*'),
+            ('hex', r'0[xX][0-9a-fA-F_]+'),
+            ('float', r'(?:\d[\d_]*\.\d*|\.\d+)(?:[eE][+-]?\d+)?|\d[\d_]*[eE][+-]?\d+'),
+            ('int', r'\d[\d_]*'),
+            ('dunder', r'__\w+__'),
+            ('name', r'[A-Za-z_]\w*'),
+            ('arrow', r'->'),
+            ('power', r'\*\*'),
+            ('compare', r'==|!=|<=|>=|<|>'),
+            ('augmented', r'[-+*/%]='),
+            ('operator', r'[-+*/%=~^&|]'),
+            ('punctuation', r'[()\[\]{}:,.;]'),
+            ('other', r'.'),
+        ]
+
+
+        def lex(text: str) -> dict[str, int]:
+            patterns = [(name, re.compile(pattern, re.MULTILINE)) for name, pattern in RULES]
+            counts: dict[str, int] = {}
+            pos = 0
+            while pos < len(text):
+                for name, pattern in patterns:
+                    m = pattern.match(text, pos)
+                    if m is not None and m.end() > pos:
+                        counts[name] = counts.get(name, 0) + 1
+                        pos = m.end()
+                        break
+            return counts
+
+
+        counts = lex(SAMPLE * COPIES)
+        for name in sorted(counts):
+            print(name, counts[name])
+"##};
