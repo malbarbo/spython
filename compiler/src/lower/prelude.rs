@@ -577,12 +577,6 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut method = self
             .method(class, name)
             .ok_or_else(|| unsupported(call, "a call of this method"))?;
-        if !call.arguments.keywords.is_empty() {
-            return Err(unsupported(
-                call,
-                "a call of a method with keyword arguments",
-            ));
-        }
         // A call with one more argument goes to the method that takes a
         // default, as `get_or` for `get`, and a default of `None` to the
         // method without it, as `get_or_none`, since a type variable never
@@ -601,6 +595,11 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 method = with_default;
             }
         }
+        let refused = || unsupported(call, "a call of this method with these arguments");
+        let params: Vec<Param> = params_of(method.def).collect();
+        if args.len() >= params.len() {
+            return Err(refused());
+        }
         let text = format!("'NoneType' object has no attribute '{name}'");
         let mut given = vec![self.not_none(receiver, text, attr)];
         let mut kinds = vec![ArgKind::Other];
@@ -608,8 +607,38 @@ impl<'a, 'db> Lowering<'a, 'db> {
             given.push(self.expr(arg)?);
             kinds.push(self.arg_kind(arg));
         }
+        // The argument of each parameter, by its place in `given`, which
+        // keeps the order of the source.
+        let mut slots: Vec<Option<usize>> = (0..params.len())
+            .map(|param| (param < given.len()).then_some(param))
+            .collect();
+        for keyword in &call.arguments.keywords {
+            let slot = (keyword.arg.as_ref())
+                .and_then(|bound| {
+                    params.iter().position(|param| {
+                        param.kind.takes_name() && param.name().as_str() == bound.as_str()
+                    })
+                })
+                .and_then(|param| slots.get_mut(param))
+                .filter(|slot| slot.is_none())
+                .ok_or_else(refused)?;
+            *slot = Some(given.len());
+            given.push(self.expr(&keyword.value)?);
+            kinds.push(self.arg_kind(&keyword.value));
+        }
+        // A missing argument takes the default of its parameter, and `None`
+        // stands for a default that is not a literal.
+        for (slot, param) in slots.iter_mut().zip(&params) {
+            if slot.is_none() {
+                *slot = Some(given.len());
+                given.push(param.default().and_then(literal).unwrap_or(Expr::None));
+                kinds.push(ArgKind::Other);
+            }
+        }
+        let order: Vec<usize> = slots.into_iter().flatten().collect();
         let func = match method.func {
             Some(_) => self.dispatched(class, method),
+            None if !call.arguments.keywords.is_empty() => return Err(refused()),
             None => {
                 let args = self.method_type_args(args, method.def)?;
                 self.generic_copy_method(class, method.def, args)
@@ -618,14 +647,43 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let unit = self.prelude_unit_of(file);
         let info = function_info(unit.model, method.def).expect("a method of the prelude");
         let shapes: Vec<Shape> = info.params.into_iter().map(|param| param.shape).collect();
+        let mut given: Vec<Option<(Expr, ArgKind)>> =
+            given.into_iter().zip(kinds).map(Some).collect();
+        let (by_param, kinds): (Vec<Expr>, Vec<ArgKind>) = (order.iter())
+            .map(|arg| {
+                (given.get_mut(*arg))
+                    .and_then(Option::take)
+                    .expect("one parameter for each argument")
+            })
+            .unzip();
         let args = self.prelude_args(
             call,
             (func, &shapes),
-            (given, &kinds),
-            (true, "a call of this method with these arguments"),
+            (by_param, &kinds),
+            "a call of this method with these arguments",
         )?;
         let site = self.call_site(func, call);
-        Ok(self.prelude_call_of(func, args, site))
+        if order.iter().copied().eq(0..order.len()) {
+            return Ok(self.prelude_call_of(func, args, site));
+        }
+        // The arguments go in the order of the source, and `order` gives the
+        // argument of each parameter.
+        let mut in_source: Vec<(usize, Expr)> = order.iter().copied().zip(args).collect();
+        in_source.sort_by_key(|(place, _)| *place);
+        let rep = self.funcs.borrow().get(func).ret;
+        Ok(Expr::Call {
+            func,
+            args: in_source.into_iter().map(|(_, arg)| arg).collect(),
+            order: Some(
+                order
+                    .iter()
+                    .map(|arg| u32::try_from(*arg).expect("fewer than 2^32 arguments"))
+                    .collect(),
+            ),
+            rep,
+            site,
+            check: None,
+        })
     }
 
     /// What each type variable of `def`, a generic method of a copy of a
@@ -682,7 +740,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 call,
                 (unit, &def.name),
                 given,
-                (false, "a call with these arguments"),
+                "a call with these arguments",
             )?
             .expect("a function of the prelude");
         let site = self.call_site(func, call);
@@ -751,12 +809,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
         given: Vec<Expr>,
     ) -> Result<(FuncId, Vec<Expr>), Error> {
         let unit = self.prelude_unit(module).expect("a module of the prelude");
-        let found = self.generic_args(
-            node,
-            (unit, name),
-            given,
-            (false, "a call with these arguments"),
-        )?;
+        let found = self.generic_args(node, (unit, name), given, "a call with these arguments")?;
         Ok(found.expect("a function of the module"))
     }
 
@@ -769,21 +822,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
         node: &impl Ranged,
         (unit, name): (&'a Unit<'a, 'db>, &str),
         given: Vec<Expr>,
-        (defaults, count): (bool, &str),
+        count: &str,
     ) -> Result<Option<(FuncId, Vec<Expr>)>, Error> {
         let reps: Vec<Rep> = given.iter().map(Expr::rep).collect();
         let Some((func, params)) = self.prelude_for(node, unit, name, &reps, &given)? else {
             return Ok(None);
         };
-        let args = self.prelude_args(node, (func, &params.0), (given, &[]), (defaults, count))?;
+        let args = self.prelude_args(node, (func, &params.0), (given, &[]), count)?;
         Ok(Some((func, args)))
     }
 
     /// `given` as the arguments of `func`, a function of the prelude whose
     /// parameters have the declared types `shapes`, for the call at `node`.
-    /// When `defaults` holds, a missing argument is `None`, which stands
-    /// for the default of the parameter. A number of arguments that does
-    /// not fit is `count`, a construct that the compiler does not support.
+    /// A number of arguments that does not fit is `count`, a construct that
+    /// the compiler does not support.
     /// `kinds` gives the [`ArgKind`] of each argument, and an argument
     /// without an entry is [`ArgKind::Other`].
     fn prelude_args(
@@ -791,23 +843,17 @@ impl<'a, 'db> Lowering<'a, 'db> {
         node: &impl Ranged,
         (func, shapes): (FuncId, &[Shape]),
         (given, kinds): (Vec<Expr>, &[ArgKind]),
-        (defaults, count): (bool, &str),
+        count: &str,
     ) -> Result<Vec<Expr>, Error> {
         let params = self.funcs.borrow().get(func).params.clone();
-        if given.len() > params.len() || (!defaults && given.len() < params.len()) {
+        if given.len() != params.len() {
             return Err(unsupported(node, count));
         }
-        let mut given = given.into_iter();
-        (params.iter().zip(shapes).enumerate())
-            .map(|(i, (rep, shape))| {
+        (given.into_iter().zip(params.iter().zip(shapes)).enumerate())
+            .map(|(i, (value, (rep, shape)))| {
                 let kind = kinds.get(i).copied().unwrap_or(ArgKind::Other);
-                self.prelude_arg(
-                    given.next().unwrap_or(Expr::None),
-                    (*rep, shape),
-                    kind,
-                    node,
-                )
-                .ok_or_else(|| unsupported(node, "an argument of this type"))
+                self.prelude_arg(value, (*rep, shape), kind, node)
+                    .ok_or_else(|| unsupported(node, "an argument of this type"))
             })
             .collect()
     }
