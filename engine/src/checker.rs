@@ -12,9 +12,10 @@ use std::collections::{HashMap, HashSet};
 use ruff_python_ast::token::{TokenKind, Tokens};
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_pattern, walk_stmt};
 use ruff_python_ast::{
-    ArgOrKeyword, CmpOp, Comprehension, Decorator, Expr, ExprCall, ExprContext, ExprList,
-    ExprListComp, ExprSet, ExprSetComp, ExprTuple, Keyword, Number, Operator, Parameter,
-    Parameters, Pattern, Stmt, StmtAssign, StmtClassDef, StmtFunctionDef, TypeParams, UnaryOp,
+    ArgOrKeyword, CmpOp, Comprehension, Decorator, Expr, ExprAttribute, ExprCall, ExprContext,
+    ExprList, ExprListComp, ExprName, ExprSet, ExprSetComp, ExprTuple, Keyword, Number, Operator,
+    Parameter, Parameters, Pattern, Stmt, StmtAssign, StmtClassDef, StmtFunctionDef, TypeParams,
+    UnaryOp,
 };
 use ruff_python_stdlib::str as stdlib_str;
 use ruff_text_size::{Ranged, TextRange, TextSize};
@@ -194,16 +195,31 @@ struct SysNames<'a> {
 }
 
 impl SysNames<'_> {
+    /// Returns `true` if `expr` reads the module `sys`, `false` otherwise.
+    /// The type finds the module under any name and through another
+    /// module, as in `helper.sys`, and leaves out a variable `sys` of the
+    /// program. The target of an assignment reads nothing.
+    fn is_sys_module(&self, expr: &Expr) -> bool {
+        matches!(
+            expr,
+            Expr::Name(ExprName {
+                ctx: ExprContext::Load,
+                ..
+            }) | Expr::Attribute(ExprAttribute {
+                ctx: ExprContext::Load,
+                ..
+            })
+        ) && matches!(
+            expr.inferred_type(self.model),
+            Some(Type::ModuleLiteral(module))
+                if module.module(self.model.db()).is_known(self.model.db(), KnownModule::Sys)
+        )
+    }
+
     /// Returns `true` if `expr` reads a name of the module `sys`, `false`
-    /// otherwise. The type finds the module, so a variable `sys` of the
-    /// program stays out.
+    /// otherwise. Only a name starts a form that the compiler has.
     fn is_sys(&self, expr: &Expr) -> bool {
-        matches!(expr, Expr::Name(name) if name.ctx == ExprContext::Load)
-            && matches!(
-                expr.inferred_type(self.model),
-                Some(Type::ModuleLiteral(module))
-                    if module.module(self.model.db()).is_known(self.model.db(), KnownModule::Sys)
-            )
+        matches!(expr, Expr::Name(_)) && self.is_sys_module(expr)
     }
 
     /// Returns `true` if `expr` is `sys.<attr>`, `false` otherwise.
@@ -263,7 +279,7 @@ impl<'a> Visitor<'a> for SysNames<'_> {
             for arg in args {
                 self.visit_expr(arg);
             }
-        } else if self.is_sys(expr) {
+        } else if self.is_sys_module(expr) {
             self.found.push(expr.range());
         } else {
             walk_expr(self, expr);
@@ -2850,12 +2866,28 @@ mod tests {
 
     /// [`check`] with `backend`.
     fn check_with(source: &str, level: Level, backend: Backend) -> Vec<String> {
+        check_beside(source, &[], level, backend)
+    }
+
+    /// [`check_with`] with the modules `others`, each a name and its source,
+    /// in the directory of the file.
+    fn check_beside(
+        source: &str,
+        others: &[(&str, &str)],
+        level: Level,
+        backend: Backend,
+    ) -> Vec<String> {
         let cwd = SystemPathBuf::from("/");
         let system = InMemorySystem::from_memory_fs(MemoryFileSystem::with_current_directory(&cwd));
         let path = SystemPathBuf::from("/test.py");
         system
             .write_file(SystemPath::new("/test.py"), source)
             .expect("write");
+        for (name, other) in others {
+            system
+                .write_file(&cwd.join(format!("{name}.py")), other)
+                .expect("write");
+        }
         let mut db =
             crate::check::project_database(cwd.clone(), vec![cwd], vec![], system).expect("db");
         let file = system_path_to_file(&db, &path).expect("file");
@@ -3101,6 +3133,27 @@ mod tests {
             assert_eq!(
                 count(&diags, "unsupported-sys-member"),
                 errors,
+                "{source} {diags:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn sys_through_another_module_is_an_error_with_the_wasmgc_backend() {
+        for source in [
+            "import helper\nprint(helper.sys.argv)\n",
+            "import helper\nhelper.sys.exit(3)\n",
+            "import helper\ns = helper.sys\n",
+        ] {
+            let diags = check_beside(
+                source,
+                &[("helper", "import sys\n")],
+                Level::Full,
+                Backend::WasmGc,
+            );
+            assert_eq!(
+                count(&diags, "unsupported-sys-member"),
+                1,
                 "{source} {diags:?}"
             );
         }
