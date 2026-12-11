@@ -256,14 +256,9 @@ impl<'a> Lowering<'a, '_> {
             ast::Expr::BooleanLiteral(b) => Ok(Expr::Bool(b.value)),
             ast::Expr::NoneLiteral(_) => Ok(Expr::None),
             ast::Expr::Name(_) | ast::Expr::Attribute(_)
-                if let Some((read, module, member)) = self.library_member(expr)
-                    && matches!(module.as_str(), "math" | "typing" | "re") =>
+                if let Some(value) = self.library_global(expr) =>
             {
-                match module.as_str() {
-                    "math" => self.math_constant(expr, read, &member),
-                    "re" => self.re_global(expr, read, &member),
-                    _ => Err(unsupported(expr, "this name of typing")),
-                }
+                value
             }
             ast::Expr::Attribute(attr) if let Some(module) = self.module_of(&attr.value) => {
                 self.module_attribute(expr, attr, module)

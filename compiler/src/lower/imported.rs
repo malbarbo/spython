@@ -117,6 +117,18 @@ impl Lowering<'_, '_> {
         Some((imported.into(), module, member))
     }
 
+    /// The value of `expr` when it reads a global of `math`, `typing` or
+    /// `re`, as [`Self::library_member`] finds it, and `None` otherwise.
+    pub(super) fn library_global(&self, expr: &ast::Expr) -> Option<Result<Expr, Error>> {
+        let (read, module, member) = self.library_member(expr)?;
+        Some(match module.as_str() {
+            "math" => self.math_constant(expr, read, &member),
+            "re" => self.re_global(expr, read, &member),
+            "typing" => Err(unsupported(expr, "this name of typing")),
+            _ => return None,
+        })
+    }
+
     /// The value of the global `member` of the module `re` of the prelude,
     /// or of one of its classes, which `expr` reads after `read`.
     pub(super) fn re_global(
