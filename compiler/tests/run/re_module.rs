@@ -385,10 +385,11 @@ fn sub_subn_and_expand_give_the_text_of_cpython() {
             print(re.subn('(?P<n>a)', r'\g<n>\g<0>\n', 'aba'), re.sub('a', up, 'banana'))
             p = re.compile(r'(\w+)@(\w+)')
             print(p.sub(r'\2 at \1', 'joe@home and ann@work'), p.subn(up, 'a@b', 1))
+            print(p.sub(r'\2 at \1', 'b@c'), p.sub(r'\1', 'b@c'))
             m = p.search('x joe@home')
             if m:
                 print(ascii(m.expand(r'[\2] \1 \g<1> \101 \0 \t')))
-            for repl in [r'\g<b>', r'\g<a>']:
+            for repl in [r'\g<b>', r'\g<a>', r'\g<b>', r'\g<a>']:
                 try:
                     print(re.sub('(?P<a>x)', repl, 'x'))
                 except IndexError as e:

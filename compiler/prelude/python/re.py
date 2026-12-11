@@ -238,12 +238,21 @@ def _compile(pattern: str | Pattern[str], flags: int) -> Pattern[str]:
 
 def _compile_template(pattern: Pattern[str], repl: str) -> list[str | int]:
     # internal: compile replacement pattern
-    # A pattern has no `hash`, so the templates have no cache.
+    # The cache lives in the pattern, which has no `hash` for the `lru_cache` of CPython. It
+    # keeps at most 128 templates, the `maxsize` of that `lru_cache`.
+    templates = pattern._templates
+    template = templates.get(repl)
+    if template is not None:
+        return template
     try:
-        return parse_template(repl, pattern._groups, pattern._groupindex)
+        template = parse_template(repl, pattern._groups, pattern._groupindex)
     except PatternError as e:
         e.parsed = True
         raise
+    if len(templates) >= 128:
+        templates.clear()
+    templates[repl] = template
+    return template
 
 
 def _expand(template: list[str | int], match: Match[str]) -> str:
@@ -316,6 +325,7 @@ class Pattern[T: str = str]:
     _codesize: int
     _groupindex: dict[str, int]
     _indexgroup: list[str | None]
+    _templates: dict[str, list[str | int]]
 
     def __init__(self, pattern: str, flags: int) -> None:
         compiled = _compiled(pattern, flags)
@@ -326,6 +336,7 @@ class Pattern[T: str = str]:
         self._codesize = len(compiled.code)
         self._groupindex = compiled.groupindex
         self._indexgroup = compiled.indexgroup
+        self._templates = {}
 
     def type_name(self) -> str:
         return "re.Pattern"

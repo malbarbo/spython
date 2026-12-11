@@ -7146,10 +7146,11 @@ prelude, e o `d1add481` traz o `sub`, o `subn` e o `Match.expand`.
   `read_as_checked` estreitava só um valor uniforme. Com o `05e49a7f`, ele
   estreita também um `str | None` e um `object | None` para o tipo que o
   checker dá à chamada, e `m.group().upper()` passa.
-- O `_compile_template` não tem o `lru_cache` do CPython, porque a chave
-  dele é o `Pattern`, que não tem `hash`. Cada `sub` com `\` no modelo lê
-  o modelo de novo. Um `sub` sem `\` usa o modelo como texto, sem passar
-  pelo parser.
+- O `_compile_template` não usa o `lru_cache` do CPython, porque a chave
+  dele é o `Pattern`, que não tem `hash`. O cache fica no próprio
+  `Pattern`, num `dict` pelo modelo, com no máximo 128 modelos, o
+  `maxsize` do CPython. Um `sub` sem `\` usa o modelo como texto, sem
+  passar pelo parser.
 - Um `PatternError` do modelo que ninguém pega para o programa, como as
   outras exceções do `re_parser.py`. O `IndexError` do `\g<nome>` e a
   exceção da função do `sub` têm os quadros do CPython.
