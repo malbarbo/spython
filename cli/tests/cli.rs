@@ -439,10 +439,38 @@ fn the_wasmgc_backend_passes_the_arguments_after_the_file() {
             "['main.py', '--', 'x']",
         ),
         (["--backend=wasmgc", "main.py"].as_slice(), "['main.py']"),
+        (
+            ["--backend=wasmgc", "main.py", "--test-panic"].as_slice(),
+            "['main.py', '--test-panic']",
+        ),
     ] {
         let (out, err, success) = run_spython_native(args, dir.path());
         assert!(success, "{args:?}: {err}");
         assert_eq!(out, format!("{argv}\n"), "{args:?}");
+    }
+}
+
+/// A file name that is not utf-8 is an error of the file, not a panic.
+#[cfg(unix)]
+#[test]
+fn a_file_name_that_is_not_utf8_is_an_error() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let dir = new_dir_with("non_utf8_name", &[]);
+    let name = std::ffi::OsStr::from_bytes(b"caf\xe9.py");
+    std::fs::write(dir.path().join(name), "print(1)\n").expect("write the test file");
+    for backend in ["rustpython", "wasmgc"] {
+        let output = spython()
+            .current_dir(dir.path())
+            .args(["--backend", backend])
+            .arg(name)
+            .output()
+            .expect("failed to run spython");
+        let err = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{backend}: {err}");
+        assert!(
+            err.contains("contains non-Unicode characters"),
+            "{backend}: {err}"
+        );
     }
 }
 

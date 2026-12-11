@@ -199,13 +199,14 @@ fn main() -> ExitCode {
     die_on_a_closed_pipe();
     engine::panic::add_handler();
 
+    // The name of the executable ends in .exe on Windows.
+    let (args, program_args) = split_at_the_file(std::env::args_os().skip(1).collect());
+
     // Hidden flag for testing the panic handler
-    if std::env::args().any(|a| a == "--test-panic") {
+    if args.iter().any(|a| a == "--test-panic") {
         panic!("test panic");
     }
 
-    // The name of the executable ends in .exe on Windows.
-    let (args, program_args) = split_at_the_file(std::env::args_os().skip(1).collect());
     let command = match cli().run_inner(bpaf::Args::from(args.as_slice()).set_name("spython")) {
         Ok(cmd) => cmd,
         Err(err) => {
