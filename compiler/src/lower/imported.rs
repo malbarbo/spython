@@ -212,6 +212,7 @@ impl Lowering<'_, '_> {
         let name = match (member.as_str(), method.attr.as_str()) {
             ("stdout", "write") => "write_stdout",
             ("stderr", "write") => "write_stderr",
+            ("stdin", "read") => "read_stdin",
             _ => return Some(Err(unsupported(call, "this method of sys"))),
         };
         let unit = self.prelude_unit("sys").expect("the sys of the prelude");

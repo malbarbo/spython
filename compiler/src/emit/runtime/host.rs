@@ -1,6 +1,6 @@
 //! What the module asks of the WASI host: the standard output and the
 //! standard error, written through buffers in linear memory, the arguments
-//! of the program, and the exit.
+//! of the program, the standard input, and the exit.
 //!
 //! The standard output keeps the two buffers of CPython 3.13, so a write
 //! that fails raises at the same `print` as in CPython. The `TextIOWrapper`
@@ -18,7 +18,8 @@ use crate::ir::Wasi;
 
 /// Where `fd_write` reads the one iovec of a write.
 const IOVEC: i32 = 0;
-/// Where `fd_write` stores the number of bytes it wrote.
+/// Where `fd_write` stores the number of bytes it wrote, and `fd_read` the
+/// number it read.
 const NWRITTEN: i32 = 8;
 /// Where `fd_fdstat_get` stores the 24 bytes of its answer, aligned to 8.
 const FDSTAT: i32 = 16;
@@ -42,6 +43,7 @@ const STDERR_BUFFER: i32 = 32768;
 const STDERR_BUFFER_END: i32 = 65536;
 /// The longest UTF-8 encoding of a code point.
 const MAX_CHAR_BYTES: i32 = 4;
+const STDIN: i32 = 0;
 const STDOUT: i32 = 1;
 const STDERR: i32 = 2;
 /// The file type that WASI gives a terminal.
@@ -101,6 +103,11 @@ pub(crate) struct Host {
     pub exit: FuncIdx,
     /// The functions of the arguments, when the program reads them.
     pub args: Option<Args>,
+    /// `(func (result i32 i32))`, when the program reads the standard
+    /// input, which reads it to its end and gives the address and the
+    /// length of its bytes. The bytes are in the free memory, where the next
+    /// use of it writes.
+    pub read_stdin: Option<FuncIdx>,
 }
 
 /// The functions that give the arguments of the program.
@@ -176,6 +183,10 @@ impl Host {
         let fd_fdstat_get = m.import_func("wasi_snapshot_preview1", "fd_fdstat_get", fdstat_ty);
         let proc_exit_ty = m.func_type(&[ValType::I32], &[]);
         let proc_exit = m.import_func("wasi_snapshot_preview1", "proc_exit", proc_exit_ty);
+        let fd_read = wasi.stdin.then(|| {
+            let ty = m.func_type(&[ValType::I32; 4], &[ValType::I32]);
+            m.import_func("wasi_snapshot_preview1", "fd_read", ty)
+        });
         let args_imports = wasi.args.then(|| {
             let ty = m.func_type(&[ValType::I32, ValType::I32], &[ValType::I32]);
             let sizes_get = m.import_func("wasi_snapshot_preview1", "args_sizes_get", ty);
@@ -240,6 +251,7 @@ impl Host {
                 count: add_arg_count(m, sizes_get),
                 bytes: add_arg_bytes(m, sizes_get, get),
             }),
+            read_stdin: fd_read.map(|fd_read| add_read_stdin(m, fd_read)),
         }
     }
 }
@@ -926,6 +938,51 @@ fn add_to_stdout_line(m: &mut ModuleState, s: &State, funcs: &Funcs) -> FuncIdx 
     f.ins().call(funcs.flush_stderr);
     f.end();
     f.ins().i32_const(0).global_set(s.to_stderr);
+    m.add_func(ty, f.finish())
+}
+
+/// The function of [`Host::read_stdin`]. Each read asks for `BLOCK`
+/// bytes after the ones before it, in memory that grows. A read of no
+/// bytes is the end of the input, and so is an error of WASI.
+fn add_read_stdin(m: &mut ModuleState, fd_read: FuncIdx) -> FuncIdx {
+    let ty = m.func_type(&[], &[ValType::I32, ValType::I32]);
+    let mut f = FuncState::new(0);
+    let len = f.local(ValType::I32);
+    let free = at(STDERR_BUFFER_END);
+    let done = f.block(BlockType::Empty);
+    let again = f.loop_(BlockType::Empty);
+    f.ins().local_get(len).i32_const(BLOCK).i32_add();
+    reserve(&mut f, free);
+    f.ins()
+        .i32_const(0)
+        .i32_const(free)
+        .local_get(len)
+        .i32_add()
+        .i32_store(mem(at(IOVEC), 2))
+        .i32_const(0)
+        .i32_const(BLOCK)
+        .i32_store(mem(at(IOVEC) + 4, 2))
+        .i32_const(STDIN)
+        .i32_const(at(IOVEC))
+        .i32_const(1)
+        .i32_const(at(NWRITTEN))
+        .call(fd_read);
+    f.br_if(done);
+    f.ins()
+        .i32_const(0)
+        .i32_load(mem(at(NWRITTEN), 2))
+        .i32_eqz();
+    f.br_if(done);
+    f.ins()
+        .local_get(len)
+        .i32_const(0)
+        .i32_load(mem(at(NWRITTEN), 2))
+        .i32_add()
+        .local_set(len);
+    f.br(again);
+    f.end();
+    f.end();
+    f.ins().i32_const(free).local_get(len);
     m.add_func(ty, f.finish())
 }
 

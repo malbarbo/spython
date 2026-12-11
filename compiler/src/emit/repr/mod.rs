@@ -2156,6 +2156,13 @@ impl Reprs {
     pub fn arg_bytes(&self, f: &mut FuncState, bytes: FuncIdx, rep: Rep) {
         self.int.as_i32(f);
         f.ins().call(bytes);
+        self.bytes_array(f, rep);
+    }
+
+    /// Pops the `i32` address and the `i32` length of bytes in the memory,
+    /// and pushes a new array of the type `rep`, of `i32` items, with one
+    /// of the bytes in each item.
+    pub fn bytes_array(&self, f: &mut FuncState, rep: Rep) {
         let ty = self.array.array_type(array_index(rep));
         let (address, len, array, i) = (
             f.temp(ValType::I32),

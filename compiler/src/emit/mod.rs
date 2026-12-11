@@ -2196,6 +2196,11 @@ impl<'a> Emitter<'a> {
                 self.expr(f, index);
                 self.reprs.arg_bytes(f, args.bytes, Rep::Array(*array));
             }
+            Expr::ReadStdin(array) => {
+                let read = self.host.read_stdin.expect("the input in the host");
+                f.ins().call(read);
+                self.reprs.bytes_array(f, Rep::Array(*array));
+            }
             Expr::ArrayNew { array, len, site } => {
                 self.expr(f, len);
                 let rep = Rep::Array(*array);

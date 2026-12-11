@@ -1,5 +1,5 @@
-"""The module `sys`: the arguments of the program, and the writes of `sys.stdout` and
-`sys.stderr`."""
+"""The module `sys`: the arguments of the program, the read of `sys.stdin`, and the writes of
+`sys.stdout` and `sys.stderr`."""
 
 from __spython_prelude__.intrinsics import (
     I32,
@@ -11,6 +11,7 @@ from __spython_prelude__.intrinsics import (
     builder_done,
     builder_new,
     i32_int,
+    read_stdin_bytes,
     write,
     write_err_line,
 )
@@ -50,6 +51,13 @@ def arguments() -> list[str]:
         data: Array[I32] = arg_bytes(i)
         args.append(decode(data))
     return args
+
+
+def read_stdin() -> str:
+    """`sys.stdin.read()`, which reads up to the end of the input. The text keeps each `\\r\\n`,
+    as the standard input of CPython on Linux."""
+    data: Array[I32] = read_stdin_bytes()
+    return decode(data)
 
 
 def write_stdout(s: str) -> int:

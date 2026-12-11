@@ -1,7 +1,7 @@
 //! Each test compiles a program, runs it in wasmtime and in CPython, and
 //! compares what the two print and how they exit.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Output, Stdio};
 use std::sync::OnceLock;
@@ -161,13 +161,14 @@ fn path(name: &str, extension: &str) -> PathBuf {
 /// the traceback of [`compiler::Module::recursion_error`]. Both exit with
 /// 1, as the CLI does.
 fn wasmtime(name: &str, module: &compiler::Module, heap: Option<u32>) -> Output {
-    wasmtime_output(module, wasmtime_command(name, module, heap))
+    wasmtime_output(module, wasmtime_command(name, module, heap), b"")
 }
 
-/// The output of `command`, which runs `module` in wasmtime, as
-/// [`wasmtime`] says.
-fn wasmtime_output(module: &compiler::Module, command: Command) -> Output {
-    let mut output = output_within_limit(command);
+/// The output of `command`, which runs `module` in wasmtime with `stdin`
+/// as its standard input, as [`wasmtime`] says.
+fn wasmtime_output(module: &compiler::Module, command: Command, stdin: &[u8]) -> Output {
+    let limit = Duration::from_secs(10);
+    let mut output = output_with_limit(command, Stdio::piped(), limit, stdin);
     let stderr = String::from_utf8_lossy(&output.stderr);
     if let Some(traceback) = module
         .memory_error(&stderr)
@@ -249,7 +250,7 @@ fn python_314(file: &Path) -> Output {
 }
 
 fn python_output(command: Command) -> Output {
-    output_with_limit(command, Stdio::piped(), Duration::from_secs(60))
+    output_with_limit(command, Stdio::piped(), Duration::from_secs(60), b"")
 }
 
 /// The command that runs the program in `file`, as [`python`] says.
@@ -333,6 +334,7 @@ fn python_program(var: &str, default: &str, version: &str) -> String {
 fn merged_output(mut command: Command) -> String {
     let (mut reader, writer) = std::io::pipe().expect("a pipe");
     command
+        .stdin(Stdio::null())
         .stdout(writer.try_clone().expect("a copy of the pipe"))
         .stderr(writer);
     let mut child = command.spawn().expect("the program to start");
@@ -358,17 +360,27 @@ fn output_within_limit(command: Command) -> Output {
 /// standard output. The output has what the program printed only when
 /// `stdout` is a pipe.
 fn output_with_stdout(command: Command, stdout: Stdio) -> Output {
-    output_with_limit(command, stdout, Duration::from_secs(10))
+    output_with_limit(command, stdout, Duration::from_secs(10), b"")
 }
 
-/// Runs `command` as [`output_with_stdout`] does, and fails the test when
-/// the program runs for more than `limit`.
-fn output_with_limit(mut command: Command, stdout: Stdio, limit: Duration) -> Output {
+/// Runs `command` as [`output_with_stdout`] does, with `stdin` as its
+/// standard input, and fails the test when the program runs for more than
+/// `limit`. A program that reads the standard input never waits for the
+/// terminal of the tests.
+fn output_with_limit(mut command: Command, stdout: Stdio, limit: Duration, stdin: &[u8]) -> Output {
     let mut child = command
+        .stdin(Stdio::piped())
         .stdout(stdout)
         .stderr(Stdio::piped())
         .spawn()
         .expect("the program to start");
+    // The writer closes the pipe at the end, and a program that does not
+    // read it gets an error that the writer ignores.
+    let mut input = child.stdin.take().expect("a piped stdin");
+    let stdin = stdin.to_vec();
+    let writer = std::thread::spawn(move || {
+        let _ = input.write_all(&stdin);
+    });
     // Each pipe has its own reader, so a program that fills one pipe does
     // not stop while the test waits on the other.
     let stdout = child.stdout.take().map(read_in_thread);
@@ -385,6 +397,7 @@ fn output_with_limit(mut command: Command, stdout: Stdio, limit: Duration) -> Ou
         }
         std::thread::sleep(Duration::from_millis(10));
     };
+    writer.join().expect("the writer of stdin");
     Output {
         status,
         stdout: stdout.map_or_else(Vec::new, |stdout| {
@@ -481,16 +494,20 @@ fn run_module(name: &str, module: &compiler::Module) -> Output {
 struct Input<'a> {
     /// The arguments after the path of the program.
     args: &'a [&'a str],
+    /// The bytes of the standard input.
+    stdin: &'a [u8],
 }
 
 /// [`run_module`] with `input`.
 fn run_module_with(name: &str, module: &compiler::Module, input: Input) -> Output {
     let mut command = wasmtime_command(name, module, None);
     command.args(input.args);
-    let output = wasmtime_output(module, command);
+    let output = wasmtime_output(module, command, input.stdin);
     let mut command = deno_command(name);
     command.args(input.args);
-    assert_eq!(output_within_limit(command), output, "deno and wasmtime");
+    let limit = Duration::from_secs(10);
+    let deno = output_with_limit(command, Stdio::piped(), limit, input.stdin);
+    assert_eq!(deno, output, "deno and wasmtime");
     output
 }
 
@@ -503,8 +520,12 @@ fn same_as_cpython_with(name: &str, source: &str, input: Input) {
     let module = compile_file(&file).expect("the program to compile");
     let ours = run_module_with(name, &module, input);
     let mut command = python_command(&file);
-    command.args(input.args);
-    assert_same(&ours, &python_output(command));
+    command
+        .args(input.args)
+        .env("PYTHONIOENCODING", "utf-8:strict");
+    let limit = Duration::from_secs(60);
+    let theirs = output_with_limit(command, Stdio::piped(), limit, input.stdin);
+    assert_same(&ours, &theirs);
 }
 
 /// Runs the module of the test `name`, which [`wasmtime`] wrote, in the

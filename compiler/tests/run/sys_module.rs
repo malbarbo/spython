@@ -13,7 +13,14 @@ fn argv_has_the_path_of_the_program_and_its_arguments() {
     "};
     same_as_cpython_with("sys_argv_empty", source, Input::default());
     let args = ["um", "ação", "-l", "2", ""];
-    same_as_cpython_with("sys_argv_args", source, Input { args: &args });
+    same_as_cpython_with(
+        "sys_argv_args",
+        source,
+        Input {
+            args: &args,
+            ..Input::default()
+        },
+    );
 }
 
 #[test]
@@ -32,18 +39,37 @@ fn argv_is_one_list() {
         args.append('x')
         print(sys.argv)
     "};
-    same_as_cpython_with("sys_argv_pop", source, Input { args: &["a", "b"] });
+    same_as_cpython_with(
+        "sys_argv_pop",
+        source,
+        Input {
+            args: &["a", "b"],
+            ..Input::default()
+        },
+    );
 }
 
 /// A module imports from WASI only the functions that its program calls.
 #[test]
-fn a_program_that_does_not_read_argv_does_not_import_args_get() {
-    for (name, source, imports) in [
-        ("sys_imports_none", "print(1)\n", false),
-        ("sys_imports_unread", "import sys\n\nprint(1)\n", false),
+fn a_module_imports_only_the_functions_of_wasi_that_it_calls() {
+    for (name, source, args, stdin) in [
+        ("sys_imports_none", "print(1)\n", false, false),
+        (
+            "sys_imports_unread",
+            "import sys\n\nsys.stdout.write('a')\n",
+            false,
+            false,
+        ),
         (
             "sys_imports_argv",
             "import sys\n\nprint(sys.argv[1:])\n",
+            true,
+            false,
+        ),
+        (
+            "sys_imports_stdin",
+            "import sys\n\nprint(sys.stdin.read())\n",
+            false,
             true,
         ),
     ] {
@@ -51,8 +77,9 @@ fn a_program_that_does_not_read_argv_does_not_import_args_get() {
         std::fs::write(&file, source).expect("the program written to disk");
         let module = compile_file(&file).expect("the program to compile");
         let has = |import: &[u8]| (module.bytes.windows(import.len())).any(|bytes| bytes == import);
-        assert_eq!(has(b"args_get"), imports, "{source}");
-        assert_eq!(has(b"args_sizes_get"), imports, "{source}");
+        assert_eq!(has(b"args_get"), args, "{source}");
+        assert_eq!(has(b"args_sizes_get"), args, "{source}");
+        assert_eq!(has(b"fd_read"), stdin, "{source}");
     }
 }
 
@@ -116,4 +143,47 @@ fn the_end_of_the_module_flushes_stderr_first() {
         let source = format!("import sys\n\nprint('p')\nsys.stderr.write('w')\n{end}\n");
         merges_as_cpython_file(name, &source);
     }
+}
+
+#[test]
+fn read_gives_the_text_of_the_standard_input() {
+    let source = indoc! {"
+        import sys
+
+        text = sys.stdin.read()
+        print(repr(text), len(text), text.split())
+        print(repr(sys.stdin.read()))
+    "};
+    for (name, stdin) in [
+        ("sys_stdin_ascii", "one two\nthree\n".as_bytes()),
+        ("sys_stdin_accents", "ação é 😀 ü\n".as_bytes()),
+        ("sys_stdin_crlf", b"a\r\nb\r\n".as_slice()),
+        ("sys_stdin_empty", b"".as_slice()),
+    ] {
+        same_as_cpython_with(
+            name,
+            source,
+            Input {
+                stdin,
+                ..Input::default()
+            },
+        );
+    }
+}
+
+/// The input is longer than one read of the host.
+#[test]
+fn read_gives_a_long_input_whole() {
+    let source = indoc! {"
+        import sys
+
+        lines = sys.stdin.read().splitlines()
+        print(len(lines), lines[0], lines[-1])
+    "};
+    let stdin: String = (0..20000).map(|i| format!("linha {i} ação\n")).collect();
+    let input = Input {
+        stdin: stdin.as_bytes(),
+        ..Input::default()
+    };
+    same_as_cpython_with("sys_stdin_long", source, input);
 }

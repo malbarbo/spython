@@ -56,6 +56,8 @@ pub(crate) struct Program {
 pub(crate) struct Wasi {
     /// Whether the program reads its arguments.
     pub args: bool,
+    /// Whether the program reads the standard input.
+    pub stdin: bool,
 }
 
 /// The class `Generator` of `iterators.py`, with the indices of the fields
@@ -1123,6 +1125,9 @@ pub(crate) enum Expr {
         array: ArrayId,
         index: Box<Expr>,
     },
+    /// A new array of the type with the bytes that the standard input has
+    /// up to its end.
+    ReadStdin(ArrayId),
     /// A new array of the type with an `int` number of items, each the
     /// default of its rep. The site is where the program runs out of
     /// memory for the array.
@@ -2011,7 +2016,8 @@ impl Expr {
             | Expr::Generator(class) => Rep::Object(*class),
             Expr::Array { array, .. }
             | Expr::ArrayNew { array, .. }
-            | Expr::ArgBytes { array, .. } => Rep::Array(*array),
+            | Expr::ArgBytes { array, .. }
+            | Expr::ReadStdin(array) => Rep::Array(*array),
             Expr::Closure { ty, .. } => Rep::Func(*ty),
             Expr::ChainLeft(rep) | Expr::ChainRight(rep) | Expr::LogicLeft(rep) => *rep,
             Expr::Logic { value, .. } => value.rep(),
@@ -2243,6 +2249,7 @@ impl Expr {
             | Expr::Captured
             | Expr::CapturedException
             | Expr::ArgCount
+            | Expr::ReadStdin(_)
             | Expr::MachineConst { .. }
             | Expr::Unset(_)
             | Expr::LogicLeft(_)

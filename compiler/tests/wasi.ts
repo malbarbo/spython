@@ -1,8 +1,10 @@
 // Runs the compiled module that the first argument names, as `wasmtime run`
 // does. The second argument is the first argument of the program, as
 // `--argv0` of wasmtime, and the program gets the rest after it. The module
-// imports `fd_write`, `fd_fdstat_get`, `proc_exit` and `args_get` from WASI.
+// imports `fd_write`, `fd_fdstat_get`, `proc_exit`, `args_get` and `fd_read`
+// from WASI.
 
+const STDIN = 0;
 const STDOUT = 1;
 const STDERR = 2;
 const WASI_ESUCCESS = 0;
@@ -69,6 +71,30 @@ const wasi = {
         WASI_FILETYPE_CHARACTER_DEVICE,
       );
     }
+    return WASI_ESUCCESS;
+  },
+  fd_read(fd: number, iovs: number, count: number, read: number): number {
+    if (fd !== STDIN) {
+      return WASI_EBADF;
+    }
+    const view = new DataView(memory.buffer);
+    let total = 0;
+    for (let i = 0; i < count; i++) {
+      const start = view.getUint32(iovs + 8 * i, true);
+      const length = view.getUint32(iovs + 8 * i + 4, true);
+      let n: number | null;
+      try {
+        n = Deno.stdin.readSync(new Uint8Array(memory.buffer, start, length));
+      } catch (error) {
+        return wasiError(error);
+      }
+      total += n ?? 0;
+      // A short read may be all that the input has for now.
+      if (n === null || n < length) {
+        break;
+      }
+    }
+    view.setUint32(read, total, true);
     return WASI_ESUCCESS;
   },
   args_sizes_get(count: number, size: number): number {
