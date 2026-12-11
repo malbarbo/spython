@@ -159,8 +159,8 @@ def args_bytes() -> Array[I32]:
     ends each argument. The type of the target of the call gives the array."""
 
 def read_stdin_bytes() -> Array[I32]:
-    """The bytes of the standard input up to its end, one in each item. The type of the target of
-    the call gives the array."""
+    """The bytes of the standard input up to its end, one in each item. A read that fails raises the
+    `OSError` of its error. The type of the target of the call gives the array."""
 
 def code_point(s: str, index: int) -> int:
     """The code point of `s` at `index`, which is not negative and is below `len(s)`."""

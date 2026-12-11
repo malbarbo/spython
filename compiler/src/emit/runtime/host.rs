@@ -106,10 +106,11 @@ pub(crate) struct Host {
     /// argument followed by a 0. The bytes are in the free memory, where
     /// the next use of it writes.
     pub args: Option<FuncIdx>,
-    /// `(func (result i32 i32))`, when the program reads the standard
+    /// `(func (result i32 i32 i32))`, when the program reads the standard
     /// input, which reads it to its end and gives the address and the
-    /// length of its bytes. The bytes are in the free memory, where the next
-    /// use of it writes.
+    /// length of its bytes, and the error of WASI that stopped the read, or
+    /// 0. The bytes are in the free memory, where the next use of it
+    /// writes.
     pub read_stdin: Option<FuncIdx>,
 }
 
@@ -899,11 +900,11 @@ fn add_to_stdout_line(m: &mut ModuleState, s: &State, funcs: &Funcs) -> FuncIdx 
 
 /// The function of [`Host::read_stdin`]. Each read asks for `BLOCK`
 /// bytes after the ones before it, in memory that grows. A read of no
-/// bytes is the end of the input, and so is an error of WASI.
+/// bytes is the end of the input, and an error of WASI stops the read.
 fn add_read_stdin(m: &mut ModuleState, fd_read: FuncIdx) -> FuncIdx {
-    let ty = m.func_type(&[], &[ValType::I32, ValType::I32]);
+    let ty = m.func_type(&[], &[ValType::I32; 3]);
     let mut f = FuncState::new(0);
-    let len = f.local(ValType::I32);
+    let (len, error) = (f.local(ValType::I32), f.local(ValType::I32));
     let free = at(STDERR_BUFFER_END);
     let done = f.block(BlockType::Empty);
     let again = f.loop_(BlockType::Empty);
@@ -922,7 +923,8 @@ fn add_read_stdin(m: &mut ModuleState, fd_read: FuncIdx) -> FuncIdx {
         .i32_const(at(IOVEC))
         .i32_const(1)
         .i32_const(at(NWRITTEN))
-        .call(fd_read);
+        .call(fd_read)
+        .local_tee(error);
     f.br_if(done);
     f.ins()
         .i32_const(0)
@@ -938,7 +940,7 @@ fn add_read_stdin(m: &mut ModuleState, fd_read: FuncIdx) -> FuncIdx {
     f.br(again);
     f.end();
     f.end();
-    f.ins().i32_const(free).local_get(len);
+    f.ins().i32_const(free).local_get(len).local_get(error);
     m.add_func(ty, f.finish())
 }
 

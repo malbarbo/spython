@@ -1120,8 +1120,11 @@ pub(crate) enum Expr {
     /// the program, its path first, each of them followed by a 0.
     ArgsBytes(ArrayId),
     /// A new array of the type with the bytes that the standard input has
-    /// up to its end.
-    ReadStdin(ArrayId),
+    /// up to its end. A read that fails raises `OSError` at the site.
+    ReadStdin {
+        array: ArrayId,
+        site: Site,
+    },
     /// A new array of the type with an `int` number of items, each the
     /// default of its rep. The site is where the program runs out of
     /// memory for the array.
@@ -2010,7 +2013,7 @@ impl Expr {
             Expr::Array { array, .. }
             | Expr::ArrayNew { array, .. }
             | Expr::ArgsBytes(array)
-            | Expr::ReadStdin(array) => Rep::Array(*array),
+            | Expr::ReadStdin { array, .. } => Rep::Array(*array),
             Expr::Closure { ty, .. } => Rep::Func(*ty),
             Expr::ChainLeft(rep) | Expr::ChainRight(rep) | Expr::LogicLeft(rep) => *rep,
             Expr::Logic { value, .. } => value.rep(),
@@ -2242,7 +2245,7 @@ impl Expr {
             | Expr::Captured
             | Expr::CapturedException
             | Expr::ArgsBytes(_)
-            | Expr::ReadStdin(_)
+            | Expr::ReadStdin { .. }
             | Expr::MachineConst { .. }
             | Expr::Unset(_)
             | Expr::LogicLeft(_)

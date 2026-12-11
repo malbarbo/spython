@@ -2192,9 +2192,17 @@ impl<'a> Emitter<'a> {
                 f.ins().call(args);
                 self.reprs.bytes_array(f, Rep::Array(*array));
             }
-            Expr::ReadStdin(array) => {
+            Expr::ReadStdin { array, site } => {
                 let read = self.host.read_stdin.expect("the input in the host");
-                f.ins().call(read);
+                self.at(f, *site, |e, f| {
+                    let error = f.temp(ValType::I32);
+                    f.ins().call(read).local_tee(error);
+                    f.if_(BlockType::Empty);
+                    f.ins().local_get(error);
+                    e.reprs.raise_os_error(f);
+                    f.end();
+                    f.free(error);
+                });
                 self.reprs.bytes_array(f, Rep::Array(*array));
             }
             Expr::ArrayNew { array, len, site } => {

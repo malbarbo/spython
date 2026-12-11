@@ -543,6 +543,35 @@ fn the_wasmgc_backend_passes_the_standard_input() {
     assert_eq!(err, "3\n");
 }
 
+/// A read of the standard input that fails raises the `OSError` of its
+/// error, where it was the end of the input.
+#[cfg(unix)]
+#[test]
+fn the_wasmgc_backend_raises_the_error_of_a_read_of_the_standard_input() {
+    let source = indoc! {"
+        import sys
+
+        try:
+            sys.stdin.read()
+        except OSError as e:
+            print(type(e).__name__, e)
+    "};
+    let dir = new_dir_with("wasmgc_stdin_error", &[("main.py", source)]);
+    let stdin = std::fs::File::open(dir.path()).expect("open the directory");
+    let output = spython()
+        .current_dir(dir.path())
+        .args(["--backend=wasmgc", "main.py"])
+        .stdin(stdin)
+        .output()
+        .expect("failed to run spython");
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "stderr: {err}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "IsADirectoryError [Errno 21] Is a directory\n"
+    );
+}
+
 /// The interpreter does not give the program its arguments, so it turns
 /// them down, where the program would not see them.
 #[test]

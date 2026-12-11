@@ -1529,7 +1529,10 @@ impl<'a, 'db> Lowering<'a, 'db> {
             "read_stdin_bytes" => {
                 let array = self.annotated_array(call)?;
                 self.ask_wasi(|wasi| wasi.stdin = true);
-                Some(Expr::ReadStdin(array))
+                Some(Expr::ReadStdin {
+                    array,
+                    site: self.site(call.range()),
+                })
             }
             "natural_power" => arg().zip(arg()).map(|(base, exp)| Expr::IntPow {
                 base,
