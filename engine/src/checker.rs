@@ -358,18 +358,12 @@ impl Checker<'_> {
             found: Vec::new(),
         };
         names.visit_body(suite);
-        for range in names.found {
-            if self.is_earlier_input(range.start()) {
-                continue;
-            }
-            self.push(
-                &UNCHECKED_CODE,
-                range,
-                "`TYPE_CHECKING` makes the checker read code that does not run; spython \
-                 checks the code that runs"
-                    .to_owned(),
-            );
-        }
+        self.push_each(
+            &UNCHECKED_CODE,
+            names.found,
+            "`TYPE_CHECKING` makes the checker read code that does not run; spython checks the \
+             code that runs",
+        );
     }
 
     /// Report every use of `sys` in `suite` other than `sys.argv`,
@@ -381,17 +375,21 @@ impl Checker<'_> {
             found: Vec::new(),
         };
         names.visit_body(suite);
-        for range in names.found {
-            if self.is_earlier_input(range.start()) {
-                continue;
+        self.push_each(
+            &UNSUPPORTED_SYS_MEMBER,
+            names.found,
+            "After `import sys`, a program can use `sys.argv`, `sys.stdin.read()`, \
+             `sys.stdout.write(s)` and `sys.stderr.write(s)`, and no other part of `sys`",
+        );
+    }
+
+    /// Report `message` at each range of `found` outside an earlier input
+    /// of the REPL.
+    fn push_each(&mut self, lint: &LintMetadata, found: Vec<TextRange>, message: &str) {
+        for range in found {
+            if !self.is_earlier_input(range.start()) {
+                self.push(lint, range, message.to_owned());
             }
-            self.push(
-                &UNSUPPORTED_SYS_MEMBER,
-                range,
-                "After `import sys`, a program can use `sys.argv`, `sys.stdin.read()`, \
-                 `sys.stdout.write(s)` and `sys.stderr.write(s)`, and no other part of `sys`"
-                    .to_owned(),
-            );
         }
     }
 
