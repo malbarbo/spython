@@ -1807,16 +1807,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// the lowering is in, and `None` when the module has no such function
     /// without type variables and defaults.
     pub(super) fn prelude_def_value(&self, name: &str) -> Result<Option<Expr>, Error> {
-        let unit = self.unit.get();
+        let func = self.prelude_plain_func(self.unit.get(), name)?;
+        Ok(func.map(|func| self.value_of(func)))
+    }
+
+    /// The function `name` of `unit`, a module of the prelude, and `None`
+    /// when the module has no such function without type variables and
+    /// defaults.
+    pub(super) fn prelude_plain_func(
+        &self,
+        unit: &Unit<'a, 'db>,
+        name: &str,
+    ) -> Result<Option<FuncId>, Error> {
         let plain = unit.defs.get(name).is_some_and(|def| {
             def.type_params.is_none() && params_of(def).all(|param| param.default().is_none())
         });
         if !plain {
             return Ok(None);
         }
-        Ok(self
-            .prelude_func(unit.file, name)?
-            .map(|func| self.value_of(func)))
+        self.prelude_func(unit.file, name)
     }
 
     /// Returns `true` if the lowering is in the code of the prelude,

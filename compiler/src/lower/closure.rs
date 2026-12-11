@@ -919,14 +919,8 @@ impl<'a> Lowering<'a, '_> {
         let unit = self.prelude_unit(module).expect("a module of the prelude");
         let name = attr.attr.as_str();
         let rep = item.and_then(|item| self.rep_of(Some(item)));
-        let plain = unit.defs.get(name).is_some_and(|def| {
-            def.type_params.is_none()
-                && params_of(def).count() == 1
-                && params_of(def).all(|param| param.default().is_none())
-        });
-        if plain
-            && let Some(rep) = rep
-            && let Some(func) = self.prelude_func(unit.file, name)?
+        if let Some(rep) = rep
+            && let Some(func) = self.prelude_plain_func(unit, name)?
             && self.funcs.borrow().get(func).params == [rep]
         {
             return Ok(self.value_of(func));
