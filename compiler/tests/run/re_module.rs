@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::process::Output;
 
-use indoc::indoc;
+use indoc::{formatdoc, indoc};
 
 use super::{assert_same, compile_file, cpython_command, path, python, python_output, run_module};
 
@@ -424,6 +424,34 @@ fn findall_with_more_than_one_group_stops_the_program() {
         stderr.ends_with("spython: the findall of a pattern with more than one group\n"),
         "{stderr}"
     );
+}
+
+/// A stop of the compiler of a pattern has the frame of the line of
+/// `_compile` that calls `_compiler.compile` in CPython.
+#[test]
+fn a_stop_in_the_compile_of_a_pattern_has_the_frames_of_cpython() {
+    let output = run(
+        "re_debug_stop",
+        indoc! {r#"
+            import re
+
+            re.compile('a', re.DEBUG)
+        "#},
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let path = path("re_debug_stop", "py");
+    let expected = formatdoc! {r#"
+        Traceback (most recent call last):
+          File "{path}", line 3, in <module>
+            re.compile('a', re.DEBUG)
+            ~~~~~~~~~~^^^^^^^^^^^^^^^
+          File "/usr/lib/python3.13/re/__init__.py", line 289, in compile
+            return _compile(pattern, flags)
+          File "/usr/lib/python3.13/re/__init__.py", line 350, in _compile
+            p = _compiler.compile(pattern, flags)
+        spython: the flag re.DEBUG, which writes the parsed pattern
+    "#, path = path.display()};
+    assert_eq!(stderr, expected);
 }
 
 /// The program of `tests/re/fuzz_program.py` with 300 patterns, or with the

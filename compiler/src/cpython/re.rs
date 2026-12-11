@@ -10,8 +10,9 @@ pub(crate) const PARSER: &str = "/usr/lib/python3.13/re/_parser.py";
 /// function of the same name of `re/__init__.py`, with the line of the
 /// frame and the code of the line. The public functions raise through
 /// their call of `_compile`, and `sub` and `subn` also through the call in
-/// `PATTERN_CALLS`. `_compile` and `_compile_template` raise only at their
-/// line.
+/// [`CALLS`]. `_compile` raises at its line, and stops through the call in
+/// [`CALLS`]. `_compile_template` raises only through its call of
+/// `parse_template`.
 pub(crate) const FRAMES: [(&str, usize, &str); 11] = [
     (
         "match",
@@ -97,12 +98,17 @@ pub(crate) const FRAMES: [(&str, usize, &str); 11] = [
     ),
 ];
 
-/// The call of the method of the pattern in `sub` and in `subn`, as
-/// `re.py` writes it, with the code of the line of `re/__init__.py` when
-/// the call raises. The marks differ from those of the call of `_compile`.
-pub(crate) const PATTERN_CALLS: [(&str, &str, &str); 2] = [
+/// A call of a function of [`FRAMES`] whose line in `re/__init__.py` is
+/// not the line of the frame, or has other marks, with the line and its
+/// code, and the text of the call as `re.py` writes it. In `sub` and
+/// `subn`, the call of the method of the pattern has other marks than the
+/// call of `_compile`. In `_compile`, `Pattern` stands for the
+/// `_compiler.compile` of CPython, which a stop of the compiler of the
+/// pattern goes through.
+pub(crate) const CALLS: [(&str, usize, &str, &str); 3] = [
     (
         "sub",
+        208,
         "_compile(pattern, flags).sub(repl, string, count)",
         concat!(
             "    return _compile(pattern, flags).sub(repl, string, count)\n",
@@ -111,11 +117,19 @@ pub(crate) const PATTERN_CALLS: [(&str, &str, &str); 2] = [
     ),
     (
         "subn",
+        238,
         "_compile(pattern, flags).subn(repl, string, count)",
         concat!(
             "    return _compile(pattern, flags).subn(repl, string, count)\n",
             "           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^\n",
         ),
+    ),
+    // The call covers what follows the `=`, which then has no marks.
+    (
+        "_compile",
+        350,
+        "Pattern(pattern, flags)",
+        "    p = _compiler.compile(pattern, flags)\n",
     ),
 ];
 

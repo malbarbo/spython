@@ -4,7 +4,7 @@
 use ruff_python_ast as ast;
 
 use super::Lowering;
-use crate::cpython::re::{FRAMES, INIT, PARSE_TEMPLATE, PARSER, PATTERN_CALLS};
+use crate::cpython::re::{CALLS, FRAMES, INIT, PARSE_TEMPLATE, PARSER};
 use crate::ir::Site;
 
 /// The frame of a function of the prelude that a traceback shows as a
@@ -43,9 +43,12 @@ impl Lowering<'_, '_> {
                 let (name, line, code) = FRAMES
                     .iter()
                     .find(|(name, ..)| *name == def.name.as_str())?;
-                let call = (PATTERN_CALLS.iter())
-                    .find(|(own, ..)| own == name)
-                    .map(|(_, text, code)| (*text, self.library_site(INIT, name, *line, code)));
+                let call =
+                    (CALLS.iter())
+                        .find(|(own, ..)| own == name)
+                        .map(|(_, line, text, code)| {
+                            (*text, self.library_site(INIT, name, *line, code))
+                        });
                 Some(LibraryFrame {
                     site: self.library_site(INIT, name, *line, code),
                     call,
