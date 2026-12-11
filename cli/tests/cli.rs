@@ -196,7 +196,7 @@ fn bare_file_shorthand_passes_level() {
         "bare_level",
         &[("main.py", "x: int = 3\nif x > 0:\n    print('ok')\n")],
     );
-    let (_o0, err0, ok_lvl0) = run_spython_native(&["main.py", "--level", "0"], dir.path());
+    let (_o0, err0, ok_lvl0) = run_spython_native(&["--level", "0", "main.py"], dir.path());
     let (out, _err, ok_default) = run_spython_native(&["main.py"], dir.path());
     assert!(!ok_lvl0, "level 0 should reject `if`");
     assert!(err0.contains("forbidden-selection"), "stderr: {err0}");
@@ -413,6 +413,101 @@ fn the_wasmgc_backend_names_the_place_of_what_it_does_not_support() {
         err,
         "spython: main.py:2:17: the wasmgc backend does not support a := in a lambda or a generator expression\n"
     );
+}
+
+/// Every argument after the file goes to the program, also an option of
+/// spython, and `sys.argv[0]` is the path as written.
+#[test]
+fn the_wasmgc_backend_passes_the_arguments_after_the_file() {
+    let source = indoc! {"
+        import sys
+
+        print(sys.argv)
+    "};
+    let dir = new_dir_with("wasmgc_argv", &[("main.py", source)]);
+    for (args, argv) in [
+        (
+            ["run", "--backend", "wasmgc", "main.py", "a", "-l", "2", "é"].as_slice(),
+            "['main.py', 'a', '-l', '2', 'é']",
+        ),
+        (
+            ["--backend=wasmgc", "./main.py", "--help"].as_slice(),
+            "['./main.py', '--help']",
+        ),
+        (
+            ["--backend=wasmgc", "-l", "4", "--", "main.py", "--", "x"].as_slice(),
+            "['main.py', '--', 'x']",
+        ),
+        (["--backend=wasmgc", "main.py"].as_slice(), "['main.py']"),
+    ] {
+        let (out, err, success) = run_spython_native(args, dir.path());
+        assert!(success, "{args:?}: {err}");
+        assert_eq!(out, format!("{argv}\n"), "{args:?}");
+    }
+}
+
+/// The level comes before the file, and an option after the file is not
+/// the level.
+#[test]
+fn the_level_before_the_file_applies_and_after_it_goes_to_the_program() {
+    let source = indoc! {"
+        import sys
+
+        x: int = len(sys.argv)
+        if x > 0:
+            print(sys.argv[1:])
+    "};
+    let dir = new_dir_with("wasmgc_argv_level", &[("main.py", source)]);
+    let (_, err, success) =
+        run_spython_native(&["--backend=wasmgc", "-l", "0", "main.py"], dir.path());
+    assert!(!success);
+    assert!(err.contains("forbidden-selection"), "stderr: {err}");
+    let (out, err, success) =
+        run_spython_native(&["--backend=wasmgc", "main.py", "-l", "0"], dir.path());
+    assert!(success, "stderr: {err}");
+    assert_eq!(out, "['-l', '0']\n");
+}
+
+/// The program reads the standard input of spython.
+#[test]
+fn the_wasmgc_backend_passes_the_standard_input() {
+    let source = indoc! {"
+        import sys
+
+        text = sys.stdin.read()
+        sys.stdout.write(text.upper())
+        sys.stderr.write(str(len(text.split())) + '\\n')
+    "};
+    let dir = new_dir_with("wasmgc_stdin", &[("main.py", source)]);
+    let (out, err, success) = run_with_stdin(
+        spython()
+            .current_dir(dir.path())
+            .args(["--backend=wasmgc", "main.py"]),
+        "um dois\ntrês\n".as_bytes(),
+    );
+    assert!(success, "stderr: {err}");
+    assert_eq!(out, "UM DOIS\nTRÊS\n");
+    assert_eq!(err, "3\n");
+}
+
+/// The interpreter does not give the program its arguments, so it turns
+/// them down, where the program would not see them.
+#[test]
+fn the_rustpython_backend_turns_down_the_arguments_after_the_file() {
+    let dir = new_dir_with("rustpython_argv", &[("main.py", "print(1)\n")]);
+    for args in [
+        ["main.py", "a"].as_slice(),
+        ["run", "main.py", "--help"].as_slice(),
+    ] {
+        let (out, err, success) = run_spython_native(args, dir.path());
+        assert!(!success, "{args:?}");
+        assert_eq!(out, "", "{args:?}");
+        assert_eq!(
+            err,
+            "spython: the rustpython backend passes no arguments to the program; use --backend wasmgc\n",
+            "{args:?}"
+        );
+    }
 }
 
 #[test]

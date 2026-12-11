@@ -13,6 +13,7 @@ use engine::{
     Failed, Level, Loaded, Repl, Shell, SpythonError, Status, check, format, run, show_error,
 };
 use std::cell::{Cell, RefCell};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
@@ -139,6 +140,36 @@ fn cli() -> bpaf::OptionParser<Option<Command>> {
         .footer("Levels: 0=functions, 1=selection, 2=user types, 3=repetition, 4=classes, 5=full")
 }
 
+/// Splits the command line of a run at its file, and returns the part up to
+/// the file and the arguments of the program. Every argument after the file
+/// goes to the program, also one that starts with `-`, as in CPython. The
+/// parser would find an option anywhere in the line, so the cut comes
+/// before it. A line of another command, or with no file, stays whole.
+fn split_at_the_file(mut args: Vec<OsString>) -> (Vec<OsString>, Vec<OsString>) {
+    const COMMANDS: [&str; 5] = ["repl", "check", "test", "format", "help"];
+    const WITH_VALUE: [&str; 3] = ["-l", "--level", "--backend"];
+    let first = args.first().and_then(|arg| arg.to_str());
+    if first.is_some_and(|arg| COMMANDS.contains(&arg)) {
+        return (args, Vec::new());
+    }
+    let mut i = usize::from(first == Some("run"));
+    let file = loop {
+        match args.get(i).map(|arg| arg.to_str()) {
+            None => return (args, Vec::new()),
+            Some(Some("--")) => break i + 1,
+            Some(Some(option)) if WITH_VALUE.contains(&option) => i += 2,
+            Some(Some(option)) if option.starts_with('-') => i += 1,
+            Some(_) => break i,
+        }
+    };
+    let program = if file < args.len() {
+        args.split_off(file + 1)
+    } else {
+        Vec::new()
+    };
+    (args, program)
+}
+
 /// Print what `parser` answers to `args`, which ask it for its help.
 fn show_help<T>(parser: bpaf::OptionParser<T>, args: &[&str]) -> ExitCode {
     let Err(err) = parser.run_inner(bpaf::Args::from(args).set_name("spython")) else {
@@ -174,7 +205,8 @@ fn main() -> ExitCode {
     }
 
     // The name of the executable ends in .exe on Windows.
-    let command = match cli().run_inner(bpaf::Args::current_args().set_name("spython")) {
+    let (args, program_args) = split_at_the_file(std::env::args_os().skip(1).collect());
+    let command = match cli().run_inner(bpaf::Args::from(args.as_slice()).set_name("spython")) {
         Ok(cmd) => cmd,
         Err(err) => {
             err.print_message(80);
@@ -204,8 +236,12 @@ fn main() -> ExitCode {
             level,
             backend,
         } => match backend.as_str() {
+            "rustpython" if !program_args.is_empty() => Err(SpythonError::Other(
+                "the rustpython backend passes no arguments to the program; use --backend wasmgc"
+                    .into(),
+            )),
             "rustpython" => run::run_main(&file, level),
-            "wasmgc" => wasmgc::run(&file, level),
+            "wasmgc" => wasmgc::run(&file, level, &program_args),
             _ => Err(invalid_backend(&backend)),
         },
         Command::Check { file, level } => check::check_file(&file, level).map(drop),

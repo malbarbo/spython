@@ -1,6 +1,7 @@
 //! A run, or the doctests, of a file through the compiler to WasmGC, with
 //! the module run in the wasmtime on the `PATH`.
 
+use std::ffi::{OsStr, OsString};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -9,8 +10,9 @@ use engine::check::check_file_keeping_db;
 use engine::run::import_dir;
 use engine::{Backend, Level, SpythonError, read_file};
 
-/// Checks `file` at `level`, compiles it, and runs the module.
-pub fn run(file: &Path, level: Level) -> Result<(), SpythonError> {
+/// Checks `file` at `level`, compiles it, and runs the module with `args`
+/// after the path of `file` in `sys.argv`.
+pub fn run(file: &Path, level: Level, args: &[OsString]) -> Result<(), SpythonError> {
     let checked = check_file_keeping_db(file, level, Backend::WasmGc)?;
     let name = file.to_string_lossy();
     let main = compiler::MainFile {
@@ -20,7 +22,7 @@ pub fn run(file: &Path, level: Level) -> Result<(), SpythonError> {
     };
     let module = compiler::compile(&checked.db, main, compiler::Options::default())
         .map_err(|error| compile_error(&error))?;
-    if execute(&module)? {
+    if execute(&module, file.as_os_str(), args)? {
         Ok(())
     } else {
         Err(SpythonError::ProgramFailed)
@@ -77,7 +79,7 @@ pub fn test(files: &[PathBuf], level: Level, verbose: bool) -> Result<(), Spytho
             compiler::Options::default(),
         )
         .map_err(|error| compile_error(&error))?;
-        passed &= execute(&module)?;
+        passed &= execute(&module, file.as_os_str(), &[])?;
     }
     if passed {
         Ok(())
@@ -115,9 +117,14 @@ fn compile_error(error: &compiler::Error) -> SpythonError {
     }
 }
 
-/// Runs `module` in the wasmtime on the `PATH`. Returns `true` if the
-/// program ended with 0, `false` otherwise.
-fn execute(module: &compiler::Module) -> Result<bool, SpythonError> {
+/// Runs `module` in the wasmtime on the `PATH`, with `argv0` and `args` as
+/// the `sys.argv` of the program. Returns `true` if the program ended with
+/// 0, `false` otherwise.
+fn execute(
+    module: &compiler::Module,
+    argv0: &OsStr,
+    args: &[OsString],
+) -> Result<bool, SpythonError> {
     let mut wasm = tempfile::Builder::new()
         .prefix("spython-")
         .suffix(".wasm")
@@ -147,7 +154,10 @@ fn execute(module: &compiler::Module) -> Result<bool, SpythonError> {
             "--invoke",
             "_start",
         ])
+        .arg("--argv0")
+        .arg(argv0)
         .arg(wasm.path())
+        .args(args)
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
         .stderr(Stdio::piped())
