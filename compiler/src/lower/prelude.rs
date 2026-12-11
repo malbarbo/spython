@@ -10,6 +10,7 @@ use ty_python_semantic::types::lowering::{
     ClassId as CheckerClass, DefId, Shape, call_bindings, expr_shape, function_info,
 };
 
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use super::call::one_arg;
@@ -2690,16 +2691,64 @@ impl<'a, 'db> Lowering<'a, 'db> {
         });
         *self.scope.borrow_mut() = scope;
         self.define(func, false, self.mark_prelude_error(body)?);
-        // The lowering of the assignments loads the modules whose globals
-        // they read, so the module goes after them.
-        let mut loads = self.prelude_loads.borrow_mut();
-        let at = (loads.iter())
-            .position(|(other, _)| *other == place)
-            .expect("the load of the module");
-        let load = loads.remove(at);
-        loads.push(load);
         Ok(())
     }
+
+    /// The functions of [`Self::load_prelude_globals`], each after the
+    /// loads of the modules that its module imports from. A function of a
+    /// module reads the global of another module only through such an
+    /// import, so a load that calls a function of its module runs after
+    /// the globals of that function.
+    pub(super) fn ordered_prelude_loads(&self) -> Vec<FuncId> {
+        let loads = self.prelude_loads.take();
+        let mut ordered = Vec::with_capacity(loads.len());
+        let mut seen = HashSet::new();
+        for (place, _) in &loads {
+            self.order_load(*place, &loads, &mut seen, &mut ordered);
+        }
+        ordered
+    }
+
+    /// Pushes to `ordered` the loads of the modules that the module at
+    /// `place` imports from, and then its own load, once each.
+    fn order_load(
+        &self,
+        place: usize,
+        loads: &[(usize, FuncId)],
+        seen: &mut HashSet<usize>,
+        ordered: &mut Vec<FuncId>,
+    ) {
+        let Some((_, func)) = loads.iter().find(|(other, _)| *other == place) else {
+            return;
+        };
+        if !seen.insert(place) {
+            return;
+        }
+        let unit = self.prelude.get(place).expect("a module of the prelude");
+        for module in prelude_modules(unit.suite) {
+            let unit = self.prelude_unit(module);
+            if let Some(other) = unit
+                .and_then(|unit| (self.prelude.iter()).position(|other| std::ptr::eq(other, unit)))
+            {
+                self.order_load(other, loads, seen, ordered);
+            }
+        }
+        ordered.push(*func);
+    }
+}
+
+/// The modules of the prelude that `suite` imports from.
+fn prelude_modules(suite: &[ast::Stmt]) -> impl Iterator<Item = &str> {
+    suite.iter().filter_map(|stmt| {
+        let ast::Stmt::ImportFrom(import) = stmt else {
+            return None;
+        };
+        import
+            .module
+            .as_ref()?
+            .as_str()
+            .strip_prefix("__spython_prelude__.")
+    })
 }
 
 /// Returns `true` if `stmt` assigns a global of a module of the prelude,
