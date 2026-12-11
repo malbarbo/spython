@@ -260,6 +260,21 @@ def _expand(template: list[str | int], match: Match[str]) -> str:
     return "".join(parts)
 
 
+def _search_next(state: State) -> bool:
+    """The search of a loop of `sre.c`, from the end of the last match. Returns `True` if it
+    found a match, `False` otherwise."""
+    reset(state)
+    state.ptr = state.start
+    return search_state(state)
+
+
+def _advance(state: State) -> None:
+    """Starts the next search at the end of the match. After an empty match, the next match has
+    to move past this position."""
+    state.must_advance = state.ptr == state.start
+    state.start = state.ptr
+
+
 def _compiled(pattern: str, flags: int) -> Compiled:
     """The code of `pattern`. The traceback of CPython has the frames of `_parser.py` and
     `_compiler.py`, so their error stops the program when nothing catches it."""
@@ -361,17 +376,14 @@ class Pattern[T: str = str]:
         state = State(self._code, groups + 1, string, pos, endpos)
         found: list[str] = []
         while state.start <= state.end:
-            reset(state)
-            state.ptr = state.start
-            if not search_state(state):
+            if not _search_next(state):
                 break
             spanned = spans(state, groups)
             # A group without a match gives an empty `str`.
             found.append(
                 string[max(spanned[2 * groups], 0) : max(spanned[2 * groups + 1], 0)]
             )
-            state.must_advance = state.ptr == state.start
-            state.start = state.ptr
+            _advance(state)
         return found
 
     def finditer(
@@ -391,9 +403,7 @@ class Pattern[T: str = str]:
         n = 0
         last = state.start
         while maxsplit == 0 or n < maxsplit:
-            reset(state)
-            state.ptr = state.start
-            if not search_state(state):
+            if not _search_next(state):
                 break
             parts.append(string[last : state.start])
             spanned = spans(state, groups)
@@ -403,9 +413,8 @@ class Pattern[T: str = str]:
                     None if start == -1 else string[start : spanned[2 * i + 1]]
                 )
             n += 1
-            state.must_advance = state.ptr == state.start
             last = state.ptr
-            state.start = state.ptr
+            _advance(state)
         parts.append(string[last : state.endpos])
         return parts
 
@@ -437,9 +446,7 @@ class Pattern[T: str = str]:
         n = 0
         last = 0
         while count == 0 or n < count:
-            reset(state)
-            state.ptr = state.start
-            if not search_state(state):
+            if not _search_next(state):
                 break
             parts.append(string[last : state.start])
             found = Match(self, string, state)
@@ -449,8 +456,7 @@ class Pattern[T: str = str]:
                 parts.append(repl(found))
             last = state.ptr
             n += 1
-            state.must_advance = state.ptr == state.start
-            state.start = state.ptr
+            _advance(state)
         parts.append(string[last : state.endpos])
         return "".join(parts), n
 
@@ -688,12 +694,9 @@ class _Matches[T: str = str](Iter[Match[T]]):
         state = self._state
         if self._done:
             return False, unset()
-        reset(state)
-        state.ptr = state.start
-        if not search_state(state):
+        if not _search_next(state):
             self._done = True
             return False, unset()
         found = Match(self._pattern, state.string, state)
-        state.must_advance = state.ptr == state.start
-        state.start = state.ptr
+        _advance(state)
         return True, found
