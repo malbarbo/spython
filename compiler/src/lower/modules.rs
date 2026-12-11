@@ -135,17 +135,15 @@ pub(super) fn sources<'db>(
     Ok(found)
 }
 
-/// Returns `true` if a statement of `loaded`, in a function or a class too,
-/// imports the module `name` itself or a name from it, `false` otherwise.
-pub(super) fn imports_module(loaded: &Loaded, name: &str) -> bool {
-    imports_in(loaded.module.suite())
-        .into_iter()
-        .any(|(alias, from)| match from {
-            Some(from) => {
-                from_module(&loaded.model, from).is_some_and(|module| module.as_str() == name)
-            }
-            None => alias.name.as_str() == name,
+/// The modules that the statements of `loaded` import, in the functions and
+/// the classes too, as the module itself or as the module of a name.
+pub(super) fn modules_imported_by(loaded: &Loaded) -> Vec<String> {
+    (imports_in(loaded.module.suite()).into_iter())
+        .filter_map(|(alias, from)| match from {
+            Some(from) => from_module(&loaded.model, from).map(|module| module.as_str().to_owned()),
+            None => Some(alias.name.as_str().to_owned()),
         })
+        .collect()
 }
 
 /// Returns `true` if a file of the program has the module `name`, which an

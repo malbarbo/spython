@@ -106,12 +106,12 @@ fn lower_program(
         None => MAIN,
     };
     let sources = modules::sources(db, &main, path, dir)?;
+    let names: HashSet<String> = std::iter::once(&main)
+        .chain(sources.iter().map(|source| &source.loaded))
+        .flat_map(modules::modules_imported_by)
+        .collect();
     let imported: Vec<&str> = (prelude::LIBRARIES.iter().copied())
-        .filter(|&library| {
-            std::iter::once(&main)
-                .chain(sources.iter().map(|source| &source.loaded))
-                .any(|loaded| modules::imports_module(loaded, library))
-        })
+        .filter(|&library| names.contains(library))
         .collect();
     let prelude = prelude::load(db, file, &imported);
     let mut units = vec![Unit::new(&main, path, Module::Program(name))];
