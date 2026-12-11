@@ -43,7 +43,7 @@ from __spython_prelude__.re_parser import parse_template
 class RegexFlag(IntFlag):
     """The flags of a pattern, with the values of `SRE_FLAG_*` as literals, the values that the
     compiler takes for a member. The class of CPython also has `__str__ = object.__str__` and
-    `_numeric_repr_ = hex`, which the compiler reads from `global_enum`: a member has the `repr`
+    `_numeric_repr_ = hex`, which the compiler reads from `global_enum`. A member has the `repr`
     `re.IGNORECASE`, a `str` that is its `repr`, and a pseudo-member writes in hex the bits of no
     member."""
 

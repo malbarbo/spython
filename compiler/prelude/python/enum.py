@@ -317,7 +317,8 @@ def global_flag_repr(module: str, name: str, member: str | None, value: int) -> 
 
 def global_flag_format(text: str, value: int, spec: str, name: str) -> str:
     """`int.__format__` of a member of the `IntFlag` `name` with `global_enum`, whose `str` is
-    `text`, its `repr`: the `str` for an empty `spec`, and the format of `value` otherwise."""
+    `text`, its `repr`. An empty `spec` gives the `str`, and any other gives the format of
+    `value`."""
     if len(spec) == 0:
         return text
     return format_int_of(value, spec, name)
