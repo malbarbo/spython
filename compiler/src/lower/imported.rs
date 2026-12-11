@@ -118,18 +118,23 @@ impl Lowering<'_, '_> {
     }
 
     /// The value of the global `member` of the module `re` of the prelude,
-    /// or of its class `RegexFlag`, which `expr` reads after `read`.
+    /// or of one of its classes, which `expr` reads after `read`.
     pub(super) fn re_global(
         &self,
         expr: &ast::Expr,
         read: ast::ExprRef,
         member: &str,
     ) -> Result<Expr, Error> {
+        // A class of `re` other than `RegexFlag` is a class of C in CPython,
+        // and `type(x)` gives its object by the name that `type_name` of the
+        // class says. `error` is `PatternError`.
         if let Some(Shape::Class(class)) = expr_shape(self.model(), expr) {
             let id = self.classes.borrow().ids.get(&class).copied();
-            if let Some(id) = id {
-                return self.after_member(read, self.enum_value(id, self.site(expr.range())));
-            }
+            let value = match id {
+                Some(id) => self.enum_value(id, self.site(expr.range())),
+                None => self.builtin_object(&format!("re.{}", class.name)),
+            };
+            return self.after_member(read, value);
         }
         let unit = self.prelude_unit("re").expect("the re of the prelude");
         let Some((var, rep)) = self.in_unit(unit, || self.prelude_global(member))? else {

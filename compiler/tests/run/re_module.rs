@@ -144,6 +144,29 @@ fn a_flag_of_re_is_an_int_and_a_member() {
     );
 }
 
+/// `re.error` is `re.PatternError`, the class that `type` gives for the
+/// error. `Pattern` and `Match` are classes of C in CPython.
+#[test]
+fn re_error_is_the_class_of_the_error() {
+    same_as_cpython(
+        "re_error_class",
+        indoc! {r#"
+            import re
+            from re import error
+
+            try:
+                re.compile('(')
+            except re.error as e:
+                print(type(e) is re.error, type(e) is error, type(e), re.error, re.PatternError)
+            try:
+                re.compile('[')
+            except (ValueError, error) as e:
+                print('caught', e)
+            print(re.Pattern, re.Match, type(re.compile('a')) is re.Pattern)
+        "#},
+    );
+}
+
 #[test]
 fn a_caught_error_of_a_pattern_has_the_text_of_cpython() {
     same_as_cpython(

@@ -326,7 +326,14 @@ impl<'a> Lowering<'a, '_> {
                         .or_else(|| self.prelude_copy_of(&id))
                         .filter(|target| self.is_program_exception(*target))
                         .ok_or_else(refused)?;
-                    reads.extend(self.name_check(Binding::Class(target), class)?);
+                    match self.library_member(class) {
+                        // `re.error`, a class of a module of the prelude.
+                        Some((read, ..)) => match self.after_member(read, Expr::None)? {
+                            Expr::None => {}
+                            read => reads.push(Stmt::Expr(read)),
+                        },
+                        None => reads.extend(self.name_check(Binding::Class(target), class)?),
+                    }
                     target
                 }
             };
