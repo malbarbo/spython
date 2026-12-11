@@ -342,7 +342,7 @@ class Pattern[T: str = str]:
         self, string: str, pos: int = 0, endpos: int = 1073741823
     ) -> Match[T] | None:
         """Matches zero or more characters at the beginning of the string."""
-        state = State(self._code, self._groups + 1, string, pos, endpos)
+        state = self._state(string, pos, endpos)
         if not match_state(state):
             return None
         return Match(self, string, state)
@@ -351,7 +351,7 @@ class Pattern[T: str = str]:
         self, string: str, pos: int = 0, endpos: int = 1073741823
     ) -> Match[T] | None:
         """Matches against all of the string."""
-        state = State(self._code, self._groups + 1, string, pos, endpos)
+        state = self._state(string, pos, endpos)
         state.match_all = True
         if not match_state(state):
             return None
@@ -362,7 +362,7 @@ class Pattern[T: str = str]:
     ) -> Match[T] | None:
         """Scan through string looking for a match, and return a corresponding match object
         instance. Return None if no position in the string matches."""
-        state = State(self._code, self._groups + 1, string, pos, endpos)
+        state = self._state(string, pos, endpos)
         if not search_state(state):
             return None
         return Match(self, string, state)
@@ -373,7 +373,7 @@ class Pattern[T: str = str]:
         groups = self._groups
         if groups > 1:
             stop("the findall of a pattern with more than one group")
-        state = State(self._code, groups + 1, string, pos, endpos)
+        state = self._state(string, pos, endpos)
         found: list[str] = []
         while state.start <= state.end:
             if not _search_next(state):
@@ -391,14 +391,14 @@ class Pattern[T: str = str]:
     ) -> Iterator[Match[T]]:
         """Return an iterator over all non-overlapping matches for the RE pattern in string. For
         each match, the iterator returns a match object."""
-        return _Matches(self, State(self._code, self._groups + 1, string, pos, endpos))
+        return _Matches(self, self._state(string, pos, endpos))
 
     def split(self, string: str, maxsplit: int = 0) -> list[str | None]:
         """Split string by the occurrences of pattern."""
         if maxsplit < 0:
             return [string]
         groups = self._groups
-        state = State(self._code, groups + 1, string, 0, 1073741823)
+        state = self._state(string, 0, 1073741823)
         parts: list[str | None] = []
         n = 0
         last = state.start
@@ -440,8 +440,7 @@ class Pattern[T: str = str]:
         template: list[str | int] = []
         if isinstance(repl, str):
             template = [repl] if "\\" not in repl else _compile_template(self, repl)
-        groups = self._groups
-        state = State(self._code, groups + 1, string, 0, 1073741823)
+        state = self._state(string, 0, 1073741823)
         parts: list[str] = []
         n = 0
         last = 0
@@ -459,6 +458,9 @@ class Pattern[T: str = str]:
             _advance(state)
         parts.append(string[last : state.endpos])
         return "".join(parts), n
+
+    def _state(self, string: str, pos: int, endpos: int) -> State:
+        return State(self._code, self._groups + 1, string, pos, endpos)
 
     def __copy__(self) -> Pattern[T]:
         return self
