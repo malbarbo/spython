@@ -61,6 +61,7 @@ mod set;
 mod special;
 mod stop_iteration;
 mod str;
+mod sys_module;
 mod system_exit;
 mod try_except;
 mod tuple;
@@ -160,7 +161,13 @@ fn path(name: &str, extension: &str) -> PathBuf {
 /// the traceback of [`compiler::Module::recursion_error`]. Both exit with
 /// 1, as the CLI does.
 fn wasmtime(name: &str, module: &compiler::Module, heap: Option<u32>) -> Output {
-    let mut output = output_within_limit(wasmtime_command(name, module, heap));
+    wasmtime_output(module, wasmtime_command(name, module, heap))
+}
+
+/// The output of `command`, which runs `module` in wasmtime, as
+/// [`wasmtime`] says.
+fn wasmtime_output(module: &compiler::Module, command: Command) -> Output {
+    let mut output = output_within_limit(command);
     let stderr = String::from_utf8_lossy(&output.stderr);
     if let Some(traceback) = module
         .memory_error(&stderr)
@@ -181,13 +188,14 @@ fn exit_status_1() -> ExitStatus {
     status
 }
 
-/// The command that runs `module` in wasmtime, as [`wasmtime`] says.
+/// The command that runs `module` in wasmtime, as [`wasmtime`] says. The
+/// first argument of the program is the path of its source, as in CPython.
 /// The `copying` collector, the default of wasmtime 48, makes some programs
 /// give a wrong result. Cranelift takes many seconds to optimize a large
 /// function with the code of `drc`.
 fn wasmtime_command(name: &str, module: &compiler::Module, heap: Option<u32>) -> Command {
-    let path = path(name, "wasm");
-    std::fs::write(&path, &module.bytes).expect("the module written to disk");
+    let wasm = path(name, "wasm");
+    std::fs::write(&wasm, &module.bytes).expect("the module written to disk");
     let wasmtime = std::env::var("WASMTIME").unwrap_or_else(|_| "wasmtime".to_owned());
     let mut command = Command::new(wasmtime);
     command
@@ -202,7 +210,9 @@ fn wasmtime_command(name: &str, module: &compiler::Module, heap: Option<u32>) ->
             "-D",
             "max-backtrace=2000",
         ])
-        .args(["--invoke", "_start"]);
+        .args(["--invoke", "_start"])
+        .arg("--argv0")
+        .arg(path(name, "py"));
     if let Some(heap) = heap {
         command.args([
             "-O",
@@ -211,7 +221,7 @@ fn wasmtime_command(name: &str, module: &compiler::Module, heap: Option<u32>) ->
             ),
         ]);
     }
-    command.arg(&path);
+    command.arg(&wasm);
     command
 }
 
@@ -463,9 +473,38 @@ fn run_file(name: &str, file: &Path) -> Output {
 
 /// Runs `module` in wasmtime and in deno, as [`run`] says.
 fn run_module(name: &str, module: &compiler::Module) -> Output {
-    let output = wasmtime(name, module, None);
-    assert_eq!(deno(name), output, "deno and wasmtime");
+    run_module_with(name, module, Input::default())
+}
+
+/// What a program gets when it runs, besides its source.
+#[derive(Clone, Copy, Default)]
+struct Input<'a> {
+    /// The arguments after the path of the program.
+    args: &'a [&'a str],
+}
+
+/// [`run_module`] with `input`.
+fn run_module_with(name: &str, module: &compiler::Module, input: Input) -> Output {
+    let mut command = wasmtime_command(name, module, None);
+    command.args(input.args);
+    let output = wasmtime_output(module, command);
+    let mut command = deno_command(name);
+    command.args(input.args);
+    assert_eq!(output_within_limit(command), output, "deno and wasmtime");
     output
+}
+
+/// Asserts that `source`, the file of the test `name`, which the checker
+/// reads with the library of the wasmgc backend, prints with `input` what
+/// CPython prints, and exits as CPython exits.
+fn same_as_cpython_with(name: &str, source: &str, input: Input) {
+    let file = path(name, "py");
+    std::fs::write(&file, source).expect("the program written to disk");
+    let module = compile_file(&file).expect("the program to compile");
+    let ours = run_module_with(name, &module, input);
+    let mut command = python_command(&file);
+    command.args(input.args);
+    assert_same(&ours, &python_output(command));
 }
 
 /// Runs the module of the test `name`, which [`wasmtime`] wrote, in the
@@ -475,7 +514,8 @@ fn deno(name: &str) -> Output {
 }
 
 /// The command that runs the module of the test `name` in deno, as
-/// [`deno`] says.
+/// [`deno`] says, with the path of the source as the first argument of the
+/// program.
 fn deno_command(name: &str) -> Command {
     let deno = std::env::var("DENO").unwrap_or_else(|_| "deno".to_owned());
     let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/wasi.ts");
@@ -483,7 +523,8 @@ fn deno_command(name: &str) -> Command {
     command
         .args(["run", "--quiet", "--allow-read"])
         .arg(runner)
-        .arg(path(name, "wasm"));
+        .arg(path(name, "wasm"))
+        .arg(path(name, "py"));
     command
 }
 

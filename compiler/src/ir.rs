@@ -46,6 +46,16 @@ pub(crate) struct Program {
     /// The class of the generators, when the program has a function with
     /// `yield`.
     pub generator: Option<GeneratorClass>,
+    /// What the program asks of WASI besides its output.
+    pub wasi: Wasi,
+}
+
+/// What a program asks of WASI besides its output, so that the module
+/// imports only the functions that it calls.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Wasi {
+    /// Whether the program reads its arguments.
+    pub args: bool,
 }
 
 /// The class `Generator` of `iterators.py`, with the indices of the fields
@@ -1101,6 +1111,15 @@ pub(crate) enum Expr {
     },
     /// The length of an array, as an `int`.
     ArrayLen(Box<Expr>),
+    /// The number of arguments of the program, as an `int`, with the path
+    /// of the program first.
+    ArgCount,
+    /// A new array of the type with the UTF-8 bytes of the argument of the
+    /// program at an `int` index, which is below [`Expr::ArgCount`].
+    ArgBytes {
+        array: ArrayId,
+        index: Box<Expr>,
+    },
     /// A new array of the type with an `int` number of items, each the
     /// default of its rep. The site is where the program runs out of
     /// memory for the array.
@@ -1913,6 +1932,7 @@ impl Expr {
             | Expr::DecimalValue(_)
             | Expr::MachineInt { .. }
             | Expr::ArrayLen(_)
+            | Expr::ArgCount
             | Expr::Len { .. } => Rep::Int,
             Expr::Float(_)
             | Expr::IntAsFloat(_)
@@ -1986,7 +2006,9 @@ impl Expr {
             | Expr::AsExact { class, .. }
             | Expr::Target(class)
             | Expr::Generator(class) => Rep::Object(*class),
-            Expr::Array { array, .. } | Expr::ArrayNew { array, .. } => Rep::Array(*array),
+            Expr::Array { array, .. }
+            | Expr::ArrayNew { array, .. }
+            | Expr::ArgBytes { array, .. } => Rep::Array(*array),
             Expr::Closure { ty, .. } => Rep::Func(*ty),
             Expr::ChainLeft(rep) | Expr::ChainRight(rep) | Expr::LogicLeft(rep) => *rep,
             Expr::Logic { value, .. } => value.rep(),
@@ -2216,6 +2238,7 @@ impl Expr {
             | Expr::Member { .. }
             | Expr::Captured
             | Expr::CapturedException
+            | Expr::ArgCount
             | Expr::MachineConst { .. }
             | Expr::Unset(_)
             | Expr::LogicLeft(_)
@@ -2262,6 +2285,7 @@ impl Expr {
             | Expr::StrNew { len: value, .. }
             | Expr::ArrayLen(value)
             | Expr::ArrayNew { len: value, .. }
+            | Expr::ArgBytes { index: value, .. }
             | Expr::DecimalValue(value)
             | Expr::ParseFloat(value)
             | Expr::Hash(value)

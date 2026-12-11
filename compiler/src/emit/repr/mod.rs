@@ -8,7 +8,7 @@ mod uniform;
 
 use std::collections::HashMap;
 
-use wasm_encoder::{BlockType, ConstExpr, HeapType, StorageType, ValType};
+use wasm_encoder::{BlockType, ConstExpr, HeapType, MemArg, MemArgTarget, StorageType, ValType};
 
 use super::dispatch;
 use super::layout::Layout;
@@ -2141,6 +2141,64 @@ impl Reprs {
         self.int.as_i32(f);
         f.ins()
             .array_new_default(self.array.array_type(array_index(rep)));
+    }
+
+    /// Pushes the number of arguments of the program, as an `int`, which
+    /// the function `count` of the host gives.
+    pub fn arg_count(&self, f: &mut FuncState, count: FuncIdx) {
+        f.ins().call(count);
+        self.int.small_as_int(f);
+    }
+
+    /// Pops an `int` index and pushes a new array of the type `rep`, of
+    /// `i32` items, with one byte of the argument at the index in each
+    /// item, from the address and the length that `bytes` gives.
+    pub fn arg_bytes(&self, f: &mut FuncState, bytes: FuncIdx, rep: Rep) {
+        self.int.as_i32(f);
+        f.ins().call(bytes);
+        let ty = self.array.array_type(array_index(rep));
+        let (address, len, array, i) = (
+            f.temp(ValType::I32),
+            f.temp(ValType::I32),
+            f.temp(ty.ref_to(true)),
+            f.temp(ValType::I32),
+        );
+        f.ins()
+            .local_set(len)
+            .local_set(address)
+            .local_get(len)
+            .array_new_default(ty)
+            .local_set(array)
+            .i32_const(0)
+            .local_set(i);
+        let done = f.block(BlockType::Empty);
+        let again = f.loop_(BlockType::Empty);
+        f.ins().local_get(i).local_get(len).i32_ge_u();
+        f.br_if(done);
+        f.ins()
+            .local_get(array)
+            .local_get(i)
+            .local_get(address)
+            .local_get(i)
+            .i32_add()
+            .i32_load8_u(MemArg {
+                offset: 0,
+                align: 0,
+                target: MemArgTarget::Memory(0),
+                ordering: None,
+            })
+            .array_set(ty)
+            .local_get(i)
+            .i32_const(1)
+            .i32_add()
+            .local_set(i);
+        f.br(again);
+        f.end();
+        f.end();
+        f.ins().local_get(array).ref_as_non_null();
+        for local in [address, len, array, i] {
+            f.free(local);
+        }
     }
 
     /// Pops an array of `rep`, an `int` start and an `int` count, and drops

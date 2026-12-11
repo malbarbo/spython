@@ -1,5 +1,6 @@
 //! What the module asks of the WASI host: the standard output and the
-//! standard error, written through buffers in linear memory, and the exit.
+//! standard error, written through buffers in linear memory, the arguments
+//! of the program, and the exit.
 //!
 //! The standard output keeps the two buffers of CPython 3.13, so a write
 //! that fails raises at the same `print` as in CPython. The `TextIOWrapper`
@@ -10,6 +11,7 @@
 use wasm_encoder::{BlockType, ConstExpr, MemArg, MemArgTarget, ValType};
 
 use crate::emit::module::{FuncIdx, FuncState, GlobalIdx, LocalIdx, ModuleState, free_memory};
+use crate::ir::Wasi;
 
 // The places below are offsets in the area of the host, which starts at
 // `free_memory()`. `at` gives their address.
@@ -20,6 +22,9 @@ const IOVEC: i32 = 0;
 const NWRITTEN: i32 = 8;
 /// Where `fd_fdstat_get` stores the 24 bytes of its answer, aligned to 8.
 const FDSTAT: i32 = 16;
+/// Where `args_sizes_get` stores the number of arguments, and the number
+/// of their bytes after it.
+const ARGS_SIZES: i32 = 40;
 /// The buffer of the `BufferedWriter`, which holds at most a block.
 const BUFFERED: i32 = 64;
 /// Bytes that the host never touches, where the module and a builtin pass
@@ -86,6 +91,19 @@ pub(crate) struct Host {
     /// `(func (param i32))`, which flushes the standard error and ends the
     /// program with the exit code.
     pub exit: FuncIdx,
+    /// The functions of the arguments, when the program reads them.
+    pub args: Option<Args>,
+}
+
+/// The functions that give the arguments of the program.
+#[derive(Clone, Copy)]
+pub(crate) struct Args {
+    /// `(func (result i32))`, which gives the number of arguments.
+    pub count: FuncIdx,
+    /// `(func (param $index i32) (result i32 i32))`, which gives the
+    /// address and the length of the bytes of the argument at the index.
+    /// The bytes are in the free memory, where the next use of it writes.
+    pub bytes: FuncIdx,
 }
 
 /// How a program sends what it writes to the standard output to a buffer.
@@ -137,8 +155,8 @@ struct Funcs {
 
 impl Host {
     /// The host of a module, which captures its output when `capture` is
-    /// `true`.
-    pub fn new(m: &mut ModuleState, capture: bool) -> Self {
+    /// `true`, and imports what `wasi` asks for.
+    pub fn new(m: &mut ModuleState, capture: bool, wasi: Wasi) -> Self {
         let fd_write_ty = m.func_type(
             &[ValType::I32, ValType::I32, ValType::I32, ValType::I32],
             &[ValType::I32],
@@ -148,6 +166,12 @@ impl Host {
         let fd_fdstat_get = m.import_func("wasi_snapshot_preview1", "fd_fdstat_get", fdstat_ty);
         let proc_exit_ty = m.func_type(&[ValType::I32], &[]);
         let proc_exit = m.import_func("wasi_snapshot_preview1", "proc_exit", proc_exit_ty);
+        let args_imports = wasi.args.then(|| {
+            let ty = m.func_type(&[ValType::I32, ValType::I32], &[ValType::I32]);
+            let sizes_get = m.import_func("wasi_snapshot_preview1", "args_sizes_get", ty);
+            let get = m.import_func("wasi_snapshot_preview1", "args_get", ty);
+            (sizes_get, get)
+        });
         // WASI reads the buffers from the memory the module exports by this name.
         m.memory("memory", at(STDERR_BUFFER_END));
         let capture = capture.then(|| {
@@ -199,6 +223,10 @@ impl Host {
             to_stdout: add_to_stdout(m, &s, &funcs),
             capture,
             exit: add_exit(m, &funcs, proc_exit),
+            args: args_imports.map(|(sizes_get, get)| Args {
+                count: add_arg_count(m, sizes_get),
+                bytes: add_arg_bytes(m, sizes_get, get),
+            }),
         }
     }
 }
@@ -776,6 +804,76 @@ fn add_to_stdout(m: &mut ModuleState, s: &State, funcs: &Funcs) -> FuncIdx {
         .call(funcs.flush_stderr)
         .i32_const(0)
         .global_set(s.to_stderr);
+    m.add_func(ty, f.finish())
+}
+
+/// Asks WASI for the sizes of the arguments, at `ARGS_SIZES`.
+fn args_sizes(f: &mut FuncState, sizes_get: FuncIdx) {
+    f.ins()
+        .i32_const(at(ARGS_SIZES))
+        .i32_const(at(ARGS_SIZES) + 4)
+        .call(sizes_get)
+        .drop();
+}
+
+fn add_arg_count(m: &mut ModuleState, sizes_get: FuncIdx) -> FuncIdx {
+    let ty = m.func_type(&[], &[ValType::I32]);
+    let mut f = FuncState::new(0);
+    args_sizes(&mut f, sizes_get);
+    f.ins().i32_const(0).i32_load(mem(at(ARGS_SIZES), 2));
+    m.add_func(ty, f.finish())
+}
+
+/// The function of [`Args::bytes`]. WASI writes the address of each
+/// argument at the free memory, and the bytes of the arguments after the
+/// addresses, each one with a 0 at the end.
+fn add_arg_bytes(m: &mut ModuleState, sizes_get: FuncIdx, get: FuncIdx) -> FuncIdx {
+    let ty = m.func_type(&[ValType::I32], &[ValType::I32, ValType::I32]);
+    let mut f = FuncState::new(1);
+    let index = f.param(0);
+    let (addresses, start, end) = (
+        f.local(ValType::I32),
+        f.local(ValType::I32),
+        f.local(ValType::I32),
+    );
+    let free = at(STDERR_BUFFER_END);
+    args_sizes(&mut f, sizes_get);
+    f.ins()
+        .i32_const(0)
+        .i32_load(mem(at(ARGS_SIZES), 2))
+        .i32_const(2)
+        .i32_shl()
+        .local_tee(addresses)
+        .i32_const(0)
+        .i32_load(mem(at(ARGS_SIZES) + 4, 2))
+        .i32_add();
+    reserve(&mut f, free);
+    f.ins()
+        .i32_const(free)
+        .i32_const(free)
+        .local_get(addresses)
+        .i32_add()
+        .call(get)
+        .drop()
+        .local_get(index)
+        .i32_const(2)
+        .i32_shl()
+        .i32_load(mem(free, 2))
+        .local_tee(start)
+        .local_set(end);
+    let done = f.block(BlockType::Empty);
+    let again = f.loop_(BlockType::Empty);
+    f.ins().local_get(end).i32_load8_u(mem(0, 0)).i32_eqz();
+    f.br_if(done);
+    f.ins().local_get(end).i32_const(1).i32_add().local_set(end);
+    f.br(again);
+    f.end();
+    f.end();
+    f.ins()
+        .local_get(start)
+        .local_get(end)
+        .local_get(start)
+        .i32_sub();
     m.add_func(ty, f.finish())
 }
 

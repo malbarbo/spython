@@ -27,7 +27,7 @@ use runtime::host::Host;
 /// The bytes of the module, with the place of the code of each site.
 pub(crate) fn emit(program: &Program) -> (Vec<u8>, CodeMap) {
     let mut m = ModuleState::new();
-    let host = Host::new(&mut m, program.tests.is_some());
+    let host = Host::new(&mut m, program.tests.is_some(), program.wasi);
     // The struct of the values of each function that captures variables,
     // and the rep of each cell.
     let mut closures: Vec<(FuncTypeId, &[Capture], ValueKind)> = Vec::new();
@@ -2180,6 +2180,15 @@ impl<'a> Emitter<'a> {
             Expr::ArrayLen(array) => {
                 self.expr(f, array);
                 self.reprs.array_len(f);
+            }
+            Expr::ArgCount => {
+                let args = self.host.args.expect("the arguments in the host");
+                self.reprs.arg_count(f, args.count);
+            }
+            Expr::ArgBytes { array, index } => {
+                let args = self.host.args.expect("the arguments in the host");
+                self.expr(f, index);
+                self.reprs.arg_bytes(f, args.bytes, Rep::Array(*array));
             }
             Expr::ArrayNew { array, len, site } => {
                 self.expr(f, len);

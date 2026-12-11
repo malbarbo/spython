@@ -1,5 +1,7 @@
 // Runs the compiled module that the first argument names, as `wasmtime run`
-// does. The module imports `fd_write` and `proc_exit` from WASI.
+// does. The second argument is the first argument of the program, as
+// `--argv0` of wasmtime, and the program gets the rest after it. The module
+// imports `fd_write`, `fd_fdstat_get`, `proc_exit` and `args_get` from WASI.
 
 const STDOUT = 1;
 const STDERR = 2;
@@ -15,6 +17,11 @@ class Exit {
 }
 
 let memory: WebAssembly.Memory;
+
+/** The arguments of the program, each one in UTF-8 with a 0 at the end. */
+const args = Deno.args.slice(1).map((arg) =>
+  new TextEncoder().encode(arg + "\0")
+);
 
 const wasi = {
   fd_write(fd: number, iovs: number, count: number, written: number): number {
@@ -61,6 +68,25 @@ const wasi = {
         stat,
         WASI_FILETYPE_CHARACTER_DEVICE,
       );
+    }
+    return WASI_ESUCCESS;
+  },
+  args_sizes_get(count: number, size: number): number {
+    const view = new DataView(memory.buffer);
+    view.setUint32(count, args.length, true);
+    view.setUint32(
+      size,
+      args.reduce((total, arg) => total + arg.length, 0),
+      true,
+    );
+    return WASI_ESUCCESS;
+  },
+  args_get(addresses: number, buffer: number): number {
+    const view = new DataView(memory.buffer);
+    for (const [i, arg] of args.entries()) {
+      view.setUint32(addresses + 4 * i, buffer, true);
+      new Uint8Array(memory.buffer, buffer, arg.length).set(arg);
+      buffer += arg.length;
     }
     return WASI_ESUCCESS;
   },

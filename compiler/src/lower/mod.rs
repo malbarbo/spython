@@ -65,7 +65,7 @@ use crate::cpython::traceback::{self, FileLines};
 use crate::ir::{
     ArrayId, ArrayType, Binding, Capture, CellStart, ClassId, Expr, Func, FuncId, FuncType,
     FuncTypeId, Identity, Import, ImportId, ModuleId, Place, Program, Raising, Rep, Site,
-    SiteFrame, Stmt, ValueKind, Var, VarId,
+    SiteFrame, Stmt, ValueKind, Var, VarId, Wasi,
 };
 use crate::{Docstring, Error, MainFile, Options, Unsupported};
 use capture::Captures;
@@ -106,10 +106,14 @@ fn lower_program(
         None => MAIN,
     };
     let sources = modules::sources(db, &main, path, dir)?;
-    let re = std::iter::once(&main)
-        .chain(sources.iter().map(|source| &source.loaded))
-        .any(|loaded| modules::imports_module(loaded, "re"));
-    let prelude = prelude::load(db, file, re);
+    let imported: Vec<&str> = (prelude::LIBRARIES.iter().copied())
+        .filter(|&library| {
+            std::iter::once(&main)
+                .chain(sources.iter().map(|source| &source.loaded))
+                .any(|loaded| modules::imports_module(loaded, library))
+        })
+        .collect();
+    let prelude = prelude::load(db, file, &imported);
     let mut units = vec![Unit::new(&main, path, Module::Program(name))];
     units.extend((sources.iter()).map(|source| {
         let module = Module::Program(&source.name);
@@ -193,6 +197,7 @@ fn lower_program(
         uniform_repr: Cell::new(false),
         chained: Cell::new(false),
         context_written: Cell::new(false),
+        wasi: Cell::default(),
         hint_call: Cell::new(None),
         suggestions: RefCell::default(),
         module_hints: RefCell::default(),
@@ -320,6 +325,7 @@ fn lower_program(
             ..raising
         },
         generator,
+        wasi: lowering.wasi.get(),
     })
 }
 
@@ -753,6 +759,9 @@ struct Lowering<'a, 'db> {
     /// Whether the program writes the context of an exception, which
     /// [`Raising::context_written`] tells the emitter.
     context_written: Cell<bool>,
+    /// What [`Program::wasi`] tells the emitter. The lowering of an
+    /// intrinsic sets it, so it has only the calls that the module makes.
+    wasi: Cell<Wasi>,
     /// What [`Raising::hint`] tells the emitter.
     hint_call: Cell<Option<(FuncTypeId, FuncId)>>,
     /// The function of each hint that captures nothing.

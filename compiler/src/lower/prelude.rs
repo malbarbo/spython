@@ -26,6 +26,7 @@ use crate::Error;
 use crate::cpython::{Class, names};
 use crate::ir::{
     ArrayId, Binding, Case, ClassId, CodePointSet, Expr, FuncId, MachineOp, Rep, Site, Stmt, VarId,
+    Wasi,
 };
 
 /// A method of a list, a `dict`, a `set` or a view of a `dict` whose calls
@@ -39,16 +40,25 @@ enum Special {
     SetIterable,
 }
 
+/// The modules of the library whose code is in modules of the prelude of
+/// their own, which the prelude has only for a program that imports them.
+pub(super) const LIBRARIES: [&str; 2] = ["re", "sys"];
+
 /// Each module of the prelude that the database of `file` has, by name. The
-/// modules of `re` come only when `re` is true, because a program that does
-/// not import `re` never calls them.
-pub(super) fn load(db: &dyn Db, file: File, re: bool) -> Vec<(&'static str, Loaded<'_>)> {
+/// modules of a library of [`LIBRARIES`] come only when `imported` has it,
+/// because a program that does not import it never calls them.
+pub(super) fn load<'db>(
+    db: &'db dyn Db,
+    file: File,
+    imported: &[&str],
+) -> Vec<(&'static str, Loaded<'db>)> {
     let importing = ImportingFile::ResolverFile(db.program_file(file).resolver_file(db));
     ::prelude::FILES
         .iter()
         .filter_map(|(path, _)| {
             let name = path.strip_suffix(".py")?;
-            if !re && (name == "re" || name.starts_with("re_")) {
+            let library = name.split('_').next().unwrap_or(name);
+            if LIBRARIES.contains(&library) && !imported.contains(&library) {
                 return None;
             }
             let module = ModuleName::new(&format!("{}.{name}", ::prelude::PACKAGE))?;
@@ -1511,6 +1521,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 site: self.site(call.range()),
             }),
             "builder_done" => arg().map(|builder| *builder),
+            "arg_count" => {
+                self.ask_wasi(|wasi| wasi.args = true);
+                Some(Expr::ArgCount)
+            }
+            "arg_bytes" => {
+                let array = self.annotated_array(call)?;
+                self.ask_wasi(|wasi| wasi.args = true);
+                arg().map(|index| Expr::ArgBytes { array, index })
+            }
             "natural_power" => arg().zip(arg()).map(|(base, exp)| Expr::IntPow {
                 base,
                 exp,
@@ -1722,13 +1741,7 @@ impl<'a, 'db> Lowering<'a, 'db> {
                 Some(Expr::Item { array, index, rep })
             }),
             "array_new" => {
-                let annotated = self.annotation.get();
-                let file = self.unit.get().file;
-                let Some((_, _, Rep::Array(array))) =
-                    annotated.filter(|(at, range, _)| *at == file && *range == call.range())
-                else {
-                    return Err(unsupported(call, "an array without an annotation"));
-                };
+                let array = self.annotated_array(call)?;
                 // No code writes an item of an array of no items, so each
                 // one may be the same array.
                 arg().map(|len| match *len {
@@ -1795,6 +1808,25 @@ impl<'a, 'db> Lowering<'a, 'db> {
             _ => None,
         };
         lowered.ok_or_else(|| unsupported(call, "this call of an intrinsic"))
+    }
+
+    /// Records in [`Program::wasi`](crate::ir::Program::wasi) what `ask`
+    /// sets, a function of WASI that the module calls.
+    fn ask_wasi(&self, ask: impl FnOnce(&mut Wasi)) {
+        let mut wasi = self.wasi.get();
+        ask(&mut wasi);
+        self.wasi.set(wasi);
+    }
+
+    /// The type of the array of `call`, a call of an intrinsic that gives a
+    /// new array, which the annotation of its target gives.
+    fn annotated_array(&self, call: &ast::ExprCall) -> Result<ArrayId, Error> {
+        let annotated = self.annotation.get();
+        let file = self.unit.get().file;
+        match annotated.filter(|(at, range, _)| *at == file && *range == call.range()) {
+            Some((_, _, Rep::Array(array))) => Ok(array),
+            _ => Err(unsupported(call, "an array without an annotation")),
+        }
     }
 
     /// The value of the function `name` of the module of the prelude that

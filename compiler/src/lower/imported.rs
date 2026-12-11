@@ -134,13 +134,14 @@ impl Lowering<'_, '_> {
         Some((read, module, member))
     }
 
-    /// The value of `expr` when it reads a global of `math`, `typing` or
-    /// `re`, as [`Self::library_member`] finds it, and `None` otherwise.
+    /// The value of `expr` when it reads a global of `math`, `typing`, `re`
+    /// or `sys`, as [`Self::library_member`] finds it, and `None` otherwise.
     pub(super) fn library_global(&self, expr: &ast::Expr) -> Option<Result<Expr, Error>> {
         let (read, module, member) = self.library_member(expr)?;
         Some(match module.as_str() {
             "math" => self.math_constant(expr, read, &member),
             "re" => self.re_global(expr, read, &member),
+            "sys" => self.sys_global(expr, read, &member),
             "typing" => Err(unsupported(expr, "this name of typing")),
             _ => return None,
         })
@@ -168,6 +169,26 @@ impl Lowering<'_, '_> {
         let unit = self.prelude_unit("re").expect("the re of the prelude");
         let Some((var, rep)) = self.in_unit(unit, || self.prelude_global(member))? else {
             return Err(unsupported(expr, "this name of re"));
+        };
+        let load = Expr::Load {
+            place: Place::Global(var),
+            rep,
+            check: None,
+        };
+        self.after_member(read, load)
+    }
+
+    /// The value of `sys.argv`, the global `argv` of the module `sys` of the
+    /// prelude, which `expr` reads after `read`. Every other name of `sys`
+    /// is not a value that the compiler has.
+    fn sys_global(&self, expr: &ast::Expr, read: LibraryRead, member: &str) -> Result<Expr, Error> {
+        let unit = self.prelude_unit("sys").expect("the sys of the prelude");
+        let global = match member {
+            "argv" => self.in_unit(unit, || self.prelude_global(member))?,
+            _ => None,
+        };
+        let Some((var, rep)) = global else {
+            return Err(unsupported(expr, "this name of sys"));
         };
         let load = Expr::Load {
             place: Place::Global(var),
