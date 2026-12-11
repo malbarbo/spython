@@ -187,3 +187,103 @@ fn read_gives_a_long_input_whole() {
     };
     same_as_cpython_with("sys_stdin_long", source, input);
 }
+
+/// The invalid inputs, with the errors of CPython 3.13.5.
+const INVALID: [&[u8]; 12] = [
+    b"ab\xff",
+    b"ab\xe0\x80z",
+    b"ab\xed\xa0\x80",
+    b"ab\xe2\x82",
+    b"ab\xe2\x82z",
+    b"ab\xc3",
+    b"ab\xc0\x80",
+    b"ab\xf4\x90\x80\x80",
+    b"ab\xf0\x80\x80\x80",
+    b"ab\xf0\x9f\x98",
+    b"ab\xf0\x9f\x98z",
+    b"\x80'\"\\\t\n\r\x7f~ \xc3\xa9",
+];
+
+#[test]
+fn invalid_utf_8_raises_unicode_decode_error() {
+    let source = indoc! {"
+        import sys
+
+        try:
+            sys.stdin.read()
+        except UnicodeDecodeError as e:
+            print(repr(e))
+            print(str(e))
+            print(e.encoding, e.start, e.end, e.reason)
+            print(type(e), isinstance(e, ValueError), isinstance(e, UnicodeError))
+    "};
+    for (i, stdin) in INVALID.into_iter().enumerate() {
+        let input = Input {
+            stdin,
+            ..Input::default()
+        };
+        same_as_cpython_with(&format!("sys_stdin_invalid_{i}"), source, input);
+    }
+}
+
+#[test]
+fn an_uncaught_unicode_decode_error_has_the_frame_of_codecs() {
+    let source = indoc! {"
+        import sys
+
+
+        def read() -> str:
+            return sys.stdin.read()
+
+
+        print('start')
+        text = read()
+    "};
+    for (name, stdin) in [
+        ("sys_stdin_uncaught_byte", INVALID[0]),
+        ("sys_stdin_uncaught_bytes", INVALID[4]),
+    ] {
+        let input = Input {
+            stdin,
+            ..Input::default()
+        };
+        same_as_cpython_with(name, source, input);
+    }
+}
+
+#[test]
+fn except_value_error_catches_unicode_decode_error() {
+    let source = indoc! {"
+        import sys
+
+        try:
+            text = sys.stdin.read()
+        except ValueError as e:
+            print('ValueError', e)
+    "};
+    let input = Input {
+        stdin: INVALID[5],
+        ..Input::default()
+    };
+    same_as_cpython_with("sys_stdin_value_error", source, input);
+}
+
+/// The compiler has no `bytes`, so it refuses `object` of the error, and
+/// the program does not get an `AttributeError` when it runs.
+#[test]
+fn the_object_of_a_unicode_decode_error_is_refused() {
+    let source = indoc! {"
+        import sys
+
+        try:
+            sys.stdin.read()
+        except UnicodeDecodeError as e:
+            print(e.object)
+    "};
+    let file = path("sys_stdin_object", "py");
+    std::fs::write(&file, source).expect("the program written to disk");
+    let Err(error) = compile_file(&file) else {
+        panic!("the compiler takes e.object");
+    };
+    assert!(format!("{error:?}").contains("Unsupported"), "{error:?}");
+}

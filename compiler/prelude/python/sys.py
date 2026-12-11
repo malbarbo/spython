@@ -1,6 +1,7 @@
 """The module `sys`: the arguments of the program, the read of `sys.stdin`, and the writes of
 `sys.stdout` and `sys.stderr`."""
 
+from __spython_prelude__.exceptions import Bytes, UnicodeDecodeError
 from __spython_prelude__.intrinsics import (
     I32,
     Array,
@@ -18,12 +19,41 @@ from __spython_prelude__.intrinsics import (
 
 
 def decode(data: Array[I32]) -> str:
-    """The text of `data`, bytes of UTF-8, as `bytes.decode` gives it."""
+    """The text of `data`, bytes of UTF-8, as `bytes.decode` gives it. An invalid sequence raises
+    `UnicodeDecodeError` at its longest valid start, as the decoder of CPython does. A traceback
+    shows this function as the `decode` of `codecs.py`, so the `raise` is in its body."""
     n = array_len(data)
     count = 0
-    for i in range(n):
-        if i32_int(array_get(data, i)) & 0xC0 != 0x80:
-            count += 1
+    i = 0
+    while i < n:
+        c = i32_int(array_get(data, i))
+        # The size of the sequence, and the range of its second byte.
+        size, low, high = 1, 0x80, 0xBF
+        if 0xC2 <= c <= 0xDF:
+            size = 2
+        elif 0xE0 <= c <= 0xEF:
+            size = 3
+            if c == 0xE0:
+                low = 0xA0
+            elif c == 0xED:
+                high = 0x9F
+        elif 0xF0 <= c <= 0xF4:
+            size = 4
+            if c == 0xF0:
+                low = 0x90
+            elif c == 0xF4:
+                high = 0x8F
+        elif c >= 0x80:
+            raise decode_error(data, i, i + 1, "invalid start byte")  # ty: ignore[invalid-raise]
+        for k in range(1, size):
+            if i + k == n:
+                raise decode_error(data, i, n, "unexpected end of data")  # ty: ignore[invalid-raise]
+            b = i32_int(array_get(data, i + k))
+            if not low <= b <= high:
+                raise decode_error(data, i, i + k, "invalid continuation byte")  # ty: ignore[invalid-raise]
+            low, high = 0x80, 0xBF
+        count += 1
+        i += size
     text = builder_new(count)
     at = 0
     i = 0
@@ -42,6 +72,19 @@ def decode(data: Array[I32]) -> str:
         at += 1
         i += size
     return builder_done(text)
+
+
+def decode_error(
+    data: Array[I32], start: int, end: int, reason: str
+) -> UnicodeDecodeError:
+    """The error of the bytes of `data` from `start` to `end`."""
+    e = UnicodeDecodeError("utf-8", Bytes(data), start, end, reason)
+    e.encoding = "utf-8"
+    e.start = start
+    e.end = end
+    e.reason = reason
+    e.byte = i32_int(array_get(data, start))
+    return e
 
 
 def arguments() -> list[str]:

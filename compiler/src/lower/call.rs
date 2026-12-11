@@ -96,7 +96,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             if let Some(class) = class {
                 return self.construct(call, class);
             }
-            // `exceptions.py` may have a class that is not an exception.
+            // `exceptions.py` has classes other than the exceptions, as the
+            // `Bytes` of a `UnicodeDecodeError`.
             if let Some(copy) = self
                 .exception_copy(checker)
                 .filter(|&copy| self.is_exception_copy(copy))

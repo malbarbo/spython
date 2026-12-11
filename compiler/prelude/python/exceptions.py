@@ -6,7 +6,12 @@ the place of the error, and the three errors of Unicode take five arguments."""
 
 from __spython_prelude__.format import default_repr
 from __spython_prelude__.intrinsics import (
+    I32,
+    Array,
     arg_str,
+    array_get,
+    array_len,
+    i32_int,
     identity,
     stop,
     traceback_name,
@@ -256,6 +261,79 @@ class ValueError(Exception):
 
 class UnicodeError(ValueError):
     pass
+
+
+class Bytes:
+    """The `bytes` in the `args` of a `UnicodeDecodeError`, which a program sees only through the
+    `repr` of the exception. The compiler has no `bytes`."""
+
+    data: Array[I32]
+
+    def __init__(self, data: Array[I32]) -> None:
+        self.data = data
+
+    def __repr__(self) -> str:
+        """`PyBytes_Repr` of CPython, which takes `"` as the quote only when the bytes have a `'`
+        and no `"`."""
+        n = array_len(self.data)
+        single = False
+        double = False
+        for i in range(n):
+            b = i32_int(array_get(self.data, i))
+            single = single or b == 39
+            double = double or b == 34
+        quote = 34 if single and not double else 39
+        parts = ["b", chr(quote)]
+        for i in range(n):
+            b = i32_int(array_get(self.data, i))
+            if b == quote or b == 92:
+                parts.append("\\" + chr(b))
+            elif b == 9:
+                parts.append("\\t")
+            elif b == 10:
+                parts.append("\\n")
+            elif b == 13:
+                parts.append("\\r")
+            elif b < 32 or b >= 127:
+                parts.append(f"\\x{b:02x}")
+            else:
+                parts.append(chr(b))
+        parts.append(chr(quote))
+        return "".join(parts)
+
+
+class UnicodeDecodeError(UnicodeError):
+    """An error of a decoder, which only the prelude makes. The class has no `object`, the `bytes`
+    of CPython, so the compiler refuses to read it, and `args` has a `Bytes` in its place. `byte`
+    is the byte at `start`. The prelude sets the fields after it makes the exception."""
+
+    encoding: str
+    start: int
+    end: int
+    reason: str
+    byte: int
+
+    def __init__(self, *args: object) -> None:
+        """The compiler calls it with the tuple of the arguments."""
+        self.args = args
+        self.encoding = ""
+        self.start = 0
+        self.end = 0
+        self.reason = ""
+        self.byte = 0
+
+    def __str__(self) -> str:
+        """`UnicodeDecodeError_str` of CPython. The prelude makes the exception with a `start`
+        inside the bytes."""
+        if self.end == self.start + 1:
+            return (
+                f"'{self.encoding}' codec can't decode byte 0x{self.byte:02x} in position "
+                + f"{self.start}: {self.reason}"
+            )
+        return (
+            f"'{self.encoding}' codec can't decode bytes in position {self.start}-{self.end - 1}: "
+            + self.reason
+        )
 
 
 class Warning(Exception):

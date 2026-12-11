@@ -6,6 +6,7 @@ use ruff_text_size::{Ranged, TextRange, TextSize};
 
 use super::Lowering;
 use super::yields::qualified_name;
+use crate::cpython::codecs::{CODECS, DECODE};
 use crate::cpython::enums::{self, ENUM};
 use crate::cpython::re::{self, CALLS, INIT, PARSER};
 use crate::ir::Site;
@@ -29,6 +30,12 @@ impl Lowering<'_, '_> {
     pub(super) fn library_frame(&self, def: &ast::StmtFunctionDef) -> Option<LibraryFrame> {
         let unit = self.unit.get();
         let path = match unit.prelude()? {
+            "sys" => {
+                let (name, line) = DECODE;
+                let own = qualified_name(unit.suite, def) == name;
+                let site = own.then(|| self.library_site(CODECS, name, line, ""))?;
+                return Some(LibraryFrame { site, call: None });
+            }
             "enum" => ENUM,
             "re" => INIT,
             "re_parser" => PARSER,
