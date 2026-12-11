@@ -205,6 +205,10 @@ fn a_caught_error_of_a_pattern_has_the_text_of_cpython() {
                 re.compile('(')
             except Exception as e:
                 print(type(e), type(e).__module__, repr(e))
+            try:
+                re.compile('a\nb(')
+            except re.error as e:
+                print(e.args, e.msg, e.pattern, e.pos, e.lineno, e.colno)
         "#},
     );
 }

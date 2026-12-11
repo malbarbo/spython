@@ -13,6 +13,7 @@ class PatternError(Exception):
     adds when the error has a pattern and a position. `parsed` tells that the error left the parser
     or the compiler, whose frames are in the traceback of CPython."""
 
+    args: tuple[object, ...]
     parsed: bool
     msg: str
     pattern: str | None
