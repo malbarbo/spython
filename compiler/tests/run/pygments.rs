@@ -30,16 +30,9 @@ fn pygmentize_writes_what_cpython_writes() {
         eprintln!("{} is missing, so the test does not run", port.display());
         return;
     }
-    let commit = Command::new("git")
-        .arg("-C")
-        .arg(&port)
-        .args(["rev-parse", "HEAD"])
-        .output()
-        .expect("git to run");
-    assert!(commit.status.success(), "the commit of the port");
     eprintln!(
         "pygments: the port at {}",
-        String::from_utf8_lossy(&commit.stdout).trim()
+        git(&port, &["rev-parse", "HEAD"]).trim()
     );
 
     // The same path on both sides, so that a traceback names the same file.
@@ -61,7 +54,7 @@ fn pygmentize_writes_what_cpython_writes() {
         .into_iter()
         .collect();
 
-    let files = example_files(&port.join("tests/examplefiles"));
+    let files = example_files(&port);
     let outcomes = each_file(&files, |file| {
         let alias = file.parent().and_then(Path::file_name).expect("a lexer");
         let stdin = std::fs::read(file).expect("the example file");
@@ -93,23 +86,33 @@ fn panic_message(panic: &(dyn Any + Send)) -> &str {
         .unwrap_or("a panic without a message")
 }
 
-/// The files of each directory of `examples`, but the expected outputs of
-/// the tests of the port.
-fn example_files(examples: &Path) -> Vec<PathBuf> {
-    let entries = |dir: &Path| {
-        std::fs::read_dir(dir)
-            .expect("the examples of the port")
-            .map(|entry| entry.expect("an entry of the examples").path())
-            .collect::<Vec<_>>()
-    };
-    let mut files: Vec<_> = entries(examples)
-        .into_iter()
-        .filter(|dir| dir.is_dir() && !dir.ends_with("__pycache__"))
-        .flat_map(|dir| entries(&dir))
-        .filter(|file| file.is_file() && file.extension() != Some(OsStr::new("output")))
+/// The files in git of each directory of the examples of the `port`, but
+/// the expected outputs of the tests of the port. A file that git does not
+/// track, such as the backup of an editor, would make the result depend on
+/// more than the commit of the port.
+fn example_files(port: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<_> = git(port, &["ls-files", "-z", "tests/examplefiles"])
+        .split_terminator('\0')
+        .map(Path::new)
+        // `tests/examplefiles/<lexer>/<file>`, without the `conftest.py`.
+        .filter(|file| file.components().count() == 4)
+        .filter(|file| file.extension() != Some(OsStr::new("output")))
+        .map(|file| port.join(file))
         .collect();
     files.sort();
     files
+}
+
+/// What `git` writes with `args` in the `port`.
+fn git(port: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(port)
+        .args(args)
+        .output()
+        .expect("git to run");
+    assert!(output.status.success(), "git {args:?} in the port");
+    String::from_utf8(output.stdout).expect("what git writes in utf-8")
 }
 
 /// What differs between the module in `wasm`, run in deno, and the
