@@ -264,7 +264,7 @@ make test         # test-rs, test-wasm, test-wasm-cli and test-images
 make wasm         # the WASM binary
 make test-wasm    # the deno tests on the WASM binary
 make test-wasm-cli  # the CLI tests on the native and the WASM binary
-make test-images  # cargo test --workspace -- --ignored, image snapshots
+make test-images  # the ignored tests but pygments, such as the image snapshots
 make test-pygments  # the compiled pygmentize of ../pygments and CPython 3.14
 cargo test -p spython --test integration   # snapshots of what the binary prints
 ```
