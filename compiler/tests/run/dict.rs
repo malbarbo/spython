@@ -105,24 +105,59 @@ fn a_dict_display_merges_each_mapping_of_a_double_star() {
 
 #[test]
 fn a_call_of_a_method_that_the_prelude_lacks_is_unsupported() {
-    for (source, what) in [
-        (
-            indoc! {"
-                def f(d: dict[str, int]) -> None:
-                    d.setdefault('a', 1)
-            "},
-            "a call of this method",
-        ),
-        (
-            indoc! {"
-                def f(s: set[int]) -> None:
-                    s.pop()
-            "},
-            "a call of this method",
-        ),
-    ] {
-        assert_eq!(unsupported(source), what, "{source}");
-    }
+    let source = indoc! {"
+        def f(s: set[int]) -> None:
+            s.pop()
+    "};
+    assert_eq!(unsupported(source), "a call of this method");
+}
+
+/// `setdefault` looks for the key once, so a collision of the `hash`
+/// calls `__eq__` once, as in CPython.
+#[test]
+fn setdefault_of_a_dict_runs() {
+    same_as_cpython(
+        "setdefault_of_a_dict_runs",
+        indoc! {"
+            class Tok:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __eq__(self, other: object) -> bool:
+                    print('eq', self.n)
+                    return isinstance(other, Tok) and self.n == other.n
+
+                def __hash__(self) -> int:
+                    return 1
+
+
+            class Lexer:
+                @classmethod
+                def number(cls) -> int:
+                    return NUMBERS.setdefault(cls, len(NUMBERS))
+
+
+            class Sub(Lexer):
+                pass
+
+
+            NUMBERS: dict[type[Lexer], int] = {}
+            d: dict[str, int] = {}
+            print(d.setdefault('a', 1), d.setdefault('a', 2), d)
+            g: dict[str, list[int]] = {}
+            g.setdefault('x', []).append(1)
+            g.setdefault('x', []).append(2)
+            g.setdefault('y', []).append(3)
+            print(g)
+            o: dict[str, int | None] = {}
+            print(o.setdefault('k'), o.setdefault('k', 5), o)
+            t = {Tok(1): 'one'}
+            print(t.setdefault(Tok(2), 'two'))
+            print(t.setdefault(Tok(1), 'uno'))
+            print(len(t), [k.n for k in t])
+            print(Lexer.number(), Sub.number(), Lexer.number())
+        "},
+    );
 }
 
 /// An item of a `set` and a key of a `dict` may be of any type with a

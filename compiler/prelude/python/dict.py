@@ -166,6 +166,14 @@ class Dict[K, V]:
     def get_or_none(self, key: K) -> V | None:
         return self.get(key)
 
+    def setdefault(self, key: K, default: V) -> V:
+        h = hash_of(key)
+        ix = self.find(key, h)
+        if ix >= 0:
+            return array_get(self.value_array, ix)
+        self.insert_new(key, h, default)
+        return default
+
     def pop(self, key: K) -> V:
         ix = self.remove(key)
         if ix < 0:
