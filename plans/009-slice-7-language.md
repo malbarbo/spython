@@ -8232,7 +8232,16 @@ e a mediana de 10, em ms, com a mesma saída nos quatro:
 
 #### O passo 28
 
-Status: draft
+Status: reviewed. Dois revisores (subagentes) leram o rascunho. Um
+conferiu cada afirmação contra o emissor e rodou os programas: achou o
+topo velho que o handler do módulo, o do exemplo e o do `SystemExit` veem
+hoje, que vira teste, o zerar do `begin_example` e os comentários que a
+mudança torna falsos, e corrigiu o custo em bytes e o par de funções. O
+outro conferiu a semântica do CPython 3.14 e os testes: pediu o
+empilhamento antes do `try_table`, o `tuple_repr` entre os usuários do
+`DuringRepr`, os programas inteiros dos testes, os casos da dataclass,
+da tupla e do `RecursionError` pego, a lista completa dos testes que
+seguem verdes e as medidas pelo mesmo meio da tabela acima.
 
 O passo tira os locais que cada `try` toma para o topo da pilha de
 `repr`, que a seção acima mostra serem quase todos os locais do corpo do
@@ -8242,14 +8251,47 @@ não for, o código fica como está.
 ##### Por que o `try` guarda o topo
 
 A pilha de `repr` é a lista ligada do global que o `repr_stack` do
-`Reprs` guarda, que o
-`Expr::DuringRepr` empilha antes do `repr` de um campo e desempilha
-depois, e que o `Expr::InRepr` percorre para escrever `...` num ciclo.
-Um `__repr__` que lança sai do `DuringRepr` sem desempilhar, e o objeto
-dele fica na pilha. Por isso o `Reprs::begin_try` guarda o topo num local
-novo, e o `Reprs::catch` o devolve ao global antes do handler, como o
-teste `a_handler_takes_the_object_whose_repr_raised_out_of_the_reprs`
-cobre.
+`Reprs` guarda, que o `Expr::DuringRepr` empilha antes do `repr` de um
+campo e desempilha depois, e que o `Expr::InRepr` percorre para escrever
+`...` num ciclo. Um `__repr__` que lança sai do `DuringRepr` de fora sem
+desempilhar, e o objeto desse `DuringRepr`, a lista ou a dataclass, fica
+na pilha. Por isso o `Reprs::begin_try` com `keep`, que só o
+`bound_body` não pede, guarda o topo num local novo, e o `Reprs::catch`
+o devolve ao global antes do handler. O `Reprs::begin_example` zera o
+topo antes de cada exemplo de docstring pelo mesmo motivo.
+
+Os outros que pegam a exceção não devolvem o topo: o handler do módulo,
+o do exemplo e o do `SystemExit`. Este programa termina com `KeyError:
+O(b=Bad)` no CPython e com `KeyError: ...` no spython, porque o handler
+do módulo escreve o traceback com `o` ainda na pilha, com o CPython
+3.14.10 e o spython de `e6826f3d`:
+
+```python
+from dataclasses import dataclass
+
+
+class Bad:
+    def __init__(self) -> None:
+        self.o: object = None
+        self.raised = False
+
+    def __repr__(self) -> str:
+        if not self.raised:
+            self.raised = True
+            raise KeyError(self.o)
+        return 'Bad'
+
+
+@dataclass
+class O:
+    b: Bad
+
+
+bad = Bad()
+o = O(bad)
+bad.o = o
+print(repr(o))
+```
 
 ##### A troca por um temporário não serve
 
@@ -8259,72 +8301,167 @@ os temporários em uso, e a volta os restaura depois de passar de novo
 pelo começo do `try`, que leu o topo da hora da volta. O topo restaurado
 passa a ser o da primeira entrada. Com a troca, este programa escreve
 `...` na segunda linha, e o CPython escreve `Outer(inner=inner)` nas
-duas; o mesmo programa com o primeiro `next(g)` fora do `repr` e o
-segundo dentro dele para com `null reference` no wasmtime:
+duas:
 
 ```python
+from dataclasses import dataclass
+from typing import Iterator
+
+
+def gen() -> Iterator[int]:
+    while True:
+        try:
+            yield 1
+            raise ValueError("x")
+        except ValueError:
+            pass
+
+
+g = gen()
+
+
+class Inner:
+    def __repr__(self) -> str:
+        next(g)
+        return "inner"
+
+
 @dataclass
 class Outer:
-    inner: Inner  # o __repr__ de Inner chama next(g)
+    inner: Inner
+
 
 o = Outer(Inner())
-print(repr(o))  # o gerador começa dentro do repr de o
-next(g)         # volta fora dele, e o try do gerador pega um ValueError
+print(repr(o))
+next(g)
 print(repr(o))
 ```
 
-Hoje o programa dá o resultado do CPython, porque o local novo não é
-temporário e não volta com o `yield`.
+Com as três últimas linhas trocadas por `next(g)` e dois
+`print(repr(Outer(Inner())))`, o gerador começa fora do `repr` e volta
+dentro dele, e a troca para com `null reference` no wasmtime. Hoje os
+dois dão o resultado do CPython, porque o local novo não é temporário e
+não volta com o `yield`.
 
 ##### A mudança
 
 O `DuringRepr` desempilha também quando uma exceção passa por ele, como
 o `finally` do `recursive_repr` do `reprlib`, que a dataclass usa, e o
-`Py_ReprLeave` no caminho de erro do `list_repr` do CPython. O valor
-roda num `try_table` com o tipo dele, cujo `catch` desempilha e lança de
-novo a mesma exceção, sem mexer no local do sítio, de modo que o handler
-de fora acrescenta o frame como hoje. Então nenhum `__repr__` que lança
-deixa o objeto na pilha, e o `try` não precisa mais guardar o topo: o
-`begin_try` perde o parâmetro `keep` e o `OpenTry` perde o `top`. Se o
-`OpenTry` ficar só com o `Try` do `exc.rs`, ele sai, e os quatro
-chamadores usam o `Try`.
+`Py_ReprLeave` no caminho de erro do `list_repr` do CPython. O
+`push_repr` fica antes do `try_table`, e só o valor fica dentro dele,
+para que uma exceção antes do empilhamento não desempilhe o objeto de
+outro `repr`. O `catch` desempilha e lança de novo a mesma exceção com o
+`throw` da tag, como o `reraise` sem sítio, e não pelo `raise`, que
+trocaria o contexto. O local do sítio não muda, e o handler de fora
+acrescenta o frame uma vez, como hoje. O valor não tem `yield` nem
+desvio para fora, e cada `DuringRepr` de dentro desempilha antes de
+lançar, então o nó do topo é sempre o deste `DuringRepr`.
 
-O bloco do `try_table` vem de uma função nova do `exc.rs` ao lado do
-`begin_try`, que recebe o tipo do resultado, porque o `PAYLOAD` e a tag
-são dele. O tipo do valor vem do `value_type` do `Reprs`.
+Então nenhum `__repr__` que lança deixa objeto na pilha, e:
 
-O `try_table` custa uns 15 bytes em cada `DuringRepr`, que só o `repr`
-de uma dataclass e o do prelude usam, e cada `try` perde quatro
-instruções e um local. A medida diz o saldo.
+- o `begin_try` perde o parâmetro `keep`, o `catch` perde a devolução do
+  topo, e o `OpenTry` sai, porque fica só com o `Try` do `exc.rs`, que
+  os quatro chamadores passam a usar;
+- o `begin_example` do `Reprs` deixa de zerar o topo e passa a só chamar
+  o do `exc.rs`;
+- o handler do módulo, o do exemplo e o do `SystemExit` deixam de ver um
+  topo velho;
+- os comentários do `Expr::DuringRepr` no `ir.rs`, do `begin_try` e do
+  `catch` do `Reprs`, e dos testes do `try_except.rs` e do
+  `doctests.rs` que falam do handler que tira o objeto da pilha passam a
+  dizer que o `DuringRepr` o tira.
+
+O valor do `DuringRepr` é sempre `str`, como o `during_repr` do
+`intrinsics.pyi`. O `safe_last_line` do `exc.rs` já monta a mesma
+forma: um bloco do `str`, um bloco do `PAYLOAD` e um `try_table` do
+`str`. Duas funções novas do `exc.rs`, ao lado do `begin_try`, abrem o
+`try_table` e o fecham com o `throw`, e o `safe_last_line` passa a usar
+as duas se a forma for a mesma. Duas do `Reprs` empilham e abrem, e
+fecham e desempilham nos dois caminhos; o `push_repr` e o `pop_repr`
+ficam privados. A estimativa é de umas 40 linhas a menos e 40 a mais.
+
+O `try_table` custa uns 30 bytes em cada `DuringRepr`, com o segundo
+`pop_repr`. O `DuringRepr` está no `repr` de uma dataclass, no
+`tuple_repr` de cada forma de tupla com item que não é primitivo e no do
+prelude (`list`, `dict` e as views, `tuple`, `set`). Cada `try` perde
+quatro instruções e um local, uns 11 a 15 bytes. A medida diz o saldo.
 
 ##### Os testes
 
-- Um teste do `try_except.rs` compila um programa com uma dataclass e um
-  `try` e o mesmo programa com 50 `try` no corpo do módulo, e confere,
-  pelo `wasmparser` como o `struct_news`, que os dois módulos declaram o
-  mesmo número de locais. Hoje o segundo deve declarar 49 a mais.
-- O programa acima vira um teste do `generators.rs`, pelo
-  `same_as_cpython`. Ele passa hoje; ele é visto falhando com a troca por
-  `temp` da seção acima, aplicada por um momento.
-- O `a_handler_takes_the_object_whose_repr_raised_out_of_the_reprs`, o
-  `a_generator_raises_inside_a_repr`, o
-  `a_generator_in_a_try_goes_on_in_a_repr` e o
-  `a_deep_repr_raises_recursion_error` seguem verdes, agora pelo
-  `DuringRepr`.
+- Um teste do `try_except.rs` compila duas vezes o programa abaixo, com
+  um e com 50 `try` iguais no corpo do módulo, e confere que a soma dos
+  locais que as funções declaram, pelo `get_locals_reader` do
+  `wasmparser`, é a mesma nos dois. A função `declared_locals` fica no
+  `main.rs`, ao lado do `struct_news`. Hoje o segundo declara 49 a mais,
+  como um revisor mediu, e o teste é visto falhando assim.
+
+  ```python
+  from dataclasses import dataclass
+
+  @dataclass
+  class P:
+      x: int
+
+  s = input()
+  print(repr(P(1)))
+  try:
+      n = int(s)
+  except ValueError:
+      n = 0
+  ```
+
+- O programa do `KeyError` acima vira um teste do `dataclasses.rs`, pelo
+  `same_as_cpython`. Ele é visto falhando hoje.
+- Os dois programas do gerador viram testes do `generators.rs`, o
+  `a_generator_resumed_outside_a_repr_leaves_no_object_in_it` e o
+  `a_generator_resumed_inside_a_repr_finds_the_stack_whole`. Os dois
+  passam hoje e são vistos falhando com a troca por `temp`, aplicada por
+  um momento. Eles guardam contra a volta dela.
+- O `a_handler_takes_the_object_whose_repr_raised_out_of_the_reprs`
+  ganha um caso com uma dataclass `D(o: Once)` e um com a tupla
+  `(Once(), 1)`, cada um com o `print` no `try` e outro depois.
+- Um teste novo do `dataclasses.rs` pega o `RecursionError` do `repr` de
+  uma lista ligada de 600 nós e escreve depois o `repr` do nó 595 passos
+  abaixo, que o CPython escreve inteiro.
+- Seguem verdes: o
+  `a_handler_takes_the_object_whose_repr_raised_out_of_the_reprs` do
+  `try_except.rs`; o `an_example_catches_an_exception` e o
+  `an_example_after_an_exception_in_a_repr_writes_the_whole_repr` do
+  `doctests.rs`; o `a_generator_raises_inside_a_repr` e o
+  `a_generator_in_a_try_goes_on_in_a_repr` do `generators.rs`; e, pelos
+  frames do traceback que passa pelo `DuringRepr`, o
+  `a_deep_repr_raises_recursion_error` e o
+  `a_field_without_init_moves_the_lines_of_the_methods` do
+  `dataclasses.rs`, o
+  `print_writes_the_arguments_before_a_list_whose_repr_raises` do
+  `list.rs`, o `the_repr_of_a_field_of_a_named_tuple_raises` do
+  `named_tuple.rs` e o `a_recursion_through_repr_raises_recursion_error`
+  do `recursion.rs`.
 
 ##### As medidas
 
-Antes e depois, com o mesmo `measure_pygmentize`: o tamanho do módulo, o
-número de locais do corpo do `_static.py`, e as três entradas na mesma
-máquina de 36 núcleos da seção acima, a mais curta e a mediana de 10
-rodadas. O tamanho do corpus e o do nível 0 do `measure.rs` também,
-como em toda mudança do emissor. Os números vão para a mensagem do
-commit e para uma linha nesta seção.
+O antes é o commit de onde o passo parte, numa `git worktree`, e o
+depois é o commit 1, os dois com o `measure_pygmentize` no `--release`.
+Numa worktree com `target` compartilhado, os arquivos do compilador são
+tocados antes de medir, para não medir um artefato velho. Dos dois
+módulos:
+
+- o tamanho, e o número de locais e de `DuringRepr` do corpo do
+  `_static.py`, pelo `wasm-tools print`;
+- na mesma máquina de 36 núcleos da seção acima, sem outra carga, com o
+  deno 2.9.8 e o CPython 3.14.10: as três entradas pelos comandos do
+  `commands` do `pygments.rs`, dez rodadas de cada pelo `hyperfine`, a
+  mais curta e a mediana; e o Liftoff do corpo do `_static.py` e o do
+  começo, pelo `--trace-wasm-compilation-times` do V8.
+
+Também o tamanho do corpus e do nível 0, o `measure_try` e o
+`measure_print` do `measure.rs`, antes e depois. Os números vão para a
+mensagem do commit 1 e para uma linha nesta seção.
 
 ##### Os commits
 
 1. `compiler: pop the repr stack where an exception leaves a repr`, com
-   os dois testes.
+   os testes.
 2. `plans: record the measures of step 28`
 
 #### No porte
