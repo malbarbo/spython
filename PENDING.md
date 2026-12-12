@@ -210,6 +210,14 @@ against the tree on 2026-11-27, at the commit that edits this line.
 - `Rep::I32` and `Rep::I64` go together in 12 patterns, and 100 places
   name one of them. One variant for a machine int, with its width, would
   write each pair once (the /simplify of step 23 of slice 7, finding 12).
+- The lint `unsupported-sys-member` knows `sys` by the shape of the
+  expression (`sys.argv`, `sys.stdin.read()`, `sys.stdout.write(s)`),
+  and the compiler lowers each shape by hand. When a program needs more
+  of `sys`, such as `print(file=sys.stderr)` or `readline`, the three
+  streams can become `TextIO` objects of the prelude with real methods,
+  and the lint by shape goes away. The cost is a new class in the
+  prelude, a module attribute read as an object, and the `| MaybeNone`
+  of the typeshed (the /simplify of step 24 of slice 7, finding 8).
 
 ## The image library, left for later
 
