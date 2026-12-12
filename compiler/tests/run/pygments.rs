@@ -83,16 +83,14 @@ fn pygmentize_writes_what_cpython_writes() {
 /// track, such as the backup of an editor, would make the result depend on
 /// more than the commit of the port.
 fn example_files(port: &Path) -> Vec<PathBuf> {
-    let mut files: Vec<_> = git(port, &["ls-files", "-z", "tests/examplefiles"])
+    git(port, &["ls-files", "-z", "tests/examplefiles"])
         .split_terminator('\0')
         .map(Path::new)
         // `tests/examplefiles/<lexer>/<file>`, without the `conftest.py`.
         .filter(|file| file.components().count() == 4)
         .filter(|file| file.extension() != Some(OsStr::new("output")))
         .map(|file| port.join(file))
-        .collect();
-    files.sort();
-    files
+        .collect()
 }
 
 /// What `git` writes with `args` in the `port`.
