@@ -672,11 +672,6 @@ impl Lowering<'_, '_> {
         let Some(class) = object().rep().class() else {
             return Ok(None);
         };
-        if call.kind == Kind::ItemsView || self.is_copy(class, "dict", "DictItems") {
-            return Ok((self.own_method(object, "__contains__", vec![x()]))
-                .or_else(|| self.pair_contains_arm(object, &x))
-                .or_else(|| self.own_method(object, "contains_object", vec![uniform(x())])));
-        }
         let names = ("__contains__", "contains_object");
         // CPython calls the `__contains__` of the class and never iterates
         // over it, so a copy without a method for `x` refuses the program.
@@ -733,30 +728,6 @@ impl Lowering<'_, '_> {
         }
         (self.own_method(object, name, with(x())))
             .or_else(|| self.own_method(object, object_name, with(uniform(x()))))
-    }
-
-    /// `x in object`, where `object` is a view of the pairs of a `dict` and
-    /// the method of its class does not take the type of the pair `x`.
-    /// CPython looks for the first item of the pair by its `hash`.
-    fn pair_contains_arm(&self, object: Object, x: Object) -> Option<Expr> {
-        let class = self.tuple_object(x().rep())?;
-        let fields = self.field_reps(class);
-        let [key, value] = fields.as_slice() else {
-            return None;
-        };
-        let field = |field: u32, rep: Rep| {
-            uniform(Expr::Field {
-                object: Box::new(x()),
-                class,
-                field,
-                rep,
-            })
-        };
-        self.own_method(
-            object,
-            "contains_pair",
-            vec![field(0, *key), field(1, *value)],
-        )
     }
 
     /// Returns `true` if a value of `rep` is a tuple of two items, which
