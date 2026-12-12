@@ -18,8 +18,6 @@ class Exit {
   constructor(readonly code: number) {}
 }
 
-let memory: WebAssembly.Memory;
-
 /** The arguments of the program, each one in UTF-8 with a 0 at the end. */
 const args = Deno.args.slice(1).map((arg) =>
   new TextEncoder().encode(arg + "\0")
@@ -137,7 +135,7 @@ const bytes = await Deno.readFile(Deno.args[0]);
 const { instance } = await WebAssembly.instantiate(bytes, {
   wasi_snapshot_preview1: wasi,
 });
-memory = instance.exports.memory as WebAssembly.Memory;
+const memory = instance.exports.memory as WebAssembly.Memory;
 try {
   (instance.exports._start as () => void)();
 } catch (error) {
