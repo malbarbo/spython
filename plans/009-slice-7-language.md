@@ -8092,6 +8092,51 @@ rodadas, a ordem só pelo `each_file` e a primeira linha diferente pelo
 `take_while`. O `compileall` levou o teste de 95,7 s para 74,5 s, numa
 rodada de cada, com o cache do CPython vazio.
 
+#### O passo 27
+
+O passo é o commit 27 da lista do pygments: as medidas do `pygmentize`
+compilado, conferidas com os dois alvos desta seção. Um é o módulo abaixo
+de 20 MB. O outro é um `pygmentize` mais rápido que o do CPython, com o
+tempo de começar incluído.
+
+##### A medida
+
+Um teste novo, `measure_pygmentize`, fica no `measure.rs`, com o
+`#[ignore]` das outras medidas, e lê o porte como o `pygments.rs`. Sem o
+porte, ele escreve que o porte falta e retorna. Ele escreve o commit do
+porte e mede:
+
+- o tempo do `compile_file` do `spython_pygmentize.py`, no binário de
+  release, e o tamanho do módulo;
+- a rodada mais curta de [`RUNS`] no deno e no CPython 3.14, pelo
+  `shortest`, de três entradas: `-S default -f latex`, que quase só
+  começa; `-l python -f latex` com o `pygments/lexers/python.py` do porte
+  na entrada; e `-l wikitext -f latex` com o
+  `tests/examplefiles/wikitext/article_france.wikitext`, o maior dos
+  exemplos, com 339 KB.
+
+O CPython roda depois do `compileall`, como no `pygments.rs`, para que a
+rodada não conte a compilação para `.pyc`. O `shortest` e o
+`deno_command_of` já existem. Para a entrada padrão, o `shortest` ganha
+uma variante que lê um arquivo, ou o teste passa o arquivo pelo
+`Stdio::from(File)` no comando que dá ao `shortest`. Fica o que pedir
+menos código.
+
+O tempo total do `make test-pygments` vem de uma rodada dele no fim,
+depois da medida.
+
+##### O registro
+
+Os números vão para este plano, numa seção "As medidas do porte" depois
+desta, com a máquina descrita só pelo número de núcleos. Se um alvo não
+for atingido, a seção diz por quanto, e o que fazer volta ao usuário. O
+`wasm-opt` segue de fora, como a seção "O que fica de fora" diz.
+
+##### Os commits
+
+1. `compiler: measure the compiled pygmentize against CPython`
+2. `plans: record the measures of the pygments port`
+
 #### No porte
 
 - Os `__init__.py` de `styles`, `formatters` e `lexers` deixam de importar
