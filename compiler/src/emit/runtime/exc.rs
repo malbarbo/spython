@@ -708,18 +708,14 @@ impl Exceptions {
         f.if_(BlockType::Empty);
         // A limit of `spython` in the `str` of the code ends the program in
         // place of the exit.
-        let done = f.block(BlockType::Empty);
-        let caught = f.block(BlockType::Result(PAYLOAD));
-        f.try_table(BlockType::Empty, self.tag, caught);
+        let done = open_guard(f, BlockType::Empty, self.tag);
         f.ins()
             .local_get(object)
             .ref_cast(ty.heap_type(), false)
             .call(code)
             .local_set(text)
             .local_set(exit_code);
-        f.end();
-        f.br(done);
-        f.end();
+        close_guard(f, done);
         f.ins().i32_const(-1).call(self.uncaught).unreachable();
         f.end();
         f.ins()
@@ -757,10 +753,7 @@ impl Exceptions {
     /// exception takes too.
     pub fn begin_example(&self, f: &mut FuncState, capture: &Capture) -> Label {
         f.ins().i32_const(1).global_set(capture.on);
-        let done = f.block(BlockType::Empty);
-        let caught = f.block(BlockType::Result(PAYLOAD));
-        f.try_table(BlockType::Empty, self.tag, caught);
-        done
+        open_guard(f, BlockType::Empty, self.tag)
     }
 
     /// Closes the body of an example, and keeps what it wrote and the
@@ -933,10 +926,9 @@ impl Exceptions {
 
     /// Opens a `try`, whose body comes next.
     pub fn begin_try(&self, f: &mut FuncState) -> Try {
-        let done = f.block(BlockType::Empty);
-        let caught = f.block(BlockType::Result(PAYLOAD));
-        f.try_table(BlockType::Empty, self.tag, caught);
-        Try { done }
+        Try {
+            done: open_guard(f, BlockType::Empty, self.tag),
+        }
     }
 
     /// Closes the body of a `try`. The `else` comes next, and then
@@ -945,17 +937,10 @@ impl Exceptions {
         f.end();
     }
 
-    /// Opens a `try_table` whose value has the type `ty`, which
-    /// [`Self::close_guard`] closes. The value comes next.
-    pub fn open_guard(&self, f: &mut FuncState, ty: ValType) -> Label {
+    /// Opens a `try_table` whose block has the type `ty`, which
+    /// [`close_guard`] closes. The code it guards comes next.
+    pub fn open_guard(&self, f: &mut FuncState, ty: BlockType) -> Label {
         open_guard(f, ty, self.tag)
-    }
-
-    /// Closes the `try_table` that [`Self::open_guard`] opened. The
-    /// handler comes next, with the exception on the stack, and an `end`
-    /// closes it.
-    pub fn close_guard(&self, f: &mut FuncState, done: Label) {
-        close_guard(f, done);
     }
 
     /// Closes the `else` of a `try`, and keeps the exception that the body
@@ -1270,19 +1255,20 @@ fn add_caught(
     f.finish()
 }
 
-/// Opens a `try_table` whose value has the type `ty`, and returns the
-/// label of the block that [`close_guard`] closes. The value comes next.
-fn open_guard(f: &mut FuncState, ty: ValType, tag: TagIdx) -> Label {
-    let done = f.block(BlockType::Result(ty));
+/// Opens a `try_table` whose block has the type `ty`, and returns the
+/// label of the block that [`close_guard`] closes. The code it guards
+/// comes next.
+fn open_guard(f: &mut FuncState, ty: BlockType, tag: TagIdx) -> Label {
+    let done = f.block(ty);
     let caught = f.block(BlockType::Result(PAYLOAD));
-    f.try_table(BlockType::Result(ty), tag, caught);
+    f.try_table(ty, tag, caught);
     done
 }
 
-/// Closes the `try_table` that [`open_guard`] opened, whose value goes to
-/// the end of `done`. The handler comes next, with the exception of the
-/// value on the stack, and an `end` closes it.
-fn close_guard(f: &mut FuncState, done: Label) {
+/// Closes the `try_table` that [`open_guard`] opened, whose value, if it
+/// has one, goes to the end of `done`. The handler comes next, with the
+/// exception on the stack, and an `end` closes it.
+pub fn close_guard(f: &mut FuncState, done: Label) {
     f.end();
     f.br(done);
     f.end();
@@ -1299,7 +1285,7 @@ fn safe_last_line(
     tag: TagIdx,
     failed: impl FnOnce(&mut FuncState),
 ) {
-    let line = open_guard(f, str.val_type(false), tag);
+    let line = open_guard(f, BlockType::Result(str.val_type(false)), tag);
     f.ins().local_get(object).call(last_line);
     close_guard(f, line);
     failed(f);

@@ -15,7 +15,7 @@ use super::layout::Layout;
 use super::module::{
     Composite, FuncIdx, FuncState, GlobalIdx, Ins, Label, LocalIdx, ModuleState, TypeIdx,
 };
-use super::runtime::exc::{Exceptions, Raisable, STRUCT, SystemExit, Try};
+use super::runtime::exc::{Exceptions, Raisable, STRUCT, SystemExit, Try, close_guard};
 use super::runtime::host::{Capture, Host};
 use crate::cpython::{Class, MATH_DOMAIN_ERROR, MEMORY_ERROR, Message, STR_INDEX_OUT_OF_RANGE};
 use crate::ir::{
@@ -1072,7 +1072,8 @@ impl Reprs {
     /// which [`Self::end_during_repr`] closes. The value comes next.
     pub fn begin_during_repr(&self, f: &mut FuncState) -> Label {
         self.push_repr(f);
-        self.exc.open_guard(f, self.str.val_type(false))
+        self.exc
+            .open_guard(f, BlockType::Result(self.str.val_type(false)))
     }
 
     /// Closes the value that [`Self::begin_during_repr`] opened, and takes
@@ -1080,7 +1081,7 @@ impl Reprs {
     /// exception of the value, as the `finally` of CPython does. The
     /// exception goes on with the site that raised it.
     pub fn end_during_repr(&self, f: &mut FuncState, done: Label) {
-        self.exc.close_guard(f, done);
+        close_guard(f, done);
         self.pop_repr(f);
         self.exc.reraise(f, None);
         f.end();
