@@ -447,7 +447,7 @@ mod tests {
         let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/wasi.ts");
         let mut command = Command::new(deno);
         command
-            .args(["run", "--quiet", "--allow-read"])
+            .args(["run", "--quiet", "--allow-read", "--allow-env=WASI_TIMES"])
             .arg(runner)
             .arg(&path);
         assert_eq!(stdout(command), expected, "deno");
