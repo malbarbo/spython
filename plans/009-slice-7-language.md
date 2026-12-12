@@ -8487,7 +8487,8 @@ que o `--no-liftoff` segue preguiçoso; e que o deno não tem símbolos, e
 o `--prof` não separa o Liftoff. O outro leu o desenho: pediu a execução
 medida sem a compilação, pelo `--no-wasm-lazy-compilation`; as pausas do
 coletor; uma linha "sem conta" na tabela; a mediana de dez rodadas em
-cada marca; a cópia do `wasi.ts` no repositório; as contagens lidas do
+cada marca; as marcas de tempo no repositório, que o usuário pôs no
+próprio `wasi.ts`, sob uma variável de ambiente; as contagens lidas do
 módulo e não fixas no teste; a falha em toda linha que não se lê; o
 TurboFan como trabalho de fundo; rodadas em quatro núcleos; a função que
 cria os literais `str` nomeada; e mudanças fora do compilador entre as
@@ -8549,13 +8550,16 @@ um corpo, pelo `get_locals_reader` do `wasmparser`, sai do
 `declared_locals` do `tests/run/main.rs` para uma função sobre um
 `FunctionBody`, que os dois usam, num commit de refactor antes.
 
-As marcas: uma cópia do `wasi.ts` com marcas de tempo, que escreve na
-saída de erro o tempo da leitura do módulo, do `WebAssembly.compile`, da
-instância, e do `_start` até a primeira escrita e até o fim. O lugar dela
-no repositório é a decisão que fica aberta para o usuário; ela não fica
-no scratchpad, como antes. O teste a roda dez vezes no `-S default`, com
-o comando do `deno_command_of` trocado só no script, e escreve a mediana
-de cada marca. Roda também dez vezes com
+As marcas: o próprio `wasi.ts` escreve na saída de erro o tempo da
+leitura do módulo, do `WebAssembly.compile`, da instância, e do `_start`
+até a primeira escrita e até o fim, quando a variável de ambiente
+`WASI_TIMES` não é vazia. O `deno_command_of` ganha o
+`--allow-env=WASI_TIMES`, que só deixa o script ler essa variável; sem
+ela, o `wasi.ts` faz o que faz hoje. Uma cópia do `wasi.ts` com as
+marcas, como a das seções acima, teria de seguir o original a cada
+mudança, e o usuário escolheu a variável. O teste roda o `-S default`
+dez vezes com ela, lê as marcas da saída de erro, falha se faltar
+alguma, e escreve a mediana de cada marca. Roda também dez vezes com
 `DENO_V8_FLAGS=--no-wasm-lazy-compilation`, que compila todos os corpos
 antes do `_start`, em várias threads: aí o `WebAssembly.compile` é a
 compilação inteira, e o `_start` até o fim é a execução dos corpos dos
@@ -8616,8 +8620,9 @@ marcadas como tais. A escolha entre elas volta ao usuário.
 ##### Os commits
 
 1. `compiler: count the locals of one body in the test helpers`
-2. `compiler: measure the Liftoff and the start of pygmentize`
-3. `plans: record the parts of the start after step 28`
+2. `compiler: time the parts of the start in wasi.ts`
+3. `compiler: measure the Liftoff and the start of pygmentize`
+4. `plans: record the parts of the start after step 28`
 
 #### No porte
 
