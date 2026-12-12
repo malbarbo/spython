@@ -6140,3 +6140,66 @@ fn a_call_of_a_class_that_the_checker_finds_unreachable() {
         "},
     );
 }
+
+/// A subclass may give a tuple of a fixed length to an attribute that the
+/// base declares as a tuple of any length, and a read through the base
+/// gives it.
+#[test]
+fn a_fixed_tuple_goes_to_a_tuple_attribute_of_the_base() {
+    same_as_cpython(
+        "a_fixed_tuple_goes_to_a_tuple_attribute_of_the_base",
+        indoc! {"
+            class Item:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __repr__(self) -> str:
+                    return f'Item({self.n})'
+
+
+            class Base:
+                tokens: tuple[str, ...] = ()
+                items: tuple[Item, ...] = ()
+
+                def show(self) -> str:
+                    return ','.join(self.tokens)
+
+
+            class Sub(Base):
+                tokens = ('a', 'b')
+                items = (Item(1), Item(2))
+
+
+            class Two(Base):
+                tokens = ('x',)
+                tokens = ('y', 'z', 'w')
+                first: str = tokens[0]
+
+
+            class Deep(Sub):
+                tokens = ('d',)
+
+
+            class Bare:
+                names: tuple[str, ...]
+
+
+            class BareSub(Bare):
+                names = ('n', 'm')
+
+
+            def read(b: Base) -> None:
+                print(b.tokens, len(b.tokens), b.show(), b.items)
+
+
+            def names(b: Bare) -> tuple[str, ...]:
+                return b.names
+
+
+            for b in [Base(), Sub(), Two(), Deep()]:
+                read(b)
+            print(Sub.tokens, Two.first, Deep.tokens, Deep.items)
+            print(names(BareSub()), BareSub.names)
+        "},
+    );
+}

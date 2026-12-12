@@ -2098,6 +2098,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let rep = self
                 .value_rep(attribute_shape(self.model(), stmt, name))
                 .ok_or_else(|| unsupported(name, "an attribute of a class of this type"))?;
+            // A read through the base takes the rep of the base, so a tuple
+            // that converts to it goes in with that rep.
+            let rep = match self.base_attribute_rep(def, base, name)? {
+                Some(declared) if self.converts(declared, rep) => declared,
+                _ => rep,
+            };
             match found.iter_mut().find(|(first, _)| first.id == name.id) {
                 Some((_, joined)) => {
                     *joined = self.join(*joined, rep).ok_or_else(|| {
