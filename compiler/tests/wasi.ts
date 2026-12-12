@@ -3,6 +3,11 @@
 // `--argv0` of wasmtime, and the program gets the rest after it. The module
 // imports `fd_write`, `fd_fdstat_get`, `proc_exit`, `args_get` and `fd_read`
 // from WASI.
+//
+// With a non-empty `WASI_TIMES` in the environment, it writes to the
+// standard error, at the end, the times of the parts of the start of the
+// program, in milliseconds from the time origin of `performance`, which
+// deno sets shortly before it runs this script.
 
 const STDIN = 0;
 const STDOUT = 1;
@@ -18,6 +23,27 @@ class Exit {
   constructor(readonly code: number) {}
 }
 
+/** The times of the parts of the start, when `WASI_TIMES` asks for them. */
+const times: Map<string, number> | null = Deno.env.get("WASI_TIMES")
+  ? new Map()
+  : null;
+
+/** Notes in `times` that the part `name` ends now. */
+function mark(name: string) {
+  if (times !== null && !times.has(name)) {
+    times.set(name, performance.now());
+  }
+}
+
+/** Writes `times` to the standard error, in one line. */
+function writeTimes() {
+  if (times === null) {
+    return;
+  }
+  const parts = [...times].map(([name, time]) => `${name}=${time.toFixed(1)}`);
+  console.error(`wasi_times: ${parts.join(" ")}`);
+}
+
 /** The arguments of the program, each one in UTF-8 with a 0 at the end. */
 const args = Deno.args.slice(1).map((arg) =>
   new TextEncoder().encode(arg + "\0")
@@ -25,6 +51,7 @@ const args = Deno.args.slice(1).map((arg) =>
 
 const wasi = {
   fd_write(fd: number, iovs: number, count: number, written: number): number {
+    mark("first_write");
     const out = fd === STDOUT
       ? Deno.stdout
       : fd === STDERR
@@ -132,15 +159,23 @@ function wasiError(error: unknown): number {
 }
 
 const bytes = await Deno.readFile(Deno.args[0]);
-const { instance } = await WebAssembly.instantiate(bytes, {
+mark("read");
+const module = await WebAssembly.compile(bytes);
+mark("compile");
+const instance = await WebAssembly.instantiate(module, {
   wasi_snapshot_preview1: wasi,
 });
+mark("instantiate");
 const memory = instance.exports.memory as WebAssembly.Memory;
 try {
   (instance.exports._start as () => void)();
 } catch (error) {
   if (error instanceof Exit) {
+    mark("end");
+    writeTimes();
     Deno.exit(error.code);
   }
   throw error;
 }
+mark("end");
+writeTimes();

@@ -562,7 +562,7 @@ fn deno_command_of(wasm: &Path, argv0: &Path) -> Command {
     let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/wasi.ts");
     let mut command = Command::new(deno);
     command
-        .args(["run", "--quiet", "--allow-read"])
+        .args(["run", "--quiet", "--allow-read", "--allow-env=WASI_TIMES"])
         .arg(runner)
         .arg(wasm)
         .arg(argv0);
