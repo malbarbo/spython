@@ -34,8 +34,12 @@ function mark(name: string) {
   }
 }
 
-/** Writes `times` to the standard error, in one line. */
-function writeTimes() {
+/**
+ * Notes the end of the run, and writes `times` to the standard error in
+ * one line.
+ */
+function endTimes() {
+  mark("end");
   if (times === null) {
     return;
   }
@@ -170,11 +174,9 @@ try {
   (instance.exports._start as () => void)();
 } catch (error) {
   if (error instanceof Exit) {
-    mark("end");
-    writeTimes();
+    endTimes();
     Deno.exit(error.code);
   }
   throw error;
 }
-mark("end");
-writeTimes();
+endTimes();
