@@ -1,15 +1,13 @@
 //! The `pygmentize` of the port of pygments, compiled and run in deno,
 //! writes what CPython 3.14 writes for each example file of the port.
 
-use std::any::Any;
 use std::ffi::OsStr;
-use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
 use super::corpus::each_file;
-use super::{compile_file, cpython_314_command, deno_command_of, masked, output_with_limit, path};
+use super::{compile_file, cpython_314_command, deno_command_of, masked, output_within, path};
 
 /// The time a run of `pygmentize` may take, in deno or in CPython.
 const LIMIT: Duration = Duration::from_secs(60);
@@ -41,12 +39,7 @@ fn pygmentize_writes_what_cpython_writes() {
     let module = compile_file(&script).expect("the port to compile");
     let wasm = path("pygmentize", "wasm");
     std::fs::write(&wasm, &module.bytes).expect("the module written to disk");
-    // A run past the limit panics, and it goes in the list with the panic,
-    // so that the test still shows every difference.
-    let run = |args: &[&OsStr], stdin: &[u8]| {
-        std::panic::catch_unwind(AssertUnwindSafe(|| difference(&script, &wasm, args, stdin)))
-            .unwrap_or_else(|panic| Some(format!("the run stopped: {}", panic_message(&*panic))))
-    };
+    let run = |args: &[&OsStr], stdin: &[u8]| difference(&script, &wasm, args, stdin);
 
     let style = ["-S", "default", "-f", "latex"].map(OsStr::new);
     let mut differ: Vec<_> = run(&style, b"")
@@ -75,15 +68,6 @@ fn pygmentize_writes_what_cpython_writes() {
         differ.len()
     );
     assert!(differ.is_empty(), "differ from CPython: {differ:#?}");
-}
-
-/// The message of a panic, which is a `String` or a `&str`.
-fn panic_message(panic: &(dyn Any + Send)) -> &str {
-    panic
-        .downcast_ref::<String>()
-        .map(String::as_str)
-        .or_else(|| panic.downcast_ref::<&str>().copied())
-        .unwrap_or("a panic without a message")
 }
 
 /// The files in git of each directory of the examples of the `port`, but
@@ -117,7 +101,8 @@ fn git(port: &Path, args: &[&str]) -> String {
 
 /// What differs between the module in `wasm`, run in deno, and the
 /// `script` in CPython, each with `args` and `stdin`, or `None` when they
-/// write the same and exit the same.
+/// write the same and exit the same. A run past the limit is a difference
+/// too, so that the test still shows the others.
 fn difference(script: &Path, wasm: &Path, args: &[&OsStr], stdin: &[u8]) -> Option<String> {
     let mut ours = deno_command_of(wasm, script);
     ours.args(args);
@@ -126,12 +111,22 @@ fn difference(script: &Path, wasm: &Path, args: &[&OsStr], stdin: &[u8]) -> Opti
         .arg(script)
         .args(args)
         .env("PYTHONIOENCODING", "utf-8:strict");
-    let ours = output_with_limit(ours, Stdio::piped(), LIMIT, stdin);
-    let theirs = output_with_limit(theirs, Stdio::piped(), LIMIT, stdin);
+    let ours = output_within(ours, Stdio::piped(), LIMIT, stdin);
+    let theirs = output_within(theirs, Stdio::piped(), LIMIT, stdin);
+    let (Ok(ours), Ok(theirs)) = (&ours, &theirs) else {
+        let past: Vec<_> = [("deno", ours.is_err()), ("CPython", theirs.is_err())]
+            .into_iter()
+            .filter_map(|(program, past)| past.then_some(program))
+            .collect();
+        return Some(format!(
+            "{} ran for more than {LIMIT:?}",
+            past.join(" and ")
+        ));
+    };
     let differences: Vec<_> = [
         first_difference("stdout", &ours.stdout, &theirs.stdout),
         first_difference("stderr", &ours.stderr, &theirs.stderr),
-        exit_difference(&ours, &theirs),
+        exit_difference(ours, theirs),
     ]
     .into_iter()
     .flatten()

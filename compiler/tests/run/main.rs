@@ -368,7 +368,20 @@ fn output_with_stdout(command: Command, stdout: Stdio) -> Output {
 /// standard input, and fails the test when the program runs for more than
 /// `limit`. A program that reads the standard input never waits for the
 /// terminal of the tests.
-fn output_with_limit(mut command: Command, stdout: Stdio, limit: Duration, stdin: &[u8]) -> Output {
+fn output_with_limit(command: Command, stdout: Stdio, limit: Duration, stdin: &[u8]) -> Output {
+    let program = format!("{command:?}");
+    output_within(command, stdout, limit, stdin)
+        .unwrap_or_else(|limit| panic!("{program} ran for more than {limit:?}"))
+}
+
+/// Runs `command` as [`output_with_limit`] does, but stops a program that
+/// runs for more than `limit` and gives the limit as the error.
+fn output_within(
+    mut command: Command,
+    stdout: Stdio,
+    limit: Duration,
+    stdin: &[u8],
+) -> Result<Output, Duration> {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(stdout)
@@ -394,18 +407,18 @@ fn output_with_limit(mut command: Command, stdout: Stdio, limit: Duration, stdin
         if start.elapsed() > limit {
             child.kill().expect("the program to stop");
             child.wait().expect("the program to stop");
-            panic!("{command:?} ran for more than {limit:?}");
+            return Err(limit);
         }
         std::thread::sleep(Duration::from_millis(10));
     };
     writer.join().expect("the writer of stdin");
-    Output {
+    Ok(Output {
         status,
         stdout: stdout.map_or_else(Vec::new, |stdout| {
             stdout.join().expect("the reader of stdout")
         }),
         stderr: stderr.join().expect("the reader of stderr"),
-    }
+    })
 }
 
 fn read_in_thread(mut pipe: impl Read + Send + 'static) -> JoinHandle<Vec<u8>> {
