@@ -1,6 +1,12 @@
 # Plan: a flake for the build and a minimum line coverage
 
-Status: draft
+Status: reviewed. A subagent checked the tool list against the
+Makefile, CI, the build scripts and the tests, the versions in nixpkgs,
+and the coverage commands. It added llvm-tools, pandoc, the C compiler
+and the two `python3`, moved the toolchain from a `rust-toolchain.toml`
+to `flake.nix` so CI keeps its `stable`, wrote the commands that join
+the two workspaces, described the wasmtime pin as a derivation of our
+own, and moved each rule into the commit that makes it true.
 
 The agent template of the user gained two rules on 2026-12-12: a
 `flake.nix` gives every tool the build and the checks need, and the
@@ -11,13 +17,13 @@ already follows the template.
 ## What changes
 
 - `AGENTS.md` gets the two rules word for word, the coverage command and
-  its minimum under "Project", and an exception for the minimum.
+  its minimum under "Project".
 - `flake.nix` and `flake.lock` give a dev shell with every tool the
   Makefile, the tests and CI use. `nix develop -c make check` and the
   test targets run in it with nothing else on the `PATH`.
 - `make coverage` runs the tests of `make test-rs` under
   `cargo llvm-cov` and fails below the minimum.
-- `PENDING.md` gets an item to raise the minimum to 80%.
+- `PENDING.md` gets an item to run CI in the flake.
 
 ## The tools
 
@@ -26,21 +32,38 @@ What the build, the checks and the tests call today, from the Makefile,
 
 | Tool | Used by | Version today | nixpkgs-unstable |
 | --- | --- | --- | --- |
-| rustc, cargo, clippy, rustfmt | everything | stable 1.100.1 | no wasm targets |
+| rustc, cargo, clippy, rustfmt, llvm-tools | everything; llvm-tools for `make coverage` | stable 1.100.1 | no wasm targets |
 | targets `wasm32-wasip1`, `wasm32-unknown-unknown` | `make wasm`, `compiler/builtins` | | |
-| deno | `test-wasm`, compiler tests | 2.x | 2.9.8 |
-| wasm-opt (binaryen) | `make wasm` | 132 | 133 |
+| deno | `test-wasm`, compiler tests, `cli/tests/cli.rs` | 2.x | 2.9.8 |
+| wasm-opt (binaryen) | `make wasm`, `compiler/tests/run/measure.rs` | 132 | 133 |
 | wasmtime | compiler tests, `--backend=wasmgc` | 48.0.0, pinned | 51.0.1 |
 | CPython 3.14 | annotation and pygments tests | 3.14 | 3.14.10 |
 | CPython 3.13.5 | tests that compare with CPython 3.13 | 3.13.5, pinned | 3.13.18 |
-| ruff | `make check` | any | 0.17.4 |
+| ruff | `make check` | 0.16.6 here | 0.17.4 |
 | cargo-llvm-cov | `make coverage` (new) | 0.6.13 | 0.9.4 |
 | objcopy (binutils) | `make release` | | yes |
 | git | `engine/build.rs`, pygments test | | yes |
+| pandoc | `make docs` (`docs/build-docs.sh`) | 3.1.11 here | 3.11 |
+| C compiler | the `cc` builds of `libffi-sys` and `xz-sys` | | `mkShell` gives one |
 
 `ty` is not on this list: the project checks programs with the fork of
 ruff, inside the binary. The pygments test also needs the port in
 `../pygments`, which stays outside the flake, as it is today.
+
+Out of scope: `x86_64-linux-musl-gcc`, which `.cargo/config.toml`
+names for the musl target, and the other targets of the release
+matrix. The release keeps building in CI, and the flake gives the
+native build, the wasm builds and the tests.
+
+The tests find CPython 3.13 as `python3`, or in `PYTHON`, and 3.14 as
+`python3.14`, or in `PYTHON314` (`compiler/tests/run/main.rs`). Both
+packages of nixpkgs install a `python3`, so the shell sets `PYTHON` and
+`PYTHON314` to the store paths and puts 3.13 first on the `PATH`, for
+the tests of `compiler/builtins`, which call `python3`.
+
+ruff 0.17.4 may format the Python of `lib/spython/` and the prelude
+differently from 0.16.6. If it does, the new format goes in a commit of
+its own before the flake, as the rules ask for old formatting.
 
 ## Options
 
@@ -48,15 +71,23 @@ ruff, inside the binary. The pygments test also needs the port in
 
 1. nixpkgs `rustc` and `cargo`. They have no standard library for the
    wasm targets, so `make wasm` and `compiler/builtins` fail.
-2. `oxalica/rust-overlay`, with a `rust-toolchain.toml` that names the
-   channel, the components and the two targets. rustup reads the same
-   file, so a machine without nix gets the same toolchain.
-3. `nix-community/fenix`. It does the same as 2, with a different
-   format for the targets.
+2. `oxalica/rust-overlay`, with the version, the components and the
+   targets written in `flake.nix`:
+   `rust-bin.stable."1.100.1".default.override { extensions =
+   [ "llvm-tools" ]; targets = [ "wasm32-wasip1"
+   "wasm32-unknown-unknown" ]; }`.
+3. The same as 2, read from a `rust-toolchain.toml`. rustup reads the
+   file too, so a machine without nix gets the same version. But a
+   pinned channel in that file overrides the `stable` that
+   `dtolnay/rust-toolchain` installs in each job of `ci.yaml` and
+   `release.yaml`, and the targets of the release matrix are then not
+   installed for it.
+4. `nix-community/fenix`, which does the same as 2.
 
-Chosen: 2, with `rust-toolchain.toml`, so the flake and rustup agree on
-one file. It adds a flake input, which is a dependency, and the user
-decides.
+Chosen: 2. It pins the version in the flake alone and leaves CI as it
+is. `llvm-tools` gives the `llvm-cov` and `llvm-profdata` of the LLVM
+that rustc uses, which `cargo llvm-cov` needs. It adds a flake input,
+which is a dependency, and the user decides.
 
 ### The pinned versions
 
@@ -67,12 +98,16 @@ and later change the suggestion of a `NameError` in a module of many
 names. nixpkgs-unstable has neither version.
 
 1. A second nixpkgs input, at a commit that had each version.
-2. An override of the version and the hash of the nixpkgs package.
+2. A derivation of our own: for wasmtime, the release binary of 48.0.0,
+   which is what CI installs, with `fetchurl` and `autoPatchelfHook`.
+   An override of the nixpkgs package does not do, since it builds
+   from source and also needs a new `cargoHash`.
 3. Move to the versions of nixpkgs, and fix what changes in the tests.
 
-Chosen: 2 for wasmtime, from the release binary of 48.0.0, which is
-what CI installs. For CPython 3.13.5, 1, since an override of the
-interpreter rebuilds it and its packages. The user decides.
+Chosen: 2 for wasmtime. For CPython 3.13.5, 1, since a derivation of
+the interpreter is long and builds from source. Each pin has a comment
+in `flake.nix` that says why, as the rule on dependencies asks. The
+user decides.
 
 ### CI
 
@@ -82,7 +117,9 @@ interpreter rebuilds it and its packages. The user decides.
 
 Chosen: 1 in this plan, and 2 as an item in `PENDING.md`. The Windows
 and macOS jobs cannot run the same flake, and moving CI is a change of
-its own.
+its own. Until that item is done, CI is an exception to the rule that
+the build depends on nothing outside the flake, and "Exceptions" says
+so.
 
 ### What the coverage measures
 
@@ -92,31 +129,53 @@ and the tests of `compiler/builtins`, which is a workspace of its own.
 `spython`, through `LLVM_PROFILE_FILE`.
 
 1. Only the workspace, which is most of the code.
-2. Both, with `cargo llvm-cov --no-report` in each and one
-   `cargo llvm-cov report` that joins them.
+2. Both. `compiler/builtins/.cargo/config.toml` sends its build to
+   `target/builtins`, and `cargo llvm-cov report` reads only the target
+   directory of the root workspace. So the target runs
+   `eval $(cargo llvm-cov show-env --export-prefix)` at the root, then
+   `cargo test --workspace` and the tests of `compiler/builtins` with
+   `CARGO_TARGET_DIR` set to the directory `show-env` names, then
+   `cargo llvm-cov report --fail-under-lines <minimum>`.
 
 Chosen: 2, so the command runs the same tests as `make test-rs`.
 
+What gets measured: the `spython` that the cli tests start with
+`cargo_bin!` is the instrumented build, so its runs count. A child that
+a signal or a timeout kills loses its data. The builtins as wasm are
+not measured: `compiler/build.rs` drops `RUSTFLAGS` before it builds
+them, and only their native tests count.
+
+`cargo llvm-cov` sets `cfg(coverage)` by default, and `tiny-xlib`,
+which `softbuffer` of `sinteract` pulls in, then asks for
+`#![feature(coverage_attribute)]` and fails on stable. The command
+passes `--no-cfg-coverage`.
+
 ## The minimum
 
-`make test-rs` has <MEASURED>% line coverage today, measured with
-`cargo llvm-cov` 0.6.13 on <COMMIT>. That is the starting minimum, under
-"Exceptions", and the item in `PENDING.md` raises it to 80%.
+A first run of the workspace alone, outside the flake, with
+`cargo llvm-cov` 0.6.13 on 009e3a2d, covered 92.85% of the lines (3387
+of 47386 missed), with 2371 tests passing, in 21 minutes. That is above
+the 80% of the template, so the minimum is 80% and needs no exception.
+Commit 2 measures again inside `nix develop`, with the builtins
+included; if that run falls under 80%, the plan stops and asks the
+user.
 
 ## Commits
 
-1. `all: add rust-toolchain.toml with the two wasm targets`
-2. `all: add a flake with the tools of the build and the tests`
-3. `all: add make coverage with the minimum of today`
-4. `all: bring the flake and the coverage rules to AGENTS.md`, with the
-   exception and the `PENDING.md` items for CI and the 80%.
+1. `all: add a flake with the tools of the build and the tests`, with
+   the flake rule in `AGENTS.md`, `nix develop` under "Commands", the
+   CI exception, and the `PENDING.md` item for CI. Its checks run
+   `nix develop -c make check`, `make test-rs` and `make wasm`, the
+   build that has never run without the tools of this machine.
+2. `all: add make coverage with the minimum of today`, with the
+   coverage rule in `AGENTS.md`, and the command, its 80% minimum and
+   its time under "Commands".
 
-Each commit runs `make check` and `make test-rs` inside
-`nix develop`, and the last one also runs `make test` and
-`make coverage`.
+The last commit also runs `make test` and `make coverage` inside
+`nix develop`.
 
 ## Open decisions
 
-- The flake input for Rust, option 2 of the toolchain.
+- The flake input for Rust, `oxalica/rust-overlay`.
 - How to pin wasmtime 48.0.0 and CPython 3.13.5.
 - CI stays on the actions in this plan.
