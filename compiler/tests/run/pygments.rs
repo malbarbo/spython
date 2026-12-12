@@ -23,15 +23,9 @@ const LIMIT: Duration = Duration::from_secs(60);
 #[test]
 #[ignore = "compiles and runs the port of pygments, which takes minutes"]
 fn pygmentize_writes_what_cpython_writes() {
-    let port = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pygments");
-    if !port.is_dir() {
-        eprintln!("{} is missing, so the test does not run", port.display());
+    let Some(port) = port() else {
         return;
-    }
-    eprintln!(
-        "pygments: the port at {}",
-        git(&port, &["rev-parse", "HEAD"]).trim()
-    );
+    };
 
     // The same path on both sides, so that a traceback names the same file.
     let script = std::fs::canonicalize(port.join("spython_pygmentize.py"))
@@ -39,14 +33,7 @@ fn pygmentize_writes_what_cpython_writes() {
     let module = compile_file(&script).expect("the port to compile");
     let wasm = path("pygmentize", "wasm");
     std::fs::write(&wasm, &module.bytes).expect("the module written to disk");
-    // CPython runs with `-B`, so without this each run would compile the
-    // modules of the port that changed since their last cache.
-    let compiled = cpython_314_command()
-        .args(["-m", "compileall", "-q"])
-        .arg(port.join("pygments"))
-        .status()
-        .expect("CPython to run");
-    assert!(compiled.success(), "the cache of the port");
+    cache(&port);
     let run = |args: &[&OsStr], stdin: &[u8]| difference(&script, &wasm, args, stdin);
 
     let style = ["-S", "default", "-f", "latex"].map(OsStr::new);
@@ -76,6 +63,34 @@ fn pygmentize_writes_what_cpython_writes() {
         differ.len()
     );
     assert!(differ.is_empty(), "differ from CPython: {differ:#?}");
+}
+
+/// The port in the `pygments` beside this repository, after writing its
+/// commit, or `None` after writing that it is missing, so that a test
+/// without it says that it did not run.
+pub(super) fn port() -> Option<PathBuf> {
+    let port = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pygments");
+    if !port.is_dir() {
+        eprintln!("{} is missing, so the test does not run", port.display());
+        return None;
+    }
+    eprintln!(
+        "pygments: the port at {}",
+        git(&port, &["rev-parse", "HEAD"]).trim()
+    );
+    Some(port)
+}
+
+/// Writes the cache of CPython for the modules of the `port`. CPython runs
+/// with `-B`, so without this each run would compile the modules of the
+/// port that changed since their last cache.
+pub(super) fn cache(port: &Path) {
+    let compiled = cpython_314_command()
+        .args(["-m", "compileall", "-q"])
+        .arg(port.join("pygments"))
+        .status()
+        .expect("CPython to run");
+    assert!(compiled.success(), "the cache of the port");
 }
 
 /// The files in git of each directory of the examples of the `port`, but
