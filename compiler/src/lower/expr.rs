@@ -2479,7 +2479,7 @@ impl<'a> Lowering<'a, '_> {
         // its `__iter__`.
         if !self.has_program_method(&s, "__contains__") && self.has_program_method(&s, "__iter__") {
             let it = self.iter_from(right, s, self.site(c.range()))?;
-            return self.special_contains(c, sub, it);
+            return self.special_contains(c, sub, it, self.site(c.range()));
         }
         if let Some(class) = s.rep().class() {
             // `__contains__` of a class of the prelude takes an item of the
@@ -2499,7 +2499,7 @@ impl<'a> Lowering<'a, '_> {
                     check: None,
                 });
             }
-            return self.special_contains(c, sub, s);
+            return self.special_contains(c, sub, s, self.site(c.range()));
         }
         if sub.rep() != Rep::Str || s.rep() != Rep::Str {
             return Err(unsupported(c, "in between values that are not strs"));

@@ -555,15 +555,7 @@ impl Lowering<'_, '_> {
         let method = self.program_method(class, name)?;
         Some(match call.method {
             Method::AsIter => self.next_iter(&node, (object, class), method, Site::NONE),
-            Method::Contains => {
-                let args = vec![arg(call, 0), object];
-                (self.call_special(&node, name, args, (&[1, 0], &[]))).map(|mut value| {
-                    if let Expr::Call { site, .. } = &mut value {
-                        *site = Some(Site::NONE);
-                    }
-                    value
-                })
-            }
+            Method::Contains => self.special_contains(&node, arg(call, 0), object, Site::NONE),
             Method::Iter => (self.special_unary_at(&node, name, object, Site::NONE))
                 .and_then(|it| self.program_iter(&node, class, it, Site::NONE)),
             _ => self.special_unary_at(&node, name, object, Site::NONE),

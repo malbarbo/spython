@@ -1206,7 +1206,21 @@ impl Lowering<'_, '_> {
         node: &impl Ranged,
         name: &str,
         args: Vec<Expr>,
+        params: (&[usize], &[bool]),
+    ) -> Result<Expr, Error> {
+        let site = self.site(node.range());
+        self.call_special_at(node, name, args, params, site)
+    }
+
+    /// [`Self::call_special`] with the site `site` in place of the site of
+    /// `node`.
+    fn call_special_at(
+        &self,
+        node: &impl Ranged,
+        name: &str,
+        args: Vec<Expr>,
         (params, ints): (&[usize], &[bool]),
+        site: Site,
     ) -> Result<Expr, Error> {
         let object = params
             .iter()
@@ -1259,20 +1273,23 @@ impl Lowering<'_, '_> {
             args,
             order: (!in_order).then_some(order),
             rep: sig.ret,
-            site: Some(self.site(node.range())),
+            site: Some(site),
             check: None,
         })
     }
 
-    /// `x in container` of `c`, where `container` is an object, which calls
-    /// `__contains__` of its class. `x` runs first.
+    /// `x in container` at `node`, where `container` is an object, which
+    /// calls `__contains__` of its class with the site `site`. `x` runs
+    /// first.
     pub(super) fn special_contains(
         &self,
-        c: &ast::ExprCompare,
+        node: &impl Ranged,
         x: Expr,
         container: Expr,
+        site: Site,
     ) -> Result<Expr, Error> {
-        self.call_special(c, "__contains__", vec![x, container], (&[1, 0], &[]))
+        let args = vec![x, container];
+        self.call_special_at(node, "__contains__", args, (&[1, 0], &[]), site)
     }
 
     /// `object[index]` of `sub`, which calls `__getitem__` of the class of
@@ -1379,11 +1396,7 @@ impl Lowering<'_, '_> {
         operand: Expr,
         site: Site,
     ) -> Result<Expr, Error> {
-        let mut call = self.special_unary(node, name, operand)?;
-        if let Expr::Call { site: at, .. } = &mut call {
-            *at = Some(site);
-        }
-        Ok(call)
+        self.call_special_at(node, name, vec![operand], (&[0], &[]), site)
     }
 
     /// The call of `func`, the method of an operator at `node`, with
