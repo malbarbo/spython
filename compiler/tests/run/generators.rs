@@ -1257,41 +1257,47 @@ fn a_generator_in_a_try_goes_on_in_a_repr() {
     );
 }
 
+/// A generator that raises and catches between two `yield`s, which a
+/// `repr` resumes, and a dataclass whose `repr` holds that `repr`. The
+/// tests below add the calls.
+const RESUMED_IN_A_REPR: &str = indoc! {"
+    from dataclasses import dataclass
+    from typing import Iterator
+
+
+    def gen() -> Iterator[int]:
+        while True:
+            try:
+                yield 1
+                raise ValueError('x')
+            except ValueError:
+                pass
+
+
+    g = gen()
+
+
+    class Inner:
+        def __repr__(self) -> str:
+            next(g)
+            return 'inner'
+
+
+    @dataclass
+    class Outer:
+        inner: Inner
+
+
+"};
+
 /// A generator that starts in a `repr` and goes on outside it leaves no
 /// object among the objects whose `repr` runs.
 #[test]
 fn a_generator_resumed_outside_a_repr_leaves_no_object_in_it() {
     same_as_cpython(
         "a_generator_resumed_outside_a_repr_leaves_no_object_in_it",
-        indoc! {"
-            from dataclasses import dataclass
-            from typing import Iterator
-
-
-            def gen() -> Iterator[int]:
-                while True:
-                    try:
-                        yield 1
-                        raise ValueError('x')
-                    except ValueError:
-                        pass
-
-
-            g = gen()
-
-
-            class Inner:
-                def __repr__(self) -> str:
-                    next(g)
-                    return 'inner'
-
-
-            @dataclass
-            class Outer:
-                inner: Inner
-
-
-            o = Outer(Inner())
+        &formatdoc! {"
+            {RESUMED_IN_A_REPR}o = Outer(Inner())
             print(repr(o))
             next(g)
             print(repr(o))
@@ -1305,35 +1311,8 @@ fn a_generator_resumed_outside_a_repr_leaves_no_object_in_it() {
 fn a_generator_resumed_inside_a_repr_finds_the_stack_whole() {
     same_as_cpython(
         "a_generator_resumed_inside_a_repr_finds_the_stack_whole",
-        indoc! {"
-            from dataclasses import dataclass
-            from typing import Iterator
-
-
-            def gen() -> Iterator[int]:
-                while True:
-                    try:
-                        yield 1
-                        raise ValueError('x')
-                    except ValueError:
-                        pass
-
-
-            g = gen()
-
-
-            class Inner:
-                def __repr__(self) -> str:
-                    next(g)
-                    return 'inner'
-
-
-            @dataclass
-            class Outer:
-                inner: Inner
-
-
-            next(g)
+        &formatdoc! {"
+            {RESUMED_IN_A_REPR}next(g)
             print(repr(Outer(Inner())))
             print(repr(Outer(Inner())))
         "},
