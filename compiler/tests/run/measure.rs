@@ -1134,18 +1134,24 @@ fn compiles(script: &Path, wasm: &Path, bytes: &[u8]) {
     // A `--v8-flags` after `wasi.ts` would go to the program.
     ours.env("DENO_V8_FLAGS", "--trace-wasm-compilation-times");
     let limit = Duration::from_secs(60);
-    let ours = output_with_limit(ours, Stdio::piped(), limit, b"");
+    // V8 writes each line of the trace to the standard output in a write of
+    // its own, beside the writes of the program. A file keeps each write
+    // whole, where a pipe that fills can cut a write of more than
+    // `PIPE_BUF` bytes, as the 6 KB that pygmentize writes at once, and let
+    // a line of the trace in.
+    let trace = path("measure_pygmentize_trace", "txt");
+    let file = File::create(&trace).expect("the file of the trace");
+    let ours = output_with_limit(ours, Stdio::from(file), limit, b"");
     assert!(
         ours.status.success(),
         "the traced run failed: {}",
         String::from_utf8_lossy(&ours.stderr)
     );
+    let stdout = std::fs::read(&trace).expect("the trace to be read");
     let theirs = output_with_limit(theirs, Stdio::piped(), limit, b"");
-    // V8 writes the trace to the standard output, between the lines of the
-    // program.
     let mut program = Vec::new();
     let mut compiles = Vec::new();
-    for line in ours.stdout.split_inclusive(|&byte| byte == b'\n') {
+    for line in stdout.split_inclusive(|&byte| byte == b'\n') {
         let text = String::from_utf8_lossy(line);
         match text.find("Compiled function") {
             None => program.extend_from_slice(line),
