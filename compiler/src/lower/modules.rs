@@ -923,11 +923,12 @@ impl<'a, 'db> Lowering<'a, 'db> {
         let mut found: Vec<Shape> = Vec::new();
         for shape in members.iter().filter(|member| !told(member)) {
             let shape = match without_literals(shape) {
-                Shape::Tuple(items) if items.iter().all(|item| Some(item) == items.first()) => {
-                    match items.into_iter().next() {
-                        Some(item) => Shape::TupleOf(Box::new(item)),
-                        None => Shape::Tuple(Vec::new()),
-                    }
+                Shape::Tuple(mut items)
+                    if items
+                        .first()
+                        .is_some_and(|first| items.iter().all(|item| item == first)) =>
+                {
+                    Shape::TupleOf(Box::new(items.swap_remove(0)))
                 }
                 shape => shape,
             };
