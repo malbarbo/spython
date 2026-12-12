@@ -8477,23 +8477,24 @@ de 2 a 7% mais rápido depois, com o antes rodado primeiro: não pioram.
 #### O passo 29
 
 Status: done em 12/dez/2026, no 9f725999. Antes, reviewed: dois
-revisores (subagentes) leram o rascunho. Um conferiu cada afirmação rodando as ferramentas no módulo de depois do
-passo 28: trocou a linha de trace citada, que não era deste módulo, por
-uma real; achou as linhas do TurboFan, com outro formato; mostrou que um
-`--v8-flags` depois do `wasi.ts` vai para o programa, e que o
-`DENO_V8_FLAGS` serve; que o `shortest` joga fora a saída que o trace
-usa; que o `declared_locals` conta um programa inteiro, não um corpo;
-que o `--no-liftoff` segue preguiçoso; e que o deno não tem símbolos, e
-o `--prof` não separa o Liftoff. O outro leu o desenho: pediu a execução
-medida sem a compilação, pelo `--no-wasm-lazy-compilation`; as pausas do
-coletor; uma linha "sem conta" na tabela; a mediana de dez rodadas em
-cada marca; as marcas de tempo no repositório, que o usuário pôs no
-próprio `wasi.ts`, sob uma variável de ambiente; as contagens lidas do
-módulo e não fixas no teste; a falha em toda linha que não se lê; o
-TurboFan como trabalho de fundo; rodadas em quatro núcleos; a função que
-cria os literais `str` nomeada; e mudanças fora do compilador entre as
-saídas. Tirou o `--no-liftoff` e a comparação por módulo com o
-`-X importtime`, que não tinha lado do deno.
+revisores (subagentes) leram o rascunho. Um conferiu cada afirmação
+rodando as ferramentas no módulo de depois do passo 28: trocou a linha
+de trace citada, que não era deste módulo, por uma real; achou as linhas
+do TurboFan, com outro formato; mostrou que um `--v8-flags` depois do
+`wasi.ts` vai para o programa, e que o `DENO_V8_FLAGS` serve; que o
+`shortest` joga fora a saída que o trace usa; que o `declared_locals`
+conta um programa inteiro, não um corpo; que o `--no-liftoff` segue
+preguiçoso; e que o deno não tem símbolos, e o `--prof` não separa o
+Liftoff. O outro leu o desenho: pediu a execução medida sem a
+compilação, pelo `--no-wasm-lazy-compilation`; as pausas do coletor; uma
+linha "sem conta" na tabela; a mediana de dez rodadas em cada marca; as
+marcas de tempo no repositório, que o usuário pôs no próprio `wasi.ts`,
+sob uma variável de ambiente; as contagens lidas do módulo e não fixas
+no teste; a falha em toda linha que não se lê; o TurboFan como trabalho
+de fundo; rodadas em quatro núcleos; a função que cria os literais `str`
+nomeada; e mudanças fora do compilador entre as saídas. Tirou o
+`--no-liftoff` e a comparação por módulo com o `-X importtime`, que não
+tinha lado do deno.
 
 O passo mede de novo o começo do `pygmentize` compilado, em partes,
 depois do passo 28, e acha a maior parte que sobra. Ele não muda o

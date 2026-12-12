@@ -1277,9 +1277,9 @@ fn imported_and_bodies(bytes: &[u8]) -> (usize, Vec<wasmparser::FunctionBody<'_>
 const MARKS: [&str; 5] = ["read", "compile", "instantiate", "first_write", "end"];
 
 /// The median of [`MARK_RUNS`] runs of the default style with the marks of
-/// `wasi.ts` and with the `flags` for V8, if any, as the time of each part: the read of
-/// the module, its compile, its instance, the run until the first write,
-/// and the rest of the run.
+/// `wasi.ts` and with the `flags` for V8, if any, as the time of each part:
+/// the read of the module, its compile, its instance, the run until the
+/// first write, and the rest of the run.
 fn marks(script: &Path, wasm: &Path, flags: Option<&str>) {
     let args: Vec<&OsStr> = DEFAULT_STYLE.iter().map(OsStr::new).collect();
     let runs: Vec<Vec<f64>> = (0..MARK_RUNS)
