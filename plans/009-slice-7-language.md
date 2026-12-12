@@ -8073,6 +8073,25 @@ commit 27.
 3. `compiler: compare pygmentize with CPython`
 4. As correções que o teste pedir, um commit para cada uma.
 
+##### O que entrou
+
+O passo foi feito em 12/dez, de `56ea5c4f` a `c231a835`. O commit 1 é o
+`a5f62b0a`, e o porte está em `e3d43241`, com o `PIN` nele. O commit 3 é
+o `0d253ef1`, e vem depois de dois refactors do teste, o `each_file` que
+devolve qualquer valor e o `deno_command_of`. No porte em `e3d43241`, os
+672 arquivos e o estilo deram a mesma saída padrão, a mesma saída de erro
+e o mesmo código de saída que o CPython 3.14, e o commit 4 não teve
+correção. O `/code-review` achou 6 problemas, todos corrigidos: a rodada
+que passa do limite vira uma diferença da lista em vez de parar o teste, a
+diferença mostra o fim da linha, o nome do backend passa pelo
+`backend_of`, o `AGENTS.md` diz que o `test-images` pula o teste, a ajuda
+do `--backend` diz para que backend é o programa, e os arquivos vêm do
+`git ls-files`. O `/simplify` deu 6 itens, e 5 entraram: o
+`output_within`, o `--skip` pelo nome exato, o `compileall` antes das
+rodadas, a ordem só pelo `each_file` e a primeira linha diferente pelo
+`take_while`. O `compileall` levou o teste de 95,7 s para 74,5 s, numa
+rodada de cada, com o cache do CPython vazio.
+
 #### No porte
 
 - Os `__init__.py` de `styles`, `formatters` e `lexers` deixam de importar
