@@ -2081,7 +2081,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
         kind: Kind,
     ) -> Result<Vec<Attribute>, Error> {
         let base = self.classes.borrow().get(class).base;
-        let mut found: Vec<(&ast::ExprName, Rep)> = Vec::new();
+        // Each name keeps the rep that the base gives it.
+        let mut found: Vec<(&ast::ExprName, Rep, Option<Rep>)> = Vec::new();
         let names = (def.body.iter())
             .flat_map(|stmt| (attribute_names(stmt).into_iter()).map(move |name| (stmt, name)));
         for (stmt, name) in names {
@@ -2098,19 +2099,24 @@ impl<'a, 'db> Lowering<'a, 'db> {
             let rep = self
                 .value_rep(attribute_shape(self.model(), stmt, name))
                 .ok_or_else(|| unsupported(name, "an attribute of a class of this type"))?;
+            let entry = found.iter_mut().find(|(first, ..)| first.id == name.id);
+            let declared = match &entry {
+                Some((.., declared)) => *declared,
+                None => self.base_attribute_rep(def, base, name)?,
+            };
             // A read through the base takes the rep of the base, so a tuple
             // that converts to it goes in with that rep.
-            let rep = match self.base_attribute_rep(def, base, name)? {
+            let rep = match declared {
                 Some(declared) if self.converts(declared, rep) => declared,
                 _ => rep,
             };
-            match found.iter_mut().find(|(first, _)| first.id == name.id) {
-                Some((_, joined)) => {
+            match entry {
+                Some((_, joined, _)) => {
                     *joined = self.join(*joined, rep).ok_or_else(|| {
                         unsupported(name, "an attribute with values of two types")
                     })?;
                 }
-                None => found.push((name, rep)),
+                None => found.push((name, rep, declared)),
             }
         }
         // A body that does not end makes no class.
@@ -2118,13 +2124,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             Kind::Plain => Flow::default().body(&def.body, HeldNames::new()),
             _ => None,
         };
-        let attribute = |(name, mut rep): (&ast::ExprName, Rep)| {
+        let attribute = |(name, mut rep, declared): (&ast::ExprName, Rep, Option<Rep>)| {
             self.check_statement_names(def, base, name)?;
             let flagged = (held.as_ref()).is_some_and(|held| held.get(&*name.id) != Some(&true));
             // The checker takes the type of the base for a name without an
             // annotation in the body, so an assignment through the class
             // may give it any value of that type.
-            if let Some(declared) = self.base_attribute_rep(def, base, name)? {
+            if let Some(declared) = declared {
                 rep = (self.join(rep, declared))
                     .ok_or_else(|| unsupported(name, "an attribute with values of two types"))?;
             }
