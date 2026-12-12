@@ -1258,56 +1258,43 @@ const MARKS: [&str; 5] = ["read", "compile", "instantiate", "first_write", "end"
 /// the read of the module, its compile, its instance, the run until the
 /// first write, and the rest of the run.
 fn marks(script: &Path, wasm: &Path, args: &[&OsStr], flags: Option<&str>) {
-    let runs: Vec<Vec<f64>> = (0..MARK_RUNS)
-        .map(|_| {
-            let (mut ours, _) = commands(script, wasm, args);
-            ours.env("WASI_TIMES", "1");
-            // deno refuses an empty `DENO_V8_FLAGS`, and a run without
-            // flags does not take the ones of the caller.
-            match flags {
-                Some(flags) => ours.env("DENO_V8_FLAGS", flags),
-                None => ours.env_remove("DENO_V8_FLAGS"),
-            };
-            let output = output_with_limit(ours, Stdio::null(), Duration::from_secs(60), b"");
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            assert!(output.status.success(), "the run failed: {stderr}");
-            let line = stderr
-                .lines()
-                .find_map(|line| line.strip_prefix("wasi_times: "))
-                .unwrap_or_else(|| panic!("no marks of wasi.ts: {stderr}"));
-            let marks: Vec<(&str, f64)> = line
-                .split(' ')
-                .map(|mark| {
-                    let (name, time) = mark.split_once('=').expect("a mark");
-                    (name, time.parse().expect("the time of a mark"))
-                })
-                .collect();
-            let times: Vec<f64> = MARKS
-                .iter()
-                .map(|name| {
-                    marks
-                        .iter()
-                        .find(|(mark, _)| mark == name)
-                        .unwrap_or_else(|| panic!("no mark {name}: {line}"))
-                        .1
-                })
-                .collect();
-            // Each part ends at its mark and starts at the mark before.
-            times
-                .iter()
-                .zip(std::iter::once(&0.0).chain(&times))
-                .map(|(end, start)| end - start)
-                .collect()
-        })
-        .collect();
+    // The times of each part, one column for each mark.
+    let mut columns: [Vec<f64>; MARKS.len()] = Default::default();
+    for _ in 0..MARK_RUNS {
+        let (mut ours, _) = commands(script, wasm, args);
+        ours.env("WASI_TIMES", "1");
+        // deno refuses an empty `DENO_V8_FLAGS`, and a run without flags
+        // does not take the ones of the caller.
+        match flags {
+            Some(flags) => ours.env("DENO_V8_FLAGS", flags),
+            None => ours.env_remove("DENO_V8_FLAGS"),
+        };
+        let output = output_with_limit(ours, Stdio::null(), Duration::from_secs(60), b"");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "the run failed: {stderr}");
+        let line = stderr
+            .lines()
+            .find_map(|line| line.strip_prefix("wasi_times: "))
+            .unwrap_or_else(|| panic!("no marks of wasi.ts: {stderr}"));
+        // `wasi.ts` writes the marks in the order they happen.
+        let (names, times): (Vec<&str>, Vec<f64>) = line
+            .split(' ')
+            .map(|mark| {
+                let (name, time) = mark.split_once('=').expect("a mark");
+                (name, time.parse::<f64>().expect("the time of a mark"))
+            })
+            .unzip();
+        assert_eq!(names, MARKS, "the marks of wasi.ts");
+        // Each part ends at its mark and starts at the mark before.
+        let starts = std::iter::once(&0.0).chain(&times);
+        for ((column, end), start) in columns.iter_mut().zip(&times).zip(starts) {
+            column.push(end - start);
+        }
+    }
     let parts: Vec<String> = MARKS
         .iter()
-        .enumerate()
-        .map(|(i, name)| {
-            let mut times: Vec<f64> = runs
-                .iter()
-                .map(|run| *run.get(i).expect("a time for each mark"))
-                .collect();
+        .zip(&mut columns)
+        .map(|(name, times)| {
             times.sort_by(f64::total_cmp);
             let median = times.get(MARK_RUNS / 2).expect("the runs");
             format!("{name} {median:.0} ms")
