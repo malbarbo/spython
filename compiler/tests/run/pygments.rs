@@ -125,13 +125,7 @@ fn git(port: &Path, args: &[&str]) -> String {
 /// write the same and exit the same. A run past the limit is a difference
 /// too, so that the test still shows the others.
 fn difference(script: &Path, wasm: &Path, args: &[&OsStr], stdin: &[u8]) -> Option<String> {
-    let mut ours = deno_command_of(wasm, script);
-    ours.args(args);
-    let mut theirs = cpython_314_command();
-    theirs
-        .arg(script)
-        .args(args)
-        .env("PYTHONIOENCODING", "utf-8:strict");
+    let (ours, theirs) = commands(script, wasm, args);
     let ours = output_within(ours, Stdio::piped(), LIMIT, stdin);
     let theirs = output_within(theirs, Stdio::piped(), LIMIT, stdin);
     let (Ok(ours), Ok(theirs)) = (&ours, &theirs) else {
@@ -153,6 +147,19 @@ fn difference(script: &Path, wasm: &Path, args: &[&OsStr], stdin: &[u8]) -> Opti
     .flatten()
     .collect();
     (!differences.is_empty()).then(|| differences.join("; "))
+}
+
+/// The command that runs the module in `wasm` in deno, and the one that
+/// runs the `script` in CPython, each with `args`.
+pub(super) fn commands(script: &Path, wasm: &Path, args: &[&OsStr]) -> (Command, Command) {
+    let mut ours = deno_command_of(wasm, script);
+    ours.args(args);
+    let mut theirs = cpython_314_command();
+    theirs
+        .arg(script)
+        .args(args)
+        .env("PYTHONIOENCODING", "utf-8:strict");
+    (ours, theirs)
 }
 
 /// The first line where `ours` and `theirs` differ, with both lines and
