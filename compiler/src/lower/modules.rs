@@ -889,7 +889,9 @@ impl<'a, 'db> Lowering<'a, 'db> {
     /// Records that the variable `name` of the module takes a value of
     /// `shape`. Two types that the rep of the value tells apart are fine,
     /// since [`Self::checked_variable`] tests the rep. Any other types, as
-    /// `list[int]` and `list[str]`, have to be the same for every value.
+    /// `list[int]` and `list[str]`, have to be the same for every value. A
+    /// fixed tuple whose items have one type `X` counts as `tuple[X, ...]`,
+    /// since a read of that type converts it.
     pub(super) fn note_type(&self, name: &str, shape: Option<&Shape>) {
         if self.units.len() == 1 || self.scope.borrow().is_some() {
             return;
@@ -920,7 +922,15 @@ impl<'a, 'db> Lowering<'a, 'db> {
         };
         let mut found: Vec<Shape> = Vec::new();
         for shape in members.iter().filter(|member| !told(member)) {
-            let shape = without_literals(shape);
+            let shape = match without_literals(shape) {
+                Shape::Tuple(items) if items.iter().all(|item| Some(item) == items.first()) => {
+                    match items.into_iter().next() {
+                        Some(item) => Shape::TupleOf(Box::new(item)),
+                        None => Shape::Tuple(Vec::new()),
+                    }
+                }
+                shape => shape,
+            };
             if !found.contains(&shape) {
                 found.push(shape);
             }

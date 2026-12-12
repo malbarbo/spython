@@ -269,6 +269,116 @@ fn a_variable_of_a_module_takes_tuples_of_literals() {
     );
 }
 
+/// A fixed tuple of one item type is also a `tuple[X, ...]`, as in
+/// `_postgres_builtins.py` of pygments, whose `PSEUDO_TYPES` the module
+/// `sql.py` reads.
+#[test]
+fn a_variable_of_a_module_takes_a_fixed_tuple_and_a_tuple_of_any_length() {
+    same_as_cpython_files(
+        "a_variable_of_a_module_takes_a_fixed_tuple_and_a_tuple_of_any_length",
+        &[
+            (
+                "main.py",
+                indoc! {"
+        import a
+
+        print('|'.join(a.TYPES), len(a.TYPES))
+        print(a.pairs, a.colors, len(a.lengths))
+        print(a.show())
+    "},
+            ),
+            (
+                "a.py",
+                indoc! {"
+        from enum import Enum
+
+
+        class Color(Enum):
+            RED = 1
+            BLUE = 2
+
+
+        TYPES = ('any', 'record', 'void')
+        TYPES = tuple(sorted(set(TYPES) - {'void'}))
+        pairs = (('a', 'b'), ('c', 'd'))
+        pairs = tuple(pairs[1:])
+        def blues() -> tuple[Color, ...]:
+            return (Color.BLUE,)
+
+
+        colors = (Color.RED, Color.BLUE)
+        colors = blues()
+        lengths = ('x', 'y')
+        lengths = ('x', 'y', 'z')
+
+
+        def show() -> str:
+            return ' '.join(TYPES)
+    "},
+            ),
+        ],
+    );
+}
+
+/// The module `b` reads `a.TYPES` between the two assignments, in a cycle
+/// of imports.
+#[test]
+fn a_read_in_a_cycle_converts_a_fixed_tuple() {
+    same_as_cpython_files(
+        "a_read_in_a_cycle_converts_a_fixed_tuple",
+        &[
+            ("main.py", "import a\n\nprint(a.TYPES)\n"),
+            (
+                "a.py",
+                indoc! {"
+        TYPES = ('a', 'b')
+        import b
+
+        TYPES = tuple(sorted(set(TYPES) - {'b'}))
+    "},
+            ),
+            (
+                "b.py",
+                indoc! {"
+        import a
+
+        print('|'.join(a.TYPES), len(a.TYPES))
+    "},
+            ),
+        ],
+    );
+}
+
+/// The checker gives the read in the cycle the type of the last value, a
+/// fixed tuple, and the value that the read finds has another length.
+#[test]
+fn a_read_in_a_cycle_of_a_tuple_of_another_length_stops_the_program() {
+    for (i, (first, limit)) in [
+        (
+            "tuple(sorted({'b', 'c', 'd'}))",
+            "the tuple has another length than its type",
+        ),
+        (
+            "('b', 'c', 'd')",
+            "the variable of the module has a value of another type than the checker gives it",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let a = format!("TYPES = {first}\nimport b\n\nTYPES = ('a', 'b')\n");
+        stops_with(
+            &format!("cycle_tuple_length_{i}"),
+            &[
+                ("main.py", "import a\n"),
+                ("a.py", &a),
+                ("b.py", "import a\n\nprint(len(a.TYPES))\n"),
+            ],
+            limit,
+        );
+    }
+}
+
 /// A function of the module assigns the variables after the import.
 #[test]
 fn a_variable_of_a_module_has_its_value_at_the_read() {
@@ -3530,6 +3640,10 @@ fn a_use_of_a_module_outside_what_the_compiler_covers_has_its_own_message() {
         x: int = 1
         xs = [1]
         xs = ['a']
+        mixed = ('a', 1)
+        mixed = tuple(['a'])
+        repeated = ('a',) if f() == 1 else [1, 2, 3]
+        repeated = ('b',) if f() == 1 else ('b', 'c')
         Id = NewType('Id', int)
         print(math.pi)
     "};
@@ -3545,6 +3659,14 @@ fn a_use_of_a_module_outside_what_the_compiler_covers_has_its_own_message() {
         ("print(m.math)", "a name that a module imports"),
         (
             "print(m.xs)",
+            "a variable of a module with values of two types",
+        ),
+        (
+            "print(m.mixed)",
+            "a variable of a module with values of two types",
+        ),
+        (
+            "print(m.repeated)",
             "a variable of a module with values of two types",
         ),
         ("print(m.__doc__)", "this attribute of a module"),
