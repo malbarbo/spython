@@ -234,7 +234,20 @@ against the tree on 2026-11-27, at the commit that edits this line.
   classes with a common base are refused when only the subclasses define
   the method, such as `__int__`. The compiler holds such a value as an
   object of the base, and `split_call` takes apart only a uniform value
-  (step 25 of slice 7).
+  (step 25 of slice 7). The split also guesses by the names `int`,
+  `float`, `abs` and `round` which lowerings refuse a union, while each
+  lowering tests `is_number_union` itself. The lowering of the builtin
+  can split the value by type where it meets one it does not take, and
+  the list of names in `split_call` goes away (the /simplify of step 25,
+  finding 9).
+- `note_type` takes a fixed tuple whose items have one type as
+  `tuple[X, ...]` by its shape, while a read converts a tuple by
+  `converts`, which also takes `tuple[int, bool]` to `tuple[int, ...]`.
+  So `t = (1, True)` and then `t = tuple([1])` in a module is refused
+  as a variable with values of two types. The rule can compare the reps
+  by `converts`, once it says which of the two types the checker gives
+  the read at the end of the module (the /simplify of step 25, finding
+  8).
 
 ## The image library, left for later
 
