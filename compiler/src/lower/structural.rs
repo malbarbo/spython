@@ -434,7 +434,7 @@ impl Lowering<'_, '_> {
         let mut body = Vec::new();
         let text = || self.as_rep(value(), Rep::Str);
         if call.kind.takes_str()
-            && let Some(arm) = self.structural_arm(call, &text, node)
+            && let Some(arm) = self.structural_arm(call, &text, node)?
         {
             body.push(Stmt::If {
                 cond: Expr::IsInstance {
@@ -453,11 +453,12 @@ impl Lowering<'_, '_> {
                 class,
             };
             match self.structural_arm(call, &object, node) {
-                Some(arm) => arms.push((class, arm)),
-                None if self.may_reach(class, call) => {
+                Ok(Some(arm)) => arms.push((class, arm)),
+                Ok(None) if self.may_reach(class, call) => {
                     return Err(unsupported(&node, "an iterable whose items do not convert"));
                 }
-                None => {}
+                Err(error) if self.may_reach(class, call) => return Err(error),
+                Ok(None) | Err(_) => {}
             }
         }
         body.push(switch(value, arms, |arm, _| vec![Stmt::Return(Some(arm))]));
@@ -504,56 +505,68 @@ impl Lowering<'_, '_> {
 
     /// The call of `call` on `object`, a `str` or an object of a class, as
     /// a value of the rep of the function, and `None` when the objects of
-    /// the class do not give one.
-    fn structural_arm(&self, call: &Call, object: Object, node: TextRange) -> Option<Expr> {
-        if let Some(value) = self.program_arm(call, object(), node) {
-            return self.convert(value?, call.ret, Site::NONE);
-        }
-        let value = match call.method {
-            Method::Iter | Method::IterValue | Method::AsIter => {
-                self.iter_arm(object(), call, ("iter", "StrIter"))?
-            }
-            Method::Reversed => self.iter_arm(object(), call, ("reversed", "StrRevIter"))?,
-            Method::Next => self.own_method(object, "__next__", Vec::new())?,
-            Method::Len => self.len_arm(object()),
-            Method::Item => self.item_arm(object(), call)?,
-            Method::Slice => self.slice_arm(object(), call, node)?,
-            Method::Contains => self.contains_arm(object, call, node)?,
-            Method::Index => self.index_arm(object, call),
-            Method::Count => self.count_arm(object, call),
-            Method::Get => self.get_arm(object(), call)?,
-            Method::Keys => self.own_method(object, "keys", Vec::new())?,
-            Method::Values => self.own_method(object, "values", Vec::new())?,
-            Method::Items => self.own_method(object, "items", Vec::new())?,
+    /// the class do not give one. The error of a method of the program
+    /// goes to the caller.
+    fn structural_arm(
+        &self,
+        call: &Call,
+        object: Object,
+        node: TextRange,
+    ) -> Result<Option<Expr>, Error> {
+        let value = match self.program_arm(call, object(), node) {
+            Some(value) => Some(value?),
+            None => match call.method {
+                Method::Iter | Method::IterValue | Method::AsIter => {
+                    self.iter_arm(object(), call, ("iter", "StrIter"))
+                }
+                Method::Reversed => self.iter_arm(object(), call, ("reversed", "StrRevIter")),
+                Method::Next => self.own_method(object, "__next__", Vec::new()),
+                Method::Len => Some(self.len_arm(object())),
+                Method::Item => self.item_arm(object(), call),
+                Method::Slice => self.slice_arm(object(), call, node),
+                Method::Contains => self.contains_arm(object, call, node)?,
+                Method::Index => Some(self.index_arm(object, call)),
+                Method::Count => Some(self.count_arm(object, call)),
+                Method::Get => self.get_arm(object(), call),
+                Method::Keys => self.own_method(object, "keys", Vec::new()),
+                Method::Values => self.own_method(object, "values", Vec::new()),
+                Method::Items => self.own_method(object, "items", Vec::new()),
+            },
         };
-        self.convert(value, call.ret, Site::NONE)
+        Ok(value.and_then(|value| self.convert(value, call.ret, Site::NONE)))
     }
 
     /// The call of `call` on `object`, an object of a class of the program
-    /// with the method that `call` calls, which is `Some(None)` when the
-    /// method does not give a value of the call, and `None` for another
-    /// object. `iter` calls `__iter__` as [`Self::iter_from`] does.
-    #[expect(clippy::option_option)]
-    fn program_arm(&self, call: &Call, object: Expr, node: TextRange) -> Option<Option<Expr>> {
+    /// with the method that `call` calls, and `None` for another object.
+    /// `iter` calls `__iter__` as [`Self::iter_from`] does.
+    fn program_arm(
+        &self,
+        call: &Call,
+        object: Expr,
+        node: TextRange,
+    ) -> Option<Result<Expr, Error>> {
         let class = object.rep().class()?;
         let name = match call.method {
             Method::Iter | Method::IterValue => "__iter__",
             Method::Next | Method::AsIter => "__next__",
+            Method::Contains => "__contains__",
             _ => return None,
         };
         let method = self.program_method(class, name)?;
-        if call.method == Method::AsIter {
-            return Some(
-                self.next_iter(&node, (object, class), method, Site::NONE)
-                    .ok(),
-            );
-        }
-        let value = self.special_unary_at(&node, name, object, Site::NONE).ok();
         Some(match call.method {
-            Method::Iter => {
-                value.and_then(|it| self.program_iter(&node, class, it, Site::NONE).ok())
+            Method::AsIter => self.next_iter(&node, (object, class), method, Site::NONE),
+            Method::Contains => {
+                let args = vec![arg(call, 0), object];
+                (self.call_special(&node, name, args, (&[1, 0], &[]))).map(|mut value| {
+                    if let Expr::Call { site, .. } = &mut value {
+                        *site = Some(Site::NONE);
+                    }
+                    value
+                })
             }
-            _ => value,
+            Method::Iter => (self.special_unary_at(&node, name, object, Site::NONE))
+                .and_then(|it| self.program_iter(&node, class, it, Site::NONE)),
+            _ => self.special_unary_at(&node, name, object, Site::NONE),
         })
     }
 
@@ -647,43 +660,40 @@ impl Lowering<'_, '_> {
     /// `x in object`, with the `x` of `call`, where `object` is a `str` or an
     /// object of a class that the type of `call` takes. The arms follow
     /// the order of `PySequence_Contains`: the method of a class of the
-    /// prelude, `__contains__` of a class of the program, and then the
-    /// items of the iterator of the object.
-    fn contains_arm(&self, object: Object, call: &Call, node: TextRange) -> Option<Expr> {
+    /// prelude, and then the items of the iterator of the object. The
+    /// `__contains__` of a class of the program goes by [`Self::program_arm`].
+    fn contains_arm(
+        &self,
+        object: Object,
+        call: &Call,
+        node: TextRange,
+    ) -> Result<Option<Expr>, Error> {
         let x = || arg(call, 0);
         if object().rep() == Rep::Str {
-            return Some(match x().rep() {
+            return Ok(Some(match x().rep() {
                 Rep::Str => self.sequence_prelude("str", "is_in", vec![x(), object()]),
                 _ => {
                     self.sequence_prelude("sequence", "str_contains", vec![object(), uniform(x())])
                 }
-            });
+            }));
         }
-        let class = object().rep().class()?;
+        let Some(class) = object().rep().class() else {
+            return Ok(None);
+        };
         if call.kind == Kind::ItemsView || self.is_copy(class, "dict", "DictItems") {
-            return (self.own_method(object, "__contains__", vec![x()]))
+            return Ok((self.own_method(object, "__contains__", vec![x()]))
                 .or_else(|| self.pair_contains_arm(object, &x))
-                .or_else(|| self.own_method(object, "contains_object", vec![uniform(x())]));
+                .or_else(|| self.own_method(object, "contains_object", vec![uniform(x())])));
         }
         let names = ("__contains__", "contains_object");
         if self.is_tuple(class) {
-            return Some(self.object_method(object, call, names, Vec::new));
+            return Ok(Some(self.object_method(object, call, names, Vec::new)));
         }
         // CPython calls the `__contains__` of the class and never iterates
         // over it, so a copy without a method for `x` refuses the program.
         if self.copy_file(class).is_some() && self.method_func(class, names.0).is_some() {
-            return (self.own_method(object, names.0, vec![x()]))
-                .or_else(|| self.own_method(object, names.1, vec![uniform(x())]));
-        }
-        if self.program_method(class, "__contains__").is_some() {
-            let args = vec![x(), object()];
-            let mut value = self
-                .call_special(&node, "__contains__", args, (&[1, 0], &[]))
-                .ok()?;
-            if let Expr::Call { site, .. } = &mut value {
-                *site = Some(Site::NONE);
-            }
-            return Some(value);
+            return Ok((self.own_method(object, names.0, vec![x()]))
+                .or_else(|| self.own_method(object, names.1, vec![uniform(x())])));
         }
         // CPython goes over the items of the iterator of the object.
         let iter = self.prelude_class_named("iterators", "Iter");
@@ -694,13 +704,17 @@ impl Lowering<'_, '_> {
             ret: Rep::Object(iter),
             types: call.types.clone(),
         };
-        let it = self.structural_arm(&iter_call, object, node)?;
-        let func = self.method_func(iter, names.0)?;
+        let Some(it) = self.structural_arm(&iter_call, object, node)? else {
+            return Ok(None);
+        };
+        let func = self
+            .method_func(iter, names.0)
+            .expect("the __contains__ of Iter");
         let param = self.funcs.borrow().get(func).params.get(1).copied();
-        match param {
+        Ok(match param {
             Some(rep) if self.holds(rep, x().rep()) => self.own_call(iter, names.0, it, vec![x()]),
             _ => self.own_call(iter, names.1, it, vec![uniform(x())]),
-        }
+        })
     }
 
     /// The call of the method `name` of the class of `object` with the `x`

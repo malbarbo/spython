@@ -646,3 +646,29 @@ fn in_takes_a_class_of_the_program_as_an_iterable() {
         "},
     );
 }
+
+#[test]
+fn in_with_a_contains_that_does_not_take_the_item_is_unsupported() {
+    let source = indoc! {"
+        from typing import Iterable, Iterator
+
+
+        class Box:
+            def __iter__(self) -> Iterator[int]:
+                return iter([1, 2])
+
+            def __contains__(self, x: list[int]) -> bool:
+                return True
+
+
+        def has(xs: Iterable[object], x: object) -> bool:
+            return x in xs
+
+
+        print(has(Box(), 1))
+    "};
+    assert_eq!(
+        unsupported_at(source),
+        ("an argument of this type".to_owned(), "xs")
+    );
+}
