@@ -8532,10 +8532,15 @@ de cada. O teste acha `Compiled function` em qualquer ponto da linha e
 lê dela o índice, o compilador, o `took` e o `bodysize`. Ele falha com
 uma mensagem quando uma dessas linhas não se lê, quando não há nenhuma
 do Liftoff, quando o deno sai com código diferente de zero, quando um
-índice cai nas importações ou depois do último corpo, e quando a saída
-sem as linhas do trace difere da saída do CPython, pelo `difference`: um
-deno que mudou o formato, ou uma linha do trace partida no meio da saída
-do programa, não pode dar uma soma errada em silêncio. O número de
+índice cai nas importações ou depois do último corpo, e quando uma
+linha do trace cai no meio de uma linha do programa: um deno que mudou o
+formato não pode dar uma soma errada em silêncio. O V8 escreve cada
+linha do trace num `write` próprio, e a saída do deno vai para um
+arquivo, onde cada `write` fica inteiro; num pipe que enche, um `write`
+de mais de `PIPE_BUF` bytes, como os 6 KB que o `pygmentize` escreve de
+uma vez, pode ser cortado por uma linha do trace. A saída do programa
+com os mesmos argumentos já foi comparada com a do CPython, pelo
+`difference`, no começo do `measure_pygmentize`. O número de
 funções importadas vem da seção de importações do módulo, e o de corpos
 da seção de código, lidas pelo `wasmparser`; nada disso fica fixo no
 teste.
@@ -8554,9 +8559,10 @@ um corpo, pelo `get_locals_reader` do `wasmparser`, sai do
 As marcas: o próprio `wasi.ts` escreve na saída de erro o tempo da
 leitura do módulo, do `WebAssembly.compile`, da instância, e do `_start`
 até a primeira escrita e até o fim, quando a variável de ambiente
-`WASI_TIMES` não é vazia. O `deno_command_of` ganha o
-`--allow-env=WASI_TIMES`, que só deixa o script ler essa variável; sem
-ela, o `wasi.ts` faz o que faz hoje. Uma cópia do `wasi.ts` com as
+`WASI_TIMES` não é vazia. O `deno_command_of` e o teste unitário que
+roda o `wasi.ts` ganham o `--allow-env=WASI_TIMES`, que só deixa o
+script ler essa variável; sem a variável, o `wasi.ts` faz o que faz
+hoje, e sem a permissão ele falha. Uma cópia do `wasi.ts` com as
 marcas, como a das seções acima, teria de seguir o original a cada
 mudança, e o usuário escolheu a variável. O teste roda o `-S default`
 dez vezes com ela, lê as marcas da saída de erro, falha se faltar
