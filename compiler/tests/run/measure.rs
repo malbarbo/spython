@@ -21,7 +21,10 @@ use indoc::{formatdoc, indoc};
 use super::corpus::{corpus, level};
 use super::doctests::compile_tests;
 use super::pygments::{cache, commands, difference, port};
-use super::{compile, compile_file, compile_main, deno_command, path, program_dir, python_command};
+use super::{
+    body_locals, compile, compile_file, compile_main, deno_command, output_with_limit, path,
+    program_dir, python_command,
+};
 
 /// How many times the program calls the function that prints.
 const CALLS: usize = 10;
@@ -984,7 +987,8 @@ const RE_LEXER: &str = indoc! {r##"
 /// three inputs: the default style, which loads every lexer and so is
 /// mostly the start, a Python file of the port and the largest example
 /// file. Each input runs once on both sides first, which must write the
-/// same, because [`shortest`] throws the output away.
+/// same, because [`shortest`] throws the output away. Then the parts of
+/// the start of the default style, as [`start_parts`] says.
 #[test]
 #[ignore = "a measure"]
 fn measure_pygmentize() {
@@ -1043,6 +1047,285 @@ fn measure_pygmentize() {
             cpython.as_millis()
         );
     }
+    start_parts(&script, &wasm, &module.bytes);
+}
+
+/// The arguments of `pygmentize` that write the default style, which is
+/// mostly the start of the program.
+const DEFAULT_STYLE: [&str; 4] = ["-S", "default", "-f", "latex"];
+
+/// How many runs give the median of each mark of [`marks`].
+const MARK_RUNS: usize = 10;
+
+/// The parts of the start of the default style in deno: the versions of
+/// deno and V8, the compiles of the functions of the module, as
+/// [`compiles`] says, and the marks of `wasi.ts`, as [`marks`] says, with
+/// the lazy compile of V8 and without it.
+fn start_parts(script: &Path, wasm: &Path, bytes: &[u8]) {
+    let deno = std::env::var("DENO").unwrap_or_else(|_| "deno".to_owned());
+    let version = Command::new(deno)
+        .arg("--version")
+        .output()
+        .expect("deno --version");
+    for line in String::from_utf8_lossy(&version.stdout).lines().take(2) {
+        eprintln!("pygmentize start: {line}");
+    }
+    compiles(script, wasm, bytes);
+    marks(script, wasm, None);
+    marks(script, wasm, Some("--no-wasm-lazy-compilation"));
+}
+
+/// The compiler of V8 that compiled a function.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tier {
+    Liftoff,
+    TurboFan,
+}
+
+/// A line of `--trace-wasm-compilation-times` of V8, such as
+/// `Compiled function 0x7fb7a4000bb8#809 using Liftoff, took 17290 μs and
+/// 9648920 bytes; bodysize 322810 codesize 2364600`.
+struct Compile {
+    /// The index of the function, which counts the imported functions.
+    index: usize,
+    tier: Tier,
+    took: Duration,
+    /// The size of the body of the function in the code section.
+    body_size: u64,
+}
+
+impl Compile {
+    /// The compile of `line`, which fails the test when the line does not
+    /// read as one: a deno whose V8 changed the format cannot give a wrong
+    /// sum in silence.
+    fn parse(line: &str) -> Compile {
+        let parsed = || -> Option<Compile> {
+            let (_, rest) = line.split_once('#')?;
+            let (index, rest) = rest.split_once(" using ")?;
+            let (tier, rest) = rest.split_once(", took ")?;
+            let (took, rest) = rest.split_once(" μs")?;
+            let (_, rest) = rest.split_once("bodysize ")?;
+            let body_size = rest.split(' ').next()?;
+            Some(Compile {
+                index: index.parse().ok()?,
+                tier: match tier {
+                    "Liftoff" => Tier::Liftoff,
+                    "TurboFan" => Tier::TurboFan,
+                    _ => return None,
+                },
+                took: Duration::from_micros(took.parse().ok()?),
+                body_size: body_size.trim_end().parse().ok()?,
+            })
+        };
+        parsed().unwrap_or_else(|| panic!("a line of the trace of V8 that does not read: {line}"))
+    }
+}
+
+/// The compiles of the functions of the module `wasm` in one run of the
+/// default style, from the `--trace-wasm-compilation-times` of V8: how
+/// many functions Liftoff compiled, of how many bodies, the sum of the
+/// time of Liftoff, which compiles each function on the main thread at its
+/// first call and so counts in the start, the sum of the time of TurboFan,
+/// which compiles on threads of its own and so does not count in full, and
+/// the ten functions that took Liftoff the longest.
+fn compiles(script: &Path, wasm: &Path, bytes: &[u8]) {
+    let args: Vec<&OsStr> = DEFAULT_STYLE.iter().map(OsStr::new).collect();
+    let (mut ours, theirs) = commands(script, wasm, &args);
+    // A `--v8-flags` after `wasi.ts` would go to the program.
+    ours.env("DENO_V8_FLAGS", "--trace-wasm-compilation-times");
+    let limit = Duration::from_secs(60);
+    let ours = output_with_limit(ours, Stdio::piped(), limit, b"");
+    assert!(
+        ours.status.success(),
+        "the traced run failed: {}",
+        String::from_utf8_lossy(&ours.stderr)
+    );
+    let theirs = output_with_limit(theirs, Stdio::piped(), limit, b"");
+    // V8 writes the trace to the standard output, between the lines of the
+    // program.
+    let mut program = Vec::new();
+    let mut compiles = Vec::new();
+    for line in ours.stdout.split_inclusive(|&byte| byte == b'\n') {
+        let text = String::from_utf8_lossy(line);
+        match text.find("Compiled function") {
+            None => program.extend_from_slice(line),
+            Some(0) => compiles.push(Compile::parse(&text)),
+            Some(_) => panic!("a line of the trace of V8 inside a line of the program: {text}"),
+        }
+    }
+    assert!(
+        program == theirs.stdout,
+        "the traced run wrote what CPython does not"
+    );
+    let (imported, bodies) = imported_and_bodies(bytes);
+    let body = |compile: &Compile| {
+        let body = compile
+            .index
+            .checked_sub(imported)
+            .and_then(|index| bodies.get(index))
+            .unwrap_or_else(|| panic!("no body for the function #{}", compile.index));
+        let range = body.range();
+        assert_eq!(
+            range.end - range.start,
+            compile.body_size,
+            "the size of the body of #{}",
+            compile.index
+        );
+        body
+    };
+    let liftoff: Vec<&Compile> = compiles
+        .iter()
+        .filter(|compile| compile.tier == Tier::Liftoff)
+        .collect();
+    assert!(!liftoff.is_empty(), "no compile of Liftoff in the trace");
+    let sum = |tier: Tier| -> Duration {
+        compiles
+            .iter()
+            .filter(|compile| compile.tier == tier)
+            .map(|compile| compile.took)
+            .sum()
+    };
+    eprintln!(
+        "pygmentize start: Liftoff compiled {} of {} bodies in {} ms; TurboFan, in the background, took {} ms",
+        liftoff.len(),
+        bodies.len(),
+        sum(Tier::Liftoff).as_millis(),
+        sum(Tier::TurboFan).as_millis()
+    );
+    let mut longest = liftoff;
+    longest.sort_by_key(|compile| std::cmp::Reverse(compile.took));
+    for compile in longest.iter().take(10) {
+        eprintln!(
+            "pygmentize start: #{} took Liftoff {:.1} ms, {} bytes, {} locals",
+            compile.index,
+            compile.took.as_secs_f64() * 1000.0,
+            compile.body_size,
+            body_locals(body(compile))
+        );
+    }
+    for compile in &compiles {
+        body(compile);
+    }
+}
+
+#[test]
+fn a_line_of_the_trace_of_v8_reads_as_a_compile() {
+    let liftoff = Compile::parse(
+        "Compiled function 0x7fb7a4000bb8#809 using Liftoff, took 17290 μs and 9648920 bytes; bodysize 322810 codesize 2364600\n",
+    );
+    assert_eq!(
+        (liftoff.index, liftoff.tier, liftoff.took, liftoff.body_size),
+        (809, Tier::Liftoff, Duration::from_micros(17290), 322810)
+    );
+    let turbofan = Compile::parse(
+        "Compiled function 0x7fb7a4000bb8#13053 using TurboFan, took 1030 μs and 225760 / 688016 max/total bytes; bodysize 205 codesize 2940 name wasm-function#13053\n",
+    );
+    assert_eq!(
+        (
+            turbofan.index,
+            turbofan.tier,
+            turbofan.took,
+            turbofan.body_size
+        ),
+        (13053, Tier::TurboFan, Duration::from_micros(1030), 205)
+    );
+}
+
+#[test]
+#[should_panic = "a line of the trace of V8 that does not read"]
+fn a_line_of_the_trace_of_v8_in_another_format_fails() {
+    Compile::parse("Compiled function 0x7fb7a4000bb8#809 using Sparkplug, took 17290 μs\n");
+}
+
+/// How many functions the module `bytes` imports, and the bodies of the
+/// functions it defines. A function index counts the imported ones first.
+fn imported_and_bodies(bytes: &[u8]) -> (usize, Vec<wasmparser::FunctionBody<'_>>) {
+    let mut imported = 0;
+    let mut bodies = Vec::new();
+    for payload in wasmparser::Parser::new(0).parse_all(bytes) {
+        match payload.expect("a valid module") {
+            wasmparser::Payload::ImportSection(imports) => {
+                for import in imports.into_imports() {
+                    if matches!(
+                        import.expect("a valid import").ty,
+                        wasmparser::TypeRef::Func(_) | wasmparser::TypeRef::FuncExact(_)
+                    ) {
+                        imported += 1;
+                    }
+                }
+            }
+            wasmparser::Payload::CodeSectionEntry(body) => bodies.push(body),
+            _ => {}
+        }
+    }
+    (imported, bodies)
+}
+
+/// The marks that `wasi.ts` writes with `WASI_TIMES`, in the order of the
+/// start.
+const MARKS: [&str; 5] = ["read", "compile", "instantiate", "first_write", "end"];
+
+/// The median of [`MARK_RUNS`] runs of the default style with the marks of
+/// `wasi.ts` and with the `flags` for V8, if any, as the time of each part: the read of
+/// the module, its compile, its instance, the run until the first write,
+/// and the rest of the run.
+fn marks(script: &Path, wasm: &Path, flags: Option<&str>) {
+    let args: Vec<&OsStr> = DEFAULT_STYLE.iter().map(OsStr::new).collect();
+    let runs: Vec<Vec<f64>> = (0..MARK_RUNS)
+        .map(|_| {
+            let (mut ours, _) = commands(script, wasm, &args);
+            ours.env("WASI_TIMES", "1");
+            // deno refuses an empty `DENO_V8_FLAGS`.
+            if let Some(flags) = flags {
+                ours.env("DENO_V8_FLAGS", flags);
+            }
+            let output = output_with_limit(ours, Stdio::null(), Duration::from_secs(60), b"");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "the run failed: {stderr}");
+            let line = stderr
+                .lines()
+                .find_map(|line| line.strip_prefix("wasi_times: "))
+                .unwrap_or_else(|| panic!("no marks of wasi.ts: {stderr}"));
+            let marks: Vec<(&str, f64)> = line
+                .split(' ')
+                .map(|mark| {
+                    let (name, time) = mark.split_once('=').expect("a mark");
+                    (name, time.parse().expect("the time of a mark"))
+                })
+                .collect();
+            let times: Vec<f64> = MARKS
+                .iter()
+                .map(|name| {
+                    marks
+                        .iter()
+                        .find(|(mark, _)| mark == name)
+                        .unwrap_or_else(|| panic!("no mark {name}: {line}"))
+                        .1
+                })
+                .collect();
+            // Each part ends at its mark and starts at the mark before.
+            times
+                .iter()
+                .zip(std::iter::once(&0.0).chain(&times))
+                .map(|(end, start)| end - start)
+                .collect()
+        })
+        .collect();
+    let parts: Vec<String> = MARKS
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let mut times: Vec<f64> = runs
+                .iter()
+                .map(|run| *run.get(i).expect("a time for each mark"))
+                .collect();
+            times.sort_by(f64::total_cmp);
+            let median = times.get(MARK_RUNS / 2).expect("the runs");
+            format!("{name} {median:.0} ms")
+        })
+        .collect();
+    let flags = flags.unwrap_or("no flags");
+    eprintln!("pygmentize start, {flags}: {}", parts.join(", "));
 }
 
 /// The `file` as the standard input of a command.
