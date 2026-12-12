@@ -740,13 +740,16 @@ fn sum_over_bodies(source: &str, count: impl Fn(&wasmparser::FunctionBody) -> us
 /// The count of the locals that the functions of the module of `source`
 /// declare, without their parameters.
 fn declared_locals(source: &str) -> usize {
-    sum_over_bodies(source, |body| {
-        body.get_locals_reader()
-            .expect("a valid body")
-            .into_iter()
-            .map(|locals| locals.expect("valid locals").0 as usize)
-            .sum()
-    })
+    sum_over_bodies(source, body_locals)
+}
+
+/// The count of the locals that `body` declares, without its parameters.
+fn body_locals(body: &wasmparser::FunctionBody) -> usize {
+    body.get_locals_reader()
+        .expect("a valid body")
+        .into_iter()
+        .map(|locals| locals.expect("valid locals").0 as usize)
+        .sum()
 }
 
 /// The count of `struct.new` in the code of the module of `source`, one for
