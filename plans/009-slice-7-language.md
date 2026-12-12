@@ -8230,6 +8230,103 @@ e a mediana de 10, em ms, com a mesma saída nos quatro:
 | `python.py` | 1113 / 1131 | 1050 / 1064 | 746 / 748 | 427 / 435 |
 | `wikitext` | 2020 / 2098 | 2080 / 2104 | 1763 / 1781 | 1774 / 1799 |
 
+#### O passo 28
+
+Status: draft
+
+O passo tira os locais que cada `try` toma para o topo da pilha de
+`repr`, que a seção acima mostra serem quase todos os locais do corpo do
+`_static.py`. A mudança só entra se for simples e ficar num lugar; se
+não for, o código fica como está.
+
+##### Por que o `try` guarda o topo
+
+A pilha de `repr` é a lista ligada do global que o `repr_stack` do
+`Reprs` guarda, que o
+`Expr::DuringRepr` empilha antes do `repr` de um campo e desempilha
+depois, e que o `Expr::InRepr` percorre para escrever `...` num ciclo.
+Um `__repr__` que lança sai do `DuringRepr` sem desempilhar, e o objeto
+dele fica na pilha. Por isso o `Reprs::begin_try` guarda o topo num local
+novo, e o `Reprs::catch` o devolve ao global antes do handler, como o
+teste `a_handler_takes_the_object_whose_repr_raised_out_of_the_reprs`
+cobre.
+
+##### A troca por um temporário não serve
+
+Tomar o local com o `temp` e devolvê-lo no `catch` reaproveita o local,
+mas quebra o `try` de um gerador. O `yield` guarda no objeto do gerador
+os temporários em uso, e a volta os restaura depois de passar de novo
+pelo começo do `try`, que leu o topo da hora da volta. O topo restaurado
+passa a ser o da primeira entrada. Com a troca, este programa escreve
+`...` na segunda linha, e o CPython escreve `Outer(inner=inner)` nas
+duas; o mesmo programa com o primeiro `next(g)` fora do `repr` e o
+segundo dentro dele para com `null reference` no wasmtime:
+
+```python
+@dataclass
+class Outer:
+    inner: Inner  # o __repr__ de Inner chama next(g)
+
+o = Outer(Inner())
+print(repr(o))  # o gerador começa dentro do repr de o
+next(g)         # volta fora dele, e o try do gerador pega um ValueError
+print(repr(o))
+```
+
+Hoje o programa dá o resultado do CPython, porque o local novo não é
+temporário e não volta com o `yield`.
+
+##### A mudança
+
+O `DuringRepr` desempilha também quando uma exceção passa por ele, como
+o `finally` do `recursive_repr` do `reprlib`, que a dataclass usa, e o
+`Py_ReprLeave` no caminho de erro do `list_repr` do CPython. O valor
+roda num `try_table` com o tipo dele, cujo `catch` desempilha e lança de
+novo a mesma exceção, sem mexer no local do sítio, de modo que o handler
+de fora acrescenta o frame como hoje. Então nenhum `__repr__` que lança
+deixa o objeto na pilha, e o `try` não precisa mais guardar o topo: o
+`begin_try` perde o parâmetro `keep` e o `OpenTry` perde o `top`. Se o
+`OpenTry` ficar só com o `Try` do `exc.rs`, ele sai, e os quatro
+chamadores usam o `Try`.
+
+O bloco do `try_table` vem de uma função nova do `exc.rs` ao lado do
+`begin_try`, que recebe o tipo do resultado, porque o `PAYLOAD` e a tag
+são dele. O tipo do valor vem do `value_type` do `Reprs`.
+
+O `try_table` custa uns 15 bytes em cada `DuringRepr`, que só o `repr`
+de uma dataclass e o do prelude usam, e cada `try` perde quatro
+instruções e um local. A medida diz o saldo.
+
+##### Os testes
+
+- Um teste do `try_except.rs` compila um programa com uma dataclass e um
+  `try` e o mesmo programa com 50 `try` no corpo do módulo, e confere,
+  pelo `wasmparser` como o `struct_news`, que os dois módulos declaram o
+  mesmo número de locais. Hoje o segundo deve declarar 49 a mais.
+- O programa acima vira um teste do `generators.rs`, pelo
+  `same_as_cpython`. Ele passa hoje; ele é visto falhando com a troca por
+  `temp` da seção acima, aplicada por um momento.
+- O `a_handler_takes_the_object_whose_repr_raised_out_of_the_reprs`, o
+  `a_generator_raises_inside_a_repr`, o
+  `a_generator_in_a_try_goes_on_in_a_repr` e o
+  `a_deep_repr_raises_recursion_error` seguem verdes, agora pelo
+  `DuringRepr`.
+
+##### As medidas
+
+Antes e depois, com o mesmo `measure_pygmentize`: o tamanho do módulo, o
+número de locais do corpo do `_static.py`, e as três entradas na mesma
+máquina de 36 núcleos da seção acima, a mais curta e a mediana de 10
+rodadas. O tamanho do corpus e o do nível 0 do `measure.rs` também,
+como em toda mudança do emissor. Os números vão para a mensagem do
+commit e para uma linha nesta seção.
+
+##### Os commits
+
+1. `compiler: pop the repr stack where an exception leaves a repr`, com
+   os dois testes.
+2. `plans: record the measures of step 28`
+
 #### No porte
 
 - Os `__init__.py` de `styles`, `formatters` e `lexers` deixam de importar
