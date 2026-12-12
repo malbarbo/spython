@@ -113,8 +113,15 @@ enum Command {
     },
 }
 
-fn invalid_backend(backend: &str) -> SpythonError {
-    SpythonError::Other(format!("invalid backend {backend}: must be rustpython or wasmgc").into())
+/// The backend that `name`, from [`backend_arg`], names.
+fn backend_of(name: &str) -> Result<Backend, SpythonError> {
+    match name {
+        "rustpython" => Ok(Backend::RustPython),
+        "wasmgc" => Ok(Backend::WasmGc),
+        _ => Err(SpythonError::Other(
+            format!("invalid backend {name}: must be rustpython or wasmgc").into(),
+        )),
+    }
 }
 
 /// The parser, with the two shorthands the students use most as alternatives
@@ -235,35 +242,31 @@ fn main() -> ExitCode {
             file,
             level,
             backend,
-        } => match backend.as_str() {
-            "rustpython" if !program_args.is_empty() => Err(SpythonError::Other(
+        } => backend_of(&backend).and_then(|backend| match backend {
+            Backend::RustPython if !program_args.is_empty() => Err(SpythonError::Other(
                 "the rustpython backend passes no arguments to the program; use --backend wasmgc"
                     .into(),
             )),
-            "rustpython" => run::run_main(&file, level),
-            "wasmgc" => wasmgc::run(&file, level, &program_args),
-            _ => Err(invalid_backend(&backend)),
-        },
+            Backend::RustPython => run::run_main(&file, level),
+            Backend::WasmGc => wasmgc::run(&file, level, &program_args),
+        }),
         Command::Check {
             file,
             level,
             backend,
-        } => match backend.as_str() {
-            "rustpython" => check::check_file(&file, level, Backend::RustPython).map(drop),
-            "wasmgc" => check::check_file(&file, level, Backend::WasmGc).map(drop),
-            _ => Err(invalid_backend(&backend)),
-        },
+        } => backend_of(&backend)
+            .and_then(|backend| check::check_file(&file, level, backend))
+            .map(drop),
         Command::Format { check, paths } => format::run(check, &paths),
         Command::Test {
             files,
             verbose,
             level,
             backend,
-        } => match backend.as_str() {
-            "rustpython" => run::run_test(&files, level, verbose),
-            "wasmgc" => wasmgc::test(&files, level, verbose),
-            _ => Err(invalid_backend(&backend)),
-        },
+        } => backend_of(&backend).and_then(|backend| match backend {
+            Backend::RustPython => run::run_test(&files, level, verbose),
+            Backend::WasmGc => wasmgc::test(&files, level, verbose),
+        }),
     };
 
     match result {
