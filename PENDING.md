@@ -211,6 +211,14 @@ against the tree on 2026-11-27, at the commit that edits this line.
   with "this name of math". The functions are intrinsics without a
   `def`, and each value would need a function that calls one. A function
   of `re` is a value since step 25 of the pygments port.
+- A read of a variable of a module whose type is a union of types that
+  the rep tells apart, as `str | list[int]`, takes no test in
+  `checked_variable`. In a cycle of imports the read may find an earlier
+  value of another type, as `7` before `v = 's' if c else [1, 2]`, and
+  `len(a.v)` stops in a cast trap of wasm instead of the limit. A test
+  of each member in `expect_type` gave false limits, since
+  `member_reps` does not tell every member apart, as a tuple (step 25 of
+  the pygments port).
 - `Rep::I32` and `Rep::I64` go together in 12 patterns, and 100 places
   name one of them. One variant for a machine int, with its width, would
   write each pair once (the /simplify of step 23 of slice 7, finding 12).
