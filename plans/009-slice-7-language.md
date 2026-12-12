@@ -7983,14 +7983,94 @@ cópia sem o `.pyi`.
 ##### O `check` com `--backend`
 
 O comando `check` ganha a opção `--backend`, com o mesmo `backend_arg` do
-`run` e o mesmo padrão `rustpython`. Com `wasmgc`, a CLI chama o
-`check_file_keeping_db` com o `Backend::WasmGc`, que o `run` do
-`wasmgc.rs` já usa, e descarta o banco. Assim o `available_modules` deixa
-passar o `re` e o `sys`, e o lint `unsupported-sys-member` vale. Um teste
-de `cli/tests/cli.rs` confere que `check --backend wasmgc` aceita um
-`import re` que o `check` sem a opção recusa.
+`run` e do `test` e o mesmo padrão `rustpython`. O `check_file` do engine,
+que hoje fixa o `Backend::RustPython`, ganha o parâmetro `backend`, e a
+CLI escolhe o backend pelo nome, com o `invalid_backend`, como o `run` e o
+`test` fazem. Com `wasmgc`, o `available_modules` deixa passar o `re` e o
+`sys`, o `check_sys_names` roda, e o `re.pyi` do engine entra quando o
+programa não tem um `re.py` seu. Um teste de `cli/tests/cli.rs` confere
+que `check --backend wasmgc` aceita um `import re` que o `check` sem a
+opção recusa.
 
 ##### No porte
+
+O `check-static.sh` roda o portão 2 com `check --backend wasmgc -l 5`, e
+o comentário do topo do script muda junto. O `regex.pyi` e o
+`tests/test_regex.py` saem, e o `regex.py` fica como um módulo comum, que
+importa do `re` e define o `group`. A docstring dele e o item 1 do
+`PLANO-spython.md` deixam de falar do `.pyi`. Nada mais no porte lê o
+`.pyi`. O `pytest` e os três portões continuam verdes.
+
+O `check-static.sh` confere que o `target/release/spython` é do commit do
+`PIN`. Por isso o binário de release é compilado no commit 1 antes do
+commit do porte, que troca o `PIN` para ele. Se o `/code-review` reescrever
+o commit 1, o `PIN` muda de novo num commit próprio do porte.
+
+O compilador ainda recusa o `latexminted/_system.pyi` com "an import of
+a module with a stub". O portão 2 só checa, e o `spython_pygmentize.py`
+não importa o `latexminted`, então isso não afeta este passo.
+
+##### O teste
+
+O teste fica em `compiler/tests/run/pygments.rs`, com `#[ignore]`, e lê o
+porte em `../pygments`, ao lado deste repositório, como o `corpus.rs` lê
+o `na-programacao`. Sem o diretório, ele escreve que o porte falta e que
+o teste não roda, e retorna. Ele escreve também o commit do porte, que o
+`git rev-parse HEAD` dá, porque o resultado depende dele.
+
+O teste canoniza o caminho do `spython_pygmentize.py` e o usa nos dois
+lados, para que um traceback dê o mesmo caminho. Ele compila o script uma
+vez, pelo `compile_file`, e escreve os bytes do módulo no arquivo que o
+`deno_command` lê. Para cada arquivo de entrada de `tests/examplefiles`, o
+deno roda o módulo com `-l <diretório> -f latex` e o arquivo na entrada
+padrão. O nome do diretório é o alias do lexer, como no `conftest.py` do
+porte. O CPython 3.14, pelo `cpython_314_command`, com
+`PYTHONIOENCODING=utf-8:strict` como o `same_as_cpython_with`, roda o
+mesmo script com os mesmos argumentos. O 3.14 é preciso porque o porte
+deixa as anotações sem avaliar, e o 3.13 lança `NameError` no corpo de
+`_TokenType`. O teste compara a saída padrão, a de erro e o código de
+saída. Os arquivos rodam em paralelo, pelo `each_file` do `corpus.rs`, e
+cada rodada tem 60 s. Um arquivo que passa do limite para o teste com o
+nome dele. As diferenças se juntam, e o teste falha no fim com a lista
+delas, para que uma rodada mostre todas.
+
+As entradas são os arquivos de cada diretório de `tests/examplefiles`,
+sem os `*.output` e sem o `__pycache__`, e o `conftest.py` do topo fica
+de fora. São 672 arquivos em 457 diretórios, conferidos com o `git
+ls-files` em 12/dez. Todos são UTF-8, e o porte tem o alias de cada
+diretório. Quarenta têm `\r`. O CPython 3.14 no Linux guarda o `\r` e o
+`\r\n` na entrada padrão, e o `read_stdin` do `sys.py` também. O teste
+roda também `-S default -f latex`, que escreve as definições do estilo.
+
+O wasmtime fica de fora, porque o deno é o alvo e cada rodada leva o
+tempo de compilar o módulo no Cranelift. Uma diferença que o teste achar
+vira um commit de correção no compilador, se estiver ao alcance, ou uma
+linha no `PENDING.md` e uma pergunta ao usuário.
+
+O comando é `cargo test --release -p compiler --test run pygments --
+--ignored --nocapture`. As medidas são do commit 27.
+
+##### A revisão
+
+Dois revisores leram o rascunho em 12/dez. Um conferiu cada afirmação no
+código e rodou o porte sem o `.pyi` numa cópia. O outro procurou o que
+sobrava e o que faltava. Eles corrigiram as contagens, que incluíam o
+`__pycache__` e o `conftest.py`: não há arquivo fora do UTF-8 nem
+diretório sem alias. Também acrescentaram o caminho canônico do script, o
+`PYTHONIOENCODING`, a escrita do `.wasm`, as rodadas em paralelo com
+limite, o porte que falta e o commit dele, o binário de release antes do
+`PIN` e o `check_file` com o parâmetro. A lista das medidas foi para o
+commit 27.
+
+##### Os commits
+
+1. `cli: add --backend to the check command`
+2. No porte: `Check with the wasmgc backend and drop regex.pyi`, com o
+   `PIN` novo.
+3. `compiler: compare pygmentize with CPython`
+4. As correções que o teste pedir, um commit para cada uma.
+
+#### No porte
 
 O `check-static.sh` roda o portão 2 com `check --backend wasmgc -l 5`, e
 o `PIN` passa para o commit do `--backend`. O `regex.pyi` e o
