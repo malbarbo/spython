@@ -23,7 +23,7 @@ use super::doctests::compile_tests;
 use super::pygments::{DEFAULT_STYLE, LIMIT, cache, commands, difference, port};
 use super::{
     body_locals, compile, compile_file, compile_main, deno_command, deno_program,
-    output_with_limit, path, program_dir, python_command,
+    imported_and_bodies, output_with_limit, path, program_dir, python_command,
 };
 
 /// How many times the program calls the function that prints.
@@ -1222,30 +1222,6 @@ fn a_line_of_the_trace_of_v8_reads_as_a_compile() {
 #[should_panic = "a line of the trace of V8 that does not read"]
 fn a_line_of_the_trace_of_v8_in_another_format_fails() {
     Compile::parse("Compiled function 0x7fb7a4000bb8#809 using Sparkplug, took 17290 μs\n");
-}
-
-/// How many functions the module `bytes` imports, and the bodies of the
-/// functions it defines. A function index counts the imported ones first.
-fn imported_and_bodies(bytes: &[u8]) -> (usize, Vec<wasmparser::FunctionBody<'_>>) {
-    let mut imported = 0;
-    let mut bodies = Vec::new();
-    for payload in wasmparser::Parser::new(0).parse_all(bytes) {
-        match payload.expect("a valid module") {
-            wasmparser::Payload::ImportSection(imports) => {
-                for import in imports.into_imports() {
-                    if matches!(
-                        import.expect("a valid import").ty,
-                        wasmparser::TypeRef::Func(_) | wasmparser::TypeRef::FuncExact(_)
-                    ) {
-                        imported += 1;
-                    }
-                }
-            }
-            wasmparser::Payload::CodeSectionEntry(body) => bodies.push(body),
-            _ => {}
-        }
-    }
-    (imported, bodies)
 }
 
 /// The marks that `wasi.ts` writes with `WASI_TIMES`, in the order of the

@@ -733,13 +733,32 @@ fn refused(compiled: Result<compiler::Module, compiler::Error>) -> compiler::Uns
 /// `source`.
 fn sum_over_bodies(source: &str, count: impl Fn(&wasmparser::FunctionBody) -> usize) -> usize {
     let module = compile(source, Path::new("sum_over_bodies.py")).expect("the program compiled");
-    wasmparser::Parser::new(0)
-        .parse_all(&module.bytes)
-        .map(|payload| match payload.expect("a valid module") {
-            wasmparser::Payload::CodeSectionEntry(body) => count(&body),
-            _ => 0,
-        })
-        .sum()
+    let (_, bodies) = imported_and_bodies(&module.bytes);
+    bodies.iter().map(count).sum()
+}
+
+/// How many functions the module `bytes` imports, and the bodies of the
+/// functions it defines. A function index counts the imported ones first.
+fn imported_and_bodies(bytes: &[u8]) -> (usize, Vec<wasmparser::FunctionBody<'_>>) {
+    let mut imported = 0;
+    let mut bodies = Vec::new();
+    for payload in wasmparser::Parser::new(0).parse_all(bytes) {
+        match payload.expect("a valid module") {
+            wasmparser::Payload::ImportSection(imports) => {
+                for import in imports.into_imports() {
+                    if matches!(
+                        import.expect("a valid import").ty,
+                        wasmparser::TypeRef::Func(_) | wasmparser::TypeRef::FuncExact(_)
+                    ) {
+                        imported += 1;
+                    }
+                }
+            }
+            wasmparser::Payload::CodeSectionEntry(body) => bodies.push(body),
+            _ => {}
+        }
+    }
+    (imported, bodies)
 }
 
 /// The count of the locals that the functions of the module of `source`
