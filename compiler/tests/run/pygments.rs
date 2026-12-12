@@ -1,6 +1,7 @@
 //! The `pygmentize` of the port of pygments, compiled and run in deno,
 //! writes what CPython 3.14 writes for each example file of the port.
 
+use std::any::Any;
 use std::ffi::OsStr;
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
@@ -47,7 +48,12 @@ fn pygmentize_writes_what_cpython_writes() {
     let module = compile_file(&script).expect("the port to compile");
     let wasm = path("pygmentize", "wasm");
     std::fs::write(&wasm, &module.bytes).expect("the module written to disk");
-    let run = |args: &[&OsStr], stdin: &[u8]| difference(&script, &wasm, args, stdin);
+    // A run past the limit panics, and it goes in the list with the panic,
+    // so that the test still shows every difference.
+    let run = |args: &[&OsStr], stdin: &[u8]| {
+        std::panic::catch_unwind(AssertUnwindSafe(|| difference(&script, &wasm, args, stdin)))
+            .unwrap_or_else(|panic| Some(format!("the run stopped: {}", panic_message(&*panic))))
+    };
 
     let style = ["-S", "default", "-f", "latex"].map(OsStr::new);
     let mut differ: Vec<_> = run(&style, b"")
@@ -65,8 +71,7 @@ fn pygmentize_writes_what_cpython_writes() {
             OsStr::new("-f"),
             OsStr::new("latex"),
         ];
-        std::panic::catch_unwind(AssertUnwindSafe(|| run(&args, &stdin)))
-            .unwrap_or_else(|_| panic!("the run of {} stopped", file.display()))
+        run(&args, &stdin)
     });
     differ.extend(outcomes.into_iter().filter_map(|(file, outcome)| {
         outcome.map(|difference| format!("{}: {difference}", file.display()))
@@ -77,6 +82,15 @@ fn pygmentize_writes_what_cpython_writes() {
         differ.len()
     );
     assert!(differ.is_empty(), "differ from CPython: {differ:#?}");
+}
+
+/// The message of a panic, which is a `String` or a `&str`.
+fn panic_message(panic: &(dyn Any + Send)) -> &str {
+    panic
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| panic.downcast_ref::<&str>().copied())
+        .unwrap_or("a panic without a message")
 }
 
 /// The files of each directory of `examples`, but the expected outputs of
