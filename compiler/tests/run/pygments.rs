@@ -39,6 +39,14 @@ fn pygmentize_writes_what_cpython_writes() {
     let module = compile_file(&script).expect("the port to compile");
     let wasm = path("pygmentize", "wasm");
     std::fs::write(&wasm, &module.bytes).expect("the module written to disk");
+    // CPython runs with `-B`, so without this each run would compile the
+    // modules of the port that changed since their last cache.
+    let compiled = cpython_314_command()
+        .args(["-m", "compileall", "-q"])
+        .arg(port.join("pygments"))
+        .status()
+        .expect("CPython to run");
+    assert!(compiled.success(), "the cache of the port");
     let run = |args: &[&OsStr], stdin: &[u8]| difference(&script, &wasm, args, stdin);
 
     let style = ["-S", "default", "-f", "latex"].map(OsStr::new);
