@@ -95,7 +95,10 @@ pub(super) fn level(file: &Path) -> Level {
 }
 
 /// The outcome of `run` for each of `files`, in the order of the files.
-pub(super) fn each_file(files: &[PathBuf], run: fn(&Path) -> Outcome) -> Vec<(&PathBuf, Outcome)> {
+pub(super) fn each_file<T: Send>(
+    files: &[PathBuf],
+    run: impl Fn(&Path) -> T + Sync,
+) -> Vec<(&PathBuf, T)> {
     let next = AtomicUsize::new(0);
     let outcomes = Mutex::new(Vec::new());
     let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
@@ -113,7 +116,7 @@ pub(super) fn each_file(files: &[PathBuf], run: fn(&Path) -> Outcome) -> Vec<(&P
         }
     });
     let mut outcomes = outcomes.into_inner().expect("no panic with the lock");
-    outcomes.sort();
+    outcomes.sort_by_key(|(file, _)| *file);
     outcomes
 }
 
