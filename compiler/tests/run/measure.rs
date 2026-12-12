@@ -1129,7 +1129,7 @@ impl Compile {
 /// the ten functions that took Liftoff the longest.
 fn compiles(script: &Path, wasm: &Path, bytes: &[u8]) {
     let args: Vec<&OsStr> = DEFAULT_STYLE.iter().map(OsStr::new).collect();
-    let (mut ours, theirs) = commands(script, wasm, &args);
+    let (mut ours, _) = commands(script, wasm, &args);
     // A `--v8-flags` after `wasi.ts` would go to the program.
     ours.env("DENO_V8_FLAGS", "--trace-wasm-compilation-times");
     let limit = Duration::from_secs(60);
@@ -1147,26 +1147,17 @@ fn compiles(script: &Path, wasm: &Path, bytes: &[u8]) {
         String::from_utf8_lossy(&ours.stderr)
     );
     let stdout = std::fs::read(&trace).expect("the trace to be read");
-    let theirs = output_with_limit(theirs, Stdio::piped(), limit, b"");
-    assert!(
-        theirs.status.success(),
-        "CPython failed: {}",
-        String::from_utf8_lossy(&theirs.stderr)
-    );
-    let mut program = Vec::new();
+    // The output of the program is the rest, which `measure_pygmentize`
+    // already compared with CPython.
     let mut compiles = Vec::new();
     for line in stdout.split_inclusive(|&byte| byte == b'\n') {
         let text = String::from_utf8_lossy(line);
         match text.find("Compiled function") {
-            None => program.extend_from_slice(line),
+            None => {}
             Some(0) => compiles.push(Compile::parse(&text)),
             Some(_) => panic!("a line of the trace of V8 inside a line of the program: {text}"),
         }
     }
-    assert!(
-        program == theirs.stdout,
-        "the traced run wrote what CPython does not"
-    );
     let (imported, bodies) = imported_and_bodies(bytes);
     let body = |compile: &Compile| {
         let body = compile
