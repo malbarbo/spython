@@ -20,7 +20,7 @@ use indoc::{formatdoc, indoc};
 
 use super::corpus::{corpus, level};
 use super::doctests::compile_tests;
-use super::pygments::{cache, commands, difference, port};
+use super::pygments::{DEFAULT_STYLE, cache, commands, difference, port};
 use super::{
     body_locals, compile, compile_file, compile_main, deno_command, deno_program,
     output_with_limit, path, program_dir, python_command,
@@ -1009,24 +1009,20 @@ fn measure_pygmentize() {
     );
     cache(&port);
     let inputs = [
-        ("-S default", ["-S", "default"], None),
+        ("-S default", DEFAULT_STYLE, None),
         (
             "python.py",
-            ["-l", "python"],
+            ["-l", "python", "-f", "latex"],
             Some(port.join("pygments/lexers/python.py")),
         ),
         (
             "article_france.wikitext",
-            ["-l", "wikitext"],
+            ["-l", "wikitext", "-f", "latex"],
             Some(port.join("tests/examplefiles/wikitext/article_france.wikitext")),
         ),
     ];
-    for (name, lexer, input) in inputs {
-        let args: Vec<&OsStr> = lexer
-            .iter()
-            .chain(&["-f", "latex"])
-            .map(OsStr::new)
-            .collect();
+    for (name, args, input) in inputs {
+        let args = args.map(OsStr::new);
         let stdin = input
             .as_deref()
             .map_or_else(Vec::new, |file| std::fs::read(file).expect("the input"));
@@ -1050,10 +1046,6 @@ fn measure_pygmentize() {
     start_parts(&script, &wasm, &module.bytes);
 }
 
-/// The arguments of `pygmentize` that write the default style, which is
-/// mostly the start of the program.
-const DEFAULT_STYLE: [&str; 4] = ["-S", "default", "-f", "latex"];
-
 /// How many runs give the median of each mark of [`marks`].
 const MARK_RUNS: usize = 10;
 
@@ -1069,9 +1061,10 @@ fn start_parts(script: &Path, wasm: &Path, bytes: &[u8]) {
     for line in String::from_utf8_lossy(&version.stdout).lines().take(2) {
         eprintln!("pygmentize start: {line}");
     }
-    compiles(script, wasm, bytes);
-    marks(script, wasm, None);
-    marks(script, wasm, Some("--no-wasm-lazy-compilation"));
+    let args = DEFAULT_STYLE.map(OsStr::new);
+    compiles(script, wasm, &args, bytes);
+    marks(script, wasm, &args, None);
+    marks(script, wasm, &args, Some("--no-wasm-lazy-compilation"));
 }
 
 /// The compiler of V8 that compiled a function.
@@ -1127,9 +1120,8 @@ impl Compile {
 /// first call and so counts in the start, the sum of the time of TurboFan,
 /// which compiles on threads of its own and so does not count in full, and
 /// the ten functions that took Liftoff the longest.
-fn compiles(script: &Path, wasm: &Path, bytes: &[u8]) {
-    let args: Vec<&OsStr> = DEFAULT_STYLE.iter().map(OsStr::new).collect();
-    let (mut ours, _) = commands(script, wasm, &args);
+fn compiles(script: &Path, wasm: &Path, args: &[&OsStr], bytes: &[u8]) {
+    let (mut ours, _) = commands(script, wasm, args);
     // A `--v8-flags` after `wasi.ts` would go to the program.
     ours.env("DENO_V8_FLAGS", "--trace-wasm-compilation-times");
     let limit = Duration::from_secs(60);
@@ -1270,11 +1262,10 @@ const MARKS: [&str; 5] = ["read", "compile", "instantiate", "first_write", "end"
 /// `wasi.ts` and with the `flags` for V8, if any, as the time of each part:
 /// the read of the module, its compile, its instance, the run until the
 /// first write, and the rest of the run.
-fn marks(script: &Path, wasm: &Path, flags: Option<&str>) {
-    let args: Vec<&OsStr> = DEFAULT_STYLE.iter().map(OsStr::new).collect();
+fn marks(script: &Path, wasm: &Path, args: &[&OsStr], flags: Option<&str>) {
     let runs: Vec<Vec<f64>> = (0..MARK_RUNS)
         .map(|_| {
-            let (mut ours, _) = commands(script, wasm, &args);
+            let (mut ours, _) = commands(script, wasm, args);
             ours.env("WASI_TIMES", "1");
             // deno refuses an empty `DENO_V8_FLAGS`, and a run without
             // flags does not take the ones of the caller.

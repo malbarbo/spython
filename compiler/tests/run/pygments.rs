@@ -12,6 +12,10 @@ use super::{compile_file, cpython_314_command, deno_command_of, masked, output_w
 /// The time a run of `pygmentize` may take, in deno or in CPython.
 const LIMIT: Duration = Duration::from_secs(60);
 
+/// The arguments of `pygmentize` that write the default style, which is
+/// mostly the start of the program.
+pub(super) const DEFAULT_STYLE: [&str; 4] = ["-S", "default", "-f", "latex"];
+
 /// For each example file of the port, the module of `spython_pygmentize.py`
 /// with the lexer named by the directory of the file, as the `conftest.py`
 /// of the examples names it, writes in LaTeX what CPython writes, and exits
@@ -36,7 +40,7 @@ fn pygmentize_writes_what_cpython_writes() {
     cache(&port);
     let run = |args: &[&OsStr], stdin: &[u8]| difference(&script, &wasm, args, stdin);
 
-    let style = ["-S", "default", "-f", "latex"].map(OsStr::new);
+    let style = DEFAULT_STYLE.map(OsStr::new);
     let mut differ: Vec<_> = run(&style, b"")
         .map(|difference| format!("-S default: {difference}"))
         .into_iter()
