@@ -207,6 +207,10 @@ against the tree on 2026-11-27, at the commit that edits this line.
 - `a.re.compile(...)`, with the `re` that a module `a` imports, is
   refused as a name that a module imports, where CPython runs it (step
   23 of slice 7).
+- A function of `math` as a value, as `map(math.sqrt, xs)`, is refused
+  with "this name of math". The functions are intrinsics without a
+  `def`, and each value would need a function that calls one. A function
+  of `re` is a value since step 25 of the pygments port.
 - `Rep::I32` and `Rep::I64` go together in 12 patterns, and 100 places
   name one of them. One variant for a machine int, with its width, would
   write each pair once (the /simplify of step 23 of slice 7, finding 12).

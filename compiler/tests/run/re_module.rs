@@ -431,6 +431,71 @@ fn escape_and_purge_do_as_cpython() {
     );
 }
 
+/// A function of `re` as a value, as `basic.py` of pygments passes
+/// `re.escape` to `map`.
+#[test]
+fn a_function_of_re_is_a_value() {
+    same_as_cpython(
+        "re_function_value",
+        indoc! {r#"
+            from typing import Callable
+
+
+            def early() -> list[str]:
+                return list(map(re.escape, ['a.b']))
+
+
+            try:
+                early()
+            except NameError as error:
+                print('NameError', error)
+
+            import re
+            from re import escape
+            from re import escape as e
+
+
+            def apply(f: Callable[[str], str], text: str) -> str:
+                return f(text)
+
+
+            print('|'.join(map(re.escape, ['a.b', 'c*', 'd'])))
+            print(list(map(escape, ['(x)'])), list(map(e, ['[y]'])))
+            print(sorted(['b.', 'a', '+c'], key=re.escape))
+            print(re.escape is re.escape, re.escape is escape, e is escape)
+            print(apply(re.escape, '1+1'))
+            g: Callable[[str], str] = re.escape
+            print(g('?'))
+            print(early())
+        "#},
+    );
+}
+
+/// A function of `re` whose type differs from the one that the use asks
+/// for, or a variable of the type of the `def` of the stub, which no
+/// function of the compiler has.
+#[test]
+fn a_use_of_a_function_of_re_outside_what_the_compiler_covers_is_unsupported() {
+    for (code, what) in [
+        (
+            "print(list(map(re.compile, ['x+'])))",
+            "a function whose parameters differ from the items",
+        ),
+        ("f = re.escape\nprint(f('a'))", "a variable of this type"),
+        ("f = re.purge\nf()", "a variable of this type"),
+        ("print(re.escape)", "print of a function"),
+        (
+            "from typing import Callable\n\n\ndef app(f: Callable[[str], re.Pattern[str]], s: str) -> None:\n    print(f(s).pattern)\n\n\napp(re.compile, 'x')",
+            "an argument of this type",
+        ),
+    ] {
+        let file = path("re_function_value_unsupported", "py");
+        std::fs::write(&file, format!("import re\n{code}\n")).expect("the program written to disk");
+        let refused = crate::refused(compile_file(&file));
+        assert_eq!(refused.what, what, "{code}");
+    }
+}
+
 /// CPython gives a tuple of the groups for each match, which the type
 /// `list[str]` of the result does not hold.
 #[test]

@@ -126,6 +126,46 @@ fn a_function_of_the_library_through_a_module_is_no_value() {
     assert_eq!(refused, "this name of math");
 }
 
+/// The module `m` gives the function `escape`, which it imports from `re`.
+#[test]
+fn a_function_of_re_through_a_module_is_a_value() {
+    same_as_cpython_files(
+        "re_function_through_module",
+        &[
+            (
+                "main.py",
+                indoc! {"
+        import re
+
+        import m
+
+        print(list(map(m.escape, ['a.b'])), list(map(m.esc, ['c+'])))
+        print(m.escape is re.escape, m.esc is m.escape)
+    "},
+            ),
+            (
+                "m.py",
+                "from re import escape\nfrom re import escape as esc\n",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_function_of_re_through_the_re_of_a_module_is_unsupported() {
+    let refused = unsupported_files(
+        "re_function_through_re_of_module",
+        &[
+            (
+                "main.py",
+                "import m\n\nprint(list(map(m.re.escape, ['a.b'])))\n",
+            ),
+            ("m.py", "import re\n"),
+        ],
+    );
+    assert_eq!(refused, "this expression");
+}
+
 #[test]
 fn a_module_that_the_program_does_not_import_does_not_run() {
     same_as_cpython_files(

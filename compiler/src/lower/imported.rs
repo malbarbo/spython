@@ -148,7 +148,8 @@ impl Lowering<'_, '_> {
     }
 
     /// The value of the global `member` of the module `re` of the prelude,
-    /// or of one of its classes, which `expr` reads after `read`.
+    /// of one of its classes or of one of its functions, which `expr` reads
+    /// after `read`.
     pub(super) fn re_global(
         &self,
         expr: &ast::Expr,
@@ -165,6 +166,16 @@ impl Lowering<'_, '_> {
                 None => self.builtin_object(&format!("re.{}", class.name)),
             };
             return self.after_member(read, value);
+        }
+        let unit = self.prelude_unit("re").expect("the re of the prelude");
+        if unit.defs.contains_key(member) {
+            let func = (self.prelude_func(unit.file, member)?).expect("a def of re");
+            // The type of a function value has no `*args` and no `**kwargs`.
+            if self.funcs.borrow().get(func).gathers() {
+                let what = "a function with *args or **kwargs as a value";
+                return Err(unsupported(expr, what));
+            }
+            return self.after_member(read, self.value_of(func));
         }
         self.module_global(expr, read, "re", member)
     }
