@@ -1114,15 +1114,18 @@ pub(crate) enum Expr {
     },
     /// The length of an array, as an `int`.
     ArrayLen(Box<Expr>),
-    /// A new array of the type with the UTF-8 bytes of the arguments of
-    /// the program, its path first, each of them followed by a 0.
-    ArgsBytes(ArrayId),
-    /// A new array of the type with the bytes that the standard input has
-    /// up to its end. A read that fails raises `OSError` at the site.
-    ReadStdin {
-        array: ArrayId,
-        site: Site,
-    },
+    /// Writes the UTF-8 bytes of the arguments of the program, its path
+    /// first, each of them followed by a 0, at the start of the free
+    /// memory, and gives their number as an `int`.
+    ArgsBytes,
+    /// Writes the bytes that the standard input has up to its end at the
+    /// start of the free memory, and gives their number as an `int`. A read
+    /// that fails raises `OSError` at the site.
+    ReadStdin(Site),
+    /// The byte at the `int` offset in the free memory, as an `int`. It
+    /// reads what [`Expr::ArgsBytes`] or [`Expr::ReadStdin`] wrote, before
+    /// any other use of the free memory.
+    MemoryByte(Box<Expr>),
     /// A new array of the type with an `int` number of items, each the
     /// default of its rep. The site is where the program runs out of
     /// memory for the array.
@@ -1935,6 +1938,9 @@ impl Expr {
             | Expr::DecimalValue(_)
             | Expr::MachineInt { .. }
             | Expr::ArrayLen(_)
+            | Expr::ArgsBytes
+            | Expr::ReadStdin(_)
+            | Expr::MemoryByte(_)
             | Expr::Len { .. } => Rep::Int,
             Expr::Float(_)
             | Expr::IntAsFloat(_)
@@ -2008,10 +2014,7 @@ impl Expr {
             | Expr::AsExact { class, .. }
             | Expr::Target(class)
             | Expr::Generator(class) => Rep::Object(*class),
-            Expr::Array { array, .. }
-            | Expr::ArrayNew { array, .. }
-            | Expr::ArgsBytes(array)
-            | Expr::ReadStdin { array, .. } => Rep::Array(*array),
+            Expr::Array { array, .. } | Expr::ArrayNew { array, .. } => Rep::Array(*array),
             Expr::Closure { ty, .. } => Rep::Func(*ty),
             Expr::ChainLeft(rep) | Expr::ChainRight(rep) | Expr::LogicLeft(rep) => *rep,
             Expr::Logic { value, .. } => value.rep(),
@@ -2241,8 +2244,8 @@ impl Expr {
             | Expr::Member { .. }
             | Expr::Captured
             | Expr::CapturedException
-            | Expr::ArgsBytes(_)
-            | Expr::ReadStdin { .. }
+            | Expr::ArgsBytes
+            | Expr::ReadStdin(_)
             | Expr::MachineConst { .. }
             | Expr::Unset(_)
             | Expr::LogicLeft(_)
@@ -2288,6 +2291,7 @@ impl Expr {
             | Expr::Stop { text: value, .. }
             | Expr::StrNew { len: value, .. }
             | Expr::ArrayLen(value)
+            | Expr::MemoryByte(value)
             | Expr::ArrayNew { len: value, .. }
             | Expr::DecimalValue(value)
             | Expr::ParseFloat(value)

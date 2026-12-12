@@ -154,13 +154,18 @@ def builder_new(length: int) -> StrBuilder:
 def builder_done(builder: StrBuilder) -> str:
     """The `str` of the builder, which nothing writes from here on."""
 
-def args_bytes() -> Array[I32]:
-    """The UTF-8 bytes of the arguments of the program, its path first, one in each item. A 0
-    ends each argument. The type of the target of the call gives the array."""
+def args_bytes() -> int:
+    """Writes the UTF-8 bytes of the arguments of the program, its path first, at the start of the
+    free memory, and gives their number. A 0 ends each argument."""
 
-def read_stdin_bytes() -> Array[I32]:
-    """The bytes of the standard input up to its end, one in each item. A read that fails raises the
-    `OSError` of its error. The type of the target of the call gives the array."""
+def read_stdin_bytes() -> int:
+    """Writes the bytes of the standard input up to its end at the start of the free memory, and
+    gives their number. A read that fails raises the `OSError` of its error."""
+
+def memory_byte(offset: int) -> int:
+    """The byte at `offset` from the start of the free memory. It reads the bytes of `args_bytes`
+    or `read_stdin_bytes` before any other use of the free memory, such as the hash of a `str` or
+    the parse of a `float`."""
 
 def code_point(s: str, index: int) -> int:
     """The code point of `s` at `index`, which is not negative and is below `len(s)`."""

@@ -7525,8 +7525,11 @@ Os commits são o `aaf259c4` (0), o `3821cf5d` (1), o `14b6bcd1` (2), o
   sem `\n` saía depois do `stdout` e não antes, como no CPython.
 - O `read_stdin_bytes` não lê em pedaços na `SCRATCH`. Ele lê em blocos
   de `BLOCK` bytes na memória a partir do `free`, que cresce pelo
-  `reserve`, e o `bytes_array` converte os bytes no fim, como o
-  `args_bytes`.
+  `reserve`, e dá o número de bytes, como o `args_bytes`. O `decode` lê
+  cada byte da memória com o intrínseco `memory_byte`, sem copiar os
+  bytes para um array, e só um erro copia os bytes para o `Bytes` da
+  exceção. Com 20 MB de entrada, o pico de memória caiu de 194 MB para
+  115 MB (o achado 14 do `/simplify`).
 - O compilador chama o `__init__` de uma classe do `exceptions.py` com a
   tupla dos argumentos, e o prelude não aceita `isinstance` de um
   `object` com `int` nem com uma classe do prelude. Então o `__init__`

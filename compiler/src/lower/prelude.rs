@@ -1522,24 +1522,20 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }),
             "builder_done" => arg().map(|builder| *builder),
             "args_bytes" => {
-                let array = self.annotated_array(call)?;
                 self.wasi.set(Wasi {
                     args: true,
                     ..self.wasi.get()
                 });
-                Some(Expr::ArgsBytes(array))
+                Some(Expr::ArgsBytes)
             }
             "read_stdin_bytes" => {
-                let array = self.annotated_array(call)?;
                 self.wasi.set(Wasi {
                     stdin: true,
                     ..self.wasi.get()
                 });
-                Some(Expr::ReadStdin {
-                    array,
-                    site: self.site(call.range()),
-                })
+                Some(Expr::ReadStdin(self.site(call.range())))
             }
+            "memory_byte" => arg().map(Expr::MemoryByte),
             "natural_power" => arg().zip(arg()).map(|(base, exp)| Expr::IntPow {
                 base,
                 exp,

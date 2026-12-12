@@ -2143,11 +2143,22 @@ impl Reprs {
             .array_new_default(self.array.array_type(array_index(rep)));
     }
 
-    /// Pops the `i32` address and the `i32` length of bytes in the memory,
-    /// and pushes a new array of the type `rep`, of `i32` items, with one
-    /// of the bytes in each item.
-    pub fn bytes_array(&self, f: &mut FuncState, rep: Rep) {
-        bytes_from_memory(f, self.array.array_type(array_index(rep)));
+    /// Pops an `i32` count of bytes and pushes it as an `int`.
+    pub fn byte_count(&self, f: &mut FuncState) {
+        self.int.small_as_int(f);
+    }
+
+    /// Pops an `int` offset and pushes the byte at `free` plus the offset,
+    /// as an `int`.
+    pub fn memory_byte(&self, f: &mut FuncState, free: i32) {
+        self.int.as_i32(f);
+        f.ins().i32_load8_u(MemArg {
+            offset: u64::try_from(free).expect("a positive address"),
+            align: 0,
+            target: MemArgTarget::Memory(0),
+            ordering: None,
+        });
+        self.int.small_as_int(f);
     }
 
     /// Pops an array of `rep`, an `int` start and an `int` count, and drops

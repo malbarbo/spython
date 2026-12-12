@@ -2181,12 +2181,12 @@ impl<'a> Emitter<'a> {
                 self.expr(f, array);
                 self.reprs.array_len(f);
             }
-            Expr::ArgsBytes(array) => {
+            Expr::ArgsBytes => {
                 let args = self.host.args.expect("the arguments in the host");
                 f.ins().call(args);
-                self.reprs.bytes_array(f, Rep::Array(*array));
+                self.reprs.byte_count(f);
             }
-            Expr::ReadStdin { array, site } => {
+            Expr::ReadStdin(site) => {
                 let read = self.host.read_stdin.expect("the input in the host");
                 self.at(f, *site, |e, f| {
                     let error = f.temp(ValType::I32);
@@ -2197,7 +2197,11 @@ impl<'a> Emitter<'a> {
                     f.end();
                     f.free(error);
                 });
-                self.reprs.bytes_array(f, Rep::Array(*array));
+                self.reprs.byte_count(f);
+            }
+            Expr::MemoryByte(offset) => {
+                self.expr(f, offset);
+                self.reprs.memory_byte(f, self.host.free);
             }
             Expr::ArrayNew { array, len, site } => {
                 self.expr(f, len);

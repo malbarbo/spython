@@ -98,16 +98,14 @@ pub(crate) struct Host {
     /// `(func (param i32))`, which flushes the standard error and ends the
     /// program with the exit code.
     pub exit: FuncIdx,
-    /// `(func (result i32 i32))`, when the program reads its arguments,
-    /// which gives the address and the length of their bytes, each
-    /// argument followed by a 0. The bytes are in the free memory, where
-    /// the next use of it writes.
+    /// `(func (result i32))`, when the program reads its arguments, which
+    /// gives the length of their bytes, each argument followed by a 0. The
+    /// bytes start at [`Host::free`], where the next use of it writes.
     pub args: Option<FuncIdx>,
-    /// `(func (result i32 i32 i32))`, when the program reads the standard
-    /// input, which reads it to its end and gives the address and the
-    /// length of its bytes, and the error of WASI that stopped the read, or
-    /// 0. The bytes are in the free memory, where the next use of it
-    /// writes.
+    /// `(func (result i32 i32))`, when the program reads the standard
+    /// input, which reads it to its end and gives the length of its bytes,
+    /// and the error of WASI that stopped the read, or 0. The bytes start
+    /// at [`Host::free`], where the next use of it writes.
     pub read_stdin: Option<FuncIdx>,
 }
 
@@ -828,11 +826,11 @@ fn add_to_stderr(m: &mut ModuleState, s: &State) -> FuncIdx {
     m.add_func(ty, f.finish())
 }
 
-/// The function of [`Host::args`]. WASI writes the address of each
-/// argument at the free memory, and the bytes of the arguments after the
-/// addresses.
+/// The function of [`Host::args`]. WASI writes the bytes of the arguments
+/// at the free memory, and the address of each argument after the bytes,
+/// aligned to 4.
 fn add_args_bytes(m: &mut ModuleState, sizes_get: FuncIdx, get: FuncIdx) -> FuncIdx {
-    let ty = m.func_type(&[], &[ValType::I32, ValType::I32]);
+    let ty = m.func_type(&[], &[ValType::I32]);
     let mut f = FuncState::new(0);
     let addresses = f.local(ValType::I32);
     let free = at(STDERR_BUFFER_END);
@@ -842,24 +840,25 @@ fn add_args_bytes(m: &mut ModuleState, sizes_get: FuncIdx, get: FuncIdx) -> Func
         .call(sizes_get)
         .drop()
         .i32_const(0)
+        .i32_load(mem(at(ARGS_SIZES) + 4, 2))
+        .i32_const(3)
+        .i32_add()
+        .i32_const(!3)
+        .i32_and()
+        .local_tee(addresses)
+        .i32_const(0)
         .i32_load(mem(at(ARGS_SIZES), 2))
         .i32_const(2)
         .i32_shl()
-        .local_tee(addresses)
-        .i32_const(0)
-        .i32_load(mem(at(ARGS_SIZES) + 4, 2))
         .i32_add();
     reserve(&mut f, free);
     f.ins()
         .i32_const(free)
-        .i32_const(free)
         .local_get(addresses)
         .i32_add()
+        .i32_const(free)
         .call(get)
         .drop()
-        .i32_const(free)
-        .local_get(addresses)
-        .i32_add()
         .i32_const(0)
         .i32_load(mem(at(ARGS_SIZES) + 4, 2));
     m.add_func(ty, f.finish())
@@ -880,7 +879,7 @@ fn add_to_stdout(m: &mut ModuleState, s: &State, funcs: &Funcs) -> FuncIdx {
 /// bytes after the ones before it, in memory that grows. A read of no
 /// bytes is the end of the input, and an error of WASI stops the read.
 fn add_read_stdin(m: &mut ModuleState, fd_read: FuncIdx) -> FuncIdx {
-    let ty = m.func_type(&[], &[ValType::I32; 3]);
+    let ty = m.func_type(&[], &[ValType::I32; 2]);
     let mut f = FuncState::new(0);
     let (len, error) = (f.local(ValType::I32), f.local(ValType::I32));
     let free = at(STDERR_BUFFER_END);
@@ -918,7 +917,7 @@ fn add_read_stdin(m: &mut ModuleState, fd_read: FuncIdx) -> FuncIdx {
     f.br(again);
     f.end();
     f.end();
-    f.ins().i32_const(free).local_get(len).local_get(error);
+    f.ins().local_get(len).local_get(error);
     m.add_func(ty, f.finish())
 }
 
