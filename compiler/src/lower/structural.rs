@@ -269,15 +269,11 @@ impl Lowering<'_, '_> {
             (Method::Iter | Method::IterValue, _) => Kind::Iterable,
             (_, kind) => kind,
         };
+        // The arm of `in` that goes over the items of an iterator takes them
+        // as values of the item.
+        let items = method.gives_items() || (method == Method::Contains && kind != Kind::Sequence);
         let types = match kind {
-            Kind::Iterable | Kind::Iterator | Kind::Sequence if method.gives_items() => {
-                vec![structure.item]
-            }
-            // The arm that goes over the items of an iterator takes them as
-            // values of the item.
-            Kind::Iterable | Kind::Iterator if method == Method::Contains => {
-                vec![structure.item]
-            }
+            Kind::Iterable | Kind::Iterator | Kind::Sequence if items => vec![structure.item],
             Kind::Iterable | Kind::Iterator | Kind::Sequence => Vec::new(),
             _ => structure.args.into_iter().chain(default).collect(),
         };
