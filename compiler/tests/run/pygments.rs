@@ -136,13 +136,16 @@ fn difference(script: &Path, wasm: &Path, args: &[&OsStr], stdin: &[u8]) -> Opti
     (!differences.is_empty()).then(|| differences.join("; "))
 }
 
-/// The first line where `ours` and `theirs` differ, with both lines.
+/// The first line where `ours` and `theirs` differ, with both lines and
+/// their ends.
 fn first_difference(stream: &str, ours: &[u8], theirs: &[u8]) -> Option<String> {
     let (ours, theirs) = (masked(ours), masked(theirs));
     if ours == theirs {
         return None;
     }
-    let (mut ours_lines, mut theirs_lines) = (ours.lines(), theirs.lines());
+    // The lines keep their ends, so a `\r` or a missing last `\n` shows.
+    let (mut ours_lines, mut theirs_lines) =
+        (ours.split_inclusive('\n'), theirs.split_inclusive('\n'));
     let mut number = 1;
     loop {
         match (ours_lines.next(), theirs_lines.next()) {
@@ -168,4 +171,17 @@ fn shortened(line: &str) -> &str {
     line.char_indices()
         .nth(120)
         .map_or(line, |(end, _)| &line[..end])
+}
+
+/// A line that differs only in how it ends shows its end.
+#[test]
+fn a_difference_shows_the_end_of_the_line() {
+    assert_eq!(
+        first_difference("stdout", b"a\nb\r\n", b"a\nb\n").as_deref(),
+        Some(r#"stdout at line 2: Some("b\r\n") and CPython Some("b\n")"#)
+    );
+    assert_eq!(
+        first_difference("stderr", b"a", b"a\n").as_deref(),
+        Some(r#"stderr at line 1: Some("a") and CPython Some("a\n")"#)
+    );
 }
