@@ -371,6 +371,18 @@ impl<'a> Lowering<'a, '_> {
         (inner, result)
     }
 
+    /// Refuses `func` at `node` as a value when it has `*args` or
+    /// `**kwargs`, which the type of a function value does not have.
+    pub(super) fn check_func_value(&self, node: &impl Ranged, func: FuncId) -> Result<(), Error> {
+        if self.funcs.borrow().get(func).gathers() {
+            return Err(unsupported(
+                node,
+                "a function with *args or **kwargs as a value",
+            ));
+        }
+        Ok(())
+    }
+
     /// The value of `named`, the class or the function that `read` gives.
     /// A name with more than one `def` has the function of the last `def`
     /// that ran.
@@ -390,13 +402,8 @@ impl<'a> Lowering<'a, '_> {
             Named::Func(func) => (None, vec![func]),
             Named::Redefined(current, defs) => (Some(current), defs),
         };
-        // The type of a function value has no `*args` and no `**kwargs`.
-        let gathers = |func: &FuncId| self.funcs.borrow().get(*func).gathers();
-        if defs.iter().any(gathers) {
-            return Err(unsupported(
-                &read,
-                "a function with *args or **kwargs as a value",
-            ));
+        for func in &defs {
+            self.check_func_value(&read, *func)?;
         }
         let Some(current) = current else {
             let func = *defs.first().expect("a function of the module");
@@ -631,12 +638,7 @@ impl<'a> Lowering<'a, '_> {
         method: Method<'a>,
     ) -> Result<Expr, Error> {
         let func = method.func();
-        if self.funcs.borrow().get(func).gathers() {
-            return Err(unsupported(
-                name,
-                "a function with *args or **kwargs as a value",
-            ));
-        }
+        self.check_func_value(name, func)?;
         let mut known = self.staticmethods.borrow_mut();
         if !known.contains(&func) {
             known.push(func);

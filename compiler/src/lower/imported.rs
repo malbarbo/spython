@@ -170,11 +170,7 @@ impl Lowering<'_, '_> {
         let unit = self.prelude_unit("re").expect("the re of the prelude");
         if unit.defs.contains_key(member) {
             let func = (self.prelude_func(unit.file, member)?).expect("a def of re");
-            // The type of a function value has no `*args` and no `**kwargs`.
-            if self.funcs.borrow().get(func).gathers() {
-                let what = "a function with *args or **kwargs as a value";
-                return Err(unsupported(expr, what));
-            }
+            self.check_func_value(expr, func)?;
             return self.after_member(read, self.value_of(func));
         }
         self.module_global(expr, read, "re", member)
