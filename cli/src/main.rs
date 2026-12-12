@@ -10,7 +10,8 @@ use repl_reader::{ReplReader, Theme};
 
 use engine::shell::welcome_message;
 use engine::{
-    Failed, Level, Loaded, Repl, Shell, SpythonError, Status, check, format, run, show_error,
+    Backend, Failed, Level, Loaded, Repl, Shell, SpythonError, Status, check, format, run,
+    show_error,
 };
 use std::cell::{Cell, RefCell};
 use std::ffi::OsString;
@@ -70,6 +71,8 @@ enum Command {
     Check {
         #[bpaf(external(level_arg), fallback(Level::Full))]
         level: Level,
+        #[bpaf(external(backend_arg))]
+        backend: String,
         /// Python file to check
         #[bpaf(positional("FILE"))]
         file: PathBuf,
@@ -241,7 +244,15 @@ fn main() -> ExitCode {
             "wasmgc" => wasmgc::run(&file, level, &program_args),
             _ => Err(invalid_backend(&backend)),
         },
-        Command::Check { file, level } => check::check_file(&file, level).map(drop),
+        Command::Check {
+            file,
+            level,
+            backend,
+        } => match backend.as_str() {
+            "rustpython" => check::check_file(&file, level, Backend::RustPython).map(drop),
+            "wasmgc" => check::check_file(&file, level, Backend::WasmGc).map(drop),
+            _ => Err(invalid_backend(&backend)),
+        },
         Command::Format { check, paths } => format::run(check, &paths),
         Command::Test {
             files,

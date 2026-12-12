@@ -374,6 +374,33 @@ fn the_wasmgc_backend_runs_an_import_of_re() {
     );
 }
 
+/// `check --backend wasmgc` checks the program for the modules of the
+/// wasmgc backend, so it takes an `import re` that `check` turns down.
+#[test]
+fn check_takes_the_modules_of_its_backend() {
+    let main = indoc! {"
+        import re
+        import sys
+
+        print(re.fullmatch('a.c', 'abc'), sys.argv[0])
+    "};
+    let dir = new_dir_with("check_backend", &[("main.py", main)]);
+    let (out, err, success) =
+        run_spython_native(&["check", "--backend", "wasmgc", "main.py"], dir.path());
+    assert!(success, "{err}");
+    assert_eq!((out.as_str(), err.as_str()), ("", ""));
+    let (_, err, success) =
+        run_spython_native(&["check", "--backend=rustpython", "main.py"], dir.path());
+    assert!(!success);
+    assert!(err.contains("Module `re` is not available"), "{err}");
+    let (_, err, success) = run_spython_native(&["check", "--backend=jvm", "main.py"], dir.path());
+    assert!(!success);
+    assert!(
+        err.contains("invalid backend jvm: must be rustpython or wasmgc"),
+        "{err}"
+    );
+}
+
 /// A `str` of 4.8 GB is more than the GC heap of wasmtime holds.
 #[test]
 fn the_wasmgc_backend_writes_the_traceback_of_a_memory_error() {

@@ -39,13 +39,17 @@ impl CheckedFile {
     }
 }
 
-/// Type-check a Python file: validates the path, builds the ty database,
-/// runs the annotation checker, then runs ty's type checker.
+/// Type-check a Python file for `backend`: validates the path, builds the ty
+/// database, runs the annotation checker, then runs ty's type checker.
 ///
 /// Returns the first-party files it imports, each a path relative to its own
 /// directory and its text, for a REPL that has to keep checking against them.
-pub fn check_file(file: &Path, level: Level) -> Result<Vec<(String, String)>, SpythonError> {
-    check_file_keeping_db(file, level, Backend::RustPython).map(|checked| checked.modules)
+pub fn check_file(
+    file: &Path,
+    level: Level,
+    backend: Backend,
+) -> Result<Vec<(String, String)>, SpythonError> {
+    check_file_keeping_db(file, level, backend).map(|checked| checked.modules)
 }
 
 /// What [`check_file`] checks, for a program of `backend`, with the database

@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::{Level, SpythonError, check, error::read_file};
+use crate::{Backend, Level, SpythonError, check, error::read_file};
 
 use super::{DOCTEST_RUNNER, TEST_NAME, run_source, run_source_with_argv};
 
@@ -25,7 +25,7 @@ pub struct Script {
 /// Both a script and a session that starts from a file come through here, so
 /// the two agree on what the file is and where it looks for its imports.
 pub fn check_and_read(file: &Path, level: Level) -> Result<Script, SpythonError> {
-    let modules = check::check_file(file, level)?;
+    let modules = check::check_file(file, level, Backend::RustPython)?;
     Ok(Script {
         source: read_file(file)?,
         name: file.to_string_lossy().into_owned(),
@@ -58,7 +58,7 @@ pub fn run_test(files: &[PathBuf], level: Level, verbose: bool) -> Result<(), Sp
     // reporting no failures for a name the student mistyped is worse than
     // saying the name is wrong.
     for file in files {
-        check::check_file(file, level)?;
+        check::check_file(file, level, Backend::RustPython)?;
     }
 
     let mut argv = vec![TEST_NAME.to_owned()];
