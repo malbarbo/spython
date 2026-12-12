@@ -1149,6 +1149,11 @@ fn compiles(script: &Path, wasm: &Path, bytes: &[u8]) {
     );
     let stdout = std::fs::read(&trace).expect("the trace to be read");
     let theirs = output_with_limit(theirs, Stdio::piped(), limit, b"");
+    assert!(
+        theirs.status.success(),
+        "CPython failed: {}",
+        String::from_utf8_lossy(&theirs.stderr)
+    );
     let mut program = Vec::new();
     let mut compiles = Vec::new();
     for line in stdout.split_inclusive(|&byte| byte == b'\n') {
