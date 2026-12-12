@@ -423,13 +423,17 @@ class Dict[K, V]:
     def insert(self, key: K, h: I64, value: V) -> None:
         """Puts `value` under `key`, whose `hash` is `h`. A key that the `dict` has keeps its first
         object."""
+        ix = self.find(key, h)
+        if ix >= 0:
+            array_set(self.value_array, ix, value)
+            return
+        self.insert_new(key, h, value)
+
+    def insert_new(self, key: K, h: I64, value: V) -> None:
+        """Puts `value` under `key`, whose `hash` is `h` and which the `dict` does not have."""
         if array_len(self.indices) == 0:
             self.new_table(8, isinstance(key, str))
         else:
-            ix = self.find(key, h)
-            if ix >= 0:
-                array_set(self.value_array, ix, value)
-                return
             if self.unicode and not isinstance(key, str):
                 self.resize(self.used * 3, False)
             if self.usable <= 0:
