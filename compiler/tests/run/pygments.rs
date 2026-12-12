@@ -10,7 +10,7 @@ use super::corpus::each_file;
 use super::{compile_file, cpython_314_command, deno_command_of, masked, output_within, path};
 
 /// The time a run of `pygmentize` may take, in deno or in CPython.
-const LIMIT: Duration = Duration::from_secs(60);
+pub(super) const LIMIT: Duration = Duration::from_secs(60);
 
 /// The arguments of `pygmentize` that write the default style, which is
 /// mostly the start of the program.

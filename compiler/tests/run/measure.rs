@@ -20,7 +20,7 @@ use indoc::{formatdoc, indoc};
 
 use super::corpus::{corpus, level};
 use super::doctests::compile_tests;
-use super::pygments::{DEFAULT_STYLE, cache, commands, difference, port};
+use super::pygments::{DEFAULT_STYLE, LIMIT, cache, commands, difference, port};
 use super::{
     body_locals, compile, compile_file, compile_main, deno_command, deno_program,
     output_with_limit, path, program_dir, python_command,
@@ -1124,7 +1124,6 @@ fn compiles(script: &Path, wasm: &Path, args: &[&OsStr], bytes: &[u8]) {
     let (mut ours, _) = commands(script, wasm, args);
     // A `--v8-flags` after `wasi.ts` would go to the program.
     ours.env("DENO_V8_FLAGS", "--trace-wasm-compilation-times");
-    let limit = Duration::from_secs(60);
     // V8 writes each line of the trace to the standard output in a write of
     // its own, beside the writes of the program. A file keeps each write
     // whole, where a pipe that fills can cut a write of more than
@@ -1132,7 +1131,7 @@ fn compiles(script: &Path, wasm: &Path, args: &[&OsStr], bytes: &[u8]) {
     // a line of the trace in.
     let trace = path("measure_pygmentize_trace", "txt");
     let file = File::create(&trace).expect("the file of the trace");
-    let ours = output_with_limit(ours, Stdio::from(file), limit, b"");
+    let ours = output_with_limit(ours, Stdio::from(file), LIMIT, b"");
     assert!(
         ours.status.success(),
         "the traced run failed: {}",
@@ -1269,7 +1268,7 @@ fn marks(script: &Path, wasm: &Path, args: &[&OsStr], flags: Option<&str>) {
             Some(flags) => ours.env("DENO_V8_FLAGS", flags),
             None => ours.env_remove("DENO_V8_FLAGS"),
         };
-        let output = output_with_limit(ours, Stdio::null(), Duration::from_secs(60), b"");
+        let output = output_with_limit(ours, Stdio::null(), LIMIT, b"");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "the run failed: {stderr}");
         let line = stderr
