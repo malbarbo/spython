@@ -35,7 +35,7 @@ test-wasm-cli: wasm-test
 
 # The image snapshots are long and many, so they carry `#[ignore]`.
 test-images:
-	cargo test --workspace -- --ignored --skip pygments
+	cargo test --workspace -- --ignored --exact --skip pygments::pygmentize_writes_what_cpython_writes
 
 # Compares the compiled pygmentize of the port in ../pygments with CPython
 # 3.14. Only compiling the port takes about 45 s in debug, so it runs in
