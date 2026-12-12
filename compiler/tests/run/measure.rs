@@ -1281,10 +1281,12 @@ fn marks(script: &Path, wasm: &Path, flags: Option<&str>) {
         .map(|_| {
             let (mut ours, _) = commands(script, wasm, &args);
             ours.env("WASI_TIMES", "1");
-            // deno refuses an empty `DENO_V8_FLAGS`.
-            if let Some(flags) = flags {
-                ours.env("DENO_V8_FLAGS", flags);
-            }
+            // deno refuses an empty `DENO_V8_FLAGS`, and a run without
+            // flags does not take the ones of the caller.
+            match flags {
+                Some(flags) => ours.env("DENO_V8_FLAGS", flags),
+                None => ours.env_remove("DENO_V8_FLAGS"),
+            };
             let output = output_with_limit(ours, Stdio::null(), Duration::from_secs(60), b"");
             let stderr = String::from_utf8_lossy(&output.stderr);
             assert!(output.status.success(), "the run failed: {stderr}");
