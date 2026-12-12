@@ -7833,7 +7833,7 @@ usuário antes de virar commit.
 
 Depois do commit 7, o módulo com todos os lexers parou em duas recusas
 que a seção do passo 19 não tinha. O usuário decidiu em 12/dez que as
-duas entram no passo, como os commits 8 e 9.
+duas entram no passo, como os commits 8 a 10.
 
 A primeira desmente a frase do começo do passo. O `PSEUDO_TYPES` só
 compila dentro do próprio `_postgres_builtins.py`. O `sql.py` lê
@@ -7844,38 +7844,71 @@ uma tupla fixa de `str`, e a segunda dá
 `tuple[str, ...]`. A rep não separa uma `list[int]` de uma `list[str]`,
 e é por isso que dois tipos diferentes são recusados. Uma tupla fixa
 cujos itens têm todos um tipo `X` é, porém, também um valor de
-`tuple[X, ...]`. O commit 8 faz o `note_type` anotar `tuple[X, ...]`
+`tuple[X, ...]`. O commit 9 faz o `note_type` anotar `tuple[X, ...]`
 para uma tupla fixa não vazia de itens de um só tipo `X`, sem olhar
-dentro de uma lista ou de outro tipo. Um leitor cujo tipo é
+dentro de uma lista, de outro tipo ou dos próprios itens. A normalização
+vem depois do `without_literals`, então uma tupla de literais `str` ou
+de membros de um mesmo `Enum` também vira `tuple[X, ...]`. Depois dela,
+o `note_type` tira os tipos repetidos do que anota. A comparação de
+hoje junta o tamanho da lista e o `contains`, e a normalização faz de
+`tuple[str] | tuple[str, str]` dois `tuple[str, ...]`. Sem tirar os
+repetidos, uma variável com `("a",) if c else [1, 2, 3]` e depois
+`("b",) if c else ("b", "c")` passaria. O leitor do ciclo, cujo tipo
+não tem a lista, recebe a lista e para num trap de cast no `len`, como
+mostrou o protótipo com a normalização. Um leitor cujo tipo é
 `tuple[X, ...]` e que recebe a tupla fixa converte o valor, como num
 ciclo de imports em que o leitor roda antes da segunda atribuição. Na
 ordem inversa, o ty dá ao leitor do ciclo o tipo da tupla fixa, e o
 `checked_variable` para o programa com "the tuple has another length
-than its type", um limite, não um resultado errado. As duas formas
-foram rodadas com um protótipo em 12/dez. Uma tupla vazia e uma tupla
-com itens de tipos diferentes continuam recusadas.
+than its type", um limite, não um resultado errado. Duas tuplas fixas
+de tamanhos diferentes passam a ser aceitas, e o leitor do ciclo que
+recebe a outra para com "the variable of the module has a value of
+another type than the checker gives it", também um limite. As formas
+foram rodadas em 12/dez com o protótipo da árvore, que compara os pares,
+e de novo com a normalização num worktree, que deu o resultado do
+CPython também para uma tupla de tuplas, uma tupla de membros de um
+`Enum`, um tipo `tuple[str, ...] | None` e uma leitura dentro de uma
+função do outro módulo. Uma tupla com itens de tipos diferentes continua
+recusada. A tupla vazia também, porque não tem um tipo de item para a
+normalização. Aceitá-la ao lado de qualquer `tuple[X, ...]` seria uma
+regra à parte, e o porte não precisa dela.
 
 A segunda é `map(re.escape, xs)`, em cinco lugares do `basic.py`. Uma
 função do `re` lida como valor cai no `module_global`, que só procura
 uma variável do módulo do prelude, e a recusa é "this name of re". O
-commit 9 faz o `re_global` dar, para um `def` do módulo `re` do
+commit 10 faz o `re_global` dar, para um `def` do módulo `re` do
 prelude, o valor da cópia que o `prelude_func` dá, pelo `value_of`,
-depois da leitura do import. O caminho também atende `from re import
-escape` seguido de `map(escape, xs)`. O protótipo deu o resultado do
-CPython com `map`, com `sorted(key=re.escape)` e com `re.escape is
-re.escape`. O que não cabe continua recusado:
+depois da leitura do import. O `unit.defs` tem só os `def` do topo do
+módulo, então um método de mesmo nome, como o `match` do `Pattern`, não
+entra. Um `def` que tem `*args` ou `**kwargs` recusa como no
+`named_value`, com "a function with *args or **kwargs as a value". O
+`re.py` de hoje não tem nenhum, mas o valor de um teria o parâmetro da
+tupla. O caminho também atende `from re import escape` seguido de
+`map(escape, xs)`, `from re import escape as e`, e `m.escape` quando o
+módulo `m` do programa faz `from re import escape`. O protótipo deu o
+resultado do CPython com `map`, com `sorted(key=re.escape)`, com
+`re.escape is re.escape`, com o `NameError` de uma leitura dentro de uma
+função que roda antes do `import re`, com um parâmetro
+`Callable[[str], str]` e com uma variável anotada com esse tipo. O valor
+de cada `def` do `re` do prelude compila sem pânico. O que não cabe
+continua recusado:
 
 - Um consumidor cujos parâmetros não batem com os do prelude, como
   `map(re.compile, xs)`, cujo `pattern` é `str | Pattern[str]`, recusa
   com "a function whose parameters differ from the items".
-- Uma variável que guarda a função, como `f = re.escape`, recusa com "a
-  variable of this type", porque o typeshed dá ao `escape` um tipo
-  genérico.
+- Uma variável sem anotação que guarda a função, como `f = re.escape`,
+  recusa com "a variable of this type". O tipo que o ty dá a ela é o
+  `def` do typeshed, que nenhuma função do compilador tem, e o `f =
+  re.purge`, que não é genérico, recusa da mesma forma.
 - O `print(re.escape)` recusa como o de uma função do programa.
+- O `m.re.escape`, com `import re` no módulo `m`, recusa com "this
+  expression".
 
 Um default do prelude é um `Fill::Literal`, que o
 `trailing_defaults` não conta, então o valor de uma função com default
-exige todos os argumentos e o consumidor recusa os que faltam. Uma
+exige todos os argumentos e o consumidor recusa os que faltam. Um
+parâmetro `Callable` com menos parâmetros, como o de `app(re.compile,
+s)`, recusa com "an argument of this type". Uma
 função do `math` é um intrínseco em Rust sem `def`, e o valor dela
 precisaria de um invólucro para cada uma. O pygments não lê nenhuma, e
 o caso vai para o `PENDING.md`. O teste
@@ -7887,16 +7920,33 @@ Os testes:
 - `modules.rs`: o `PSEUDO_TYPES` lido de outro módulo, com `join` e
   `len`; o ciclo de imports em que o leitor roda entre as duas
   atribuições, nas duas ordens, uma com o resultado do CPython e outra
-  com o limite; duas tuplas fixas de tamanhos diferentes; e, entre os
-  recusados de `a_module_gives`, uma tupla fixa de `str` e `int` seguida
-  de `tuple[str, ...]`.
+  com o limite; duas tuplas fixas de tamanhos diferentes, com o limite
+  no ciclo; uma tupla de tuplas e uma tupla de membros de um `Enum`, com
+  o resultado do CPython; e, entre os recusados de
+  `a_use_of_a_module_outside_what_the_compiler_covers_has_its_own_message`,
+  uma tupla fixa de `str` e `int` seguida de `tuple[str, ...]`, e
+  `("a",) if c else [1, 2, 3]` seguida de `("b",) if c else ("b",
+  "c")`, o caso dos tipos repetidos.
 - `re_module.rs`: `map(re.escape, xs)`, `map(escape, xs)` depois de
-  `from re import escape`, `sorted(xs, key=re.escape)`, `re.escape is
-  re.escape`, um `map(re.escape, ...)` lido por outro módulo que importa
-  o `re`, e os três casos recusados da lista acima.
+  `from re import escape`, `from re import escape as e`, `sorted(xs,
+  key=re.escape)`, `re.escape is re.escape`, um parâmetro
+  `Callable[[str], str]` que recebe `re.escape`, o `NameError` de uma
+  função que lê `re.escape` antes do `import re`, `m.escape` lido de um
+  módulo `m` que faz `from re import escape`, e os casos recusados da
+  lista acima.
 
-O módulo com todos os lexers é compilado de novo depois do commit 9,
-sem os contornos no porte, e a medida do corpus roda depois dos dois
+A retirada dos repetidos vem num commit próprio, o 8, antes da
+normalização, porque também vale sem ela: dois literais de tupla
+diferentes já dão hoje tipos repetidos depois do `without_literals`. O
+revisor achou ainda um problema que já existe e que a adenda não causa.
+Com `v = 7`, `import b` e depois `v = "s" if c else [1, 2]` no módulo
+`a`, o `len(a.v)` do `b` no ciclo para num trap de cast em vez de um
+limite, porque o `checked_variable` não testa a união. Ele é conferido
+depois do commit 10 e corrigido num commit próprio se a correção estiver
+ao alcance, ou vai para o `PENDING.md`.
+
+O módulo com todos os lexers é compilado de novo depois do commit 10,
+sem os contornos no porte, e a medida do corpus roda depois dos três
 commits.
 
 ##### Os commits
@@ -7908,8 +7958,9 @@ commits.
 5. `compiler: convert a fixed tuple to a tuple attribute of the base`
 6. `compiler: split int, float, abs and round of a union by type`
 7. `compiler: lower x in an Iterable by __contains__ or iteration`
-8. `compiler: note a fixed tuple of one item type as tuple[X, ...]`
-9. `compiler: lower a function of re as a value`
+8. `compiler: drop repeated types in the note_type of a variable`
+9. `compiler: note a fixed tuple of one item type as tuple[X, ...]`
+10. `compiler: lower a function of re as a value`
 
 #### No porte
 
