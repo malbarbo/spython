@@ -167,12 +167,6 @@ impl Lowering<'_, '_> {
             };
             return self.after_member(read, value);
         }
-        let unit = self.prelude_unit("re").expect("the re of the prelude");
-        if unit.defs.contains_key(member) {
-            let func = (self.prelude_func(unit.file, member)?).expect("a def of re");
-            self.check_func_value(expr, func)?;
-            return self.after_member(read, self.value_of(func));
-        }
         self.module_global(expr, read, "re", member)
     }
 
@@ -187,7 +181,7 @@ impl Lowering<'_, '_> {
     }
 
     /// The value of the global `member` of the module `module` of the
-    /// prelude, which `expr` reads after `read`.
+    /// prelude, or of one of its functions, which `expr` reads after `read`.
     fn module_global(
         &self,
         expr: &ast::Expr,
@@ -195,6 +189,10 @@ impl Lowering<'_, '_> {
         module: &str,
         member: &str,
     ) -> Result<Expr, Error> {
+        if let Some(func) = self.prelude_named(module, member)? {
+            self.check_func_value(expr, func)?;
+            return self.after_member(read, self.value_of(func));
+        }
         let unit = self
             .prelude_unit(module)
             .expect("the module in the prelude");
