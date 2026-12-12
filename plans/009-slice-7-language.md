@@ -8476,8 +8476,8 @@ de 2 a 7% mais rápido depois, com o antes rodado primeiro: não pioram.
 
 #### O passo 29
 
-Status: reviewed. Dois revisores (subagentes) leram o rascunho. Um
-conferiu cada afirmação rodando as ferramentas no módulo de depois do
+Status: done em 12/dez/2026, no 9f725999. Antes, reviewed: dois
+revisores (subagentes) leram o rascunho. Um conferiu cada afirmação rodando as ferramentas no módulo de depois do
 passo 28: trocou a linha de trace citada, que não era deste módulo, por
 uma real; achou as linhas do TurboFan, com outro formato; mostrou que um
 `--v8-flags` depois do `wasi.ts` vai para o programa, e que o
@@ -8623,6 +8623,129 @@ marcadas como tais. A escolha entre elas volta ao usuário.
 2. `compiler: time the parts of the start in wasi.ts`
 3. `compiler: measure the Liftoff and the start of pygmentize`
 4. `plans: record the parts of the start after step 28`
+
+#### O começo depois do passo 28
+
+Medido em 12/dez, com o porte em `e3d43241` e o compilador em
+`9f725999`, cujo módulo é o mesmo do passo 28, com 16881615 bytes. A
+máquina das seções acima estava com carga, então tudo rodou noutra de 36
+núcleos, sem outra carga, com outro processador da mesma família: os
+números não se comparam um a um com os de antes, e a base foi medida de
+novo nela. O deno é o 2.9.8, com o V8 15.0.245.2, e o CPython é o
+3.14.10. O `measure_pygmentize` rodou pelo binário do teste, compilado
+aqui no `--release`, com `DENO` apontando para o deno. As medidas à mão
+usaram os comandos do `commands`, com o `--allow-env=WASI_TIMES` do
+`deno_command_of`:
+
+```sh
+OURS="$DENO run --quiet --allow-read --allow-env=WASI_TIMES compiler/tests/wasi.ts $WASM $SCRIPT -S default -f latex"
+THEIRS="env PYTHONHASHSEED=0 PYTHONIOENCODING=utf-8:strict python3.14 -B $SCRIPT -S default -f latex"
+hyperfine -N --runs 10 --warmup 1 --input /dev/null \
+  "$DENO run --quiet empty.ts" "$OURS" "$THEIRS" \
+  "env DENO_V8_FLAGS=--no-wasm-lazy-compilation $OURS" \
+  "env DENO_V8_FLAGS=--liftoff-only $OURS" \
+  "taskset -c 0-3 $OURS" "taskset -c 0-3 $THEIRS" \
+  "env DENO_V8_FLAGS=--no-wasm-lazy-compilation taskset -c 0-3 $OURS"
+DENO_V8_FLAGS=--trace-gc $OURS </dev/null
+DENO_V8_FLAGS=--prof $OURS </dev/null >/dev/null; node --prof-process isolate*.log
+PYTHONPROFILEIMPORTTIME=1 $THEIRS </dev/null
+```
+
+As medianas do `hyperfine`, em ms:
+
+| Rodada | 36 núcleos | 4 núcleos |
+|---|---|---|
+| deno com um script vazio | 23 | |
+| `-S default` | 643 | 709 |
+| `-S default`, `--no-wasm-lazy-compilation` | 502 | 523 |
+| `-S default`, `--liftoff-only` | 670 | |
+| CPython | 226 | 228 |
+
+As partes do `-S default`, no padrão do V8:
+
+| Parte | ms | De onde |
+|---|---|---|
+| O deno até o `wasi.ts` | 23 | o script vazio |
+| O `wasi.ts` até ler o módulo | 24 | marcas, mediana de 10 |
+| O `WebAssembly.compile` | 57 | marcas, mediana de 10 |
+| A instância | 2 | marcas, mediana de 10 |
+| O `_start` até a primeira escrita | 520 | marcas, mediana de 10 |
+| dela, o Liftoff | 377 | trace, uma rodada |
+| dela, as pausas do coletor | 28 | `--trace-gc`, 8 pausas, uma rodada |
+| dela, o resto: a execução | 115 | a diferença |
+| A primeira escrita até o fim | 0 | marcas, mediana de 10 |
+| Sem conta | 17 | 643 menos a soma acima |
+
+Com o `--no-wasm-lazy-compilation`, as marcas dão 317 ms ao
+`WebAssembly.compile`, que compila os 13078 corpos pelo Liftoff em várias
+threads, e 104 ms do `_start` até a primeira escrita: a execução e o
+coletor, sem compilação. Os 104 ms confirmam a ordem dos 115 + 28 ms da
+tabela, que vêm de rodadas diferentes. O `--prof` dá 78% dos ticks ao
+binário do deno, onde estão o Liftoff e a compilação, 9% ao código do
+módulo, 6% ao coletor e 13% a outro C++. No CPython, a soma do `self` do
+`-X importtime` dá 229 ms em 381 módulos, mais que a rodada inteira sem
+ele, de 226 ms: o CPython gasta quase todo o começo importando, e o
+`importtime` pesa no que mede.
+
+O Liftoff compilou 2561 dos 13078 corpos, e o TurboFan levou 195 ms em
+threads de fundo. O `--liftoff-only` deixa o começo 27 ms mais lento, e o
+TurboFan ajuda. As dez funções de maior Liftoff somam 56 ms dos 377: o
+custo se espalha pelas 2561. O nome de cada uma vem dos literais `str`
+que ela lê, achados à mão pelo `wasm-tools print` e pelos segmentos de
+dados; o módulo Python vem de procurar esses literais no porte:
+
+| Função | Liftoff | Corpo | Locais | O que é |
+|---|---|---|---|---|
+| `#809` | 21,0 ms | 322810 bytes | 7 | o corpo de `lexers/_static.py` |
+| `#1867` | 4,7 ms | 33882 | 436 | a `HaxeLexer`, de `lexers/haxe.py` |
+| `#1102` | 4,7 ms | 95451 | 4 | o corpo de `lexers/_lilypond_builtins.py` |
+| `#1942` | 4,2 ms | 29881 | 433 | a `Tads3Lexer`, de `lexers/int_fiction.py` |
+| `#4130` | 4,0 ms | 64689 | 2 | um despacho pelo id da classe, com uns mil braços, que só a `#4122` chama |
+| `#2156` | 3,9 ms | 30885 | 379 | a `WikitextLexer`, de `lexers/markup.py` |
+| `#1107` | 3,9 ms | 78468 | 4 | o corpo de `lexers/_cocoa_builtins.py` |
+| `#2834` | 3,7 ms | 28929 | 346 | a `XQueryLexer`, de `lexers/webmisc.py` |
+| `#2060` | 2,9 ms | 52656 | 91 | a `RacketLexer`, de `lexers/lisp.py` |
+| `#1105` | 2,9 ms | 57289 | 4 | o corpo de `lexers/_scilab_builtins.py` |
+
+A função que cria os 87334 literais `str` é a `#13053`, com 205 bytes de
+corpo: o Liftoff a compila em 30 μs, e o TurboFan, no fundo, em 3,2 ms,
+porque o laço dela roda muito. O `--prof` dá 14 ticks a ela, uns 2,6%
+da rodada, perto de 17 ms.
+
+##### A maior parte
+
+O Liftoff na thread principal é a maior parte: 377 ms dos 643, uns 59%.
+A execução fica em uns 104 a 115 ms, metade do CPython inteiro, e o
+coletor em 28 ms. O resto é o deno, a leitura e a compilação do módulo,
+uns 106 ms. O Liftoff se espalha pelo código que roda uma vez no começo:
+os corpos dos módulos e das classes dos lexers, que o `_static.py`
+importa todos. Cada um é compilado pelo Liftoff, roda uma vez, e não
+roda mais.
+
+As mudanças que a atacariam, com o ganho inferido das medidas acima, sem
+medida própria:
+
+1. Compilar o módulo antes do `_start`, em várias threads, como o
+   `--no-wasm-lazy-compilation` faz: 643 para 502 ms em 36 núcleos e 709
+   para 523 em quatro. A flag não vale no navegador. Fora do compilador,
+   no `wasi.ts` e na página, falta ver se o V8 aceita pedir a compilação
+   inteira sem flag, como pelas dicas de compilação do módulo, que este
+   passo não conferiu.
+2. Emitir menos código que roda uma vez: o corpo de um módulo e de uma
+   classe com menos instruções por linha do Python, como um `try` a
+   menos por `import` ou os atributos de uma classe montados de uma
+   tabela. O ganho cresce com o que sumir dos 377 ms; quanto some depende
+   da forma, que precisa de um passo de desenho.
+3. Carregar os lexers só quando usados, o que o porte faria sem mudar o
+   compilador: o `-S default` não precisa de nenhum. O CPython também
+   carrega todos hoje, e o ganho seria dos dois lados; perto de todo o
+   Liftoff dos lexers sairia do deno, mas o porte deixaria de seguir o
+   `pygmentize.py` como ele é.
+4. O cache do código compilado, fora do compilador: o deno compila de
+   novo a cada processo, e o navegador guarda o código só com a
+   compilação em fluxo. O que o V8 guarda do Liftoff não foi conferido.
+
+A escolha entre elas volta ao usuário.
 
 #### No porte
 
