@@ -8232,7 +8232,7 @@ e a mediana de 10, em ms, com a mesma saída nos quatro:
 
 #### O passo 28
 
-Status: reviewed. Dois revisores (subagentes) leram o rascunho. Um
+Status: done em 12/dez/2026, no ab69498b. Antes, reviewed: dois revisores (subagentes) leram o rascunho. Um
 conferiu cada afirmação contra o emissor e rodou os programas: achou o
 topo velho que o handler do módulo, o do exemplo e o do `SystemExit` veem
 hoje, que vira teste, o zerar do `begin_example` e os comentários que a
@@ -8457,6 +8457,16 @@ módulos:
 Também o tamanho do corpus e do nível 0, o `measure_try` e o
 `measure_print` do `measure.rs`, antes e depois. Os números vão para a
 mensagem do commit 1 e para uma linha nesta seção.
+
+Os números: o módulo vai de 16914121 a 16881615 bytes, e o corpo do
+`_static.py` de 1213 a 7 locais, com 211 `DuringRepr`. As medianas do
+`hyperfine` vão de 905 a 577 ms no `-S default` (CPython 208), de 1130 a
+819 ms no `python.py` (CPython 444) e de 2161 a 1804 ms no `wikitext`
+(CPython 1850). O Liftoff do corpo do `_static.py` vai de uns 285 a 19
+ms, e o do começo de uns 596 a 324 ms. O corpus vai de 1464658 a 1463624
+bytes, e o nível 0 de 28758/29258/12585 a 28744/29244/12571. Os módulos
+do `measure_try` e do `measure_print` mudam de -40 a +49 bytes, e rodam
+de 2 a 7% mais rápido depois, com o antes rodado primeiro: não pioram.
 
 ##### Os commits
 
