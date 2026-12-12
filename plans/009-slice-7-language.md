@@ -8474,6 +8474,88 @@ de 2 a 7% mais rápido depois, com o antes rodado primeiro: não pioram.
    os testes.
 2. `plans: record the measures of step 28`
 
+#### O passo 29
+
+Status: draft
+
+O passo mede de novo o começo do `pygmentize` compilado, em partes,
+depois do passo 28, e acha a maior parte que sobra. Ele não muda o
+compilador: o que fazer com a parte maior volta ao usuário, como no
+passo 27. Depois do passo 28, a mediana do `-S default` é 577 ms, contra
+208 ms do CPython, e o Liftoff do começo leva uns 324 ms dela. Os outros
+uns 250 ms não têm conta: a seção "O começo em partes" dá 22 ms à
+leitura do módulo, 50 ms à compilação e 2 ms à instância, e o resto é o
+começo do deno, a execução do código e o coletor.
+
+##### A medida que fica no repositório
+
+A conta do Liftoff da seção "O começo em partes" e a do passo 28 vieram
+de scripts que não ficaram, e o passo seguinte vai querer a mesma conta.
+Por isso o `measure_pygmentize` do `measure.rs` passa a rodar o `-S
+default` uma vez mais no deno, pelo `commands` do `pygments.rs`, com o
+`--v8-flags=--trace-wasm-compilation-times`, e lê as linhas que o V8
+escreve na saída padrão, uma por função compilada:
+
+```text
+Compiled function 0x7fa374000bb8#135 using Liftoff, took 19615 μs and 21736 bytes; bodysize 214 codesize 2048
+```
+
+O teste escreve o número de funções que o Liftoff compilou, de um total
+de 13078 no módulo, a soma do `took` delas, a soma das que o TurboFan
+compilou, e as dez funções de maior `took` do Liftoff: o índice, o
+`took`, o `bodysize` e o número de locais, que vem do corpo da função no
+módulo, lido pelo `wasmparser` como o `declared_locals` do `main.rs`. O
+`#135` conta as 6 funções importadas, e o teste as desconta para achar o
+corpo. Como a saída padrão leva também o que o programa escreve, o teste
+só lê as linhas que começam com `Compiled function`. Sem nenhuma linha,
+ele falha com uma mensagem: um deno que mudou o formato do trace não
+pode dar uma soma zero em silêncio.
+
+O módulo não tem a seção de nomes, então a lista dá índices. O nome do
+módulo Python de cada uma das dez vem de lê-la pelo `wasm-tools print`,
+à mão, e vai para o registro, não para o teste. Uma seção de nomes no
+módulo é uma mudança do compilador, com custo em bytes, e fica fora
+deste passo.
+
+##### As medidas à mão
+
+Na mesma máquina de 36 núcleos das seções acima, sem outra carga, com o
+módulo do `measure_pygmentize` no commit 1, o deno 2.9.8 e o CPython
+3.14.10, e a mediana de dez rodadas do `hyperfine` onde há tempo total:
+
+- o começo do deno sozinho, com um script vazio, e o tempo do `-S
+  default` pelo `commands`, para ter a mesma base do passo 28;
+- as partes de uma cópia do `wasi.ts` com marcas de tempo, que fica no
+  scratchpad: a leitura do módulo, o `WebAssembly.compile`, a instância,
+  e o `_start` até a primeira escrita e até o fim;
+- o `--v8-flags=--prof` do deno, lido pelo `node --prof-process`, que
+  divide os ticks entre o código do módulo, o coletor e o binário do
+  deno, onde ficam o Liftoff e a compilação. O `node` avisa que a versão
+  do V8 que escreveu o log é outra, e a divisão vale só como ordem de
+  grandeza;
+- o tempo do `-S default` com três flags do V8, sem mudar o módulo:
+  `--no-wasm-lazy-compilation`, que compila tudo antes do `_start`, em
+  várias threads; `--liftoff-only`, que tira o TurboFan; e
+  `--no-liftoff`, que compila tudo pelo TurboFan. Elas não valem no
+  navegador, mas mostram quanto do começo é a compilação e quanto é a
+  ordem dela;
+- no CPython, o `-X importtime` do mesmo comando, para comparar o tempo
+  do corpo de cada módulo dos dois lados.
+
+##### O registro
+
+Os números vão para uma seção "O começo depois do passo 28", depois
+desta, com uma tabela das partes do `-S default` nos dois lados e as dez
+funções do Liftoff com o módulo Python de cada uma. A seção termina com
+a maior parte que sobra e com as mudanças que a atacariam, cada uma com o
+ganho que a medida permite inferir, dito como inferido. A escolha entre
+elas volta ao usuário.
+
+##### Os commits
+
+1. `compiler: measure the Liftoff of the compiled pygmentize`
+2. `plans: record the parts of the start after step 28`
+
 #### No porte
 
 - Os `__init__.py` de `styles`, `formatters` e `lexers` deixam de importar
