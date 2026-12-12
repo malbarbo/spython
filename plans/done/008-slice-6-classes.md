@@ -1,5 +1,7 @@
 # Plano: a fatia 6, as classes e o nível 4
 
+Status: done, 2026-11-13
+
 Este plano detalha a fatia 6 do [plano do backend
 WasmGC](../003-wasmgc-backend.md): "Nível 4. Classes com herança, `dict`,
 `set`, compreensões, lambda e closures." A fatia 5 mandou para cá também

@@ -1,5 +1,7 @@
 # Plano: o recuo pelo cursor
 
+Status: done, 2026-08-28
+
 ## Contexto
 
 O `repl_ready` (ENGINE.md, e o `001-repl-continuation.md` deste diretório) tirou

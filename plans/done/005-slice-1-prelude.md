@@ -1,5 +1,7 @@
 # Plano: a fatia 1, o prelude
 
+Status: done, 2026-11-10
+
 Este plano detalha a fatia 1 do [plano do backend
 WasmGC](../003-wasmgc-backend.md): "Arrays, classes sem herança, a `$Class`
 e os métodos especiais. Depois o prelude de `str` e de `int`, e os

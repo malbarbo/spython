@@ -1,5 +1,7 @@
 # Plano: a fatia 5, as listas e a repetição
 
+Status: done, 2026-11-11
+
 Este plano detalha a fatia 5 do [plano do backend
 WasmGC](../003-wasmgc-backend.md): "Nível 3. Arrays, os métodos especiais,
 `list`, `for`, `range`, fatias e `+=`."

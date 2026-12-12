@@ -1,5 +1,7 @@
 # Plano: continuação de leitura no REPL pelo parser
 
+Status: done, 2026-08-21
+
 ## Contexto
 
 No sgleam (commits `c8f306c30`, `95a88e6c6`, `368380600`) a decisão "essa entrada

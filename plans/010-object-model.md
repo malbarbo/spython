@@ -1,5 +1,7 @@
 # Plano: o modelo de objeto do Python, com especialização pelos tipos
 
+Status: in progress, from 5d186c05
+
 Este plano muda a base do [backend WasmGC](003-wasmgc-backend.md). O
 usuário o decidiu em 22/nov/2026, no meio do item 24a da [fatia
 7](009-slice-7-language.md), e ele vale antes do resto da fatia.

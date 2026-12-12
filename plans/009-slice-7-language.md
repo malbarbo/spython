@@ -1,5 +1,7 @@
 # Plano: a fatia 7, a linguagem completa
 
+Status: in progress, from 9f360568
+
 Este plano detalha a fatia 7 do [plano do backend
 WasmGC](003-wasmgc-backend.md). A fatia 7 era "Imagens e programas
 interativos", e o usuário a mandou para a fase do REPL, a fatia 10, em

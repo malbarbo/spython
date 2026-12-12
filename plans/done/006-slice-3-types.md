@@ -1,5 +1,7 @@
 # Plano: a fatia 3, os tipos do usuário
 
+Status: done, 2026-11-10
+
 Este plano detalha a fatia 3 do [plano do backend
 WasmGC](../003-wasmgc-backend.md): "Nível 2. Classes sem herança, Enum,
 dataclass e `match` com todos os padrões."

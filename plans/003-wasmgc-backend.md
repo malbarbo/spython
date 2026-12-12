@@ -1,5 +1,7 @@
 # Plano: o backend WasmGC
 
+Status: in progress, from 4ab88963
+
 O objetivo é rodar o programa do aluno mais rápido e com um engine menor.
 O caminho é compilar o Python do spython para WasmGC em vez de
 interpretá-lo no RustPython. O RustPython sai quando o compilador cobrir o
