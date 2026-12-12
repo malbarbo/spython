@@ -1151,24 +1151,28 @@ fn compiles(script: &Path, wasm: &Path, args: &[&OsStr], bytes: &[u8]) {
         }
     }
     let (imported, bodies) = imported_and_bodies(bytes);
-    let body = |compile: &Compile| {
-        let body = compile
-            .index
-            .checked_sub(imported)
-            .and_then(|index| bodies.get(index))
-            .unwrap_or_else(|| panic!("no body for the function #{}", compile.index));
-        let range = body.range();
-        assert_eq!(
-            range.end - range.start,
-            compile.body_size,
-            "the size of the body of #{}",
-            compile.index
-        );
-        body
-    };
-    let liftoff: Vec<&Compile> = compiles
+    // Each compile has its body in the module, of the size in the trace.
+    let compiled: Vec<(&Compile, &wasmparser::FunctionBody)> = compiles
         .iter()
-        .filter(|compile| compile.tier == Tier::Liftoff)
+        .map(|compile| {
+            let body = compile
+                .index
+                .checked_sub(imported)
+                .and_then(|index| bodies.get(index))
+                .unwrap_or_else(|| panic!("no body for the function #{}", compile.index));
+            let range = body.range();
+            assert_eq!(
+                range.end - range.start,
+                compile.body_size,
+                "the size of the body of #{}",
+                compile.index
+            );
+            (compile, body)
+        })
+        .collect();
+    let liftoff: Vec<&(&Compile, &wasmparser::FunctionBody)> = compiled
+        .iter()
+        .filter(|(compile, _)| compile.tier == Tier::Liftoff)
         .collect();
     assert!(!liftoff.is_empty(), "no compile of Liftoff in the trace");
     let sum = |tier: Tier| -> Duration {
@@ -1186,18 +1190,15 @@ fn compiles(script: &Path, wasm: &Path, args: &[&OsStr], bytes: &[u8]) {
         sum(Tier::TurboFan).as_millis()
     );
     let mut longest = liftoff;
-    longest.sort_by_key(|compile| std::cmp::Reverse(compile.took));
-    for compile in longest.iter().take(10) {
+    longest.sort_by_key(|(compile, _)| std::cmp::Reverse(compile.took));
+    for (compile, body) in longest.iter().take(10) {
         eprintln!(
             "pygmentize start: #{} took Liftoff {:.1} ms, {} bytes, {} locals",
             compile.index,
             compile.took.as_secs_f64() * 1000.0,
             compile.body_size,
-            body_locals(body(compile))
+            body_locals(body)
         );
-    }
-    for compile in &compiles {
-        body(compile);
     }
 }
 
