@@ -247,6 +247,28 @@ fn a_variable_of_a_module_is_an_operand() {
     );
 }
 
+/// The two literals of the first value are one type once the literals go.
+#[test]
+fn a_variable_of_a_module_takes_tuples_of_literals() {
+    same_as_cpython_files(
+        "a_variable_of_a_module_takes_tuples_of_literals",
+        &[
+            ("main.py", "import a\n\nprint(a.v, len(a.v))\n"),
+            (
+                "a.py",
+                indoc! {"
+        def flag() -> bool:
+            return len('ab') > 1
+
+
+        v = ('a',) if flag() else ('b',)
+        v = ('c',)
+    "},
+            ),
+        ],
+    );
+}
+
 /// A function of the module assigns the variables after the import.
 #[test]
 fn a_variable_of_a_module_has_its_value_at_the_read() {

@@ -918,10 +918,13 @@ impl<'a, 'db> Lowering<'a, 'db> {
             }
             _ => false,
         };
-        let found: Vec<_> = (members.iter())
-            .filter(|member| !told(member))
-            .map(without_literals)
-            .collect();
+        let mut found: Vec<Shape> = Vec::new();
+        for shape in members.iter().filter(|member| !told(member)) {
+            let shape = without_literals(shape);
+            if !found.contains(&shape) {
+                found.push(shape);
+            }
+        }
         if found.is_empty() {
             return;
         }
