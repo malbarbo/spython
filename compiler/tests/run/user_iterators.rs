@@ -605,3 +605,44 @@ fn an_iter_of_the_type_iterator_runs_once() {
         "},
     );
 }
+
+/// `in` on an `Iterable` calls the `__contains__` of a class of the
+/// program, and goes over the items of a class with `__iter__` alone.
+#[test]
+fn in_takes_a_class_of_the_program_as_an_iterable() {
+    same_as_cpython(
+        "in_takes_a_class_of_the_program_as_an_iterable",
+        indoc! {"
+            from typing import Iterable, Iterator
+
+
+            class Letters:
+                def __init__(self, text: str) -> None:
+                    self.text = text
+
+                def __iter__(self) -> Iterator[str]:
+                    print('iter')
+                    return iter(self.text)
+
+
+            class Bag:
+                def __init__(self, items: list[str]) -> None:
+                    self.items = items
+
+                def __iter__(self) -> Iterator[str]:
+                    return iter(self.items)
+
+                def __contains__(self, x: str) -> bool:
+                    print('contains', x)
+                    return x in self.items
+
+
+            def has(xs: Iterable[str], x: str) -> bool:
+                return x in xs
+
+
+            print(has(Letters('abc'), 'b'), has(Letters('abc'), 'z'))
+            print(has(Bag(['p']), 'p'), has(Bag(['p']), 'q'), has(['m'], 'm'))
+        "},
+    );
+}

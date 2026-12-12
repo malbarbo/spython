@@ -835,6 +835,15 @@ class DictItems[K, V](DictSetView[K, V, tuple[K, V]]):
         value = array_get(self.d.value_array, ix)
         return same(value, y) or value == y
 
+    def contains_object(self, x: object) -> bool:
+        """`x in self`, for an `x` that is not a pair of the types of the view, which an
+        `Iterable` gives. A value that is not a tuple of two items is not in the view, as in
+        `dictitems_contains`."""
+        if isinstance(x, tuple) and len(x) == 2:
+            key, y = x
+            return self.contains_pair(key, y)
+        return False
+
     def contains_pair(self, key: object, x: object) -> bool:
         """Returns `True` if the view has the pair `(key, x)`, of any types, `False` otherwise. An
         `ItemsView` calls it with a pair outside the type of its pairs."""

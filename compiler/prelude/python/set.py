@@ -64,6 +64,10 @@ class Set[T]:
     def __contains__(self, key: T) -> bool:
         return self.find(key, hash_of(key)) >= 0
 
+    def contains_object(self, key: object) -> bool:
+        """`key in self`, for a `key` outside the type of the items, which an `Iterable` gives."""
+        return self.find(key, hash_of(key)) >= 0
+
     def add(self, key: T) -> None:
         self.add_entry(key, hash_of(key))
 
@@ -644,6 +648,10 @@ class FrozenSet[T]:
 
     def __contains__(self, key: T) -> bool:
         return key in self.s
+
+    def contains_object(self, key: object) -> bool:
+        """`key in self`, for a `key` outside the type of the items, which an `Iterable` gives."""
+        return self.s.contains_object(key)
 
     def __repr__(self) -> str:
         """The `repr` of the `frozenset`, which is also its `str`, as `set_repr` gives it."""

@@ -2103,3 +2103,63 @@ fn next_with_a_default_lets_out_another_exception() {
         "},
     );
 }
+
+/// `in` on an `Iterable` or an `Iterator` calls the `__contains__` of the
+/// value, or goes over its items, which may use up an iterator.
+#[test]
+fn in_takes_any_iterable() {
+    same_as_cpython(
+        "in_takes_any_iterable",
+        indoc! {"
+            from typing import Iterable, Iterator
+
+
+            def has(xs: Iterable[str], x: str) -> bool:
+                return x in xs
+
+
+            def has_int(xs: Iterator[int], x: int) -> bool:
+                return x in xs
+
+
+            def has_object(xs: Iterable[object], x: object) -> bool:
+                return x in xs
+
+
+            def has_number(xs: Iterable[int], x: int) -> bool:
+                return x in xs
+
+
+            def numbers(n: int) -> Iterator[int]:
+                for i in range(n):
+                    yield i
+
+
+            def duplicates_removed(it: Iterable[str], already_seen: Iterable[str] = ()) -> list[str]:
+                lst = []
+                seen = set()
+                for i in it:
+                    if i in seen or i in already_seen:
+                        continue
+                    lst.append(i)
+                    seen.add(i)
+                return lst
+
+
+            words = {'a', 'b'}
+            print(has(['a', 'b'], 'b'), has(('a',), 'b'), has('xaby', 'ab'), has('xaby', 'ba'))
+            print(has({'a': 1}, 'a'), has(words, 'b'), has(frozenset(['c']), 'c'))
+            gen = (w for w in ['p', 'q', 'r', 's'])
+            print(has(gen, 'q'), list(gen))
+            it = numbers(6)
+            print(has_int(it, 2), list(it), has_int(iter([1, 2]), 5))
+            d = {'k': 1, 'j': 2}
+            print(has_object(d.items(), ('k', 1)), has_object(d.items(), ('k', 2)))
+            print(has_object(d.items(), 3), has_object(d.items(), ('k', 1, 0)))
+            print(has_object([1, 'a'], 'a'), has_object(words, 3), has_object(range(4), 2))
+            print(duplicates_removed(['a', 'b', 'a', 'c'], ['c']))
+            print(duplicates_removed(['x', 'y', 'x']))
+            print(has_number([1, 2], 2), has_number({3}, 3), has_number(range(2), 5))
+        "},
+    );
+}

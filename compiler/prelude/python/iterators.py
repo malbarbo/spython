@@ -32,6 +32,15 @@ class Iter[T]:
             found, y = self.next()
         return False
 
+    def contains_object(self, x: object) -> bool:
+        """`x in self`, for an `x` outside the type of the items, which an `Iterable` gives."""
+        found, y = self.next()
+        while found:
+            if same(y, x) or y == x:
+                return True
+            found, y = self.next()
+        return False
+
     def type_name(self) -> str:
         """The name of the class of the builtin, as `type(x).__name__` gives it."""
         return ""

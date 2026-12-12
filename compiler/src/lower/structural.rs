@@ -273,6 +273,11 @@ impl Lowering<'_, '_> {
             Kind::Iterable | Kind::Iterator | Kind::Sequence if method.gives_items() => {
                 vec![structure.item]
             }
+            // The arm that goes over the items of an iterator takes them as
+            // values of the item.
+            Kind::Iterable | Kind::Iterator if method == Method::Contains => {
+                vec![structure.item]
+            }
             Kind::Iterable | Kind::Iterator | Kind::Sequence => Vec::new(),
             _ => structure.args.into_iter().chain(default).collect(),
         };
@@ -513,7 +518,7 @@ impl Lowering<'_, '_> {
             Method::Len => self.len_arm(object()),
             Method::Item => self.item_arm(object(), call)?,
             Method::Slice => self.slice_arm(object(), call, node)?,
-            Method::Contains => self.contains_arm(object, call)?,
+            Method::Contains => self.contains_arm(object, call, node)?,
             Method::Index => self.index_arm(object, call),
             Method::Count => self.count_arm(object, call),
             Method::Get => self.get_arm(object(), call)?,
@@ -640,8 +645,11 @@ impl Lowering<'_, '_> {
     }
 
     /// `x in object`, with the `x` of `call`, where `object` is a `str` or an
-    /// object of a class that the type of `call` takes.
-    fn contains_arm(&self, object: Object, call: &Call) -> Option<Expr> {
+    /// object of a class that the type of `call` takes. The arms follow
+    /// the order of `PySequence_Contains`: the method of a class of the
+    /// prelude, `__contains__` of a class of the program, and then the
+    /// items of the iterator of the object.
+    fn contains_arm(&self, object: Object, call: &Call, node: TextRange) -> Option<Expr> {
         let x = || arg(call, 0);
         if object().rep() == Rep::Str {
             return Some(match x().rep() {
@@ -651,12 +659,46 @@ impl Lowering<'_, '_> {
                 }
             });
         }
-        if call.kind == Kind::ItemsView {
+        let class = object().rep().class()?;
+        if call.kind == Kind::ItemsView || self.is_copy(class, "dict", "DictItems") {
             return (self.own_method(object, "__contains__", vec![x()]))
-                .or_else(|| self.pair_contains_arm(object, &x));
+                .or_else(|| self.pair_contains_arm(object, &x))
+                .or_else(|| self.own_method(object, "contains_object", vec![uniform(x())]));
         }
         let names = ("__contains__", "contains_object");
-        Some(self.object_method(object, call, names, Vec::new))
+        if self.is_tuple(class)
+            || (self.copy_file(class).is_some()
+                && self.method_func(class, names.0).is_some()
+                && self.method_func(class, names.1).is_some())
+        {
+            return Some(self.object_method(object, call, names, Vec::new));
+        }
+        if self.program_method(class, "__contains__").is_some() {
+            let args = vec![x(), object()];
+            let mut value = self
+                .call_special(&node, "__contains__", args, (&[1, 0], &[]))
+                .ok()?;
+            if let Expr::Call { site, .. } = &mut value {
+                *site = Some(Site::NONE);
+            }
+            return Some(value);
+        }
+        // CPython goes over the items of the iterator of the object.
+        let iter = self.prelude_class_named("iterators", "Iter");
+        let iter_call = Call {
+            method: Method::Iter,
+            kind: call.kind,
+            args: Vec::new(),
+            ret: Rep::Object(iter),
+            types: call.types.clone(),
+        };
+        let it = self.structural_arm(&iter_call, object, node)?;
+        let func = self.method_func(iter, names.0)?;
+        let param = self.funcs.borrow().get(func).params.get(1).copied();
+        match param {
+            Some(rep) if self.holds(rep, x().rep()) => self.own_call(iter, names.0, it, vec![x()]),
+            _ => self.own_call(iter, names.1, it, vec![uniform(x())]),
+        }
     }
 
     /// The call of the method `name` of the class of `object` with the `x`
