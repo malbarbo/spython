@@ -25,12 +25,7 @@ class Iter[T]:
         """Returns `True` if the iterator gives an item equal to `x`, `False` otherwise. It stops
         after that item. The comparison has the item on the left, and an item that is `x` itself
         is equal to it without the comparison."""
-        found, y = self.next()
-        while found:
-            if same(y, x) or y == x:
-                return True
-            found, y = self.next()
-        return False
+        return self.contains_object(x)
 
     def contains_object(self, x: object) -> bool:
         """`x in self`, for an `x` outside the type of the items, which an `Iterable` gives."""
