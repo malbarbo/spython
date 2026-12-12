@@ -8097,7 +8097,8 @@ rodada de cada, com o cache do CPython vazio.
 O passo é o commit 27 da lista do pygments: as medidas do `pygmentize`
 compilado, conferidas com os dois alvos desta seção. Um é o módulo abaixo
 de 20 MB. O outro é um `pygmentize` mais rápido que o do CPython, com o
-tempo de começar incluído.
+tempo de começar incluído. O segundo alvo vale para cada uma das três
+entradas abaixo.
 
 ##### A medida
 
@@ -8106,36 +8107,67 @@ Um teste novo, `measure_pygmentize`, fica no `measure.rs`, com o
 porte, ele escreve que o porte falta e retorna. Ele escreve o commit do
 porte e mede:
 
-- o tempo do `compile_file` do `spython_pygmentize.py`, no binário de
-  release, e o tamanho do módulo;
+- o tempo de uma chamada do `compile_file` do `spython_pygmentize.py`,
+  com o `--release` do comando do `measure.rs`, e o tamanho do módulo em
+  bytes. O `compile_file` roda o checker antes de compilar, e o tempo o
+  inclui, ao contrário do `measure_corpus`;
 - a rodada mais curta de [`RUNS`] no deno e no CPython 3.14, pelo
-  `shortest`, de três entradas: `-S default -f latex`, que quase só
-  começa; `-l python -f latex` com o `pygments/lexers/python.py` do porte
-  na entrada; e `-l wikitext -f latex` com o
+  `shortest`, de três entradas: `-S default -f latex`; `-l python -f
+  latex` com o `pygments/lexers/python.py` do porte na entrada, com 55
+  KB; e `-l wikitext -f latex` com o
   `tests/examplefiles/wikitext/article_france.wikitext`, o maior dos
   exemplos, com 339 KB.
 
-O CPython roda depois do `compileall`, como no `pygments.rs`, para que a
-rodada não conte a compilação para `.pyc`. O `shortest` e o
-`deno_command_of` já existem. Para a entrada padrão, o `shortest` ganha
-uma variante que lê um arquivo, ou o teste passa o arquivo pelo
-`Stdio::from(File)` no comando que dá ao `shortest`. Fica o que pedir
-menos código.
+O `-S default` mede o começo: o `pygmentize.py` importa o
+`lexers/_static.py` e o `styles/_static.py`, então os dois lados carregam
+todos os lexers antes de escrever o estilo. No deno, cada rodada conta o
+começo do deno, a leitura do módulo e a compilação dele pelo V8, porque o
+`wasi.ts` passa os bytes ao `WebAssembly.instantiate` e nada guarda o
+código compilado entre um processo e outro. O deno guarda o `wasi.ts`
+transpilado no cache dele, e a primeira rodada, que o transpila, não é a
+mais curta. No CPython, a rodada conta o começo do interpretador, com o
+`site`, e a leitura dos `.pyc`.
 
-O tempo total do `make test-pygments` vem de uma rodada dele no fim,
-depois da medida.
+O teste escreve o módulo num arquivo seu, `measure_pygmentize.wasm`, e
+roda o deno pelo `deno_command_of`, com o caminho canônico do script,
+como o `pygments.rs`. O CPython roda pelo `cpython_314_command`, com o
+`PYTHONIOENCODING=utf-8:strict` do `pygments.rs`, depois do mesmo
+`compileall`, para que a rodada não conte a compilação para `.pyc`: o
+`-B` do `command_of` só impede que o CPython escreva o cache, e ele lê o
+que o `compileall` escreveu. A entrada padrão vai pelo fecho que o
+`shortest` recebe, que abre o arquivo a cada chamada e o passa com o
+`Stdio::from(File)`, porque um `File` lido até o fim não serve à rodada
+seguinte. O `shortest` não muda. O `-S default` recebe o `Stdio::null()`,
+para não herdar a entrada do `cargo test`.
+
+O `shortest` joga fora a saída e só confere o código de saída, e o
+`pygments.rs` não compara o `python.py`, que não está entre os exemplos.
+Por isso, antes de medir, o teste roda cada entrada uma vez nos dois
+lados e confere que eles escrevem o mesmo, pelo `difference` do
+`pygments.rs`, que passa a ser `pub(super)`. A saída vai para o
+`/dev/null`, como nas outras medidas. Os dois lados guardam a saída num
+buffer, e o tamanho dela pesa pouco ali; num terminal ou num pipe o
+custo seria outro, e não entra na medida.
+
+O comentário do topo do `measure.rs` passa a citar o `pygmentize`. O
+tempo total do `make test-pygments` vem de uma rodada dele no fim, depois
+da medida.
 
 ##### O registro
 
 Os números vão para este plano, numa seção "As medidas do porte" depois
-desta, com a máquina descrita só pelo número de núcleos. Se um alvo não
-for atingido, a seção diz por quanto, e o que fazer volta ao usuário. O
-`wasm-opt` segue de fora, como a seção "O que fica de fora" diz.
+desta, com o commit do porte e a máquina descrita só pelo número de
+núcleos. Se um alvo não for atingido, a seção diz por quanto, e o que
+fazer volta ao usuário. O `wasm-opt` segue de fora, como a seção "O que
+fica de fora" diz.
 
 ##### Os commits
 
 1. `compiler: measure the compiled pygmentize against CPython`
 2. `plans: record the measures of the pygments port`
+
+Os dois tomam o lugar do item 27 da lista, que diz `docs`: as medidas vão
+para o plano, e o guia do usuário não muda neste passo.
 
 #### No porte
 
