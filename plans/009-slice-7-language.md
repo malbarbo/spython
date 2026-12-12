@@ -8047,8 +8047,11 @@ tempo de compilar o módulo no Cranelift. Uma diferença que o teste achar
 vira um commit de correção no compilador, se estiver ao alcance, ou uma
 linha no `PENDING.md` e uma pergunta ao usuário.
 
-O comando é `cargo test --release -p compiler --test run pygments --
---ignored --nocapture`. As medidas são do commit 27.
+O teste roda num alvo novo, `make test-pygments`, com `cargo test
+--release -p compiler --test run pygments -- --ignored --nocapture`. O
+`make test-images` o pula com `--skip pygments`, porque só a compilação
+do porte leva uns 45 s em debug. O alvo roda no fim de cada passo do
+porte. O usuário decidiu assim em 12/dez. As medidas são do commit 27.
 
 ##### A revisão
 
