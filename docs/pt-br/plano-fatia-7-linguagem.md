@@ -7829,6 +7829,76 @@ importa cada módulo de `pygments/lexers`, e o
 primeira recusa, então uma recusa que vier depois das seis volta ao
 usuário antes de virar commit.
 
+##### A adenda: as duas recusas da compilação do porte
+
+Depois do commit 7, o módulo com todos os lexers parou em duas recusas
+que a seção do passo 19 não tinha. O usuário decidiu em 12/dez que as
+duas entram no passo, como os commits 8 e 9.
+
+A primeira desmente a frase do começo do passo. O `PSEUDO_TYPES` só
+compila dentro do próprio `_postgres_builtins.py`. O `sql.py` lê
+`_postgres_builtins.PSEUDO_TYPES`, e o `module_attribute` recusa com "a
+variable of a module with values of two types". O `note_type` anota o
+tipo de cada valor de uma variável de módulo. A primeira atribuição dá
+uma tupla fixa de `str`, e a segunda dá
+`tuple[str, ...]`. A rep não separa uma `list[int]` de uma `list[str]`,
+e é por isso que dois tipos diferentes são recusados. Uma tupla fixa
+cujos itens têm todos um tipo `X` é, porém, também um valor de
+`tuple[X, ...]`. O commit 8 faz o `note_type` anotar `tuple[X, ...]`
+para uma tupla fixa não vazia de itens de um só tipo `X`, sem olhar
+dentro de uma lista ou de outro tipo. Um leitor cujo tipo é
+`tuple[X, ...]` e que recebe a tupla fixa converte o valor, como num
+ciclo de imports em que o leitor roda antes da segunda atribuição. Na
+ordem inversa, o ty dá ao leitor do ciclo o tipo da tupla fixa, e o
+`checked_variable` para o programa com "the tuple has another length
+than its type", um limite, não um resultado errado. As duas formas
+foram rodadas com um protótipo em 12/dez. Uma tupla vazia e uma tupla
+com itens de tipos diferentes continuam recusadas.
+
+A segunda é `map(re.escape, xs)`, em cinco lugares do `basic.py`. Uma
+função do `re` lida como valor cai no `module_global`, que só procura
+uma variável do módulo do prelude, e a recusa é "this name of re". O
+commit 9 faz o `re_global` dar, para um `def` do módulo `re` do
+prelude, o valor da cópia que o `prelude_func` dá, pelo `value_of`,
+depois da leitura do import. O caminho também atende `from re import
+escape` seguido de `map(escape, xs)`. O protótipo deu o resultado do
+CPython com `map`, com `sorted(key=re.escape)` e com `re.escape is
+re.escape`. O que não cabe continua recusado:
+
+- Um consumidor cujos parâmetros não batem com os do prelude, como
+  `map(re.compile, xs)`, cujo `pattern` é `str | Pattern[str]`, recusa
+  com "a function whose parameters differ from the items".
+- Uma variável que guarda a função, como `f = re.escape`, recusa com "a
+  variable of this type", porque o typeshed dá ao `escape` um tipo
+  genérico.
+- O `print(re.escape)` recusa como o de uma função do programa.
+
+Um default do prelude é um `Fill::Literal`, que o
+`trailing_defaults` não conta, então o valor de uma função com default
+exige todos os argumentos e o consumidor recusa os que faltam. Uma
+função do `math` é um intrínseco em Rust sem `def`, e o valor dela
+precisaria de um invólucro para cada uma. O pygments não lê nenhuma, e
+o caso vai para o `PENDING.md`. O teste
+`a_function_of_the_library_through_a_module_is_no_value` do
+`modules.rs` continua valendo, com o `sqrt`.
+
+Os testes:
+
+- `modules.rs`: o `PSEUDO_TYPES` lido de outro módulo, com `join` e
+  `len`; o ciclo de imports em que o leitor roda entre as duas
+  atribuições, nas duas ordens, uma com o resultado do CPython e outra
+  com o limite; duas tuplas fixas de tamanhos diferentes; e, entre os
+  recusados de `a_module_gives`, uma tupla fixa de `str` e `int` seguida
+  de `tuple[str, ...]`.
+- `re_module.rs`: `map(re.escape, xs)`, `map(escape, xs)` depois de
+  `from re import escape`, `sorted(xs, key=re.escape)`, `re.escape is
+  re.escape`, um `map(re.escape, ...)` lido por outro módulo que importa
+  o `re`, e os três casos recusados da lista acima.
+
+O módulo com todos os lexers é compilado de novo depois do commit 9,
+sem os contornos no porte, e a medida do corpus roda depois dos dois
+commits.
+
 ##### Os commits
 
 1. `compiler: split the store of a new key out of Dict.insert`
@@ -7838,6 +7908,8 @@ usuário antes de virar commit.
 5. `compiler: convert a fixed tuple to a tuple attribute of the base`
 6. `compiler: split int, float, abs and round of a union by type`
 7. `compiler: lower x in an Iterable by __contains__ or iteration`
+8. `compiler: note a fixed tuple of one item type as tuple[X, ...]`
+9. `compiler: lower a function of re as a value`
 
 #### No porte
 
