@@ -724,36 +724,43 @@ fn refused(compiled: Result<compiler::Module, compiler::Error>) -> compiler::Uns
     }
 }
 
+/// The sum of `count` over the bodies of the functions of the module of
+/// `source`.
+fn sum_over_bodies(source: &str, count: impl Fn(&wasmparser::FunctionBody) -> usize) -> usize {
+    let module = compile(source, Path::new("sum_over_bodies.py")).expect("the program compiled");
+    wasmparser::Parser::new(0)
+        .parse_all(&module.bytes)
+        .map(|payload| match payload.expect("a valid module") {
+            wasmparser::Payload::CodeSectionEntry(body) => count(&body),
+            _ => 0,
+        })
+        .sum()
+}
+
 /// The count of the locals that the functions of the module of `source`
 /// declare, without their parameters.
-fn declared_locals(source: &str) -> u32 {
-    let module = compile(source, Path::new("declared_locals.py")).expect("the program compiled");
-    let mut count = 0;
-    for payload in wasmparser::Parser::new(0).parse_all(&module.bytes) {
-        if let wasmparser::Payload::CodeSectionEntry(body) = payload.expect("a valid module") {
-            for locals in body.get_locals_reader().expect("a valid body") {
-                count += locals.expect("valid locals").0;
-            }
-        }
-    }
-    count
+fn declared_locals(source: &str) -> usize {
+    sum_over_bodies(source, |body| {
+        body.get_locals_reader()
+            .expect("a valid body")
+            .into_iter()
+            .map(|locals| locals.expect("valid locals").0 as usize)
+            .sum()
+    })
 }
 
 /// The count of `struct.new` in the code of the module of `source`, one for
 /// each place in the code that builds an object.
 fn struct_news(source: &str) -> usize {
-    let module = compile(source, Path::new("struct_news.py")).expect("the program compiled");
-    let mut count = 0;
-    for payload in wasmparser::Parser::new(0).parse_all(&module.bytes) {
-        if let wasmparser::Payload::CodeSectionEntry(body) = payload.expect("a valid module") {
-            let mut operators = body.get_operators_reader().expect("a valid body");
-            while !operators.eof() {
-                let operator = operators.read().expect("a valid operator");
-                if matches!(operator, wasmparser::Operator::StructNew { .. }) {
-                    count += 1;
-                }
+    sum_over_bodies(source, |body| {
+        let mut operators = body.get_operators_reader().expect("a valid body");
+        let mut count = 0;
+        while !operators.eof() {
+            let operator = operators.read().expect("a valid operator");
+            if matches!(operator, wasmparser::Operator::StructNew { .. }) {
+                count += 1;
             }
         }
-    }
-    count
+        count
+    })
 }
