@@ -430,6 +430,30 @@ fn a_function_that_may_end_without_a_return_is_unsupported() {
             "}),
         "a function that may end without a return"
     );
+    assert_eq!(
+        unsupported(indoc! {"
+                def f(xs: list[int]) -> int:  # ty: ignore[invalid-implicit-return]
+                    for x in xs:
+                        if x > 0:
+                            break
+                    else:
+                        return 0
+            "}),
+        "a function that may end without a return"
+    );
+    assert_eq!(
+        unsupported(indoc! {"
+                def f(xs: list[int]) -> int:  # ty: ignore[invalid-implicit-return]
+                    for x in xs:
+                        for y in xs:
+                            pass
+                        else:
+                            break
+                    else:
+                        return 0
+            "}),
+        "a function that may end without a return"
+    );
 }
 
 #[test]

@@ -289,7 +289,13 @@ pub(super) fn always_returns(
                     .iter()
                     .all(|clause| always_returns(&clause.body, never, suppresses))
         }
-        ast::Stmt::While(w) => constant_truth(&w.test) == Some(true) && !breaks(&w.body),
+        // The `else` runs when the loop ends without a `break`.
+        ast::Stmt::For(f) => !breaks(&f.body) && always_returns(&f.orelse, never, suppresses),
+        ast::Stmt::While(w) => {
+            !breaks(&w.body)
+                && (constant_truth(&w.test) == Some(true)
+                    || always_returns(&w.orelse, never, suppresses))
+        }
         ast::Stmt::With(w) => always_returns(&w.body, never, suppresses) && !suppresses(w),
         // The body may raise anywhere, so each handler has to return too.
         ast::Stmt::Try(t) => {

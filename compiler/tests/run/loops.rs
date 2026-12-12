@@ -361,3 +361,57 @@ fn a_for_over_star_args_inside_another_reads_the_outer_item() {
         "#},
     );
 }
+
+/// A function may end in a `for` or a `while` whose `else` returns, when
+/// no `break` leaves the loop.
+#[test]
+fn a_function_may_end_in_a_loop_whose_else_returns() {
+    same_as_cpython(
+        "a_function_may_end_in_a_loop_whose_else_returns",
+        indoc! {"
+            def first_even(xs: list[int]) -> int:
+                for x in xs:
+                    if x % 2 == 0:
+                        return x
+                else:
+                    return -1
+
+
+            def find(name: str, names: list[str]) -> str:
+                if name:
+                    for n in names:
+                        if n.startswith(name):
+                            return n
+                    else:
+                        return '?'
+                else:
+                    return ''
+
+
+            def countdown(n: int) -> str:
+                while n > 0:
+                    if n == 3:
+                        return 'three'
+                    n -= 1
+                else:
+                    return 'none'
+
+
+            def inner(xs: list[list[int]]) -> int:
+                for row in xs:
+                    for x in row:
+                        if x < 0:
+                            break
+                    if row and row[0] == 9:
+                        return 9
+                else:
+                    return 0
+
+
+            print(first_even([1, 3, 4]), first_even([1, 3]))
+            print(find('b', ['a', 'bc']), find('z', ['a']), find('', ['a']))
+            print(countdown(5), countdown(2))
+            print(inner([[1, -1], [9, 2]]), inner([[1, -1]]))
+        "},
+    );
+}
