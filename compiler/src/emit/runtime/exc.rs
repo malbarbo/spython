@@ -981,9 +981,11 @@ impl Exceptions {
         f.ins().call(self.add_frame);
     }
 
-    /// Pops an exception whose traceback has the frame of the code, and
-    /// raises it again. The negative site keeps the handler that catches
-    /// it from adding the frame again.
+    /// Pops an exception and raises it again. With a site, its traceback
+    /// has the frame of the code already, and the negative site keeps the
+    /// handler that catches it from adding the frame again. Without one,
+    /// the exception goes on as it is, and the handler outside adds the
+    /// frame.
     pub fn reraise(&self, f: &mut FuncState, site: Option<LocalIdx>) {
         if let Some(site) = site {
             f.ins().i32_const(-1).local_set(site);
