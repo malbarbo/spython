@@ -124,7 +124,12 @@ fn git(port: &Path, args: &[&str]) -> String {
 /// `script` in CPython, each with `args` and `stdin`, or `None` when they
 /// write the same and exit the same. A run past the limit is a difference
 /// too, so that the test still shows the others.
-fn difference(script: &Path, wasm: &Path, args: &[&OsStr], stdin: &[u8]) -> Option<String> {
+pub(super) fn difference(
+    script: &Path,
+    wasm: &Path,
+    args: &[&OsStr],
+    stdin: &[u8],
+) -> Option<String> {
     let (ours, theirs) = commands(script, wasm, args);
     let ours = output_within(ours, Stdio::piped(), LIMIT, stdin);
     let theirs = output_within(theirs, Stdio::piped(), LIMIT, stdin);

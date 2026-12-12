@@ -1,12 +1,16 @@
 //! Measures of the time of `print`, of a `try`, of a sort, of a `dict` and
-//! a `set`, of the iterators, of a doctest that raises and of `re`, of the
-//! size of a module and of the time of a compile. They write numbers and assert
+//! a `set`, of the iterators, of a doctest that raises, of `re` and of the
+//! `pygmentize` of the port of pygments, of the size of a module and of the
+//! time of a compile. They write numbers and assert
 //! nothing, so they are ignored. Run them in release, one at a time:
 //!
 //! ```sh
 //! cargo test --release -p compiler --test run measure -- --ignored --nocapture --test-threads 1
 //! ```
 
+use std::ffi::OsStr;
+use std::fs::File;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -16,6 +20,7 @@ use indoc::{formatdoc, indoc};
 
 use super::corpus::{corpus, level};
 use super::doctests::compile_tests;
+use super::pygments::{cache, commands, difference, port};
 use super::{compile, compile_file, compile_main, deno_command, path, program_dir, python_command};
 
 /// How many times the program calls the function that prints.
@@ -972,3 +977,75 @@ const RE_LEXER: &str = indoc! {r##"
         for name in sorted(counts):
             print(name, counts[name])
 "##};
+
+/// The size of the module of the `pygmentize` of the port of pygments, the
+/// time of its compile with the checker, and the shortest of [`RUNS`] runs
+/// of it in deno and of the script in CPython 3.14, in milliseconds, for
+/// three inputs: the default style, which loads every lexer and so is
+/// mostly the start, a Python file of the port and the largest example
+/// file. Each input runs once on both sides first, which must write the
+/// same, because [`shortest`] throws the output away.
+#[test]
+#[ignore = "a measure"]
+fn measure_pygmentize() {
+    let Some(port) = port() else {
+        return;
+    };
+    let script = std::fs::canonicalize(port.join("spython_pygmentize.py"))
+        .expect("the spython_pygmentize.py of the port");
+    let start = Instant::now();
+    let module = compile_file(&script).expect("the port to compile");
+    let elapsed = start.elapsed();
+    let wasm = path("measure_pygmentize", "wasm");
+    std::fs::write(&wasm, &module.bytes).expect("the module written to disk");
+    eprintln!(
+        "pygmentize: {} bytes, compiled with the checker in {} ms",
+        module.bytes.len(),
+        elapsed.as_millis()
+    );
+    cache(&port);
+    let inputs = [
+        ("-S default", ["-S", "default"], None),
+        (
+            "python.py",
+            ["-l", "python"],
+            Some(port.join("pygments/lexers/python.py")),
+        ),
+        (
+            "article_france.wikitext",
+            ["-l", "wikitext"],
+            Some(port.join("tests/examplefiles/wikitext/article_france.wikitext")),
+        ),
+    ];
+    for (name, lexer, input) in inputs {
+        let args: Vec<&OsStr> = lexer
+            .iter()
+            .chain(&["-f", "latex"])
+            .map(OsStr::new)
+            .collect();
+        let stdin = input
+            .as_deref()
+            .map_or_else(Vec::new, |file| std::fs::read(file).expect("the input"));
+        if let Some(difference) = difference(&script, &wasm, &args, &stdin) {
+            panic!("{name}: {difference}");
+        }
+        // A `File` read to its end cannot serve the next run.
+        let run = |pick: fn((Command, Command)) -> Command| {
+            let mut command = pick(commands(&script, &wasm, &args));
+            command.stdin(input.as_deref().map_or_else(Stdio::null, stdin_of));
+            command
+        };
+        let deno = shortest(name, || run(|(ours, _)| ours));
+        let cpython = shortest(name, || run(|(_, theirs)| theirs));
+        eprintln!(
+            "pygmentize {name}: deno {} ms, CPython {} ms",
+            deno.as_millis(),
+            cpython.as_millis()
+        );
+    }
+}
+
+/// The `file` as the standard input of a command.
+fn stdin_of(file: &Path) -> Stdio {
+    Stdio::from(File::open(file).expect("the input"))
+}
