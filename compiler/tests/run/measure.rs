@@ -22,8 +22,8 @@ use super::corpus::{corpus, level};
 use super::doctests::compile_tests;
 use super::pygments::{cache, commands, difference, port};
 use super::{
-    body_locals, compile, compile_file, compile_main, deno_command, output_with_limit, path,
-    program_dir, python_command,
+    body_locals, compile, compile_file, compile_main, deno_command, deno_program,
+    output_with_limit, path, program_dir, python_command,
 };
 
 /// How many times the program calls the function that prints.
@@ -1062,8 +1062,7 @@ const MARK_RUNS: usize = 10;
 /// [`compiles`] says, and the marks of `wasi.ts`, as [`marks`] says, with
 /// the lazy compile of V8 and without it.
 fn start_parts(script: &Path, wasm: &Path, bytes: &[u8]) {
-    let deno = std::env::var("DENO").unwrap_or_else(|_| "deno".to_owned());
-    let version = Command::new(deno)
+    let version = Command::new(deno_program())
         .arg("--version")
         .output()
         .expect("deno --version");

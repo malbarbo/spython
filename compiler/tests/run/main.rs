@@ -555,12 +555,17 @@ fn deno_command(name: &str) -> Command {
     deno_command_of(&path(name, "wasm"), &path(name, "py"))
 }
 
+/// The deno that runs the modules: the one that `DENO` names, or the one on
+/// the `PATH`.
+fn deno_program() -> String {
+    std::env::var("DENO").unwrap_or_else(|_| "deno".to_owned())
+}
+
 /// The command that runs the module in `wasm` in deno, as [`deno`] says,
 /// with `argv0` as the first argument of the program.
 fn deno_command_of(wasm: &Path, argv0: &Path) -> Command {
-    let deno = std::env::var("DENO").unwrap_or_else(|_| "deno".to_owned());
     let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/wasi.ts");
-    let mut command = Command::new(deno);
+    let mut command = Command::new(deno_program());
     command
         .args(["run", "--quiet", "--allow-read", "--allow-env=WASI_TIMES"])
         .arg(runner)
