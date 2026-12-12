@@ -258,6 +258,12 @@ against the tree on 2026-11-27, at the commit that edits this line.
   by `converts`, once it says which of the two types the checker gives
   the read at the end of the module (the /simplify of step 25, finding
   8).
+- `Reprs` in `compiler/src/emit/repr/mod.rs` has about 20 methods that
+  only forward to `self.exc`, as `begin_try`, `catch`, `reraise`,
+  `throw` and `captured`, each with a copy of the doc of the method it
+  calls, and the copies drift. An accessor `exc()` can take their place,
+  and the methods that also use `self.str` stay (the /simplify of step
+  28, finding 2).
 
 ## The image library, left for later
 
