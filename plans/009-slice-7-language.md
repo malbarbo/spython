@@ -8075,57 +8075,6 @@ commit 27.
 
 #### No porte
 
-O `check-static.sh` roda o portão 2 com `check --backend wasmgc -l 5`, e
-o `PIN` passa para o commit do `--backend`. O `regex.pyi` e o
-`tests/test_regex.py` saem, e o `regex.py` fica como um módulo comum, que
-importa do `re` e define o `group`. A docstring dele deixa de falar do
-`.pyi`. O `pytest` e os três portões continuam verdes.
-
-##### O teste
-
-O teste fica em `compiler/tests/run/pygments.rs`, com `#[ignore]`, e lê o
-porte em `../pygments`, ao lado deste repositório, como o `corpus.rs` lê
-o `na-programacao`. Ele compila o `spython_pygmentize.py` uma vez, pelo
-`compile_file`, e roda o módulo no deno para cada arquivo de entrada de
-`tests/examplefiles`, com `-l <diretório> -f latex` e o arquivo na entrada
-padrão. O nome do diretório é o alias do lexer, como no `conftest.py` do
-porte. O CPython 3.14, pelo `cpython_314_command`, roda o mesmo script com
-os mesmos argumentos, porque o porte deixa as anotações sem avaliar e o
-3.13 lança `NameError` no corpo de `_TokenType`. O teste compara a saída
-padrão, a de erro e o código de saída. Ele junta todas as diferenças e
-falha no fim com a lista delas, para que uma rodada mostre todas.
-
-São 679 arquivos em 459 diretórios. O porte não tem o alias de 2 dos
-diretórios. Os dois lados devem escrever o mesmo erro para esses
-diretórios, e o teste os roda como os outros. Seis arquivos não são UTF-8. O CPython
-lança `UnicodeDecodeError` ao ler a entrada, e o teste também os roda. Uma
-diferença nesses seis volta ao usuário antes de virar uma exceção do
-teste. O teste roda também `-S default -f latex`, que escreve as
-definições do estilo.
-
-O wasmtime fica de fora, porque o deno é o alvo e cada rodada leva o
-tempo de compilar o módulo no Cranelift. Uma diferença que o teste achar
-vira um commit de correção no compilador, se estiver ao alcance, ou uma
-linha no `PENDING.md` e uma pergunta ao usuário.
-
-##### As medidas
-
-O teste roda com `cargo test --release -p compiler --test run pygments --
---ignored --nocapture`. O commit dos docs, o 27 da lista, registra o
-tamanho do módulo, o tempo da compilação no binário de release, o tempo
-total do teste e o tempo de uma rodada no deno e no CPython 3.14 com o
-mesmo arquivo de entrada.
-
-##### Os commits
-
-1. `cli: add --backend to the check command`
-2. No porte: `Check with the wasmgc backend and drop regex.pyi`, com o
-   `PIN` novo.
-3. `compiler: compare pygmentize with CPython`
-4. As correções que o teste pedir, um commit para cada uma.
-
-#### No porte
-
 - Os `__init__.py` de `styles`, `formatters` e `lexers` deixam de importar
   o que não é portado. A busca dinâmica de cada um, com o
   `get_lexer_by_name`, vai para um módulo `_dynamic` ao lado, que só o
