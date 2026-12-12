@@ -8199,6 +8199,37 @@ cada lado, o `python.py` leva 189 ms no deno e 96 ms no CPython, e o
 compilação do módulo pelo V8 e o corpo dos módulos, é o que falta medir
 em partes. O que fazer volta ao usuário.
 
+##### O começo em partes
+
+Medido em 12/dez, com o módulo do `measure_pygmentize` do compilador em
+`c2da7ddb`, numa máquina de 36 núcleos, com deno 2.9.8 e CPython 3.14.
+As partes vêm de uma cópia do `wasi.ts` com marcas de tempo e do
+`--trace-wasm-compilation-times` do V8, numa rodada do `-S default`, que
+levou cerca de 810 ms; o CPython levou 200 ms. A leitura do módulo levou
+22 ms, a compilação pelo `WebAssembly.compile` 50 ms e a instância 2 ms.
+Do `_start` até a primeira escrita, foram 727 ms, e o Liftoff, que
+compila cada função na primeira chamada, levou 598 ms deles. Só o corpo
+do `lexers/_static.py` levou 290 ms de Liftoff: a função tem 338 KB e
+1213 locais, e 1206 deles guardam o topo da pilha de `repr`, um em cada
+`try`, que o `begin_try` toma com o `local` e não devolve. Cada `import`
+do corpo abre um `try`. Que o custo do Liftoff cresce com o número de
+locais vezes os pontos de desvio da função é inferido, e o `wasm-opt`
+abaixo o confirma.
+
+O `wasm-opt` 132, com `-O3 --closed-world`, levou 83 s e 907 MB, e deu
+um módulo de 15,4 MB. Com `--no-inline='*'` antes do `-O3`, levou 12 s e
+492 MB, e deu 14,9 MB. No segundo, o corpo do `_static.py` ficou com 278
+KB, 68 locais e 34 ms de Liftoff, e o Liftoff do começo caiu para 271
+ms. O `wasm-ctor-eval` não roda no módulo: ele não achata a memória que
+os segmentos passivos dos literais `str` usam. As rodadas, a mais curta
+e a mediana de 10, em ms, com a mesma saída nos quatro:
+
+| Entrada | spython | `-O3` | `-O3` sem inline | CPython 3.14 |
+|---|---|---|---|---|
+| `-S default` | 864 / 872 | 771 / 797 | 489 / 501 | 201 / 205 |
+| `python.py` | 1113 / 1131 | 1050 / 1064 | 746 / 748 | 427 / 435 |
+| `wikitext` | 2020 / 2098 | 2080 / 2104 | 1763 / 1781 | 1774 / 1799 |
+
 #### No porte
 
 - Os `__init__.py` de `styles`, `formatters` e `lexers` deixam de importar
