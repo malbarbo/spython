@@ -1,6 +1,6 @@
 WASM_TARGET = wasm32-wasip1
 
-.PHONY: release wasm wasm-test test test-rs test-wasm test-wasm-cli test-images check docs clean
+.PHONY: release wasm wasm-test test test-rs test-wasm test-wasm-cli test-images test-pygments check docs clean
 
 release:
 	cargo build --release
@@ -35,7 +35,13 @@ test-wasm-cli: wasm-test
 
 # The image snapshots are long and many, so they carry `#[ignore]`.
 test-images:
-	cargo test --workspace -- --ignored
+	cargo test --workspace -- --ignored --skip pygments
+
+# Compares the compiled pygmentize of the port in ../pygments with CPython
+# 3.14. Only compiling the port takes about 45 s in debug, so it runs in
+# release and outside test-images.
+test-pygments:
+	cargo test --release -p compiler --test run pygments -- --ignored --nocapture
 
 check:
 	cargo clippy --workspace --all-targets -- -D warnings

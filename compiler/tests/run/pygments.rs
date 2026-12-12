@@ -1,0 +1,157 @@
+//! The `pygmentize` of the port of pygments, compiled and run in deno,
+//! writes what CPython 3.14 writes for each example file of the port.
+
+use std::ffi::OsStr;
+use std::panic::AssertUnwindSafe;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::time::Duration;
+
+use super::corpus::each_file;
+use super::{compile_file, cpython_314_command, deno_command_of, masked, output_with_limit, path};
+
+/// The time a run of `pygmentize` may take, in deno or in CPython.
+const LIMIT: Duration = Duration::from_secs(60);
+
+/// For each example file of the port, the module of `spython_pygmentize.py`
+/// with the lexer named by the directory of the file, as the `conftest.py`
+/// of the examples names it, writes in LaTeX what CPython writes, and exits
+/// as CPython exits. So does the definition of the default style.
+///
+/// The port is in the `pygments` beside this repository. CPython 3.14 is
+/// the reference because the port leaves its annotations unevaluated, and
+/// 3.13 evaluates them.
+#[test]
+#[ignore = "compiles and runs the port of pygments, which takes minutes"]
+fn pygmentize_writes_what_cpython_writes() {
+    let port = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pygments");
+    if !port.is_dir() {
+        eprintln!("{} is missing, so the test does not run", port.display());
+        return;
+    }
+    let commit = Command::new("git")
+        .arg("-C")
+        .arg(&port)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .expect("git to run");
+    assert!(commit.status.success(), "the commit of the port");
+    eprintln!(
+        "pygments: the port at {}",
+        String::from_utf8_lossy(&commit.stdout).trim()
+    );
+
+    // The same path on both sides, so that a traceback names the same file.
+    let script = std::fs::canonicalize(port.join("spython_pygmentize.py"))
+        .expect("the spython_pygmentize.py of the port");
+    let module = compile_file(&script).expect("the port to compile");
+    let wasm = path("pygmentize", "wasm");
+    std::fs::write(&wasm, &module.bytes).expect("the module written to disk");
+    let run = |args: &[&OsStr], stdin: &[u8]| difference(&script, &wasm, args, stdin);
+
+    let style = ["-S", "default", "-f", "latex"].map(OsStr::new);
+    let mut differ: Vec<_> = run(&style, b"")
+        .map(|difference| format!("-S default: {difference}"))
+        .into_iter()
+        .collect();
+
+    let files = example_files(&port.join("tests/examplefiles"));
+    let outcomes = each_file(&files, |file| {
+        let alias = file.parent().and_then(Path::file_name).expect("a lexer");
+        let stdin = std::fs::read(file).expect("the example file");
+        let args = [
+            OsStr::new("-l"),
+            alias,
+            OsStr::new("-f"),
+            OsStr::new("latex"),
+        ];
+        std::panic::catch_unwind(AssertUnwindSafe(|| run(&args, &stdin)))
+            .unwrap_or_else(|_| panic!("the run of {} stopped", file.display()))
+    });
+    differ.extend(outcomes.into_iter().filter_map(|(file, outcome)| {
+        outcome.map(|difference| format!("{}: {difference}", file.display()))
+    }));
+    eprintln!(
+        "pygments: {} example files and the style, {} differ from CPython",
+        files.len(),
+        differ.len()
+    );
+    assert!(differ.is_empty(), "differ from CPython: {differ:#?}");
+}
+
+/// The files of each directory of `examples`, but the expected outputs of
+/// the tests of the port.
+fn example_files(examples: &Path) -> Vec<PathBuf> {
+    let entries = |dir: &Path| {
+        std::fs::read_dir(dir)
+            .expect("the examples of the port")
+            .map(|entry| entry.expect("an entry of the examples").path())
+            .collect::<Vec<_>>()
+    };
+    let mut files: Vec<_> = entries(examples)
+        .into_iter()
+        .filter(|dir| dir.is_dir() && !dir.ends_with("__pycache__"))
+        .flat_map(|dir| entries(&dir))
+        .filter(|file| file.is_file() && file.extension() != Some(OsStr::new("output")))
+        .collect();
+    files.sort();
+    files
+}
+
+/// What differs between the module in `wasm`, run in deno, and the
+/// `script` in CPython, each with `args` and `stdin`, or `None` when they
+/// write the same and exit the same.
+fn difference(script: &Path, wasm: &Path, args: &[&OsStr], stdin: &[u8]) -> Option<String> {
+    let mut ours = deno_command_of(wasm, script);
+    ours.args(args);
+    let mut theirs = cpython_314_command();
+    theirs
+        .arg(script)
+        .args(args)
+        .env("PYTHONIOENCODING", "utf-8:strict");
+    let ours = output_with_limit(ours, Stdio::piped(), LIMIT, stdin);
+    let theirs = output_with_limit(theirs, Stdio::piped(), LIMIT, stdin);
+    let differences: Vec<_> = [
+        first_difference("stdout", &ours.stdout, &theirs.stdout),
+        first_difference("stderr", &ours.stderr, &theirs.stderr),
+        exit_difference(&ours, &theirs),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!differences.is_empty()).then(|| differences.join("; "))
+}
+
+/// The first line where `ours` and `theirs` differ, with both lines.
+fn first_difference(stream: &str, ours: &[u8], theirs: &[u8]) -> Option<String> {
+    let (ours, theirs) = (masked(ours), masked(theirs));
+    if ours == theirs {
+        return None;
+    }
+    let (mut ours_lines, mut theirs_lines) = (ours.lines(), theirs.lines());
+    let mut number = 1;
+    loop {
+        match (ours_lines.next(), theirs_lines.next()) {
+            (Some(a), Some(b)) if a == b => number += 1,
+            (a, b) => {
+                return Some(format!(
+                    "{stream} at line {number}: {:?} and CPython {:?}",
+                    a.map(shortened),
+                    b.map(shortened)
+                ));
+            }
+        }
+    }
+}
+
+fn exit_difference(ours: &Output, theirs: &Output) -> Option<String> {
+    let (ours, theirs) = (ours.status.code(), theirs.status.code());
+    (ours != theirs).then(|| format!("exit code {ours:?} and CPython {theirs:?}"))
+}
+
+/// `line` up to its 120th character.
+fn shortened(line: &str) -> &str {
+    line.char_indices()
+        .nth(120)
+        .map_or(line, |(end, _)| &line[..end])
+}

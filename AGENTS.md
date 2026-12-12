@@ -265,13 +265,15 @@ make wasm         # the WASM binary
 make test-wasm    # the deno tests on the WASM binary
 make test-wasm-cli  # the CLI tests on the native and the WASM binary
 make test-images  # cargo test --workspace -- --ignored, image snapshots
+make test-pygments  # the compiled pygmentize of ../pygments and CPython 3.14
 cargo test -p spython --test integration   # snapshots of what the binary prints
 ```
 
 `make test-rs` is the default test command. It takes about 4 minutes
 once the tests are built, over the minute the rules above allow. Run
 `make check` and `make test-rs` before you call a change done, and `make
-test` at the end of a plan or a wave.
+test` at the end of a plan or a wave. `make test-pygments` runs at the
+end of each step of the port of pygments.
 
 If the REPL fails with `ImportError: No such frozen object named
 _frozen_importlib`, the frozen stdlib cache is stale. Run `cargo clean -p

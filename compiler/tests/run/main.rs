@@ -50,6 +50,7 @@ mod print;
 mod private;
 mod probes;
 mod protocols;
+mod pygments;
 mod raise;
 mod raise_from;
 mod re_compile;
