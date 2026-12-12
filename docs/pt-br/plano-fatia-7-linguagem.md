@@ -7602,6 +7602,178 @@ O usuário decidiu em 11/dez:
 - O `import sys` vale em todo nível, como o `re` e o `math`. O "também
   no nível 5" da seção "A entrada e saída" quer dizer isso.
 
+#### O passo 25
+
+O passo resolve as recusas da seção "As recusas da medida do passo 19".
+Um programa de cada forma foi rodado em 11/dez, no `6dddd28e`. A tupla
+do `PSEUDO_TYPES` já compila e dá o resultado do CPython, porque o
+`declare_var` junta os dois tipos e cada leitura usa o tipo que o ty dá
+ali. As outras cinco continuam recusadas, e cada uma vira um commit.
+
+##### O `setdefault`
+
+O `Dict` do `dict.py` não tem o `setdefault`, e o `copy_method_call`
+recusa a chamada com "a call of this method" para qualquer chave, não só
+para uma classe. O `get`, o `pop` e o `d[k] = v` com uma classe como
+chave já funcionam. O método entra no `Dict`, em Python, ao lado do
+`pop`:
+
+```python
+def setdefault(self, key: K, default: V) -> V:
+    h = hash_of(key)
+    ix = self.find(key, h)
+    if ix >= 0:
+        return array_get(self.value_array, ix)
+    self.insert(key, h, default)
+    return default
+```
+
+O `insert` procura a chave de novo, e uma chave nova custa duas buscas.
+A forma de um argumento só, `d.setdefault(k)`, vale num `dict[K, V | None]`
+pelo default `None` do typeshed, e o compilador passa o `None` como
+passa no `get`. O teste
+`a_call_of_a_method_that_the_prelude_lacks_is_unsupported` do `dict.rs`
+usa o `setdefault` como exemplo e passa a usar só o `set.pop`. Os
+probes `dict_methods`, `dict_of_lists` e `l0_dict_call` saem do
+`EXPECTED` do `probes.rs`, porque passam a dar o resultado do CPython.
+
+##### O `for` com `else`
+
+O `always_returns` do `flow.rs` não tem braço para o `for`, e o braço do
+`while` só olha o `while True`. Os dois passam a valer quando nenhum
+`break` sai do laço e o `else` sempre retorna:
+
+```rust
+ast::Stmt::For(f) => !breaks(&f.body) && always_returns(&f.orelse, never, suppresses),
+ast::Stmt::While(w) => {
+    !breaks(&w.body)
+        && (constant_truth(&w.test) == Some(true)
+            || always_returns(&w.orelse, never, suppresses))
+}
+```
+
+O `breaks` já pula o corpo de um laço de dentro e visita o `else` dele,
+onde um `break` sai do laço de fora. O emissor já põe um `unreachable`
+depois do corpo de toda função com resultado, então só a conferência
+muda. O ty recusa com `invalid-implicit-return` uma função com `break`
+no `for`, e os testes de recusa levam o `ty: ignore`.
+
+##### A tupla fixa no atributo da base
+
+O `class_attributes` do `class.rs` junta o rep de `Sub.tokens = ("a",
+"b")` com o `Tuple[str]` que a base declara, e o `join` dá `Uniform`. A
+leitura `self.tokens` tem o tipo da base no ty, e o `coerced` recusa
+passar de `Uniform` para `Tuple[str]`. A variável do módulo não tem esse
+problema porque o ty dá a cada leitura o tipo do que está guardado, e
+num atributo o ty dá sempre o tipo da base.
+
+A conversão já existe. O `converts` do `tuple.rs` responde se uma tupla
+comum vira outro rep de tupla, e o `variable_takes` do `vars.rs` já o
+usa. No `class_attributes`, quando a base declara o atributo e o corpo
+não o anota, um valor cujo rep `converts` para o rep declarado fica com
+o rep declarado, e o `assign_default` o converte pelo `coerce`. A troca
+é feita em cada valor, antes de juntar os valores do corpo. Assim duas
+tuplas fixas de tamanhos diferentes no mesmo corpo também viram o rep da
+base. A busca do rep da base, hoje dentro do fecho `attribute`, vira uma
+função pequena que os dois lugares usam. Um `NamedTuple` continua sem
+conversão, como no `converts`.
+
+##### O `int()` de uma união
+
+O `int()` e o `float()` só aceitam um `Rep::Uniform` que é uma união de
+números, pelo `number.as_int` e `number.as_float` do prelude. O `str |
+int` cai no braço que recusa. O `split_call` do `expr.rs` já separa uma
+união por tipo com o `union_reps` e o `by_reps_as`, com o `bool` antes
+do `int`, mas só para os consumidores de iteráveis e o `len`. O `int`, o
+`float` e o `abs` de um argumento só passam pelo mesmo caminho quando o
+argumento não é uma união de números. Cada braço baixa a chamada de
+novo, com o argumento num rep só: o `str` vai ao `int_of_str`, o `int` e
+o `bool` ao `int_value`, o `float` ao `FloatAsInt`, e um objeto ao
+`__int__` ou `__index__`. A união de números continua no prelude, e o
+braço do `Uniform` no `int` e no `float` continua recusando o que nenhum
+braço aceita. O `round` e o `int(x, base)` ficam de fora, porque o
+`split_call` separa só chamadas de um argumento.
+
+##### O `in` num `Iterable`
+
+O `contains` do `expr.rs` manda um valor estrutural ao
+`structural_method` com o `Method::Contains`, menos quando o tipo é
+`Iterable` ou `Iterator`. Esses dois caem no braço final, que só aceita
+`str`. A exclusão existe porque o `contains_arm` do `structural.rs` só
+sabe chamar o `__contains__` ou o `contains_object` de uma classe do
+prelude, e um `Iterable` pode ser qualquer classe:
+
+- Uma classe do programa, só com `__iter__` ou com `__contains__`
+  próprio, faria o `object_method` entrar em pânico.
+- Os iteradores do prelude (`Map`, `Zip`, o gerador, `StrIter`) herdam o
+  `__contains__` do `Iter`, que não tem o `contains_object`.
+- Um `DictItems` vai ao `pair_contains_arm` pelo `ItemsView` da chamada,
+  e não pela classe.
+- O `may_reach` dá `false` para o `Contains`, então um braço que devolve
+  `None` vira `Unreachable` sem recusa.
+
+O `contains_arm` passa a seguir a ordem do `PySequence_Contains` do
+CPython:
+
+1. Um `str` usa o `str_contains`, que procura uma substring, como hoje.
+2. Uma classe do prelude com `__contains__` ou `contains_object` usa o
+   método, como hoje. Isso cobre `dict` (as chaves), `set`, `list`,
+   `tuple` e `range`.
+3. Um `DictItems` usa o `pair_contains_arm`, escolhido pela classe.
+4. Uma classe do programa com `__contains__` o chama pelo
+   `call_special`.
+5. O resto pega o iterador pelo braço do `Method::Iter`, o `program_arm`
+   ou o `iter_arm`, e chama o `__contains__` do `Iter`, ou o
+   `contains_object` quando o rep do `T` não guarda o valor. Um gerador
+   é consumido até o item achado, como no CPython.
+
+O `Iter` do `iterators.py` ganha o `contains_object(self, x: object) ->
+bool`, como o do `List`. O `may_reach` passa a dar `true` para o
+`Contains` numa classe com `__contains__` ou `__iter__`, para que um
+braço que falta vire recusa e não `Unreachable`. Depois a exclusão do
+`Iterable` e do `Iterator` sai do `contains`.
+
+##### Os testes
+
+Cada commit traz testes `same_as_cpython` com `indoc!`:
+
+- `dict.rs`: o `setdefault` com chave `str`, com uma classe, com o
+  `cls` de um `classmethod`, com uma lista como valor que recebe
+  `append`, e com o default `None`.
+- `loops.rs`: o `for` com `else` que retorna, a forma do `modula2.py`
+  (dentro de um `if` cujo `else` retorna), o `while` com `else`, e um
+  `for` com um laço de dentro que tem `break`. O
+  `a_function_that_may_end_without_a_return_is_unsupported` do
+  `functions.rs` ganha um `for` com `break` e `else` que retorna, e um
+  `for` cujo laço de dentro tem `else: break`, que continuam recusados.
+- `classes.rs`: a subclasse com a tupla fixa, a leitura por um parâmetro
+  `b: Base`, uma base com a anotação e sem valor, itens que são objetos,
+  uma subclasse de subclasse, e duas atribuições de tamanhos diferentes
+  no mesmo corpo.
+- `union.rs`: `int` de `str | int` com `True`, de `str | float`, o
+  `float` de `str | float`, o `int` de `A | str` com `__int__`, o `abs`
+  de `A | int` com `__abs__`, o `get_int_opt` do `util.py`, e o
+  traceback do `ValueError` de `int("x")` pela união.
+- `iterators.rs`: um parâmetro `Iterable[str]` que recebe uma lista, uma
+  tupla, `"xaby"` (com `"ab" in`, uma substring), um `dict`, um `set`, um
+  gerador (com o que sobra dele depois do `in`), uma classe só com
+  `__iter__` e uma classe com `__contains__` que escreve algo. Também um
+  `Iterator[int]`, um `Iterable[object]` com `d.items()`, e o
+  `duplicates_removed` do `util.py`.
+
+##### Os commits
+
+1. `compiler: add setdefault to the Dict of the prelude`
+2. `compiler: accept a function that ends in a loop whose else returns`
+3. `compiler: convert a fixed tuple to the attribute that a base declares`
+4. `compiler: split int, float and abs of a union by type`
+5. `compiler: lower in on an Iterable by its contains or its iterator`
+
+Depois dos cinco, o porte inteiro do pygments compila de novo, para
+confirmar que as recusas da medida do passo 19 sumiram e para achar as
+que vieram depois. Uma recusa nova volta ao usuário antes de virar
+commit.
+
 #### No porte
 
 - Os `__init__.py` de `styles`, `formatters` e `lexers` deixam de importar
