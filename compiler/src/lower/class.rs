@@ -2118,15 +2118,8 @@ impl<'a, 'db> Lowering<'a, 'db> {
             // The checker takes the type of the base for a name without an
             // annotation in the body, so an assignment through the class
             // may give it any value of that type.
-            if let Some(base) = base
-                && find_annotation(def, &name.id).is_none()
-            {
-                let inherited = self.classes.borrow().inherited(base, &name.id);
-                let declared = match inherited {
-                    Some(inherited) => Some(inherited.rep),
-                    None => self.declared_attribute(base, &name.id)?,
-                };
-                rep = (declared.map_or(Some(rep), |declared| self.join(rep, declared)))
+            if let Some(declared) = self.base_attribute_rep(def, base, name)? {
+                rep = (self.join(rep, declared))
                     .ok_or_else(|| unsupported(name, "an attribute with values of two types"))?;
             }
             if rep == Rep::None {
@@ -2155,6 +2148,28 @@ impl<'a, 'db> Lowering<'a, 'db> {
             })
         };
         found.into_iter().map(attribute).collect()
+    }
+
+    /// The rep that `base` gives to `name`, an attribute that the body of
+    /// `def` assigns, and `None` when the body annotates the name or no
+    /// base declares it.
+    fn base_attribute_rep(
+        &self,
+        def: &ast::StmtClassDef,
+        base: Option<ClassId>,
+        name: &ast::ExprName,
+    ) -> Result<Option<Rep>, Error> {
+        let Some(base) = base else {
+            return Ok(None);
+        };
+        if find_annotation(def, &name.id).is_some() {
+            return Ok(None);
+        }
+        let inherited = self.classes.borrow().inherited(base, &name.id);
+        match inherited {
+            Some(inherited) => Ok(Some(inherited.rep)),
+            None => self.declared_attribute(base, &name.id),
+        }
     }
 
     /// Refuses `name`, an attribute that the body of `def` assigns, when its
