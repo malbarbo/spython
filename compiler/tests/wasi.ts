@@ -23,10 +23,18 @@ class Exit {
   constructor(readonly code: number) {}
 }
 
+/**
+ * Whether `WASI_TIMES` asks for the times. The variable is read only with
+ * the permission, so that a run without `--allow-env` goes on without them.
+ */
+function timesAsked(): boolean {
+  const env = { name: "env", variable: "WASI_TIMES" } as const;
+  return Deno.permissions.querySync(env).state === "granted" &&
+    Boolean(Deno.env.get("WASI_TIMES"));
+}
+
 /** The times of the parts of the start, when `WASI_TIMES` asks for them. */
-const times: Map<string, number> | null = Deno.env.get("WASI_TIMES")
-  ? new Map()
-  : null;
+const times: Map<string, number> | null = timesAsked() ? new Map() : null;
 
 /** Notes in `times` that the part `name` ends now. */
 function mark(name: string) {
