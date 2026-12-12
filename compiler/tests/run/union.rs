@@ -2047,3 +2047,96 @@ fn a_builtin_of_numbers_takes_a_union_of_int_and_bool() {
         "},
     );
 }
+
+/// `int`, `float`, `abs` and `round` of a union that is not a union of
+/// numbers take each type apart.
+#[test]
+fn int_float_abs_and_round_take_a_union_apart() {
+    same_as_cpython(
+        "int_float_abs_and_round_take_a_union_apart",
+        indoc! {"
+            OptionValue = str | int | bool | list[str] | list[int] | None
+
+
+            class OptionError(Exception):
+                pass
+
+
+            class A:
+                def __init__(self, n: int) -> None:
+                    self.n = n
+
+                def __int__(self) -> int:
+                    return self.n * 10
+
+                def __abs__(self) -> int:
+                    return -self.n
+
+                def __round__(self) -> str:
+                    return f'round {self.n}'
+
+
+            def get_int_opt(
+                options: dict[str, OptionValue], optname: str, default: OptionValue = None
+            ) -> int:
+                string = options.get(optname, default)
+                try:
+                    if not isinstance(string, (str, int)):
+                        raise TypeError()
+                    return int(string)
+                except TypeError:
+                    raise OptionError(f'Invalid type {string!r} for option {optname}')
+                except ValueError:
+                    raise OptionError(f'Invalid value {string!r} for option {optname}')
+
+
+            def pick(i: int) -> str | int:
+                return [' 12 ', 7, True][i]
+
+
+            def text_or_float(i: int) -> str | float:
+                return ['3', 2.75, '1.5'][i]
+
+
+            def a_or_int(i: int) -> A | int:
+                return [A(4), -3][i]
+
+
+            def a_or_str(i: int) -> A | str:
+                return [A(4), '-8'][i]
+
+
+            print([int(pick(i)) for i in range(3)])
+            print(int(text_or_float(0)), int(text_or_float(1)))
+            print(float(text_or_float(1)), float(text_or_float(2)))
+            print(int(a_or_str(0)), int(a_or_str(1)))
+            print(abs(a_or_int(0)), abs(a_or_int(1)))
+            print(round(a_or_int(0)), round(a_or_int(1)))
+            options: dict[str, OptionValue] = {'a': '5', 'b': 6, 'c': True, 'd': 'x', 'e': ['1']}
+            print(get_int_opt(options, 'a'), get_int_opt(options, 'b'), get_int_opt(options, 'c'))
+            print(get_int_opt(options, 'z', 9))
+            for name in ['d', 'e']:
+                try:
+                    get_int_opt(options, name)
+                except OptionError as e:
+                    print(e)
+        "},
+    );
+}
+
+/// The `ValueError` of `int` of a `str` in a union has the traceback of
+/// CPython.
+#[test]
+fn int_of_a_bad_str_in_a_union_raises_value_error() {
+    same_as_cpython(
+        "int_of_a_bad_str_in_a_union_raises_value_error",
+        indoc! {"
+            def pick(i: int) -> str | int:
+                return ['x', 7][i]
+
+
+            print(int(pick(1)))
+            print(int(pick(0)))
+        "},
+    );
+}

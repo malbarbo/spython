@@ -441,8 +441,9 @@ impl<'a> Lowering<'a, '_> {
     }
 
     /// `expr`, the call `call`, where a builtin that consumes an iterable,
-    /// or `len`, takes a value of a union as its one argument. The argument runs
-    /// once, and the call takes the value of each type apart.
+    /// `len`, or `int`, `float`, `abs` or `round` of a union that is not a
+    /// union of numbers, takes a value of a union as its one argument. The
+    /// argument runs once, and the call takes the value of each type apart.
     fn split_call(&self, expr: &ast::Expr, call: &ast::ExprCall) -> Result<Expr, Error> {
         let name = self.builtin_name(&call.func);
         let name = name.as_deref();
@@ -465,12 +466,15 @@ impl<'a> Lowering<'a, '_> {
                 return self.call_expr(call, name);
             }
         }
-        if !consumer
-            || !matches!(
-                self.rep_of(expr_shape(self.model(), arg)),
-                Some(Rep::Uniform | Rep::ObjectOrNone(_))
-            )
-        {
+        // The prelude takes a union of numbers as it is, and the arms take
+        // another union.
+        let number = matches!(name, Some("int" | "float" | "abs" | "round"));
+        let split = match self.rep_of(expr_shape(self.model(), arg)) {
+            Some(Rep::Uniform | Rep::ObjectOrNone(_)) if consumer => true,
+            Some(Rep::Uniform) if number => !self.is_number_union(arg),
+            _ => false,
+        };
+        if !split {
             return self.call_expr(call, name);
         }
         let value = self.expr(arg)?;

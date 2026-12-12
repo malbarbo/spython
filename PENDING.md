@@ -218,6 +218,11 @@ against the tree on 2026-11-27, at the commit that edits this line.
   and the lint by shape goes away. The cost is a new class in the
   prelude, a module attribute read as an object, and the `| MaybeNone`
   of the typeshed (the /simplify of step 24 of slice 7, finding 8).
+- `int(x)`, `float(x)`, `abs(x)` and `round(x)` of a union `A | B` of
+  classes with a common base are refused when only the subclasses define
+  the method, such as `__int__`. The compiler holds such a value as an
+  object of the base, and `split_call` takes apart only a uniform value
+  (step 25 of slice 7).
 
 ## The image library, left for later
 
