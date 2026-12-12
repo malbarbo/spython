@@ -8169,6 +8169,36 @@ fica de fora" diz.
 Os dois tomam o lugar do item 27 da lista, que diz `docs`: as medidas vão
 para o plano, e o guia do usuário não muda neste passo.
 
+#### As medidas do porte
+
+Medidas em 12/dez, com o porte em `e3d43241` e o compilador em
+`c2da7ddb`, numa máquina de 20 núcleos, pelo `measure_pygmentize` no
+`--release`. O commit 1 é o `c2da7ddb`, depois de dois refactors do
+`pygments.rs`: o `port` e o `cache` saem do teste, e o `commands` sai do
+`difference`.
+
+| Medida | spython | CPython 3.14 |
+|---|---|---|
+| Tamanho do módulo | 16914121 bytes | |
+| Compilação, com o checker | 7861 ms | |
+| `-S default -f latex` | 575 ms | 105 ms |
+| `-l python`, `pygments/lexers/python.py` | 764 ms | 201 ms |
+| `-l wikitext`, `article_france.wikitext` | 906 ms | 569 ms |
+
+O teste do passo 26 levou 52 s no `make test-pygments`, e o alvo inteiro
+levou 5 min 17 s, com a compilação do teste no `--release`.
+
+O primeiro alvo foi atingido: o módulo tem 16,9 MB, abaixo dos 20. O
+segundo não foi: o `pygmentize` compilado é mais lento que o do CPython
+nas três entradas, 5,5 vezes no `-S default`, 3,8 vezes no `python.py` e
+1,6 vezes no `wikitext`. A conta a seguir é inferida dos números, sem
+medida própria. O `-S default` quase só começa, e a diferença dele, 470
+ms, é a maior parte da dos outros dois. Tirado o tempo do `-S default` de
+cada lado, o `python.py` leva 189 ms no deno e 96 ms no CPython, e o
+`wikitext` leva 331 ms no deno e 464 ms no CPython. O começo, com a
+compilação do módulo pelo V8 e o corpo dos módulos, é o que falta medir
+em partes. O que fazer volta ao usuário.
+
 #### No porte
 
 - Os `__init__.py` de `styles`, `formatters` e `lexers` deixam de importar
