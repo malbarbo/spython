@@ -1,63 +1,292 @@
-# spython
+# AGENTS.md
 
-A version of Python for students: a type checker that runs before the code,
-levels that restrict the language, a REPL, and libraries for images and
-interactive programs. `engine/` checks a file, runs it on RustPython, and
-answers the REPL. `cli/` is the binary. `wasm/` exports the engine for the
-browser, and `wasm/tests/` runs it under Deno. `lib/spython/` is the Python
-library that ships in the binary. `docs/` is the user guide.
+## This file
 
-The interpreter is a fork of RustPython and the checker is `ty`, from a fork
-of ruff. Both come from `malbarbo/` on GitHub, on the branch named after the
-spython version they were rebased for. Today RustPython is on `spython-0.4`
-and ruff is on `spython-0.6`. Prefer a change
-in `engine` or `cli` to a change in a fork. After you push to a fork, run
-`cargo update -p <crate>` here to take the new commit. The two forks and the
-`LIBS_VERSION` in `engine/build.rs` change together.
+This file holds what an agent needs to work on the project today: no
+history, no counts that a run changes, no log of a session. Those live in a
+plan, in `PENDING.md`, or in git. Reference material, such as a schema or a
+protocol, lives in `docs/`, and "Project" points to it. Keep "Project" under
+about 150 lines.
+
+## Dependencies
+
+A dependency has a comment next to its entry that says why the project
+needs it. Turn off the default features you do not use.
+
+## Types
+
+Make invalid states unrepresentable. If a value the type allows makes no
+sense, change the type.
+
+- An enum with data, not flags or `Option` fields of which only some
+  combinations make sense.
+- A newtype for a value with a rule of its own, such as an id, a non-empty
+  list, or a checked path. Its constructor checks the rule once, and the rest
+  of the code trusts the type.
+- Parse, don't validate. Turn raw input into a typed value at the edge, and
+  pass the typed value inward.
+- No strings for what has a fixed set of values.
+
+`unsafe` is used only in the areas listed under "Exceptions", such as an
+FFI module, each with its reason.
+
+## Functions
+
+Prefer pure functions: a function takes what it needs as arguments and
+returns the result. I/O, the clock, the environment, and global state stay
+at the edges of the program, out of the logic in the middle. A pure
+function is tested without setup.
+
+Before you write logic the code already has, call the function that has it,
+and move it to a shared place if you need to.
+
+## Errors
+
+A failure says what failed and stops. No error is swallowed, and no fallback
+hides it. Input the program does not support is refused with a message,
+never ignored. Code that is not done yet fails with a message that names
+what is missing, such as `todo!("...")`. Do not write code for a case
+nothing uses yet: no speculative parameter, field, or shim.
+
+## Comments
+
+A comment says why, not what the code already says. Never tell history in a
+comment.
 
 ## Build and test
 
+Before you call a change done, run the checks of its language. If the
+project has a target that wraps them, such as `make check`, use it. Extra
+commands, such as for wasm or Windows, are listed under "Project".
+
+Rust:
+
 ```sh
-make check        # clippy, cargo fmt, ruff format, deno fmt
-make test-rs      # cargo test --workspace
-make test         # the tests, the deno tests and the image snapshots
-make wasm         # the WASM binary
-make test-wasm    # the deno tests on the WASM binary
-cargo test -p spython --test integration   # snapshots of what the binary prints
-cargo test --workspace -- --ignored        # image snapshots, slow
+cargo fmt
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
 
-`cli/tests/integration.rs` has one test per file under `cli/tests/inputs`
-and `cli/tests/images`. `cli/build.rs` writes the list, so adding a file is
-enough.
+New code that runs in a browser or under Deno is TypeScript, not
+JavaScript. A file that a tool requires in JavaScript, such as a Gleam FFI
+`.mjs`, stays JavaScript and is listed under "Exceptions".
 
-The `wasm` crate is outside the default workspace. `cargo build`, `cargo
-test`, and `cargo clippy` do not touch it. The WASM exports follow the
-simplecode engine protocol, in `ENGINE.md` of the simplecode repository.
-`repl_new` takes a config of `key=value` pairs separated by spaces, and
-`level=<0-5>` is the one key today.
+```sh
+deno fmt
+deno lint
+deno check
+```
 
-Run `make check` and `make test-rs` before you call a change done. Do not
-leave test files in the root of the repository.
+Python code has type annotations, and `ty` checks them:
 
-When a round of work is done, ask the user whether to run `/code-review`
-and then `/simplify` on the commits of the round.
+```sh
+ruff format
+ruff check
+ty check
+```
+
+A warning is an error, and so is code that a formatter would change, even
+when it was there before your change. Fix such old problems in a commit of
+their own, before the change. If the fix is large or changes behavior, add
+it to `PENDING.md` and tell the user instead; then you may commit with only
+those old warnings failing, and the commit message says so.
+
+The project's lints live in `[lints]` of `Cargo.toml`. To silence a lint for
+some code, put the `#[allow]` or `#[expect]` on the item, with a comment
+that says why; the same holds for `# type: ignore`, `noqa` and
+`deno-lint-ignore`. Never on a whole module or crate. An old `#![allow]` on
+a module or crate goes to `PENDING.md`; it is not removed as part of another
+change.
+
+A unit test lives in a `#[cfg(test)]` module in the file it tests, and may
+use private items. An integration test lives in `tests/` and uses only the
+public API of the crate or its binary.
+
+The default test command, the one you run after each change, finishes in
+under a minute. Slow tests, such as integration tests, a corpus or image
+snapshots, stay out of it, behind `--ignored`, a feature or a target of
+their own. "Project" says how to run them, how long they take, and when,
+such as at the end of a plan. If the default command takes more than a
+minute, say so, and add an item to `PENDING.md` to move the slow tests out.
+
+New behavior gets its tests in the same commit. A bug fix starts with a
+failing test, when one can be written. Write the test first and see it fail,
+then write the fix; the test and the fix go in the same commit.
+
+A new test or assertion must be seen failing before you trust it: run it
+against the code without the fix, or break the code on purpose. After you
+add tests, check that the count of tests that ran went up.
+
+Never make a failing test pass by weakening its assertion, deleting it, or
+ignoring it. Fix the code, or list the test as a known failure with the
+reason. A listed test that starts to pass fails the run.
+
+A test that needs a missing tool or file fails, or prints that it skipped.
+It never passes in silence.
+
+A test that fails only some of the time is a bug. Never hide it with a
+sleep, a retry, or a longer timeout. Run it alone once to tell a flaky test
+from a broken one, and put a flaky one in `PENDING.md` with the output of
+the failure.
+
+When a test fails, find the cause and look for its other effects before you
+patch the one case that failed.
+
+When a reference program exists, such as the original of a port, CPython or
+the JVM, the expected result of a test comes from running it, not from
+writing it by hand.
+
+A change made for speed is measured before and after, with the same build
+and flags, and the numbers go in the commit message.
+
+## Generated and vendored files
+
+Never edit a generated file or a snapshot by hand. Change its source,
+regenerate it with the project's command in the same commit, and read the
+diff of what was regenerated. Do not edit a vendored copy of another project
+either: updating it is a commit of its own, and formatters and lints stay
+off it. "Project" lists the generated and vendored paths and the command
+that regenerates each.
+
+## Plans
+
+Something new, such as a feature, starts with a plan in `plans/NNN-slug.md`,
+numbered in the order the plans are written. A plan is one file, and the
+options it weighed are its "Options" section. There is no `changelog/`: the
+reason for a decision lives in the plan or in the commit message. The
+first paragraph after the title is the status line:
+
+- `Status: draft`
+- `Status: reviewed`, with each reviewer (the user, or a subagent), what each
+  one checked, and what changed because of it
+- `Status: in progress, from <commit>`, the commit the work starts from
+- `Status: done`, with the date and the last commit of the work
+- `Status: dropped`, with the reason
+
+When the work is done, close the plan. It gets a last section, "What
+landed", and what was left out goes to `PENDING.md`. The same commit sets
+the status to done and moves the plan to `plans/done/` with `git mv`.
+
+## Commits
+
+An agent commits on its own once a change is done and its checks pass,
+inside a plan or outside one. One change per commit. Write the subject
+before you start; if it does not fit in one concrete line, split the
+change. A refactor and the fix it prepares are two commits. A change that
+makes `AGENTS.md`, the README, or a doc untrue updates it in the same
+commit.
+
+The subject says what the change does to the code:
+
+- A prefix for the part of the tree, then a lowercase sentence:
+  `cli: say that a directory is not a module`. The prefixes are listed
+  under "Project"; a small project with no parts may drop the prefix.
+- Imperative mood, active voice.
+- Name the concrete thing that changed and what happened to it, such as a
+  function, a command, a flag or a message, so the reader knows what to
+  look for in the diff.
+- No rhetorical contrast, no metaphor, no joke.
+- Under about 65 characters, no period at the end.
+
+The body is optional. Write one when the subject leaves something out,
+which is usually why. Say what was wrong, then what the change does, in two
+to four sentences, one paragraph, wrapped at 72 columns. No bullet lists, no
+list of files, no narration of the process (`also`, `while at it`,
+`cleaned up`).
+
+No trailers in a commit message or in the description of a pull request:
+no `Co-Authored-By`, no `Signed-off-by`, no `Generated with`, no session
+link. This rule overrides the default attribution of any tool.
+
+Never commit a credential, a personal address, the name of a machine, or an
+absolute path from your machine. Never rewrite a commit that was pushed.
+
+## Pending and bugs
+
+`PENDING.md` is the index of what is open: a bug, a problem found on the
+way, something a session could not finish, and something the user put off.
+One line per item, with where its detail lives: a plan, `bugs/`, or the line
+itself. The line goes in the commit that puts the work off, or in a commit
+of its own, and the commit that closes the item deletes the line.
+
+A bug found in another project, such as an upstream or a dependency, gets a
+directory of its own in `bugs/`, listed in `bugs/README.md`. The directory
+holds a `README.md` with the kind, the component, the version, whether it
+was reported, and how to reproduce it, and the files the reproduction needs.
+If the bug affects this project, it also gets a line in `PENDING.md`.
+
+## Language
+
+Everything in the repository is in English, whatever the language of the
+conversation: names in the code, comments, messages of the program, commit
+messages, docs, and the files of the agent (`AGENTS.md`, `PENDING.md`,
+`plans/`, `bugs/`). Documentation for the users of the program may be in
+their language, as "Project" says.
+
+## Project
+
+spython is a version of Python for students: a type checker that runs
+before the code, levels that restrict the language, a REPL, and libraries
+for images and interactive programs. It checks a program with `ty`, from a
+fork of ruff, and runs it on RustPython, in a native binary and in the
+browser. A compiler from Python to WasmGC is on its way to replace
+RustPython.
+
+### Layout
+
+- `engine/`: checks a file, runs it on RustPython, and answers the REPL.
+- `cli/`: the `spython` binary. `cli/tests/integration.rs` has one test per
+  file under `cli/tests/inputs` and `cli/tests/images`; `cli/build.rs`
+  writes the list, so adding a file is enough. The expected output lives in
+  `cli/tests/snapshots/`, written by `insta`.
+- `wasm/`: exports the engine for the browser; `wasm/tests/` runs it under
+  Deno. The crate is outside the default workspace, so `cargo build`,
+  `cargo test`, and `cargo clippy` do not touch it.
+- `compiler/`: the compiler from Python to WasmGC, the wasmgc backend.
+  `compiler/prelude/` is the Python that the compiler compiles along with
+  a program, in `compiler/prelude/python/`, and `compiler/builtins/`
+  is a crate of its own, outside the workspace, with the numeric builtins
+  in Rust compiled for `wasm32`.
+- `lib/spython/`: the Python library that ships in the binary.
+- `docs/`: the user guide, in `docs/en/` and `docs/pt-br/`. `make docs`
+  builds it into `dist/docs`.
+- `plans/` and `PENDING.md` as the rules above say.
+
+Generated: the snapshots in `cli/tests/snapshots/` (review them with
+`cargo insta review`, never edit them by hand).
+
+### Commands
+
+```sh
+make check        # clippy, cargo fmt, ruff format, deno fmt
+make test-rs      # cargo test --workspace and compiler/builtins
+make test         # test-rs, test-wasm, test-wasm-cli and test-images
+make wasm         # the WASM binary
+make test-wasm    # the deno tests on the WASM binary
+make test-wasm-cli  # the CLI tests on the native and the WASM binary
+make test-images  # cargo test --workspace -- --ignored, image snapshots
+cargo test -p spython --test integration   # snapshots of what the binary prints
+```
+
+`make test-rs` is the default test command. It takes about 4 minutes
+once the tests are built, over the minute the rules above allow. Run
+`make check` and `make test-rs` before you call a change done, and `make
+test` at the end of a plan or a wave.
 
 If the REPL fails with `ImportError: No such frozen object named
 _frozen_importlib`, the frozen stdlib cache is stale. Run `cargo clean -p
 rustpython-pylib`.
 
-## Scope
+### Conventions in the code
 
-Change what was asked and nothing else. A problem you see on the way is
-something to report, not to fix in the same change. Before you start, write
-the subject of the commit. If it does not fit in one concrete line, the
-change is more than one, and it becomes more than one commit.
-
-## Conventions in the code
-
-- A bare file on the command line means `run`, and bare options mean `repl`.
-  `cli()` in `cli/src/main.rs` reads the three as alternatives.
+- RustPython and ruff come from forks under `malbarbo/` on GitHub, on the
+  branch named after the spython version they were rebased for. Today
+  RustPython is on `spython-0.4` and ruff is on `spython-0.6`. Prefer a
+  change in `engine` or `cli` to a change in a fork. After you push to a
+  fork, run `cargo update -p <crate>` here to take the new commit. The two
+  forks and the `LIBS_VERSION` in `engine/build.rs` change together.
+- A bare file on the command line means `run`, and bare options mean
+  `repl`. `cli()` in `cli/src/main.rs` reads the three as alternatives.
 - Every argument after the file of a run goes to the program, as in
   CPython. `split_at_the_file` in `cli/src/main.rs` cuts the line before
   the parser sees it, and the rustpython backend turns the arguments down.
@@ -66,137 +295,49 @@ change is more than one, and it becomes more than one commit.
   it. See `cli/src/config.rs`.
 - A program can import `dataclasses`, `enum`, `math`, `typing`, `spython`,
   and the modules beside it, and also `re` and `sys` with the wasmgc
-  backend.
-  `available_modules` in `engine/src/checker.rs` gives the modules of the
-  standard library for each backend, and the `unavailable-module` lint
-  rejects the rest. The freeze filter and `typeshed_allowlist.txt` let
-  through more, which the interpreter and the stubs need for themselves.
+  backend. `available_modules` in `engine/src/checker.rs` gives the modules
+  of the standard library for each backend, and the `unavailable-module`
+  lint rejects the rest. The freeze filter and `typeshed_allowlist.txt`
+  let through more, which the interpreter and the stubs need for
+  themselves.
 - Colour is decided by `color_stderr` and `color_stdout` in
   `engine/src/error.rs`, and nowhere else. A non-empty `NO_COLOR` keeps the
   escape codes out of both streams, as <https://no-color.org> asks, and a
   non-empty `FORCE_COLOR` asks for them where no terminal is watching. The
   page passes what it wants by hand.
+- `repl_new` of the WASM exports takes a config of `key=value` pairs
+  separated by spaces, and `level=<0-5>` is the one key today.
 
-# Writing
+### Commits
 
-These rules cover every piece of English in the repository: comments, doc
-comments, commit messages, and the docs.
+Prefixes: `engine:`, `cli:`, `repl:`, `wasm:`, `compiler:`, `lib:`,
+`docs:`, `ci:`, `plans:`, and `all:` when a change crosses them.
 
-## Comments
+The notes of a GitHub release open with the first sentence of the README,
+then the link to the web version, then the list of changes. Each change is
+the subject of a commit, or the subjects of a few commits joined, and not a
+rewrite of them.
 
-Delete first. Most comments should not exist. The name, the type, and the line
-below already say it. Ask what the comment adds before you ask how it reads.
+### Language
 
-- Say why, not what. The reason for an assert, the case a branch guards, the
-  invariant a caller has to keep.
-- If the reader can see it in the line below, drop the comment.
-- Never comment history. What the code used to do, a bug that was fixed, a
-  function that is gone, none of that belongs in a comment about the code as
-  it stands.
-- Put the comment on the thing it describes. `// from the gleam project`
-  belongs on the function that came from there, not at the top of the file.
-- Check that the comment is true in every case the code covers. "only
-  Windows reaches this" read well and was false.
-- Keep it short. One or two lines is the norm. A paragraph needs a reason.
-- A function that answers yes or no says so first: `Returns \`true\` if ...,
-  \`false\` otherwise.` The details come after.
+`docs/pt-br/` is in Portuguese.
 
-## How a sentence reads
+### Exceptions
 
-Plain, active English. Subject, verb, object. The reader takes it in one word
-at a time, left to right, without going back.
+- The plans from `001` to `010` are in Portuguese. They hold about 14
+  thousand lines, written before the shared template, and translating them
+  is not worth the cost. A new plan is in English.
+- `unsafe` is allowed in these places, for the reason given:
+  - `wasm/src/lib.rs`: the functions the browser's JavaScript calls, which
+    pass pointers and lengths.
+  - `engine/src/host/wasm.rs`: the `check_interrupt` that the host imports
+    into the wasm.
+  - `cli/src/main.rs`: `libc::signal` to restore `SIGPIPE`.
+  - `compiler/builtins/`: the `#[unsafe(no_mangle)]` and `extern "C"`
+    functions that the compiled program calls, such as `f64_parse` and
+    `str_hash`, and the test that calls them.
 
-Avoid the constructions that make the reader do the grammar:
+### Reference
 
-- **Passive voice.** It hides who acts.
-  - No: `Nothing else is filtered.`
-  - Yes: `Everything else stays.`
-- **A preposition left at the end of a relative clause.** The object of the
-  preposition sits at the head of the clause, so the reader only finds out at
-  the end what to fill the gap with. Portuguese has no such construction,
-  which makes it doubly hard to read.
-  - No: `The path the compiled JavaScript names a source file by`
-  - Yes: `The path the compiled JavaScript uses for a source file`
-- **An elided verb.** Write the verb out.
-  - No: `so only a relative path of plain names does`
-  - Yes: `so the path has to be relative and made of plain names`
-- **A pronoun for a noun that is far away.** Name the noun again.
-  - No: `the head of the ones with a body`
-  - Yes: `the head of a definition that has a body`
-- **A verb and preposition that do not go together.** Use the ordinary one.
-  - No: `What the definition takes of the input`
-  - Yes: `How much of the input the definition covers`
-- **A clause that ends in its verb.** The reader holds the noun until the
-  verb arrives, which is the same trouble as a stranded preposition.
-  - No: `A JavaScript context, and the runtime it runs in`
-  - Yes: `A JavaScript context together with its runtime`
-  - No: `the origin an svg text element takes`
-  - Yes: `the origin of an svg text element`
-- **A colon in the middle of a sentence.** It joins two halves and asks the
-  reader to hold the first one. Write two sentences. A colon before a list
-  or after a label is fine.
-  - No: `One flag for the whole process: whatever runs stops at the next check.`
-  - Yes: `One flag serves the whole process. Whatever runs stops at the next
-    check.`
-- **A dash in the middle of a sentence.** Same trouble as the colon. Write
-  two sentences, or use a comma.
-- **A metaphor for something the code states plainly.**
-  - No: `a name that climbs out`, `however far the chain goes`
-  - Yes: `a name with ..`, `directly or not`
-- **A word that sounds clever.** `owe`, `pay for`, `travel`, `land`, `reach
-  out`. Say `cost`, `go`, `is`, `call`.
-
-## Commit messages
-
-One change per commit. A refactor and the fix it prepares are two commits.
-`engine: say each thing once`, which touched a macro, a cursor, the import
-names, and the file list of a compile, should have been five.
-
-The subject says what the change does to the code, in one line:
-
-- A prefix for the part of the tree, then a lowercase sentence: `engine:`,
-  `cli:`, `repl:`, `wasm:`, `lib:`, `docs:`, `ci:`, and `all:` when it
-  crosses them.
-- Imperative or present, active voice. `cli: say that a directory is not a
-  module`.
-- Name the concrete thing that changed and what happened to it. A function,
-  a command, a flag, a message. The reader should know what to look for in
-  the diff.
-  - No: `all: ask the shell about the cursor, not just the text`
-  - Yes: `all: change repl_ready to receive the cursor position`
-  - No: `engine: tell the interrupt by the mark quickjs puts on it`
-  - Yes: `engine: use JS_IsUncatchableError to detect an interrupt`
-- No rhetorical contrast, no metaphor, no joke. `not just`, `instead of`, and
-  `rather than` in a subject usually mean the subject is describing the old
-  code instead of the new one.
-- Under about 65 characters. No period at the end.
-
-The body is optional. Write one when the subject leaves something out, which
-is usually why:
-
-- What was wrong, then what the change does. Two to four sentences, one
-  paragraph, wrapped at 72 columns.
-- No bullet lists, no list of files, no narration of the process (`also`,
-  `while at it`, `cleaned up`). What is not worth a sentence is in the diff.
-- No trailers. The message ends at the last line of the body. No
-  `Co-Authored-By`, no `Signed-off-by`.
-
-The subject of a real commit, with the body as it should read:
-
-```
-cli: check a file where the interpreter will look for its imports
-
-The checker resolved an import from the current directory, and the
-interpreter from the directory of the file, so a file run from elsewhere
-passed the check and failed at run time. Both use the directory of the
-file now.
-```
-
-## Docs, the README, and release notes
-
-Prose, not lists of features. Show a thing where it is used, once. No counts
-of modules or colors. No bold label followed by a dash.
-
-Release notes open with the first sentence of the README, then the link to
-the web version, then the list of changes. Each change is the subject of a
-commit, or the subjects of a few commits joined, and not a rewrite of them.
+- `ENGINE.md` of the simplecode repository: the engine protocol that the
+  WASM exports follow.
