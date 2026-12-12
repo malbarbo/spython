@@ -29,16 +29,16 @@ fn level_arg() -> impl bpaf::Parser<Level> {
         .parse(|n| Level::from_u8(n).ok_or(format!("invalid level {n}: must be 0-5")))
 }
 
-/// The name of what runs a program, which `main` reads. A name the parser
-/// turned down would get the error of the `repl` shorthand, which takes no
-/// backend, so the parser takes any name.
+/// The name of the backend a program is for, which `backend_of` reads. A
+/// name the parser turned down would get the error of the `repl`
+/// shorthand, which takes no backend, so the parser takes any name.
 ///
 /// `wasmgc` is the compiler to WasmGC, with the module run in the wasmtime
 /// on the `PATH`. It stays hidden until it covers the programs of the
 /// students.
 fn backend_arg() -> impl bpaf::Parser<String> {
     bpaf::long("backend")
-        .help("Backend that runs the program: rustpython or wasmgc")
+        .help("Backend the program is for: rustpython or wasmgc")
         .argument::<String>("BACKEND")
         .fallback("rustpython".to_owned())
         .hide()
