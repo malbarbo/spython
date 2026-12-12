@@ -3,7 +3,7 @@
 use indoc::{formatdoc, indoc};
 
 use super::doctests::same_as_the_runner;
-use super::{run, same_as_cpython, unsupported};
+use super::{declared_locals, run, same_as_cpython, unsupported};
 
 /// An `except` takes a class, a tuple of classes or nothing, with a name or
 /// without, and the first one that has the class of the exception runs.
@@ -230,14 +230,17 @@ fn a_try_returns_a_new_tuple() {
     );
 }
 
-/// A handler leaves no object among the objects whose `repr` runs, which
-/// the `__repr__` that raised left there, so the next `repr` of the list
-/// writes it whole.
+/// The `repr` of a list, a dataclass or a tuple takes its object out of
+/// the objects whose `repr` runs when a `__repr__` of an item raises, so
+/// the next `repr` writes it whole.
 #[test]
 fn a_handler_takes_the_object_whose_repr_raised_out_of_the_reprs() {
     same_as_cpython(
         "a_handler_takes_the_object_whose_repr_raised_out_of_the_reprs",
         indoc! {"
+            from dataclasses import dataclass
+
+
             class Once:
                 def __init__(self) -> None:
                     self.raised = False
@@ -255,8 +258,55 @@ fn a_handler_takes_the_object_whose_repr_raised_out_of_the_reprs() {
             except TypeError as e:
                 print(e)
             print(xs)
+
+
+            @dataclass
+            class D:
+                o: Once
+
+
+            d = D(Once())
+            try:
+                print(d)
+            except TypeError as e:
+                print(e)
+            print(d)
+
+            t = (Once(), 1)
+            try:
+                print(t)
+            except TypeError as e:
+                print(e)
+            print(t)
         "},
     );
+}
+
+/// A `try` takes no local of its own for the objects whose `repr` runs, so
+/// the locals of a body do not grow with its `try` statements.
+#[test]
+fn a_try_takes_no_local_for_the_reprs() {
+    let program = |tries: usize| {
+        let try_ = indoc! {"
+            try:
+                n = int(s)
+            except ValueError:
+                n = 0
+        "};
+        formatdoc! {"
+            from dataclasses import dataclass
+
+            @dataclass
+            class P:
+                x: int
+
+            s = '1'
+            print(repr(P(1)))
+            {}",
+            try_.repeat(tries),
+        }
+    };
+    assert_eq!(declared_locals(&program(50)), declared_locals(&program(1)));
 }
 
 /// A `RecursionError` that a `try` catches gives back the frames, so the

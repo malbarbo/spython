@@ -1257,6 +1257,89 @@ fn a_generator_in_a_try_goes_on_in_a_repr() {
     );
 }
 
+/// A generator that starts in a `repr` and goes on outside it leaves no
+/// object among the objects whose `repr` runs.
+#[test]
+fn a_generator_resumed_outside_a_repr_leaves_no_object_in_it() {
+    same_as_cpython(
+        "a_generator_resumed_outside_a_repr_leaves_no_object_in_it",
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import Iterator
+
+
+            def gen() -> Iterator[int]:
+                while True:
+                    try:
+                        yield 1
+                        raise ValueError('x')
+                    except ValueError:
+                        pass
+
+
+            g = gen()
+
+
+            class Inner:
+                def __repr__(self) -> str:
+                    next(g)
+                    return 'inner'
+
+
+            @dataclass
+            class Outer:
+                inner: Inner
+
+
+            o = Outer(Inner())
+            print(repr(o))
+            next(g)
+            print(repr(o))
+        "},
+    );
+}
+
+/// A generator that starts outside a `repr` and goes on in one leaves the
+/// object of the `repr` in its place.
+#[test]
+fn a_generator_resumed_inside_a_repr_finds_the_stack_whole() {
+    same_as_cpython(
+        "a_generator_resumed_inside_a_repr_finds_the_stack_whole",
+        indoc! {"
+            from dataclasses import dataclass
+            from typing import Iterator
+
+
+            def gen() -> Iterator[int]:
+                while True:
+                    try:
+                        yield 1
+                        raise ValueError('x')
+                    except ValueError:
+                        pass
+
+
+            g = gen()
+
+
+            class Inner:
+                def __repr__(self) -> str:
+                    next(g)
+                    return 'inner'
+
+
+            @dataclass
+            class Outer:
+                inner: Inner
+
+
+            next(g)
+            print(repr(Outer(Inner())))
+            print(repr(Outer(Inner())))
+        "},
+    );
+}
+
 #[test]
 fn a_yield_in_a_try_with_an_except_of_the_program() {
     same_as_cpython(

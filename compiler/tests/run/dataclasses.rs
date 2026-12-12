@@ -457,6 +457,76 @@ fn a_deep_repr_raises_recursion_error() {
     );
 }
 
+/// The `RecursionError` of a deep `repr`, caught, leaves no object among
+/// the objects whose `repr` runs, so a shorter part of the list writes
+/// whole.
+#[test]
+fn a_caught_recursion_error_leaves_the_reprs_empty() {
+    same_as_cpython(
+        "a_caught_recursion_error_leaves_the_reprs_empty",
+        indoc! {"
+            from dataclasses import dataclass
+
+            @dataclass
+            class No:
+                v: int
+                prox: 'No | None'
+
+            def lista(n: int) -> No | None:
+                if n == 0:
+                    return None
+                return No(n, lista(n - 1))
+
+            a = lista(600)
+            try:
+                print(a)
+            except RecursionError:
+                print('deep')
+            b = a
+            for _ in range(595):
+                assert b is not None
+                b = b.prox
+            print(b)
+        "},
+    );
+}
+
+/// The traceback of an exception that nothing catches writes the `repr`
+/// of the dataclass whose field raised it, which is no longer among the
+/// objects whose `repr` runs.
+#[test]
+fn an_uncaught_exception_writes_the_dataclass_whose_repr_raised() {
+    same_as_cpython(
+        "an_uncaught_exception_writes_the_dataclass_whose_repr_raised",
+        indoc! {"
+            from dataclasses import dataclass
+
+
+            class Bad:
+                def __init__(self) -> None:
+                    self.o: object = None
+                    self.raised = False
+
+                def __repr__(self) -> str:
+                    if not self.raised:
+                        self.raised = True
+                        raise KeyError(self.o)
+                    return 'Bad'
+
+
+            @dataclass
+            class O:
+                b: Bad
+
+
+            bad = Bad()
+            o = O(bad)
+            bad.o = o
+            print(repr(o))
+        "},
+    );
+}
+
 /// `print` takes the `str` of each argument when it writes it, after it
 /// evaluates every argument, and an error in a `str` comes after the
 /// arguments before it are written.

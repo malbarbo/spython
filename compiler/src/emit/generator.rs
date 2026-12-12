@@ -321,7 +321,7 @@ impl Emitter<'_> {
                 f.br_if(start);
             }
         }
-        let open = self.reprs.begin_try(f, true);
+        let open = self.reprs.begin_try(f);
         self.body(f, body);
         self.reprs.end_try_body(f);
         f.br(else_start);

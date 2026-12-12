@@ -62,22 +62,6 @@ pub(super) fn needs_flag(rep: Rep) -> bool {
     }
 }
 
-/// A `try` that [`Reprs::begin_try`] opens.
-pub struct OpenTry {
-    labels: Try,
-    /// The local that keeps the top of the stack of the objects whose
-    /// `repr` runs, which the handler restores.
-    top: Option<LocalIdx>,
-}
-
-impl OpenTry {
-    /// The label of the block that ends after the handler, where a jump
-    /// from the body goes past the handler.
-    pub fn done(&self) -> Label {
-        self.labels.done()
-    }
-}
-
 pub(crate) struct Reprs {
     int: IntRepr,
     float: FloatRepr,
@@ -1084,15 +1068,31 @@ impl Reprs {
     }
 
     /// Pops an object and puts it on the top of the stack of the objects
-    /// whose `repr` runs.
-    pub fn push_repr(&self, f: &mut FuncState) {
+    /// whose `repr` runs, and opens the `str` that runs with it there,
+    /// which [`Self::end_during_repr`] closes. The value comes next.
+    pub fn begin_during_repr(&self, f: &mut FuncState) -> Label {
+        self.push_repr(f);
+        self.exc.open_guard(f, self.str.val_type(false))
+    }
+
+    /// Closes the value that [`Self::begin_during_repr`] opened, and takes
+    /// the object off the stack after the value and on the way of an
+    /// exception of the value, as the `finally` of CPython does. The
+    /// exception goes on with the site that raised it.
+    pub fn end_during_repr(&self, f: &mut FuncState, done: Label) {
+        self.exc.close_guard(f, done);
+        self.pop_repr(f);
+        self.exc.reraise(f, None);
+        f.end();
+        self.pop_repr(f);
+    }
+
+    fn push_repr(&self, f: &mut FuncState) {
         let (node, top) = self.repr_stack();
         f.ins().global_get(top).struct_new(node).global_set(top);
     }
 
-    /// Takes the object on the top of the stack of the objects whose
-    /// `repr` runs off the stack.
-    pub fn pop_repr(&self, f: &mut FuncState) {
+    fn pop_repr(&self, f: &mut FuncState) {
         let (node, top) = self.repr_stack();
         f.ins()
             .global_get(top)
@@ -1152,19 +1152,9 @@ impl Reprs {
         self.exc.end_function(f, site);
     }
 
-    /// Opens a `try`, whose body comes next. With `keep`, it keeps the top
-    /// of the stack of the objects whose `repr` runs, which the handler
-    /// restores.
-    pub fn begin_try(&self, f: &mut FuncState, keep: bool) -> OpenTry {
-        let top = self.repr_stack.filter(|_| keep).map(|(node, top)| {
-            let saved = f.local(node.ref_to(true));
-            f.ins().global_get(top).local_set(saved);
-            saved
-        });
-        OpenTry {
-            labels: self.exc.begin_try(f),
-            top,
-        }
+    /// Opens a `try`, whose body comes next.
+    pub fn begin_try(&self, f: &mut FuncState) -> Try {
+        self.exc.begin_try(f)
     }
 
     /// Closes the body of a `try`. The `else` comes next, and then
@@ -1173,22 +1163,11 @@ impl Reprs {
         self.exc.end_try_body(f);
     }
 
-    /// Closes the `else` of a `try`, keeps the exception of the body in
-    /// `caught`, with the frame of the site when `site` holds one, and
-    /// restores the stack of the objects whose `repr` runs, which a
-    /// `__repr__` that raised leaves with its object. The handler comes
-    /// next.
-    pub fn catch(
-        &self,
-        f: &mut FuncState,
-        open: &OpenTry,
-        caught: LocalIdx,
-        site: Option<LocalIdx>,
-    ) {
-        self.exc.catch(f, &open.labels, caught, site);
-        if let (Some((_, global)), Some(top)) = (self.repr_stack, open.top) {
-            f.ins().local_get(top).global_set(global);
-        }
+    /// Closes the `else` of a `try`, and keeps the exception of the body
+    /// in `caught`, with the frame of the site when `site` holds one. The
+    /// handler comes next.
+    pub fn catch(&self, f: &mut FuncState, open: &Try, caught: LocalIdx, site: Option<LocalIdx>) {
+        self.exc.catch(f, open, caught, site);
     }
 
     /// Pops an exception and a site, and adds the frame of the site to the
@@ -2262,11 +2241,6 @@ impl Reprs {
     /// closes, and the label where an exception of the body goes, which a
     /// `br` with the exception takes too.
     pub fn begin_example(&self, f: &mut FuncState, capture: &Capture) -> Label {
-        // An example before this one may have raised inside a `repr`, which
-        // leaves objects on the stack.
-        if let Some((node, top)) = self.repr_stack {
-            f.ins().ref_null(node.heap_type()).global_set(top);
-        }
         self.exc.begin_example(f, capture)
     }
 

@@ -872,9 +872,8 @@ pub(crate) enum Expr {
     /// Whether the `repr` of the object runs, as a `bool`.
     InRepr(Box<Expr>),
     /// `value`, which runs with `object` among the objects whose `repr`
-    /// runs. An exception leaves the object there, and an example of a
-    /// docstring starts with no object there, as the `finally` of CPython
-    /// leaves none.
+    /// runs. An exception of `value` takes the object out too, as the
+    /// `finally` of CPython does.
     DuringRepr {
         object: Box<Expr>,
         value: Box<Expr>,

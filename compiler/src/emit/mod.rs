@@ -20,8 +20,8 @@ use crate::ir::{
 };
 use generator::Generator;
 use module::{CodeMap, FuncIdx, FuncState, GlobalIdx, Ins, Label, LocalIdx, ModuleState, TypeIdx};
-use repr::{OpenTry, Reprs, Types};
-use runtime::exc::{CAUGHT, STRUCT};
+use repr::{Reprs, Types};
+use runtime::exc::{CAUGHT, STRUCT, Try};
 use runtime::host::Host;
 
 /// The bytes of the module, with the place of the code of each site.
@@ -915,7 +915,7 @@ impl<'a> Emitter<'a> {
             return;
         }
         (self.code.exits).push((Exit::Unbind(place), self.code.loops.len()));
-        let open = self.reprs.begin_try(f, false);
+        let open = self.reprs.begin_try(f);
         self.body(f, body);
         self.code.exits.pop();
         self.reprs.end_try_body(f);
@@ -929,7 +929,7 @@ impl<'a> Emitter<'a> {
 
     /// Closes the `else` of `open`, and returns a new temp that holds the
     /// exception of its body. The handler comes next.
-    fn catch(&mut self, f: &mut FuncState, open: &OpenTry, frame: bool) -> LocalIdx {
+    fn catch(&mut self, f: &mut FuncState, open: &Try, frame: bool) -> LocalIdx {
         let caught = f.temp(CAUGHT);
         self.reprs
             .catch(f, open, caught, self.code.site.filter(|_| frame));
@@ -1009,7 +1009,7 @@ impl<'a> Emitter<'a> {
         let saved = f.temp(CAUGHT);
         self.reprs.handled(f);
         f.ins().local_set(saved);
-        let open = self.reprs.begin_try(f, true);
+        let open = self.reprs.begin_try(f);
         self.body(f, body);
         self.reprs.end_try_body(f);
         self.body(f, else_);
@@ -1053,7 +1053,7 @@ impl<'a> Emitter<'a> {
         self.reprs.handled(f);
         f.ins().local_set(saved);
         let which = f.temp(ValType::I32);
-        let open = self.reprs.begin_try(f, true);
+        let open = self.reprs.begin_try(f);
         let index = self.code.cleanups.len();
         self.code.cleanups.push(Cleanup {
             which,
@@ -2383,9 +2383,9 @@ impl<'a> Emitter<'a> {
             }
             Expr::DuringRepr { object, value } => {
                 self.expr(f, object);
-                self.reprs.push_repr(f);
+                let done = self.reprs.begin_during_repr(f);
                 self.expr(f, value);
-                self.reprs.pop_repr(f);
+                self.reprs.end_during_repr(f, done);
             }
             Expr::New { class, fields } => self.object(f, *class, |this, f| {
                 for field in fields {
