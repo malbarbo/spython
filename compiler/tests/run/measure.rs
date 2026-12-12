@@ -1170,28 +1170,22 @@ fn compiles(script: &Path, wasm: &Path, args: &[&OsStr], bytes: &[u8]) {
             (compile, body)
         })
         .collect();
-    let liftoff: Vec<&(&Compile, &wasmparser::FunctionBody)> = compiled
-        .iter()
-        .filter(|(compile, _)| compile.tier == Tier::Liftoff)
-        .collect();
+    let (mut liftoff, turbofan): (Vec<_>, Vec<_>) = compiled
+        .into_iter()
+        .partition(|(compile, _)| compile.tier == Tier::Liftoff);
     assert!(!liftoff.is_empty(), "no compile of Liftoff in the trace");
-    let sum = |tier: Tier| -> Duration {
-        compiles
-            .iter()
-            .filter(|compile| compile.tier == tier)
-            .map(|compile| compile.took)
-            .sum()
+    let sum = |compiles: &[(&Compile, _)]| -> Duration {
+        compiles.iter().map(|(compile, _)| compile.took).sum()
     };
     eprintln!(
         "pygmentize start: Liftoff compiled {} of {} bodies in {} ms; TurboFan, in the background, took {} ms",
         liftoff.len(),
         bodies.len(),
-        sum(Tier::Liftoff).as_millis(),
-        sum(Tier::TurboFan).as_millis()
+        sum(&liftoff).as_millis(),
+        sum(&turbofan).as_millis()
     );
-    let mut longest = liftoff;
-    longest.sort_by_key(|(compile, _)| std::cmp::Reverse(compile.took));
-    for (compile, body) in longest.iter().take(10) {
+    liftoff.sort_by_key(|(compile, _)| std::cmp::Reverse(compile.took));
+    for (compile, body) in liftoff.iter().take(10) {
         eprintln!(
             "pygmentize start: #{} took Liftoff {:.1} ms, {} bytes, {} locals",
             compile.index,
