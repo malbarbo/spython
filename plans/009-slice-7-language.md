@@ -8476,85 +8476,148 @@ de 2 a 7% mais rápido depois, com o antes rodado primeiro: não pioram.
 
 #### O passo 29
 
-Status: draft
+Status: reviewed. Dois revisores (subagentes) leram o rascunho. Um
+conferiu cada afirmação rodando as ferramentas no módulo de depois do
+passo 28: trocou a linha de trace citada, que não era deste módulo, por
+uma real; achou as linhas do TurboFan, com outro formato; mostrou que um
+`--v8-flags` depois do `wasi.ts` vai para o programa, e que o
+`DENO_V8_FLAGS` serve; que o `shortest` joga fora a saída que o trace
+usa; que o `declared_locals` conta um programa inteiro, não um corpo;
+que o `--no-liftoff` segue preguiçoso; e que o deno não tem símbolos, e
+o `--prof` não separa o Liftoff. O outro leu o desenho: pediu a execução
+medida sem a compilação, pelo `--no-wasm-lazy-compilation`; as pausas do
+coletor; uma linha "sem conta" na tabela; a mediana de dez rodadas em
+cada marca; a cópia do `wasi.ts` no repositório; as contagens lidas do
+módulo e não fixas no teste; a falha em toda linha que não se lê; o
+TurboFan como trabalho de fundo; rodadas em quatro núcleos; a função que
+cria os literais `str` nomeada; e mudanças fora do compilador entre as
+saídas. Tirou o `--no-liftoff` e a comparação por módulo com o
+`-X importtime`, que não tinha lado do deno.
 
 O passo mede de novo o começo do `pygmentize` compilado, em partes,
 depois do passo 28, e acha a maior parte que sobra. Ele não muda o
 compilador: o que fazer com a parte maior volta ao usuário, como no
 passo 27. Depois do passo 28, a mediana do `-S default` é 577 ms, contra
-208 ms do CPython, e o Liftoff do começo leva uns 324 ms dela. Os outros
-uns 250 ms não têm conta: a seção "O começo em partes" dá 22 ms à
-leitura do módulo, 50 ms à compilação e 2 ms à instância, e o resto é o
-começo do deno, a execução do código e o coletor.
+208 ms do CPython, e o Liftoff do começo leva uns 324 ms dela. O resto
+não tem conta: as partes da seção "O começo em partes", 22 ms de leitura
+do módulo, 50 ms de compilação e 2 ms de instância, vêm de uma só rodada
+de antes do passo 28. O que falta é o começo do deno, a execução do
+código e o coletor.
 
 ##### A medida que fica no repositório
 
-A conta do Liftoff da seção "O começo em partes" e a do passo 28 vieram
-de scripts que não ficaram, e o passo seguinte vai querer a mesma conta.
-Por isso o `measure_pygmentize` do `measure.rs` passa a rodar o `-S
-default` uma vez mais no deno, pelo `commands` do `pygments.rs`, com o
-`--v8-flags=--trace-wasm-compilation-times`, e lê as linhas que o V8
-escreve na saída padrão, uma por função compilada:
+A conta do Liftoff e as marcas de tempo da seção "O começo em partes" e
+do passo 28 vieram de scripts que não ficaram, e o passo seguinte vai
+querer as mesmas contas para conferir a mudança que fizer. Por isso as
+duas passam a ser do `measure_pygmentize` do `measure.rs`.
+
+O Liftoff: o teste roda o `-S default` uma vez mais no deno, fora do
+`shortest`, que joga a saída fora, com o comando do `commands` do
+`pygments.rs` e `DENO_V8_FLAGS=--trace-wasm-compilation-times` no
+ambiente. Um `--v8-flags` não serve ali: o `deno_command_of` já pôs o
+`wasi.ts` e o módulo no comando, e o que vem depois vai para o programa.
+O V8 escreve na saída padrão uma linha por compilação, antes e entre as
+linhas do programa:
 
 ```text
-Compiled function 0x7fa374000bb8#135 using Liftoff, took 19615 μs and 21736 bytes; bodysize 214 codesize 2048
+Compiled function 0x7fb7a4000bb8#809 using Liftoff, took 17290 μs and 9648920 bytes; bodysize 322810 codesize 2364600
+Compiled function 0x7fb7a4000bb8#13053 using TurboFan, took 1030 μs and 225760 / 688016 max/total bytes; bodysize 205 codesize 2940 name wasm-function#13053
 ```
 
-O teste escreve o número de funções que o Liftoff compilou, de um total
-de 13078 no módulo, a soma do `took` delas, a soma das que o TurboFan
-compilou, e as dez funções de maior `took` do Liftoff: o índice, o
-`took`, o `bodysize` e o número de locais, que vem do corpo da função no
-módulo, lido pelo `wasmparser` como o `declared_locals` do `main.rs`. O
-`#135` conta as 6 funções importadas, e o teste as desconta para achar o
-corpo. Como a saída padrão leva também o que o programa escreve, o teste
-só lê as linhas que começam com `Compiled function`. Sem nenhuma linha,
-ele falha com uma mensagem: um deno que mudou o formato do trace não
-pode dar uma soma zero em silêncio.
+O `#809` conta as funções importadas, e o corpo dele é o 803º da seção
+de código, o do `_static.py`. Uma função que sobe de nível tem uma linha
+de cada. O teste acha `Compiled function` em qualquer ponto da linha e
+lê dela o índice, o compilador, o `took` e o `bodysize`. Ele falha com
+uma mensagem quando uma dessas linhas não se lê, quando não há nenhuma
+do Liftoff, quando o deno sai com código diferente de zero, quando um
+índice cai nas importações ou depois do último corpo, e quando a saída
+sem as linhas do trace difere da saída do CPython, pelo `difference`: um
+deno que mudou o formato, ou uma linha do trace partida no meio da saída
+do programa, não pode dar uma soma errada em silêncio. O número de
+funções importadas vem da seção de importações do módulo, e o de corpos
+da seção de código, lidas pelo `wasmparser`; nada disso fica fixo no
+teste.
 
-O módulo não tem a seção de nomes, então a lista dá índices. O nome do
-módulo Python de cada uma das dez vem de lê-la pelo `wasm-tools print`,
-à mão, e vai para o registro, não para o teste. Uma seção de nomes no
-módulo é uma mudança do compilador, com custo em bytes, e fica fora
-deste passo.
+O teste escreve a versão do deno e do V8, porque o V8 diz que o trace é
+"developer-only"; quantas funções o Liftoff compilou, de quantos corpos;
+a soma do `took` do Liftoff, que roda na thread principal na primeira
+chamada de cada função e por isso entra no tempo do começo; a soma do
+TurboFan, dita como trabalho de fundo, que não entra inteira no tempo do
+começo; e as dez funções de maior `took` do Liftoff, com o índice, o
+`took`, o `bodysize` e o número de locais do corpo. A conta dos locais de
+um corpo, pelo `get_locals_reader` do `wasmparser`, sai do
+`declared_locals` do `tests/run/main.rs` para uma função sobre um
+`FunctionBody`, que os dois usam, num commit de refactor antes.
+
+As marcas: uma cópia do `wasi.ts` com marcas de tempo, que escreve na
+saída de erro o tempo da leitura do módulo, do `WebAssembly.compile`, da
+instância, e do `_start` até a primeira escrita e até o fim. O lugar dela
+no repositório é a decisão que fica aberta para o usuário; ela não fica
+no scratchpad, como antes. O teste a roda dez vezes no `-S default`, com
+o comando do `deno_command_of` trocado só no script, e escreve a mediana
+de cada marca. Roda também dez vezes com
+`DENO_V8_FLAGS=--no-wasm-lazy-compilation`, que compila todos os corpos
+antes do `_start`, em várias threads: aí o `WebAssembly.compile` é a
+compilação inteira, e o `_start` até o fim é a execução dos corpos dos
+módulos e o coletor, sem compilação.
+
+O módulo não tem a seção de nomes, então a lista dá índices. O módulo
+Python de cada uma das dez, e o índice da função que cria os literais
+`str`, vêm de ler o módulo pelo `wasm-tools print`, à mão, e vão para o
+registro, não para o teste. Uma seção de nomes no módulo é uma mudança
+do compilador, com custo em bytes, e fica fora deste passo.
 
 ##### As medidas à mão
 
 Na mesma máquina de 36 núcleos das seções acima, sem outra carga, com o
-módulo do `measure_pygmentize` no commit 1, o deno 2.9.8 e o CPython
-3.14.10, e a mediana de dez rodadas do `hyperfine` onde há tempo total:
+módulo do `measure_pygmentize` no commit do teste, o deno 2.9.8 e o
+CPython 3.14.10, e a mediana de dez rodadas do `hyperfine` onde há tempo
+total. As linhas de comando vão para o registro, para que outra sessão
+as repita.
 
-- o começo do deno sozinho, com um script vazio, e o tempo do `-S
-  default` pelo `commands`, para ter a mesma base do passo 28;
-- as partes de uma cópia do `wasi.ts` com marcas de tempo, que fica no
-  scratchpad: a leitura do módulo, o `WebAssembly.compile`, a instância,
-  e o `_start` até a primeira escrita e até o fim;
-- o `--v8-flags=--prof` do deno, lido pelo `node --prof-process`, que
-  divide os ticks entre o código do módulo, o coletor e o binário do
-  deno, onde ficam o Liftoff e a compilação. O `node` avisa que a versão
-  do V8 que escreveu o log é outra, e a divisão vale só como ordem de
-  grandeza;
-- o tempo do `-S default` com três flags do V8, sem mudar o módulo:
-  `--no-wasm-lazy-compilation`, que compila tudo antes do `_start`, em
-  várias threads; `--liftoff-only`, que tira o TurboFan; e
-  `--no-liftoff`, que compila tudo pelo TurboFan. Elas não valem no
-  navegador, mas mostram quanto do começo é a compilação e quanto é a
-  ordem dela;
-- no CPython, o `-X importtime` do mesmo comando, para comparar o tempo
-  do corpo de cada módulo dos dois lados.
+- O `measure_pygmentize` inteiro, com o Liftoff e as marcas acima.
+- O começo do deno sozinho, com um script vazio, e o `-S default` pelos
+  comandos do `commands`, para ter a mesma base do passo 28.
+- O `-S default` com `--no-wasm-lazy-compilation` e com
+  `--liftoff-only`, pelo `DENO_V8_FLAGS`. O segundo tira o TurboFan, e a
+  diferença dele para o padrão é o que o TurboFan custa ao relógio. As
+  flags não valem no navegador, mas mostram quanto do começo é a
+  compilação e quanto é a ordem dela.
+- O padrão e o `--no-wasm-lazy-compilation` de novo sob `taskset -c
+  0-3`, porque a compilação em várias threads esconde em 36 núcleos o que
+  uma máquina de quatro paga.
+- A soma das pausas do `--trace-gc` numa rodada do `-S default`.
+- O `--prof` do deno, lido pelo `node --prof-process`, rodado no
+  scratchpad, porque ele escreve o `isolate-*-v8.log` no diretório atual.
+  Ele divide os ticks entre o código do módulo (`wasm-function[N]`, nos
+  índices do trace), o coletor e o binário do deno. O deno vem sem
+  símbolos, e o perfil não separa o Liftoff do resto do deno; o perfil de
+  baixo para cima diz sob que função do módulo caíram os ticks do deno.
+  O `node` avisa que a versão do V8 que escreveu o log é outra, e a
+  divisão vale só como ordem de grandeza.
+- No CPython, o `-X importtime` do mesmo comando, pelo
+  `PYTHONPROFILEIMPORTTIME=1`, que escreve na saída de erro, para dar o
+  tempo total dos corpos dos módulos do lado dele.
 
 ##### O registro
 
 Os números vão para uma seção "O começo depois do passo 28", depois
-desta, com uma tabela das partes do `-S default` nos dois lados e as dez
-funções do Liftoff com o módulo Python de cada uma. A seção termina com
-a maior parte que sobra e com as mudanças que a atacariam, cada uma com o
-ganho que a medida permite inferir, dito como inferido. A escolha entre
-elas volta ao usuário.
+desta. Ela tem uma tabela das partes do `-S default` nos dois lados, em
+que cada linha diz de que rodada e de que meio vem, e que termina com
+uma linha "sem conta": a mediana do `hyperfine` menos a soma das partes.
+Depois vêm as dez funções do Liftoff com o módulo Python de cada uma, e
+a função que cria os literais `str`, com o `took` e os ticks do `--prof`.
+A seção termina com a maior parte que sobra e com as mudanças que a
+atacariam, cada uma com o ganho que a medida permite inferir, dito como
+inferido. Entre elas podem estar mudanças fora do compilador, como o
+cache do código compilado no deno ou a compilação em fluxo na página,
+marcadas como tais. A escolha entre elas volta ao usuário.
 
 ##### Os commits
 
-1. `compiler: measure the Liftoff of the compiled pygmentize`
-2. `plans: record the parts of the start after step 28`
+1. `compiler: count the locals of one body in the test helpers`
+2. `compiler: measure the Liftoff and the start of pygmentize`
+3. `plans: record the parts of the start after step 28`
 
 #### No porte
 
