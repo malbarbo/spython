@@ -1,8 +1,8 @@
 # Plano: o modelo de objeto do Python, com especialização pelos tipos
 
-Este plano muda a base do [backend WasmGC](plano-backend-wasmgc.md). O
+Este plano muda a base do [backend WasmGC](003-wasmgc-backend.md). O
 usuário o decidiu em 22/nov/2026, no meio do item 24a da [fatia
-7](plano-fatia-7-linguagem.md), e ele vale antes do resto da fatia.
+7](009-slice-7-language.md), e ele vale antes do resto da fatia.
 
 ## Por que mudar
 
@@ -148,7 +148,7 @@ em `__getitem__` até um `IndexError`, `__contains__` cai na iteração,
 `__repr__`, e `format(x, "")` cai em `str(x)`.
 
 O `repr` padrão, o `id` e o `hash` padrão vêm do campo `i32` de
-identidade da [fatia 7](plano-fatia-7-linguagem.md), que recebe o número
+identidade da [fatia 7](009-slice-7-language.md), que recebe o número
 no primeiro uso. O número cresce de 16 em 16, como um endereço alinhado,
 e o `hash` padrão é `id >> 4`, como no CPython, e assim objetos
 numerados em seguida têm hashes diferentes. O hash de um método ligado
@@ -211,7 +211,7 @@ Nela, `None` é nulo, um `int` é um `i31ref`, um `float` é um `$Float`,
 um `bool` é um dos dois `$Bool` singleton e um `str` é o seu `$Str`.
 
 A representação uniforme é extensível como as de `int`, `float` e `str`,
-pela decisão 9 do [plano do backend](plano-backend-wasmgc.md). Ela vira
+pela decisão 9 do [plano do backend](003-wasmgc-backend.md). Ela vira
 um enum `UniformRepr` em `emit/repr/uniform.rs`, escolhido por opção de
 compilação, com uma variante hoje. A variante decide as caixas de
 `float` e `bool`, a ordem dos testes que dão a classe de uma referência
@@ -244,7 +244,7 @@ primeiro, dois `nan` criados separadamente, com os mesmos bits, se acham
 dentro de um contêiner. No segundo, o `hash` de um `nan` vem dos bits, e
 não da identidade como no CPython 3.10 em diante, e `hash(a) == hash(b)`
 dá `True` para dois `nan` separados. Isto substitui a decisão 8 da
-[fatia 6](plano-fatia-6-classes.md), em que o `hash` de `nan` era 0 e um
+[fatia 6](done/008-slice-6-classes.md), em que o `hash` de `nan` era 0 e um
 `nan` nunca era igual num contêiner. O `is` direto entre `float`
 continua recusado pelo lint `is-comparison`.
 
@@ -269,14 +269,14 @@ escolha se mede no V8.
 
 ## O despacho
 
-O mecanismo é o do item 32 da [fatia 7](plano-fatia-7-linguagem.md). A
+O mecanismo é o do item 32 da [fatia 7](009-slice-7-language.md). A
 IR diz a intenção com o `Stmt::Switch`, que roda o braço da classe
 exata de um valor, e com os nós `IsInstance`, `Implements` e `ClassOf`.
 O módulo `emit/dispatch.rs` faz cada ponto virar wasm. Com um corpo
 possível, a chamada é direta. Com mais, é um `br_table` sobre o id de
 classe que todo objeto guarda, o mecanismo único que a sondagem S3 do
 item 32 mediu e o usuário escolheu. A [fatia
-6](plano-fatia-6-classes.md) mediu a vtable no V8, sem o `wasm-opt`, e
+6](done/008-slice-6-classes.md) mediu a vtable no V8, sem o `wasm-opt`, e
 ela perdeu em todos os casos, de 15% a 50%, porque o V8 só põe em linha
 um `call_ref` num ponto quase monomórfico.
 

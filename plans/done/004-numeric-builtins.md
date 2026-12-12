@@ -1,7 +1,7 @@
 # Plano: builtins numéricos em Rust, compilados para wasm32
 
 Este plano muda uma decisão de 5/nov do [plano do
-backend](plano-backend-wasmgc.md), a de que nenhum crate Rust é compilado
+backend](../003-wasmgc-backend.md), a de que nenhum crate Rust é compilado
 para `wasm32`. Ele foi revisto em 9/nov/2026.
 
 ## Por quê

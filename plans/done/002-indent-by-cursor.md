@@ -2,7 +2,7 @@
 
 ## Contexto
 
-O `repl_ready` (ENGINE.md, e o `plano-repl-continuacao.md` deste diretório) tirou
+O `repl_ready` (ENGINE.md, e o `001-repl-continuation.md` deste diretório) tirou
 do host a pergunta "essa entrada terminou?". Ela é feita ao engine, que a lê do
 parser, e por isso os dois prompts -- o do terminal e o do navegador -- leem uma
 linha igual.
@@ -30,7 +30,7 @@ e o cursor no meio da segunda linha, logo depois do `y`:
 
 Não é um caso construído: é o aluno voltando para corrigir a segunda linha e
 apertando Enter. No terminal o programa roda, no navegador não. O
-`plano-repl-continuacao.md` foi escrito para acabar com esse tipo de diferença, e
+`001-repl-continuation.md` foi escrito para acabar com esse tipo de diferença, e
 ela sobreviveu do lado que ninguém tinha olhado.
 
 A segunda metade do problema é o recuo. No meio da entrada o SimpleCode indenta

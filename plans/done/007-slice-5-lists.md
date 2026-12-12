@@ -1,7 +1,7 @@
 # Plano: a fatia 5, as listas e a repetição
 
 Este plano detalha a fatia 5 do [plano do backend
-WasmGC](plano-backend-wasmgc.md): "Nível 3. Arrays, os métodos especiais,
+WasmGC](../003-wasmgc-backend.md): "Nível 3. Arrays, os métodos especiais,
 `list`, `for`, `range`, fatias e `+=`."
 
 A fatia 4, o REPL na CLI, fica para o fim, por decisão do usuário. Esta

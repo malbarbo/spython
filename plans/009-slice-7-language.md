@@ -1,7 +1,7 @@
 # Plano: a fatia 7, a linguagem completa
 
 Este plano detalha a fatia 7 do [plano do backend
-WasmGC](plano-backend-wasmgc.md). A fatia 7 era "Imagens e programas
+WasmGC](003-wasmgc-backend.md). A fatia 7 era "Imagens e programas
 interativos", e o usuário a mandou para a fase do REPL, a fatia 10, em
 13/nov/2026, junto com o `input`, o `...` como comando e o capítulo 09.
 No lugar dela
@@ -10,7 +10,7 @@ que o spython aceita no nível 5, com `try` e com o protocolo de iteração.
 A fatia 8, "Nível 5 por partes", fica contida nesta, e os inteiros
 grandes passam a ser a fatia 8.
 
-Revisto pelo [plano do modelo de objeto](plano-modelo-de-objeto.md), de
+Revisto pelo [plano do modelo de objeto](010-object-model.md), de
 22/nov/2026, nos pontos marcados no texto e na ordem dos itens
 pendentes.
 
@@ -246,7 +246,7 @@ aninhada só, num lexer. Ele usa dois `Protocol`, 141 `def` com
     e num builtin numérico, e o `int` onde se espera um `float`, e o
     compilador perde o `BoolAsInt` e o `IntAsFloat` desses lugares.
     Revogado pelo [plano do modelo de
-    objeto](plano-modelo-de-objeto.md), que leva essas regras para os
+    objeto](010-object-model.md), que leva essas regras para os
     lints dos níveis.
 25. Os consumidores de qualquer iterável: `list()`, `tuple()`, `set()`,
     `frozenset()`, `dict()`, `sorted`, `sum`, `min` e `max` com
@@ -1527,7 +1527,7 @@ desses lugares, e os dois ficam só nas conversões explícitas.
 
 ### O item 32
 
-O passo 4 do [plano do modelo de objeto](plano-modelo-de-objeto.md) já
+O passo 4 do [plano do modelo de objeto](010-object-model.md) já
 tinha posto o `Stmt::Switch` na IR e a cadeia de `ref.test` em
 `emit/dispatch.rs`. O item fechou com a sondagem S3 e o id de classe.
 
@@ -8240,7 +8240,7 @@ Em 21/nov/2026, o usuário decidiu que um valor de `Iterable[T]`, de
 `Sequence[T]` ou de `Mapping[K, V]` guarda o próprio objeto, e que o
 braço da chamada converte o item, como diz a seção "O item 24". A
 representação do `int` e do `bool` fica para a fatia 8, com uma medida.
-O [plano do modelo de objeto](plano-modelo-de-objeto.md) revogou esse
+O [plano do modelo de objeto](010-object-model.md) revogou esse
 ponto e copia os genéricos por representação.
 
 Em 22/nov/2026, na revisão do item 24, o usuário decidiu que não há
@@ -8256,7 +8256,7 @@ True`, `[1, 2][True]`, `[0] * True`, `range(True)`, `abs(True)`,
 {1: 'a'}` e `{1: 'a'}.get(True)`, não convertem um operando e esperam a
 decisão do item.
 
-Revogado pelo [plano do modelo de objeto](plano-modelo-de-objeto.md),
+Revogado pelo [plano do modelo de objeto](010-object-model.md),
 que leva essas regras para os lints dos níveis.
 
 ## O que a revisão mudou

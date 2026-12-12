@@ -5,7 +5,7 @@ O caminho é compilar o Python do spython para WasmGC em vez de
 interpretá-lo no RustPython. O RustPython sai quando o compilador cobrir o
 corpus. Até lá os dois convivem, e o backend é escolhido por sessão.
 
-Revisto pelo [plano do modelo de objeto](plano-modelo-de-objeto.md), de
+Revisto pelo [plano do modelo de objeto](010-object-model.md), de
 22/nov/2026, no objetivo, na representação dos valores e no despacho.
 
 O compilador fica num crate novo, `compiler/`, no `main`. Ele entra atrás
@@ -404,7 +404,7 @@ emissor, como no jwonder, e o que o Python consegue dizer fica no prelude,
 em Python, a partir da fatia 1. Os algoritmos numéricos, como o `repr` de
 `float`, o `fmod` e o `pow`, vêm de um crate Rust compilado para `wasm32`
 e ligado ao módulo, como no gleam do sgleam. O [plano dos builtins
-numéricos](plano-builtins-numericos.md) descreve as três camadas.
+numéricos](done/004-numeric-builtins.md) descreve as três camadas.
 
 Os membros de Enum, as classes das exceções, os singletons e os literais
 ficam em globais `(mut (ref null T))`, preenchidos pela função de start e
@@ -509,7 +509,7 @@ corpus.
 - **1. Prelude.** As chamadas com argumentos nomeados e defaults, `raise`
   e `assert`, o mecanismo do prelude, os doctests, a forma uniforme e o
   prelude de `str` e de `int`. O [plano da fatia
-  1](plano-fatia-1-prelude.md) lista os commits. As classes foram para a
+  1](done/005-slice-1-prelude.md) lista os commits. As classes foram para a
   fatia 3, e os arrays e os métodos especiais para a 5, onde alguém os usa.
   Feita em 10/nov/2026. O compilador aceita os métodos de `str` dos níveis
   0 a 5, `ord`, `chr`, `int` e `float` de um `str`, `int ** int`, as
@@ -530,7 +530,7 @@ corpus.
   `divmod` com as tuplas e `str.split` com as listas.
 - **3. Nível 2.** Classes sem herança, Enum, dataclass e `match` com
   todos os padrões. Feita em 10/nov/2026, sem o `match`, que ficou para
-  uma fatia própria, como registra o [plano da fatia](plano-fatia-3-tipos.md).
+  uma fatia própria, como registra o [plano da fatia](done/006-slice-3-types.md).
   O compilador lê no texto uma forma fixa de Enum e de dataclass, pede os
   tipos ao `ty` e não roda o decorador, a base nem as anotações. O teste do
   corpus verifica o capítulo 05 no nível 2. Dos 10 arquivos, 8 dão a saída
@@ -544,7 +544,7 @@ corpus.
   mesma dataclass dos dois lados e o `==` em cadeia entre dataclasses.
 - **4. REPL na CLI.**
 - **5. Nível 3.** `list`, `for`, `range` e fatias. Feita em 11/nov/2026,
-  como registra o [plano da fatia](plano-fatia-5-listas.md). Os métodos
+  como registra o [plano da fatia](done/007-slice-5-lists.md). Os métodos
   especiais foram para a fatia 6, e a tupla para a 8. Os métodos de lista
   são funções genéricas do prelude em Python, e o compilador faz uma cópia
   de cada uma para o `Rep` dos itens, como o gleam faz. O `for` aceita uma
@@ -572,7 +572,7 @@ corpus.
   cerca de 14 KiB.
 - **6. Nível 4.** Classes com herança, `dict`,
   `set`, compreensões, lambda e closures. É a fatia de maior risco. O
-  [plano da fatia](plano-fatia-6-classes.md) a divide em 6a, 6b e 6c. A
+  [plano da fatia](done/008-slice-6-classes.md) a divide em 6a, 6b e 6c. A
   6a foi feita em 12/nov/2026. O compilador aceita classes com métodos,
   herança simples com `super()`, `object` como tipo, `isinstance` e os
   métodos especiais de operadores, de `len`, da verdade, de `in` e de
@@ -645,7 +645,7 @@ corpus.
   que o checker aceita no nível 5, com tuplas, o formato, a iteração,
   `match`, as classes com a vtable no `$Class`, as exceções como classes
   do prelude, `try`, `with` e os módulos do programa. O [plano da fatia
-  7](plano-fatia-7-linguagem.md) tem as partes e as decisões.
+  7](009-slice-7-language.md) tem as partes e as decisões.
 - **8. Os inteiros grandes.** Depois deles, a saída do RustPython.
 - **9. O wasmtime embutido na CLI.**
 - **10. Navegador e REPL.** O compilador no crate `wasm/`, o

@@ -7,7 +7,7 @@ against the tree on 2026-11-27, at the commit that edits this line.
 
 ## Next
 
-- **The rest of slice 7** (`docs/pt-br/plano-fatia-7-linguagem.md`, "O
+- **The rest of slice 7** (`plans/009-slice-7-language.md`, "O
   que a fatia entrega"): items 39, 40, 42, 45, 28 to 31, 55 and 56, and
   the `abc` and the `__future__` of item 41.
 - **Slice 7b, tuples**: items 14 to 18 are done. The probe S2 of the plan

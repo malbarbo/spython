@@ -1,12 +1,12 @@
 # Plano: a fatia 6, as classes e o nível 4
 
 Este plano detalha a fatia 6 do [plano do backend
-WasmGC](plano-backend-wasmgc.md): "Nível 4. Classes com herança, `dict`,
+WasmGC](../003-wasmgc-backend.md): "Nível 4. Classes com herança, `dict`,
 `set`, compreensões, lambda e closures." A fatia 5 mandou para cá também
 os métodos especiais, a entrada implícita com site e o `==` de itens
 uniformes que podem ser dataclasses.
 
-Revisto pelo [plano do modelo de objeto](plano-modelo-de-objeto.md), de
+Revisto pelo [plano do modelo de objeto](../010-object-model.md), de
 22/nov/2026, no despacho, na herança e no `nan` num contêiner.
 
 A fatia é a maior do plano e se divide em três partes. A parte 6a traz
@@ -964,5 +964,5 @@ O usuário decidiu estes pontos em 12/nov/2026, uma pergunta por vez.
    `call_ref`.
 8. O `hash` de `nan` é 0, e um `nan` nunca é igual num contêiner, a
    mesma divergência da decisão 4 da fatia 5. Revogada pelo [plano do
-   modelo de objeto](plano-modelo-de-objeto.md), em que um `nan` acha a
+   modelo de objeto](../010-object-model.md), em que um `nan` acha a
    si mesmo num contêiner.

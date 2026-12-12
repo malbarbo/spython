@@ -1,7 +1,7 @@
 # Plano: a fatia 3, os tipos do usuário
 
 Este plano detalha a fatia 3 do [plano do backend
-WasmGC](plano-backend-wasmgc.md): "Nível 2. Classes sem herança, Enum,
+WasmGC](../003-wasmgc-backend.md): "Nível 2. Classes sem herança, Enum,
 dataclass e `match` com todos os padrões."
 
 Em 10/nov/2026 o usuário decidiu levar o `match` para depois. A seção
