@@ -148,21 +148,20 @@ fn first_difference(stream: &str, ours: &[u8], theirs: &[u8]) -> Option<String> 
         return None;
     }
     // The lines keep their ends, so a `\r` or a missing last `\n` shows.
-    let (mut ours_lines, mut theirs_lines) =
-        (ours.split_inclusive('\n'), theirs.split_inclusive('\n'));
-    let mut number = 1;
-    loop {
-        match (ours_lines.next(), theirs_lines.next()) {
-            (Some(a), Some(b)) if a == b => number += 1,
-            (a, b) => {
-                return Some(format!(
-                    "{stream} at line {number}: {:?} and CPython {:?}",
-                    a.map(shortened),
-                    b.map(shortened)
-                ));
-            }
-        }
+    fn line(text: &str, index: usize) -> Option<&str> {
+        text.split_inclusive('\n').nth(index).map(shortened)
     }
+    let same = ours
+        .split_inclusive('\n')
+        .zip(theirs.split_inclusive('\n'))
+        .take_while(|(a, b)| a == b)
+        .count();
+    Some(format!(
+        "{stream} at line {}: {:?} and CPython {:?}",
+        same + 1,
+        line(&ours, same),
+        line(&theirs, same)
+    ))
 }
 
 fn exit_difference(ours: &Output, theirs: &Output) -> Option<String> {
