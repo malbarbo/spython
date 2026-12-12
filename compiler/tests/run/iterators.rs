@@ -2163,3 +2163,32 @@ fn in_takes_any_iterable() {
         "},
     );
 }
+
+#[test]
+fn in_calls_the_contains_of_an_enum_class() {
+    same_as_cpython(
+        "in_calls_the_contains_of_an_enum_class",
+        indoc! {"
+            from enum import Enum, Flag
+            from typing import Iterable
+
+
+            class Color(Enum):
+                RED = 1
+                BLUE = 2
+
+
+            class Perm(Flag):
+                R = 1
+                W = 2
+
+
+            def has(xs: Iterable[object], x: object) -> bool:
+                return x in xs
+
+
+            print(has(Color, 1), has(Color, 3), has(Color, Color.RED), has(Color, 'RED'))
+            print(has(Perm, 1), has(Perm, 3), has(Perm, 4), has(Perm, Perm.R | Perm.W))
+        "},
+    );
+}

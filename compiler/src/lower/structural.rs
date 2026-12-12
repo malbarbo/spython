@@ -666,12 +666,14 @@ impl Lowering<'_, '_> {
                 .or_else(|| self.own_method(object, "contains_object", vec![uniform(x())]));
         }
         let names = ("__contains__", "contains_object");
-        if self.is_tuple(class)
-            || (self.copy_file(class).is_some()
-                && self.method_func(class, names.0).is_some()
-                && self.method_func(class, names.1).is_some())
-        {
+        if self.is_tuple(class) {
             return Some(self.object_method(object, call, names, Vec::new));
+        }
+        // CPython calls the `__contains__` of the class and never iterates
+        // over it, so a copy without a method for `x` refuses the program.
+        if self.copy_file(class).is_some() && self.method_func(class, names.0).is_some() {
+            return (self.own_method(object, names.0, vec![x()]))
+                .or_else(|| self.own_method(object, names.1, vec![uniform(x())]));
         }
         if self.program_method(class, "__contains__").is_some() {
             let args = vec![x(), object()];
