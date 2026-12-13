@@ -78,8 +78,8 @@ def found(m):
 
 
 def ours(words, groups, indexgroup, kind, text, pos, endpos):
-    from __spython_prelude__.intrinsics import Stopped
     from __spython_prelude__.re_engine import State, match, reset, search, spans
+    from intrinsics import Stopped
 
     end = len(text) + 100 if endpos is None else endpos
     state = State(words, groups, text, pos, end)
@@ -121,7 +121,7 @@ def ours(words, groups, indexgroup, kind, text, pos, endpos):
 
 
 def array_of(code):
-    from __spython_prelude__.intrinsics import array_new, array_set, i32
+    from intrinsics import array_new, array_set, i32
 
     words = array_new(len(code))
     for i, word in enumerate(code):
@@ -136,7 +136,7 @@ MAX_SKIPPED = 0.05
 
 def compare(pattern, flags, rng, failures, skipped, fixed_texts=None):
     """Compares the pattern, and returns `True` if CPython compiles it, `False` otherwise."""
-    from __spython_prelude__ import intrinsics
+    import intrinsics
 
     compiled_code = code_of(pattern, flags)
     if compiled_code is None:

@@ -50,8 +50,8 @@ def cpython(pattern, flags):
 
 
 def ours(pattern, flags):
-    from __spython_prelude__.intrinsics import Stopped, array_get
     from __spython_prelude__.re_compiler import compile
+    from intrinsics import Stopped, array_get
 
     try:
         compiled = compile(pattern, flags)
@@ -108,7 +108,9 @@ def parse_trace(pattern, flags):
 
     _parser._parse_sub = traced_parse_sub
     _parser.SubPattern.__setitem__ = traced_setitem
-    unicodedata.lookup = traced_lookup
+    # The types of unicodedata say that `lookup` is its own function, which a script may
+    # still swap in the dict of the module.
+    vars(unicodedata)["lookup"] = traced_lookup
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -119,7 +121,7 @@ def parse_trace(pattern, flags):
     finally:
         _parser._parse_sub = parse_sub
         _parser.SubPattern.__setitem__ = setitem
-        unicodedata.lookup = lookup
+        vars(unicodedata)["lookup"] = lookup
     return deepest, counts, looked_up, parsed
 
 

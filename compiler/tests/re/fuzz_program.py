@@ -44,7 +44,7 @@ for pattern, flags, cases in PATTERNS:
 def fits(compiled, code, indexgroup, cases):
     """Returns `True` if the engine of the prelude takes every call of `cases` within the steps,
     `False` otherwise."""
-    from __spython_prelude__ import intrinsics
+    import intrinsics
 
     words = match_codes.array_of(code)
     for text, pos, endpos in cases:
