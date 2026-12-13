@@ -191,10 +191,11 @@ user.
 The last commit also runs `make test` and `make coverage` inside
 `nix develop`.
 
-## Open decisions
+## Decisions
 
 - *Decided* (the user, 2026-12-12): Rust comes from `oxalica/rust-overlay`,
   with the version, the targets and the components in `flake.nix`.
 - *Decided* (the user, 2026-12-12): nixpkgs is `nixos-26.11`, and its
   wasmtime and CPython 3.13 replace the pins of 48.0.0 and 3.13.5.
-- CI stays on the actions in this plan.
+- *Decided* (the user, 2026-12-12): CI stays on the actions, as an
+  exception, with an item in `PENDING.md` to move it to the flake.
