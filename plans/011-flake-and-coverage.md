@@ -176,6 +176,7 @@ The last commit also runs `make test` and `make coverage` inside
 
 ## Open decisions
 
-- The flake input for Rust, `oxalica/rust-overlay`.
+- *Decided* (the user, 2026-12-12): Rust comes from `oxalica/rust-overlay`,
+  with the version, the targets and the components in `flake.nix`.
 - How to pin wasmtime 48.0.0 and CPython 3.13.5.
 - CI stays on the actions in this plan.
