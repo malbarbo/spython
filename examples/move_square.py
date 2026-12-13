@@ -38,13 +38,13 @@ def draw(p: Pos) -> Image:
 
 
 def move(p: Pos, key: str) -> Pos:
-    if key == 'ArrowLeft':
+    if key == "ArrowLeft":
         p = Pos(p.line, p.column - 1)
-    elif key == 'ArrowRight':
+    elif key == "ArrowRight":
         p = Pos(p.line, p.column + 1)
-    elif key == 'ArrowDown':
+    elif key == "ArrowDown":
         p = Pos(p.line + 1, p.column)
-    elif key == 'ArrowUp':
+    elif key == "ArrowUp":
         p = Pos(p.line - 1, p.column)
     return Pos(
         max(0, min(LINES - 1, p.line)),

@@ -12,7 +12,10 @@ def _parse_error(doc):
 
 def test_parse_takes_a_bare_continuation_as_a_line_of_source():
     doc = ">>> def f():\n...     return 1\n...\n>>> f()\n1\n"
-    assert _parse(doc, "f") == [("def f():\n    return 1\n", "", None), ("f()\n", "1\n", None)]
+    assert _parse(doc, "f") == [
+        ("def f():\n    return 1\n", "", None),
+        ("f()\n", "1\n", None),
+    ]
 
 
 def test_parse_keeps_the_indentation_of_the_output():
@@ -204,9 +207,14 @@ def test_run_fails_an_example_that_raises_another_exception():
 
 
 def test_run_refuses_two_statements_in_one_example():
-    failures, err = _run('def f() -> None:\n    """\n    >>> x = 1\n    ... y = 2\n    """\n')
+    failures, err = _run(
+        'def f() -> None:\n    """\n    >>> x = 1\n    ... y = 2\n    """\n'
+    )
     assert failures == 1
-    assert "SyntaxError: multiple statements found while compiling a single statement" in err
+    assert (
+        "SyntaxError: multiple statements found while compiling a single statement"
+        in err
+    )
 
 
 def test_run_stops_at_an_interrupt():
@@ -335,9 +343,15 @@ def test_exception_line_names_the_module_of_an_imported_class():
         pass
 
     E.__module__ = "helpers"
-    assert _exception_line(E("x"), module) == "helpers.test_exception_line_names_the_module_of_an_imported_class.<locals>.E: x\n"
+    assert (
+        _exception_line(E("x"), module)
+        == "helpers.test_exception_line_names_the_module_of_an_imported_class.<locals>.E: x\n"
+    )
     E.__module__ = "m"
-    assert _exception_line(E(), module) == "test_exception_line_names_the_module_of_an_imported_class.<locals>.E\n"
+    assert (
+        _exception_line(E(), module)
+        == "test_exception_line_names_the_module_of_an_imported_class.<locals>.E\n"
+    )
 
 
 def test_exception_line_ends_with_the_notes():
@@ -362,15 +376,23 @@ def _run_file_err(source):
 def test_run_file_fails_a_file_that_exits_before_its_tests():
     doc = 'def f():\n    """\n    >>> 1\n    1\n    """\n'
     for call in ["exit(0)", "exit()", "exit(3)", "raise SystemExit"]:
-        assert _run_file_err(doc + call + "\n") == (1, "The file exited before its tests ran.\n"), call
-    assert _run_file_err(doc + 'exit("bye")\n') == (1, "bye\nThe file exited before its tests ran.\n")
+        assert _run_file_err(doc + call + "\n") == (
+            1,
+            "The file exited before its tests ran.\n",
+        ), call
+    assert _run_file_err(doc + 'exit("bye")\n') == (
+        1,
+        "bye\nThe file exited before its tests ran.\n",
+    )
 
 
 def test_run_file_fails_a_file_that_raises_before_its_tests():
     doc = 'def f():\n    """\n    >>> 1\n    1\n    """\n'
     failures, err = _run_file_err(doc + 'int("z")\n')
     assert failures == 1
-    assert err.startswith("Traceback (most recent call last):\n  File \"f.py\", line 6"), err
+    assert err.startswith(
+        'Traceback (most recent call last):\n  File "f.py", line 6'
+    ), err
     assert err.endswith(
         "ValueError: invalid literal for int() with base 10: 'z'\n"
         "The file raised an exception before its tests ran.\n"

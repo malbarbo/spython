@@ -19,7 +19,7 @@ from prelude import install  # noqa: E402
 
 KINDS = ["match", "search", "fullmatch"]
 
-PROGRAM = '''import re
+PROGRAM = """import re
 
 
 def show(m: re.Match[str] | None) -> None:
@@ -38,7 +38,7 @@ for pattern, flags, cases in PATTERNS:
         show(p.fullmatch(text, pos, endpos))
         print([m.span() for m in p.finditer(text, pos, endpos)], p.split(text))
         print(ascii(p.sub(r'<\\g<0>>', text)))
-'''
+"""
 
 
 def fits(compiled, code, indexgroup, cases):
@@ -51,7 +51,9 @@ def fits(compiled, code, indexgroup, cases):
         for kind in KINDS:
             intrinsics.steps = match_codes.STEPS
             try:
-                match_codes.ours(words, compiled.groups, indexgroup, kind, text, pos, endpos)
+                match_codes.ours(
+                    words, compiled.groups, indexgroup, kind, text, pos, endpos
+                )
             except intrinsics.OutOfSteps:
                 return False
             finally:
@@ -60,7 +62,12 @@ def fits(compiled, code, indexgroup, cases):
 
 
 def main():
-    prelude, work, program, count = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+    prelude, work, program, count = (
+        sys.argv[1],
+        sys.argv[2],
+        sys.argv[3],
+        int(sys.argv[4]),
+    )
     install(prelude, work)
     rng = random.Random(23)
     kept = []

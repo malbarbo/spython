@@ -39,7 +39,14 @@ def cpython(pattern, flags):
             return error(e)
     state = parsed.state
     indexgroup = index_group(state.groups, state.groupdict)
-    return ("ok", code, flags | state.flags, state.groups - 1, dict(state.groupdict), indexgroup)
+    return (
+        "ok",
+        code,
+        flags | state.flags,
+        state.groups - 1,
+        dict(state.groupdict),
+        indexgroup,
+    )
 
 
 def ours(pattern, flags):
@@ -55,7 +62,14 @@ def ours(pattern, flags):
     code = compiled.code
     words = [array_get(code.words, i).value & 0xFFFFFFFF for i in range(code.length)]
     groupindex = dict(compiled.groupindex)
-    return ("ok", words, compiled.flags, compiled.groups, groupindex, list(compiled.indexgroup))
+    return (
+        "ok",
+        words,
+        compiled.flags,
+        compiled.groups,
+        groupindex,
+        list(compiled.indexgroup),
+    )
 
 
 def error(e):

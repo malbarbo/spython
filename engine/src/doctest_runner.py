@@ -93,7 +93,10 @@ def _exc_msg(want):
     return None
 
 
-_TRACEBACK_HEADERS = ("Traceback (most recent call last):", "Traceback (innermost last):")
+_TRACEBACK_HEADERS = (
+    "Traceback (most recent call last):",
+    "Traceback (innermost last):",
+)
 
 
 def _parse(doc, name):
@@ -122,7 +125,11 @@ def _parse(doc, name):
             source_lines.append(lines[i])
             i += 1
         want_lines = []
-        while i < len(lines) and lines[i].strip(" ") != "" and _ps1_indent(lines[i]) is None:
+        while (
+            i < len(lines)
+            and lines[i].strip(" ") != ""
+            and _ps1_indent(lines[i]) is None
+        ):
             want_lines.append(lines[i])
             i += 1
         for k, line in enumerate(source_lines):
@@ -167,7 +174,9 @@ def _check_output(want, got):
     if got == want:
         return True
     want = "\n".join(
-        "" if line.startswith(_BLANKLINE) and line[len(_BLANKLINE) :].strip() == "" else line
+        ""
+        if line.startswith(_BLANKLINE) and line[len(_BLANKLINE) :].strip() == ""
+        else line
         for line in want.split("\n")
     )
     got = "\n".join("" if line and line.isspace() else line for line in got.split("\n"))
@@ -318,14 +327,22 @@ def run_doctests(module, source, verbose=False):
                     _write_err("    ok: " + _src.split("\n")[0] + "\n")
             elif _exc_line is not None and _exc_msg is None:
                 _errors += 1
-                _write_err("    Error in example:\n      " + _src + "\n    Got:\n      " + _got + "\n")
+                _write_err(
+                    "    Error in example:\n      "
+                    + _src
+                    + "\n    Got:\n      "
+                    + _got
+                    + "\n"
+                )
             else:
                 _failed += 1
                 _write_err(
                     "    Failed example:\n      " + _src + "\n"
                     "    Expected:\n      "
                     + _want.removesuffix("\n").replace("\n", "\n      ")
-                    + "\n    Got:\n      " + _got + "\n"
+                    + "\n    Got:\n      "
+                    + _got
+                    + "\n"
                 )
         _globs.clear()
     _successes = _total - _failed - _errors
