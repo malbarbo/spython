@@ -44,7 +44,8 @@ What the build, the checks and the tests call today, from the Makefile,
 | objcopy (binutils) | `make release` | | yes |
 | git | `engine/build.rs`, pygments test | | yes |
 | pandoc | `make docs` (`docs/build-docs.sh`) | 3.1.11 here | 3.11 |
-| C compiler | the `cc` builds of `libffi-sys` and `xz-sys` | | `mkShell` gives one |
+| C compiler | the `cc` build of `xz-sys` | | `mkShell` gives one |
+| libffi | `libffi-sys` links it, for the ctypes of RustPython | | yes |
 
 `ty` is not on this list: the project checks programs with the fork of
 ruff, inside the binary. The pygments test also needs the port in
@@ -113,14 +114,20 @@ names. nixos-26.11 has neither version.
 3. Move to the versions of nixos-26.11, wasmtime 51.0.0 and CPython
    3.13.18, and fix what changes in the tests.
 
-Chosen by the user: 3. Commit 1 moves the tests and the two pins of
-`ci.yaml` to these versions before the flake. The item of `PENDING.md`
-on CPython 3.13.15 says what changes: the two tests of the 750 limit
-and the table of globals, and that commit deletes the item. The tests
-keep the `drc` collector; whether the `copying` collector of 51 still
-gives the wrong result is the item of `PENDING.md` on cycles, and stays
-there. Outside the flake, a `python3` older than 3.13.15, such as the
-3.13.5 of Debian, then fails those tests.
+Chosen by the user: 3, then changed to 1 for CPython. With the CPython
+3.13.18 of nixos-26.11, 30 of the default tests failed. Most were frames
+of `dataclasses.py`, `enum.py`, `reprlib.py` and `collections`, which
+the compiler copies with the lines of 3.13.5 and the path of the Debian
+package, `/usr/lib/python3.13`. Four were behaviors that 3.13.x changed,
+and the `tanh` of `compiler/builtins` differed in the last bit 4541
+times. The user then chose CPython 3.13.5 from a second input,
+`nixos-25.05`, whose `tanh` matches. wasmtime stays 51.0.0, with which
+every test passes.
+
+A CPython of nix has its library in the store, not in
+`/usr/lib/python3.13`, so the tests now ask each CPython for its
+stdlib directory and write Debian's in its place before they compare.
+That also holds for the CPython of `setup-python` in CI.
 
 ### CI
 
@@ -175,10 +182,8 @@ user.
 
 ## Commits
 
-1. `compiler: follow CPython 3.13.18 and wasmtime 51.0.0 in the tests`,
-   with the pins of `ci.yaml`. It runs the tests in a
-   `nix shell` of those two packages of nixos-26.11, since the flake
-   comes next.
+1. `compiler: map the stdlib of CPython to Debian's in the tests`, and
+   `ci: move the wasmtime of the compiler and wasm jobs to 51.0.0`.
 2. `all: add a flake with the tools of the build and the tests`, with
    the flake rule in `AGENTS.md`, `nix develop` under "Commands", the
    CI exception, and the `PENDING.md` item for CI. Its checks run
@@ -196,6 +201,8 @@ The last commit also runs `make test` and `make coverage` inside
 - *Decided* (the user, 2026-12-12): Rust comes from `oxalica/rust-overlay`,
   with the version, the targets and the components in `flake.nix`.
 - *Decided* (the user, 2026-12-12): nixpkgs is `nixos-26.11`, and its
-  wasmtime and CPython 3.13 replace the pins of 48.0.0 and 3.13.5.
+  wasmtime 51.0.0 replaces the pin of 48.0.0. CPython 3.13.5 comes from
+  a second input, `nixos-25.05`, after the 3.13.18 of 26.11 failed 30
+  tests.
 - *Decided* (the user, 2026-12-12): CI stays on the actions, as an
   exception, with an item in `PENDING.md` to move it to the flake.
