@@ -280,7 +280,7 @@ Every command runs in the shell of the flake: `nix develop` opens it,
 and `nix develop -c make check` runs one command in it.
 
 ```sh
-make check        # clippy, cargo fmt, ruff format, deno fmt
+make check        # clippy, cargo fmt, ruff, deno fmt, deno lint, deno check
 make test-rs      # cargo test --workspace and compiler/builtins
 make test         # test-rs, test-wasm, test-wasm-cli and test-images
 make wasm         # the WASM binary

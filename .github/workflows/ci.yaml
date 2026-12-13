@@ -22,7 +22,7 @@ jobs:
           targets: wasm32-wasip1, wasm32-unknown-unknown
 
       - name: Install ruff
-        run: pip install ruff
+        run: pip install ruff==0.17.4
 
       - uses: denoland/setup-deno@v2
         with:

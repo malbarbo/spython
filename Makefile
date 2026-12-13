@@ -48,6 +48,13 @@ test-images:
 test-pygments:
 	cargo test --release -p compiler --test run pygments -- --ignored --nocapture
 
+# The Python and the TypeScript that the checks cover. The programs under
+# cli/tests and compiler/tests/probes stay out: they are the input of tests.
+PYTHON_DIRS = lib/spython/ compiler/prelude/python/ compiler/tests/re/ engine/src/ scripts/ examples/
+# The files git tracks, named one by one: deno lint given wasm/ skips
+# wasm/spython.ts, and deno check given a directory reads untracked files.
+TS_FILES = $(shell git ls-files 'wasm/*.ts' 'compiler/tests/*.ts')
+
 check:
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo clippy -p spython --all-targets --features wasm-backend -- -D warnings
@@ -57,8 +64,11 @@ check:
 	cd compiler/builtins && cargo clippy --all-targets -- -D warnings
 	cd compiler/builtins && cargo clippy --target wasm32-unknown-unknown -- -D warnings
 	cd compiler/builtins && cargo fmt -- --check
-	ruff format --check lib/spython/ compiler/prelude/python/
+	ruff format --check $(PYTHON_DIRS)
+	ruff check $(PYTHON_DIRS)
 	deno fmt --check wasm/tests/ wasm/spython.ts compiler/tests/
+	deno lint --config wasm/tests/deno.json $(TS_FILES)
+	deno check --config wasm/tests/deno.json $(TS_FILES)
 
 docs:
 	bash docs/build-docs.sh
