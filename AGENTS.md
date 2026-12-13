@@ -263,9 +263,9 @@ RustPython.
   `cargo test`, and `cargo clippy` do not touch it.
 - `compiler/`: the compiler from Python to WasmGC, the wasmgc backend.
   `compiler/prelude/` is the Python that the compiler compiles along with
-  a program, in `compiler/prelude/python/`, and `compiler/builtins/`
-  is a crate of its own, outside the workspace, with the numeric builtins
-  in Rust compiled for `wasm32`.
+  a program, the package in `compiler/prelude/__spython_prelude__/`, and
+  `compiler/builtins/` is a crate of its own, outside the workspace, with
+  the numeric builtins in Rust compiled for `wasm32`.
 - `lib/spython/`: the Python library that ships in the binary.
 - `docs/`: the user guide, in `docs/en/` and `docs/pt-br/`. `make docs`
   builds it into `dist/docs`.

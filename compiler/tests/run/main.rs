@@ -284,7 +284,7 @@ fn re_script_passes(name: &str, script: &str) {
     command
         .arg("-I")
         .arg(dir.join("tests/re").join(script))
-        .arg(dir.join("prelude/python"))
+        .arg(dir.join("prelude/__spython_prelude__"))
         .arg(&work);
     let output = python_output(command);
     assert!(

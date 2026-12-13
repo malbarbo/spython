@@ -559,7 +559,7 @@ fn the_compiled_engine_matches_random_patterns_as_cpython() {
     command
         .arg("-I")
         .arg(dir.join("tests/re/fuzz_program.py"))
-        .arg(dir.join("prelude/python"))
+        .arg(dir.join("prelude/__spython_prelude__"))
         .arg(&work)
         .arg(&program)
         .arg(count);
