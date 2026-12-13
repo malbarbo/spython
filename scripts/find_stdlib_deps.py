@@ -36,7 +36,9 @@ def get_imports(filepath, package=None):
     try:
         with open(filepath) as f:
             tree = ast.parse(f.read(), filename=filepath)
-    except (SyntaxError, UnicodeDecodeError):
+    except SyntaxError:
+        return set()
+    except UnicodeDecodeError:
         return set()
 
     raw_imports = set()
