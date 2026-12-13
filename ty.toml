@@ -1,0 +1,23 @@
+[environment]
+# The checker reads a program and the prelude as Python 3.14.
+python-version = "3.14"
+# The compiler gives the prelude the package name __spython_prelude__, and a
+# program imports spython from lib.
+extra-paths = ["compiler/prelude", "lib"]
+
+[src]
+# The programs under cli/tests and compiler/tests/probes stay out: they are
+# the input of tests.
+include = [
+    "lib",
+    "compiler/prelude/__spython_prelude__",
+    "compiler/tests/re",
+    "engine/src",
+    "scripts",
+    "examples",
+]
+
+[analysis]
+# The scripts of compiler/tests/re compare the re of the prelude with the
+# internals of the re of CPython, which have no types in typeshed.
+allowed-unresolved-imports = ["_sre", "re._compiler", "re._parser"]

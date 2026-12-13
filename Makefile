@@ -50,6 +50,8 @@ test-pygments:
 
 # The Python and the TypeScript that the checks cover. The programs under
 # cli/tests and compiler/tests/probes stay out: they are the input of tests.
+# The [src] of ty.toml names the same directories, so that ty run by hand
+# reads them too.
 PYTHON_DIRS = lib/ compiler/prelude/__spython_prelude__/ compiler/tests/re/ engine/src/ scripts/ examples/
 # The files git tracks, named one by one: deno lint given wasm/ skips
 # wasm/spython.ts, and deno check given a directory reads untracked files.
@@ -66,6 +68,7 @@ check:
 	cd compiler/builtins && cargo fmt -- --check
 	ruff format --check $(PYTHON_DIRS)
 	ruff check $(PYTHON_DIRS)
+	ty check
 	deno fmt --check wasm/tests/ wasm/spython.ts compiler/tests/
 	deno lint --config wasm/tests/deno.json $(TS_FILES)
 	deno check --config wasm/tests/deno.json $(TS_FILES)

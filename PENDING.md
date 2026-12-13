@@ -104,8 +104,6 @@ against the tree on 2026-11-27, at the commit that edits this line.
   it.
 - A traceback of the wasmgc backend names the main file by the path that
   the user typed, and CPython by the absolute path.
-- `make check` does not run `ruff check`, `ty check`, `deno lint` or
-  `deno check`, which `AGENTS.md` asks for.
 - `make test-rs` takes about 4 minutes, and the default test command
   should take under one. Its slow tests have to move behind a target of
   their own.

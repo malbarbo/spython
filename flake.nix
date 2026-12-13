@@ -68,6 +68,7 @@
           libffi
           pandoc
           ruff
+          ty
           wasmtime
         ]);
         PYTHON = "${python313}/bin/python3";
