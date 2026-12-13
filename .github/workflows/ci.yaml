@@ -78,7 +78,7 @@ jobs:
 
       - uses: bytecodealliance/actions/wasmtime/setup@v1
         with:
-          version: "48.0.0"
+          version: "51.0.0"
 
       - name: Test
         run: cargo test -p compiler
@@ -105,7 +105,7 @@ jobs:
       # `--backend=wasmgc` runs the module in the wasmtime on the `PATH`.
       - uses: bytecodealliance/actions/wasmtime/setup@v1
         with:
-          version: "48.0.0"
+          version: "51.0.0"
 
       - name: Build & Test
         run: make test-wasm
