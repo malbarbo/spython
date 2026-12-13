@@ -337,13 +337,33 @@ fn in_debian_layout(mut output: Output) -> Output {
         let theirs = format!("\"{}/", python.stdlib);
         let debian = format!("\"/usr/lib/python{}/", python.version);
         for bytes in [&mut output.stdout, &mut output.stderr] {
-            let text = String::from_utf8_lossy(bytes);
-            if text.contains(&theirs) {
-                *bytes = text.replace(&theirs, &debian).into_bytes();
-            }
+            *bytes = replaced(bytes, theirs.as_bytes(), debian.as_bytes());
         }
     }
     output
+}
+
+/// Returns `bytes` with each `from` replaced by `to`, and every other byte
+/// as it was, valid UTF-8 or not.
+fn replaced(bytes: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
+    let mut result = Vec::with_capacity(bytes.len());
+    let mut rest = bytes;
+    while let Some(at) = rest.windows(from.len()).position(|window| window == from) {
+        let (before, after) = rest.split_at(at);
+        result.extend_from_slice(before);
+        result.extend_from_slice(to);
+        rest = after.strip_prefix(from).expect("the match starts here");
+    }
+    result.extend_from_slice(rest);
+    result
+}
+
+#[test]
+fn replaced_keeps_the_bytes_that_are_not_utf8() {
+    assert_eq!(
+        replaced(b"\xff \"/a/x.py\" /a/", b"\"/a/", b"\"/b/"),
+        b"\xff \"/b/x.py\" /a/"
+    );
 }
 
 /// The version of CPython that the expected output follows, except for the
