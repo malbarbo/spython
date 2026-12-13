@@ -23,7 +23,7 @@ rm -rf "$dir/profiles"
 # Prints the test binaries of the workspace in the current directory, which
 # `cargo test` builds and runs before.
 test_binaries() {
-    cargo test "$@" --no-run --message-format=json 2>/dev/null |
+    cargo test "$@" --no-run --message-format=json |
         python3 -c '
 import json, sys
 for line in sys.stdin:
