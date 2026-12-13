@@ -251,11 +251,18 @@ fn python_314(file: &Path) -> Output {
 }
 
 fn python_output(command: Command) -> Output {
+    python_output_with(command, b"")
+}
+
+/// Runs `command` of a CPython 3.13 with `stdin` as its standard input, and
+/// returns its output in the layout of Debian, as [`in_debian_layout`]
+/// says.
+fn python_output_with(command: Command, stdin: &[u8]) -> Output {
     in_debian_layout(output_with_limit(
         command,
         Stdio::piped(),
         Duration::from_secs(60),
-        b"",
+        stdin,
     ))
 }
 
@@ -293,16 +300,13 @@ fn re_script_passes(name: &str, script: &str) {
 /// the order of a `set` of `str` is the same in each run and in the
 /// compiled program. CPython writes no `.pyc` beside the files.
 fn cpython_command() -> Command {
-    command_of(
-        &PYTHON_313
-            .get_or_init(|| python_program("PYTHON", "python3", PYTHON_VERSION))
-            .program,
-    )
+    command_of(&cpython_313().program)
 }
 
 /// [`cpython_command`] with the python3.14 on the `PATH`, or the one that
 /// `PYTHON314` names.
 fn cpython_314_command() -> Command {
+    static PYTHON_314: OnceLock<Python> = OnceLock::new();
     command_of(
         &PYTHON_314
             .get_or_init(|| python_program("PYTHON314", "python3.14", "3.14"))
@@ -310,15 +314,17 @@ fn cpython_314_command() -> Command {
     )
 }
 
-static PYTHON_313: OnceLock<Python> = OnceLock::new();
-static PYTHON_314: OnceLock<Python> = OnceLock::new();
+/// The CPython of [`cpython_command`].
+fn cpython_313() -> &'static Python {
+    static PYTHON_313: OnceLock<Python> = OnceLock::new();
+    PYTHON_313.get_or_init(|| python_program("PYTHON", "python3", PYTHON_VERSION))
+}
 
 /// A CPython that the tests compare with.
 struct Python {
     program: String,
     /// The directory of its standard library, without the `/` at the end.
     stdlib: String,
-    version: &'static str,
 }
 
 fn command_of(program: &str) -> Command {
@@ -327,20 +333,25 @@ fn command_of(program: &str) -> Command {
     command
 }
 
-/// Returns `output` of a CPython with the directory of its standard
-/// library in a frame replaced by the one of the Debian package. The
-/// compiler writes the frames of `dataclasses.py` and the other modules it
-/// copies with the path of that package, and a CPython from elsewhere, as
-/// the one of nix, has its library in another directory.
+/// Returns `output` of the CPython of [`cpython_command`] in the layout of
+/// Debian, as [`debian_layout`] says.
 fn in_debian_layout(mut output: Output) -> Output {
-    for python in [PYTHON_313.get(), PYTHON_314.get()].into_iter().flatten() {
-        let theirs = format!("\"{}/", python.stdlib);
-        let debian = format!("\"/usr/lib/python{}/", python.version);
-        for bytes in [&mut output.stdout, &mut output.stderr] {
-            *bytes = replaced(bytes, theirs.as_bytes(), debian.as_bytes());
-        }
+    for bytes in [&mut output.stdout, &mut output.stderr] {
+        *bytes = debian_layout(bytes);
     }
     output
+}
+
+/// Returns `bytes`, which the CPython of [`cpython_command`] wrote, with
+/// the directory of its standard library in a frame replaced by the one of
+/// the Debian package. The compiler writes the frames of `dataclasses.py`
+/// and the other modules it copies with the path of that package, and a
+/// CPython from elsewhere, as the one of nix, has its library in another
+/// directory.
+fn debian_layout(bytes: &[u8]) -> Vec<u8> {
+    let theirs = format!("\"{}/", cpython_313().stdlib);
+    let debian = format!("\"/usr/lib/python{PYTHON_VERSION}/");
+    replaced(bytes, theirs.as_bytes(), debian.as_bytes())
 }
 
 /// Returns `bytes` with each `from` replaced by `to`, and every other byte
@@ -374,7 +385,7 @@ const PYTHON_VERSION: &str = "3.13";
 /// The program that the variable `var` of the environment names, or
 /// `default`. The program has to be CPython `version`, so a test fails
 /// with that reason and not with a diff.
-fn python_program(var: &str, default: &str, version: &'static str) -> Python {
+fn python_program(var: &str, default: &str, version: &str) -> Python {
     let program = std::env::var(var).unwrap_or_else(|_| default.to_owned());
     let output = Command::new(&program)
         .args([
@@ -398,11 +409,7 @@ fn python_program(var: &str, default: &str, version: &'static str) -> Python {
         .next()
         .expect("the directory of the standard library")
         .to_owned();
-    Python {
-        program,
-        stdlib,
-        version,
-    }
+    Python { program, stdlib }
 }
 
 /// Runs `command` with the standard output and the standard error in one
@@ -612,13 +619,7 @@ fn same_as_cpython_with(name: &str, source: &str, input: Input) {
     command
         .args(input.args)
         .env("PYTHONIOENCODING", "utf-8:strict");
-    let limit = Duration::from_secs(60);
-    let theirs = in_debian_layout(output_with_limit(
-        command,
-        Stdio::piped(),
-        limit,
-        input.stdin,
-    ));
+    let theirs = python_output_with(command, input.stdin);
     assert_same(&ours, &theirs);
 }
 
@@ -676,7 +677,7 @@ fn writes_as_cpython(name: &str, source: &str, stdout: impl Fn() -> Stdio) {
     let file = path(name, "py");
     let module = compile(source, &file).expect("the program to compile");
     std::fs::write(&file, source).expect("the program written to disk");
-    let theirs = output_with_stdout(python_command(&file), stdout());
+    let theirs = in_debian_layout(output_with_stdout(python_command(&file), stdout()));
     for ours in [
         output_with_stdout(wasmtime_command(name, &module, None), stdout()),
         output_with_stdout(deno_command(name), stdout()),
@@ -712,6 +713,7 @@ fn merges_as_cpython_file(name: &str, source: &str) {
 /// one pipe, writes there what CPython writes for `file`.
 fn merges_as(name: &str, file: &Path, module: &compiler::Module) {
     let theirs = merged_output(python_command(file));
+    let theirs = String::from_utf8(debian_layout(theirs.as_bytes())).expect("the output in UTF-8");
     assert_eq!(
         merged_output(wasmtime_command(name, module, None)),
         theirs,
