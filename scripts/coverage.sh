@@ -49,10 +49,11 @@ done <<<"$binaries"
 options=(-instr-profile="$dir/merged.profdata" "${objects[@]}"
     -ignore-filename-regex='/rustc/|/\.cargo/(registry|git)/|/tests/|/target/')
 "$tools/llvm-cov" report "${options[@]}"
-lines=$("$tools/llvm-cov" export -summary-only "${options[@]}" |
-    python3 -c 'import json, sys; print("%.2f" % json.load(sys.stdin)["data"][0]["totals"]["lines"]["percent"])')
-if awk -v lines="$lines" -v minimum=$MINIMUM 'BEGIN { exit !(lines < minimum) }'; then
-    echo "coverage: $lines% of the lines, under the minimum of $MINIMUM%" >&2
-    exit 1
-fi
-echo "coverage: $lines% of the lines, the minimum is $MINIMUM%"
+"$tools/llvm-cov" export -summary-only "${options[@]}" | python3 -c '
+import json, sys
+lines = json.load(sys.stdin)["data"][0]["totals"]["lines"]["percent"]
+minimum = float(sys.argv[1])
+if lines < minimum:
+    sys.exit(f"coverage: {lines:.2f}% of the lines, under the minimum of {minimum:g}%")
+print(f"coverage: {lines:.2f}% of the lines, the minimum is {minimum:g}%")
+' "$MINIMUM"
