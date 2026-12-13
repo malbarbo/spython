@@ -1,15 +1,15 @@
 # Plan: the checks of Python and TypeScript in make check
 
-Status: reviewed. A subagent ran each tool again, checked the options
-of ruff 0.17.4 and ty 1.1.0 by running them, and read how the compiler
-names the prelude. It found that the undefined names of the prelude are
-classes used above their definition, which Python 3.14 takes, added the
-Python version per directory, a way for ty to find
-`__spython_prelude__`, the test of the doctest runner, the ty findings
-of `lib/spython/`, the pins of CI, the `deno lint` command, and
+Status: in progress, from 856bd109. Reviewed: a subagent ran each tool
+again, checked the options of ruff 0.17.4 and ty 1.1.0 by running them,
+and read how the compiler names the prelude. It found that the undefined
+names of the prelude are classes used above their definition, which
+Python 3.14 takes, added the Python version per directory, a way for ty
+to find `__spython_prelude__`, the test of the doctest runner, the ty
+findings of `lib/spython/`, the pins of CI, the `deno lint` command, and
 `examples/` and the format of 7 files to the scope. Then the user
-decided the open options one at a time, as "Decisions" lists: one
-Python version, 3.14, for every directory, in place of the version per
+decided the open options one at a time, as "Decisions" lists: one Python
+version, 3.14, for every directory, in place of the version per
 directory, and the rename of the prelude directory for ty.
 
 `AGENTS.md` asks for `ruff format`, `ruff check` and `ty check` on
