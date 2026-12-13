@@ -288,7 +288,7 @@ make test-wasm    # the deno tests on the WASM binary
 make test-wasm-cli  # the CLI tests on the native and the WASM binary
 make test-images  # the ignored tests but pygments, such as the image snapshots
 make test-pygments  # the compiled pygmentize of ../pygments and CPython 3.14
-make coverage     # test-rs instrumented; fails under 80% of the lines
+make coverage     # test-rs instrumented; fails under the minimum
 cargo test -p spython --test integration   # snapshots of what the binary prints
 ```
 

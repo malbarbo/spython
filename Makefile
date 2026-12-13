@@ -26,8 +26,8 @@ test-rs:
 test-wasm: wasm
 	deno test --config wasm/tests/deno.json --allow-read wasm/tests/
 
-# The tests of test-rs with the code instrumented; fails under 80% of the
-# lines. See the script for why it does not use cargo-llvm-cov.
+# The tests of test-rs with the code instrumented; fails under the minimum
+# of the script, which also says why it does not use cargo-llvm-cov.
 coverage:
 	scripts/coverage.sh
 
